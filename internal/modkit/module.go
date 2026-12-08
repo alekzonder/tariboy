@@ -190,11 +190,24 @@ type handshake struct {
 	Socket          string   `json:"socket"`
 }
 
-// runConfig is the environment of a run, read from the process environment by
-// Run and set directly by tests.
-type runConfig struct {
-	name, socket, workdir, daemonSocket, token string
-	stdout                                     io.Writer
+// ServeConfig is the explicit configuration of Serve. Run fills it from the
+// process environment; a host that runs a module in its own process (the
+// daemon) or a test sets it directly.
+type ServeConfig struct {
+	// Name is the module name in the handshake; empty means Module.Name.
+	Name string
+	// Socket is the path of the module's Unix socket; its directory must be
+	// private (ErrSocketDirNotPrivate).
+	Socket string
+	// Workdir is the module's own directory; it holds module.lock.
+	Workdir string
+	// DaemonSocket and Token address the daemon's module API for Env.Core.
+	DaemonSocket, Token string
+	// Handshake receives the protocol 2 handshake line; nil prints none.
+	Handshake io.Writer
+	// OnListening, when set, is called once the socket listens, before the
+	// handshake line and before start runs.
+	OnListening func()
 }
 
 // Run serves m until ctx ends. It reads TARIBOY_PLUGIN_SOCKET,
@@ -206,32 +219,35 @@ type runConfig struct {
 // it. When ctx ends Run shuts the server down gracefully (2 s) and returns nil
 // once start has returned, so start must watch its context.
 func Run(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error) error {
-	return run(ctx, m, start, runConfig{
-		name:         os.Getenv("TARIBOY_PLUGIN_NAME"),
-		socket:       os.Getenv("TARIBOY_PLUGIN_SOCKET"),
-		workdir:      os.Getenv("TARIBOY_PLUGIN_WORKDIR"),
-		daemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"),
-		token:        os.Getenv("TARIBOY_PLUGIN_TOKEN"),
-		stdout:       os.Stdout,
+	return Serve(ctx, m, start, ServeConfig{
+		Name:         os.Getenv("TARIBOY_PLUGIN_NAME"),
+		Socket:       os.Getenv("TARIBOY_PLUGIN_SOCKET"),
+		Workdir:      os.Getenv("TARIBOY_PLUGIN_WORKDIR"),
+		DaemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"),
+		Token:        os.Getenv("TARIBOY_PLUGIN_TOKEN"),
+		Handshake:    os.Stdout,
 	})
 }
 
-func run(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error, cfg runConfig) error {
-	if cfg.socket == "" || cfg.workdir == "" {
+// Serve is Run with an explicit configuration: the same socket directory
+// check, lock, listening, handshake (only when cfg.Handshake is set), start
+// and shutdown.
+func Serve(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error, cfg ServeConfig) error {
+	if cfg.Socket == "" || cfg.Workdir == "" {
 		return errors.New("modkit: TARIBOY_PLUGIN_SOCKET and TARIBOY_PLUGIN_WORKDIR must be set")
 	}
-	if err := checkSocketDir(filepath.Dir(cfg.socket)); err != nil {
+	if err := checkSocketDir(filepath.Dir(cfg.Socket)); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(cfg.workdir, 0o700); err != nil {
+	if err := os.MkdirAll(cfg.Workdir, 0o700); err != nil {
 		return err
 	}
-	unlock, err := lockWorkdir(cfg.workdir)
+	unlock, err := lockWorkdir(cfg.Workdir)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	ln, err := listenUnix(cfg.socket)
+	ln, err := listenUnix(cfg.Socket)
 	if err != nil {
 		return err
 	}
@@ -250,15 +266,20 @@ func run(ctx context.Context, m *Module, start func(ctx context.Context, env Env
 		}
 		<-served
 	}
-	name := cfg.name
+	if cfg.OnListening != nil {
+		cfg.OnListening()
+	}
+	name := cfg.Name
 	if name == "" {
 		name = m.Name
 	}
-	line, _ := json.Marshal(handshake{Name: name, Version: m.FullManifest().Version, Types: []string{},
-		ProtocolVersion: modproto.ProtocolV2, Socket: cfg.socket})
-	if _, err := fmt.Fprintf(cfg.stdout, "%s\n", line); err != nil {
-		stop()
-		return err
+	if cfg.Handshake != nil {
+		line, _ := json.Marshal(handshake{Name: name, Version: m.FullManifest().Version, Types: []string{},
+			ProtocolVersion: modproto.ProtocolV2, Socket: cfg.Socket})
+		if _, err := fmt.Fprintf(cfg.Handshake, "%s\n", line); err != nil {
+			stop()
+			return err
+		}
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -269,7 +290,7 @@ func run(ctx context.Context, m *Module, start func(ctx context.Context, env Env
 			startDone <- nil
 			return
 		}
-		startDone <- start(sctx, Env{Workdir: cfg.workdir, Core: NewClient(cfg.daemonSocket, cfg.token)})
+		startDone <- start(sctx, Env{Workdir: cfg.Workdir, Core: NewClient(cfg.DaemonSocket, cfg.Token)})
 	}()
 	return supervise(ctx, cancel, stop, served, &serveResult, startDone)
 }

@@ -23,18 +23,18 @@ func TestRunRefusesNonPrivateSocketDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var printed bytes.Buffer
-	cfg := runConfig{name: "demo", socket: filepath.Join(dir, "m.sock"), workdir: t.TempDir(), stdout: &printed}
-	err := run(context.Background(), testModule(), nil, cfg)
+	cfg := ServeConfig{Name: "demo", Socket: filepath.Join(dir, "m.sock"), Workdir: t.TempDir(), Handshake: &printed}
+	err := Serve(context.Background(), testModule(), nil, cfg)
 	if !errors.Is(err, ErrSocketDirNotPrivate) {
 		t.Fatalf("run = %v, want ErrSocketDirNotPrivate", err)
 	}
 	if printed.Len() != 0 {
 		t.Fatalf("printed %q before refusing", printed.String())
 	}
-	if _, err := net.Dial("unix", cfg.socket); err == nil {
+	if _, err := net.Dial("unix", cfg.Socket); err == nil {
 		t.Fatal("a socket was created in the open directory")
 	}
-	if _, err := os.Stat(cfg.socket); err == nil {
+	if _, err := os.Stat(cfg.Socket); err == nil {
 		t.Fatal("socket file exists")
 	}
 }
@@ -43,10 +43,10 @@ func TestRunPrivateSocketDirGivesSocketMode0600(t *testing.T) {
 	t.Parallel()
 	// startRun puts the socket in a testutil.ShortDir directory, which is 0700.
 	r, _ := startRun(t, t.TempDir(), nil)
-	if fi, err := os.Stat(r.cfg.socket); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(r.cfg.Socket); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket = %v, %v", fi, err)
 	}
-	if err := plugins.NewClient(r.cfg.socket).Health(context.Background()); err != nil {
+	if err := plugins.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	r.cancel()
