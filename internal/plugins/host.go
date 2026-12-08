@@ -464,6 +464,7 @@ func (h *Host) Start(rec Record) error {
 		h.mu.Unlock()
 		cancel()
 		close(rp.done) // no supervisor runs for this life; a drain wait ends now
+		h.clearDraining(name, rp)
 		h.wg.Done()
 		return err
 	}
@@ -543,6 +544,7 @@ func (h *Host) Start(rec Record) error {
 		// Signal Restart (and any per-instance waiter) that this instance has
 		// fully drained. Closed last, after the supervisor has graceful-stopped
 		// the process and revoked its token on the way out of sup.Run.
+		defer h.clearDraining(name, rp)
 		defer close(rp.done)
 		defer func() {
 			tidy.Log(h.cfg.Log, "plugin log flush failed", logtw.Flush(), "plugin", name)
@@ -760,7 +762,13 @@ func (h *Host) stop(name, reason string) {
 	rp := h.running[name]
 	delete(h.running, name)
 	if rp != nil {
-		h.draining[name] = rp
+		// A life that already ended is not draining. clearDraining runs after
+		// done closes and takes mu, so an entry added here is always removed.
+		select {
+		case <-rp.done:
+		default:
+			h.draining[name] = rp
+		}
 	}
 	h.mu.Unlock()
 	if rp != nil {
@@ -787,8 +795,13 @@ func (h *Host) awaitDrain(name string) {
 	case <-h.cfg.DrainAfter(h.drainGrace()):
 		h.cfg.Log.Warn("plugin start: previous instance did not drain before deadline; starting anyway", "plugin", name)
 	}
+	h.clearDraining(name, prev)
+}
+
+// clearDraining forgets rp as the draining life of name once it has ended.
+func (h *Host) clearDraining(name string, rp *runningPlugin) {
 	h.mu.Lock()
-	if h.draining[name] == prev {
+	if h.draining[name] == rp {
 		delete(h.draining, name)
 	}
 	h.mu.Unlock()
