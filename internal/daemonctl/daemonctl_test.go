@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -113,6 +114,7 @@ func cfgIn(dir string) Config {
 		PidFile:      filepath.Join(dir, "tariboyd.pid"),
 		LogFile:      filepath.Join(dir, "tariboyd.log"),
 		ReadyTimeout: 1500 * time.Millisecond,
+		StopTimeout:  1500 * time.Millisecond,
 		PollInterval: 50 * time.Millisecond,
 	}
 }
@@ -135,6 +137,68 @@ func TestResolveConfigAcceptsExplicitLoopbackHTTPAddr(t *testing.T) {
 	}
 	if cfg.HTTPAddr != "127.0.0.1:18444" {
 		t.Fatalf("HTTPAddr=%q", cfg.HTTPAddr)
+	}
+}
+
+// The stop deadline covers a module's whole stop (module.stop hook, SIGTERM
+// grace) plus a margin; the ready timeout stays as it was.
+func TestResolveConfigStopTimeoutCoversModuleStop(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg, err := ResolveConfig(func(key string) string {
+		if key == "HOME" || key == "TARIBOY_RUNTIME_DIR" {
+			return dir
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StopTimeout != StopTimeout || StopTimeout < modproto.HookTimeout+modproto.StopGrace+time.Second {
+		t.Fatalf("StopTimeout = %v (default %v), want at least hook timeout + stop grace + margin", cfg.StopTimeout, StopTimeout)
+	}
+	if cfg.ReadyTimeout != 5*time.Second {
+		t.Fatalf("ReadyTimeout = %v, want 5s", cfg.ReadyTimeout)
+	}
+}
+
+// Down waits the stop timeout, not the ready timeout, before SIGKILL: a
+// daemon that takes longer than the ready timeout to stop exits on its own.
+func TestDownWaitsStopTimeoutBeforeKill(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := cfgIn(dir)
+	cfg.ReadyTimeout = 100 * time.Millisecond
+	cfg.StopTimeout = 5 * time.Second
+	child := exec.Command("sh", "-c", `trap 'sleep 1; exit 0' TERM; while :; do sleep 0.1; done`)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := child.Process.Pid
+	if err := os.WriteFile(cfg.PidFile, []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := make(chan *os.ProcessState, 1)
+	go func() { _ = child.Wait(); state <- child.ProcessState }()
+	time.Sleep(200 * time.Millisecond) // let sh install its trap
+	if err := Down(context.Background(), cfg, io.Discard); err != nil {
+		t.Fatalf("Down err = %v", err)
+	}
+	select {
+	case st := <-state:
+		if ws, ok := st.Sys().(syscall.WaitStatus); !ok || ws.Signaled() || ws.ExitStatus() != 0 {
+			t.Fatalf("daemon ended with %v, want a clean exit before SIGKILL", st)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("process not reaped after Down")
+	}
+}
+
+// A Config without a stop timeout uses the default rather than killing at once.
+func TestDownZeroStopTimeoutUsesDefault(t *testing.T) {
+	t.Parallel()
+	if got := (Config{}).stopTimeout(); got != StopTimeout {
+		t.Fatalf("stopTimeout() = %v, want %v", got, StopTimeout)
 	}
 }
 
@@ -249,7 +313,7 @@ func TestDownTerminatesPidAndClearsPidfile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	cfg := cfgIn(dir)
-	cfg.ReadyTimeout = 2 * time.Second
+	cfg.StopTimeout = 2 * time.Second
 	child := exec.Command("sleep", "300")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -359,7 +423,7 @@ func TestWaitPidGone(t *testing.T) {
 func TestRestartRecoversAfterSigkillEscalation(t *testing.T) {
 	dir := t.TempDir()
 	cfg := cfgIn(dir)
-	cfg.ReadyTimeout = 600 * time.Millisecond // keep the SIGTERM timeout short
+	cfg.StopTimeout = 600 * time.Millisecond // keep the SIGTERM timeout short
 	startFakeDaemonEnv(t, &cfg)
 	t.Setenv("DAEMONCTL_FAKE_IGNORE_SIGTERM", "1")
 

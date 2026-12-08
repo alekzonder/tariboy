@@ -156,6 +156,9 @@ func (b *agentBins) moduleOf(target string) string {
 // link points <runtime>/bin/<name> at target, a module file. It refuses a
 // core command name and a link that another module or the core owns.
 func (b *agentBins) link(name, target string) error {
+	if err := checkProgramName(name); err != nil {
+		return err
+	}
 	if b.reserved[name] {
 		return fmt.Errorf("agent program %s has the name of a core command; not linked", name)
 	}
@@ -173,8 +176,21 @@ func (b *agentBins) link(name, target string) error {
 	return nil
 }
 
+// checkProgramName refuses a program name that is not a plain plugin-style
+// name, so link and unlink never reach a path outside <runtime>/bin even when
+// a caller skipped the manifest check.
+func checkProgramName(name string) error {
+	if !plugins.ValidName(name) {
+		return fmt.Errorf("agent program name %q is invalid", name)
+	}
+	return nil
+}
+
 // unlink removes <runtime>/bin/<name> when it is a link to a module file.
 func (b *agentBins) unlink(name string) error {
+	if err := checkProgramName(name); err != nil {
+		return err
+	}
 	b.mu.Lock()
 	delete(b.linked, name)
 	b.mu.Unlock()

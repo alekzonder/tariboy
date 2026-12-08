@@ -34,6 +34,10 @@ use tauri_plugin_dialog::DialogExt;
 /// 10s budget: long enough for a cold SQLite migration, short enough that a
 /// broken binary does not look like a hang.
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a stop waits after SIGTERM before SIGKILL. Matches
+/// internal/daemonctl.StopTimeout: a module's 5s module.stop hook, its 5s
+/// SIGTERM grace and a 5s margin.
+const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 fn main() {
@@ -129,6 +133,7 @@ fn main() {
                 runtime_dir: p.runtime.clone(),
                 daemon_bin: b.daemon_bin(&paths::env_getter),
                 ready_timeout: READY_TIMEOUT,
+                stop_timeout: STOP_TIMEOUT,
                 poll_interval: POLL_INTERVAL,
             };
             let version = b.version();

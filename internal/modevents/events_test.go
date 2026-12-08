@@ -131,11 +131,57 @@ func TestLongPollEmptyAtDeadline(t *testing.T) {
 func TestLongPollEndsWithContext(t *testing.T) {
 	t.Parallel()
 	l := New(storetest.Open(t))
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	// The deadline is long enough for the first query under -race, which
+	// otherwise fails with the context error before the wait begins.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	start := time.Now()
 	ev, err := l.Read(ctx, 0, nil, 10, time.Minute)
 	if err != nil || len(ev) != 0 {
 		t.Fatalf("ev = %v, %v", ev, err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("read waited %v past the context", d)
+	}
+}
+
+// At daemon shutdown a reader waiting the full 25 s returns at once with an
+// empty list, so http.Server.Shutdown does not wait for the long poll.
+func TestLongPollEndsAtShutdown(t *testing.T) {
+	t.Parallel()
+	l := New(storetest.Open(t))
+	type result struct {
+		n   int
+		err error
+		at  time.Time
+	}
+	got := make(chan result, 1)
+	go func() {
+		ev, err := l.Read(context.Background(), 0, nil, 10, 25*time.Second)
+		got <- result{len(ev), err, time.Now()}
+	}()
+	time.Sleep(50 * time.Millisecond) // let the reader start waiting
+	signalled := time.Now()
+	l.Shutdown()
+	select {
+	case r := <-got:
+		if r.err != nil || r.n != 0 {
+			t.Fatalf("read = %d events, %v", r.n, r.err)
+		}
+		if d := r.at.Sub(signalled); d > time.Second {
+			t.Fatalf("returned %v after shutdown", d)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("long poll still waiting after shutdown")
+	}
+	// A read that starts after shutdown does not wait either; Shutdown twice is safe.
+	l.Shutdown()
+	start := time.Now()
+	if _, err := l.Read(context.Background(), 0, nil, 10, 25*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("read after shutdown waited %v", d)
 	}
 }
 

@@ -108,6 +108,11 @@ pub struct Config {
     pub runtime_dir: PathBuf,
     pub daemon_bin: PathBuf,
     pub ready_timeout: Duration,
+    /// How long stop waits after SIGTERM before SIGKILL. Mirrors
+    /// internal/daemonctl.StopTimeout: it covers a module's module.stop hook
+    /// and SIGTERM grace, so a stopping daemon is not killed before it has
+    /// stopped its modules, which would survive it in their own session.
+    pub stop_timeout: Duration,
     pub poll_interval: Duration,
 }
 
@@ -491,7 +496,7 @@ pub fn pid_alive(pid: i32) -> bool {
 }
 
 /// stop mirrors internal/daemonctl.Down: SIGTERM, poll, escalate to SIGKILL after
-/// the timeout, then clear the pidfile.
+/// the stop timeout, then clear the pidfile.
 ///
 /// A daemon that ANSWERS but has no pidfile is refused rather than guessed at:
 /// the base dir is shared, and killing the wrong process would take out agent
@@ -508,7 +513,7 @@ pub fn stop(cfg: &Config) -> Result<(), String> {
     };
 
     unsafe { libc::kill(pid, libc::SIGTERM) };
-    let deadline = std::time::Instant::now() + cfg.ready_timeout;
+    let deadline = std::time::Instant::now() + cfg.stop_timeout;
     while pid_alive(pid) {
         if std::time::Instant::now() >= deadline {
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -680,6 +685,7 @@ pub(crate) mod tests {
             runtime_dir: dir.to_path_buf(),
             daemon_bin: bin,
             ready_timeout: Duration::from_millis(1500),
+            stop_timeout: Duration::from_millis(1500),
             poll_interval: Duration::from_millis(50),
         }
     }
@@ -1278,7 +1284,7 @@ pub(crate) mod tests {
     // Regression: stop() must not spend the whole escalation budget on a corpse.
     // A child we spawned and never waited on becomes a zombie, and kill(pid, 0)
     // succeeds on zombies — so before watch_exit existed, this took exactly
-    // ready_timeout and always escalated to SIGKILL.
+    // stop_timeout and always escalated to SIGKILL.
     #[test]
     fn watch_exit_reaps_so_a_graceful_stop_is_prompt() {
         let dir = tempfile::tempdir().unwrap();
@@ -1299,10 +1305,10 @@ pub(crate) mod tests {
             .expect("exit callback must fire when the daemon dies");
         assert!(!pid_alive(pid), "process should be reaped and gone");
         assert!(
-            elapsed < cfg.ready_timeout,
+            elapsed < cfg.stop_timeout,
             "graceful stop took {elapsed:?}, i.e. the full {:?} timeout — the \
              child was not reaped and stop escalated to SIGKILL",
-            cfg.ready_timeout
+            cfg.stop_timeout
         );
     }
 }

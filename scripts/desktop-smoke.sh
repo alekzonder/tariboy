@@ -92,7 +92,7 @@ stop_isolated_daemon() {
   case "$command" in
     *"$APP/Contents/Resources/bin/darwin-arm64/tariboyd"*)
       kill "$pid" 2>/dev/null || true
-      for _ in $(seq 1 50); do
+      for _ in $(seq 1 200); do
         kill -0 "$pid" 2>/dev/null || return 0
         sleep 0.1
       done

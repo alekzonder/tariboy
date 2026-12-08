@@ -42,11 +42,14 @@ type Log struct {
 
 	mu   sync.Mutex
 	wake chan struct{}
+
+	closeOnce sync.Once
+	closed    chan struct{}
 }
 
 // New returns the log over the store.
 func New(s *store.Store) *Log {
-	return &Log{st: s, wake: make(chan struct{})}
+	return &Log{st: s, wake: make(chan struct{}), closed: make(chan struct{})}
 }
 
 // Notify wakes every reader waiting for new events. Call it after a commit
@@ -58,6 +61,14 @@ func (l *Log) Notify() {
 	l.mu.Unlock()
 }
 
+// Shutdown ends every long poll at once and makes later reads return without
+// waiting. The daemon calls it when it starts to stop its API servers, before
+// http.Server.Shutdown, which does not cancel handler contexts and would
+// otherwise wait for a 25 s poll. Calling it again does nothing.
+func (l *Log) Shutdown() {
+	l.closeOnce.Do(func() { close(l.closed) })
+}
+
 func (l *Log) waiter() <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -66,7 +77,7 @@ func (l *Log) waiter() <-chan struct{} {
 
 // Read returns the events with seq > after, ordered by seq, at most limit.
 // types empty means every type. When none are available it waits up to wait
-// for Notify or the end of ctx, then reads once more. It returns
+// for Notify, Shutdown or the end of ctx, then reads once more. It returns
 // ErrCursorExpired when the cursor is older than the oldest kept event.
 func (l *Log) Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error) {
 	if limit <= 0 {
@@ -81,6 +92,7 @@ func (l *Log) Read(ctx context.Context, after int64, types []string, limit int, 
 	defer timer.Stop()
 	select {
 	case <-ch:
+	case <-l.closed:
 	case <-timer.C:
 	case <-ctx.Done():
 	}

@@ -126,7 +126,7 @@ pub fn stop_daemon(app: &AppHandle) -> DaemonView {
 /// thread, and tauri-macros expands a NON-async `#[tauri::command]` through
 /// `body_blocking`, i.e. it runs INLINE on that thread. `ensure_up` can block for
 /// the whole READY_TIMEOUT and a restart for stop+start, so a banner button would
-/// beachball the app for up to 20 seconds.
+/// beachball the app for up to 25 seconds.
 ///
 /// It can also hard-deadlock. `MenuItem::set_text` is `run_item_main_thread!`:
 /// from a background thread it blocks until the event loop pumps. With the event

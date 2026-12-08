@@ -108,7 +108,7 @@ if test -x "$home/.local/bin/tariboy"; then
         kill "$pid" 2>/dev/null || true
       fi
       i=0
-      while test "$i" -lt 50 && kill -0 "$pid" 2>/dev/null; do
+      while test "$i" -lt 200 && kill -0 "$pid" 2>/dev/null; do
         i=$((i + 1))
         sleep 0.1
       done
