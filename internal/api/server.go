@@ -94,16 +94,13 @@ func (s *Server) SetTasks(source tasks.EventSource, actor func() tasks.Actor) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, c := range s.reg.Commands() {
-		if c.HTTP == nil {
+		// A module command is served by the gateway through the catch-all
+		// while its module is active, and is the plain 404 once it is gone.
+		if c.HTTP == nil || c.Module != "" {
 			continue
 		}
 		cmd := c // capture
 		mux.HandleFunc(cmd.HTTP.Method+" "+cmd.HTTP.Path, func(w http.ResponseWriter, r *http.Request) {
-			// A module command registered before this snapshot is served
-			// by the gateway; its registry handler is only a stub.
-			if s.serveGateway(w, r) {
-				return
-			}
 			s.dispatch(cmd, w, r)
 		})
 	}

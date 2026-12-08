@@ -384,6 +384,10 @@ type Command struct {
 	// by CLI-local composites (e.g. secret.store, whose value must never land in
 	// argv/ps/shell history — see secret.set).
 	CLIHidden bool
+	// Module is the name of the module that contributed the command; empty
+	// for core commands. The API server keeps module commands out of its
+	// route table: the module gateway serves them while the module is active.
+	Module string
 }
 
 // Registry is safe for concurrent use: the gateway registers and removes
