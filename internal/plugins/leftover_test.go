@@ -280,3 +280,72 @@ func TestSocketHolderIgnoresDeadSocket(t *testing.T) {
 		t.Fatalf("socketHolder = %d on a missing socket", pid)
 	}
 }
+
+// A verified leftover whose leader exits on SIGTERM while another member of
+// its group ignores SIGTERM: the member is killed through the group id.
+func TestStartKillsLeftoverGroupMemberAfterLeaderExits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "module.log")
+	h := moduleHost(t, nil)
+	rec := stoppedModule(t, h, logPath)
+
+	leftoverLog := filepath.Join(dir, "leftover.log")
+	leader := startLeftover(t, h.SocketPath("mod"), h.workdir("mod"), leftoverLog, fakeModuleChildEnv+"=1")
+	var child int
+	for _, e := range readModuleLog(t, leftoverLog) {
+		if rest, ok := strings.CutPrefix(e, "child_"); ok {
+			child, _ = strconv.Atoi(rest)
+		}
+	}
+	if child <= 1 {
+		t.Fatalf("no group member in %v", readModuleLog(t, leftoverLog))
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	if pgid, err := syscall.Getpgid(child); err != nil || pgid != leader {
+		t.Fatalf("member pgid = %d, %v; want the leader %d", pgid, err, leader)
+	}
+	if err := h.Start(rec); err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, leader, 5*time.Second, "leader")
+	waitGone(t, child, defaultStopGrace+5*time.Second, "group member ignoring SIGTERM")
+	waitModuleState(t, h, "mod", "running")
+}
+
+// The draining entry of a life goes away when the life ends, also when no
+// later Start of the name comes (Stop, Disable, Remove).
+func TestDrainingClearedWhenLifeEnds(t *testing.T) {
+	t.Parallel()
+	draining := func(h *Host) int {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(h.draining)
+	}
+	for _, how := range []string{"stop", "disable", "remove"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			logPath := filepath.Join(t.TempDir(), "module.log")
+			h := moduleHost(t, nil)
+			if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+				t.Fatal(err)
+			}
+			waitModuleState(t, h, "mod", "running")
+			var err error
+			switch how {
+			case "stop":
+				err = h.Stop("mod")
+			case "disable":
+				_, err = h.Disable("mod")
+			case "remove":
+				err = h.Remove("mod")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !testutil.WaitFor(15*time.Second, func() bool { return draining(h) == 0 }) {
+				t.Fatalf("draining entries left after %s: %d", how, draining(h))
+			}
+		})
+	}
+}

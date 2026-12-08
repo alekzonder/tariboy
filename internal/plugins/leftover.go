@@ -20,9 +20,12 @@ const leftoverPoll = 50 * time.Millisecond
 
 // procInfo is what the host knows of a process when it decides whether the
 // process is a leftover of one of its plugins. An empty exe or cwd is unknown.
+// scripts are the script arguments of an interpreted plugin; only darwin,
+// which cannot read the working directory, fills them.
 type procInfo struct {
 	ruid, ppid int
 	exe, cwd   string
+	scripts    []string
 }
 
 // evictLeftover stops a process from an earlier daemon life that still
@@ -81,8 +84,9 @@ func socketHolder(sock string) (int, bool) {
 // verifyLeftover returns nil only when pid is provably a leftover process of
 // the plugin whose directory is pluginDir: it is not init or the daemon, it
 // runs as the daemon's real uid, the daemon did not start it (a life of this
-// host is never a leftover), and its executable or working directory lies
-// inside pluginDir. Otherwise the error says what did not match.
+// host is never a leftover), and its executable, its working directory or a
+// script argument (see procInfo) lies inside pluginDir. Otherwise the error
+// says what did not match.
 func verifyLeftover(pid int, pluginDir string) error {
 	self := os.Getpid()
 	if pid <= 1 || pid == self {
@@ -102,10 +106,25 @@ func verifyLeftover(pid int, pluginDir string) error {
 	if err != nil {
 		return fmt.Errorf("resolve plugin dir: %w", err)
 	}
-	if within(info.exe, dir) || within(info.cwd, dir) {
+	if insideDir(info, dir) {
 		return nil
 	}
-	return fmt.Errorf("executable %q and working directory %q are outside %s", info.exe, info.cwd, dir)
+	return fmt.Errorf("executable %q, working directory %q and script arguments %q are outside %s",
+		info.exe, info.cwd, info.scripts, dir)
+}
+
+// insideDir reports whether the executable, the working directory or one of
+// the script arguments of info lies inside the resolved directory dir.
+func insideDir(info procInfo, dir string) bool {
+	if within(info.exe, dir) || within(info.cwd, dir) {
+		return true
+	}
+	for _, s := range info.scripts {
+		if within(s, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // startedBy reports whether daemon pid self is the parent of pid or of the

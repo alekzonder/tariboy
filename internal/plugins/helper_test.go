@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -78,7 +79,25 @@ const (
 	// fakeModuleSlowEnv names a hook the module answers after one second,
 	// recording "hook done <name>" just before the answer.
 	fakeModuleSlowEnv = "TARIBOY_FAKE_MODULE_SLOW"
+	// fakeModuleChildEnv makes the module start a member of its process
+	// group that ignores SIGTERM, recording "child <pid>".
+	fakeModuleChildEnv = "TARIBOY_FAKE_MODULE_CHILD"
 )
+
+// startIgnoringChild starts the silent helper (it ignores SIGTERM) in the
+// module's process group and records its pid.
+func startIgnoringChild() {
+	child := exec.Command(os.Args[0])
+	child.Env = append(os.Environ(), "TARIBOY_FAKE_PLUGIN=silent")
+	if err := child.Start(); err != nil {
+		return
+	}
+	f, err := os.OpenFile(os.Getenv(fakeModuleLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		fmt.Fprintf(f, "child %d\n", child.Process.Pid)
+		f.Close()
+	}
+}
 
 // fakeModuleMain is a protocol 2 module. It prints its handshake and serves
 // /health, /commands/..., /tools/... and /hooks/... on the assigned socket.
@@ -91,6 +110,9 @@ func fakeModuleMain() {
 	slow := os.Getenv(fakeModuleSlowEnv)
 	if os.Getenv(fakeModuleSetsidEnv) != "" {
 		_, _ = syscall.Setsid()
+	}
+	if os.Getenv(fakeModuleChildEnv) != "" {
+		startIgnoringChild()
 	}
 	record := func(line string) {
 		f, err := os.OpenFile(os.Getenv(fakeModuleLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
