@@ -159,12 +159,28 @@ func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T) {
 // tools socket of an agent with the tasks capability and of one without.
 func TestAgentTaskToolGoesThroughTheGateway(t *testing.T) {
 	t.Parallel()
+	checkAgentTaskTool(t, Options{})
+}
+
+// TestAgentTaskToolGoesThroughTheGatewayWithModulesOff checks the same with
+// the operator modules off: the embedded module still serves the agents.
+func TestAgentTaskToolGoesThroughTheGatewayWithModulesOff(t *testing.T) {
+	t.Parallel()
+	checkAgentTaskTool(t, Options{Modules: "off"})
+}
+
+// checkAgentTaskTool starts a daemon with an agent that has the tasks
+// capability and one without it, assigns a task to the first and checks that
+// its tasks.mine tool returns that task: the agent's identity reaches the
+// module through the gateway. The other agent gets plugin_disabled.
+func checkAgentTaskTool(t *testing.T, opts Options) {
+	t.Helper()
 	base := testutil.ShortDir(t)
 	storetest.Seed(t, paths.New(base).DB())
 	// An agent has the capabilities of its image.
 	buildBasicImage(t, filepath.Join(base, "images"), "tasks")
 	buildTestImage(t, filepath.Join(base, "images"), "plain")
-	d := startModuleDaemon(t, base, "", Options{})
+	d := startModuleDaemon(t, base, "", opts)
 	d.createAgent(t, "tasker", "context,tasks")
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
 		"name": "plain", "image": "plain:latest", "harness": "stub", "plugins": "context",
@@ -176,19 +192,62 @@ func TestAgentTaskToolGoesThroughTheGateway(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitAnswer(t, toolsSocket(d.p, "tasker"), "POST", "/tools/tasks/mine", 200, `"tasks"`)
+	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "AG", "name": "Agents"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := d.cl.Call("POST", "/api/tasks", map[string]any{"queue": "AG", "title": "for tasker", "assignee": "tasker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(raw, &task); err != nil || task.Key == "" {
+		t.Fatalf("create task = %s (%v)", raw, err)
+	}
+	waitAnswer(t, toolsSocket(d.p, "tasker"), "POST", "/tools/tasks/mine", 200, `"key":"`+task.Key+`"`)
 	waitAnswer(t, toolsSocket(d.p, "plain"), "POST", "/tools/tasks/mine", 404,
 		`{"error":{"code":"plugin_disabled","message":"command not available: plugin 'tasks' not enabled for this agent"},"ok":false}`)
 }
 
-// TestPluginCommandsRefuseTheEmbeddedModule checks that the plugin lifecycle
-// commands do not act on the embedded module.
+// TestPluginCommandsRefuseTheEmbeddedModule checks that every plugin command
+// that names the embedded module answers 409 module_embedded with the
+// host's text, before any precondition of its own; plugin.inspect shows it.
 func TestPluginCommandsRefuseTheEmbeddedModule(t *testing.T) {
 	t.Parallel()
 	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
-	code, body := unixCall(t, d.p.Socket(), "POST", "/api/plugins/tasks/disable", "")
-	if code != http.StatusConflict || !strings.Contains(body, `"code":"module_embedded"`) {
-		t.Fatalf("plugin.disable tasks = %d %s, want 409 module_embedded", code, body)
+	pkg := t.TempDir()
+	manifest := `{"name": "tasks", "version": "9.0.0", "protocol_version": 2, "exec": "run.sh"}`
+	if err := os.WriteFile(filepath.Join(pkg, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "run.sh"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	install, err := json.Marshal(map[string]any{"path": pkg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"error":{"code":"module_embedded","message":"module tasks is part of the daemon in this version"},"ok":false}`
+	for _, tc := range []struct{ name, method, path, body string }{
+		{"disable", "POST", "/api/plugins/tasks/disable", ""},
+		{"enable", "POST", "/api/plugins/tasks/enable", ""},
+		{"restart", "POST", "/api/plugins/tasks/restart", ""},
+		{"rm", "DELETE", "/api/plugins/tasks", ""},
+		{"rm --force", "DELETE", "/api/plugins/tasks?force=true", ""},
+		{"logs", "GET", "/api/plugins/tasks/logs", ""},
+		{"routes", "GET", "/api/plugins/tasks/routes", ""},
+		{"action", "POST", "/api/plugins/tasks/action", `{"action":"ping"}`},
+		{"install", "POST", "/api/plugins", string(install)},
+	} {
+		code, body := unixCall(t, d.p.Socket(), tc.method, tc.path, tc.body)
+		if code != http.StatusConflict || strings.TrimSpace(body) != want {
+			t.Errorf("plugin %s tasks = %d %s, want 409 %s", tc.name, code, body, want)
+		}
+	}
+	if code, body := unixCall(t, d.p.Socket(), "GET", "/api/plugins/tasks", ""); code != http.StatusOK ||
+		!strings.Contains(body, `"name":"tasks"`) || !strings.Contains(body, `"state":"running"`) {
+		t.Fatalf("plugin inspect tasks = %d %s", code, body)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 }

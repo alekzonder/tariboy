@@ -88,10 +88,23 @@ func TestRunShutdownOrder(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v", err)
 	}
-	want := []string{"api-servers", "access-log", "ai-proxy", "tasks-module", "workers", "operations", "plugins", "manager",
+	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "plugins", "manager", "tasks-module",
 		"ai-proxy-listener", "telemetry", "store", "pidfile"}
-	if got := rec.get(); !slices.Equal(got, want) {
+	got := rec.get()
+	if !slices.Equal(got, want) {
 		t.Fatalf("shutdown steps = %v, want %v", got, want)
+	}
+	// The tasks module serves the operator listeners and the agents' tools
+	// sockets, which the manager closes: it stops after both, and before
+	// the store its task service uses.
+	tasksAt := slices.Index(got, "tasks-module")
+	for _, before := range []string{"api-servers", "manager"} {
+		if i := slices.Index(got, before); i < 0 || i > tasksAt {
+			t.Errorf("tasks-module stops before %s: %v", before, got)
+		}
+	}
+	if slices.Index(got, "store") < tasksAt {
+		t.Errorf("the store closes before the tasks module stops: %v", got)
 	}
 }
 

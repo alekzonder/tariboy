@@ -353,8 +353,11 @@ func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 	}
 }
 
-// StopAll at daemon stop withdraws the embedded module and revokes its token.
-func TestStopAllStopsEmbeddedModules(t *testing.T) {
+// StopAll stops the operator plugins and leaves an embedded module to its own
+// stop: the daemon stops it after the agents' tools sockets close, so an
+// agent's task call is served until then. StopEmbedded then withdraws it and
+// revokes its token.
+func TestStopAllLeavesEmbeddedModulesToTheirOwnStop(t *testing.T) {
 	t.Parallel()
 	calls := &stateCalls{}
 	h := moduleHost(t, calls.wire)
@@ -373,15 +376,21 @@ func TestStopAllStopsEmbeddedModules(t *testing.T) {
 	}()
 	h.StopAll()
 	wg.Wait()
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true"}) {
+		t.Fatalf("calls after StopAll = %v, want the embedded module still active", got)
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); !ok {
+		t.Fatal("StopAll revoked the embedded module's token")
+	}
+	if _, ok := h.RunningSocket("demo"); !ok {
+		t.Fatal("the embedded module is not running after StopAll")
+	}
+	h.StopEmbedded("demo")
 	if got := calls.get(); !slices.Equal(got, []string{"state demo true", "state demo false"}) {
 		t.Fatalf("calls = %v", got)
 	}
 	if _, ok := h.cfg.Tokens.Resolve(env.Token); ok {
-		t.Fatal("token resolves after StopAll")
-	}
-	h.StopEmbedded("demo") // the daemon's own stop after StopAll changes nothing
-	if got := calls.get(); len(got) != 2 {
-		t.Fatalf("calls = %v", got)
+		t.Fatal("token resolves after StopEmbedded")
 	}
 	if _, err := h.AddEmbedded(Manifest{Name: "late", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2}); !errors.Is(err, ErrHostStopping) {
 		t.Fatalf("AddEmbedded after StopAll = %v, want ErrHostStopping", err)

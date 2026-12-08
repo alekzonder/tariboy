@@ -16,6 +16,25 @@ func requirePlugins(c *registry.Ctx) (registry.PluginControl, error) {
 	return c.Plugins, nil
 }
 
+// embeddedRefuser is the plugin host's check of a module the daemon serves
+// in its own process (plugins.Host.RefuseEmbedded).
+type embeddedRefuser interface {
+	RefuseEmbedded(name string) error
+}
+
+// checkNamedPlugin checks the name a lifecycle command acts on: an invalid
+// name is 400 bad_name, and a module the daemon serves in its own process is
+// 409 module_embedded, before any precondition of the command itself.
+func checkNamedPlugin(pc registry.PluginControl, name string) error {
+	if err := checkPluginName(name); err != nil {
+		return err
+	}
+	if r, ok := pc.(embeddedRefuser); ok {
+		return r.RefuseEmbedded(name)
+	}
+	return nil
+}
+
 // checkPluginName rejects a traversing/invalid name at the CLI layer with a
 // clean 400 (bad_name), before any host primitive runs. This mirrors the
 // primitive-level guard in plugins.Host so a bad name is refused in depth.
@@ -150,7 +169,7 @@ func pluginRm() registry.Command {
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			// Without --force, refuse to remove a running plugin (mirrors
@@ -182,7 +201,7 @@ func pluginRestart() registry.Command {
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			if err := pc.Restart(name); err != nil {
@@ -220,7 +239,7 @@ func pluginToggle(path, summary, route, failCode string, toggle func(registry.Pl
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			res, err := toggle(pc, name)
@@ -254,7 +273,7 @@ func pluginLogs() registry.Command {
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			lines, err := pc.Logs(name, p.IntOr("tail", 200))
@@ -278,7 +297,7 @@ func pluginRoutes() registry.Command {
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			res, err := pc.PluginRoutes(name)
@@ -306,7 +325,7 @@ func pluginAction() registry.Command {
 				return nil, err
 			}
 			name := p.String("name")
-			if err := checkPluginName(name); err != nil {
+			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
 			action := p.String("action")

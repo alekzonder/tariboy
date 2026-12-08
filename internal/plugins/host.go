@@ -923,8 +923,10 @@ func (h *Host) Restart(name string) error {
 }
 
 // StopAll gracefully stops every plugin and waits, so nothing touches the
-// store after the daemon closes it. It stops the embedded modules last
-// (StopEmbedded), so no module token outlives the host.
+// store after the daemon closes it. It leaves the embedded modules to their
+// own stop: the daemon stops each one (StopEmbedded) after the agents' tools
+// sockets close and before the store closes, so an agent's call to it is
+// served until then.
 // It first refuses new work and cancels the root, so a pending rollback restart
 // or watch push exits instead of starting anything; Start returns
 // ErrHostStopping from then on.
@@ -942,7 +944,6 @@ func (h *Host) StopAll() {
 		h.stop(n, "")
 	}
 	h.wg.Wait()
-	h.stopEmbeddedAll()
 }
 
 // Install validates+copies a plugin dir into PluginsDir, records it, and starts it.
