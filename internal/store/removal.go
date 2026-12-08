@@ -91,12 +91,14 @@ func moduleDataNames(modules []ModuleData) []string {
 	return names
 }
 
-// coreRemovalReport is RemovalReport for the core's own data.
+// coreRemovalReport is RemovalReport for the core's own data. A Legacy
+// table is left out: its rows are a module's, and the module's agent_data
+// names them.
 func coreRemovalReport(mode RemoveMode) (deleted, kept []string) {
 	if mode == RemoveModeKeep {
 		kept = []string{"agents (enabled=false)"}
 		for _, at := range AgentTables {
-			if at.Name != "agents" {
+			if at.Name != "agents" && !at.Legacy {
 				kept = append(kept, at.Name)
 			}
 		}
@@ -112,7 +114,9 @@ func coreRemovalReport(mode RemoveMode) (deleted, kept []string) {
 		if parent, ok := CascadeParent[at.Name]; ok {
 			gone[at.Name] = gone[parent]
 		}
-		deleted, kept = reportTable(deleted, kept, at, gone[at.Name])
+		if !at.Legacy {
+			deleted, kept = reportTable(deleted, kept, at, gone[at.Name])
+		}
 	}
 	for _, child := range cascadeOnly() {
 		if gone[CascadeParent[child]] {

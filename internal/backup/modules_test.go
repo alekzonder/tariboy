@@ -46,19 +46,45 @@ func (f *fakeModules) Import(module string, req modproto.ImportRequest) error {
 	return f.importErr[module]
 }
 
-// withLegacy returns the backup table list with the named tables marked
-// Legacy, as Task 16 marks the script tables in store.AgentTables.
-func withLegacy(names ...string) []tableSpec {
-	out := slices.Clone(backupTables)
-	for i := range out {
-		if slices.Contains(names, out[i].name) {
-			out[i].legacy = true
+var scriptTables = []string{"scripts", "script_runs", "script_result_outbox"}
+
+// preModuleTables is the backup table list of a daemon before the scripts
+// module: the core dumped and restored the script tables itself, between
+// schedules and mail.
+func preModuleTables() []tableSpec {
+	var core, scripts []tableSpec
+	for _, ts := range backupTables {
+		if ts.legacy {
+			ts.legacy = false
+			scripts = append(scripts, ts)
+		} else {
+			core = append(core, ts)
 		}
 	}
-	return out
+	slices.SortStableFunc(scripts, func(a, b tableSpec) int {
+		return slices.Index(scriptTables, a.name) - slices.Index(scriptTables, b.name)
+	})
+	mail := len(core) - 1
+	return slices.Concat(core[:mail], scripts, core[mail:])
 }
 
-var scriptTables = []string{"scripts", "script_runs", "script_result_outbox"}
+// oldArchiveMeta is the archive of bot that a daemon before the scripts
+// module wrote: its tables hold the script rows.
+func oldArchiveMeta(t *testing.T, src *store.Store, agentsDir string) (Meta, map[string][]byte) {
+	t.Helper()
+	meta, files := builtMeta(t, src, agentsDir)
+	tables, err := dumpTables(src.DB, "bot", Options{}, preModuleTables())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range scriptTables {
+		if len(tables[name]) == 0 {
+			t.Fatalf("old archive has no %s rows", name)
+		}
+	}
+	meta.Tables = tables
+	return meta, files
+}
 
 func TestBuildWritesModuleSections(t *testing.T) {
 	t.Parallel()
@@ -105,12 +131,13 @@ func TestBuildFailsWhenAModuleCannotExport(t *testing.T) {
 	}
 }
 
-// TestDumpSkipsLegacyTables: once a table is Legacy, its rows belong to a
-// module and the core no longer puts them into an archive.
+// TestDumpSkipsLegacyTables: the script tables are Legacy, so their rows
+// belong to the scripts module and the core no longer puts them into an
+// archive, even while rows remain in the core tables.
 func TestDumpSkipsLegacyTables(t *testing.T) {
 	t.Parallel()
 	s, _ := seed(t)
-	tables, err := dumpTables(s.DB, "bot", Options{}, withLegacy(scriptTables...))
+	tables, err := dumpTables(s.DB, "bot", Options{}, backupTables)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,12 +194,12 @@ func TestRestoreImportsModuleSections(t *testing.T) {
 func TestRestoreRoutesLegacyTablesToTheirModule(t *testing.T) {
 	t.Parallel()
 	src, agentsDir := seed(t)
-	meta, files := builtMeta(t, src, agentsDir) // today's archive: the script tables are in it
+	meta, files := oldArchiveMeta(t, src, agentsDir)
 	arc := archiveWithFiles(t, meta, files)
 	dst := storetest.Open(t)
 	dstAgents := filepath.Join(t.TempDir(), "agents")
 	mods := &fakeModules{available: map[string]bool{"scripts": true}}
-	res, err := restoreWith(bytes.NewReader(arc), dst, dstAgents, RestoreOptions{NewName: "clone", Modules: mods}, withLegacy(scriptTables...))
+	res, err := Restore(bytes.NewReader(arc), dst, dstAgents, RestoreOptions{NewName: "clone", Modules: mods})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,16 +223,26 @@ func TestRestoreRoutesLegacyTablesToTheirModule(t *testing.T) {
 			t.Errorf("legacy %s = %v, want the archive's %v", table, req.LegacyTables[table], meta.Tables[table])
 		}
 	}
+}
 
-	// Without the Legacy mark (today) the core restores the script tables
-	// itself and calls no module.
-	dst2 := storetest.Open(t)
-	mods2 := &fakeModules{available: map[string]bool{"scripts": true}}
-	if _, err := Restore(bytes.NewReader(arc), dst2, filepath.Join(t.TempDir(), "agents"), RestoreOptions{Modules: mods2}); err != nil {
+// TestForcedRestoreDeletesLegacyRows: an overwrite deletes the agent's rows
+// that remain in the legacy tables, as removing the agent does, and writes
+// none; the module imports the archive's data.
+func TestForcedRestoreDeletesLegacyRows(t *testing.T) {
+	t.Parallel()
+	src, agentsDir := seed(t)
+	meta, files := builtMeta(t, src, agentsDir)
+	arc := archiveWithFiles(t, meta, files)
+	if _, err := Restore(bytes.NewReader(arc), src, agentsDir, RestoreOptions{Force: true}); err != nil {
 		t.Fatal(err)
 	}
-	if len(mods2.imports) != 0 || countRows(t, dst2, `SELECT COUNT(*) FROM scripts WHERE agent='bot'`) != 1 {
-		t.Fatalf("imports = %v", mods2.imports)
+	for _, table := range scriptTables {
+		if n := countRows(t, src, `SELECT COUNT(*) FROM `+table+` WHERE agent='bot'`); n != 0 {
+			t.Errorf("%d rows of %s survived the overwrite", n, table)
+		}
+	}
+	if n := countRows(t, src, `SELECT COUNT(*) FROM schedules WHERE agent='bot'`); n != 2 {
+		t.Fatalf("core rows not restored: %d schedules", n)
 	}
 }
 
@@ -215,14 +252,14 @@ func TestRestoreRoutesLegacyTablesToTheirModule(t *testing.T) {
 func TestRestoreSkipsUnavailableModules(t *testing.T) {
 	t.Parallel()
 	src, agentsDir := seed(t)
-	meta, files := builtMeta(t, src, agentsDir)
+	meta, files := oldArchiveMeta(t, src, agentsDir)
 	meta.Modules = map[string]json.RawMessage{"zeta": json.RawMessage(`{}`), "scripts": json.RawMessage(`{}`)}
 	arc := archiveWithFiles(t, meta, files)
 	for name, mods := range map[string]ModuleImporter{"unavailable": &fakeModules{}, "no modules": nil} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dst := storetest.Open(t)
-			res, err := restoreWith(bytes.NewReader(arc), dst, filepath.Join(t.TempDir(), "agents"), RestoreOptions{Modules: mods}, withLegacy(scriptTables...))
+			res, err := Restore(bytes.NewReader(arc), dst, filepath.Join(t.TempDir(), "agents"), RestoreOptions{Modules: mods})
 			if err != nil {
 				t.Fatal(err)
 			}

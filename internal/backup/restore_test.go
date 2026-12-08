@@ -59,14 +59,9 @@ func TestRestoreUnderNewName(t *testing.T) {
 	}
 	// Agent-scoped bus rows were remapped consistently under the new name.
 	assertRemappedBus(t, dst, "clone")
+	// Files named after the agent's ids follow the new name; the script
+	// rows themselves are the scripts module's (its import maps them).
 	wantScriptLog := filepath.Join(agentdir.New(dstAgents, "clone").Root, "scripts", "clone-run-1.log")
-	var restoredScriptLog string
-	if err := dst.DB.QueryRow(`SELECT log_path FROM script_runs WHERE agent='clone'`).Scan(&restoredScriptLog); err != nil {
-		t.Fatalf("query restored script log path: %v", err)
-	}
-	if restoredScriptLog != wantScriptLog {
-		t.Fatalf("restored script log path=%q, want %q", restoredScriptLog, wantScriptLog)
-	}
 	if data, err := os.ReadFile(wantScriptLog); err != nil || string(data) != "script output\n" {
 		t.Fatalf("renamed script run log not restored: data=%q err=%v", data, err)
 	}
@@ -118,30 +113,6 @@ func TestRestoreUnderNewNameRemapsOpaqueIDsOnSameHost(t *testing.T) {
 	}
 	if answerID != replyID || inReplyTo != inID {
 		t.Fatalf("letter refs = answer %q / in_reply_to %q, want %q / %q", answerID, inReplyTo, replyID, inID)
-	}
-}
-
-func TestRestoreRemapsOutboxThatOutlivedRemovedScript(t *testing.T) {
-	src, agentsDir := seed(t)
-	if _, err := src.DB.Exec(`DELETE FROM scripts WHERE agent='bot'`); err != nil {
-		t.Fatal(err)
-	}
-	var arc bytes.Buffer
-	if _, err := Build(&arc, src, agentsDir, "bot", Options{}, clk); err != nil {
-		t.Fatal(err)
-	}
-
-	dstDir := t.TempDir()
-	dst := storetest.Open(t)
-	if _, err := Restore(bytes.NewReader(arc.Bytes()), dst, filepath.Join(dstDir, "agents"), RestoreOptions{NewName: "clone"}); err != nil {
-		t.Fatal(err)
-	}
-	var agentName, runID, key, payload string
-	if err := dst.DB.QueryRow(`SELECT agent,run_id,idempotency_key,payload FROM script_result_outbox`).Scan(&agentName, &runID, &key, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if agentName != "clone" || runID == "bot-run-1" || key != "script-result:"+runID || !strings.Contains(payload, `"run_id":"`+runID+`"`) {
-		t.Fatalf("restored orphan outbox agent=%q run=%q key=%q payload=%q", agentName, runID, key, payload)
 	}
 }
 
@@ -255,34 +226,6 @@ func assertRemappedBus(t *testing.T, s *store.Store, newName string) {
 	if got := q(`SELECT id FROM schedules WHERE agent=? ORDER BY id LIMIT 1`, newName); got != newName+"-sch-a" {
 		t.Fatalf("schedule id not remapped: %q", got)
 	}
-	if got := q(`SELECT id FROM scripts WHERE agent=?`, newName); got != newName+"-scr-1" {
-		t.Fatalf("script id not remapped: %q", got)
-	}
-	var runID, scriptID, logPath string
-	if err := s.DB.QueryRow(`SELECT id,script_id,log_path FROM script_runs WHERE agent=?`, newName).Scan(&runID, &scriptID, &logPath); err != nil {
-		t.Fatalf("query script run: %v", err)
-	}
-	if runID != newName+"-run-1" || scriptID != newName+"-scr-1" {
-		t.Fatalf("script run not remapped: id=%q script_id=%q", runID, scriptID)
-	}
-	if filepath.Base(logPath) != runID+".log" {
-		t.Fatalf("script run log path not remapped: %q", logPath)
-	}
-	var key, outboxScriptID, outboxRunID, payload string
-	if err := s.DB.QueryRow(`SELECT idempotency_key,script_id,run_id,payload FROM script_result_outbox WHERE agent=?`, newName).Scan(&key, &outboxScriptID, &outboxRunID, &payload); err != nil {
-		t.Fatalf("query script result outbox: %v", err)
-	}
-	if key != "script-result:"+runID || outboxScriptID != scriptID || outboxRunID != runID {
-		t.Fatalf("script result outbox not remapped: key=%q script_id=%q run_id=%q", key, outboxScriptID, outboxRunID)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-		t.Fatalf("decode script result payload: %v", err)
-	}
-	decodedLogPath, _ := decoded["log_path"].(string)
-	if decoded["script_id"] != scriptID || decoded["run_id"] != runID || filepath.Base(decodedLogPath) != runID+".log" {
-		t.Fatalf("script result payload not remapped: %+v", decoded)
-	}
 }
 
 func TestRestoreRoundTrip(t *testing.T) {
@@ -322,14 +265,12 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("mail not restored: %d", n)
 	}
-	var runLogPath string
-	if err := dst.DB.QueryRow(`SELECT log_path FROM script_runs WHERE agent='bot'`).Scan(&runLogPath); err != nil {
-		t.Fatalf("script run not restored: %v", err)
+	// The core writes no script rows (the module imports its section) and
+	// unpacks the script logs with the agent's other files.
+	if n := countRows(t, dst, `SELECT COUNT(*) FROM script_runs`); n != 0 {
+		t.Fatalf("core restored %d script runs", n)
 	}
 	wantRunLogPath := filepath.Join(agentdir.New(dstAgents, "bot").Root, "scripts", "bot-run-1.log")
-	if runLogPath != wantRunLogPath {
-		t.Fatalf("script run log path=%q, want %q", runLogPath, wantRunLogPath)
-	}
 	if data, err := os.ReadFile(wantRunLogPath); err != nil || string(data) != "script output\n" {
 		t.Fatalf("script run log not restored: data=%q err=%v", data, err)
 	}
@@ -475,7 +416,6 @@ func TestRestoreCanonicalizesLegacyTimes(t *testing.T) {
 	legacy := []string{
 		"UPDATE schedules SET next_fire_at = \"2026-01-01T00:00:00.123Z\" WHERE id = \"bot-sch-a\"",
 		"UPDATE schedules SET next_fire_at = \"2026-01-01T03:00:00+03:00\" WHERE id = \"bot-sch-b\"",
-		"UPDATE script_runs SET started_at = \"2026-01-01T00:00:01.000000001Z\", finished_at = \"\" WHERE id = \"bot-run-1\"",
 		"UPDATE mail SET created_at = \"2026-01-01T00:00:00Z\" WHERE id = \"bot-mail-in\"",
 	}
 	for _, q := range legacy {
@@ -495,8 +435,6 @@ func TestRestoreCanonicalizesLegacyTimes(t *testing.T) {
 	checks := []struct{ query, want string }{
 		{"SELECT next_fire_at FROM schedules WHERE id = \"bot-sch-a\"", "2026-01-01T00:00:00.123000000Z"},
 		{"SELECT next_fire_at FROM schedules WHERE id = \"bot-sch-b\"", "2026-01-01T00:00:00.000000000Z"},
-		{"SELECT started_at FROM script_runs WHERE id = \"bot-run-1\"", "2026-01-01T00:00:01.000000001Z"},
-		{"SELECT finished_at FROM script_runs WHERE id = \"bot-run-1\"", ""},
 		{"SELECT created_at FROM mail WHERE id = \"bot-mail-in\"", "2026-01-01T00:00:00.000000000Z"},
 		// A column outside the time registry keeps its text.
 		{"SELECT spec FROM schedules WHERE id = \"bot-sch-a\"", "2026-01-01T00:00:00Z"},
