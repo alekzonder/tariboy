@@ -392,13 +392,23 @@ type wrapped struct {
 func (w *wrapped) Error() string { return w.text + ": " + w.err.Error() }
 func (w *wrapped) Unwrap() error { return w.err }
 
+// TestStoppingIsModuleUnavailable: a call that meets the stopping supervisor
+// answers 503 module_unavailable, the code of the gateway's own 503.
+func TestStoppingIsModuleUnavailable(t *testing.T) {
+	t.Parallel()
+	var me modkit.Error
+	if err := publicError("alice", ErrStopping); !errors.As(err, &me) || me.Status != 503 || me.Code != modproto.CodeModuleUnavailable {
+		t.Fatalf("publicError(ErrStopping) = %#v", err)
+	}
+}
+
 // TestCommandsBeforeStartAreUnavailable: until Start has opened the store the
-// commands answer 503 instead of touching nothing.
+// commands answer 503 module_unavailable instead of touching nothing.
 func TestCommandsBeforeStartAreUnavailable(t *testing.T) {
 	t.Parallel()
 	h := New(Config{Version: "0.116.0"}).Handler()
 	status, env := callCommand(t, h, "script.ls", map[string]any{"name": "alice"})
-	if status != 503 || env.Error.Code != "unavailable" {
+	if status != 503 || env.Error.Code != modproto.CodeModuleUnavailable {
 		t.Fatalf("ls = %d %+v", status, env.Error)
 	}
 	if !reflect.DeepEqual(env.Result, json.RawMessage(nil)) {

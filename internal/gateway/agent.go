@@ -22,14 +22,19 @@ const DefaultAgentTimeout = 30 * time.Second
 type agentTable struct {
 	mux     *http.ServeMux
 	targets map[string]moduleAgentRoute // by mux pattern
+	// capabilities are the capabilities the active modules declare.
+	capabilities map[string]bool
 }
 
 // rebuildAgent swaps in a table of the agent routes of the active modules.
 // The caller holds g.mu.
 func (g *Gateway) rebuildAgent() {
-	t := &agentTable{targets: map[string]moduleAgentRoute{}}
+	t := &agentTable{targets: map[string]moduleAgentRoute{}, capabilities: map[string]bool{}}
 	var patterns []string
 	for _, name := range g.activeNames() {
+		for _, c := range g.active[name].manifest.Capabilities {
+			t.capabilities[c] = true
+		}
 		for _, rt := range g.active[name].manifest.API.AgentRoutes {
 			p := rt.Method + " " + rt.Path
 			patterns = append(patterns, p)
@@ -48,13 +53,16 @@ func (g *Gateway) rebuildAgent() {
 // ServeAgent returns the handler of module routes for the tools socket of one
 // agent, with the id of its current iteration ("" for none). The handler
 // serves r when it is an agent route of an active module, or when it is under
-// the path prefix of a module capability (imagecontract.ModuleCapabilityRoutes)
-// whose module is not running, and reports whether it did; it writes nothing
-// otherwise. has is the capability check of the tools server. It fits
-// agentapi.Deps.ModuleRoute.
+// the path prefix of a module capability (imagecontract.ModuleCapabilityRoutes),
+// and reports whether it did; it writes nothing otherwise. Under such a prefix
+// a request no declared route matches is the tools socket's 404 not_found
+// while a module that declares the capability is active, and 503
+// module_unavailable while none is. has is the capability check of the tools
+// server. It fits agentapi.Deps.ModuleRoute.
 func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter, r *http.Request, has func(capability string) bool) bool {
 	return func(w http.ResponseWriter, r *http.Request, has func(capability string) bool) bool {
-		if t := g.agent.Load(); t != nil && t.mux != nil {
+		t := g.agent.Load()
+		if t != nil && t.mux != nil {
 			if _, pattern := t.mux.Handler(r); pattern != "" {
 				if target, ok := t.targets[pattern]; ok {
 					g.serveAgentRoute(w, r, target, agent, iteration, has)
@@ -64,18 +72,27 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 		}
 		for capability, prefix := range imagecontract.ModuleCapabilityRoutes {
 			if strings.HasPrefix(r.URL.Path, prefix) {
-				if !has(capability) {
-					agentapi.WritePluginDisabled(w, capability)
-					return true
-				}
-				api.WriteError(w, g.log, capability, api.UserError{
-					Code: modproto.CodeModuleUnavailable, Status: http.StatusServiceUnavailable,
-					Msg: fmt.Sprintf("capability %s is provided by module %s, which is not installed or not running", capability, capability),
-				})
+				g.serveCapabilityPrefix(w, r, t, capability, has)
 				return true
 			}
 		}
 		return false
+	}
+}
+
+// serveCapabilityPrefix answers a request under the path prefix of a module
+// capability that no active route matched.
+func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, t *agentTable, capability string, has func(string) bool) {
+	switch {
+	case !has(capability):
+		agentapi.WritePluginDisabled(w, capability)
+	case t != nil && t.capabilities[capability]:
+		agentapi.WriteUnknownRoute(w, r)
+	default:
+		api.WriteError(w, g.log, capability, api.UserError{
+			Code: modproto.CodeModuleUnavailable, Status: http.StatusServiceUnavailable,
+			Msg: fmt.Sprintf("capability %s is provided by module %s, which is not installed or not running", capability, capability),
+		})
 	}
 }
 
