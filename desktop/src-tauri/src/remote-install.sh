@@ -56,6 +56,12 @@ fi
 if test "$mode" != activate || test -e "$binary_source/tariboy-scripts" || test -L "$binary_source/tariboy-scripts"; then
   sources="$sources tariboy-scripts"
 fi
+# The scripts module has no link: the daemon discovers it beside its own
+# executable. Releases before it shipped lack it, and activating one of them
+# must still work.
+if test "$mode" != activate || test -e "$binary_source/tariboy-module-scripts"; then
+  sources="$sources tariboy-module-scripts"
+fi
 # Releases before tbox shipped lack it; activating one of them removes the link.
 if test "$mode" != activate || test -e "$binary_source/tbox" || test -L "$binary_source/tbox"; then
   sources="$sources tbox"

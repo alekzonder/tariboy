@@ -253,7 +253,7 @@ pub fn default_bin_dir(getenv: &dyn Fn(&str) -> Option<String>) -> Result<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundle::{BINARIES, MANAGED_LINKS};
+    use crate::bundle::{linked_binaries, BINARIES, MANAGED_LINKS};
 
     fn bundled(dir: &std::path::Path, app: &str) -> PathBuf {
         bundled_with_identifier(dir, app, "app.tariboy.desktop")
@@ -302,12 +302,15 @@ mod tests {
             install_all(&link_dir, &source_dir, &MANAGED_LINKS).unwrap(),
             Outcome::Created
         );
-        for binary in BINARIES {
+        for binary in linked_binaries() {
             assert_eq!(
                 std::fs::read_link(link_dir.join(binary)).unwrap(),
                 source_dir.join(binary)
             );
         }
+        // A module executable is no user command: it gets no link.
+        assert!(!link_dir.join("tariboy-module-scripts").exists());
+        assert!(std::fs::symlink_metadata(link_dir.join("tariboy-module-scripts")).is_err());
         for (name, source) in [
             ("tariboy-tasks", "tariboy-tasks"),
             ("ttasks", "tariboy-tasks"),
@@ -336,7 +339,7 @@ mod tests {
             let new = bundled_set(&dir.path().join("new"), "Tariboy.app");
             let link_dir = dir.path().join("local-bin");
             std::fs::create_dir_all(&link_dir).unwrap();
-            for binary in BINARIES {
+            for binary in linked_binaries() {
                 symlink(&old.join(binary), &link_dir.join(binary)).unwrap();
             }
             std::fs::write(link_dir.join(alias), b"foreign").unwrap();
@@ -344,7 +347,7 @@ mod tests {
                 install_all(&link_dir, &new, &MANAGED_LINKS).unwrap(),
                 Outcome::Occupied { .. }
             ));
-            for binary in BINARIES {
+            for binary in linked_binaries() {
                 assert_eq!(
                     std::fs::read_link(link_dir.join(binary)).unwrap(),
                     old.join(binary)
@@ -361,7 +364,7 @@ mod tests {
         let new = bundled_set(&dir.path().join("new"), "Tariboy.app");
         let link_dir = dir.path().join("local-bin");
         std::fs::create_dir_all(&link_dir).unwrap();
-        for binary in BINARIES {
+        for binary in linked_binaries() {
             symlink(&old.join(binary), &link_dir.join(binary)).unwrap();
         }
         symlink(&old.join("tariboy"), &link_dir.join("ttasks")).unwrap();
@@ -369,7 +372,7 @@ mod tests {
             install_all(&link_dir, &new, &MANAGED_LINKS).unwrap(),
             Outcome::Occupied { .. }
         ));
-        for binary in BINARIES {
+        for binary in linked_binaries() {
             assert_eq!(
                 std::fs::read_link(link_dir.join(binary)).unwrap(),
                 old.join(binary)

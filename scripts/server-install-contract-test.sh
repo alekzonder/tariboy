@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -137,12 +137,18 @@ test -f "$home/.local/lib/tariboy/$version/tariboy-scripts"
 test ! -e "$home/.local/lib/tariboy/$version/tscripts"
 test -f "$home/.local/lib/tariboy/$version/tbox"
 grep -q ' tbox$' "$home/.local/lib/tariboy/$version/SHA256SUMS"
+# The scripts module is a payload file beside tariboyd, covered by the
+# checksums, and has no link: it is not a user command.
+test -f "$home/.local/lib/tariboy/$version/tariboy-module-scripts"
+test -x "$home/.local/lib/tariboy/$version/tariboy-module-scripts"
+grep -q ' tariboy-module-scripts$' "$home/.local/lib/tariboy/$version/SHA256SUMS"
+test ! -e "$home/.local/bin/tariboy-module-scripts" && test ! -L "$home/.local/bin/tariboy-module-scripts"
 
 # A pre-Tasks release has neither the Tasks, the mail, the scripts nor the tbox
 # payload nor their aliases. Reactivation removes the newer managed names, and
 # selecting the new release again restores them.
 old_release="$home/.local/lib/tariboy/old"
-rm "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tbox"
+rm "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
 printf 'old\n' >"$old_release/VERSION"
 (cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram >SHA256SUMS)
 if HOME="$home" PATH="$tools:$PATH" TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/tariboy-shim" \

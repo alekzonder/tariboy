@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 /// It remains separate from CARGO_PKG_VERSION so bundled payloads and the
 /// running daemon are checked against the same release value.
 pub const VERSION: &str = env!("TARIBOY_VERSION");
-pub const BINARIES: [&str; 8] = [
+pub const BINARIES: [&str; 9] = [
     "tariboyd",
     "tariboy",
     "tariboy-tasks",
     "tariboy-mail",
     "tariboy-scripts",
+    "tariboy-module-scripts",
     "tariboy-shim",
     "tariboy-plugin-telegram",
     "tbox",
@@ -68,6 +69,15 @@ pub const MANAGED_LINKS: [ManagedLink; 11] = [
         source: "tbox",
     },
 ];
+/// The payload files that have a managed link. The module executables sit beside
+/// tariboyd, where the daemon discovers them, and are no user commands.
+#[cfg(test)]
+pub fn linked_binaries() -> Vec<&'static str> {
+    BINARIES
+        .into_iter()
+        .filter(|name| MANAGED_LINKS.iter().any(|link| link.source == *name))
+        .collect()
+}
 const VERSION_FILE: &str = "VERSION";
 
 /// server_archive names the release archive for an SSH server reporting
