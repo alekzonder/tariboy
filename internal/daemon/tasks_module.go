@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -44,26 +45,27 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	listening := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- modkit.Serve(sctx, m.Module, nil, modkit.ServeConfig{
+	srv := runEmbeddedServer(func() error {
+		return modkit.Serve(sctx, m.Module, nil, modkit.ServeConfig{
 			Name: env.Name, Socket: env.Socket, Workdir: env.Workdir,
 			DaemonSocket: env.DaemonSocket, Token: env.Token,
 			OnListening: func() { close(listening) },
 		})
-	}()
+	})
 	stop = func() {
+		srv.markStopping()
 		pl.host.StopEmbedded(tasksmodule.Name)
 		cancel()
-		if err := <-done; err != nil {
+		if err := srv.wait(); err != nil {
 			proc.log.Warn("tasks module stop", "err", err)
 		}
 	}
 	select {
 	case <-listening:
-	case err := <-done:
+	case <-srv.finished:
 		cancel()
 		pl.host.StopEmbedded(tasksmodule.Name)
+		err := srv.err
 		if err == nil {
 			err = errors.New("stopped before it listened")
 		}
@@ -73,6 +75,12 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		stop()
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
+	// A server that ends on its own leaves every task route answering 503:
+	// say so in the log and withdraw the module, so plugin.ls shows it.
+	go srv.watch(func(err error) {
+		proc.log.Error("embedded module server stopped", "scope", "tasks-module", "module", tasksmodule.Name, "err", err)
+		pl.host.StopEmbedded(tasksmodule.Name)
+	})
 	if proc.onTasksModule != nil {
 		proc.onTasksModule(env)
 	}
@@ -95,5 +103,54 @@ func taskUsage(st *store.Store) func(agent, since, until string) ([]tasksmodule.
 			})
 		}
 		return out, nil
+	}
+}
+
+// embeddedServer is the server goroutine of an embedded module.
+type embeddedServer struct {
+	// finished is closed once serve has returned; err is its result.
+	finished chan struct{}
+	err      error
+	// stopping is closed by markStopping, before the daemon ends the server.
+	stopping chan struct{}
+	once     sync.Once
+}
+
+// runEmbeddedServer runs serve in a goroutine.
+func runEmbeddedServer(serve func() error) *embeddedServer {
+	s := &embeddedServer{finished: make(chan struct{}), stopping: make(chan struct{})}
+	go func() {
+		s.err = serve()
+		close(s.finished)
+	}()
+	return s
+}
+
+// markStopping records that the daemon is ending the server.
+func (s *embeddedServer) markStopping() { s.once.Do(func() { close(s.stopping) }) }
+
+// wait waits for serve to return and returns its result.
+func (s *embeddedServer) wait() error {
+	<-s.finished
+	return s.err
+}
+
+// watch calls died with the result of serve when serve returns before
+// markStopping, and returns without calling it once the daemon stops the
+// server.
+func (s *embeddedServer) watch(died func(error)) {
+	select {
+	case <-s.finished:
+		select {
+		case <-s.stopping:
+			return
+		default:
+		}
+		err := s.err
+		if err == nil {
+			err = errors.New("the module server returned")
+		}
+		died(err)
+	case <-s.stopping:
 	}
 }

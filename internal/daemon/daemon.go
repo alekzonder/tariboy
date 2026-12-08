@@ -230,16 +230,17 @@ func Run(ctx context.Context, o Options) error {
 	pl := buildPlugins(proc, c)
 	mg := buildManager(ctx, o, proc, c, tk, px, pl)
 	// The tasks module is registered before the plugins start and serves
-	// before the listeners bind. Its stop goes on the stack after the
-	// workers': it runs after the listeners close and before the task
-	// workers and the store stop.
+	// before the listeners bind. It serves the operator listeners and the
+	// agents' tools sockets, which the manager closes, so its stop goes on
+	// the stack before the manager's: it runs after every listener has
+	// closed and before the store closes.
 	stopTasks, err := startTasksModule(ctx, proc, c, tk, pl)
 	if err != nil {
 		return err
 	}
+	stack.push("tasks-module", stopTasks)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
-	stack.push("tasks-module", stopTasks)
 	return serve(ctx, o, proc, c, px, pl, mg, &stack)
 }
 

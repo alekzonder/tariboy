@@ -65,10 +65,9 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	return env, nil
 }
 
-// reserveEmbedded enters m in the embedded table. StopAll is checked again
-// after the entry is in: a StopAll that took its snapshot of the table before
-// the entry went in has set stopping by then, so the entry is taken out
-// again instead of keeping a token StopAll never revokes.
+// reserveEmbedded enters m in the embedded table. A host that StopAll has
+// begun to stop takes no new module; stopping is checked again after the
+// entry is in, so a StopAll that ran meanwhile takes the entry out again.
 func (h *Host) reserveEmbedded(m Manifest) (*embeddedModule, error) {
 	if h.isStopping() {
 		return nil, ErrHostStopping
@@ -134,7 +133,7 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 		return EmbeddedEnv{}, err
 	}
 	h.embeddedMu.Lock()
-	stopped := e.stopped // StopAll ran meanwhile
+	stopped := e.stopped // StopEmbedded ran meanwhile
 	if !stopped {
 		e.token = tok
 	}
@@ -236,20 +235,6 @@ func (h *Host) StopEmbedded(name string) {
 	}
 }
 
-// stopEmbeddedAll stops every embedded module: at daemon stop no module token
-// outlives the host.
-func (h *Host) stopEmbeddedAll() {
-	h.embeddedMu.Lock()
-	names := make([]string, 0, len(h.embedded))
-	for name := range h.embedded {
-		names = append(names, name)
-	}
-	h.embeddedMu.Unlock()
-	for _, name := range names {
-		h.StopEmbedded(name)
-	}
-}
-
 // isStopping reports whether StopAll has begun.
 func (h *Host) isStopping() bool {
 	h.mu.Lock()
@@ -267,6 +252,13 @@ func (h *Host) embeddedState(name string) (m Manifest, running, ok bool) {
 		return Manifest{}, false, false
 	}
 	return e.manifest, e.running, true
+}
+
+// RefuseEmbedded is ErrEmbedded(name) when name is an embedded module, else
+// nil. The plugin commands check it first, so a command that names the
+// embedded module answers 409 module_embedded before its own preconditions.
+func (h *Host) RefuseEmbedded(name string) error {
+	return h.refuseEmbedded(name)
 }
 
 // isEmbedded reports whether name is an embedded module.

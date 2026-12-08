@@ -1,0 +1,836 @@
+{
+  "activity": {
+    "args": [
+      {
+        "default": null,
+        "flag": "since",
+        "help": "RFC 3339 time (inclusive lower bound)",
+        "name": "since",
+        "repeatable": false,
+        "required": false,
+        "short": "s",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "flag": "until",
+        "help": "RFC 3339 time (exclusive upper bound)",
+        "name": "until",
+        "repeatable": false,
+        "required": false,
+        "short": "u",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "flag": "agent",
+        "help": "only this agent's work",
+        "name": "agent",
+        "repeatable": false,
+        "required": false,
+        "short": "a",
+        "type": "string"
+      }
+    ],
+    "http": {
+      "method": "GET",
+      "path": "/api/task-activity"
+    },
+    "summary": "Summarize work on tasks in a time window"
+  },
+  "events": {
+    "args": [
+      {
+        "default": null,
+        "flag": "key",
+        "help": "Resource key",
+        "name": "key",
+        "repeatable": false,
+        "required": true,
+        "short": "",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "flag": "after",
+        "help": "Resume after sequence",
+        "name": "after",
+        "repeatable": false,
+        "required": false,
+        "short": "",
+        "type": "int"
+      },
+      {
+        "default": null,
+        "flag": "limit",
+        "help": "Maximum events",
+        "name": "limit",
+        "repeatable": false,
+        "required": false,
+        "short": "",
+        "type": "int"
+      }
+    ],
+    "http": {
+      "method": "GET",
+      "path": "/api/tasks/{key}/events"
+    },
+    "summary": "List task events"
+  },
+  "principals": {
+    "args": [],
+    "http": {
+      "method": "GET",
+      "path": "/api/task-principals"
+    },
+    "summary": "List task principals"
+  },
+  "queue": {
+    "create": {
+      "args": [
+        {
+          "default": null,
+          "flag": "prefix",
+          "help": "Queue key prefix",
+          "name": "prefix",
+          "repeatable": false,
+          "required": true,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "name",
+          "help": "Queue name",
+          "name": "name",
+          "repeatable": false,
+          "required": true,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "description",
+          "help": "Queue description",
+          "name": "description",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "owners",
+          "help": "Owner agents, comma-separated or a list",
+          "name": "owners",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "responsible-agent",
+          "help": "Responsible agent",
+          "name": "responsible_agent",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/task-queues"
+      },
+      "summary": "Create a task queue"
+    },
+    "env": {
+      "ls": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/env"
+        },
+        "summary": "List the plain env vars of a queue with their values"
+      },
+      "rm": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "key",
+            "help": "Resource key",
+            "name": "key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "DELETE",
+          "path": "/api/task-queues/{queue}/env/{key}"
+        },
+        "summary": "Remove a plain queue env var"
+      },
+      "set": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "key",
+            "help": "Resource key",
+            "name": "key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "value",
+            "help": "Env value, stored as given; the CLI also takes it as the third argument or reads stdin",
+            "name": "value",
+            "repeatable": false,
+            "required": false,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "PUT",
+          "path": "/api/task-queues/{queue}/env/{key}"
+        },
+        "summary": "Set a plain queue env var for workflow scripts"
+      },
+      "summary": "Store plain env vars that workflow scripts of a queue receive (operator-only)"
+    },
+    "get": {
+      "args": [
+        {
+          "default": null,
+          "flag": "prefix",
+          "help": "Resource prefix",
+          "name": "prefix",
+          "repeatable": false,
+          "required": true,
+          "short": "",
+          "type": "string"
+        }
+      ],
+      "http": {
+        "method": "GET",
+        "path": "/api/task-queues/{prefix}"
+      },
+      "summary": "Inspect a task queue"
+    },
+    "list": {
+      "args": [],
+      "http": {
+        "method": "GET",
+        "path": "/api/task-queues"
+      },
+      "summary": "List task queues"
+    },
+    "pool": {
+      "delete": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "pool",
+            "help": "Resource pool",
+            "name": "pool",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "revision",
+            "help": "Expected current revision",
+            "name": "revision",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "int"
+          },
+          {
+            "default": null,
+            "flag": "idempotency-key",
+            "help": "Stable retry key",
+            "name": "idempotency_key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "DELETE",
+          "path": "/api/task-queues/{queue}/pools/{pool}"
+        },
+        "summary": "Delete a logical workflow pool the queue no longer uses"
+      },
+      "get": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "pool",
+            "help": "Resource pool",
+            "name": "pool",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/pools/{pool}"
+        },
+        "summary": "Inspect a logical workflow pool"
+      },
+      "list": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/pools"
+        },
+        "summary": "List logical workflow pools"
+      },
+      "set": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "pool",
+            "help": "Resource pool",
+            "name": "pool",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "agents",
+            "help": "Explicit agent names",
+            "name": "agents",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "revision",
+            "help": "Expected current revision (zero for a new pool)",
+            "name": "revision",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "int"
+          },
+          {
+            "default": null,
+            "flag": "idempotency-key",
+            "help": "Stable retry key",
+            "name": "idempotency_key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "PATCH",
+          "path": "/api/task-queues/{queue}/pools/{pool}"
+        },
+        "summary": "Bind agents to a logical workflow pool"
+      },
+      "summary": "Bind existing agents to named queue pools, or delete a pool (operator-only)"
+    },
+    "secret": {
+      "ls": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/secrets"
+        },
+        "summary": "List the keys of a queue's secrets and the required ones the global env holds"
+      },
+      "rm": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "key",
+            "help": "Resource key",
+            "name": "key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "DELETE",
+          "path": "/api/task-queues/{queue}/secrets/{key}"
+        },
+        "summary": "Remove a queue secret"
+      },
+      "set": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "key",
+            "help": "Resource key",
+            "name": "key",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "value",
+            "help": "Secret value, stored as given; the CLI reads stdin when --value is absent",
+            "name": "value",
+            "repeatable": false,
+            "required": false,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "PUT",
+          "path": "/api/task-queues/{queue}/secrets/{key}"
+        },
+        "summary": "Set a queue secret for workflow scripts"
+      },
+      "summary": "Store secrets that workflow scripts of a queue receive (operator-only)"
+    },
+    "source": {
+      "log": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "id",
+            "help": "Resource id",
+            "name": "id",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "max-bytes",
+            "help": "Largest log tail to return in bytes (default 65536, maximum 1048576)",
+            "name": "max_bytes",
+            "repeatable": false,
+            "required": false,
+            "short": "",
+            "type": "int"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/source-runs/{id}/log"
+        },
+        "summary": "Read the tail of a workflow source run's log"
+      },
+      "ls": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/sources"
+        },
+        "summary": "List the workflow sources of a queue and their recent runs"
+      },
+      "summary": "Inspect the workflow sources that create tasks in a queue (operator-only)"
+    },
+    "summary": "Manage task queues, owners, and agent pools (operator-only)",
+    "trigger": {
+      "create": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "pattern",
+            "help": "Sender glob a letter to the queue must match, such as plugin:* or plugin:telegram",
+            "name": "pattern",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "correlation-key",
+            "help": "Value the letter's data.correlation_key must equal",
+            "name": "correlation_key",
+            "repeatable": false,
+            "required": false,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "action",
+            "help": "Declared workflow trigger action",
+            "name": "action",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "POST",
+          "path": "/api/task-queues/{queue}/workflow-triggers"
+        },
+        "summary": "Create a queue workflow trigger"
+      },
+      "delete": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "id",
+            "help": "Resource id",
+            "name": "id",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "int"
+          }
+        ],
+        "http": {
+          "method": "DELETE",
+          "path": "/api/task-queues/{queue}/workflow-triggers/{id}"
+        },
+        "summary": "Delete a queue workflow trigger"
+      },
+      "list": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/workflow-triggers"
+        },
+        "summary": "List queue workflow triggers"
+      },
+      "summary": "Manage external events that create tasks (operator-only)"
+    },
+    "update": {
+      "args": [
+        {
+          "default": null,
+          "flag": "prefix",
+          "help": "Resource prefix",
+          "name": "prefix",
+          "repeatable": false,
+          "required": true,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "name",
+          "help": "Queue name",
+          "name": "name",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "description",
+          "help": "Queue description",
+          "name": "description",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "owners",
+          "help": "Owner agents, comma-separated or a list",
+          "name": "owners",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "responsible-agent",
+          "help": "Responsible agent",
+          "name": "responsible_agent",
+          "repeatable": false,
+          "required": false,
+          "short": "",
+          "type": "string"
+        },
+        {
+          "default": null,
+          "flag": "revision",
+          "help": "Expected current revision",
+          "name": "revision",
+          "repeatable": false,
+          "required": true,
+          "short": "",
+          "type": "int"
+        }
+      ],
+      "http": {
+        "method": "PATCH",
+        "path": "/api/task-queues/{prefix}"
+      },
+      "summary": "Update a task queue"
+    },
+    "workflow": {
+      "clear": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "revision",
+            "help": "Expected current binding revision",
+            "name": "revision",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "int"
+          }
+        ],
+        "http": {
+          "method": "DELETE",
+          "path": "/api/task-queues/{queue}/workflow"
+        },
+        "summary": "Unbind the workflow image from a queue"
+      },
+      "get": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          }
+        ],
+        "http": {
+          "method": "GET",
+          "path": "/api/task-queues/{queue}/workflow"
+        },
+        "summary": "Show the workflow image a queue is bound to"
+      },
+      "set": {
+        "args": [
+          {
+            "default": null,
+            "flag": "queue",
+            "help": "Resource queue",
+            "name": "queue",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "ref",
+            "help": "Workflow image reference, name:tag",
+            "name": "ref",
+            "repeatable": false,
+            "required": true,
+            "short": "",
+            "type": "string"
+          },
+          {
+            "default": null,
+            "flag": "revision",
+            "help": "Expected current binding revision (zero for a new binding)",
+            "name": "revision",
+            "repeatable": false,
+            "required": false,
+            "short": "",
+            "type": "int"
+          }
+        ],
+        "http": {
+          "method": "PUT",
+          "path": "/api/task-queues/{queue}/workflow"
+        },
+        "summary": "Bind a workflow image to a queue"
+      },
+      "summary": "Bind a workflow image to a queue (operator-only)"
+    }
+  }
+}
