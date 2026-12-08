@@ -166,8 +166,19 @@ type EventsResponse struct {
 
 // HandoverResponse is one page of a legacy table.
 type HandoverResponse struct {
-	// Rows are the table rows as column maps.
+	// Rows are the table rows of the page as column maps, in rowid order.
 	Rows []map[string]any `json:"rows"`
-	// Done tells that no rows are left.
+	// Done tells that the table was handed over: it gives no rows any more.
 	Done bool `json:"done"`
+	// Next is the cursor of the next page (its after): the rowid of the last
+	// row of this page, or the requested after when the page has no rows.
+	Next int64 `json:"next"`
+	// More tells that rows follow this page.
+	More bool `json:"more"`
 }
+
+// Handover paging: the default and the largest page size of GET handover.
+const (
+	HandoverDefaultLimit = 1000
+	HandoverMaxLimit     = 5000
+)

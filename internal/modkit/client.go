@@ -42,8 +42,10 @@ type Core interface {
 	// Events reads the events after a cursor, waiting up to wait (whole
 	// seconds, at most 25) when there are none.
 	Events(ctx context.Context, after int64, types []string, wait time.Duration) ([]modproto.Event, error)
-	// Handover reads a page of a legacy table the module takes over.
-	Handover(ctx context.Context, table string) (modproto.HandoverResponse, error)
+	// Handover reads a page of a legacy table the module takes over: at most
+	// limit rows (1 to modproto.HandoverMaxLimit) after the cursor after (the
+	// Next of the previous page, 0 for the first).
+	Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error)
 	// HandoverDone marks a legacy table as taken over.
 	HandoverDone(ctx context.Context, table string) error
 }
@@ -211,9 +213,12 @@ func (c *Client) Events(ctx context.Context, after int64, types []string, wait t
 }
 
 // Handover implements Core.
-func (c *Client) Handover(ctx context.Context, table string) (modproto.HandoverResponse, error) {
+func (c *Client) Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
+	q := url.Values{}
+	q.Set("after", strconv.FormatInt(after, 10))
+	q.Set("limit", strconv.Itoa(limit))
 	var out modproto.HandoverResponse
-	err := c.do(ctx, callTimeout, http.MethodGet, "handover/"+url.PathEscape(table), nil, &out)
+	err := c.do(ctx, callTimeout, http.MethodGet, "handover/"+url.PathEscape(table)+"?"+q.Encode(), nil, &out)
 	return out, err
 }
 

@@ -29,6 +29,11 @@ type fakeCore struct {
 	// handoverErr and doneErr are returned by the next call for the table, once.
 	handoverErr map[string]error
 	doneErr     map[string]error
+	// pageLimits records the limit of every Handover call.
+	pageLimits []int
+	// pageErr is returned once by the next Handover call for a page after
+	// the first one.
+	pageErr error
 
 	// Mail, agents, runtime and events.
 	sentMail []modproto.MailSendRequest
@@ -161,19 +166,29 @@ func (f *fakeCore) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakeCore) Handover(_ context.Context, table string) (modproto.HandoverResponse, error) {
+// Handover pages the rows like the daemon: after is the position of the
+// last row handed out (the fake's rowid is the position plus one).
+func (f *fakeCore) Handover(_ context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("Handover " + table)
+	f.pageLimits = append(f.pageLimits, limit)
 	if err := f.handoverErr[table]; err != nil {
 		delete(f.handoverErr, table)
 		return modproto.HandoverResponse{}, err
 	}
+	if err := f.pageErr; err != nil && after > 0 {
+		f.pageErr = nil
+		return modproto.HandoverResponse{}, err
+	}
 	if f.done[table] {
 		// Like the daemon: a table that was handed over gives no rows.
-		return modproto.HandoverResponse{Rows: []map[string]any{}, Done: true}, nil
+		return modproto.HandoverResponse{Rows: []map[string]any{}, Done: true, Next: after}, nil
 	}
-	return modproto.HandoverResponse{Rows: f.rows[table]}, nil
+	rows := f.rows[table]
+	start := min(int(after), len(rows))
+	end := min(start+limit, len(rows))
+	return modproto.HandoverResponse{Rows: rows[start:end], Next: int64(end), More: end < len(rows)}, nil
 }
 
 func (f *fakeCore) HandoverDone(_ context.Context, table string) error {

@@ -73,6 +73,12 @@
           "done": {
             "type": "boolean"
           },
+          "more": {
+            "type": "boolean"
+          },
+          "next": {
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "type": "object"
@@ -82,7 +88,9 @@
         },
         "required": [
           "rows",
-          "done"
+          "done",
+          "next",
+          "more"
         ],
         "type": "object"
       },
@@ -683,6 +691,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Cursor: return rows with a greater rowid; the next of the previous page. Default 0.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Most rows to return, 1 to 5000; default 1000.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -751,7 +777,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Read a legacy table the module takes over",
+        "summary": "Read a page of a legacy table the module takes over",
         "x-permission": ""
       }
     },

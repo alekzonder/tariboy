@@ -14,8 +14,8 @@ import (
 
 // Handover reads the legacy tables a module takes over.
 type Handover interface {
-	// Rows returns every row of the table.
-	Rows(table string) ([]map[string]any, error)
+	// Rows returns at most limit rows of the table after the rowid after.
+	Rows(table string, after int64, limit int) (store.HandoverPage, error)
 	// Done reports whether the table was handed over.
 	Done(table string) (bool, error)
 	// MarkDone records that module took the table over; a repeat is a no-op.
@@ -36,8 +36,8 @@ func NewStoreHandover(db *sql.DB, clock func() time.Time) Handover {
 	return storeHandover{db: db, clock: clock}
 }
 
-func (h storeHandover) Rows(table string) ([]map[string]any, error) {
-	return store.HandoverRows(h.db, table)
+func (h storeHandover) Rows(table string, after int64, limit int) (store.HandoverPage, error) {
+	return store.HandoverRows(h.db, table, after, limit)
 }
 
 func (h storeHandover) Done(table string) (bool, error) { return store.HandoverDone(h.db, table) }
@@ -56,8 +56,9 @@ func (a *API) handoverAllowed(w http.ResponseWriter, table string, id plugins.Id
 	return false
 }
 
-// getHandover is GET handover/{table}: every row once, or no rows and done
-// after the module marked the table done.
+// getHandover is GET handover/{table}?after=&limit=: a page of rows after
+// the rowid after, or no rows and done after the module marked the table
+// done.
 func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	if a.cfg.Handover == nil {
 		unavailable(w, "handover")
@@ -65,6 +66,15 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 	}
 	table := r.PathValue("table")
 	if !a.handoverAllowed(w, table, id) {
+		return
+	}
+	q := r.URL.Query()
+	after, ok := cursorParam(w, q.Get("after"))
+	if !ok {
+		return
+	}
+	limit, ok := intParam(w, q.Get("limit"), "limit", modproto.HandoverDefaultLimit, 1, modproto.HandoverMaxLimit)
+	if !ok {
 		return
 	}
 	done, err := a.cfg.Handover.Done(table)
@@ -76,15 +86,15 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		api.WriteOK(w, modproto.HandoverResponse{Rows: []map[string]any{}, Done: true})
 		return
 	}
-	rows, err := a.cfg.Handover.Rows(table)
+	page, err := a.cfg.Handover.Rows(table, after, limit)
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
 		return
 	}
-	if rows == nil {
-		rows = []map[string]any{}
+	if page.Rows == nil {
+		page.Rows = []map[string]any{}
 	}
-	api.WriteOK(w, modproto.HandoverResponse{Rows: rows})
+	api.WriteOK(w, modproto.HandoverResponse{Rows: page.Rows, Next: page.Next, More: page.More})
 }
 
 // postHandoverDone is POST handover/{table}/done. It is idempotent.

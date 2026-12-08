@@ -389,8 +389,8 @@ the process ends.
 | `GET agents/{name}` | `agents.read` | — | `{name, enabled, group, image}` |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
-| `GET handover/{table}` | — | — | `{rows, done}` |
-| `POST handover/{table}/done` | — | — | `{rows: [], done: true}` |
+| `GET handover/{table}` | — | Query `after`, `limit` | `{rows, done, next, more}` |
+| `POST handover/{table}/done` | — | — | `{rows: [], done: true, next: 0, more: false}` |
 
 Paths are relative to `/api/module/v1/`.
 
@@ -552,17 +552,30 @@ table only when its manifest's `legacy_tables` and this list both name it;
 otherwise the handover routes answer `403 forbidden`. Only a core module may
 declare `legacy_tables`.
 
+`GET handover/{table}` returns one page of rows in `rowid` order. The query
+parameter `after` is a cursor: the page holds the rows with a `rowid` greater
+than it (default `0`). `limit` is the most rows of a page, from 1 to 5000
+(default 1000); another value of either parameter is `400 bad_request`. The
+answer is `{"rows": [...], "done": false, "next": N, "more": true|false}`:
+`next` is the `rowid` of the page's last row, the `after` of the next page
+(the request's `after` when the page is empty), and `more` tells that rows
+follow.
+
 The handover runs once:
 
-1. `GET handover/{table}` returns every row as `{"rows": [...], "done": false}`.
-2. The module writes the rows and its own mark that the table was taken over,
-   in one transaction.
+1. The module reads the pages, from `after=0` on with each page's `next`,
+   until `more` is false.
+2. The module writes the rows of every page and its own mark that the table
+   was taken over, in one transaction. It holds one page in memory at a time.
 3. The module calls `POST handover/{table}/done`. The core records the table in
    `module_handover`.
 
-After that, `GET handover/{table}` returns `{"rows": [], "done": true}`. A
-failure between steps 2 and 3 is safe: at the next start the module sees its
-mark and only repeats step 3, which is idempotent.
+After that, `GET handover/{table}` returns
+`{"rows": [], "done": true, "next": <after>, "more": false}`. A failure before
+the commit of step 2 leaves nothing of the table imported, and the next start
+reads it again from the first page. A failure between steps 2 and 3 is safe:
+at the next start the module sees its mark and only repeats step 3, which is
+idempotent.
 
 The core does not read, show, run or back up the rows of a legacy table. It
 deletes an agent's rows when the agent is removed with `remove` or `purge`

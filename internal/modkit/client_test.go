@@ -200,3 +200,22 @@ func TestCoreErrorCarriesDetails(t *testing.T) {
 		t.Fatalf("err = %#v", err)
 	}
 }
+
+// Handover asks for a page with the cursor and the limit as query values and
+// decodes next and more.
+func TestClientHandoverSendsCursorAndLimit(t *testing.T) {
+	t.Parallel()
+	got := make(chan string, 1)
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.URL.Path + "?" + r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"rows":[{"id":"a"}],"done":false,"next":7,"more":true}}`)
+	}))
+	page, err := NewClient(sock, "t").Handover(context.Background(), "script_runs", 3, 500)
+	if err != nil || len(page.Rows) != 1 || page.Next != 7 || !page.More {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if q := <-got; q != "/api/module/v1/handover/script_runs?after=3&limit=500" {
+		t.Fatalf("request = %s", q)
+	}
+}
