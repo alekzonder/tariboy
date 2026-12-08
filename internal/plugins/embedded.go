@@ -2,7 +2,6 @@ package plugins
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,6 +25,13 @@ type embeddedModule struct {
 	manifest Manifest
 	token    string
 	running  bool
+	// active is set once OnModuleState(m, true) succeeded: the manifest is
+	// active in the gateway until StopEmbedded withdraws it.
+	active bool
+	// down is set by MarkEmbeddedDown: the server ended on its own, the
+	// token is revoked and the module cannot serve again, but its manifest
+	// stays active.
+	down bool
 	// stopped is set by StopEmbedded: the token is revoked and the module
 	// cannot serve again until AddEmbedded registers it anew.
 	stopped bool
@@ -39,10 +45,11 @@ func ErrEmbedded(name string) error {
 
 // AddEmbedded registers a module the daemon serves in its own process. It
 // validates m as a core module's manifest, makes the socket directory
-// (HostConfig.EmbeddedSocketDir) exist with mode 0700, removes a stale socket
-// file a crashed daemon left at <dir>/<name>.sock, creates the working
+// (HostConfig.EmbeddedSocketDir) exist with mode 0700, creates the working
 // directory <plugins>/<name>/embedded with mode 0700, and mints the module
-// token. The module is not running yet. A socket path over the OS limit is
+// token. A file at <dir>/<name>.sock is left alone: modkit.Serve removes a
+// stale one after it took the module lock, so a daemon that starts while
+// another still drains never unlinks the other's live socket. The module is not running yet. A socket path over the OS limit is
 // refused with the error of paths.BindableSocketPath.
 //
 // The record and the files of an operator plugin of the same name are left
@@ -126,9 +133,9 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	if err := privateDir(h.cfg.EmbeddedSocketDir); err != nil {
 		return EmbeddedEnv{}, err
 	}
-	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return EmbeddedEnv{}, err
-	}
+	// A socket file at sock is left alone: it may be the live socket of a
+	// daemon that still drains. modkit.Serve removes a stale one once it
+	// holds the module lock.
 	workdir := h.embeddedWorkdir(name)
 	if err := os.MkdirAll(workdir, 0o700); err != nil {
 		return EmbeddedEnv{}, err
@@ -211,6 +218,9 @@ func (h *Host) ServeEmbedded(name string) error {
 	case e.stopped:
 		h.embeddedMu.Unlock()
 		return fmt.Errorf("embedded module %s is stopped", name)
+	case e.down:
+		h.embeddedMu.Unlock()
+		return fmt.Errorf("embedded module %s is down", name)
 	case e.running:
 		h.embeddedMu.Unlock()
 		return nil
@@ -219,20 +229,46 @@ func (h *Host) ServeEmbedded(name string) error {
 	e.running = true
 	m := e.manifest
 	h.embeddedMu.Unlock()
-	if h.cfg.OnModuleState == nil {
-		return nil
+	if h.cfg.OnModuleState != nil {
+		if err := h.cfg.OnModuleState(m, true); err != nil {
+			h.embeddedMu.Lock()
+			e.running = false
+			h.embeddedMu.Unlock()
+			return err
+		}
 	}
-	if err := h.cfg.OnModuleState(m, true); err != nil {
-		h.embeddedMu.Lock()
-		e.running = false
-		h.embeddedMu.Unlock()
-		return err
-	}
+	h.embeddedMu.Lock()
+	e.active = true
+	h.embeddedMu.Unlock()
 	return nil
 }
 
-// StopEmbedded withdraws the module (OnModuleState(m, false)), revokes its
-// token and marks it stopped. An unknown name is a no-op.
+// MarkEmbeddedDown records that the server of the embedded module name ended
+// on its own: the module is no longer running and its token is revoked, but
+// its manifest stays active, so the gateway answers its routes 503
+// module_unavailable, as for any installed module that does not answer, and
+// the listing shows it stopped. It cannot serve again; StopEmbedded still
+// withdraws it. An unknown, down or stopped name is a no-op.
+func (h *Host) MarkEmbeddedDown(name string) {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	h.embeddedMu.Lock()
+	e := h.embedded[name]
+	if e == nil || e.stopped || e.down {
+		h.embeddedMu.Unlock()
+		return
+	}
+	tok := e.token
+	e.token, e.running, e.down = "", false, true
+	h.embeddedMu.Unlock()
+	if tok != "" {
+		h.cfg.Tokens.Revoke(tok)
+	}
+}
+
+// StopEmbedded withdraws the module (OnModuleState(m, false)) when its
+// manifest is active, revokes its token and marks it stopped. It also
+// withdraws a module MarkEmbeddedDown marked. An unknown name is a no-op.
 func (h *Host) StopEmbedded(name string) {
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
@@ -242,16 +278,16 @@ func (h *Host) StopEmbedded(name string) {
 		h.embeddedMu.Unlock()
 		return
 	}
-	running, m := e.running, e.manifest
+	active, m := e.active, e.manifest
 	h.embeddedMu.Unlock()
-	if running && h.cfg.OnModuleState != nil {
+	if active && h.cfg.OnModuleState != nil {
 		if err := h.cfg.OnModuleState(m, false); err != nil {
 			h.cfg.Log.Warn("module withdraw failed", "plugin", name, "err", err)
 		}
 	}
 	h.embeddedMu.Lock()
 	tok := e.token
-	e.token, e.running, e.stopped = "", false, true
+	e.token, e.running, e.active, e.stopped = "", false, false, true
 	h.embeddedMu.Unlock()
 	if tok != "" {
 		h.cfg.Tokens.Revoke(tok)

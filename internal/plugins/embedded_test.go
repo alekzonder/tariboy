@@ -129,6 +129,50 @@ func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
 	}
 }
 
+// MarkEmbeddedDown, for a module whose server ended on its own, marks it not
+// running and revokes its token but keeps its manifest active: the gateway
+// answers its routes 503 module_unavailable. A later StopEmbedded still
+// withdraws the manifest.
+func TestMarkEmbeddedDownKeepsTheManifestActive(t *testing.T) {
+	t.Parallel()
+	calls := &stateCalls{}
+	h := moduleHost(t, calls.wire)
+	env := addEmbedded(t, h)
+	serveHooks(t, env.Socket)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	h.MarkEmbeddedDown("demo")
+	h.MarkEmbeddedDown("demo")  // a second mark changes nothing
+	h.MarkEmbeddedDown("ghost") // an unknown name is a no-op
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true"}) {
+		t.Fatalf("calls = %v, want the manifest left active", got)
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); ok {
+		t.Fatal("token still resolves after MarkEmbeddedDown")
+	}
+	if _, ok := h.RunningSocket("demo"); ok {
+		t.Fatal("running after MarkEmbeddedDown")
+	}
+	if err := h.Hook("demo", modproto.HookAgentExport, nil, nil, 0); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("Hook after MarkEmbeddedDown = %v, want ErrNotRunning", err)
+	}
+	list, err := h.List()
+	if err != nil || len(list) != 1 || list[0]["state"] != "stopped" {
+		t.Fatalf("List = %v %v, want demo stopped", list, err)
+	}
+	if err := h.ServeEmbedded("demo"); err == nil {
+		t.Fatal("ServeEmbedded after MarkEmbeddedDown succeeded")
+	}
+	if err := h.RefuseEmbedded("demo"); err == nil {
+		t.Fatal("the down module's name is no longer embedded")
+	}
+	h.StopEmbedded("demo")
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true", "state demo false"}) {
+		t.Fatalf("calls after StopEmbedded = %v, want the manifest withdrawn", got)
+	}
+}
+
 func TestEmbeddedModuleActivationErrorIsReturned(t *testing.T) {
 	t.Parallel()
 	refused := errors.New("route conflict")
@@ -340,9 +384,10 @@ func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) {
 	}
 }
 
-// AddEmbedded serves over a stale socket file a crashed daemon left at the
-// embedded socket path. A plugin.sock file of an operator plugin of the same
-// name is left as it is.
+// AddEmbedded leaves a stale socket file a crashed daemon left at the
+// embedded socket path to modkit.Serve, which removes it once it holds the
+// module lock and serves over it. A plugin.sock file of an operator plugin of
+// the same name is left as it is.
 func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
@@ -363,16 +408,42 @@ func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 	if env.Socket != stale {
 		t.Fatalf("socket = %s, want %s", env.Socket, stale)
 	}
-	if _, err := os.Stat(env.Socket); !os.IsNotExist(err) {
-		t.Fatalf("stale socket file left: %v", err)
+	if _, err := os.Stat(env.Socket); err != nil {
+		t.Fatalf("AddEmbedded removed the socket file before the module lock is held: %v", err)
 	}
 	if got, err := os.ReadFile(h.SocketPath("demo")); err != nil || string(got) != "operator" {
 		t.Fatalf("the operator plugin's plugin.sock = %q %v, want it unchanged", got, err)
 	}
-	serveHooks(t, env.Socket)
+	defer serveModkit(t, env)()
+	if fi, err := os.Stat(env.Socket); err != nil || fi.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("socket %v %v, want modkit.Serve to listen over the stale file", fi, err)
+	}
 	if err := h.ServeEmbedded("demo"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// AddEmbedded does not unlink a socket another daemon still serves at the
+// embedded socket path (one that drains while a second daemon starts): only
+// modkit.Serve removes the file, after it took the module lock the first
+// daemon holds.
+func TestAddEmbeddedLeavesALiveSocketAlone(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	if err := os.MkdirAll(h.cfg.EmbeddedSocketDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(h.cfg.EmbeddedSocketDir, "demo.sock")
+	serveHooks(t, live)
+	env := addEmbedded(t, h)
+	if env.Socket != live {
+		t.Fatalf("socket = %s, want %s", env.Socket, live)
+	}
+	conn, err := net.Dial("unix", live)
+	if err != nil {
+		t.Fatalf("the live socket stopped answering after AddEmbedded: %v", err)
+	}
+	conn.Close()
 }
 
 // AddEmbedded without an embedded socket directory refuses: there is no
