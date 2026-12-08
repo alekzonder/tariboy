@@ -448,8 +448,11 @@ beside `tariboyd`. It does not start or restart the daemon.
 link, `tbox` included.
 
 Native Tasks changes normally need focused tests under `internal/tasks`, the
-operator route/OpenAPI registry tests under `internal/commands`, and the agent
-command contracts in the separate `tariboy-store` repository's `make check`.
+module tests under `internal/modules/tasks`, the operator route and OpenAPI
+tests of the task commands under `internal/commands`, and the agent command
+contracts in the separate `tariboy-store` repository's `make check`. The task
+operator commands are defined in `internal/modules/tasks`, not in
+`internal/commands`; see [Modules](#modules).
 Changes to queue-trigger delivery also exercise mail ingress and daemon recovery; Compose
 changes exercise `internal/compose`. The isolated Tasks mode path is
 `scripts/tariboy-tasks-e2e.sh`, which runs inside `backend-check`.
@@ -560,15 +563,20 @@ modules](/docs/architecture/modules). The core modules live under
 `internal/moduleapi`, and the event log in `internal/modevents`.
 
 - **Core build.** `make build-core` builds `tariboyd`, `tariboy`,
-  `tariboy-shim` and `tariboy-mail` without any module. The test
+  `tariboy-shim` and `tariboy-mail` without any module process. The test
   `TestDaemonDoesNotLinkModules` in `cmd/tariboyd` fails when the daemon links
-  a package under `internal/modules/`.
-- **Import guard.** A test in `internal/modkit` fails when a package under
-  `internal/modules/` imports a repository package other than
+  a package under `internal/modules/` other than `internal/modules/tasks`, the
+  [embedded module](/docs/architecture/modules#embedded-modules) the daemon
+  serves in its own process.
+- **Import guard.** A test in `internal/modkit` fails when a non-test file of a
+  package under `internal/modules/` imports a repository package other than
   `internal/modproto`, `internal/modkit`, `internal/scriptproto`,
   `internal/apischema`, `internal/migrate`, `internal/version` and other
   packages under `internal/modules/`. A module talks to the core only through
-  the module API.
+  the module API. The files directly in `internal/modules/tasks` may also
+  import `internal/tasks` while the module is embedded (`dirExceptions` in
+  `internal/modkit/importguard_test.go`). Both exceptions only shrink: they go
+  away when the tasks module becomes its own process.
 - **Module tests.** `go test ./internal/modules/scripts ./internal/modkit
   ./internal/gateway ./internal/moduleapi ./internal/modevents
   ./internal/plugins` covers the module side, the gateway and the host. The
@@ -591,6 +599,54 @@ modules](/docs/architecture/modules). The core modules live under
   needs `-update-openapi`, `cd ui && npm run api-types`, and
   `go test ./cmd/tariboy -run TestCommandsDocMatchesHelpJSON -update`. Typed
   calls of a core module's commands go into `typedModuleCallSets`.
+
+#### The tasks module
+
+The 58 task operator commands, the task event stream `GET /api/tasks/ws` and
+the agent tool route `POST /tools/tasks/{action}` are defined in
+`internal/modules/tasks` and served by the embedded module `tasks` through the
+gateway; see [Embedded modules](/docs/architecture/modules#embedded-modules).
+The daemon starts it in `internal/daemon/tasks_module.go`, and the `ttasks`
+client and `tariboy tasks` build their operator commands from
+`tasksmodule.Commands`.
+
+- **A new task command.** Add it with `taskRoute` in
+  `internal/modules/tasks/commands.go`, name its result type in the
+  `taskResultTypes` table (`taskRoute` panics without one), and set a body
+  limit with `withMaxBody` when it needs one other than 1 MiB. The service
+  method it calls goes into the `Control` interface in `module.go`. The command
+  is part of the operator OpenAPI spec, so update the snapshot with
+  `go test ./internal/commands -run TestOpenAPISnapshot -update-openapi`,
+  regenerate the UI types with `cd ui && npm run api-types`, and add a typed
+  call to `tasksTypedCalls` in `internal/commands/tasks_openapi_test.go`.
+  `internal/modules/tasks/manifest_test.go` pins the number of commands and
+  the group summaries.
+- **Tests through the gateway.** The task command tests in `internal/commands`
+  call the module over HTTP as a client does: `tasksServer(t, control, ...)`
+  in `tasks_module_test.go` returns an `api.Server` whose gateway serves the
+  module in process, `tasksHTTPServer` puts it behind an `httptest` server,
+  `withTaskUsage(st)` supplies the AI usage of `tasks.activity`, and
+  `taskCaller` calls a command by its path. The daemon tests in
+  `internal/daemon/tasks_module_test.go` run the module on its real socket.
+- **Progress tests.** Three tests in
+  `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
+  family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
+  `workflowfile`, `workflowimage`, `taskcli` and `internal/modules/tasks`) and
+  the core against the lists in `internal/modules/tasks/testdata/boundary.json`:
+  `TestTasksFamilyImports` (repository packages the family imports beyond what
+  modules may import), `TestCoreImportsOfTasksFamily` (core packages the daemon
+  links that import the family) and `TestSQLAcrossTheTasksBoundary` (core
+  tables named in family SQL and task tables named in core SQL). A crossing
+  that is not listed fails as `new crossing`, and a listed one that no longer
+  exists fails as `stale entry`. The lists only shrink: after you remove a
+  crossing, run
+  `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
+  which rewrites the file and refuses to add an entry. Adding a crossing needs
+  `-update-boundary -grow-boundary` and an explanation in the pull request.
+- **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
+  the service in process with the same read through the gateway and the
+  module socket, for the operator route and for the agent tool route:
+  `go test ./internal/modules/tasks -run '^$' -bench BenchmarkTask`.
 
 ### tbox
 

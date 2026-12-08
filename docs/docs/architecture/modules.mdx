@@ -8,9 +8,11 @@ sidebar:
 
 `tariboyd` without any module is the **core**. A **module** is a separate
 process that the core starts, supervises, and talks to over HTTP on Unix
-sockets. A module can add operator commands, operator routes, agent tool
-routes and agent programs, and it can keep its own database. It reaches the
-core only through the documented [module API](#module-api).
+sockets; an [embedded module](#embedded-modules) is the one exception, served
+inside the daemon process over the same socket protocol. A module can add
+operator commands, operator routes, agent tool routes and agent programs, and
+it can keep its own database. It reaches the core only through the documented
+[module API](#module-api).
 
 This page describes the model, the contract a module implements, and how an
 operator runs modules.
@@ -23,6 +25,7 @@ operator runs modules.
 | --- | --- |
 | Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Native Tasks, workflows, assessments, Stores, backup and maintenance, and the module host itself. |
 | Core module | A module developed and released with Tariboy. Its executable ships beside `tariboyd`, the daemon installs it at start, and it is enabled by default. It is still a separate process: a core-only daemon runs without it. Agent scripts are the core module `scripts`. |
+| Embedded module | A core module that the daemon serves inside its own process, on a real module socket and with a real module token, but without an executable. The task routes are the embedded module `tasks`. See [Embedded modules](#embedded-modules). |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
@@ -78,7 +81,9 @@ implements the wire protocol on this page directly. A test in
 `internal/modkit` limits what a package under `internal/modules/` may import
 from the repository to `internal/modproto`, `internal/modkit`,
 `internal/scriptproto`, `internal/apischema`, `internal/migrate`, `internal/version` and other
-packages under `internal/modules/`.
+packages under `internal/modules/`. While it is embedded, the files of
+`internal/modules/tasks` may also import `internal/tasks`, the task service
+the daemon hands it.
 
 ## Manifest protocol 2
 
@@ -209,6 +214,7 @@ Besides validation, every install, operator or bundled, checks:
 | --- | --- |
 | An external module declares `agents.runtime`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the field |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
+| An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before any other check |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
 | `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
@@ -296,6 +302,91 @@ it is not restarted. Install does not run these checks, so
 `tariboy plugin install` can report success while the module then ends in this
 state. A new version replaces the active one only when the new manifest is
 accepted; when it is refused, the module stops serving.
+
+## Embedded modules
+
+An embedded module is a protocol 2 module whose handler runs inside the
+`tariboyd` process. It is the transitional form of a module that is still
+being moved out of the core: the module becomes a separate process later, and
+then the embedded form is removed. The one embedded module is `tasks`, Native
+Tasks, in `internal/modules/tasks`.
+
+Everything between the core and the module is real:
+
+| Item | Value |
+| --- | --- |
+| Manifest | Built from the module's code with `modkit` and validated as a core module's manifest, except that it has no `exec` |
+| Socket | `<base-dir>/plugins/<name>/plugin.sock`, mode `0600`, in a directory with mode `0700`. The gateway reaches the module over it as it reaches a module process |
+| Working directory | `<base-dir>/plugins/<name>/embedded/`, mode `0700` |
+| Token | A module token with the manifest's permissions, minted when the daemon starts and revoked when it stops |
+| Activation | The same path as a module process: commands and groups in the registry, routes in the gateway, the same conflict checks |
+
+The socket is real because the task event stream, `GET /api/tasks/ws`, switches
+protocols, which needs a real connection. It also means that serialization,
+the identity headers and the gateway's time limits apply to the module's
+routes as they would to a module process.
+
+How it differs from a module process:
+
+- There is no executable, handshake, health check or restart. The daemon
+  serves the module after the operator API server exists and before the
+  listeners bind, so no request finds its routes missing, and stops it after
+  the listeners close. A failed activation is a daemon start error, not a
+  module state.
+- It is handed core code in process: `tasks` calls the daemon's task service
+  directly, not through the module API, and gets the AI usage of
+  `tasks.activity` from the daemon.
+- Before it listens, the daemon removes a stale socket file and stops a
+  leftover process on the socket under the rules of [Leftover processes from
+  an earlier daemon](#leftover-processes-from-an-earlier-daemon).
+- It runs with `--modules=off` too, and in a core-only build: the task routes
+  are part of every daemon.
+- `tariboy plugin ls` lists it as `running` and enabled, with no types, and
+  `tariboy plugin inspect` shows it as a bundled protocol 2 module with no
+  `exec`.
+- Its lifecycle is the daemon's. `tariboy plugin disable`, `plugin enable`,
+  `plugin logs` and an install of its name answer
+  `409 module_embedded`: `module tasks is part of the daemon in this version`.
+  `plugin restart` answers `400 restart_failed`, `plugin action` answers
+  `400 bad_action_data`, and `plugin rm --force` answers `400 rm_failed`,
+  each with the same text; `plugin rm` without `--force` answers
+  `400 running`, as for any running plugin.
+- Its name is reserved, and its capability counts as provided: an install that
+  declares the capability is `409 capability_conflict`, and a module that
+  requires it by name finds it installed.
+
+An operator plugin with the name of an embedded module, installed before the
+name was taken, is not started. The daemon logs one warning at start,
+`plugin not started: its name belongs to a module of the daemon in this
+version; reinstall the plugin under another name`, with the plugin's name.
+Its record and its files, its `workdir/` included, are not changed, and its
+operator commands are not routed. To keep using that plugin, install it again
+under another name.
+
+### The tasks module
+
+The embedded module `tasks` serves:
+
+- the 58 task operator commands (`tasks.*`) with their HTTP routes under
+  `/api/tasks`, `/api/task-queues`, `/api/task-principals` and
+  `/api/task-activity`, including the 512 KiB body limit of
+  `tasks.queue.secret.set` and `tasks.queue.env.set`;
+- the task event stream `GET /api/tasks/ws`, a [stream
+  route](#raw-routes-and-agent-routes);
+- the agent tool route `POST /tools/tasks/{action}`, with the capability
+  `tasks`.
+
+Their paths, arguments, results and errors are the ones described in
+[Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
+`tariboy` CLI registers the task commands from the module's code, so
+`tariboy help` lists the `tasks` group with modules off and while the daemon
+is down.
+
+The rest of Native Tasks is still core code: the `task_*` tables in
+`tariboyd.db` and the task service the module is handed in process, the
+workflow script worker and the other task workers, the task letters, the AI
+usage and budget of tasks, Goal and the task blocks of the iteration prompt,
+and workflow images. These move to the module in later versions.
 
 ## Gateway
 
@@ -389,7 +480,8 @@ plugin list and proxies the request with the agent identity headers.
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
-and their path prefixes, `scripts` → `/tools/script/`. A request under such a
+and their path prefixes, `scripts` → `/tools/script/` and
+`tasks` → `/tools/tasks/`. A request under such a
 prefix that no route of an active module matches answers
 `404 plugin_disabled` when the agent lacks the capability. Otherwise, while
 the module that declares the capability is active, it is an unknown route of
@@ -745,9 +837,10 @@ error; the flag wins over the variable. With modules off:
   included, and no bundled plugin is installed;
 - installed versions and enabled states do not change. `plugin enable` and
   `plugin install` record their change but start nothing;
-- the gateway and the module API are mounted, but no module is active, so
-  module operator routes answer `404 not_found` and the agent routes of core
-  modules answer `503 module_unavailable`;
+- the gateway and the module API are mounted, but no module is active except
+  the [embedded module](#embedded-modules) `tasks`, so the operator routes of
+  other modules answer `404 not_found` and the agent routes of core modules
+  such as `scripts` answer `503 module_unavailable`;
 - the event log is still written, and a module reads what it missed at its next
   start;
 - agents have no module programs such as `tscripts` on their runtime `PATH`;
@@ -756,7 +849,9 @@ error; the flag wins over the variable. With modules off:
 
 The CLI reads module commands from the manifests under `<base-dir>/plugins/`,
 so `tariboy --help` lists them while the daemon is down. With
-`TARIBOY_MODULES=off` in the CLI's environment it lists none.
+`TARIBOY_MODULES=off` in the CLI's environment it lists none of them. The
+commands of the embedded module `tasks` come from the CLI's own code and are
+always listed.
 
 There are three ways to a permanent core-only installation: build without
 modules (`make build-core`), disable the core modules, or run the daemon with
@@ -832,9 +927,12 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   manifest's `ui` section is ignored. The **Scripts** tab calls the same HTTP
   routes, which answer `404` on a host where the module is not active
   (disabled, removed or modules off) and `503` while it crashed or restarts.
-- Only agent scripts are a module. Native Tasks, Goal, workflows, assessments,
-  metrics, Stores, Compose and onboarding are part of the core, and Telegram is
-  a protocol 1 plugin.
+- Agent scripts are a module process. The task operator routes, the task event
+  stream and the task tool route are served by the embedded module `tasks`;
+  the rest of Native Tasks (its tables, workers, letters, AI usage and budgets),
+  Goal, workflows and workflow images, and the loop's use of tasks are core
+  code. Assessments, metrics, Stores, Compose and onboarding are part of the
+  core, and Telegram is a protocol 1 plugin.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the

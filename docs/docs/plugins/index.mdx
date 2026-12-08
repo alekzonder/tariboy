@@ -31,7 +31,11 @@ add operator commands and routes, agent tool routes and agent programs, keep
 its own database, and call the daemon's module API. A plugin with a protocol 1
 manifest, such as Telegram, stays a plugin. **Core modules** ship with Tariboy
 beside `tariboyd` and are installed at daemon start; the `scripts` capability
-is the core module `scripts`. Every other module is an **external module**.
+is the core module `scripts`. The task operator commands, the task event
+stream and the agent tool route of the `tasks` capability are served by the
+[embedded module](/docs/architecture/modules#embedded-modules) `tasks`, which
+runs inside the daemon process. Every other module is an **external
+module**.
 See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
 and for operating modules.
 

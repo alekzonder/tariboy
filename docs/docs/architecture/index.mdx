@@ -442,9 +442,12 @@ transcripts are sensitive data and support bundles intentionally exclude them.
 
 ## Command registry
 
-Every operator command is one `registry.Command` in `internal/commands`. The
-CLI parser, the daemon HTTP router, `--help-json` and `/api/openapi.json` are
-all derived from it.
+Every operator command of the core is one `registry.Command` in
+`internal/commands`. A module's commands come from its manifest and are
+registered the same way when the module is activated; the task commands are
+the commands of the [embedded module](/docs/architecture/modules#embedded-modules)
+`tasks` in `internal/modules/tasks`. The CLI parser, the daemon HTTP router,
+`--help-json` and `/api/openapi.json` are all derived from the registry.
 
 - **Arguments are bound once.** `registry.Call` runs `registry.Bind` before a
   handler: a missing required argument is answered `400 missing_param`, and a
@@ -505,8 +508,10 @@ all derived from it.
   Two different schemas under one component name in one command also panic at
   registration. Every command in `internal/commands` uses this form. The
   result types of a domain are in its `*_types.go` file, for example
-  `agents_types.go`. The task commands in `tasks.go` name their result types
-  in the `taskResultTypes` table. The field descriptions and enums of the
+  `agents_types.go`. The task commands of `internal/modules/tasks` name their
+  result types in its `taskResultTypes` table and declare them with
+  `modkit.WithResult`, which derives the schema the same way. The field
+  descriptions and enums of the
   `internal/tasks` types come from `jsonschema:"description=..."` tags and
   `JSONSchemaExtend` methods. No command has a hand-written `ResultSchema`.
 - **The spec is a checked contract.** These tests in `internal/commands` keep
