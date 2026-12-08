@@ -113,6 +113,34 @@ func TestRouteTakenSeesRawRoutesOnly(t *testing.T) {
 	}
 }
 
+// The core reserves every route it can serve, whether or not the setter that
+// wires it has run, and whatever Handler was built last.
+func TestRouteTakenReservesSetterRoutes(t *testing.T) {
+	t.Parallel()
+	srv := gatewayTestServer(t, registry.New()) // no setter has run
+	routes := [][2]string{
+		{"GET", "/api/agents/{name}/events"},
+		{"GET", "/api/mail/ws"},
+		{"GET", "/api/agent-states/ws"},
+		{"GET", "/api/operations/ws"},
+		{"GET", "/api/operations/{id}/log/download"},
+		{"GET", "/api/agents/{name}/script-runs/{id}/download"},
+		{"GET", "/api/tasks/ws"},
+		{"POST", "/api/plugin/mail"},
+		{"GET", "/api/daemon/support-bundle"},
+	}
+	for _, r := range routes {
+		if !srv.RouteTaken(r[0], r[1]) {
+			t.Errorf("RouteTaken(%s %s) = false before its setter ran", r[0], r[1])
+		}
+	}
+	srv.SetPluginAPI(http.NotFoundHandler())
+	srv.SetEventSource(nil)
+	if !srv.RouteTaken("POST", "/api/plugin/mail") || !srv.RouteTaken("GET", "/api/mail/ws") {
+		t.Error("RouteTaken lost a route after its setter ran")
+	}
+}
+
 func TestRequestParamsMergesQueryAndPath(t *testing.T) {
 	t.Parallel()
 	cmd := registry.Command{Path: "a.b", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/a/{name}"}}

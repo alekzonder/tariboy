@@ -237,7 +237,9 @@ func (g *Gateway) principal() string {
 // Content-Type and body unchanged.
 func (g *Gateway) serveCommand(name string, cmd registry.Command) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, ok := api.RequestParams(cmd, w, r)
+		// The query token may be the daemon's bearer token; it never becomes
+		// a parameter.
+		raw, ok := api.RequestParams(cmd, w, withoutQueryToken(r))
 		if !ok {
 			return
 		}
@@ -289,13 +291,14 @@ func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byt
 	return resp.StatusCode, resp.Header, out, nil
 }
 
-// serveRaw reverse-proxies a raw route with the same method and path and
-// flushes the response as it streams.
+// serveRaw reverse-proxies a raw route with the same method, path and query
+// (less the token parameter) and flushes the response as it streams.
 func (g *Gateway) serveRaw(name string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxy := &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
 				pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", moduleHost, moduleHost
+				dropQueryToken(pr.Out.URL)
 				setOperatorIdentity(pr.Out.Header, g.principal())
 			},
 			Transport:     backendTransport{backend: g.backend, module: name, timeout: g.CommandTimeout},

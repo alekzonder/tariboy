@@ -32,17 +32,20 @@ func (s *Server) serveGateway(w http.ResponseWriter, r *http.Request) bool {
 	return ref != nil && ref.g.ServeGateway(w, r)
 }
 
-// RouteTaken reports whether the server itself serves method and path (a
-// pattern with {name} wildcards) on a route outside the command registry, such
-// as a stream or a download. Command routes are not reported: the registry
-// owns that check.
+// RouteTaken reports whether method and path (a pattern with {name}
+// wildcards) is a route the server can serve outside the command registry,
+// such as a stream or a download. Such a route is reserved even when its
+// dependency is not wired on this daemon, whichever setters have run. Command
+// routes are not reported: the registry owns that check.
 func (s *Server) RouteTaken(method, path string) bool {
-	raw := s.rawRoutes.Load()
-	if raw == nil {
-		return false
-	}
+	s.rawLookupOnce.Do(func() {
+		s.rawLookup = http.NewServeMux()
+		for _, rt := range s.rawRoutes() {
+			s.rawLookup.Handle(rt.pattern, http.NotFoundHandler())
+		}
+	})
 	r := &http.Request{Method: method, URL: &url.URL{Path: samplePath(path)}, Header: http.Header{}}
-	_, pattern := raw.Handler(r)
+	_, pattern := s.rawLookup.Handler(r)
 	return pattern != ""
 }
 

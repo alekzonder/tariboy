@@ -50,6 +50,7 @@ func testManifest(name string) plugins.Manifest {
 // moduleCall is one request a test module received.
 type moduleCall struct {
 	Method, Path string
+	Query        string
 	Header       http.Header
 	Body         string
 }
@@ -64,7 +65,7 @@ type testModule struct {
 func (m *testModule) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	m.mu.Lock()
-	m.calls = append(m.calls, moduleCall{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Body: string(body)})
+	m.calls = append(m.calls, moduleCall{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: string(body)})
 	answer := m.answer
 	m.mu.Unlock()
 	if answer == nil {

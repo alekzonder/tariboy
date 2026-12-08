@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -23,9 +24,16 @@ type Backend interface {
 // identityPrefix is the canonical prefix of the headers only the daemon sets.
 const identityPrefix = "X-Tariboy-"
 
-// setOperatorIdentity removes every X-Tariboy-* header a client sent and sets
+// queryTokenParam is the query parameter that may carry the daemon's bearer
+// token (api.AuthMiddleware accepts it on stream routes).
+const queryTokenParam = "token"
+
+// setOperatorIdentity removes the operator's daemon credentials
+// (Authorization, Cookie) and every X-Tariboy-* header a client sent, and sets
 // the operator identity.
 func setOperatorIdentity(h http.Header, principal string) {
+	h.Del("Authorization")
+	h.Del("Cookie")
 	for k := range h {
 		if strings.HasPrefix(http.CanonicalHeaderKey(k), identityPrefix) {
 			delete(h, k)
@@ -33,6 +41,30 @@ func setOperatorIdentity(h http.Header, principal string) {
 	}
 	h.Set(modproto.HeaderCaller, "operator")
 	h.Set(modproto.HeaderPrincipal, principal)
+}
+
+// dropQueryToken removes the token query parameter from u, keeping the rest of
+// the query as sent when there is no token.
+func dropQueryToken(u *url.URL) {
+	q := u.Query()
+	if !q.Has(queryTokenParam) {
+		return
+	}
+	q.Del(queryTokenParam)
+	u.RawQuery = q.Encode()
+}
+
+// withoutQueryToken returns r, or a shallow copy of r without the token query
+// parameter. The copy keeps the path values of the matched route.
+func withoutQueryToken(r *http.Request) *http.Request {
+	if !r.URL.Query().Has(queryTokenParam) {
+		return r
+	}
+	out := r.WithContext(r.Context())
+	u := *r.URL
+	dropQueryToken(&u)
+	out.URL = &u
+	return out
 }
 
 // backendTransport adapts a Backend to the reverse proxy of one module. The

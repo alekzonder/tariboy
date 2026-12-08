@@ -81,9 +81,12 @@ func TestSpoofedIdentityHeadersReplaced(t *testing.T) {
 		"X-Tariboy-Iteration": {"7"},
 		"X-Tariboy-Custom":    {"x"},
 		"X-Other":             {"kept"},
+		// The operator's daemon credentials never reach a module.
+		"Authorization": {"Bearer daemon-secret"},
+		"Cookie":        {"session=daemon-secret"},
 	}
-	hs.do("GET", "/api/mod/bob/items", "", spoof)
-	rr := hs.do("GET", "/api/mod/bob/download", "", spoof)
+	hs.do("GET", "/api/mod/bob/items?token=daemon-secret&keep=1", "", spoof)
+	rr := hs.do("GET", "/api/mod/bob/download?token=daemon-secret&keep=1", "", spoof)
 	if rr.Code != 200 {
 		t.Fatalf("raw route = %d %s", rr.Code, rr.Body)
 	}
@@ -92,6 +95,14 @@ func TestSpoofedIdentityHeadersReplaced(t *testing.T) {
 		t.Fatalf("calls = %+v", calls)
 	}
 	for _, c := range calls {
+		if strings.Contains(c.Body, "daemon-secret") || strings.Contains(c.Query, "daemon-secret") {
+			t.Errorf("%s %s: the query token reached the module: query %q body %q", c.Method, c.Path, c.Query, c.Body)
+		}
+		for _, k := range []string{"Authorization", "Cookie"} {
+			if c.Header.Get(k) != "" {
+				t.Errorf("%s %s: %s reached the module", c.Method, c.Path, k)
+			}
+		}
 		for k := range c.Header {
 			if strings.HasPrefix(k, "X-Tariboy-") && k != modproto.HeaderCaller && k != modproto.HeaderPrincipal {
 				t.Errorf("%s %s: spoofed header %s reached the module", c.Method, c.Path, k)
@@ -104,9 +115,29 @@ func TestSpoofedIdentityHeadersReplaced(t *testing.T) {
 			t.Errorf("%s: principal = %q", c.Path, got)
 		}
 	}
-	if calls[1].Path != "/api/mod/bob/download" || calls[1].Header.Get("X-Other") != "kept" {
+	if calls[1].Path != "/api/mod/bob/download" || calls[1].Query != "keep=1" || calls[1].Header.Get("X-Other") != "kept" {
 		t.Fatalf("raw route call = %+v", calls[1])
 	}
+	if calls[0].Body != `{"params":{"keep":"1","name":"bob"}}` {
+		t.Fatalf("command body = %s", calls[0].Body)
+	}
+}
+
+// A GET or DELETE command cannot declare an argument named token: the gateway
+// drops that query parameter, which may carry the daemon's bearer token.
+func TestActivateRejectsQueryTokenArgument(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	m := testManifest("mod")
+	m.API.Commands[0].Args = append(m.API.Commands[0].Args, modproto.Arg{Name: "token", Type: modproto.ArgString})
+	hs.modules["mod"] = &testModule{}
+	if err := hs.gw.Activate(m); err == nil || !strings.Contains(err.Error(), "token") {
+		t.Fatalf("Activate = %v, want a token argument error", err)
+	}
+	// In a POST body the name is harmless.
+	m = testManifest("mod")
+	m.API.Commands[1].Args = append(m.API.Commands[1].Args, modproto.Arg{Name: "token", Type: modproto.ArgString})
+	must(t, hs.gw.Activate(m))
 }
 
 func TestDeadBackendAnswers503(t *testing.T) {
