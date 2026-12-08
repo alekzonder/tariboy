@@ -1,0 +1,220 @@
+package modkit
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+const (
+	// callTimeout bounds a module API call other than a long poll.
+	callTimeout = 30 * time.Second
+	// maxEventWait is the longest wait the module API accepts.
+	maxEventWait = 25 * time.Second
+	// pollSlack is how much longer than the wait an events call may take.
+	pollSlack = 5 * time.Second
+	// maxErrorBody bounds how much of a failed answer is read.
+	maxErrorBody = 64 << 10
+)
+
+// Core is the daemon's module API as a module sees it. Client implements it;
+// tests fake it.
+type Core interface {
+	// SendMail sends a letter as the module.
+	SendMail(ctx context.Context, req modproto.MailSendRequest) error
+	// Agents lists the agents.
+	Agents(ctx context.Context) ([]modproto.AgentView, error)
+	// Agent returns one agent.
+	Agent(ctx context.Context, name string) (modproto.AgentView, error)
+	// Runtime returns the launch environment of an agent.
+	Runtime(ctx context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error)
+	// Events reads the events after a cursor, waiting up to wait (whole
+	// seconds, at most 25) when there are none.
+	Events(ctx context.Context, after int64, types []string, wait time.Duration) ([]modproto.Event, error)
+	// Handover reads a page of a legacy table the module takes over.
+	Handover(ctx context.Context, table string) (modproto.HandoverResponse, error)
+	// HandoverDone marks a legacy table as taken over.
+	HandoverDone(ctx context.Context, table string) error
+}
+
+// CoreError is an answer of the daemon with a non-2xx status.
+type CoreError struct {
+	// Status is the HTTP status.
+	Status int
+	// Code is the error code of the envelope.
+	Code string
+	// Msg is the error message.
+	Msg string
+	// FirstSeq is error.details.first_seq of a cursor_expired answer: the
+	// first sequence number the log still keeps. Zero when absent.
+	FirstSeq int64
+}
+
+func (e *CoreError) Error() string {
+	return fmt.Sprintf("core answered %d %s: %s", e.Status, e.Code, e.Msg)
+}
+
+// transportError is a failure to reach the daemon or to read its answer.
+type transportError struct{ err error }
+
+func (e *transportError) Error() string { return "core unreachable: " + e.err.Error() }
+func (e *transportError) Unwrap() error { return e.err }
+
+// IsUnreachable reports whether err is a dial or transport failure, as
+// opposed to an HTTP answer of the daemon (a *CoreError, even a 500) or the end
+// of the caller's context.
+func IsUnreachable(err error) bool {
+	var te *transportError
+	return errors.As(err, &te) && !errors.Is(err, context.Canceled)
+}
+
+// IsCursorExpired reports whether err is the daemon's 410 cursor_expired.
+func IsCursorExpired(err error) bool {
+	var ce *CoreError
+	return errors.As(err, &ce) && ce.Status == http.StatusGone && ce.Code == modproto.CodeCursorExpired
+}
+
+// Client is the Core over the daemon's unix socket.
+type Client struct {
+	http  *http.Client
+	token string
+}
+
+// NewClient returns a client of the module API on the daemon's unix socket,
+// authenticated with the module's token.
+func NewClient(daemonSocket, token string) *Client {
+	return &Client{
+		token: token,
+		http: &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", daemonSocket)
+			},
+			DisableKeepAlives: true,
+		}},
+	}
+}
+
+// do calls the module API and decodes the result of the envelope into out
+// (nil skips it).
+func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://core"+modproto.APIPrefix+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return &transportError{err: err}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return decodeCoreError(resp)
+	}
+	var env struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+		return &transportError{err: fmt.Errorf("read answer: %w", err)}
+	}
+	if out == nil || len(env.Result) == 0 {
+		return nil
+	}
+	return json.Unmarshal(env.Result, out)
+}
+
+func decodeCoreError(resp *http.Response) error {
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Details struct {
+				FirstSeq int64 `json:"first_seq"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	ce := &CoreError{Status: resp.StatusCode}
+	if json.Unmarshal(raw, &env) == nil && env.Error.Code != "" {
+		ce.Code, ce.Msg, ce.FirstSeq = env.Error.Code, env.Error.Message, env.Error.Details.FirstSeq
+	} else {
+		ce.Msg = strings.TrimSpace(string(raw))
+	}
+	return ce
+}
+
+// SendMail implements Core.
+func (c *Client) SendMail(ctx context.Context, req modproto.MailSendRequest) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "mail/send", req, nil)
+}
+
+// Agents implements Core.
+func (c *Client) Agents(ctx context.Context) ([]modproto.AgentView, error) {
+	var out []modproto.AgentView
+	err := c.do(ctx, callTimeout, http.MethodGet, "agents", nil, &out)
+	return out, err
+}
+
+// Agent implements Core.
+func (c *Client) Agent(ctx context.Context, name string) (modproto.AgentView, error) {
+	var out modproto.AgentView
+	err := c.do(ctx, callTimeout, http.MethodGet, "agents/"+url.PathEscape(name), nil, &out)
+	return out, err
+}
+
+// Runtime implements Core.
+func (c *Client) Runtime(ctx context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
+	var out modproto.RuntimeResponse
+	err := c.do(ctx, callTimeout, http.MethodPost, "agents/"+url.PathEscape(agent)+"/runtime", req, &out)
+	return out, err
+}
+
+// Events implements Core. wait is sent as whole seconds, at most 25.
+func (c *Client) Events(ctx context.Context, after int64, types []string, wait time.Duration) ([]modproto.Event, error) {
+	wait = min(max(wait, 0), maxEventWait)
+	q := url.Values{}
+	q.Set("after", strconv.FormatInt(after, 10))
+	if len(types) > 0 {
+		q.Set("types", strings.Join(types, ","))
+	}
+	q.Set("wait_s", strconv.Itoa(int(wait/time.Second)))
+	var out modproto.EventsResponse
+	err := c.do(ctx, wait+pollSlack, http.MethodGet, "events?"+q.Encode(), nil, &out)
+	return out.Events, err
+}
+
+// Handover implements Core.
+func (c *Client) Handover(ctx context.Context, table string) (modproto.HandoverResponse, error) {
+	var out modproto.HandoverResponse
+	err := c.do(ctx, callTimeout, http.MethodGet, "handover/"+url.PathEscape(table), nil, &out)
+	return out, err
+}
+
+// HandoverDone implements Core.
+func (c *Client) HandoverDone(ctx context.Context, table string) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "handover/"+url.PathEscape(table)+"/done", nil, nil)
+}

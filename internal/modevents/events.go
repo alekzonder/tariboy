@@ -21,6 +21,19 @@ import (
 // ErrCursorExpired means the cursor is older than the oldest kept event.
 var ErrCursorExpired = errors.New("event cursor expired")
 
+// ExpiredError is the error of an expired cursor. It matches ErrCursorExpired
+// with errors.Is and carries the first sequence number the log still keeps, so
+// a reader can resume from First-1.
+type ExpiredError struct {
+	// First is the smallest sequence number a read can return now.
+	First int64
+}
+
+func (e *ExpiredError) Error() string { return ErrCursorExpired.Error() }
+
+// Is reports that e is ErrCursorExpired.
+func (e *ExpiredError) Is(target error) bool { return target == ErrCursorExpired }
+
 // AppendTx appends an event in the caller's transaction. data nil is stored as
 // an empty object.
 func AppendTx(tx *sql.Tx, typ, agent string, data map[string]any, at time.Time) error {
@@ -122,7 +135,7 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 		first = last + 1
 	}
 	if after+1 < first {
-		return nil, ErrCursorExpired
+		return nil, &ExpiredError{First: first}
 	}
 	q := `SELECT seq, type, agent, ts, data FROM module_events WHERE seq > ?`
 	args := []any{after}

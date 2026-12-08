@@ -49,7 +49,13 @@ func (a *API) readEvents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 		var err error
 		events, err = a.cfg.Events.Read(r.Context(), after, types, limit, time.Duration(waitS)*time.Second)
 		if errors.Is(err, modevents.ErrCursorExpired) {
-			api.WriteErr(w, http.StatusGone, modproto.CodeCursorExpired, "the event cursor is older than the kept log")
+			// first_seq lets a reader resume from the oldest kept event.
+			var expired *modevents.ExpiredError
+			var details map[string]any
+			if errors.As(err, &expired) {
+				details = map[string]any{"first_seq": expired.First}
+			}
+			api.WriteErrData(w, http.StatusGone, modproto.CodeCursorExpired, "the event cursor is older than the kept log", details)
 			return
 		}
 		if err != nil {
