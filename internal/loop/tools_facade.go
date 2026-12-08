@@ -100,6 +100,12 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	f.scheduleDeps(&d)
 	f.scriptDeps(&d)
 	f.groupDeps(&d)
+	if f.cfg.ModuleRoutes != nil {
+		d.ModuleRoute = func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
+			serve := f.cfg.ModuleRoutes(f.agent, f.iterations.currentIterationID(f.agent))
+			return serve != nil && serve(w, r, has)
+		}
+	}
 	return d
 }
 

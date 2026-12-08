@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -81,6 +82,13 @@ type Deps struct {
 	// show) as this agent. add is gated by the `assessments` capability; the
 	// reads are open to every agent. Nil yields unavailable.
 	AssessmentAction func(action string, body map[string]any) (any, error)
+
+	// ModuleRoute serves a route a module declares for the agent tools socket.
+	// The fallback handler calls it before answering 404 not_found; has is the
+	// server's own capability check, the one that gates the core routes. It
+	// returns false, having written nothing, when the request is not a module
+	// route. Nil means the daemon has no modules.
+	ModuleRoute func(w http.ResponseWriter, r *http.Request, has func(capability string) bool) bool
 }
 
 type Server struct {
@@ -111,7 +119,47 @@ func (s *Server) has(plugin string) bool {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.routes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.d.ModuleRoute != nil && s.d.ModuleRoute(w, r, s.has) {
+			return
+		}
+		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent route "+r.Method+" "+r.URL.Path)
+	})
+	// One wrapper for the whole agent-facing surface: every response carries the
+	// daemon's version, so a shim pinned to an older build can notice the drift.
+	return api.VersionHeader(mux)
+}
 
+// CoreRouteTaken reports whether method and path (a pattern with {name}
+// wildcards) is a route the core serves itself on the tools socket, whatever
+// the agent's capabilities. A module may not declare it as an agent route.
+func CoreRouteTaken(method, path string) bool {
+	mux := http.NewServeMux()
+	(&Server{}).routes(mux) // handlers are never called; Deps is not read at registration
+	r := &http.Request{Method: method, URL: &url.URL{Path: samplePath(path)}, Header: http.Header{}}
+	_, pattern := mux.Handler(r)
+	return pattern != ""
+}
+
+// samplePath turns a route pattern into a concrete path that the pattern
+// matches: every wildcard segment becomes its own name.
+func samplePath(pattern string) string {
+	segs := strings.Split(pattern, "/")
+	for i, seg := range segs {
+		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+			name := strings.TrimSuffix(seg[1:len(seg)-1], "...")
+			if name == "$" {
+				name = ""
+			}
+			segs[i] = name
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
+// routes registers the core routes of the tools socket on mux.
+func (s *Server) routes(mux *http.ServeMux) {
 	// Built-in capability routes are explicit, including the historical core.
 	mux.HandleFunc("GET /tools/whoami", s.gated("whoami", func(w http.ResponseWriter, r *http.Request) {
 		api.WriteOK(w, map[string]any{
@@ -182,13 +230,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /tools/group/status/{member}", s.groupStatus)
 	mux.HandleFunc("GET /tools/group/observe/{member}", s.groupObserve)
 	mux.HandleFunc("POST /tools/group/loop", s.groupLoop)
-
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent route "+r.Method+" "+r.URL.Path)
-	})
-	// One wrapper for the whole agent-facing surface: every response carries the
-	// daemon's version, so a shim pinned to an older build can notice the drift.
-	return api.VersionHeader(mux)
 }
 
 func (s *Server) goalSet(w http.ResponseWriter, r *http.Request) {
@@ -265,12 +306,18 @@ func (s *Server) loopControl(w http.ResponseWriter, r *http.Request) {
 func (s *Server) gated(plugin string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.has(plugin) {
-			api.WriteErr(w, http.StatusNotFound, "plugin_disabled",
-				"command not available: plugin '"+plugin+"' not enabled for this agent")
+			WritePluginDisabled(w, plugin)
 			return
 		}
 		h(w, r)
 	}
+}
+
+// WritePluginDisabled answers a call to a route whose plugin (capability) the
+// agent does not have. A module route is answered the same way.
+func WritePluginDisabled(w http.ResponseWriter, plugin string) {
+	api.WriteErr(w, http.StatusNotFound, "plugin_disabled",
+		"command not available: plugin '"+plugin+"' not enabled for this agent")
 }
 
 // fail answers err through the shared error mapper, so a domain error gets the

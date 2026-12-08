@@ -42,9 +42,20 @@ type Gateway struct {
 	// Set it before the gateway serves requests.
 	CommandTimeout time.Duration
 
+	// AgentTimeout bounds the wait for the response headers of an agent route;
+	// the body then streams without a limit. Set it before the gateway serves
+	// requests.
+	AgentTimeout time.Duration
+
+	// AgentRouteTaken reports whether the core serves method and path on the
+	// agents' tools socket (agentapi.CoreRouteTaken); Activate rejects such an
+	// agent route. Nil skips the check. Set it before Activate.
+	AgentRouteTaken func(method, path string) bool
+
 	mu     sync.Mutex // serializes Activate and Deactivate
 	active map[string]*module
 	routes atomic.Pointer[http.ServeMux]
+	agent  atomic.Pointer[agentTable]
 }
 
 // module is the registered surface of one active module.
@@ -71,6 +82,7 @@ func New(reg *registry.Registry, backend Backend, operator func() string, log *s
 	return &Gateway{
 		reg: reg, backend: backend, operator: operator, log: log, taken: taken,
 		CommandTimeout: DefaultCommandTimeout,
+		AgentTimeout:   DefaultAgentTimeout,
 		active:         map[string]*module{},
 	}
 }
@@ -178,6 +190,7 @@ func (g *Gateway) rebuild() {
 		return
 	}
 	g.routes.Store(mux)
+	g.rebuildAgent()
 }
 
 func (g *Gateway) activeNames() []string {
