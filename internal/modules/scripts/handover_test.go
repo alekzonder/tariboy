@@ -1,9 +1,12 @@
 package scripts
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,7 +61,7 @@ func TestImportLegacyKeepsIdsStatusesAndUnpublishedOutbox(t *testing.T) {
 	st := newImportStore(t)
 	core := newFakeCore()
 	legacyFixture(t, core)
-	if err := st.ImportLegacy(context.Background(), core); err != nil {
+	if err := st.ImportLegacy(context.Background(), core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	def, err := st.GetDefinition("alice", "scr-alice-20260801000000-000000001")
@@ -103,11 +106,11 @@ func TestImportLegacySecondRunDoesNothingButConfirm(t *testing.T) {
 	core := newFakeCore()
 	legacyFixture(t, core)
 	ctx := context.Background()
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	before := core.callLog()
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	got := core.callLog()[len(before):]
@@ -130,7 +133,7 @@ func TestImportLegacyHealsAFailureBeforeDone(t *testing.T) {
 	boom := errors.New("core went away")
 	core.doneErr["script_runs"] = boom
 	ctx := context.Background()
-	err := st.ImportLegacy(ctx, core)
+	err := st.ImportLegacy(ctx, core, ImportOptions{})
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want %v", err, boom)
 	}
@@ -141,7 +144,7 @@ func TestImportLegacyHealsAFailureBeforeDone(t *testing.T) {
 		t.Fatal("the committed table is not kept, or a later table was imported")
 	}
 	before := len(core.callLog())
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -169,7 +172,7 @@ func TestImportLegacyDoneWithoutRowsIsANoOp(t *testing.T) {
 		core.setDone(table)
 	}
 	ctx := context.Background()
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range legacyTables {
@@ -186,7 +189,7 @@ func TestImportLegacyDoneWithoutRowsIsANoOp(t *testing.T) {
 		}
 	}
 	// A restart confirms the marks and asks for nothing.
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -195,7 +198,7 @@ func TestImportLegacyFreshInstallationWritesMarksAndConfirms(t *testing.T) {
 	t.Parallel()
 	st := newImportStore(t)
 	core := newFakeCore() // no rows, not done
-	if err := st.ImportLegacy(context.Background(), core); err != nil {
+	if err := st.ImportLegacy(context.Background(), core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range legacyTables {
@@ -216,7 +219,7 @@ func TestImportLegacyHandoverErrorImportsNothing(t *testing.T) {
 	boom := errors.New("unreachable")
 	core.handoverErr["script_runs"] = boom
 	ctx := context.Background()
-	if err := st.ImportLegacy(ctx, core); !errors.Is(err, boom) {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
 	if countRows(t, st, "script_runs") != 0 {
@@ -225,7 +228,7 @@ func TestImportLegacyHandoverErrorImportsNothing(t *testing.T) {
 	if _, ok, _ := st.Meta("handover:script_runs"); ok {
 		t.Fatal("mark written for the failed table")
 	}
-	if err := st.ImportLegacy(ctx, core); err != nil {
+	if err := st.ImportLegacy(ctx, core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, st, "script_runs") != 2 {
@@ -243,7 +246,7 @@ func TestImportLegacyBadRowIsAtomic(t *testing.T) {
 		{"id": "srun-ok", "script_id": "scr-alice-20260801000000-000000001", "agent": "alice", "status": "succeeded", "created_at": "t"},
 		{"id": "srun-bad", "script_id": "scr-alice-20260801000000-000000001", "agent": "alice", "status": "bogus", "created_at": "t"},
 	})
-	if err := st.ImportLegacy(context.Background(), core); err == nil {
+	if err := st.ImportLegacy(context.Background(), core, ImportOptions{}); err == nil {
 		t.Fatal("bad row accepted")
 	}
 	if countRows(t, st, "script_runs") != 0 {
@@ -269,7 +272,7 @@ func TestImportLegacyIntegerConversion(t *testing.T) {
 	core.setRows(t, "script_runs", []map[string]any{{
 		"id": "r", "script_id": "s", "agent": "a", "status": "running", "created_at": "t", "pid": bigPID, "cancel_requested": 1,
 	}})
-	if err := st.ImportLegacy(context.Background(), core); err != nil {
+	if err := st.ImportLegacy(context.Background(), core, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var pid int64
@@ -297,5 +300,26 @@ func TestMetaRoundTrip(t *testing.T) {
 		if got, ok, err := st.Meta("events:cursor"); err != nil || !ok || got != v {
 			t.Fatalf("meta = %q ok=%v err=%v, want %q", got, ok, err, v)
 		}
+	}
+}
+
+// A table the core already handed over, with no local mark, cannot be imported
+// any more: ImportLegacy names it once in a warning and marks it.
+func TestImportLegacyWarnsOnceForATableDoneElsewhere(t *testing.T) {
+	t.Parallel()
+	st := newImportStore(t)
+	core := newFakeCore()
+	core.setDone("script_runs")
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	ctx := context.Background()
+	for range 2 {
+		if err := st.ImportLegacy(ctx, core, ImportOptions{Log: log}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := buf.String()
+	if strings.Count(out, "level=WARN") != 1 || !strings.Contains(out, "table=script_runs") {
+		t.Fatalf("log = %q, want one warning naming script_runs", out)
 	}
 }

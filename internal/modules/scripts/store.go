@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -744,6 +745,53 @@ func (s *Store) RecoverRunning(keep func(Run) bool) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// OutboxRow is one unpublished script result.
+type OutboxRow struct {
+	IdempotencyKey string
+	RunID          string
+	Agent          string
+	Payload        string
+	Attempts       int
+}
+
+// DueResults returns at most limit unpublished results whose next attempt is
+// at or before at, oldest attempt first, in the order the outbox index keeps.
+func (s *Store) DueResults(ctx context.Context, at time.Time, limit int) ([]OutboxRow, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT idempotency_key,run_id,agent,payload,attempts
+		FROM script_result_outbox
+		WHERE published_at='' AND next_attempt_at<=?
+		ORDER BY next_attempt_at,idempotency_key
+		LIMIT ?`, modkit.FormatTime(at), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var due []OutboxRow
+	for rows.Next() {
+		var row OutboxRow
+		if err := rows.Scan(&row.IdempotencyKey, &row.RunID, &row.Agent, &row.Payload, &row.Attempts); err != nil {
+			return nil, err
+		}
+		due = append(due, row)
+	}
+	return due, rows.Err()
+}
+
+// MarkResultFailed records a failed send of an unpublished result: its
+// attempt count, the time of its next attempt and the error.
+func (s *Store) MarkResultFailed(ctx context.Context, key string, attempts int, next time.Time, lastError string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE script_result_outbox SET attempts=?,next_attempt_at=?,last_error=? WHERE idempotency_key=? AND published_at=''`, attempts, modkit.FormatTime(next), lastError, key)
+	return err
+}
+
+// MarkResultPublished records the send of an unpublished result: one more
+// attempt, the time it was published and the letter reference.
+func (s *Store) MarkResultPublished(ctx context.Context, key string, at time.Time, messageID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE script_result_outbox SET attempts=attempts+1,published_at=?,message_id=?,last_error='' WHERE idempotency_key=? AND published_at=''`, modkit.FormatTime(at), messageID, key)
+	return err
 }
 
 // inputLayout is RFC 3339 with an optional fraction and any offset.
