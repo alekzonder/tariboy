@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
@@ -45,6 +46,8 @@ type Server struct {
 	taskActor       func() tasks.Actor
 	externalPlugins plugincaps.ExternalResolver
 	access          *slog.Logger
+	gateway         atomic.Pointer[gatewayRef]
+	rawRoutes       atomic.Pointer[http.ServeMux] // routes outside the registry, see RouteTaken
 }
 
 func NewServer(reg *registry.Registry, cctx *registry.Ctx) *Server {
@@ -96,51 +99,67 @@ func (s *Server) Handler() http.Handler {
 		}
 		cmd := c // capture
 		mux.HandleFunc(cmd.HTTP.Method+" "+cmd.HTTP.Path, func(w http.ResponseWriter, r *http.Request) {
+			// A module command registered before this snapshot is served
+			// by the gateway; its registry handler is only a stub.
+			if s.serveGateway(w, r) {
+				return
+			}
 			s.dispatch(cmd, w, r)
 		})
 	}
+	// raw holds the routes registered below, outside the registry, so that
+	// RouteTaken can tell a module whether one of them is taken.
+	raw := http.NewServeMux()
+	handle := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, h)
+		raw.HandleFunc(pattern, h)
+	}
 	if s.events != nil {
-		mux.HandleFunc("GET /api/agents/{name}/events", s.serveEvents)
-		mux.HandleFunc("GET /api/mail/ws", s.serveMail)
-		mux.HandleFunc("GET /api/agent-states/ws", s.serveAgentStates)
-		mux.HandleFunc("GET /api/operations/ws", s.serveOperations)
+		handle("GET /api/agents/{name}/events", s.serveEvents)
+		handle("GET /api/mail/ws", s.serveMail)
+		handle("GET /api/agent-states/ws", s.serveAgentStates)
+		handle("GET /api/operations/ws", s.serveOperations)
 	}
 	if s.cctx.Operations != nil {
-		mux.HandleFunc("GET /api/operations/{id}/log/download", s.serveOperationLogDownload)
+		handle("GET /api/operations/{id}/log/download", s.serveOperationLogDownload)
 	}
-	mux.HandleFunc("GET /api/agents/{name}/terminal", s.serveTerminal)
-	mux.HandleFunc("GET /api/agents/{name}/audit-export", s.serveAuditExport)
+	handle("GET /api/agents/{name}/terminal", s.serveTerminal)
+	handle("GET /api/agents/{name}/audit-export", s.serveAuditExport)
 	if s.cctx.Scripts != nil {
-		mux.HandleFunc("GET /api/agents/{name}/script-runs/{id}/download", s.serveScriptLogDownload)
+		handle("GET /api/agents/{name}/script-runs/{id}/download", s.serveScriptLogDownload)
 	}
-	mux.HandleFunc("GET /api/images/{ref}/export", s.serveImageExport)
-	mux.HandleFunc("POST /api/image-imports", s.serveImageImportPreview)
-	mux.HandleFunc("POST /api/image-imports/{id}/apply", s.serveImageImportApply)
-	mux.HandleFunc("GET /api/workflow-images/{name}/{tag}/export", s.serveWorkflowImageExport)
-	mux.HandleFunc("POST /api/workflow-image-imports", s.serveWorkflowImageImport)
-	mux.HandleFunc("GET /api/groups/{name}/export", s.serveTeamExport)
-	mux.HandleFunc("POST /api/team-imports", s.serveTeamImportPreview)
-	mux.HandleFunc("PUT /api/files/raw", s.serveFileUpload)
+	handle("GET /api/images/{ref}/export", s.serveImageExport)
+	handle("POST /api/image-imports", s.serveImageImportPreview)
+	handle("POST /api/image-imports/{id}/apply", s.serveImageImportApply)
+	handle("GET /api/workflow-images/{name}/{tag}/export", s.serveWorkflowImageExport)
+	handle("POST /api/workflow-image-imports", s.serveWorkflowImageImport)
+	handle("GET /api/groups/{name}/export", s.serveTeamExport)
+	handle("POST /api/team-imports", s.serveTeamImportPreview)
+	handle("PUT /api/files/raw", s.serveFileUpload)
 	if s.tasks != nil {
-		mux.HandleFunc("GET /api/tasks/ws", s.serveTasks)
+		handle("GET /api/tasks/ws", s.serveTasks)
 	}
 	if s.plugins != nil {
-		mux.Handle("POST /api/plugin/mail", s.plugins)
+		handle("POST /api/plugin/mail", s.plugins.ServeHTTP)
 	}
 	if s.support != nil {
-		mux.HandleFunc("GET /api/daemon/support-bundle", s.serveSupportBundle)
+		handle("GET /api/daemon/support-bundle", s.serveSupportBundle)
 	}
-	mux.HandleFunc("GET /api/help.json", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /api/help.json", func(w http.ResponseWriter, r *http.Request) {
 		WriteOK(w, s.reg.Tree())
 	})
-	mux.HandleFunc("GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		WriteOK(w, s.openapi())
 	})
 	// The daemon serves no UI: it is API + WS only, and the desktop app carries
 	// the SPA. Every unmatched path — /api/* miss or not — is a JSON 404.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.serveGateway(w, r) {
+			return
+		}
 		WriteErr(w, http.StatusNotFound, "not_found", "unknown route "+r.Method+" "+r.URL.Path)
 	})
+	s.rawRoutes.Store(raw)
 	return VersionHeader(s.accessLog(mux))
 }
 
@@ -522,6 +541,23 @@ func wildcardNames(pattern string) []string {
 const defaultMaxBodyBytes = 1 << 20
 
 func (s *Server) dispatch(cmd registry.Command, w http.ResponseWriter, r *http.Request) {
+	p, ok := RequestParams(cmd, w, r)
+	if !ok {
+		return
+	}
+	result, err := registry.Call(s.cctx, r.Context(), cmd, p)
+	if err != nil {
+		WriteError(w, s.cctx.Log, cmd.Path, err)
+		return
+	}
+	WriteOK(w, result)
+}
+
+// RequestParams extracts the raw parameters of an HTTP command call: the query
+// for GET and DELETE, the JSON body otherwise, and the path wildcards of the
+// command's route over both. On a bad body it writes the answer and returns
+// false.
+func RequestParams(cmd registry.Command, w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	p := registry.Params{}
 	if r.Method == http.MethodGet || r.Method == http.MethodDelete {
 		for k, vs := range r.URL.Query() {
@@ -536,7 +572,7 @@ func (s *Server) dispatch(cmd registry.Command, w http.ResponseWriter, r *http.R
 		}
 		// An empty body means "no params".
 		if !DecodeJSONBody(w, r, limit, &p) {
-			return
+			return nil, false
 		}
 		if p == nil { // a literal null body
 			p = registry.Params{}
@@ -547,12 +583,7 @@ func (s *Server) dispatch(cmd registry.Command, w http.ResponseWriter, r *http.R
 			p[name] = v
 		}
 	}
-	result, err := registry.Call(s.cctx, r.Context(), cmd, p)
-	if err != nil {
-		WriteError(w, s.cctx.Log, cmd.Path, err)
-		return
-	}
-	WriteOK(w, result)
+	return p, true
 }
 
 // serveEvents streams live agent events as SSE. It is hand-written (not routed
