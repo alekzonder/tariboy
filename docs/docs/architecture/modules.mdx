@@ -253,7 +253,16 @@ The rest of stdout and all of stderr go, with a timestamp on each line, to
 
 A module that exits, fails the handshake or becomes unhealthy is started
 again after a pause of 0.5 seconds, doubled after each failure up to 30
-seconds. A start that reached `running` resets the pause.
+seconds. A life that stayed `running` for at least 30 seconds resets the
+pause; a shorter one, such as a module that answers `/health` and then fails
+its own start, keeps doubling it.
+
+A module built on the module SDK (`internal/modkit`) runs its start-up work
+after the handshake. When that work calls the module API and the daemon
+socket cannot be reached yet, it tries again with a growing pause of 50
+milliseconds up to 1 second, for at most 60 seconds, and then fails its start
+with `core not reachable within 1m0s`. Any answer of the core, an error
+included, ends the wait at once. A stop of the module ends the wait as well.
 
 A module must also serve:
 
@@ -759,6 +768,30 @@ version with the `scripts` module:
 Until the module has started once, scripts do not run; `tariboy plugin ls`
 shows its state. An earlier daemon version started after the handover does
 not see scripts or runs created since.
+
+A legacy run whose script is no longer in the `scripts` table is skipped; the
+plugin log has a warning `legacy script run skipped: its script is missing`
+with the run id and the script id, and the import goes on.
+
+When the import fails, for example because a row cannot be converted or the
+module's database cannot be written:
+
+- Nothing of the failing table is written to the module's database, and the
+  core keeps its rows; tables imported before it stay imported.
+- The module's start fails and the process exits. The core starts it again
+  after a pause that doubles up to 30 seconds, and each start tries the import
+  again. `tariboy plugin ls` shows `scripts` as `unhealthy` with
+  `process exited` between the starts and `running` while a start tries.
+- Agent and operator script routes answer `503 module_unavailable`
+  (`scripts are not available` while a start tries).
+- The plugin log `<base-dir>/plugins/scripts/logs/plugin.log`
+  (`tariboy plugin logs scripts`) names the table and the row, for example
+  `module: import script_runs: row 12: ...`.
+
+Correct the cause the log names, then run `tariboy plugin restart scripts` to
+try again without waiting for the pause. To run the daemon without scripts in
+the meantime, run `tariboy plugin disable scripts`; the rows stay in
+`tariboyd.db` and are imported at the module's next start.
 
 ## Current limitations
 

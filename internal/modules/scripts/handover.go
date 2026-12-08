@@ -72,15 +72,17 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string,
 		log.Warn("legacy script table was already handed over; no rows to import", "table", table)
 		return s.SetMeta(handoverMetaPrefix+table, modkit.FormatTime(s.clock()))
 	}
-	if err := s.insertLegacyPages(ctx, core, table, resp); err != nil {
+	if err := s.insertLegacyPages(ctx, core, table, resp, log); err != nil {
 		return err
 	}
 	return core.HandoverDone(ctx, table)
 }
 
 // insertLegacyPages writes the rows of page and of every page after it, read
-// from the core one at a time, and the handover mark in one transaction.
-func (s *Store) insertLegacyPages(ctx context.Context, core modkit.Core, table string, page modproto.HandoverResponse) error {
+// from the core one at a time, and the handover mark in one transaction. A
+// script_runs row whose script is not in the scripts table cannot satisfy the
+// foreign key; it is skipped with a warning naming the run and the script.
+func (s *Store) insertLegacyPages(ctx context.Context, core modkit.Core, table string, page modproto.HandoverResponse, log *slog.Logger) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -95,6 +97,13 @@ func (s *Store) insertLegacyPages(ctx context.Context, core modkit.Core, table s
 	n := 0
 	for {
 		for _, row := range page.Rows {
+			if orphan, err := orphanRun(stmts, table, row); err != nil {
+				return fmt.Errorf("row %d: %w", n, err)
+			} else if orphan {
+				log.Warn("legacy script run skipped: its script is missing", "run", row["id"], "script", row["script_id"])
+				n++
+				continue
+			}
 			if err := insertRow(stmts, table, cols, row, true); err != nil {
 				return fmt.Errorf("row %d: %w", n, err)
 			}
@@ -114,6 +123,21 @@ func (s *Store) insertLegacyPages(ctx context.Context, core modkit.Core, table s
 		return err
 	}
 	return tx.Commit()
+}
+
+// orphanRun reports whether row is a script_runs row whose script_id names no
+// row of the scripts table.
+func orphanRun(c *stmtCache, table string, row map[string]any) (bool, error) {
+	if table != "script_runs" {
+		return false, nil
+	}
+	stmt, err := c.prepare(`SELECT COUNT(*) FROM scripts WHERE id = ?`)
+	if err != nil {
+		return false, err
+	}
+	var found int
+	err = stmt.QueryRow(row["script_id"]).Scan(&found)
+	return found == 0, err
 }
 
 // timeColumns are the time columns of the three tables (every column of
@@ -213,6 +237,15 @@ type stmtCache struct {
 }
 
 func (c *stmtCache) Exec(query string, args ...any) (sql.Result, error) {
+	stmt, err := c.prepare(query)
+	if err != nil {
+		return nil, err
+	}
+	return stmt.Exec(args...)
+}
+
+// prepare returns the statement of query, prepared in tx on first use.
+func (c *stmtCache) prepare(query string) (*sql.Stmt, error) {
 	stmt, ok := c.stmts[query]
 	if !ok {
 		var err error
@@ -221,7 +254,7 @@ func (c *stmtCache) Exec(query string, args ...any) (sql.Result, error) {
 		}
 		c.stmts[query] = stmt
 	}
-	return stmt.Exec(args...)
+	return stmt, nil
 }
 
 func (c *stmtCache) close() {
