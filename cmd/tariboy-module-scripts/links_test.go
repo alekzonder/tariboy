@@ -25,11 +25,13 @@ func TestModuleDoesNotLinkTheDaemon(t *testing.T) {
 	if len(deps) == 0 || !slices.Contains(deps, own) {
 		t.Fatalf("go list -deps lists %d packages and not %s: the check would pass on nothing", len(deps), own)
 	}
+	forbidden := []string{"/internal/daemon", "/internal/loop", "/internal/commands", "/internal/store", "/internal/plugins"}
 	for _, pkg := range deps {
-		for _, daemonPkg := range []string{"daemon", "loop", "commands", "store", "plugins"} {
-			if strings.HasSuffix(pkg, "/internal/"+daemonPkg) || strings.Contains(pkg, "/internal/"+daemonPkg+"/") {
+		for _, suffix := range forbidden {
+			if strings.HasSuffix(pkg, suffix) || strings.Contains(pkg, suffix+"/") {
 				t.Errorf("cmd/tariboy-module-scripts links the daemon package %s", pkg)
 			}
 		}
 	}
+
 }
