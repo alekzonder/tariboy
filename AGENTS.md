@@ -42,6 +42,7 @@ documents that own the behavior in scope.
 | Desktop native host, SSH, Keychain, tunnels, packaging | `docs/docs/remote-hosts.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx` |
 | Images and groups | `docs/docs/images/index.mdx`, `docs/docs/images-and-groups/index.mdx` |
 | Plugins and agent tools | `docs/docs/plugins/index.mdx`, `docs/docs/binaries/index.mdx` |
+| Modules and the module API | `docs/docs/architecture/modules.mdx`, `docs/docs/plugins/index.mdx` |
 | Release, support, diagnostics | `docs/docs/support.mdx`, `docs/docs/security-controls.mdx`, `docs/internal-alpha-release-runbook.md` |
 | HTTP commands, response types, OpenAPI, generated UI types | `docs/docs/architecture/index.mdx` (Command registry), `docs/docs/architecture/web-ui.mdx` (API layer, API types) |
 | Designer stories, mockups, fixtures, handoff | `docs/docs/architecture/web-ui.mdx` (Designer workflow in Storybook) |

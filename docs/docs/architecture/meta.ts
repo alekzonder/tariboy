@@ -9,6 +9,7 @@ export default defineMeta({
     "messaging",
     "shim",
     "state-model",
+    "modules",
     "ai-proxy",
     "metrics",
     "web-ui",

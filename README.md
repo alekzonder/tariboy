@@ -115,6 +115,14 @@ Claude Code, Codex or OpenCode session. It ships with each release at the same
 version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
+The daemon core runs agents, mail, tasks and the AI proxy by itself. Some
+features are **modules**: separate processes that the daemon starts,
+supervises and reaches through a documented module API. Agent scripts
+(`tscripts`) are the first core module, `tariboy-module-scripts`, which ships
+beside `tariboyd`. `make build-core` builds the core alone, and
+`tariboyd --modules=off` runs it without any plugin or module. See
+[Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).
+
 For native Desktop packages, follow the
 [Desktop build instructions](https://alekzonder.github.io/tariboy/development#rust-desktop-host).
 The [CLI reference](https://alekzonder.github.io/tariboy/reference/commands) covers automation and

@@ -94,11 +94,14 @@ stable warning; neither the inherited nor resolved path nor shell startup
 output may be logged, audited, or included in support bundles.
 
 After resolving the account baseline, a packaged daemon prepends its shared
-runtime `bin` directory, which contains the `ttasks`, `tmail` and `tscripts`
-symlinks to the sibling `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`
-payloads. This makes the bundled clients available to fresh
-Desktop agents without the optional CLI installation. Each alias is refreshed
-atomically and retained across restart handoff.
+runtime `bin` directory, which contains the `ttasks` and `tmail` symlinks to
+the sibling `tariboy-tasks` and `tariboy-mail` payloads. While the `scripts`
+module runs, the directory also holds `tscripts`, a link to the module's own
+copy of `tariboy-scripts` under `<base-dir>/plugins/scripts/<version>/`; a
+daemon with modules off, or without the module, has no `tscripts` there. This
+makes the bundled clients available to fresh Desktop agents without the
+optional CLI installation. Each alias is refreshed atomically and retained
+across restart handoff.
 
 The final iteration environment preserves this precedence:
 
@@ -151,6 +154,7 @@ not need to read unrelated subsystems.
 | Desktop native host, SSH, Keychain, tunnels, packaging | [Remote hosts](/docs/remote-hosts), [Security and controls](/docs/security-controls), and this guide |
 | Images and groups | [Images](/docs/images) and [Images and groups](/docs/images-and-groups) |
 | Plugins and agent tools | [Plugins](/docs/plugins) and [Binaries](/docs/binaries) |
+| Modules and the module API | [Core and modules](/docs/architecture/modules) and [Plugins](/docs/plugins) |
 | Release, support, diagnostics | [Support](/docs/support), [Security and controls](/docs/security-controls), and `docs/internal-alpha-release-runbook.md` |
 | HTTP commands, response types, OpenAPI, generated UI types | [Command registry](/docs/architecture#command-registry), [API layer](/docs/architecture/web-ui#api-layer), and [API types](/docs/architecture/web-ui#api-types) |
 
@@ -394,8 +398,10 @@ prints the 30 most complex functions and the average, and it never fails.
 `tbox/`. Only `fmt-check` and `tbox-fmt-check` are part of `backend-check`;
 run `make fmt` yourself when either reports drift.
 
-`make build` produces the core binaries. It is not part of `check`, which
-writes nothing into `bin/`, and it is the first build step of `full-check`.
+`make build` produces every binary, the core modules included. It is not
+part of `check`, which writes nothing into `bin/`, and it is the first build
+step of `full-check`. `make build-core` builds only the core: `tariboyd`,
+`tariboy`, `tariboy-shim` and `tariboy-mail`; see [Modules](#modules).
 Optional external plugins have their own build under `plugins/`. Canonical
 image sources, Agent Skills, and their static prompts are maintained in the
 separate `tariboy-store` repository rather than embedded in the binaries.
@@ -407,26 +413,30 @@ cross-compiles one archive for each server platform into
 `dist/server-archives/<version>/`:
 `tariboy_<version>_linux-x86_64.tar.gz`,
 `tariboy_<version>_linux-aarch64.tar.gz` and
-`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the eight
-binaries of the Desktop set (every binary except `tariboy-store`, `tbox`
-included), `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
+`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the nine
+binaries of the Desktop set (every binary except `tariboy-store`, `tbox` and
+`tariboy-module-scripts` included), `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
 `make install` installs the resulting commands under `$HOME/.local/bin`; it is
 not required for normal unit-test work.
 
-The Tasks mode E2E inside `backend-check` builds its seven required binaries in
+The Tasks mode E2E inside `backend-check` builds its eight required binaries
+(`tariboy-module-scripts` beside the daemon among them) in
 temporary directories, so the check never regenerates workspace `bin/`. It also
 tests `tscripts` on the isolated agent: `run`, `logs`, `schedule` with the
 quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
-`schedule --quiet-exit`, and the runtime `bin/tscripts` link.
+`schedule --quiet-exit`, and that the runtime `bin/tscripts` link points to
+the `scripts` module's own program.
 
-`make server-install` builds all nine real server binaries, `tbox` included,
+`make server-install` builds all ten real server binaries, `tbox` and
+`tariboy-module-scripts` included,
 stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
 `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
 aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias. It does not start or restart the daemon.
+no alias, and `tariboy-module-scripts` has no link: the daemon finds it
+beside `tariboyd`. It does not start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
@@ -532,6 +542,49 @@ live in those packages. The isolated product path is
 alone with `make workflow-e2e`. Keep the current behavior documented in
 [Task workflows](/docs/task-workflows) and
 [Workflow images](/docs/workflow-images).
+
+### Modules
+
+Protocol 2 modules are described in [Core and
+modules](/docs/architecture/modules). The core modules live under
+`internal/modules/<name>/` with their entry point in
+`cmd/tariboy-module-<name>/`; the shared protocol types are in
+`internal/modproto`, the internal SDK in `internal/modkit`, the host in
+`internal/plugins`, the gateway in `internal/gateway`, the module API in
+`internal/moduleapi`, and the event log in `internal/modevents`.
+
+- **Core build.** `make build-core` builds `tariboyd`, `tariboy`,
+  `tariboy-shim` and `tariboy-mail` without any module. The test
+  `TestDaemonDoesNotLinkModules` in `cmd/tariboyd` fails when the daemon links
+  a package under `internal/modules/`.
+- **Import guard.** A test in `internal/modkit` fails when a package under
+  `internal/modules/` imports a repository package other than
+  `internal/modproto`, `internal/modkit`, `internal/scriptproto`,
+  `internal/apischema`, `internal/migrate`, `internal/version` and other
+  packages under `internal/modules/`. A module talks to the core only through
+  the module API.
+- **Module tests.** `go test ./internal/modules/scripts ./internal/modkit
+  ./internal/gateway ./internal/moduleapi ./internal/modevents
+  ./internal/plugins` covers the module side, the gateway and the host. The
+  daemon tests in `internal/daemon` (`scripts_module_test.go`,
+  `script_handoff_test.go`) run the real module binary against an isolated
+  daemon.
+- **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
+  contract of `/api/module/v1/`. After changing a module API route, run
+  `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
+  and commit the result in the same pull request.
+- **Module command goldens.** The `scripts` module pins its command contract
+  and answers in `internal/modules/scripts/testdata/commands_contract.golden.json`
+  and `commands_responses.golden.json`. Regenerate them with
+  `go test ./internal/modules/scripts -update-golden`.
+- **Operator OpenAPI and command reference.** The operator OpenAPI snapshot
+  `internal/commands/testdata/openapi.json` and the generated
+  `docs/docs/reference/commands.md` include the commands of the core modules,
+  registered as the gateway registers them (`defaultRegistry` in
+  `internal/commands`). A change to a core module's command therefore also
+  needs `-update-openapi`, `cd ui && npm run api-types`, and
+  `go test ./cmd/tariboy -run TestCommandsDocMatchesHelpJSON -update`. Typed
+  calls of a core module's commands go into `typedModuleCallSets`.
 
 ### tbox
 

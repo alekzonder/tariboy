@@ -394,11 +394,14 @@ probe checks it before launch. Missing proxy routing or unsupported OpenCode
 configuration fails preparation with `harness_error`; see
 [OpenCode routing](/docs/architecture/ai-proxy#opencode-harness).
 
-The same scripts, in the same order, are sourced before every command the
-daemon runs as the agent outside an iteration: each durable script run, where
-a source-time failure fails that run, and each `run_as: agent` workflow check,
+The same scripts, in the same order, are sourced before every command that
+runs as the agent outside an iteration: each `run_as: agent` workflow check,
 which starts with the environment the scripts export and fails without running
-when they fail.
+when they fail, and each durable script run. The `scripts` module gets the
+launch of a script run from the daemon's module API
+(`POST /api/module/v1/agents/{name}/runtime`), whose `argv` sources both
+scripts before the command, so a source-time failure fails that run. See
+[Core and modules](/docs/architecture/modules#module-api).
 
 Every `harness_error` iteration writes an `iteration_finished` audit event whose
 `error` field states the cause, which the audit timeline shows next to the
@@ -649,8 +652,8 @@ facade over these parts:
 | Part | Owns |
 | --- | --- |
 | Agent runtimes (`runtimes.go`) | The in-memory registry: running engines, tools servers bound before an engine starts, iterations being adopted, a Restart pending after adoption, and stale-kill markers. It also holds each agent's lifecycle gate and handoff lock. |
-| Script supervisor (`scripts.go`) | Durable script runs: claim, start as the agent through the `tariboy-shim __script-run` wrapper, cancel, time out, and record the result from the run's state file. At start it adopts the runs that a restart handed over (see [Restart handoff](/docs/architecture/state-model#restart-handoff)). |
-| Tools facade (`tools_facade.go`) | The per-agent tools socket API. It reaches the manager only through narrow interfaces, so the API does not depend on a loop engine. |
+| Agent launch environment (`runtime_env.go`) | The working directory, environment and secrets of a command run "as the agent" outside an iteration. Workflow checks and the module API's runtime route use it; durable script runs are supervised by the `scripts` module, not by the manager. |
+| Tools facade (`tools_facade.go`) | The per-agent tools socket API. It reaches the manager only through narrow interfaces, so the API does not depend on a loop engine. A request that no core route serves goes to the module gateway, which serves the agent routes of active modules. |
 | Image activation (`image_activation.go`) | Pending image activation, the Reprovision swap, the skill bridge, and crash recovery of an interrupted swap. |
 | Iteration watcher (`iteration_watcher.go`) | The one polling loop that waits for `result.json`. It resyncs the hard deadline, enforces the soft deadline and the done grace with at most one Kill, and, for adoption, probes the shim. For a shim the runner launched, it also ends the wait when the reaped shim process left no `result.json`, which the runner records as `harness_error`. The runner and adoption both use it. |
 

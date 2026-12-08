@@ -186,6 +186,55 @@ foreign key to a registry table without `ON DELETE CASCADE`, needs a registry
 row or an exemption with a reason in `agentKeyedExempt`. Otherwise the schema
 test in `internal/store` fails.
 
+## Modules
+
+Protocol 2 modules (see [Core and modules](/docs/architecture/modules)) keep
+their data in their own storage, outside `tariboyd.db`. The core keeps only
+the bookkeeping of the module platform, added by migration `0081_modules.sql`:
+
+| Table | Holds |
+| --- | --- |
+| `module_events` | The event log modules read with a cursor: `seq`, `type`, `agent`, `ts`, `data`. A row is written in the same transaction as its change. It is not deleted with an agent, because `agent.removed` lives there; nightly maintenance deletes rows older than the retention period. |
+| `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
+| `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
+| `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
+
+The enabled state of a plugin or module stays in `plugins.enabled`; the file
+`<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
+rewrites the marker to match the database.
+
+### Legacy script tables
+
+`scripts`, `script_runs` and `script_result_outbox` held agent scripts while
+they were part of the core. They are now legacy tables of the module
+`scripts` (`store.LegacyModuleTables`):
+
+| State | Meaning |
+| --- | --- |
+| Before the handover | The rows are what the earlier daemon wrote. The module reads them once through `GET /api/module/v1/handover/{table}`. |
+| After the handover | `module_handover` has a row for the table. The core does not read, run, show or back up these rows. It still deletes an agent's rows when the agent is removed (they are marked `Legacy` in `store.AgentTables`), and an agent restore hands an old archive's rows to the module as `legacy_tables`. |
+
+The tables and their rows stay in `tariboyd.db`.
+
+### The module database
+
+A module's data lives in its working directory,
+`<base-dir>/plugins/<name>/workdir/`, which `tariboy plugin rm` deletes and
+`tariboy plugin disable` keeps. The `scripts` module keeps
+`<base-dir>/plugins/scripts/workdir/scripts.db`, a SQLite database with WAL,
+a 5-second busy timeout and foreign keys on, and its own migrations:
+
+| Table | Holds |
+| --- | --- |
+| `scripts` | Script definitions per agent |
+| `script_runs` | Runs, with their status, exit code, log path and the pid of the run wrapper |
+| `script_result_outbox` | Results waiting to be sent as `script.result` letters, keyed by `script-result:<run id>` |
+| `meta` | `events:cursor` (the last handled `module_events` seq), `handover:<table>` (the module's mark that it took a legacy table over) and `restored:<agent>` (the time of the last restore of an agent) |
+
+Its times are stored in the same canonical UTC form as the core's. The nightly
+maintenance run asks the module for a copy through `data.snapshot`; see
+[Nightly backup](#nightly-backup-and-data-retention).
+
 ## Filesystem-backed shell scripts
 
 The global pre-iteration script at `<base-dir>/global-agent-shell.sh` and an
@@ -775,9 +824,12 @@ same restart, so harness retries reconnect after the short listener outage.
 If the old shim is no longer reachable, adoption is the component that
 terminally classifies the stale row as `harness_error`.
 
-Script runs follow the same handoff. The daemon starts each run as
-`tariboy-shim __script-run -- ARGV`. This wrapper leads the run's process
-group, and its pid is `script_runs.pid`. The daemon creates the state file
+Script runs follow the same handoff, owned by the `scripts` module. The
+module starts each run as `tariboy-module-scripts __script-run -- ARGV`; runs
+that an earlier daemon started as `tariboy-shim __script-run -- ARGV` follow
+the same protocol. This wrapper leads the run's process
+group, and its pid is `script_runs.pid` in the module database. The module
+creates the state file
 `agents/NAME/scripts/RUN.state` next to the run log, takes an exclusive
 `flock` on it, and passes it to the wrapper as fd 3. The lock stays with the
 wrapper until it exits. When the script ends, the wrapper writes its result to
@@ -785,20 +837,28 @@ the file as JSON: `exit_code`, `signal`, or `start_error`. The supervisor
 decides how a run ended from this file, not from `wait`. A held lock means the
 run is alive. A free lock with a result means the run ended with that result.
 A free lock without a result, or no file, means the process is lost. The pid
-takes no part, so a reused pid never looks like a live run. Later daemon
-versions read this file, so its fields are added but never renamed.
+takes no part, so a reused pid never looks like a live run. Later versions
+read this file, so its fields are added but never renamed.
 
 `daemonctl.Restart` creates the marker file `daemon-handoff` in the runtime
 directory before it stops the daemon, and removes it when the stop fails.
 `tariboy update` and `tariboy daemon restart` use `daemonctl.Restart`.
 `tariboy daemon stop` creates no marker. A daemon that stops with the marker
-leaves its script runs `running`. Without the marker, the stop sends `SIGTERM`
-to each run's group, `SIGKILL` after two seconds, and records `interrupted`.
-The next daemon removes the marker at start. Before it recovers stale runs, it
-adopts each `running` run whose wrapper is alive or has written a result. Its
-timeout counts from `started_at`, and a pending cancellation request is applied
-again. Recovery records every other `running` run as `interrupted`, or as
-`cancelled` after a cancellation request.
+sends its modules `module.stop` with reason `handoff`, and the `scripts`
+module leaves its runs `running`. Without the marker the reason is `stop`, and
+the module sends `SIGTERM` to each run's group, `SIGKILL` after two seconds,
+and records `interrupted`; `plugin disable` and `plugin rm` (reason `disable`)
+do the same. A module crash sends no hook and leaves the runs running. The
+next daemon removes the marker at start. The next module process, before it
+recovers stale runs, adopts each `running` run whose wrapper is alive or has
+written a result, and applies a pending cancellation request again. Recovery
+records every other `running` run as `interrupted`, or as `cancelled` after a
+cancellation request.
+
+A daemon stop, with or without the marker, waits for every module to stop:
+up to 5 seconds for `module.stop` and 5 more after `SIGTERM`.
+`tariboy daemon stop` and the Desktop app wait up to 15 seconds for the daemon
+to exit.
 
 :::danger[This is why test daemons must be isolated]
 Two daemons pointed at the same base dir share the same DB and loop managers and

@@ -31,6 +31,35 @@ controllable throughout that handoff. A persistent `4404` for an agent that
 still reports `running` is not an expected restart state; export a support
 bundle rather than restarting the agent or killing its surviving tmux session.
 
+## Plugins and modules
+
+Plugins and modules, the `scripts` core module and the Telegram plugin
+included, run as separate processes. When scripts, Telegram or another
+plugin stop working:
+
+1. Run `tariboy plugin ls`. The state `running` is healthy. The state `error`
+   with a detail `activation: …` means the daemon refused the module's
+   commands or routes; `tariboy plugin install` can report success before
+   that. Restarting does not help; install a version that does not conflict.
+2. Read the plugin's own log with `tariboy plugin logs NAME`, which is
+   `<base-dir>/plugins/<name>/logs/plugin.log`, and `tariboyd.log` for
+   warnings such as a leftover process that the daemon did not stop.
+3. A route that answers `503 module_unavailable` belongs to a module that is
+   installed but not running right now; it usually comes back by itself. A
+   `404` from a script route means the module is disabled or removed, or the
+   daemon runs with `--modules=off`. `tariboy plugin enable scripts` installs
+   and starts it again.
+4. To rule modules out, start an isolated daemon, or restart the daemon, with
+   `--modules=off` (or `TARIBOY_MODULES=off`). The core then runs alone; see
+   [Core-only mode](/docs/architecture/modules#core-only-mode).
+
+`tariboy daemon stop` waits up to 15 seconds while the modules stop; a daemon
+that takes longer is killed. An agent backup fails with `module_unavailable`
+while a module that holds the agent's data is installed but not running.
+
+Support bundles do not include plugin logs or module data under
+`<base-dir>/plugins/`.
+
 ## Desktop updates
 
 The first updater-enabled version must be installed from its verified DMG.
