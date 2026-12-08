@@ -32,6 +32,12 @@ func (a *API) agentRuntime(w http.ResponseWriter, r *http.Request, id plugins.Id
 		api.WriteErr(w, http.StatusNotFound, "not_found", "agent "+name+" does not exist")
 		return
 	}
+	var launchErr *modproto.LaunchError
+	if errors.As(err, &launchErr) {
+		api.WriteErrData(w, http.StatusUnprocessableEntity, modproto.CodeLaunchFailed, launchErr.Msg,
+			map[string]any{"agent_dir": launchErr.AgentDir})
+		return
+	}
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" agent runtime", err)
 		return

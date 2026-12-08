@@ -875,7 +875,8 @@ func buildAgentLaunch(cfg *ManagerConfig, ag agent.Agent, l agentdir.Layout, sec
 // environment without protocol variables (the module adds its own), the argv
 // wrapped in the agent's shell scripts, the working directory and the agent
 // directory. toolsSocket false strips the daemon access variables. An unknown
-// agent returns an error that wraps agent.ErrNotFound.
+// agent returns an error that wraps agent.ErrNotFound; an existing agent whose
+// launch cannot be built returns a *modproto.LaunchError.
 func (m *Manager) ModuleRuntime(agentName string, argv []string, toolsSocket bool) (modproto.RuntimeResponse, error) {
 	if len(argv) == 0 {
 		return modproto.RuntimeResponse{}, errors.New("argv is empty")
@@ -887,22 +888,24 @@ func (m *Manager) ModuleRuntime(agentName string, argv []string, toolsSocket boo
 	if err != nil {
 		return modproto.RuntimeResponse{}, fmt.Errorf("load agent %q: %w", agentName, err)
 	}
+	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
+	root, err := filepath.Abs(l.Root)
+	if err != nil {
+		return modproto.RuntimeResponse{}, fmt.Errorf("resolve agent directory: %w", err)
+	}
+	// From here the agent exists: a failure carries its directory and the
+	// text startScript writes into a script log for it.
 	secrets, err := m.cfg.Store.SecretMap(ag.Name)
 	if err != nil {
-		return modproto.RuntimeResponse{}, fmt.Errorf("load secrets of agent %q: %w", agentName, err)
+		return modproto.RuntimeResponse{}, &modproto.LaunchError{AgentDir: root, Msg: fmt.Sprintf("load agent secrets: %v", err)}
 	}
-	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
 	sock := ""
 	if toolsSocket {
 		sock = l.Sock()
 	}
 	launch, err := buildAgentLaunch(&m.cfg, ag, l, secrets, sock, nil, argv)
 	if err != nil {
-		return modproto.RuntimeResponse{}, err
-	}
-	root, err := filepath.Abs(l.Root)
-	if err != nil {
-		return modproto.RuntimeResponse{}, fmt.Errorf("resolve agent directory: %w", err)
+		return modproto.RuntimeResponse{}, &modproto.LaunchError{AgentDir: root, Msg: err.Error()}
 	}
 	return modproto.RuntimeResponse{Cwd: launch.Cwd, Env: launch.Env, Argv: launch.Argv, AgentDir: root}, nil
 }

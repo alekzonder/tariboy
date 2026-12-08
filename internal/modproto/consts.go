@@ -87,7 +87,23 @@ const (
 	CodeModuleUnavailable = "module_unavailable"
 	// CodeCursorExpired is answered with 410 when an event cursor is older than the kept log.
 	CodeCursorExpired = "cursor_expired"
+	// CodeLaunchFailed is answered with 422 by agents/{name}/runtime when the
+	// agent exists but its launch cannot be built; error.details.agent_dir
+	// carries the agent directory.
+	CodeLaunchFailed = "launch_failed"
 )
+
+// LaunchError is the failure to build the launch of an existing agent: its
+// secrets cannot be loaded, bash is missing, and the like. Msg is the text a
+// script log records for it.
+type LaunchError struct {
+	// AgentDir is the absolute root of the agent directory.
+	AgentDir string
+	// Msg is the cause.
+	Msg string
+}
+
+func (e *LaunchError) Error() string { return e.Msg }
 
 // Values of Arg.Type.
 const (

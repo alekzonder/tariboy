@@ -66,6 +66,32 @@ func TestRuntimeRoute(t *testing.T) {
 	}
 }
 
+// A launch that cannot be built answers 422 launch_failed with the cause as
+// the message and the agent directory in the details.
+func TestRuntimeRouteLaunchFailed(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Log: quiet(), Runtime: func(string, []string, bool) (modproto.RuntimeResponse, error) {
+		return modproto.RuntimeResponse{}, fmt.Errorf("wrapped: %w", &modproto.LaunchError{AgentDir: "/agents/alice", Msg: "load agent secrets: no such table: secrets"})
+	}})
+	tok, _ := reg.Mint(module(modproto.PermAgentsRuntime))
+	rr := call(a, "POST", "/api/module/v1/agents/alice/runtime", tok, `{"argv":["ls"]}`)
+	var body struct {
+		Error struct {
+			Code    string         `json:"code"`
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if rr.Code != http.StatusUnprocessableEntity || body.Error.Code != modproto.CodeLaunchFailed ||
+		body.Error.Message != "load agent secrets: no such table: secrets" || body.Error.Details["agent_dir"] != "/agents/alice" {
+		t.Fatalf("answer = %d %s", rr.Code, rr.Body)
+	}
+}
+
 func handoverAPI(t *testing.T) (*API, *plugins.TokenRegistry) {
 	t.Helper()
 	st := storetest.Open(t)

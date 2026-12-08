@@ -59,6 +59,8 @@ type CoreError struct {
 	// FirstSeq is error.details.first_seq of a cursor_expired answer: the
 	// first sequence number the log still keeps. Zero when absent.
 	FirstSeq int64
+	// Details is error.details of the answer, nil when absent.
+	Details map[string]any
 }
 
 func (e *CoreError) Error() string {
@@ -151,16 +153,17 @@ func decodeCoreError(resp *http.Response) error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	var env struct {
 		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-			Details struct {
-				FirstSeq int64 `json:"first_seq"`
-			} `json:"details"`
+			Code    string         `json:"code"`
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
 		} `json:"error"`
 	}
 	ce := &CoreError{Status: resp.StatusCode}
 	if json.Unmarshal(raw, &env) == nil && env.Error.Code != "" {
-		ce.Code, ce.Msg, ce.FirstSeq = env.Error.Code, env.Error.Message, env.Error.Details.FirstSeq
+		ce.Code, ce.Msg, ce.Details = env.Error.Code, env.Error.Message, env.Error.Details
+		if seq, ok := env.Error.Details["first_seq"].(float64); ok {
+			ce.FirstSeq = int64(seq)
+		}
 	} else {
 		ce.Msg = strings.TrimSpace(string(raw))
 	}
