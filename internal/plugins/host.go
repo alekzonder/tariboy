@@ -351,34 +351,14 @@ func (h *Host) logPath(name string) string {
 }
 
 // StartAll re-launches every enabled plugin after a daemon restart and makes
-// each disabled marker match its record. With modules off it does nothing.
+// each disabled marker match its record. A plugin that is already running is
+// left alone. With modules off it does nothing.
 func (h *Host) StartAll(ctx context.Context) error {
-	if h.cfg.ModulesOff {
-		return nil
-	}
-	h.mu.Lock()
-	if h.stopping {
-		h.mu.Unlock()
-		return ErrHostStopping
-	}
-	// Derive a cancellable root from ctx. Keep the previous root's cancel in the
-	// chain: anything started before StartAll still stops with StopAll.
-	rootCtx, cancel := context.WithCancel(ctx)
-	previous := h.rootCancel
-	h.rootCtx, h.rootCancel = rootCtx, func() { cancel(); previous() }
-	h.mu.Unlock()
-	recs, err := h.cfg.Store.List()
-	if err != nil {
+	recs, err := h.prepare(ctx)
+	if err != nil || recs == nil {
 		return err
 	}
 	for _, rec := range recs {
-		if err := h.migrateLegacyPackage(rec); err != nil {
-			h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
-			continue
-		}
-		if err := h.syncDisabledMarker(rec); err != nil {
-			h.cfg.Log.Warn("plugin disabled marker not updated", "plugin", rec.Name, "err", err)
-		}
 		if !rec.Enabled {
 			continue
 		}
@@ -387,6 +367,51 @@ func (h *Host) StartAll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Prepare does the part of StartAll that starts nothing: it parents later
+// lives on ctx, moves packages of the legacy layout into their version
+// directory and makes each disabled marker match its record. The daemon calls
+// it before it installs the bundled plugins, so an install sees the current
+// layout, and StartAll after. With modules off it does nothing.
+func (h *Host) Prepare(ctx context.Context) error {
+	_, err := h.prepare(ctx)
+	return err
+}
+
+// prepare is Prepare; it returns the records whose package is in place (nil
+// with modules off).
+func (h *Host) prepare(ctx context.Context) ([]Record, error) {
+	if h.cfg.ModulesOff {
+		return nil, nil
+	}
+	h.mu.Lock()
+	if h.stopping {
+		h.mu.Unlock()
+		return nil, ErrHostStopping
+	}
+	// Derive a cancellable root from ctx. Keep the previous root's cancel in the
+	// chain: anything started before still stops with StopAll.
+	rootCtx, cancel := context.WithCancel(ctx)
+	previous := h.rootCancel
+	h.rootCtx, h.rootCancel = rootCtx, func() { cancel(); previous() }
+	h.mu.Unlock()
+	recs, err := h.cfg.Store.List()
+	if err != nil {
+		return nil, err
+	}
+	ready := []Record{}
+	for _, rec := range recs {
+		if err := h.migrateLegacyPackage(rec); err != nil {
+			h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
+			continue
+		}
+		if err := h.syncDisabledMarker(rec); err != nil {
+			h.cfg.Log.Warn("plugin disabled marker not updated", "plugin", rec.Name, "err", err)
+		}
+		ready = append(ready, rec)
+	}
+	return ready, nil
 }
 
 func (h *Host) migrateLegacyPackage(rec Record) error {

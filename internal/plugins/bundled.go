@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -53,7 +54,10 @@ func (h *Host) bundledSource(name string) (BundledModule, bool) {
 // developer builds. A name the operator removed (a tombstone) is skipped, a
 // disabled record stays disabled (the files are installed, nothing starts),
 // and each agent_bins exec is copied from beside executable into the version
-// directory. It reports whether it installed.
+// directory. When the active version of a bundled record already holds the
+// same manifest, executable and agent programs, it changes nothing and leaves
+// a running process alone. It reports whether the sibling's content is
+// installed: false for a missing binary or a tombstoned name.
 func (h *Host) EnsureBundled(executable string, manifest Manifest) (bool, error) {
 	return h.ensureBundled(executable, manifest, false)
 }
@@ -83,6 +87,12 @@ func (h *Host) ensureBundled(executable string, manifest Manifest, enable bool) 
 	if err := manifest.Validate(); err != nil {
 		return false, err
 	}
+	if !enable {
+		unchanged, err := h.bundledUnchanged(executable, manifest)
+		if err != nil || unchanged {
+			return unchanged, err
+		}
+	}
 	staging, err := h.stageBundled(executable, manifest)
 	if err != nil {
 		return false, err
@@ -93,6 +103,62 @@ func (h *Host) ensureBundled(executable string, manifest Manifest, enable bool) 
 		return false, err
 	}
 	return true, nil
+}
+
+// bundledUnchanged reports whether the record of manifest.Name is bundled,
+// has manifest's version and executable directory, and its version directory
+// holds exactly what stageBundled would place: the same plugin.json bytes, and
+// the same bytes of the executable and of every agent program.
+func (h *Host) bundledUnchanged(executable string, manifest Manifest) (bool, error) {
+	rec, ok, err := h.cfg.Store.Get(manifest.Name)
+	if err != nil || !ok {
+		return false, err
+	}
+	if !rec.Bundled || rec.Version != manifest.Version || rec.SourcePath != filepath.Dir(executable) {
+		return false, nil
+	}
+	dir := h.versionDir(manifest.Name, manifest.Version)
+	encoded, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	installed, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	if err != nil || !bytes.Equal(installed, encoded) {
+		return false, nil
+	}
+	pairs := [][2]string{{executable, filepath.Join(dir, manifest.Exec)}}
+	for _, bin := range manifest.AgentBins {
+		pairs = append(pairs, [2]string{filepath.Join(filepath.Dir(executable), bin.Exec), filepath.Join(dir, bin.Exec)})
+	}
+	for _, pair := range pairs {
+		if !sameFileContent(pair[0], pair[1]) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// sameFileContent reports whether a and b are both readable and have the
+// same SHA-256.
+func sameFileContent(a, b string) bool {
+	sumA, errA := fileSHA256(a)
+	sumB, errB := fileSHA256(b)
+	return errA == nil && errB == nil && sumA == sumB
+}
+
+func fileSHA256(path string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return sum, err
+	}
+	copy(sum[:], hash.Sum(nil))
+	return sum, nil
 }
 
 // stageBundled builds an installable package of a bundled plugin in a

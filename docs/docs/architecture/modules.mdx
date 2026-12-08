@@ -655,7 +655,8 @@ keep a module's data: `plugin rm` deletes it.
 
 At each start, unless modules are off, the daemon:
 
-1. starts every enabled plugin and module that is installed;
+1. moves packages of the legacy layout into their version directory and
+   rewrites each `disabled` marker to match the database;
 2. installs the plugins shipped beside the daemon executable, in the directory
    of the real file after symlinks are resolved, so a daemon started through
    the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
@@ -663,15 +664,23 @@ At each start, unless modules are off, the daemon:
    executable file named `tariboy-module-*`. For each file it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the provider keys removed from the environment, and validates the manifest
-   as a core module's. A file that fails is logged and skipped.
+   as a core module's. A file that fails is logged and skipped;
+3. starts every enabled plugin and module that is installed and not running
+   yet.
 
-A bundled install of a version that is already active changes nothing. A new
-version is installed and activated. A name with a tombstone is skipped. A
-disabled record stays disabled across daemon starts, the Telegram plugin
-included: the new files are installed, and nothing starts. A core module whose
-capability an operator-installed plugin already declares is skipped with
-`capability_conflict` in the daemon log. A core module that requires another
-core module is installed once that one is.
+Each plugin or module therefore starts once per daemon start. A bundled
+install changes nothing when the active version already holds the same
+`plugin.json`, executable and agent programs, byte for byte, as the files
+beside the daemon. A new version, after an update, is installed and started
+as the first life of that daemon; the version it replaces does not start.
+Different files under a version that is already installed are refused,
+because an installed version directory never changes: the daemon logs
+`already exists with different bytes`, and the installed version starts. A
+name with a tombstone is skipped. A disabled record stays disabled across
+daemon starts, the Telegram plugin included: the new files are installed, and
+nothing starts. A core module whose capability an operator-installed plugin
+already declares is skipped with `capability_conflict` in the daemon log. A
+core module that requires another core module is installed once that one is.
 
 ### Leftover processes from an earlier daemon
 
