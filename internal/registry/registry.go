@@ -312,6 +312,11 @@ type PluginControl interface {
 	// start from the stored record) without touching any other plugin or the
 	// daemon. Consumed by the plugin.restart command handler.
 	Restart(name string) error
+	// Enable and Disable turn one plugin on or off; the state survives a
+	// daemon restart. Both return the plugin's Inspect view. Consumed by the
+	// plugin.enable and plugin.disable command handlers.
+	Enable(name string) (map[string]any, error)
+	Disable(name string) (map[string]any, error)
 	List() ([]map[string]any, error)
 	Inspect(name string) (map[string]any, error)
 	Logs(name string, tail int) ([]string, error)

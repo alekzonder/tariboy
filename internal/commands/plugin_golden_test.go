@@ -163,6 +163,8 @@ func TestPluginsMiscResponsesMatchGolden(t *testing.T) {
 		{"plugin.logs quiet empty", "plugin.logs", registry.Params{"name": "quiet"}},
 		{"plugin.logs ghost missing", "plugin.logs", registry.Params{"name": "ghost"}},
 		{"plugin.restart echo", "plugin.restart", registry.Params{"name": "echo"}},
+		{"plugin.disable echo", "plugin.disable", registry.Params{"name": "echo"}},
+		{"plugin.enable echo", "plugin.enable", registry.Params{"name": "echo"}},
 		{"plugin.rm quiet", "plugin.rm", registry.Params{"name": "quiet"}},
 		{"plugin.install widget", "plugin.install", registry.Params{"path": f.widgetSrc}},
 		{"harness.models claude", "harness.models", registry.Params{"type": "claude"}},

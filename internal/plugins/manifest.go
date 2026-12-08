@@ -23,11 +23,15 @@ const (
 	logsDirName       = "logs"
 	workdirName       = "workdir"
 	socketFileName    = "plugin.sock"
+	// disabledMarkerFile exists while the plugin is disabled. The enabled
+	// column is the source of truth; the marker lets tools without database
+	// access see the state.
+	disabledMarkerFile = "disabled"
 )
 
 // reservedDirNames lists the entries above. A manifest version may not use
 // one of them, and a layout migration never copies them into a version.
-var reservedDirNames = []string{activeVersionFile, logsDirName, workdirName, socketFileName}
+var reservedDirNames = []string{activeVersionFile, logsDirName, workdirName, socketFileName, disabledMarkerFile}
 
 func reservedDirName(name string) bool { return slices.Contains(reservedDirNames, name) }
 

@@ -61,6 +61,21 @@ func TestParseFlagsRejectsUnknownFlag(t *testing.T) {
 	}
 }
 
+func TestParseFlagsModules(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{nil, ""}, {[]string{"--modules=off"}, "off"}, {[]string{"--modules", "off"}, "off"}} {
+		got, _, err := parseFlags(tc.args)
+		if err != nil || got.Modules != tc.want {
+			t.Fatalf("parseFlags(%v) = %q, %v; want %q", tc.args, got.Modules, err, tc.want)
+		}
+	}
+	if _, _, err := parseFlags([]string{"--modules", "on"}); err == nil {
+		t.Fatal("parseFlags accepted --modules on")
+	}
+}
+
 func TestParseFlagsOnboarding(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

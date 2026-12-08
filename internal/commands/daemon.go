@@ -183,6 +183,8 @@ func BuildRegistry() *registry.Registry {
 	mustRegister(r, pluginInspect())
 	mustRegister(r, pluginRm())
 	mustRegister(r, pluginRestart())
+	mustRegister(r, pluginEnable())
+	mustRegister(r, pluginDisable())
 	mustRegister(r, pluginLogs())
 	mustRegister(r, pluginRoutes())
 	mustRegister(r, pluginAction())

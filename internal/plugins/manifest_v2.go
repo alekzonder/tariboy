@@ -41,7 +41,7 @@ func (m Manifest) hasV2Sections() bool {
 
 func (m Manifest) validateV2() error {
 	for _, check := range []func() error{
-		m.validateV2Names, m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
+		m.validateV2Names, m.validateV2Requires, m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -68,6 +68,16 @@ func (m Manifest) validateV2Names() error {
 	}
 	if m.Mail.Send && !m.HasPermission(modproto.PermMailSend) {
 		return fmt.Errorf("module %s declares mail.send without permission %s", m.Name, modproto.PermMailSend)
+	}
+	return nil
+}
+
+func (m Manifest) validateV2Requires() error {
+	if m.Requires.Core == "" {
+		return nil
+	}
+	if _, ok := parseCoreFloor(m.Requires.Core); !ok {
+		return fmt.Errorf("module %s has invalid requires.core %q (want >=X.Y.Z)", m.Name, m.Requires.Core)
 	}
 	return nil
 }

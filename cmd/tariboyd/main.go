@@ -27,12 +27,19 @@ func parseFlags(args []string) (daemon.Options, bool, error) {
 	// --web-addr "" to switch the listener off.
 	webAddr := fs.String("web-addr", "127.0.0.1:9990", "deprecated alias for --http-addr")
 	onboarding := fs.String("onboarding", "", "on|off: register the default Store and build basic at start (default $TARIBOY_ONBOARDING, else on)")
+	modules := fs.String("modules", "", "off: run the core alone, start no plugin or module (default $TARIBOY_MODULES)")
 	showVer := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
 		return daemon.Options{}, false, err
 	}
 	if *onboarding != "" && *onboarding != "on" && *onboarding != "off" {
 		err := fmt.Errorf("--onboarding must be on or off, got %q", *onboarding)
+		fmt.Fprintln(os.Stderr, "tariboyd:", err)
+		return daemon.Options{}, false, err
+	}
+
+	if *modules != "" && *modules != "off" {
+		err := fmt.Errorf("--modules must be off or unset, got %q", *modules)
 		fmt.Fprintln(os.Stderr, "tariboyd:", err)
 		return daemon.Options{}, false, err
 	}
@@ -57,7 +64,7 @@ func parseFlags(args []string) (daemon.Options, bool, error) {
 	return daemon.Options{
 		BaseDir: *baseDir, Listen: *listen,
 		AuthTokenFile: *authFile, LogLevel: *logLevel, HTTPAddr: addr,
-		Onboarding: *onboarding,
+		Onboarding: *onboarding, Modules: *modules,
 	}, *showVer, nil
 }
 

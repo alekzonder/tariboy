@@ -65,6 +65,9 @@ type process struct {
 	paths  paths.Paths
 	listen api.Listen
 	exeDir string
+	// modulesOff is the modules-off mode (--modules=off or
+	// TARIBOY_MODULES=off): no managed process starts.
+	modulesOff bool
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -135,6 +138,10 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	if err != nil {
 		return nil, err
 	}
+	modulesOff, err := resolveModulesOff(o.Modules, os.Getenv("TARIBOY_MODULES"))
+	if err != nil {
+		return nil, err
+	}
 	if o.HTTPAddr != "" {
 		host, _, err := net.SplitHostPort(o.HTTPAddr)
 		if err != nil {
@@ -161,7 +168,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			return nil, err
 		}
 	}
-	return &process{log: log, paths: p, listen: listen, exeDir: exeDir}, nil
+	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff}, nil
 }
 
 // coreParts are the store and what every later phase shares through it.
@@ -481,7 +488,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	pluginHost := plugins.NewHost(plugins.HostConfig{
 		Store: pluginStore, Mail: c.mail, Tokens: pluginTokens,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
-		Clock: time.Now, After: time.After, Log: log,
+		Clock: time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
 	})
 	pluginAPI := plugins.NewAPI(pluginTokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
@@ -692,18 +699,57 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 	}
 	stack.push("manager", mg.manager.Shutdown)
 
-	if err := pl.host.StartAll(ctx); err != nil {
-		log.Error("plugin host start", "err", err)
-	}
-	if proc.exeDir != "" {
-		telegramExecutable := filepath.Join(proc.exeDir, "tariboy-plugin-telegram")
-		if _, err := pl.host.EnsureBundled(telegramExecutable, telegramplugin.Manifest(version.Version)); err != nil {
-			log.Error("install bundled telegram plugin", "err", err)
+	if proc.modulesOff {
+		log.Info("modules are off: no plugin or module starts")
+	} else {
+		if err := pl.host.StartAll(ctx); err != nil {
+			log.Error("plugin host start", "err", err)
 		}
+		ensureBundled(ctx, proc, pl.host)
 	}
 	// StopAll cancels every supervisor + sink drainer and waits, so plugins
 	// stop and their outbox drains before the manager and the store (spec §13).
 	stack.push("plugins", pl.host.StopAll)
+}
+
+// resolveModulesOff reads the modules mode: the option wins over the
+// environment value. "off" turns modules off, empty leaves them on, and any
+// other value is an error.
+func resolveModulesOff(option, env string) (bool, error) {
+	value, source := option, "--modules"
+	if value == "" {
+		value, source = env, "TARIBOY_MODULES"
+	}
+	switch value {
+	case "":
+		return false, nil
+	case "off":
+		return true, nil
+	}
+	return false, fmt.Errorf(`%s must be "off" or unset, got %q`, source, value)
+}
+
+// ensureBundled installs the plugins shipped beside the daemon executable:
+// the Telegram plugin from its in-code manifest and every tariboy-module-*
+// executable discovery finds. A module that fails is logged and skipped.
+func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
+	if proc.exeDir == "" {
+		return
+	}
+	var sources []plugins.BundledModule
+	// A `go run` developer build has no Telegram binary beside it; its name
+	// is then neither registered nor reserved.
+	telegram := filepath.Join(proc.exeDir, "tariboy-plugin-telegram")
+	if _, err := os.Stat(telegram); err == nil {
+		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
+	}
+	sources = append(sources, plugins.DiscoverBundled(ctx, proc.exeDir, proc.log)...)
+	for _, src := range sources {
+		host.RegisterBundled(src.Executable, src.Manifest)
+		if _, err := host.EnsureBundled(src.Executable, src.Manifest); err != nil {
+			proc.log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", err)
+		}
+	}
 }
 
 // startWorkers starts the background workers on a context derived from ctx.

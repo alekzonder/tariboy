@@ -139,6 +139,44 @@
       }
     ]
   },
+  "plugin.disable echo": {
+    "enabled": false,
+    "exec": "run.sh",
+    "installed_at": "2026-07-14T10:00:00.000000000Z",
+    "mail": {
+      "receive": true,
+      "send": true
+    },
+    "name": "echo",
+    "protocol_version": 1,
+    "socket": "$BASE/plugins/echo/plugin.sock",
+    "source_path": "/src/echo",
+    "state": "stopped",
+    "types": [
+      "mail-source",
+      "mail-sink"
+    ],
+    "version": "1.0.0"
+  },
+  "plugin.enable echo": {
+    "enabled": true,
+    "exec": "run.sh",
+    "installed_at": "2026-07-14T10:00:00.000000000Z",
+    "mail": {
+      "receive": true,
+      "send": true
+    },
+    "name": "echo",
+    "protocol_version": 1,
+    "socket": "$BASE/plugins/echo/plugin.sock",
+    "source_path": "/src/echo",
+    "state": "starting",
+    "types": [
+      "mail-source",
+      "mail-sink"
+    ],
+    "version": "1.0.0"
+  },
   "plugin.inspect echo": {
     "enabled": true,
     "exec": "run.sh",

@@ -68,7 +68,7 @@ type PluginMail struct {
 }
 
 // PluginView is one plugin's stored record, live state and socket
-// (plugin.inspect).
+// (plugin.inspect, plugin.enable, plugin.disable).
 type PluginView struct {
 	Name            string     `json:"name"`
 	Version         string     `json:"version"`
@@ -81,6 +81,12 @@ type PluginView struct {
 	State           string     `json:"state"`
 	InstalledAt     string     `json:"installed_at"`
 	Socket          string     `json:"socket"`
+	// Permissions and Capabilities are the module API permissions and agent
+	// capabilities a protocol 2 module declares in its manifest.
+	Permissions  []string `json:"permissions,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Bundled marks a plugin shipped with tariboy.
+	Bundled bool `json:"bundled,omitempty"`
 }
 
 // PluginRemoved names the plugin plugin.rm removed.

@@ -26,6 +26,8 @@ func pluginsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 		{"GET", "/api/plugins/{name}/logs", "/api/plugins/quiet/logs", nil},
 		{"GET", "/api/plugins/{name}/logs", "/api/plugins/ghost/logs", nil},
 		{"POST", "/api/plugins/{name}/restart", "/api/plugins/echo/restart", nil},
+		{"POST", "/api/plugins/{name}/disable", "/api/plugins/echo/disable", nil},
+		{"POST", "/api/plugins/{name}/enable", "/api/plugins/echo/enable", nil},
 		{"DELETE", "/api/plugins/{name}", "/api/plugins/quiet", nil},
 		{"POST", "/api/plugins", "/api/plugins", map[string]any{"path": f.widgetSrc}},
 		{"GET", "/api/harnesses/{type}/models", "/api/harnesses/claude/models", nil},
