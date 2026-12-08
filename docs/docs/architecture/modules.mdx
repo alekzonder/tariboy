@@ -592,14 +592,17 @@ and keeps them with `keep`. The tables stay in `tariboyd.db`.
 `agent_bins` names client programs that agents run. Only a core module may
 declare it: `<runtime-dir>/bin` comes before the rest of `PATH` for agents and
 the daemon, so a program there takes the place of any program of that name.
-While the module is
-running, the core links `<runtime-dir>/bin/<name>` to
+While the module is running, the core links `<runtime-dir>/bin/<name>` to
 `<base-dir>/plugins/<module>/<version>/<exec>`. That directory is on the
 `PATH` of agent processes of a packaged daemon. A link is refused when the name
 is a core command or a program another module links. The core removes the link
-when the module is disabled, removed or stopped, and when the daemon starts,
-before any module serves. The link stays while a module restarts after a
-crash.
+when the module is disabled, removed or stopped. The link stays while a module
+restarts after a crash and through a daemon restart or update handoff. When
+the daemon starts, before any module serves, it keeps the link of a module that
+is installed and enabled, pointed at the file of its active version, so an
+agent's call gets `503 module_unavailable` until the module serves; it
+removes every other module link: of a module that is removed or disabled, and
+every module link when the daemon runs with `--modules=off`.
 
 A bundled module's install copies each `agent_bins` file from beside the
 module executable into the version directory.

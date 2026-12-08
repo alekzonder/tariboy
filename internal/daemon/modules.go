@@ -219,11 +219,16 @@ func (b *agentBins) active(name string) bool {
 	return ok
 }
 
-// sweep removes the module links a previous daemon left behind, and the
+// sweep runs at daemon start, before any module serves. It removes the
 // retired core links (retiredRuntimeAliases) an earlier version made to its
-// own payload: at start no module serves yet, and a serving module links its
-// programs again.
-func (b *agentBins) sweep() {
+// own payload, and the module links a previous daemon left behind, except
+// those in keep: program name to the file of a module that is installed,
+// enabled and going to start (plugins.Host.AgentPrograms). Such a link stays,
+// pointed at that file, so an agent's call reaches the module's 503 while it
+// starts instead of "command not found"; the module links it again once it
+// serves. A kept file that does not exist, or that belongs to another module
+// than the link's, is not kept.
+func (b *agentBins) sweep(keep map[string]string) {
 	dir := filepath.Join(b.runtimeDir, "bin")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -234,10 +239,42 @@ func (b *agentBins) sweep() {
 			continue
 		}
 		b.removeRetired(e.Name())
+		if b.keepLink(e.Name(), keep[e.Name()]) {
+			continue
+		}
 		if err := b.unlink(e.Name()); err != nil {
 			b.log.Warn("remove stale module program link", "program", e.Name(), "err", err)
 		}
 	}
+}
+
+// keepLink keeps <runtime>/bin/<name>, pointed at want, when it links a
+// file of the module that want belongs to and want exists. It reports whether
+// the link stays.
+func (b *agentBins) keepLink(name, want string) bool {
+	if want == "" || checkProgramName(name) != nil {
+		return false
+	}
+	target, err := os.Readlink(filepath.Join(b.runtimeDir, "bin", name))
+	if err != nil {
+		return false
+	}
+	module := b.moduleOf(target)
+	if module == "" || module != b.moduleOf(want) {
+		return false
+	}
+	if info, err := os.Stat(want); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if target == want {
+		return true
+	}
+	sameModule := func(existing string) bool { return b.moduleOf(existing) == module }
+	if _, err := linkRuntimeCommand(b.runtimeDir, name, want, sameModule); err != nil {
+		b.log.Warn("repoint module program link", "program", name, "err", err)
+		return false
+	}
+	return true
 }
 
 // removeRetired removes <runtime>/bin/<name> when it is a retired core link:
