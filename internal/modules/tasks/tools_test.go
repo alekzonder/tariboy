@@ -14,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -133,36 +132,38 @@ func TestToolActionOutlivesTheCaller(t *testing.T) {
 	}
 }
 
-// coreToolHandler is the tools socket handler of the daemon for agent alice
-// with the action bound as internal/loop binds it: the current iteration
-// into the body, then AgentAction as the agent.
-func coreToolHandler(ctl Control, iteration string, log *slog.Logger) http.Handler {
-	return agentapi.NewServer(agentapi.Deps{
-		Agent: "alice", Plugins: []string{"tasks"}, Log: log,
-		TaskAction: func(action string, body map[string]any) (any, error) {
-			body["iteration_id"] = iteration
-			return ctl.AgentAction(context.Background(), tasks.AgentActor("alice"), action, body)
-		},
-	}).Handler()
-}
+// The answers below are what the daemon's own tools socket handler
+// (agentapi's POST /tools/tasks/{action} over the task service, with the
+// current iteration bound into the body) answered for the same requests
+// before the route moved to this module; they are pinned as literals.
 
 type bodyCase struct {
 	name, action string
 	body         func() io.Reader
+	status       int
+	want         string
 }
 
 func errorEnvelopeCases() []bodyCase {
 	big := `{"title":"` + strings.Repeat("x", 1<<20) + `"}`
+	const (
+		tooLarge = `{"error":{"code":"too_large","message":"request body exceeds the size limit"},"ok":false}` + "\n"
+		badJSON  = `{"error":{"code":"bad_json","message":"request body is not valid JSON"},"ok":false}` + "\n"
+		empty    = `{"ok":true,"result":{"tasks":[],"sequence":0}}` + "\n"
+	)
 	return []bodyCase{
-		{"unknown action", "fly", func() io.Reader { return strings.NewReader(`{}`) }},
-		{"too large", "create", func() io.Reader { return strings.NewReader(big) }},
+		{"unknown action", "fly", func() io.Reader { return strings.NewReader(`{}`) }, http.StatusBadRequest,
+			`{"error":{"code":"invalid_action","message":"unknown task action \"fly\""},"ok":false}` + "\n"},
+		{"too large", "create", func() io.Reader { return strings.NewReader(big) }, http.StatusRequestEntityTooLarge, tooLarge},
 		// Without a Content-Length the limit is found while reading.
-		{"too large streamed", "create", func() io.Reader { return io.MultiReader(strings.NewReader(big)) }},
-		{"bad json", "create", func() io.Reader { return strings.NewReader(`{"title":`) }},
-		{"not an object", "create", func() io.Reader { return strings.NewReader(`[1]`) }},
-		{"empty body", "mine", func() io.Reader { return strings.NewReader(``) }},
-		{"task error", "show", func() io.Reader { return strings.NewReader(`{"key":"NOPE-1"}`) }},
-		{"success", "mine", func() io.Reader { return strings.NewReader(`{}`) }},
+		{"too large streamed", "create", func() io.Reader { return io.MultiReader(strings.NewReader(big)) },
+			http.StatusRequestEntityTooLarge, tooLarge},
+		{"bad json", "create", func() io.Reader { return strings.NewReader(`{"title":`) }, http.StatusBadRequest, badJSON},
+		{"not an object", "create", func() io.Reader { return strings.NewReader(`[1]`) }, http.StatusBadRequest, badJSON},
+		{"empty body", "mine", func() io.Reader { return strings.NewReader(``) }, http.StatusOK, empty},
+		{"task error", "show", func() io.Reader { return strings.NewReader(`{"key":"NOPE-1"}`) }, http.StatusNotFound,
+			`{"error":{"code":"not_found","message":"task \"NOPE-1\" not found"},"ok":false}` + "\n"},
+		{"success", "mine", func() io.Reader { return strings.NewReader(`{}`) }, http.StatusOK, empty},
 	}
 }
 
@@ -170,39 +171,46 @@ func TestToolActionErrorsMatchTheCoreEnvelope(t *testing.T) {
 	t.Parallel()
 	svc := newService(t)
 	module := New(Config{Version: "0.200.0", Control: svc}).Handler()
-	core := coreToolHandler(svc, "iter-1", nil)
 	for _, tc := range errorEnvelopeCases() {
-		got, want := httptest.NewRecorder(), httptest.NewRecorder()
+		got := httptest.NewRecorder()
 		module.ServeHTTP(got, toolRequest(tc.action, "alice", "iter-1", tc.body()))
-		core.ServeHTTP(want, httptest.NewRequest(http.MethodPost, "/tools/tasks/"+tc.action, tc.body()))
-		if got.Code != want.Code || got.Body.String() != want.Body.String() ||
-			got.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
-			t.Errorf("%s: module %d %s, core %d %s", tc.name, got.Code, got.Body, want.Code, want.Body)
+		if got.Code != tc.status || got.Body.String() != tc.want || got.Header().Get("Content-Type") != "application/json" {
+			t.Errorf("%s: module %d %q %s, want %d application/json %s",
+				tc.name, got.Code, got.Header().Get("Content-Type"), got.Body, tc.status, tc.want)
 		}
 	}
 }
 
 func TestToolActionDetailsAndInternalErrorsMatchTheCore(t *testing.T) {
 	t.Parallel()
-	for _, err := range []error{
-		&tasks.Error{Status: http.StatusConflict, Code: "workflow_managed", Msg: "managed",
-			Data: map[string]any{"status": "develop", "outcomes": []string{"ready"}}},
-		errors.New("disk on fire"),
+	for _, tc := range []struct {
+		err    error
+		status int
+		want   string
+		logged bool
+	}{
+		{&tasks.Error{Status: http.StatusConflict, Code: "workflow_managed", Msg: "managed",
+			Data: map[string]any{"status": "develop", "outcomes": []string{"ready"}}}, http.StatusConflict,
+			`{"error":{"code":"workflow_managed","details":{"outcomes":["ready"],"status":"develop"},"message":"managed"},"ok":false}` + "\n",
+			false},
+		{errors.New("disk on fire"), http.StatusInternalServerError,
+			`{"error":{"code":"internal","message":"internal error, see daemon log"},"ok":false}` + "\n", true},
 	} {
-		var moduleLog, coreLog bytes.Buffer
-		ctl := &recordingControl{err: err}
+		var moduleLog bytes.Buffer
+		ctl := &recordingControl{err: tc.err}
 		module := New(Config{Version: "0.200.0", Control: ctl, Log: slog.New(slog.NewTextHandler(&moduleLog, nil))}).Handler()
-		core := coreToolHandler(ctl, "", slog.New(slog.NewTextHandler(&coreLog, nil)))
-		got, want := httptest.NewRecorder(), httptest.NewRecorder()
+		got := httptest.NewRecorder()
 		module.ServeHTTP(got, toolRequest("done", "alice", "", strings.NewReader(`{"key":"DEV-1"}`)))
-		core.ServeHTTP(want, httptest.NewRequest(http.MethodPost, "/tools/tasks/done", strings.NewReader(`{"key":"DEV-1"}`)))
-		if got.Code != want.Code || got.Body.String() != want.Body.String() {
-			t.Errorf("%v: module %d %s, core %d %s", err, got.Code, got.Body, want.Code, want.Body)
+		if got.Code != tc.status || got.Body.String() != tc.want {
+			t.Errorf("%v: module %d %s, want %d %s", tc.err, got.Code, got.Body, tc.status, tc.want)
 		}
-		const scope = `scope="agent alice POST /tools/tasks/done"`
-		if strings.Contains(coreLog.String(), scope) != strings.Contains(moduleLog.String(), scope) ||
-			strings.Contains(coreLog.String(), "disk on fire") != strings.Contains(moduleLog.String(), "disk on fire") {
-			t.Errorf("%v: module log %q, core log %q", err, moduleLog.String(), coreLog.String())
+		// The daemon logged an internal error as
+		// msg="request failed" scope="agent alice POST /tools/tasks/done" err="disk on fire".
+		line := moduleLog.String()
+		for _, part := range []string{`msg="request failed"`, `scope="agent alice POST /tools/tasks/done"`, `err="disk on fire"`} {
+			if strings.Contains(line, part) != tc.logged {
+				t.Errorf("%v: module log %q, want %q logged = %v", tc.err, line, part, tc.logged)
+			}
 		}
 	}
 }

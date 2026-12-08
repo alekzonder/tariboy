@@ -12,7 +12,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // The tools facade reaches the manager only through these narrow interfaces.
@@ -121,14 +120,6 @@ func (f toolsFacade) lifecycleDeps(d *agentapi.Deps) {
 	d.Status = f.statusSnapshot
 	d.SetStatus = f.setStatus
 	d.SetGoal = f.setGoal
-	d.TaskAction = func(action string, body map[string]any) (any, error) {
-		if f.cfg.Tasks == nil {
-			return nil, api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable",
-				Msg: "native Tasks service is unavailable"}
-		}
-		body["iteration_id"] = f.iterations.currentIterationID(f.agent)
-		return f.cfg.Tasks.AgentAction(context.Background(), tasks.AgentActor(f.agent), action, body)
-	}
 	d.LoopControl = func(action string) (map[string]any, error) {
 		updated, err := f.loop.toolsLoopControl(f.agent, action)
 		if err != nil {

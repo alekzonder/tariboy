@@ -61,12 +61,12 @@ func TestAuthQueryTokenScopedToEvents(t *testing.T) {
 		t.Fatalf("terminal wrong token = %d, want 401", rr.Code)
 	}
 
-	// Tasks realtime uses a browser WebSocket too, so its one exact route
-	// accepts the same query-token transport.
+	// The Tasks socket route is a stream route of the tasks module: without
+	// a gateway that serves it, it has no query-token carve-out of its own.
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest("GET", "/api/tasks/ws?token=sekret", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("tasks ws?token= = %d, want 200", rr.Code)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("tasks ws?token= without a gateway = %d, want 401", rr.Code)
 	}
 }
 

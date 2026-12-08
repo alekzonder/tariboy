@@ -25,7 +25,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/coder/websocket"
@@ -43,8 +42,6 @@ type Server struct {
 	plugins         http.Handler
 	module          http.Handler
 	support         SupportBundleSource
-	tasks           tasks.EventSource
-	taskActor       func() tasks.Actor
 	externalPlugins plugincaps.ExternalResolver
 	access          *slog.Logger
 	gateway         atomic.Pointer[gatewayRef]
@@ -92,10 +89,6 @@ func (s *Server) SetAccessLog(l *slog.Logger) { s.access = l }
 
 func (s *Server) SetExternalPlugins(resolver plugincaps.ExternalResolver) {
 	s.externalPlugins = resolver
-}
-
-func (s *Server) SetTasks(source tasks.EventSource, actor func() tasks.Actor) {
-	s.tasks, s.taskActor = source, actor
 }
 
 func (s *Server) Handler() http.Handler {
@@ -153,7 +146,6 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/groups/{name}/export", s.serveTeamExport, true},
 		{"POST /api/team-imports", s.serveTeamImportPreview, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},
-		{"GET /api/tasks/ws", s.serveTasks, s.tasks != nil},
 		{"/api/module/v1/", func(w http.ResponseWriter, r *http.Request) { s.module.ServeHTTP(w, r) }, s.module != nil},
 		{"POST /api/plugin/mail", func(w http.ResponseWriter, r *http.Request) { s.plugins.ServeHTTP(w, r) }, s.plugins != nil},
 		{"GET /api/daemon/support-bundle", s.serveSupportBundle, s.support != nil},
@@ -433,72 +425,6 @@ func rejectUntrustedOrigin(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	return false
-}
-
-func (s *Server) serveTasks(w http.ResponseWriter, r *http.Request) {
-	if rejectUntrustedOrigin(w, r) {
-		return
-	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
-		return
-	}
-	defer ws.CloseNow()
-	ctx := ws.CloseRead(r.Context())
-	actor := tasks.CustomerActor("")
-	if s.taskActor != nil {
-		actor = s.taskActor()
-	}
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	wake, cancel := s.tasks.Subscribe()
-	defer cancel()
-
-	send := func() error {
-		for {
-			hints, reset, err := s.tasks.Replay(ctx, actor, after, 200)
-			if err != nil {
-				return err
-			}
-			if reset {
-				if err := ws.Write(ctx, websocket.MessageText, mustJSON(tasks.EventHint{
-					Type: "reset", Sequence: after,
-				})); err != nil {
-					return err
-				}
-			}
-			for _, hint := range hints {
-				if err := ws.Write(ctx, websocket.MessageText, mustJSON(hint)); err != nil {
-					return err
-				}
-				after = hint.Sequence
-			}
-			if len(hints) < 200 {
-				return nil
-			}
-		}
-	}
-	if err := send(); err != nil {
-		return
-	}
-	ping := time.NewTicker(25 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case _, ok := <-wake:
-			if !ok || send() != nil {
-				return
-			}
-		case <-ping.C:
-			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := ws.Ping(pingCtx)
-			cancel()
-			if err != nil {
-				return
-			}
-		}
-	}
 }
 
 func mustJSON(value any) []byte {

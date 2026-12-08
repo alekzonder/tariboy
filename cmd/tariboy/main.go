@@ -18,7 +18,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/mailcli"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/taskcli"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -86,6 +88,12 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
 	reg := commands.BuildRegistry()
+	// The task commands belong to the tasks module, which the daemon serves
+	// in its own process, with modules off too; they are CLI-hidden (tariboy
+	// tasks runs ttasks), so this adds their routes and the tasks groups.
+	if err := registerTasksModule(reg); err != nil {
+		fmt.Fprintln(errOut, "tariboy: warning:", err)
+	}
 	// The commands of the installed modules (script.* of the bundled scripts
 	// module) are read from disk, so help lists them while the daemon is
 	// down; the daemon serves them while the module runs. With modules off
@@ -105,6 +113,15 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		_ = cli.LoadPluginCommands(reg, caller, os.Stdin)
 	}
 	return cli.Run(ctx, reg, rest, caller, local, out, errOut)
+}
+
+// registerTasksModule registers the groups and commands of the tasks module.
+func registerTasksModule(reg *registry.Registry) error {
+	m, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	if err != nil {
+		return err
+	}
+	return cli.RegisterModule(reg, m)
 }
 
 // tasksArgs reports whether argv's first word is tasks and returns argv

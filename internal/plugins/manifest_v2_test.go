@@ -260,3 +260,25 @@ func TestManifestV2SubtreeRawRouteWithoutStream(t *testing.T) {
 		t.Fatalf("rejected: %v", err)
 	}
 }
+
+// ManifestOf reads a module's manifest from code as ParseManifest reads its
+// plugin.json.
+func TestManifestOfReadsAModuleManifestAsItsJSON(t *testing.T) {
+	t.Parallel()
+	src := modproto.Manifest{
+		Name: "embed", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2,
+		Capabilities: []string{"embed"},
+		API: modproto.API{
+			Groups:   []modproto.Group{{Path: "embed", Summary: "Embedded"}},
+			Commands: []modproto.Command{{Path: "embed.ping", Summary: "Ping", HTTP: &modproto.HTTPRoute{Method: "GET", Path: "/api/embed/ping", MaxBodyBytes: 16}}},
+		},
+	}
+	m, err := ManifestOf(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "embed" || m.ProtocolVersion != modproto.ProtocolV2 || len(m.Capabilities) != 1 ||
+		len(m.API.Groups) != 1 || len(m.API.Commands) != 1 || m.API.Commands[0].HTTP.MaxBodyBytes != 16 {
+		t.Fatalf("manifest = %+v", m)
+	}
+}

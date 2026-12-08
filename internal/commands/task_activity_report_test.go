@@ -7,24 +7,17 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-func TestTaskActivityRequiresTasksService(t *testing.T) {
-	t.Parallel()
-	c, _, _ := ctxWithStore(t)
-	if _, err := h(t, "tasks.activity")(c, registry.Params{}); !isCode(err, "tasks_unavailable") {
-		t.Fatalf("err = %#v, want tasks_unavailable", err)
-	}
-}
-
 func TestTaskActivityRejectsBadBounds(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
-	c.Tasks = tasks.NewService(c.Store.DB, "customer", time.Now)
+	call := taskCaller(t, tasksServer(t, tasks.NewService(c.Store.DB, "customer", time.Now), withTaskUsage(c.Store)))
 	for _, key := range []string{"since", "until"} {
-		if _, err := h(t, "tasks.activity")(c, registry.Params{key: "yesterday"}); !isCode(err, "bad_time") {
+		if _, err := call("tasks.activity", registry.Params{key: "yesterday"}); !isCode(err, "bad_time") {
 			t.Fatalf("%s err = %#v, want bad_time", key, err)
 		}
 	}
@@ -43,7 +36,7 @@ func TestTaskActivityAgentShares(t *testing.T) {
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since.Add(time.Minute)
 	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
-	c.Tasks = taskService
+	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
 	if _, err := taskService.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "ACT", Name: "Activity"}); err != nil {
 		t.Fatal(err)
@@ -60,11 +53,12 @@ func TestTaskActivityAgentShares(t *testing.T) {
 		Iteration: "it-1", Model: "m", InputTokens: 10, CostUSD: 1, Status: "ok", TaskID: "ACT-404"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := h(t, "tasks.activity")(c, registry.Params{"since": since.Format(time.RFC3339), "until": since.Add(time.Hour).Format(time.RFC3339)})
+	res, err := call("tasks.activity", registry.Params{"since": since.Format(time.RFC3339), "until": since.Add(time.Hour).Format(time.RFC3339)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := res.(TaskActivityReport)
+	var report tasksmodule.TaskActivityReport
+	decodeInto(t, res, &report)
 	if len(report.Tasks) != 1 || report.Tasks[0].Key != task.Key || report.Truncated {
 		t.Fatalf("tasks = %#v", report)
 	}
@@ -75,6 +69,10 @@ func TestTaskActivityAgentShares(t *testing.T) {
 		t.Fatalf("agents = %#v", report.Agents)
 	}
 }
+
+// moduleMaxActivityTasks is the row limit of the tasks module's
+// tasks.activity (its maxActivityTasks).
+const moduleMaxActivityTasks = 500
 
 // Catches the row limit cutting the totals, or a report that is cut without
 // saying so. The newest tasks are the ones kept.
@@ -87,13 +85,13 @@ func TestTaskActivityTruncatesRowsButNotTotals(t *testing.T) {
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since
 	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
-	c.Tasks = taskService
+	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
 	if _, err := taskService.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "ACT", Name: "Activity"}); err != nil {
 		t.Fatal(err)
 	}
 	newest := ""
-	for i := range maxActivityTasks + 2 {
+	for i := range moduleMaxActivityTasks + 2 {
 		now = since.Add(time.Duration(i) * time.Second)
 		task, err := taskService.CreateTask(t.Context(), customer, tasks.CreateTaskInput{Queue: "ACT", Title: fmt.Sprintf("Task %d", i), Assignee: "alice"})
 		if err != nil {
@@ -104,18 +102,19 @@ func TestTaskActivityTruncatesRowsButNotTotals(t *testing.T) {
 		}
 		newest = task.Key
 	}
-	res, err := h(t, "tasks.activity")(c, registry.Params{"since": since.Format(time.RFC3339), "until": since.Add(time.Hour).Format(time.RFC3339)})
+	res, err := call("tasks.activity", registry.Params{"since": since.Format(time.RFC3339), "until": since.Add(time.Hour).Format(time.RFC3339)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := res.(TaskActivityReport)
-	if len(report.Tasks) != maxActivityTasks || !report.Truncated || report.Tasks[0].Key != newest {
+	var report tasksmodule.TaskActivityReport
+	decodeInto(t, res, &report)
+	if len(report.Tasks) != moduleMaxActivityTasks || !report.Truncated || report.Tasks[0].Key != newest {
 		t.Fatalf("rows = %d truncated = %v first = %s", len(report.Tasks), report.Truncated, report.Tasks[0].Key)
 	}
-	if report.Totals.Tasks != maxActivityTasks+2 || report.Totals.Comments != maxActivityTasks+2 {
+	if report.Totals.Tasks != moduleMaxActivityTasks+2 || report.Totals.Comments != moduleMaxActivityTasks+2 {
 		t.Fatalf("totals = %#v", report.Totals)
 	}
-	if len(report.Agents) != 1 || report.Agents[0].Tasks != maxActivityTasks+2 {
+	if len(report.Agents) != 1 || report.Agents[0].Tasks != moduleMaxActivityTasks+2 {
 		t.Fatalf("agents = %#v", report.Agents)
 	}
 }

@@ -60,3 +60,21 @@ func TestHelpListsInstalledModuleCommands(t *testing.T) {
 		t.Fatalf("help with modules off lists scripts:\n%s", out)
 	}
 }
+
+// The tasks group comes from the tasks module, which the daemon serves in
+// its own process: help lists it with no installed module and with modules
+// off, and its commands stay CLI-hidden.
+func TestHelpListsTheTasksModuleGroup(t *testing.T) {
+	isolate(t)
+	group := "\n  tasks            Manage native Tariboy tasks"
+	for _, modules := range []string{"", "off"} {
+		t.Setenv("TARIBOY_MODULES", modules)
+		out, errOut, _ := runCLI(t, "--help")
+		if !strings.Contains(out, group) || errOut != "" {
+			t.Fatalf("help with modules %q = %q %q", modules, out, errOut)
+		}
+		if strings.Contains(out, "task-queues") {
+			t.Fatalf("help with modules %q lists a CLI-hidden task command:\n%s", modules, out)
+		}
+	}
+}

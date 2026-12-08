@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -23,7 +24,7 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since.Add(-time.Hour)
 	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
-	c.Tasks = taskService
+	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
 	if _, err := taskService.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "ACT", Name: "Activity"}); err != nil {
 		t.Fatal(err)
@@ -55,11 +56,12 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 	rec("r5", "alice", "it-0", first.Key, since.Add(-time.Minute), 5)
 
 	params := registry.Params{"since": since.Format(time.RFC3339), "until": since.Add(time.Hour).Format(time.RFC3339)}
-	res, err := h(t, "tasks.activity")(c, params)
+	res, err := call("tasks.activity", params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := res.(TaskActivityReport)
+	var report tasksmodule.TaskActivityReport
+	decodeInto(t, res, &report)
 	if len(report.Tasks) != 2 || report.Tasks[0].Key != second.Key || report.Tasks[1].Key != first.Key {
 		t.Fatalf("tasks by last activity = %#v", report.Tasks)
 	}
@@ -77,11 +79,12 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 	}
 
 	params["agent"] = "bob"
-	res, err = h(t, "tasks.activity")(c, params)
+	res, err = call("tasks.activity", params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report = res.(TaskActivityReport)
+	report = tasksmodule.TaskActivityReport{}
+	decodeInto(t, res, &report)
 	if len(report.Tasks) != 1 || report.Tasks[0].Key != second.Key || report.Agents != nil {
 		t.Fatalf("bob report = %#v", report)
 	}
@@ -90,10 +93,10 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 func TestTaskActivityRejectsBadTime(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
-	c.Tasks = tasks.NewService(c.Store.DB, "customer", time.Now)
-	_, err := h(t, "tasks.activity")(c, registry.Params{"since": "yesterday"})
+	call := taskCaller(t, tasksServer(t, tasks.NewService(c.Store.DB, "customer", time.Now), withTaskUsage(c.Store)))
+	_, err := call("tasks.activity", registry.Params{"since": "yesterday"})
 	var userErr api.UserError
-	if !errors.As(err, &userErr) || userErr.Code != "bad_time" {
+	if !errors.As(err, &userErr) || userErr.Code != "bad_time" || userErr.Status != 400 {
 		t.Fatalf("err = %v", err)
 	}
 }

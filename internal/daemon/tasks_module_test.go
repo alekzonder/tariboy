@@ -1,0 +1,251 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/coder/websocket"
+)
+
+// tasksSocket is the socket the daemon serves the embedded tasks module on.
+func tasksSocket(p paths.Paths) string {
+	return filepath.Join(p.PluginsDir(), "tasks", "plugin.sock")
+}
+
+// unixClient is an HTTP client whose every request goes to sock.
+func unixClient(sock string) *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", sock)
+		},
+	}}
+}
+
+// TestDaemonServesTasksThroughTheEmbeddedModule checks that the task routes
+// reach the embedded module: the operator route answers, the plugin listing
+// shows the module running, and the module listens on its private socket.
+func TestDaemonServesTasksThroughTheEmbeddedModule(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+
+	_, body := unixCall(t, d.p.Socket(), "GET", "/api/plugins", "")
+	var listed struct {
+		Result struct {
+			Plugins []map[string]any `json:"plugins"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &listed); err != nil {
+		t.Fatalf("plugin.ls = %s: %v", body, err)
+	}
+	found := false
+	for _, p := range listed.Result.Plugins {
+		if p["name"] == "tasks" {
+			found = p["state"] == "running"
+		}
+	}
+	if !found {
+		t.Fatalf("plugin.ls has no running tasks module: %s", body)
+	}
+
+	sock := tasksSocket(d.p)
+	fi, err := os.Stat(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%s mode = %v, want a socket with 0600", sock, fi.Mode())
+	}
+	if code, body := unixCall(t, sock, "GET", "/health", ""); code != 200 {
+		t.Fatalf("module /health = %d %s", code, body)
+	}
+}
+
+// TestEmbeddedTasksModuleTokenIsAModuleIdentity calls the module API with the
+// embedded module's token: it is a module that lacks agents.read (403), not
+// an unknown token (401).
+func TestEmbeddedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
+	t.Parallel()
+	envs := make(chan plugins.EmbeddedEnv, 1)
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{onTasksModule: func(env plugins.EmbeddedEnv) { envs <- env }})
+	var env plugins.EmbeddedEnv
+	select {
+	case env = <-envs:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the daemon never served the embedded tasks module")
+	}
+	if env.Token == "" {
+		t.Fatal("the embedded module has no token")
+	}
+	req, err := http.NewRequest("GET", "http://unix/api/module/v1/agents", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+env.Token)
+	resp, err := unixClient(d.p.Socket()).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(raw), `"code":"forbidden"`) {
+		t.Fatalf("module API with the tasks token = %d %s, want 403 forbidden", resp.StatusCode, raw)
+	}
+}
+
+// TestDaemonServesTasksWithModulesOff checks that tasks are part of the core
+// daemon: with modules off the embedded module still serves.
+func TestDaemonServesTasksWithModulesOff(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{Modules: "off"})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+}
+
+// TestTasksStreamWorksThroughTheOperatorAPI dials the task event stream on the
+// daemon's socket and sees the hint of a task created afterwards.
+func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, "ws://unix/api/tasks/ws",
+		&websocket.DialOptions{HTTPClient: unixClient(d.p.Socket())})
+	if err != nil {
+		t.Fatalf("dial /api/tasks/ws: %v (response %+v)", err, resp)
+	}
+	defer ws.CloseNow()
+	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "WS", "name": "Stream"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := d.cl.Call("POST", "/api/tasks", map[string]any{"queue": "WS", "title": "streamed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task tasks.Task
+	if err := json.Unmarshal(raw, &task); err != nil || task.Key == "" {
+		t.Fatalf("created task = %s: %v", raw, err)
+	}
+	for {
+		_, msg, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatalf("no hint of %s: %v", task.Key, err)
+		}
+		var hint tasks.EventHint
+		if err := json.Unmarshal(msg, &hint); err != nil {
+			t.Fatal(err)
+		}
+		if hint.TaskKey == task.Key {
+			return
+		}
+	}
+}
+
+// TestAgentTaskToolGoesThroughTheGateway calls the task tool route on the
+// tools socket of an agent with the tasks capability and of one without.
+func TestAgentTaskToolGoesThroughTheGateway(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	storetest.Seed(t, paths.New(base).DB())
+	// An agent has the capabilities of its image.
+	buildBasicImage(t, filepath.Join(base, "images"), "tasks")
+	buildTestImage(t, filepath.Join(base, "images"), "plain")
+	d := startModuleDaemon(t, base, "", Options{})
+	d.createAgent(t, "tasker", "context,tasks")
+	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
+		"name": "plain", "image": "plain:latest", "harness": "stub", "plugins": "context",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"tasker", "plain"} {
+		if _, err := d.cl.Call("POST", "/api/agents/"+agent+"/start", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitAnswer(t, toolsSocket(d.p, "tasker"), "POST", "/tools/tasks/mine", 200, `"tasks"`)
+	waitAnswer(t, toolsSocket(d.p, "plain"), "POST", "/tools/tasks/mine", 404,
+		`{"error":{"code":"plugin_disabled","message":"command not available: plugin 'tasks' not enabled for this agent"},"ok":false}`)
+}
+
+// TestPluginCommandsRefuseTheEmbeddedModule checks that the plugin lifecycle
+// commands do not act on the embedded module.
+func TestPluginCommandsRefuseTheEmbeddedModule(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	code, body := unixCall(t, d.p.Socket(), "POST", "/api/plugins/tasks/disable", "")
+	if code != http.StatusConflict || !strings.Contains(body, `"code":"module_embedded"`) {
+		t.Fatalf("plugin.disable tasks = %d %s, want 409 module_embedded", code, body)
+	}
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+}
+
+// TestDaemonStartsOverLeftoverTasksPluginState starts a daemon over a stale
+// socket file and an enabled operator plugin record named tasks: the daemon
+// serves the embedded module, and the plugin's process never starts.
+func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T) {
+	t.Parallel()
+	base := newModuleBase(t)
+	p := paths.New(base)
+	fake := writeFakeModule(t)
+	pkg := filepath.Join(p.PluginsDir(), "tasks", "1.0.0")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"plugin.json", "run.sh"} {
+		raw, err := os.ReadFile(filepath.Join(fake.dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rel == "plugin.json" {
+			raw = []byte(strings.Replace(string(raw), `"name": "fake"`, `"name": "tasks"`, 1))
+		}
+		if err := os.WriteFile(filepath.Join(pkg, rel), raw, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, body := range map[string]string{
+		filepath.Join(p.PluginsDir(), "tasks", "active-version"): "1.0.0\n",
+		tasksSocket(p): "stale",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(p.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{
+		Name: "tasks", Version: "1.0.0", Types: []string{}, ProtocolVersion: 2, Exec: "run.sh",
+		Enabled: true, State: "installed", Health: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	d := startModuleDaemon(t, base, "", Options{})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	if code, body := unixCall(t, tasksSocket(p), "GET", "/health", ""); code != 200 {
+		t.Fatalf("module /health = %d %s", code, body)
+	}
+	// Stop the daemon first: a life of the plugin started at any point of
+	// its run has recorded its start by the time the host has stopped it.
+	d.stop()
+	if records := fake.records(t); len(records) != 0 {
+		t.Fatalf("the leftover tasks plugin started: %v", records)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -24,6 +25,19 @@ func usageWindow(p registry.Params) (since, until string, err error) {
 		return "", "", err
 	}
 	return since, until, nil
+}
+
+// activityBound validates an optional RFC 3339 bound with any offset and
+// returns it in the stored time format.
+func activityBound(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	t, err := store.ParseInputTime(value)
+	if err != nil {
+		return "", api.UserError{Code: "bad_time", Msg: "since and until must be RFC 3339 times"}
+	}
+	return store.FormatTime(t), nil
 }
 
 func usageCommand() registry.Command {

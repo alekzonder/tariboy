@@ -7,68 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/coder/websocket"
 )
-
-func TestTasksWebSocketRejectsUntrustedOriginWithoutBearer(t *testing.T) {
-	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
-	server := NewServer(registry.New(), &registry.Ctx{
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
-	server.SetTasks(tasks.NewHub(svc), func() tasks.Actor {
-		return tasks.CustomerActor("customer")
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
-
-	_, response, err := websocket.Dial(context.Background(), taskWSURL(httpServer.URL),
-		&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}})
-	if err == nil {
-		t.Fatal("untrusted tokenless origin unexpectedly opened Tasks websocket")
-	}
-	if response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatalf("response = %#v, want HTTP 403", response)
-	}
-
-	_, response, err = websocket.Dial(context.Background(),
-		taskWSURL(httpServer.URL)+"?token=bogus",
-		&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}})
-	if err == nil {
-		t.Fatal("unvalidated query token bypassed Tasks websocket origin check")
-	}
-	if response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatalf("bogus-token response = %#v, want HTTP 403", response)
-	}
-}
-
-func taskWSURL(httpURL string) string {
-	return "ws" + strings.TrimPrefix(httpURL, "http") + "/api/tasks/ws"
-}
-
-func readTaskHint(t *testing.T, ws *websocket.Conn) tasks.EventHint {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_, raw, err := ws.Read(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hint tasks.EventHint
-	if err := json.Unmarshal(raw, &hint); err != nil {
-		t.Fatal(err)
-	}
-	return hint
-}
 
 func TestWorkflowRouteTemplatesAppearInOpenAPIAndBindPathParameters(t *testing.T) {
 	t.Parallel()
@@ -197,66 +140,4 @@ func TestRegistryHTTPHandlerReceivesRequestCancellation(t *testing.T) {
 		t.Fatal("handler did not observe request cancellation")
 	}
 	<-done
-}
-
-func TestTasksWebSocketReplaysLiveEventsAndResumesWithoutDuplicate(t *testing.T) {
-	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
-	hub := tasks.NewHub(svc)
-	svc.SetHub(hub)
-	customer := tasks.CustomerActor("customer")
-	ctx := context.Background()
-	_, _ = svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "WS", Name: "WS"})
-	task, _ := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "WS", Title: "before"})
-
-	server := NewServer(registry.New(), &registry.Ctx{
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
-	server.SetTasks(hub, func() tasks.Actor { return customer })
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
-
-	ws, _, err := websocket.Dial(ctx, taskWSURL(httpServer.URL)+"?after=0", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queueHint := readTaskHint(t, ws)
-	if queueHint.Kind != "task.queue_created" || queueHint.Queue != "WS" {
-		t.Fatalf("queue hint = %#v", queueHint)
-	}
-	first := readTaskHint(t, ws)
-	if first.TaskKey != task.Key || first.Kind != "task.created" {
-		t.Fatalf("first hint = %#v", first)
-	}
-	title := "after"
-	updated, err := svc.UpdateTask(ctx, customer, task.Key, tasks.UpdateTaskInput{
-		Title: &title, Revision: task.Revision,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	live := readTaskHint(t, ws)
-	if live.Sequence <= first.Sequence || live.TaskRevision != updated.Revision {
-		t.Fatalf("live hint = %#v after %#v", live, first)
-	}
-	_ = ws.Close(websocket.StatusNormalClosure, "reconnect")
-
-	resumed, _, err := websocket.Dial(ctx,
-		taskWSURL(httpServer.URL)+"?after="+strconv.FormatInt(live.Sequence, 10), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resumed.CloseNow()
-	title = "second reconnect event"
-	updated, err = svc.UpdateTask(ctx, customer, task.Key, tasks.UpdateTaskInput{
-		Title: &title, Revision: updated.Revision,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := readTaskHint(t, resumed)
-	if next.Sequence <= live.Sequence || next.TaskRevision != updated.Revision {
-		t.Fatalf("resumed hint = %#v; previous = %#v", next, live)
-	}
 }

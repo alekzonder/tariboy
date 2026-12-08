@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -158,12 +155,7 @@ func (s *workflowStub) QueueSourceRunLog(_ context.Context, a tasks.Actor, queue
 
 func workflowServer(t *testing.T, stub *workflowStub) *httptest.Server {
 	t.Helper()
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Tasks: stub,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
-	return httpServer
+	return tasksHTTPServer(t, stub)
 }
 
 func TestWorkflowRoutesCallTheServiceAsTheCustomer(t *testing.T) {

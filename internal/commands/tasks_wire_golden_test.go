@@ -3,13 +3,8 @@ package commands
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -90,9 +85,7 @@ func TestTaskRoutesGoldenInputs(t *testing.T) {
 		{"POST", "/api/tasks/DEV-1/cancel", map[string]any{}, "user:customer|cancel DEV-1"},
 	}
 	stub := &inputStub{}
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Tasks: stub})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, stub)
 	for _, tt := range tests {
 		stub.calls = nil
 		status, env := taskRequest(t, httpServer.Client(), tt.method, httpServer.URL+tt.route, tt.body)

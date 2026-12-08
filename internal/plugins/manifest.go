@@ -151,6 +151,17 @@ func ParseManifest(b []byte) (Manifest, error) {
 	return m, nil
 }
 
+// ManifestOf reads a module's manifest as the host reads a plugin.json: through
+// JSON and ParseManifest. A module the daemon serves in its own process has no
+// plugin.json; the daemon and the CLI read its manifest from code this way.
+func ManifestOf(m modproto.Manifest) (Manifest, error) {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return Manifest{}, err
+	}
+	return ParseManifest(raw)
+}
+
 // Validate is the security gate for what the daemon will spawn.
 func (m Manifest) Validate() error {
 	return m.validate(true)
