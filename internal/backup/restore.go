@@ -5,15 +5,18 @@ import (
 	"compress/gzip"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -25,27 +28,75 @@ const (
 type RestoreOptions struct {
 	NewName string
 	Force   bool
+	// Modules imports the archive's module data; nil means no modules, and
+	// every module section of the archive is skipped.
+	Modules ModuleImporter
+}
+
+// ModuleImporter imports a module's data of a restored agent (the
+// agent.import hook). The daemon implements it over its module host.
+type ModuleImporter interface {
+	// Available reports whether module is installed, enabled and running.
+	Available(module string) bool
+	// Import calls agent.import of module.
+	Import(module string, req modproto.ImportRequest) error
+}
+
+// Restored is the outcome of a restore: the archive's manifest and the
+// modules whose data was skipped because they are not available.
+type Restored struct {
+	Manifest
+	// Skipped names the unavailable modules, sorted.
+	Skipped []string
 }
 
 // Restore recreates an agent from an archive on any host (spec §12). It is
 // path-traversal-safe (rejects escaping/symlink entries), refuses archives whose
 // schema is newer than the daemon, refuses an existing target unless Force, and —
 // under NewName — remaps the agent identity + id prefixes across DB rows AND the
-// unpacked file paths. All DB inserts run in one transaction.
-func Restore(r io.Reader, s *store.Store, agentsDir string, opts RestoreOptions) (Manifest, error) {
+// unpacked file paths. All DB inserts run in one transaction. Then the module
+// data (the modules section, and the rows of Legacy tables of an old archive)
+// goes to each available module through opts.Modules.
+func Restore(r io.Reader, s *store.Store, agentsDir string, opts RestoreOptions) (Restored, error) {
+	return restoreWith(r, s, agentsDir, opts, backupTables)
+}
+
+// restoreWith is Restore over the table list specs (tests mark tables Legacy).
+func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOptions, specs []tableSpec) (Restored, error) {
 	meta, files, err := readArchive(r)
 	if err != nil {
-		return Manifest{}, err
+		return Restored{}, err
 	}
+	target, exists, err := restoreTargetOf(s, agentsDir, meta.Manifest, opts)
+	if err != nil {
+		return Restored{}, err
+	}
+	if err := restoreRows(s, specs, meta.Tables, target, exists); err != nil {
+		return Restored{}, err
+	}
+	// Files follow the commit, so a failed transaction unpacks nothing.
+	if err := unpackFiles(files, target); err != nil {
+		return Restored{}, err
+	}
+	skipped, err := importModules(opts.Modules, meta, legacyRows(specs, meta.Tables), target)
+	if err != nil {
+		return Restored{}, err
+	}
+	return Restored{Manifest: meta.Manifest, Skipped: skipped}, nil
+}
+
+// restoreTargetOf checks the archive against the daemon and names the agent
+// it is restored into, and whether that agent exists.
+func restoreTargetOf(s *store.Store, agentsDir string, man Manifest, opts RestoreOptions) (restoreTarget, bool, error) {
 	sv, err := s.SchemaVersion()
 	if err != nil {
-		return Manifest{}, err
+		return restoreTarget{}, false, err
 	}
-	if meta.Manifest.SchemaVersion > sv {
-		return Manifest{}, fmt.Errorf("archive schema version %d is newer than daemon %d (data newer than binary)",
-			meta.Manifest.SchemaVersion, sv)
+	if man.SchemaVersion > sv {
+		return restoreTarget{}, false, fmt.Errorf("archive schema version %d is newer than daemon %d (data newer than binary)",
+			man.SchemaVersion, sv)
 	}
-	oldName := meta.Manifest.Agent
+	oldName := man.Agent
 	newName := oldName
 	if opts.NewName != "" {
 		newName = opts.NewName
@@ -53,27 +104,89 @@ func Restore(r io.Reader, s *store.Store, agentsDir string, opts RestoreOptions)
 	// The (possibly renamed) agent name must be valid so it can never lexically
 	// escape agentsDir when joined into a path, and to reject a traversing --name.
 	if !agent.ValidName(newName) {
-		return Manifest{}, fmt.Errorf("restore: invalid agent name %q", newName)
+		return restoreTarget{}, false, fmt.Errorf("restore: invalid agent name %q", newName)
 	}
 
 	var n int
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM agents WHERE name=?`, newName).Scan(&n); err != nil {
-		return Manifest{}, err
+		return restoreTarget{}, false, err
 	}
 	exists := n > 0
 	if exists && !opts.Force {
-		return Manifest{}, fmt.Errorf("agent %q already exists (use --force to overwrite)", newName)
+		return restoreTarget{}, false, fmt.Errorf("agent %q already exists (use --force to overwrite)", newName)
 	}
+	return restoreTarget{agentsDir: agentsDir, oldName: oldName, newName: newName}, exists, nil
+}
 
-	target := restoreTarget{agentsDir: agentsDir, oldName: oldName, newName: newName}
-	if err := restoreRows(s, meta.Tables, target, exists); err != nil {
-		return Manifest{}, err
+// legacyModule returns the module that owns a legacy table
+// (store.LegacyModuleTables), or "".
+func legacyModule(table string) string {
+	for module, tables := range store.LegacyModuleTables {
+		if slices.Contains(tables, table) {
+			return module
+		}
 	}
-	// Files follow the commit, so a failed transaction unpacks nothing.
-	if err := unpackFiles(files, target); err != nil {
-		return Manifest{}, err
+	return ""
+}
+
+// legacyRows groups the archive's rows of Legacy tables by the module that
+// owns them; the core does not restore these rows.
+func legacyRows(specs []tableSpec, tables map[string][]map[string]any) map[string]map[string][]map[string]any {
+	out := map[string]map[string][]map[string]any{}
+	for _, ts := range specs {
+		module := legacyModule(ts.name)
+		if !ts.legacy || len(tables[ts.name]) == 0 || module == "" {
+			continue
+		}
+		if out[module] == nil {
+			out[module] = map[string][]map[string]any{}
+		}
+		out[module][ts.name] = tables[ts.name]
 	}
-	return meta.Manifest, nil
+	return out
+}
+
+// importModules hands each module its section of the archive and its legacy
+// rows. An unavailable module is skipped and returned, sorted. The core rows
+// are committed by now, so a failed import is reported as the agent restored
+// without that module's data; the other modules are still imported.
+func importModules(imp ModuleImporter, meta Meta, legacy map[string]map[string][]map[string]any, target restoreTarget) ([]string, error) {
+	var names []string
+	for name := range meta.Modules {
+		names = append(names, name)
+	}
+	for name := range legacy {
+		if _, ok := meta.Modules[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	sort.Strings(names)
+	agentDir, err := filepath.Abs(agentdir.New(target.agentsDir, target.newName).Root)
+	if err != nil {
+		return nil, err
+	}
+	var skipped, failed []string
+	var errs []error
+	for _, name := range names {
+		if imp == nil || !imp.Available(name) {
+			skipped = append(skipped, name)
+			continue
+		}
+		req := modproto.ImportRequest{Agent: target.newName, OldName: target.oldName, AgentDir: agentDir,
+			Data: meta.Modules[name], LegacyTables: legacy[name]}
+		if err := imp.Import(name, req); err != nil {
+			failed = append(failed, name)
+			errs = append(errs, fmt.Errorf("module %s: %w", name, err))
+		}
+	}
+	if len(errs) > 0 {
+		return skipped, fmt.Errorf("agent %q was restored, but the data of module %s was not: %w; restore again with --force once the module works",
+			target.newName, strings.Join(failed, ", "), errors.Join(errs...))
+	}
+	return skipped, nil
 }
 
 // restoreTarget names the agent an archive is restored into.
@@ -85,25 +198,26 @@ type restoreTarget struct {
 
 // restoreRows writes the archive's rows in one transaction: any failure before
 // the commit rolls back everything, including the deletes of an overwrite.
-func restoreRows(s *store.Store, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
+func restoreRows(s *store.Store, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
-	if err := writeRestoreRows(tx, tables, target, exists); err != nil {
+	if err := writeRestoreRows(tx, specs, tables, target, exists); err != nil {
 		tx.Rollback()
 		return err
 	}
 	return tx.Commit()
 }
 
-func writeRestoreRows(tx *sql.Tx, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
+func writeRestoreRows(tx *sql.Tx, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
 	if exists {
 		// Delete children-first (reverse table order) so an indirectly scoped
 		// table is cleared while its parent rows still exist. Generic +
-		// transactional so restore is idempotent.
-		for i := len(backupTables) - 1; i >= 0; i-- {
-			ts := backupTables[i]
+		// transactional so restore is idempotent. A legacy table's rows of
+		// the overwritten agent go too, as they do with a removed agent.
+		for i := len(specs) - 1; i >= 0; i-- {
+			ts := specs[i]
 			if _, err := tx.Exec(`DELETE FROM `+ts.name+` WHERE `+ts.deleteWhere, target.newName); err != nil {
 				return err
 			}
@@ -113,7 +227,10 @@ func writeRestoreRows(tx *sql.Tx, tables map[string][]map[string]any, target res
 	if err != nil {
 		return err
 	}
-	for _, ts := range backupTables {
+	for _, ts := range specs {
+		if ts.legacy {
+			continue // the owning module imports these rows
+		}
 		if err := restoreTable(tx, ts, tables[ts.name], target, idMaps); err != nil {
 			return err
 		}

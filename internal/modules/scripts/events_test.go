@@ -392,3 +392,36 @@ func jsonUnmarshal(raw []byte, v any) error {
 	}
 	return json.Unmarshal(raw, v)
 }
+
+// TestLateRemovalEventKeepsRestoredRows: the operator removes an agent (event
+// at T1) and restores it under the same name at T2 before the module read the
+// event. The restored rows keep the archive's created_at, older than T1, yet
+// the late event leaves them alone; a removal at T3 after the restore deletes
+// them and drops the record of the restore.
+func TestLateRemovalEventKeepsRestoredRows(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	m, sup := harnessModule(t, hs)
+	hs.clock.set(afterRemoval) // T2: the restore
+	if status, env := importLegacy(t, m.Handler(), "bot", "", t.TempDir(), legacyArchiveTables(t)); status != 200 {
+		t.Fatalf("import = %d %+v", status, env.Error)
+	}
+	if v, ok, err := hs.st.Meta(restoredKey("bot")); err != nil || !ok || v != modkit.FormatTime(afterRemoval) {
+		t.Fatalf("restore record = %q %v %v", v, ok, err)
+	}
+	if err := m.onEvent(hs.st, sup, removalEvent(1, "bot", "remove", removalTime)); err != nil { // T1 < T2
+		t.Fatal(err)
+	}
+	if got := agentRowCounts(t, hs.st, "bot"); got != [3]int{1, 1, 1} {
+		t.Fatalf("restored rows after a late removal event = %v, want kept", got)
+	}
+	if err := m.onEvent(hs.st, sup, removalEvent(2, "bot", "remove", afterRemoval.Add(time.Hour))); err != nil { // T3 > T2
+		t.Fatal(err)
+	}
+	if got := agentRowCounts(t, hs.st, "bot"); got != [3]int{} {
+		t.Fatalf("rows after a removal following the restore = %v, want none", got)
+	}
+	if _, ok, err := hs.st.Meta(restoredKey("bot")); err != nil || ok {
+		t.Fatalf("restore record after the removal: present=%v err=%v", ok, err)
+	}
+}

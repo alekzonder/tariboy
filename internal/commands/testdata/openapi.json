@@ -5607,6 +5607,12 @@
           "schema_version": {
             "type": "integer"
           },
+          "skipped_modules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "source_agent": {
             "type": "string"
           }

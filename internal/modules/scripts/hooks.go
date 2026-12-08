@@ -360,6 +360,12 @@ func (s *Store) importAgent(in agentImport) (ImportResult, []runRename, error) {
 			}
 		}
 	}
+	// A removal event of this agent older than now describes a removal that
+	// happened before this restore: onEvent skips it (see restoredKey).
+	if _, err := tx.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		restoredKey(in.newName), modkit.FormatTime(s.clock())); err != nil {
+		return ImportResult{}, nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return ImportResult{}, nil, err
 	}

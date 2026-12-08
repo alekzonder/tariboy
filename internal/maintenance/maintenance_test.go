@@ -551,7 +551,7 @@ func TestBackupDoesNotWaitForTheWriter(t *testing.T) {
 	var path string
 	go func() {
 		var err error
-		path, err = svc.backup(7)
+		path, err = svc.backup(7, testNow.UTC().Format(backupStamp))
 		done <- err
 	}()
 	select {

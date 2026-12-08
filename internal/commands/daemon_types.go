@@ -200,4 +200,8 @@ type RestoreResult struct {
 	Agent         string `json:"agent"`
 	SourceAgent   string `json:"source_agent"`
 	SchemaVersion int    `json:"schema_version"`
+	// SkippedModules names the modules whose data the archive holds but
+	// that are not installed, enabled and running here; their data was not
+	// restored.
+	SkippedModules []string `json:"skipped_modules,omitempty"`
 }

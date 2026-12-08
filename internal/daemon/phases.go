@@ -558,6 +558,10 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// compaction. A worker; drained before the store closes.
 	maint := maintenance.New(st, filepath.Join(p.Base, "backups", "db"), time.Now, log)
 	maint.TasksDir = filepath.Join(p.Base, "tasks")
+	// Module data hooks: agent backup and restore, the removal report (the
+	// registry context below) and the nightly module snapshots.
+	modData := newModuleData(pl.host)
+	maint.Modules = modData
 	// Image and workflow builds run as operations on the daemon's context. A
 	// build of a previous daemon process no longer runs.
 	operationStore := &operations.Store{DB: st.DB, Dir: filepath.Join(p.Base, "operations")}
@@ -672,6 +676,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	cctx := &registry.Ctx{
 		Store: st, Log: log, BaseDir: p.Base, Socket: p.Socket(), HTTPAddr: o.HTTPAddr,
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Scripts: manager, Mail: c.mail, Plugins: pl.host,
+		Modules:        modData,
 		Groups:         groupProv,
 		Assessments:    c.assessments,
 		Operator:       tk.service.CustomerLogin(),

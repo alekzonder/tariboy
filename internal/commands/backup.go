@@ -3,6 +3,7 @@ package commands
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,11 +38,18 @@ func backupOne(c *registry.Ctx, name, out string, opts backup.Options) (BackupAr
 	if err != nil {
 		return BackupArchive{}, err
 	}
+	if c.Modules != nil {
+		opts.Modules = c.Modules
+	}
 	man, err := backup.Build(f, c.Store, agentsDir(c), name, opts, time.Now)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
+		// No partial archive stays behind.
+		if rerr := os.Remove(out); rerr != nil && !errors.Is(rerr, os.ErrNotExist) && c.Log != nil {
+			c.Log.Warn("remove failed backup archive", "path", out, "err", rerr)
+		}
 		return BackupArchive{}, err
 	}
 	sum, size, err := sha256File(out)
@@ -53,6 +61,16 @@ func backupOne(c *registry.Ctx, name, out string, opts backup.Options) (BackupAr
 		res.Warning = "secret values are included in this archive; store it securely"
 	}
 	return res, nil
+}
+
+// backupError keeps the code of a user error from the module data export
+// (module_unavailable) and reports anything else as backup_failed.
+func backupError(err error) error {
+	var ue api.UserError
+	if errors.As(err, &ue) {
+		return ue
+	}
+	return api.UserError{Code: "backup_failed", Msg: err.Error()}
 }
 
 func backupCommand() registry.Command {
@@ -89,7 +107,7 @@ func backupCommand() registry.Command {
 				for _, a := range ags {
 					res, err := backupOne(c, a.Name, filepath.Join(dir, fmt.Sprintf("%s-%s.tar.gz", a.Name, ts)), opts)
 					if err != nil {
-						return nil, api.UserError{Code: "backup_failed", Msg: err.Error()}
+						return nil, backupError(err)
 					}
 					archives = append(archives, res)
 				}
@@ -102,7 +120,7 @@ func backupCommand() registry.Command {
 			}
 			res, err := backupOne(c, target, out, opts)
 			if err != nil {
-				return nil, api.UserError{Code: "backup_failed", Msg: err.Error()}
+				return nil, backupError(err)
 			}
 			return BackupResult{Agent: res.Agent, Path: res.Path, Bytes: res.Bytes, SHA256: res.SHA256,
 				SchemaVersion: res.SchemaVersion, Warning: res.Warning}, nil
@@ -130,16 +148,23 @@ func restoreCommand() registry.Command {
 				return nil, api.UserError{Code: "open_failed", Msg: err.Error()}
 			}
 			defer f.Close()
-			force := p.Bool("force")
-			man, err := backup.Restore(f, c.Store, agentsDir(c), backup.RestoreOptions{NewName: p.String("name"), Force: force})
+			opts := backup.RestoreOptions{NewName: p.String("name"), Force: p.Bool("force")}
+			if c.Modules != nil {
+				opts.Modules = c.Modules
+			}
+			// A failure after the core rows committed (unpacking the files, a
+			// module import) is restore_failed too; its message says what was
+			// restored.
+			res, err := backup.Restore(f, c.Store, agentsDir(c), opts)
 			if err != nil {
 				return nil, api.UserError{Code: "restore_failed", Msg: err.Error()}
 			}
-			name := man.Agent
+			name := res.Agent
 			if nn := p.String("name"); nn != "" {
 				name = nn
 			}
-			return RestoreResult{Agent: name, SourceAgent: man.Agent, SchemaVersion: man.SchemaVersion}, nil
+			return RestoreResult{Agent: name, SourceAgent: res.Agent, SchemaVersion: res.SchemaVersion,
+				SkippedModules: res.Skipped}, nil
 		},
 	})
 }

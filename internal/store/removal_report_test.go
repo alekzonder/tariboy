@@ -12,7 +12,7 @@ import (
 func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
-		deleted, kept := RemovalReport(mode)
+		deleted, kept := RemovalReport(mode, nil)
 		all := append(slices.Clone(deleted), kept...)
 		for _, at := range AgentTables {
 			n := 0
@@ -39,7 +39,7 @@ func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 
 func TestRemovalReportRemoveMode(t *testing.T) {
 	t.Parallel()
-	deleted, kept := RemovalReport(RemoveModeRemove)
+	deleted, kept := RemovalReport(RemoveModeRemove, nil)
 	for _, want := range []string{"agents", "secrets", "agent_budgets", "budgets", "schedules", "scripts", "script_runs",
 		"script_result_outbox", "retention_policies", "mail (inbox)", "image/", "bin/", "workdir/"} {
 		if !slices.Contains(deleted, want) {
@@ -56,19 +56,41 @@ func TestRemovalReportRemoveMode(t *testing.T) {
 
 func TestRemovalReportKeepAndPurgeModes(t *testing.T) {
 	t.Parallel()
-	deleted, kept := RemovalReport(RemoveModeKeep)
+	deleted, kept := RemovalReport(RemoveModeKeep, nil)
 	if !slices.Equal(deleted, []string{"image/", "bin/", "workdir/"}) {
 		t.Errorf("keep deleted = %v", deleted)
 	}
 	if !slices.Contains(kept, "agents (enabled=false)") || !slices.Contains(kept, "mail") {
 		t.Errorf("keep kept = %v", kept)
 	}
-	deleted, kept = RemovalReport(RemoveModePurge)
+	deleted, kept = RemovalReport(RemoveModePurge, nil)
 	if !slices.Contains(deleted, "agent directory") || !slices.Contains(deleted, "iterations") {
 		t.Errorf("purge deleted = %v", deleted)
 	}
 	if !slices.Equal(kept, []string{"mail (sent)", "assessments"}) {
 		t.Errorf("purge kept = %v", kept)
+	}
+}
+
+// TestRemovalReportAppendsModuleData: the agent_data names of modules follow
+// the core names, which keep their order: in module-name order, each
+// module's names in manifest order; deleted by remove and purge, kept by keep.
+func TestRemovalReportAppendsModuleData(t *testing.T) {
+	t.Parallel()
+	modules := []ModuleData{
+		{Module: "zeta", Names: []string{"z-two", "z-one"}},
+		{Module: "alpha", Names: []string{"a-one"}},
+	}
+	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
+		coreDeleted, coreKept := RemovalReport(mode, nil)
+		deleted, kept := RemovalReport(mode, modules)
+		wantDeleted, wantKept := coreDeleted, append(slices.Clone(coreKept), "a-one", "z-two", "z-one")
+		if mode != RemoveModeKeep {
+			wantDeleted, wantKept = append(slices.Clone(coreDeleted), "a-one", "z-two", "z-one"), coreKept
+		}
+		if !slices.Equal(deleted, wantDeleted) || !slices.Equal(kept, wantKept) {
+			t.Errorf("%s: report = %v / %v, want %v / %v", mode, deleted, kept, wantDeleted, wantKept)
+		}
 	}
 }
 

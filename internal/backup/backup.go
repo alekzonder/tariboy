@@ -27,6 +27,17 @@ const FormatVersion = 1
 type Options struct {
 	IncludeWorkdir bool
 	IncludeSecrets bool
+	// Modules exports the agent's data kept by modules; nil means no modules.
+	Modules ModuleExporter
+}
+
+// ModuleExporter exports the data modules keep for one agent (the
+// agent.export hook). The daemon implements it over its module host.
+type ModuleExporter interface {
+	// Export returns each module's non-empty data of agent by module name. An
+	// error (a module that keeps data but cannot export it, a failed hook)
+	// fails the backup.
+	Export(agent string) (map[string]json.RawMessage, error)
 }
 
 type Manifest struct {
@@ -39,6 +50,8 @@ type Manifest struct {
 type Meta struct {
 	Manifest Manifest                    `json:"manifest"`
 	Tables   map[string][]map[string]any `json:"tables"`
+	// Modules holds each module's agent.export answer, by module name.
+	Modules map[string]json.RawMessage `json:"modules,omitempty"`
 }
 
 // tableSpec describes how to dump one table for a single agent's backup.
@@ -55,6 +68,10 @@ type tableSpec struct {
 	orderBy     string   // stable sort key for cross-host determinism
 	agentCol    string   // direct agent-scoping column ("" when scoped indirectly, e.g. mail)
 	maskCols    []string // blanked unless IncludeSecrets
+	// legacy is store.AgentTable.Legacy: the rows belong to a module, so the
+	// core neither dumps nor restores them; restore hands an old archive's
+	// rows to the module (store.LegacyModuleTables).
+	legacy bool
 }
 
 // backupTables enumerates the agent-scoped tables: the store.AgentTables rows
@@ -77,7 +94,8 @@ func registryBackupTables() []tableSpec {
 		if deleteWhere == "" {
 			deleteWhere = at.Where
 		}
-		out = append(out, tableSpec{name: at.Name, where: at.Where, deleteWhere: deleteWhere, orderBy: at.OrderBy, agentCol: at.AgentCol, maskCols: at.MaskCols})
+		out = append(out, tableSpec{name: at.Name, where: at.Where, deleteWhere: deleteWhere, orderBy: at.OrderBy,
+			agentCol: at.AgentCol, maskCols: at.MaskCols, legacy: at.Legacy})
 	}
 	return out
 }
@@ -97,11 +115,15 @@ func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Option
 		FormatVersion: FormatVersion, SchemaVersion: sv, Agent: agentName,
 		CreatedAt: store.FormatTime(clock()),
 	}
-	tables, err := dumpTables(s.DB, agentName, opts)
+	tables, err := dumpTables(s.DB, agentName, opts, backupTables)
 	if err != nil {
 		return Manifest{}, err
 	}
-	metaBytes, err := json.MarshalIndent(Meta{Manifest: man, Tables: tables}, "", "  ")
+	modules, err := exportModules(opts.Modules, agentName)
+	if err != nil {
+		return Manifest{}, err
+	}
+	metaBytes, err := json.MarshalIndent(Meta{Manifest: man, Tables: tables, Modules: modules}, "", "  ")
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -182,9 +204,12 @@ func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Option
 // persisted into env or config. So their presence in a backup is correct, not a
 // leak. If secret values could ever land in env/config, this masking model would
 // be wrong and must be revisited.
-func dumpTables(db *sql.DB, agent string, opts Options) (map[string][]map[string]any, error) {
+func dumpTables(db *sql.DB, agent string, opts Options, specs []tableSpec) (map[string][]map[string]any, error) {
 	out := map[string][]map[string]any{}
-	for _, ts := range backupTables {
+	for _, ts := range specs {
+		if ts.legacy {
+			continue
+		}
 		rows, err := db.Query(`SELECT * FROM `+ts.name+` WHERE `+ts.where+` ORDER BY `+ts.orderBy, agent)
 		if err != nil {
 			return nil, err
@@ -224,6 +249,28 @@ func dumpTables(db *sql.DB, agent string, opts Options) (map[string][]map[string
 		}
 		rows.Close()
 		out[ts.name] = recs
+	}
+	return out, nil
+}
+
+// exportModules asks the modules for their data of agent; an empty answer
+// adds no section.
+func exportModules(modules ModuleExporter, agent string) (map[string]json.RawMessage, error) {
+	if modules == nil {
+		return nil, nil
+	}
+	sections, err := modules.Export(agent)
+	if err != nil {
+		return nil, fmt.Errorf("backup: %w", err)
+	}
+	out := map[string]json.RawMessage{}
+	for name, data := range sections {
+		if len(data) > 0 && string(data) != "null" {
+			out[name] = data
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
 	}
 	return out, nil
 }

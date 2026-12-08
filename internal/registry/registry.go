@@ -18,6 +18,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/assessment"
+	"github.com/alekzonder/tariboy/internal/backup"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/onboarding"
@@ -80,6 +81,9 @@ type Ctx struct {
 	Mail        *mail.Mail
 	Assessments *assessment.Service // read side of the assessment store; nil outside the daemon
 	Plugins     PluginControl
+	// Modules is the per-agent data of protocol 2 modules for backup,
+	// restore and agent removal; nil outside the daemon means no modules.
+	Modules     ModuleData
 	Groups      GroupControl
 	Operator    string
 	Retention   *retention.RetentionAPI
@@ -301,6 +305,17 @@ type LiveStatus struct {
 // re-read configuration immediately and armed timers are canceled promptly.
 type LoopConfigControl interface {
 	RefreshLoopConfig(name string)
+}
+
+// ModuleData is the daemon's access to the per-agent data of protocol 2
+// modules: agent.export for backup, agent.import for restore, and the
+// agent_data names of the removal report. The daemon implements it over its
+// module host (internal/daemon); nil means no modules.
+type ModuleData interface {
+	backup.ModuleExporter
+	backup.ModuleImporter
+	// AgentData lists the agent_data of installed and enabled modules.
+	AgentData() []store.ModuleData
 }
 
 // PluginControl is the daemon-side external-plugin lifecycle, implemented by
