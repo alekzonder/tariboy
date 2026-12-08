@@ -1,0 +1,162 @@
+package scripts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// fakeCore is an in-memory modkit.Core for the module tests. Handover rows are
+// passed through JSON when they are set, so the module sees what the real
+// client delivers (numbers as float64). Later tasks extend it with runtime,
+// mail, agents and event behaviour; keep every field behind mu.
+type fakeCore struct {
+	mu sync.Mutex
+
+	// calls records every call as "<method>" or "<method> <argument>", in order.
+	calls []string
+
+	// Handover state, per table.
+	rows map[string][]map[string]any
+	done map[string]bool
+	// handoverErr and doneErr are returned by the next call for the table, once.
+	handoverErr map[string]error
+	doneErr     map[string]error
+
+	// Mail, agents, runtime and events: not used by the store tests yet.
+	sentMail []modproto.MailSendRequest
+	agents   []modproto.AgentView
+	events   []modproto.Event
+}
+
+var _ modkit.Core = (*fakeCore)(nil)
+
+func newFakeCore() *fakeCore {
+	return &fakeCore{
+		rows:        map[string][]map[string]any{},
+		done:        map[string]bool{},
+		handoverErr: map[string]error{},
+		doneErr:     map[string]error{},
+	}
+}
+
+// setRows sets the rows the core hands over for table, as the client would
+// decode them from JSON.
+func (f *fakeCore) setRows(t *testing.T, table string, rows []map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rows[table] = decoded
+}
+
+// setDone marks table as handed over on the core side.
+func (f *fakeCore) setDone(table string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.done[table] = true
+}
+
+func (f *fakeCore) isDone(table string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.done[table]
+}
+
+// callLog returns a copy of the recorded calls.
+func (f *fakeCore) callLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
+func (f *fakeCore) record(call string) {
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeCore) Handover(_ context.Context, table string) (modproto.HandoverResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("Handover " + table)
+	if err := f.handoverErr[table]; err != nil {
+		delete(f.handoverErr, table)
+		return modproto.HandoverResponse{}, err
+	}
+	if f.done[table] {
+		// Like the daemon: a table that was handed over gives no rows.
+		return modproto.HandoverResponse{Rows: []map[string]any{}, Done: true}, nil
+	}
+	return modproto.HandoverResponse{Rows: f.rows[table]}, nil
+}
+
+func (f *fakeCore) HandoverDone(_ context.Context, table string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("HandoverDone " + table)
+	if err := f.doneErr[table]; err != nil {
+		delete(f.doneErr, table)
+		return err
+	}
+	f.done[table] = true
+	return nil
+}
+
+func (f *fakeCore) SendMail(_ context.Context, req modproto.MailSendRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("SendMail")
+	f.sentMail = append(f.sentMail, req)
+	return nil
+}
+
+func (f *fakeCore) Agents(context.Context) ([]modproto.AgentView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("Agents")
+	return append([]modproto.AgentView(nil), f.agents...), nil
+}
+
+func (f *fakeCore) Agent(_ context.Context, name string) (modproto.AgentView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("Agent " + name)
+	for _, a := range f.agents {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return modproto.AgentView{}, &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent not found"}
+}
+
+func (f *fakeCore) Runtime(_ context.Context, agent string, _ modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("Runtime " + agent)
+	return modproto.RuntimeResponse{}, errors.New("fakeCore: Runtime is not programmed")
+}
+
+func (f *fakeCore) Events(_ context.Context, after int64, _ []string, _ time.Duration) ([]modproto.Event, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("Events")
+	var out []modproto.Event
+	for _, e := range f.events {
+		if e.Seq > after {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
