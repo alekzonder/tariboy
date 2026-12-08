@@ -38,9 +38,13 @@ func ReadHandshake(r io.Reader) (Handshake, error) {
 
 // Validate checks the handshake against the installed manifest.
 func (h Handshake) Validate(m Manifest) error {
-	if h.ProtocolVersion != ProtocolVersion {
-		return fmt.Errorf("plugin %s announced protocol_version %d (daemon speaks %d)",
-			m.Name, h.ProtocolVersion, ProtocolVersion)
+	want := m.ProtocolVersion
+	if want == 0 {
+		want = ProtocolVersion
+	}
+	if h.ProtocolVersion != want {
+		return fmt.Errorf("plugin %s announced protocol_version %d (its manifest declares %d)",
+			m.Name, h.ProtocolVersion, want)
 	}
 	if h.Name != m.Name {
 		return fmt.Errorf("plugin announced name %q but was installed as %q", h.Name, m.Name)
