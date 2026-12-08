@@ -29,7 +29,7 @@ func missingNames(r Result) []string {
 
 func TestCheckReadyWhenEveryToolIsOnPath(t *testing.T) {
 	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "tscripts", "codex")
-	r := Check()
+	r := Check(nil)
 	if r.State != "ready" || len(r.MissingTools) != 0 || r.Message != "" {
 		t.Fatalf("Check() = %+v, want ready", r)
 	}
@@ -37,11 +37,13 @@ func TestCheckReadyWhenEveryToolIsOnPath(t *testing.T) {
 
 func TestCheckReportsEachMissingTool(t *testing.T) {
 	fakePath(t, "bash", "python3", "git", "tariboy", "ttasks", "claude")
-	r := Check()
+	r := Check(nil)
 	if r.State != "error" {
 		t.Fatalf("state = %q, want error", r.State)
 	}
-	if got, want := missingNames(r), []string{"tmux", "npx", "tmail", "tscripts"}; !reflect.DeepEqual(got, want) {
+	// tscripts is required only while a module links it (see
+	// TestModuleProgramRequiredOnlyWhileActive).
+	if got, want := missingNames(r), []string{"tmux", "npx", "tmail"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("missing = %v, want %v", got, want)
 	}
 	for _, tool := range r.MissingTools {
@@ -56,7 +58,7 @@ func TestCheckReportsEachMissingTool(t *testing.T) {
 
 func TestCheckRequiresAtLeastOneHarness(t *testing.T) {
 	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "tscripts")
-	r := Check()
+	r := Check(nil)
 	if r.State != "error" || len(r.MissingTools) != 1 || !strings.Contains(r.MissingTools[0].Name, "claude") {
 		t.Fatalf("Check() = %+v, want one missing harness entry", r)
 	}
@@ -96,55 +98,35 @@ func TestMissingNamesARequiredToolOnlyWhenAbsent(t *testing.T) {
 	}
 }
 
-// useModulePrograms makes names module programs for the test and installs
-// active as the check of serving modules.
-func useModulePrograms(t *testing.T, active func(string) bool, names ...string) {
-	t.Helper()
-	saved := modulePrograms
-	modulePrograms = map[string]bool{}
-	for _, name := range names {
-		modulePrograms[name] = true
-	}
-	SetActivePrograms(active)
-	t.Cleanup(func() {
-		modulePrograms = saved
-		SetActivePrograms(nil)
-	})
-}
-
 // A module program is required only while a serving module links it.
 func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
 	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
 	active := false
-	useModulePrograms(t, func(name string) bool { return active && name == "tscripts" }, "tscripts")
-	if r := Check(); r.State != "ready" {
+	linked := func(name string) bool { return active && name == "tscripts" }
+	if r := Check(linked); r.State != "ready" {
 		t.Fatalf("no module serves tscripts: Check() = %+v, want ready", r)
 	}
-	if _, missing := Missing("tscripts"); missing {
-		t.Fatal("Missing(tscripts) reported while no module serves it")
-	}
 	active = true
-	if got := missingNames(Check()); !reflect.DeepEqual(got, []string{"tscripts"}) {
+	if got := missingNames(Check(linked)); !reflect.DeepEqual(got, []string{"tscripts"}) {
 		t.Fatalf("module serves tscripts: missing = %v", got)
 	}
-	if _, missing := Missing("tscripts"); !missing {
-		t.Fatal("Missing(tscripts) not reported while a module serves it")
+	if _, missing := Missing("tscripts"); missing {
+		t.Fatal("Missing reported a module program")
 	}
 }
 
-// Without an installed check no module program is active.
+// Without a check no module program is active.
 func TestModuleProgramWithoutActiveCheck(t *testing.T) {
 	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
-	useModulePrograms(t, nil, "tscripts")
-	if r := Check(); r.State != "ready" {
+	if r := Check(nil); r.State != "ready" {
 		t.Fatalf("Check() = %+v, want ready", r)
 	}
 }
 
-// Until the switch-over the core ships tscripts itself: it is required
-// whether or not a module serves it.
-func TestTscriptsStaysUnconditional(t *testing.T) {
-	if modulePrograms["tscripts"] {
-		t.Fatal("tscripts must stay a core requirement until the switch-over")
+// The scripts module ships tscripts: it is a module program, not a core
+// requirement.
+func TestTscriptsIsAModuleProgram(t *testing.T) {
+	if !modulePrograms["tscripts"] {
+		t.Fatal("tscripts must be required only while the scripts module links it")
 	}
 }

@@ -86,6 +86,15 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
 	reg := commands.BuildRegistry()
+	// The commands of the installed modules (script.* of the bundled scripts
+	// module) are read from disk, so help lists them while the daemon is
+	// down; the daemon serves them while the module runs. With modules off
+	// the daemon serves none, so the CLI lists none.
+	if os.Getenv("TARIBOY_MODULES") != "off" {
+		if err := cli.LoadModuleCommands(reg, p.PluginsDir()); err != nil {
+			fmt.Fprintln(errOut, "tariboy: warning:", err)
+		}
+	}
 	caller := client.New(sock)
 	// Plugin discovery is best-effort so core help and local commands still work
 	// while the daemon is down. A contributed command itself necessarily needs

@@ -1,0 +1,173 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+// moduleManifest is a protocol 2 manifest with one command, name.ls, in the
+// group name.
+func moduleManifest(name string) plugins.Manifest {
+	return plugins.Manifest{
+		Name: name, Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "mod",
+		Capabilities: []string{name},
+		API: modproto.API{
+			Commands: []modproto.Command{{
+				Path: name + ".ls", Summary: "List items",
+				Args:         []modproto.Arg{{Name: "name", Type: modproto.ArgString, Required: true}},
+				HTTP:         &modproto.HTTPRoute{Method: "GET", Path: "/api/" + name + "/{name}/items"},
+				ResultSchema: map[string]any{"$ref": "#/components/schemas/Items"},
+				Schemas:      map[string]map[string]any{"Items": {"type": "object"}},
+			}},
+			Groups: []modproto.Group{{Path: name, Summary: "Module commands"}},
+		},
+	}
+}
+
+// installModule writes m as an installed version of its module under
+// pluginsDir; active marks the version active.
+func installModule(t *testing.T, pluginsDir string, m plugins.Manifest, active bool) string {
+	t.Helper()
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return installRaw(t, pluginsDir, m.Name, m.Version, raw, active)
+}
+
+func installRaw(t *testing.T, pluginsDir, name, version string, manifest []byte, active bool) string {
+	t.Helper()
+	dir := filepath.Join(pluginsDir, name, version)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if active {
+		if err := os.WriteFile(filepath.Join(pluginsDir, name, "active-version"), []byte(version+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(pluginsDir, name)
+}
+
+func TestLoadModuleCommandsRegistersActiveModules(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	installModule(t, dir, moduleManifest("alpha"), true)
+	reg := registry.New()
+	if err := LoadModuleCommands(reg, dir); err != nil {
+		t.Fatal(err)
+	}
+	c, ok := reg.Get("alpha.ls")
+	if !ok || c.Module != "alpha" || c.HTTP == nil || c.HTTP.Path != "/api/alpha/{name}/items" {
+		t.Fatalf("alpha.ls = %+v, %v", c, ok)
+	}
+	if summary, ok := reg.Group("alpha"); !ok || summary != "Module commands" {
+		t.Fatalf("group alpha = %q, %v", summary, ok)
+	}
+}
+
+// A module command goes to the daemon over the normal transport.
+func TestLoadedModuleCommandCallsTheDaemon(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	installModule(t, dir, moduleManifest("alpha"), true)
+	reg := registry.New()
+	if err := LoadModuleCommands(reg, dir); err != nil {
+		t.Fatal(err)
+	}
+	call := &recordingCaller{answer: `{"items":[]}`}
+	var out, errOut bytes.Buffer
+	if code := Run(context.Background(), reg, []string{"alpha", "ls", "bob", "--json"}, call, nil, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if call.method != "GET" || call.path != "/api/alpha/bob/items" {
+		t.Fatalf("called %s %s", call.method, call.path)
+	}
+}
+
+func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	installModule(t, dir, moduleManifest("noactive"), false)
+	disabled := installModule(t, dir, moduleManifest("off"), true)
+	if err := os.WriteFile(filepath.Join(disabled, "disabled"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v1 := moduleManifest("legacy")
+	v1.ProtocolVersion = plugins.ProtocolVersion
+	v1.API, v1.Capabilities, v1.Types = modproto.API{}, nil, []string{"tool"}
+	installModule(t, dir, v1, true)
+	if err := os.WriteFile(filepath.Join(dir, "stray-file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New()
+	if err := LoadModuleCommands(reg, dir); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(reg.Commands()); n != 0 {
+		t.Fatalf("registered %d commands, want none: %+v", n, reg.Commands())
+	}
+}
+
+func TestLoadModuleCommandsWithoutPluginsDir(t *testing.T) {
+	t.Parallel()
+	for _, dir := range []string{"", filepath.Join(t.TempDir(), "missing")} {
+		reg := registry.New()
+		if err := LoadModuleCommands(reg, dir); err != nil {
+			t.Fatalf("%q: %v", dir, err)
+		}
+		if len(reg.Commands()) != 0 {
+			t.Fatalf("%q registered commands", dir)
+		}
+	}
+}
+
+// A broken module is reported and skipped; the others still load.
+func TestLoadModuleCommandsSkipsBrokenModules(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	installRaw(t, dir, "broken", "1.0.0", []byte("{not json"), true)
+	installModule(t, dir, moduleManifest("good"), true)
+	clash := moduleManifest("clash")
+	clash.API.Commands[0].Path = "core.ls"
+	clash.API.Groups = nil
+	installModule(t, dir, clash, true)
+	reg := registry.New()
+	if err := reg.Register(registry.Command{Path: "core.ls", Summary: "core", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/core"},
+		Handler: func(*registry.Ctx, registry.Request) (any, error) { return nil, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	err := LoadModuleCommands(reg, dir)
+	if err == nil || !strings.Contains(err.Error(), "broken") || !strings.Contains(err.Error(), "clash") {
+		t.Fatalf("err = %v, want broken and clash reported", err)
+	}
+	if _, ok := reg.Get("good.ls"); !ok {
+		t.Fatal("the good module was not loaded")
+	}
+	if c, _ := reg.Get("core.ls"); c.Module != "" {
+		t.Fatalf("a module replaced a core command: %+v", c)
+	}
+}
+
+// recordingCaller records the one call it gets and answers with answer.
+type recordingCaller struct {
+	method, path string
+	answer       string
+}
+
+func (c *recordingCaller) Call(method, path string, _ any) (json.RawMessage, error) {
+	c.method, c.path = method, path
+	return json.RawMessage(c.answer), nil
+}

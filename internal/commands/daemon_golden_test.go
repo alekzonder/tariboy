@@ -47,6 +47,8 @@ func daemonFixture(t *testing.T) *registry.Ctx {
 	c.Version = "v-golden"
 	c.HTTPAddr = "127.0.0.1:0"
 	c.StartedAt = daemonFixedNow
+	// A default installation runs the scripts module, which links tscripts.
+	c.AgentPrograms = func(name string) bool { return name == "tscripts" }
 	c.Maintenance = maintenance.New(c.Store, filepath.Join(c.BaseDir, "maintenance-backups"), func() time.Time { return daemonFixedNow }, nil)
 	pol := retention.NewStore(c.Store)
 	c.Retention = &retention.RetentionAPI{Policies: pol, Pruner: retention.NewPruner(c.Store, as, pol, agentsDir(c), func() time.Time { return daemonFixedNow }, nil)}

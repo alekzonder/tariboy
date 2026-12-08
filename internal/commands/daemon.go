@@ -152,15 +152,6 @@ func BuildRegistry() *registry.Registry {
 		mustRegister(r, cmd)
 	}
 	mustRegister(r, scheduleLs())
-	mustRegister(r, scriptLs())
-	mustRegister(r, scriptRunOnce())
-	mustRegister(r, scriptSchedule())
-	mustRegister(r, scriptRerun())
-	mustRegister(r, scriptRuns())
-	mustRegister(r, scriptRunDetail())
-	mustRegister(r, scriptLogs())
-	mustRegister(r, scriptCancel())
-	mustRegister(r, scriptRemove())
 	mustRegister(r, logsCommand())
 	mustRegister(r, transcriptCommand())
 	mustRegister(r, usageCommand())
@@ -239,7 +230,6 @@ func BuildRegistry() *registry.Registry {
 	mustGroup(r, "iteration", "Inspect agent iterations")
 	mustGroup(r, "secret", "Manage agent secrets")
 	mustGroup(r, "schedule", "Manage agent schedules")
-	mustGroup(r, "script", "Manage agent background scripts")
 	mustGroup(r, "budget", "Manage token budgets")
 	mustGroup(r, "metrics", "Task, agent, image, workflow and server metrics")
 	mustGroup(r, "plugin", "Install and manage external plugins")
@@ -313,7 +303,7 @@ func daemonStatus() registry.Command {
 			if c.Store != nil {
 				schema, _ = c.Store.SchemaVersion()
 			}
-			tools := toolcheck.Check()
+			tools := toolcheck.Check(c.AgentPrograms)
 			missing := make([]DaemonMissingTool, 0, len(tools.MissingTools))
 			for _, tool := range tools.MissingTools {
 				missing = append(missing, DaemonMissingTool(tool))

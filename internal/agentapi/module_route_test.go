@@ -62,7 +62,7 @@ func TestCoreRouteTaken(t *testing.T) {
 	}{
 		{"POST", "/tools/mail/{x}", true},
 		{"POST", "/tools/mail/send", true},
-		{"GET", "/tools/script/runs/{run}", true},
+		{"GET", "/tools/script/runs/{run}", false}, // the scripts module's
 		{"POST", "/tools/loop/done", true},
 		{"POST", "/tools/mod/run", false},
 		{"GET", "/tools/loop/done", false},

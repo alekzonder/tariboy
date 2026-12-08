@@ -20,6 +20,9 @@ const commandsDoc = "../../docs/docs/reference/commands.md"
 // `go test ./cmd/tariboy -run TestCommandsDocMatchesHelpJSON -update`.
 func TestCommandsDocMatchesHelpJSON(t *testing.T) {
 	isolate(t)
+	// The reference describes a default installation, with the bundled
+	// scripts module and its script commands.
+	installScriptsModule(t)
 	out, errOut, code := runCLI(t, "--help-json")
 	if code != 0 {
 		t.Fatalf("--help-json: code=%d stderr=%q", code, errOut)

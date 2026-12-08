@@ -18,11 +18,12 @@ import (
 )
 
 // Catches an HTTP command whose result is not a declared component: every
-// HTTP command must return a named struct (or a slice of one) declared with
-// registry.WithResult, so its result schema is a component reference.
+// HTTP command, of the core and of the core modules, must return a named
+// struct (or a slice of one) declared with registry.WithResult, so its result
+// schema is a component reference.
 func TestHTTPCommandsDeclareResultSchema(t *testing.T) {
 	t.Parallel()
-	for _, c := range BuildRegistry().Commands() {
+	for _, c := range defaultRegistry(t).Commands() {
 		if c.HTTP == nil {
 			continue
 		}
@@ -49,11 +50,12 @@ const openAPISnapshotVersion = "snapshot"
 
 const updateOpenAPIHint = "go test ./internal/commands -run TestOpenAPISnapshot -update-openapi"
 
-// servedOpenAPI returns the result of GET /api/openapi.json, indented as the
-// snapshot stores it.
+// servedOpenAPI returns the result of GET /api/openapi.json of a default
+// installation (the core and the core modules), indented as the snapshot
+// stores it.
 func servedOpenAPI(t *testing.T) []byte {
 	t.Helper()
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{Version: openAPISnapshotVersion, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(defaultRegistry(t), &registry.Ctx{Version: openAPISnapshotVersion, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	w := httptest.NewRecorder()
 	server.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/openapi.json", nil))
 	var envelope struct {
@@ -119,7 +121,7 @@ func firstLineDiff(want, got []byte) string {
 // would publish a wrong result schema.
 func TestCommandsDeclareConsistentComponents(t *testing.T) {
 	t.Parallel()
-	if err := componentConflicts(BuildRegistry().Commands()); err != "" {
+	if err := componentConflicts(defaultRegistry(t).Commands()); err != "" {
 		t.Error(err)
 	}
 }

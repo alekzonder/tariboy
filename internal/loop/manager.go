@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/rand"
 	"net"
@@ -33,7 +32,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/proctree"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -50,10 +48,6 @@ type GroupProvisioner interface {
 	Inspect(name string) (map[string]any, error)
 }
 
-type ScriptResultNotifier interface {
-	Wake()
-}
-
 type ManagerConfig struct {
 	// ModuleRoutes returns the handler of module routes for an agent's tools
 	// socket and the agent's current iteration id ("" for none); see
@@ -64,7 +58,8 @@ type ManagerConfig struct {
 	// RuntimeDir holds the agent sockets. Empty keeps them in each agent
 	// directory; the environment is never consulted.
 	RuntimeDir string
-	// BaseEnv is the baseline environment of iterations and scripts. Nil uses
+	// BaseEnv is the baseline environment of iterations and of processes
+	// started as an agent. Nil uses
 	// the daemon process environment.
 	BaseEnv []string
 	// AdoptPollInterval, AdoptProbeInterval and AdoptProbeTimeout tune how an
@@ -90,16 +85,9 @@ type ManagerConfig struct {
 	BeforeRestartLaunch func()
 	Mail                *mail.Mail
 	Schedules           *schedule.Store
-	Scripts             *script.Store
-	ScriptResults       ScriptResultNotifier
-	ScriptTimeout       time.Duration
-	// ScriptHandoff tells, when the manager stops, whether the next daemon
-	// takes over the script runs. Then they keep running; otherwise, and when
-	// nil, the stop interrupts them.
-	ScriptHandoff func() bool
-	Emit          func(events.Event)
-	Proxy         ProxyBinder
-	Groups        GroupProvisioner
+	Emit                func(events.Event)
+	Proxy               ProxyBinder
+	Groups              GroupProvisioner
 
 	// Assessments serves the agent's /tools/assessment routes; nil answers
 	// them unavailable.
@@ -193,7 +181,6 @@ type Manager struct {
 	cfg      ManagerConfig
 	wg       sync.WaitGroup
 	runtimes *agentRuntimes
-	scripts  *scriptSupervisor
 	rng      *rand.Rand
 	// goals holds, per agent, the Goal its latest prepared iteration runs
 	// with, until that iteration is reported finished. It is memory only: an
@@ -287,7 +274,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 		cfg.ConnectShim = shim.Connect
 	}
 	m := &Manager{cfg: cfg, runtimes: newAgentRuntimes(), rng: rand.New(rand.NewSource(time.Now().UnixNano()))}
-	m.scripts = newScriptSupervisor(&m.cfg, &m.wg)
 	return m
 }
 
@@ -458,27 +444,8 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	// Repoint every agent's bin shims at this daemon's client before anything
 	// can run: they were written once at provision time with an absolute path
 	// to the then-current release, so an upgraded daemon would otherwise keep
-	// serving agents frozen (and flag-incompatible) client scripts. This
-	// stays above the script supervisor: its first scan runs before the first
-	// tick, so a script already due at daemon start would otherwise inherit a
-	// PATH pointing at the stale shims.
+	// serving agents frozen (and flag-incompatible) client scripts.
 	shimRefreshFailed := m.refreshShims(agents)
-
-	if m.cfg.Scripts != nil {
-		adopted, err := m.scripts.adoptRunningScripts()
-		if err != nil {
-			return fmt.Errorf("adopt scripts: %w", err)
-		}
-		if err := m.cfg.Scripts.RecoverRunning(func(r script.Run) bool { return adopted[r.Agent+"/"+r.ID] }); err != nil {
-			return fmt.Errorf("recover scripts: %w", err)
-		}
-		// The results of the runs lost at the restart go out now, not on the
-		// publisher's next tick.
-		if m.cfg.ScriptResults != nil {
-			m.cfg.ScriptResults.Wake()
-		}
-		m.scripts.startScriptSupervisor(cctx)
-	}
 
 	live, err := agentdir.ListLive(m.cfg.AgentsDir, m.cfg.RuntimeDir)
 	if err != nil {
@@ -961,7 +928,7 @@ func orDefault(v, def int) int {
 func (m *Manager) newToolsAPIServer(ag agent.Agent, l agentdir.Layout) *agentapi.Server {
 	return agentapi.NewServer(toolsFacade{
 		agent: ag.Name, cfg: &m.cfg, iterations: m, status: m, goals: m, loop: m, groups: m,
-		scripts: m.scripts, pluginResolver: m.imagePluginResolver,
+		pluginResolver: m.imagePluginResolver,
 	}.deps(ag, l))
 }
 
@@ -1279,55 +1246,6 @@ func (m *Manager) Exec(name, prompt string) (string, error) {
 	}
 	rt.engine.Trigger(prompt)
 	return "queued", nil
-}
-
-// RerunScript queues an immediate attempt for an eligible stored definition.
-func (m *Manager) RerunScript(agentName, scriptID string) (script.Run, error) {
-	return m.scripts.RerunScript(agentName, scriptID)
-}
-
-// RunOnce creates one local command definition and one immediate asynchronous run.
-func (m *Manager) RunOnce(agentName string, in script.CreateOnce) (script.Definition, script.Run, error) {
-	return m.scripts.RunOnce(agentName, in)
-}
-
-// ScheduleScript creates a fixed-delay recurring local command and its first
-// immediate run. Later runs are queued only after the previous run finishes.
-func (m *Manager) ScheduleScript(agentName string, in script.CreateSchedule) (script.Definition, script.Run, error) {
-	return m.scripts.ScheduleScript(agentName, in)
-}
-
-func (m *Manager) ListScripts(agentName string) ([]script.Definition, error) {
-	return m.scripts.ListScripts(agentName)
-}
-
-func (m *Manager) ListScriptRuns(agentName, scriptID string) ([]script.Run, error) {
-	return m.scripts.ListScriptRuns(agentName, scriptID)
-}
-
-func (m *Manager) GetScriptRun(agentName, runID string) (script.Run, error) {
-	return m.scripts.GetScriptRun(agentName, runID)
-}
-
-// CancelScriptTarget records cancellation intent for a running attempt before
-// terminating its process group. The run remains active until Wait confirms
-// process exit, preserving the per-definition no-overlap invariant.
-func (m *Manager) CancelScriptTarget(agentName, id string) error {
-	return m.scripts.CancelScriptTarget(agentName, id)
-}
-
-func (m *Manager) RemoveScript(agentName, id string) error {
-	return m.scripts.RemoveScript(agentName, id)
-}
-
-// LogScript returns a bounded tail after confirming the record belongs to the
-// requested agent. Missing logs are represented by an empty string.
-func (m *Manager) LogScriptRun(agentName, id string) (string, error) {
-	return m.scripts.LogScriptRun(agentName, id)
-}
-
-func (m *Manager) OpenScriptLog(agentName, runID string) (io.ReadCloser, string, error) {
-	return m.scripts.OpenScriptLog(agentName, runID)
 }
 
 // Remove tears an agent down in mode (see store.RemoveMode). force only

@@ -244,6 +244,14 @@ func TestTypedResponsesMatchOpenAPI(t *testing.T) {
 			validateTypedCalls(t, setServer, validator, setCalls, called, nil)
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(typedModuleCallSets)) {
+		t.Run(name, func(t *testing.T) {
+			handler, setCalls := typedModuleCallSets[name](t)
+			setServer := httptest.NewServer(handler)
+			t.Cleanup(setServer.Close)
+			validateTypedCalls(t, setServer, validator, setCalls, called, nil)
+		})
+	}
 	for _, operation := range validator.typedOperations() {
 		if !called[operation] {
 			t.Errorf("typed operation %s has no call in TestTypedResponsesMatchOpenAPI: add one", operation)
@@ -258,6 +266,15 @@ type typedCallSet func(t *testing.T) (*registry.Ctx, []typedCall)
 
 // typedCallSets holds the per-domain call sets of TestTypedResponsesMatchOpenAPI.
 var typedCallSets = map[string]typedCallSet{}
+
+// typedModuleCallSet prepares a core module served in-process and returns
+// the API handler that serves it through the gateway, and the calls to
+// validate. A calls entry runs in order, so a call may rely on the state an
+// earlier one left.
+type typedModuleCallSet func(t *testing.T) (http.Handler, []typedCall)
+
+// typedModuleCallSets holds the call sets of the core modules.
+var typedModuleCallSets = map[string]typedModuleCallSet{}
 
 // validateTypedCalls sends each call, records its operation as called, and
 // checks the response against the spec; before runs ahead of each call.

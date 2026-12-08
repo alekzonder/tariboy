@@ -124,7 +124,6 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 		{"GET", "/api/agent-states/ws"},
 		{"GET", "/api/operations/ws"},
 		{"GET", "/api/operations/{id}/log/download"},
-		{"GET", "/api/agents/{name}/script-runs/{id}/download"},
 		{"GET", "/api/tasks/ws"},
 		{"POST", "/api/plugin/mail"},
 		{"POST", "/api/module/v1/mail/send"},

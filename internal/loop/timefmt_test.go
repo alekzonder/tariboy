@@ -4,35 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/events"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/store"
 )
-
-// Script run times keep the full clock precision in the stored format; the
-// supervisor used to write finished_at with whole seconds.
-func TestScriptSupervisorWritesCanonicalRunTimes(t *testing.T) {
-	t.Parallel()
-	m, as, _, raw := newManager(t, &fakeRunner{})
-	at := time.Date(2026, 9, 10, 2, 0, 0, 123456789, time.UTC)
-	m.cfg.Clock = func() time.Time { return at }
-	st := script.NewStore(raw, m.cfg.Clock)
-	m.cfg.Scripts, m.cfg.Mail = st, newTestMail(raw, "worker")
-	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
-	startScriptTestSupervisor(t, m)
-	_, r, err := m.RunOnce("worker", script.CreateOnce{Name: "ok", Description: "test", Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r = awaitScriptRun(t, st, "worker", r.ID, func(r script.Run) bool { return r.Status == script.RunSucceeded })
-	want := store.FormatTime(at)
-	if r.StartedAt != want || r.FinishedAt != want {
-		t.Fatalf("started_at=%q finished_at=%q, want %q", r.StartedAt, r.FinishedAt, want)
-	}
-}
 
 // Live events carry the stored format, converted to UTC.
 func TestManagerEventTimesAreCanonical(t *testing.T) {

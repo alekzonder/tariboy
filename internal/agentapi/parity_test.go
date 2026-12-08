@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -27,10 +27,7 @@ func TestDomainErrorStatusParity(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"script not found", script.ErrNotFound, 404, "not_found"},
-		{"script active", script.ErrActive, 409, "script_active"},
-		{"script mode", script.ErrMode, 409, "script_mode"},
-		{"script conflict", script.ErrConflict, 409, "script_conflict"},
+		{"schedule not found", schedule.ErrNotFound, 404, "not_found"},
 		{"mail not found", &mail.Error{Status: 404, Code: "not_found", Msg: "letter not found"}, 404, "not_found"},
 		{"mail forbidden", &mail.Error{Status: 403, Code: "forbidden", Msg: "not yours"}, 403, "forbidden"},
 		{"tasks 404", &tasks.Error{Status: 404, Code: "not_found", Msg: "task not found"}, 404, "not_found"},
@@ -54,10 +51,10 @@ func TestDomainErrorStatusParity(t *testing.T) {
 			opRec := httptest.NewRecorder()
 			operator.Handler().ServeHTTP(opRec, httptest.NewRequest("POST", "/api/parity", strings.NewReader(`{}`)))
 
-			agent := NewServer(Deps{Agent: "a", Plugins: []string{"scripts"},
-				RemoveScript: func(string) error { return tc.err }})
+			agent := NewServer(Deps{Agent: "a", Plugins: []string{"schedule"},
+				CancelSchedule: func(string) error { return tc.err }})
 			agRec := httptest.NewRecorder()
-			agent.Handler().ServeHTTP(agRec, httptest.NewRequest("POST", "/tools/script/rm", strings.NewReader(`{"id":"x"}`)))
+			agent.Handler().ServeHTTP(agRec, httptest.NewRequest("POST", "/tools/schedule/cancel", strings.NewReader(`{"id":"x"}`)))
 
 			for side, rec := range map[string]*httptest.ResponseRecorder{"operator": opRec, "agent": agRec} {
 				var env struct {
@@ -82,9 +79,9 @@ func TestDomainErrorStatusParity(t *testing.T) {
 // TestAgentBadJSONHidesDecoderText proves a malformed body is answered with a
 // fixed message instead of the decoder's error text.
 func TestAgentBadJSONHidesDecoderText(t *testing.T) {
-	s := NewServer(Deps{Agent: "a", Plugins: []string{"scripts"}, RemoveScript: func(string) error { return nil }})
+	s := NewServer(Deps{Agent: "a", Plugins: []string{"schedule"}, CancelSchedule: func(string) error { return nil }})
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/tools/script/rm", strings.NewReader(`{"id":`)))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/tools/schedule/cancel", strings.NewReader(`{"id":`)))
 	ok, e := decode(t, rec.Body.Bytes())
 	if ok || rec.Code != http.StatusBadRequest || e["code"] != "bad_json" || e["message"] != "request body is not valid JSON" {
 		t.Fatalf("bad json = %d %v", rec.Code, e)

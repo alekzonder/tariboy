@@ -24,7 +24,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/retention"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -73,14 +72,17 @@ type Ctx struct {
 	// HTTPAddr is the loopback host:port of the API/WS listener, empty when the
 	// daemon runs socket-only. The desktop app reads it from the status payload
 	// to build a base URL for a daemon it adopted rather than started.
-	HTTPAddr    string
-	Version     string
-	StartedAt   time.Time
-	Control     ServiceControl
-	Scripts     ScriptControl
-	Mail        *mail.Mail
-	Assessments *assessment.Service // read side of the assessment store; nil outside the daemon
-	Plugins     PluginControl
+	HTTPAddr  string
+	Version   string
+	StartedAt time.Time
+	Control   ServiceControl
+	// AgentPrograms reports whether a serving module links the named agent
+	// program; nil means none does. daemon.status requires such a program on
+	// PATH only while it is linked.
+	AgentPrograms func(name string) bool
+	Mail          *mail.Mail
+	Assessments   *assessment.Service // read side of the assessment store; nil outside the daemon
+	Plugins       PluginControl
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules     ModuleData
@@ -182,22 +184,6 @@ type TaskControl interface {
 	RemoveQueueEnv(context.Context, tasks.Actor, string, string) error
 	ListQueueSources(context.Context, tasks.Actor, string) ([]tasks.QueueSource, error)
 	QueueSourceRunLog(context.Context, tasks.Actor, string, int64, int) (string, bool, error)
-}
-
-// ScriptControl is the narrow manager-owned script lifecycle surface used by
-// dashboard commands. Keeping it separate from ServiceControl avoids making
-// every lifecycle implementation aware of durable script execution.
-type ScriptControl interface {
-	RunOnce(agent string, in script.CreateOnce) (script.Definition, script.Run, error)
-	ScheduleScript(agent string, in script.CreateSchedule) (script.Definition, script.Run, error)
-	RerunScript(agent, scriptID string) (script.Run, error)
-	ListScripts(agent string) ([]script.Definition, error)
-	ListScriptRuns(agent, scriptID string) ([]script.Run, error)
-	GetScriptRun(agent, runID string) (script.Run, error)
-	LogScriptRun(agent, runID string) (string, error)
-	OpenScriptLog(agent, runID string) (file io.ReadCloser, filename string, err error)
-	CancelScriptTarget(agent, id string) error
-	RemoveScript(agent, scriptID string) error
 }
 
 // RunSpec is the create+start request for an agent service.

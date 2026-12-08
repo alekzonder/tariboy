@@ -179,7 +179,9 @@ func (s *captureSpawner) envMap(t *testing.T) map[string]string {
 	return m
 }
 
-func buildBasicImage(t *testing.T, dir string) {
+// buildBasicImage builds basic:latest with the capabilities whoami, loop,
+// messages and context, plus extra.
+func buildBasicImage(t *testing.T, dir string, extra ...string) {
 	t.Helper()
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "task.md"), []byte("BODY"), 0o600); err != nil {
@@ -187,7 +189,7 @@ func buildBasicImage(t *testing.T, dir string) {
 	}
 	var skills []imagefile.SkillEntry
 	var plugins []imagefile.V2Plugin
-	for _, name := range []string{"whoami", "loop", "messages", "context"} {
+	for _, name := range append([]string{"whoami", "loop", "messages", "context"}, extra...) {
 		skill := filepath.Join(src, "skills", name)
 		if err := os.MkdirAll(skill, 0o700); err != nil {
 			t.Fatal(err)

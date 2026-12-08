@@ -145,7 +145,6 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/operations/{id}/log/download", s.serveOperationLogDownload, s.cctx.Operations != nil},
 		{"GET /api/agents/{name}/terminal", s.serveTerminal, true},
 		{"GET /api/agents/{name}/audit-export", s.serveAuditExport, true},
-		{"GET /api/agents/{name}/script-runs/{id}/download", s.serveScriptLogDownload, s.cctx.Scripts != nil},
 		{"GET /api/images/{ref}/export", s.serveImageExport, true},
 		{"POST /api/image-imports", s.serveImageImportPreview, true},
 		{"POST /api/image-imports/{id}/apply", s.serveImageImportApply, true},
@@ -185,23 +184,6 @@ func (s *Server) serveFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteOK(w, result)
-}
-
-func (s *Server) serveScriptLogDownload(w http.ResponseWriter, r *http.Request) {
-	agentName, runID := r.PathValue("name"), r.PathValue("id")
-	if !agent.ValidName(agentName) || runID == "" {
-		WriteErr(w, http.StatusBadRequest, "bad_request", "invalid agent or script run")
-		return
-	}
-	file, filename, err := s.cctx.Scripts.OpenScriptLog(agentName, runID)
-	if err != nil {
-		WriteErr(w, http.StatusNotFound, "not_found", "script run log not found")
-		return
-	}
-	defer file.Close()
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+safeAttachmentPart(filename)+`"`)
-	_, _ = io.Copy(w, file)
 }
 
 func (s *Server) serveOperationLogDownload(w http.ResponseWriter, r *http.Request) {

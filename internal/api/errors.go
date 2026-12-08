@@ -12,7 +12,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/metrics"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -31,11 +30,6 @@ type sentinelError struct {
 }
 
 var sentinelErrors = []sentinelError{
-	{script.ErrNotFound, http.StatusNotFound, "not_found", "script or run not found"},
-	{script.ErrActive, http.StatusConflict, "script_active", script.ErrActive.Error()},
-	{script.ErrMode, http.StatusConflict, "script_mode", script.ErrMode.Error()},
-	{script.ErrConflict, http.StatusConflict, "script_conflict", script.ErrConflict.Error()},
-	{script.ErrInvalid, http.StatusBadRequest, "invalid_script", ""},
 	{schedule.ErrNotFound, http.StatusNotFound, "not_found", "schedule not found"},
 	{schedule.ErrInvalid, http.StatusBadRequest, "invalid_schedule", ""},
 }

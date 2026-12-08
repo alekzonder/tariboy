@@ -2,6 +2,7 @@ package loop
 
 import (
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
 	l := agentdir.New(agentsDir, "worker").WithRuntime(m.cfg.RuntimeDir)
 	argv := []string{"sh", "-c", "echo hi"}
 
-	// What startScript computes for the same agent, through the shared helper.
+	// The launch of a process as the agent, through the shared helper.
 	want, err := buildAgentLaunch(&m.cfg, ag, l, secrets, l.Sock(), scriptproto.ProtocolEnv(), argv)
 	if err != nil {
 		t.Fatal(err)
@@ -132,5 +133,26 @@ func TestModuleRuntimeLaunchFailureCarriesTheAgentDirectory(t *testing.T) {
 	}
 	if errors.Is(err, agent.ErrNotFound) {
 		t.Fatal("a launch failure reads as an unknown agent")
+	}
+}
+
+// The launch a module gets runs its command after the global and the agent
+// shell scripts, as an iteration does.
+func TestModuleRuntimeSourcesAgentShellScripts(t *testing.T) {
+	t.Parallel()
+	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	writeAgentShellScripts(t, agentsDir, "worker", "export FROM_GLOBAL=g SHARED=global\n", "export SHARED=agent\n")
+	rt, err := m.ModuleRuntime("worker", []string{"sh", "-c", `printf '%s %s' "$FROM_GLOBAL" "$SHARED"`}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(rt.Argv[0], rt.Argv[1:]...)
+	cmd.Dir, cmd.Env = rt.Cwd, rt.Env
+	out, err := cmd.Output()
+	if err != nil || string(out) != "g agent" {
+		t.Fatalf("command saw %q (err %v), want %q", out, err, "g agent")
 	}
 }

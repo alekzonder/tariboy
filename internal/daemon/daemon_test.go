@@ -28,7 +28,7 @@ import (
 
 func TestTasksRuntimeAliasRefreshAndOwnership(t *testing.T) {
 	t.Parallel()
-	for _, alias := range []struct{ payload, link string }{{"tariboy-tasks", "ttasks"}, {"tariboy-mail", "tmail"}, {"tariboy-scripts", "tscripts"}} {
+	for _, alias := range []struct{ payload, link string }{{"tariboy-tasks", "ttasks"}, {"tariboy-mail", "tmail"}} {
 		t.Run(alias.link, func(t *testing.T) {
 			t.Parallel()
 			testRuntimeAlias(t, alias.payload, alias.link)
