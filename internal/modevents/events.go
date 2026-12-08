@@ -58,6 +58,9 @@ type Log struct {
 
 	closeOnce sync.Once
 	closed    chan struct{}
+
+	// afterMin is a test hook run between the reads of query; nil in production.
+	afterMin func()
 }
 
 // New returns the log over the store.
@@ -118,17 +121,26 @@ func (l *Log) Read(ctx context.Context, after int64, types []string, limit int, 
 }
 
 func (l *Log) query(ctx context.Context, after int64, types []string, limit int) ([]modproto.Event, error) {
-	db := l.st.Reader()
+	// One read transaction gives the three reads below a single snapshot, so an
+	// append between them cannot make the cursor look expired.
+	db, err := l.st.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer db.Rollback()
 	var first, last int64
 	var minSeq sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT MIN(seq) FROM module_events`).Scan(&minSeq); err != nil {
 		return nil, err
 	}
+	if l.afterMin != nil {
+		l.afterMin()
+	}
 	if minSeq.Valid {
 		first = minSeq.Int64
 	} else {
 		// An emptied table: the next seq follows the last one ever issued.
-		err := db.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name='module_events'`).Scan(&last)
+		err = db.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name='module_events'`).Scan(&last)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
