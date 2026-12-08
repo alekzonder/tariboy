@@ -13,6 +13,7 @@ import (
 	"net"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
@@ -385,7 +386,10 @@ type Command struct {
 	CLIHidden bool
 }
 
+// Registry is safe for concurrent use: the gateway registers and removes
+// module commands while the server reads the registry.
 type Registry struct {
+	mu      sync.RWMutex
 	byPath  map[string]Command
 	byRoute map[string]string // "GET /api/x" -> path
 	byGroup map[string]string // dotted group path -> summary
@@ -412,6 +416,8 @@ func (r *Registry) Register(c Command) error {
 	if c.Handler == nil && c.HTTP != nil {
 		return fmt.Errorf("command %s: an HTTP route needs a handler", c.Path)
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, dup := r.byPath[c.Path]; dup {
 		return fmt.Errorf("duplicate command path %s", c.Path)
 	}
@@ -426,12 +432,42 @@ func (r *Registry) Register(c Command) error {
 	return nil
 }
 
+// Unregister removes the command at path and frees its HTTP route. An unknown
+// path is a no-op.
+func (r *Registry) Unregister(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.byPath[path]
+	if !ok {
+		return
+	}
+	if c.HTTP != nil {
+		delete(r.byRoute, c.HTTP.Method+" "+c.HTTP.Path)
+	}
+	delete(r.byPath, path)
+}
+
+// UnregisterGroup removes the group at path. An unknown path is a no-op.
+func (r *Registry) UnregisterGroup(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.byGroup, path)
+}
+
 func (r *Registry) Get(path string) (Command, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	c, ok := r.byPath[path]
 	return c, ok
 }
 
 func (r *Registry) Commands() []Command {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.commandsLocked()
+}
+
+func (r *Registry) commandsLocked() []Command {
 	out := make([]Command, 0, len(r.byPath))
 	for _, c := range r.byPath {
 		out = append(out, c)
@@ -450,6 +486,8 @@ func (r *Registry) RegisterGroup(path, summary string) error {
 	if summary == "" {
 		return fmt.Errorf("group %s: summary required", path)
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, dup := r.byGroup[path]; dup {
 		return fmt.Errorf("duplicate group path %s", path)
 	}
@@ -461,11 +499,15 @@ func (r *Registry) RegisterGroup(path, summary string) error {
 }
 
 func (r *Registry) Group(path string) (string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	s, ok := r.byGroup[path]
 	return s, ok
 }
 
 func (r *Registry) Groups() []Group {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := make([]Group, 0, len(r.byGroup))
 	for p, s := range r.byGroup {
 		out = append(out, Group{Path: p, Summary: s})
@@ -478,6 +520,8 @@ func (r *Registry) Groups() []Group {
 // command OR group path must be a registered group, and no command path may
 // equal a group path. Run once after all Register/RegisterGroup calls.
 func (r *Registry) Validate() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	for path := range r.byPath {
 		if _, isGroup := r.byGroup[path]; isGroup {
 			return fmt.Errorf("command %s has the same path as a group", path)
@@ -507,8 +551,10 @@ func (r *Registry) Validate() error {
 
 // Tree renders {"daemon": {"status": {"summary": ..., "args": [...]}}}.
 func (r *Registry) Tree() map[string]any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	root := map[string]any{}
-	for _, c := range r.Commands() {
+	for _, c := range r.commandsLocked() {
 		// CLIHidden commands are off the CLI surface (not in -h), so keep them
 		// out of --help-json too — otherwise the two disagree on what's exposed.
 		if c.CLIHidden {

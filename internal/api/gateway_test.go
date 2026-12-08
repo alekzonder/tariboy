@@ -1,0 +1,122 @@
+package api
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+// fakeGateway claims the requests whose path is in paths.
+type fakeGateway struct{ paths map[string]bool }
+
+func (g fakeGateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
+	if !g.paths[r.URL.Path] {
+		return false
+	}
+	w.WriteHeader(http.StatusTeapot)
+	_, _ = io.WriteString(w, "gateway "+r.URL.Path)
+	return true
+}
+
+func gatewayTestServer(t *testing.T, reg *registry.Registry) *Server {
+	t.Helper()
+	return NewServer(reg, &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+}
+
+func serve(h http.Handler, method, path string) (int, string) {
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(method, path, nil))
+	return rr.Code, rr.Body.String()
+}
+
+func TestCatchAllAsksGatewayAtRequestTime(t *testing.T) {
+	t.Parallel()
+	srv := gatewayTestServer(t, registry.New())
+	h := srv.Handler()
+	if code, body := serve(h, "GET", "/api/mod/x"); code != 404 || !strings.Contains(body, `"not_found"`) {
+		t.Fatalf("before SetGateway = %d %q, want 404", code, body)
+	}
+	// Installed after the handler was built: the catch-all must still see it.
+	srv.SetGateway(fakeGateway{paths: map[string]bool{"/api/mod/x": true}})
+	if code, body := serve(h, "GET", "/api/mod/x"); code != http.StatusTeapot || body != "gateway /api/mod/x" {
+		t.Fatalf("gateway route = %d %q", code, body)
+	}
+	if code, body := serve(h, "GET", "/api/other"); code != 404 || !strings.Contains(body, "unknown route GET /api/other") {
+		t.Fatalf("not the gateway's = %d %q, want the usual 404", code, body)
+	}
+	srv.SetGateway(nil)
+	if code, _ := serve(h, "GET", "/api/mod/x"); code != 404 {
+		t.Fatalf("after SetGateway(nil) = %d, want 404", code)
+	}
+}
+
+// A module command registered before the handler was built sits in the mux
+// snapshot; the gateway still serves it instead of the registry stub.
+func TestSnapshotCommandRouteAsksGatewayFirst(t *testing.T) {
+	t.Parallel()
+	reg := registry.New()
+	stub := func(c *registry.Ctx, p registry.Request) (any, error) {
+		return nil, UserError{Code: "module_unavailable", Status: 503, Msg: "stub"}
+	}
+	if err := reg.Register(registry.Command{Path: "mod.x", Summary: "s", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/mod/x"}, Handler: stub}); err != nil {
+		t.Fatal(err)
+	}
+	srv := gatewayTestServer(t, reg)
+	srv.SetGateway(fakeGateway{paths: map[string]bool{"/api/mod/x": true}})
+	h := srv.Handler()
+	if code, _ := serve(h, "GET", "/api/mod/x"); code != http.StatusTeapot {
+		t.Fatalf("snapshot module route = %d, want the gateway's answer", code)
+	}
+	srv.SetGateway(fakeGateway{})
+	if code, body := serve(h, "GET", "/api/mod/x"); code != 503 || !strings.Contains(body, "module_unavailable") {
+		t.Fatalf("snapshot route the gateway declines = %d %q, want the registry handler", code, body)
+	}
+}
+
+func TestRouteTakenSeesRawRoutesOnly(t *testing.T) {
+	t.Parallel()
+	reg := registry.New()
+	if err := reg.Register(registry.Command{
+		Path: "daemon.status", Summary: "s", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
+		Handler: func(c *registry.Ctx, p registry.Request) (any, error) { return nil, nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := gatewayTestServer(t, reg)
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/agents/{name}/terminal", true},
+		{"GET", "/api/agents/{agent}/terminal", true},
+		{"GET", "/api/openapi.json", true},
+		{"POST", "/api/agents/{name}/terminal", false},
+		{"GET", "/api/agents/{name}/scripts", false},
+		{"GET", "/api/daemon/status", false}, // a command: the registry owns that check
+		{"GET", "/api/{rest...}", false},
+	}
+	for _, c := range cases {
+		if got := srv.RouteTaken(c.method, c.path); got != c.want {
+			t.Errorf("RouteTaken(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}
+
+func TestRequestParamsMergesQueryAndPath(t *testing.T) {
+	t.Parallel()
+	cmd := registry.Command{Path: "a.b", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/a/{name}"}}
+	mux := http.NewServeMux()
+	var got map[string]any
+	mux.HandleFunc("GET /api/a/{name}", func(w http.ResponseWriter, r *http.Request) {
+		got, _ = RequestParams(cmd, w, r)
+	})
+	serve(mux, "GET", "/api/a/bob?name=eve&limit=3")
+	if got["name"] != "bob" || got["limit"] != "3" {
+		t.Fatalf("params = %#v", got)
+	}
+}

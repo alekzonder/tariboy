@@ -1,0 +1,311 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+// DefaultCommandTimeout bounds one proxied command call.
+const DefaultCommandTimeout = 30 * time.Second
+
+// moduleHost is the host of every request sent to a Backend; the backend
+// picks the module by name, not by host.
+const moduleHost = "module"
+
+// Gateway serves the operator commands and raw routes of active modules.
+// Activate and Deactivate may run while it serves requests.
+type Gateway struct {
+	reg      *registry.Registry
+	backend  Backend
+	operator func() string
+	log      *slog.Logger
+	taken    func(method, path string) bool
+
+	// CommandTimeout bounds a command call and the wait for the response
+	// headers of a raw route; a raw route's body then streams without a limit.
+	// Set it before the gateway serves requests.
+	CommandTimeout time.Duration
+
+	mu     sync.Mutex // serializes Activate and Deactivate
+	active map[string]*module
+	routes atomic.Pointer[http.ServeMux]
+}
+
+// module is the registered surface of one active module.
+type module struct {
+	manifest plugins.Manifest
+	commands []registry.Command
+	groups   []registry.Group
+}
+
+// moduleAgentRoute is an agent route of an active module.
+type moduleAgentRoute struct {
+	Module string
+	Route  modproto.AgentRoute
+}
+
+// New returns a gateway that registers module commands in reg and sends
+// requests through backend. operator returns the principal of the operator,
+// for example "user:customer". taken reports whether the server itself serves a
+// route outside the registry (api.Server.RouteTaken); nil skips that check.
+func New(reg *registry.Registry, backend Backend, operator func() string, log *slog.Logger, taken func(method, path string) bool) *Gateway {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Gateway{
+		reg: reg, backend: backend, operator: operator, log: log, taken: taken,
+		CommandTimeout: DefaultCommandTimeout,
+		active:         map[string]*module{},
+	}
+}
+
+// Activate registers the commands and groups of m and starts serving its
+// command and raw routes. It rejects, changing nothing, a command path, group,
+// route, raw route or agent route that the core or another active module
+// already owns. A module that is already active is replaced, but only when the
+// new manifest is accepted.
+func (g *Gateway) Activate(m plugins.Manifest) error {
+	cmds, groups, err := RegistryCommands(m)
+	if err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.checkConflicts(m, cmds, groups); err != nil {
+		return err
+	}
+	old := g.active[m.Name]
+	if old != nil {
+		g.unregister(old)
+		delete(g.active, m.Name)
+	}
+	next := &module{manifest: m, commands: cmds, groups: groups}
+	if err := g.register(next); err != nil {
+		if old != nil && g.register(old) == nil {
+			g.active[m.Name] = old
+		}
+		g.rebuild()
+		return fmt.Errorf("module %s: %w", m.Name, err)
+	}
+	g.active[m.Name] = next
+	g.rebuild()
+	return nil
+}
+
+// Deactivate unregisters the commands and groups of the named module and
+// stops serving its routes. An unknown name is a no-op.
+func (g *Gateway) Deactivate(name string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	mod, ok := g.active[name]
+	if !ok {
+		return
+	}
+	g.unregister(mod)
+	delete(g.active, name)
+	g.rebuild()
+}
+
+// register adds mod's groups and commands to the registry, all or nothing.
+func (g *Gateway) register(mod *module) error {
+	var groups, cmds []string
+	undo := func() {
+		for _, p := range cmds {
+			g.reg.Unregister(p)
+		}
+		for _, p := range groups {
+			g.reg.UnregisterGroup(p)
+		}
+	}
+	for _, gr := range mod.groups {
+		if err := g.reg.RegisterGroup(gr.Path, gr.Summary); err != nil {
+			undo()
+			return err
+		}
+		groups = append(groups, gr.Path)
+	}
+	for _, c := range mod.commands {
+		if err := g.reg.Register(c); err != nil {
+			undo()
+			return err
+		}
+		cmds = append(cmds, c.Path)
+	}
+	return nil
+}
+
+func (g *Gateway) unregister(mod *module) {
+	for _, c := range mod.commands {
+		g.reg.Unregister(c.Path)
+	}
+	for _, gr := range mod.groups {
+		g.reg.UnregisterGroup(gr.Path)
+	}
+}
+
+// rebuild swaps in a route table of the active modules.
+func (g *Gateway) rebuild() {
+	mux, err := buildMux(nil, func(handle func(pattern string, h http.Handler)) {
+		for _, name := range g.activeNames() {
+			for _, c := range g.active[name].commands {
+				if c.HTTP != nil {
+					handle(c.HTTP.Method+" "+c.HTTP.Path, g.serveCommand(name, c))
+				}
+			}
+			for _, rt := range g.active[name].manifest.API.RawRoutes {
+				handle(rt.Method+" "+rt.Path, g.serveRaw(name))
+			}
+		}
+	})
+	if err != nil { // checkConflicts admits no overlapping routes
+		g.log.Error("module route table", "err", err)
+		return
+	}
+	g.routes.Store(mux)
+}
+
+func (g *Gateway) activeNames() []string {
+	names := make([]string, 0, len(g.active))
+	for name := range g.active {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// agentRoutes lists the agent routes of the active modules, by module name.
+func (g *Gateway) agentRoutes() []moduleAgentRoute {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []moduleAgentRoute
+	for _, name := range g.activeNames() {
+		for _, rt := range g.active[name].manifest.API.AgentRoutes {
+			out = append(out, moduleAgentRoute{Module: name, Route: rt})
+		}
+	}
+	return out
+}
+
+// ServeGateway serves r when it is a command or raw route of an active module
+// and reports whether it did; it writes nothing otherwise. It implements
+// api.Gateway.
+func (g *Gateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
+	mux := g.routes.Load()
+	if mux == nil {
+		return false
+	}
+	if _, pattern := mux.Handler(r); pattern == "" {
+		return false
+	}
+	mux.ServeHTTP(w, r) // matches again to set the path values
+	return true
+}
+
+// ServeHTTP is ServeGateway that answers 404 not_found for a route of no
+// active module.
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !g.ServeGateway(w, r) {
+		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown route "+r.Method+" "+r.URL.Path)
+	}
+}
+
+func (g *Gateway) principal() string {
+	if g.operator == nil {
+		return ""
+	}
+	return g.operator()
+}
+
+// serveCommand validates the arguments as the daemon does for its own
+// commands, calls POST /commands/<path> on the module and copies its status,
+// Content-Type and body unchanged.
+func (g *Gateway) serveCommand(name string, cmd registry.Command) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := api.RequestParams(cmd, w, r)
+		if !ok {
+			return
+		}
+		params, err := registry.Bind(cmd, raw)
+		if err != nil {
+			api.WriteError(w, g.log, cmd.Path, err)
+			return
+		}
+		body, err := json.Marshal(map[string]any{"params": params})
+		if err != nil {
+			api.WriteError(w, g.log, cmd.Path, err)
+			return
+		}
+		status, header, out, err := g.callCommand(r.Context(), name, cmd.Path, body)
+		if err != nil {
+			g.log.Warn("module command failed", "module", name, "command", cmd.Path, "err", err)
+			api.WriteError(w, g.log, cmd.Path, unavailable(name))
+			return
+		}
+		if ct := header.Get("Content-Type"); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write(out)
+	}
+}
+
+// callCommand sends one command call and reads the whole answer within
+// CommandTimeout, so a module that stalls mid-body still yields 503.
+func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byte) (int, http.Header, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, g.CommandTimeout)
+	defer cancel()
+	target := "http://" + moduleHost + "/commands/" + url.PathEscape(path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	setOperatorIdentity(req.Header, g.principal())
+	resp, err := g.backend.Do(name, req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	return resp.StatusCode, resp.Header, out, nil
+}
+
+// serveRaw reverse-proxies a raw route with the same method and path and
+// flushes the response as it streams.
+func (g *Gateway) serveRaw(name string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy := &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", moduleHost, moduleHost
+				setOperatorIdentity(pr.Out.Header, g.principal())
+			},
+			Transport:     backendTransport{backend: g.backend, module: name, timeout: g.CommandTimeout},
+			FlushInterval: -1,
+			ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				g.log.Warn("module route failed", "module", name, "route", r.Method+" "+r.URL.Path, "err", err)
+				api.WriteError(w, g.log, name, unavailable(name))
+			},
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}

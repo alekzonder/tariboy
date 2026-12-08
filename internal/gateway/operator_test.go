@@ -1,0 +1,340 @@
+package gateway
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+func TestProxiedCommandReturnsModuleAnswer(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	mod.answer = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-module")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"exact":1}}`)
+	}
+	rr := hs.do("GET", "/api/mod/bob/items?extra=1", "", nil)
+	if rr.Code != http.StatusAccepted || rr.Header().Get("Content-Type") != "application/x-module" || rr.Body.String() != `{"ok":true,"result":{"exact":1}}` {
+		t.Fatalf("answer = %d %q %q", rr.Code, rr.Header().Get("Content-Type"), rr.Body.String())
+	}
+	calls := mod.Calls()
+	if len(calls) != 1 || calls[0].Method != "POST" || calls[0].Path != "/commands/mod.ls" {
+		t.Fatalf("module calls = %+v", calls)
+	}
+	var body struct {
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].Body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body.Params, map[string]any{"name": "bob", "extra": "1"}) {
+		t.Fatalf("params = %#v", body.Params)
+	}
+
+	// A POST body is bound too: the module gets typed values.
+	rr = hs.do("POST", "/api/mod/items", `{"count":3}`, nil)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("POST = %d %s", rr.Code, rr.Body)
+	}
+	if got := mod.Calls()[1].Body; got != `{"params":{"count":3}}` {
+		t.Fatalf("POST module body = %s", got)
+	}
+}
+
+func TestBadParamsAnsweredByDaemon(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	cases := map[string]string{`{}`: "missing_param", `{"count":"many"}`: "invalid_param", `{bad`: "bad_json"}
+	for body, code := range cases {
+		rr := hs.do("POST", "/api/mod/items", body, nil)
+		if rr.Code != http.StatusBadRequest || errorCode(t, rr.Body.Bytes()) != code {
+			t.Errorf("body %s = %d %s, want 400 %s", body, rr.Code, rr.Body, code)
+		}
+	}
+	if n := len(mod.Calls()); n != 0 {
+		t.Fatalf("module called %d times for invalid params", n)
+	}
+}
+
+func TestSpoofedIdentityHeadersReplaced(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	spoof := http.Header{
+		"X-Tariboy-Caller":    {"module:evil"},
+		"X-Tariboy-Principal": {"user:root"},
+		"X-Tariboy-Agent":     {"evil"},
+		"X-Tariboy-Iteration": {"7"},
+		"X-Tariboy-Custom":    {"x"},
+		"X-Other":             {"kept"},
+	}
+	hs.do("GET", "/api/mod/bob/items", "", spoof)
+	rr := hs.do("GET", "/api/mod/bob/download", "", spoof)
+	if rr.Code != 200 {
+		t.Fatalf("raw route = %d %s", rr.Code, rr.Body)
+	}
+	calls := mod.Calls()
+	if len(calls) != 2 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	for _, c := range calls {
+		for k := range c.Header {
+			if strings.HasPrefix(k, "X-Tariboy-") && k != modproto.HeaderCaller && k != modproto.HeaderPrincipal {
+				t.Errorf("%s %s: spoofed header %s reached the module", c.Method, c.Path, k)
+			}
+		}
+		if got := c.Header.Values(modproto.HeaderCaller); !reflect.DeepEqual(got, []string{"operator"}) {
+			t.Errorf("%s: caller = %q", c.Path, got)
+		}
+		if got := c.Header.Values(modproto.HeaderPrincipal); !reflect.DeepEqual(got, []string{testPrincipal}) {
+			t.Errorf("%s: principal = %q", c.Path, got)
+		}
+	}
+	if calls[1].Path != "/api/mod/bob/download" || calls[1].Header.Get("X-Other") != "kept" {
+		t.Fatalf("raw route call = %+v", calls[1])
+	}
+}
+
+func TestDeadBackendAnswers503(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	delete(hs.modules, "mod") // the process is gone
+	for _, req := range [][2]string{{"GET", "/api/mod/bob/items"}, {"GET", "/api/mod/bob/download"}} {
+		rr := hs.do(req[0], req[1], "", nil)
+		if rr.Code != http.StatusServiceUnavailable || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+			t.Errorf("%s %s = %d %s, want 503 module_unavailable", req[0], req[1], rr.Code, rr.Body)
+		}
+	}
+}
+
+func TestHungModuleAnswers503WithinTimeout(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.gw.CommandTimeout = 100 * time.Millisecond
+	mod := hs.activate(t, testManifest("mod"))
+	mod.answer = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	for _, req := range [][2]string{{"GET", "/api/mod/bob/items"}, {"GET", "/api/mod/bob/download"}} {
+		start := time.Now()
+		rr := hs.do(req[0], req[1], "", nil)
+		if rr.Code != http.StatusServiceUnavailable || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+			t.Errorf("%s = %d %s, want 503 module_unavailable", req[1], rr.Code, rr.Body)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s answered after %s", req[1], d)
+		}
+	}
+}
+
+func TestOpenAPIAndHelpFollowActivation(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	openapi := hs.do("GET", "/api/openapi.json", "", nil).Body.String()
+	help := hs.do("GET", "/api/help.json", "", nil).Body.String()
+	if !strings.Contains(openapi, `"/api/mod/{name}/items"`) || !strings.Contains(openapi, `"operationId":"mod.ls"`) || !strings.Contains(openapi, `"modItems"`) {
+		t.Fatalf("openapi lacks the module command: %s", openapi)
+	}
+	if !strings.Contains(help, `"mod":{`) || !strings.Contains(help, `"List items"`) {
+		t.Fatalf("help lacks the module command: %s", help)
+	}
+
+	hs.gw.Deactivate("mod")
+	openapi = hs.do("GET", "/api/openapi.json", "", nil).Body.String()
+	help = hs.do("GET", "/api/help.json", "", nil).Body.String()
+	if strings.Contains(openapi, "/api/mod/") || strings.Contains(help, `"List items"`) {
+		t.Fatalf("module command still listed: %s %s", openapi, help)
+	}
+	if _, ok := hs.reg.Group("mod"); ok {
+		t.Fatal("module group still registered")
+	}
+	for _, path := range []string{"/api/mod/bob/items", "/api/mod/bob/download"} {
+		if rr := hs.do("GET", path, "", nil); rr.Code != 404 || errorCode(t, rr.Body.Bytes()) != "not_found" {
+			t.Fatalf("after Deactivate %s = %d %s, want 404", path, rr.Code, rr.Body)
+		}
+	}
+	hs.gw.Deactivate("mod")     // already gone: no-op
+	hs.gw.Deactivate("unknown") // never active: no-op
+}
+
+func TestActivateReplacesActiveVersion(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	next := testManifest("mod")
+	next.Version = "2.0.0"
+	next.API.Commands = next.API.Commands[:1]
+	must(t, hs.gw.Activate(next))
+	if _, ok := hs.reg.Get("mod.add"); ok {
+		t.Fatal("command of the old version still registered")
+	}
+	if rr := hs.do("GET", "/api/mod/bob/items", "", nil); rr.Code != 200 {
+		t.Fatalf("new version route = %d %s", rr.Code, rr.Body)
+	}
+	if rr := hs.do("POST", "/api/mod/items", `{"count":1}`, nil); rr.Code != 404 {
+		t.Fatalf("old version route = %d, want 404", rr.Code)
+	}
+}
+
+func TestAgentRoutesRecorded(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	got := hs.gw.agentRoutes()
+	want := []moduleAgentRoute{{Module: "mod", Route: modproto.AgentRoute{Method: "POST", Path: "/tools/mod/run", Capability: "mod"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("agent routes = %+v", got)
+	}
+	hs.gw.Deactivate("mod")
+	if got := hs.gw.agentRoutes(); len(got) != 0 {
+		t.Fatalf("agent routes after Deactivate = %+v", got)
+	}
+}
+
+func TestActivateConflictsChangeNothing(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(m *plugins.Manifest){
+		"core command path":   func(m *plugins.Manifest) { m.API.Commands[0].Path = "daemon.status" },
+		"core command route":  func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/daemon/status" },
+		"core route wildcard": func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/agents/{id}/x" },
+		"core group": func(m *plugins.Manifest) {
+			m.API.Groups = append(m.API.Groups, modproto.Group{Path: "daemon", Summary: "Daemon"})
+		},
+		"group is core command": func(m *plugins.Manifest) { m.API.Groups[0].Path = "daemon.status" },
+		"core raw route":        func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/agents/{agent}/terminal" },
+		"raw route on command":  func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/daemon/status" },
+		"command on raw route":  func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/openapi.json" },
+		"other module path":     func(m *plugins.Manifest) { m.API.Commands[0].Path = "other.ls" },
+		"other module route":    func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/other/{x}/items" },
+		"other module group": func(m *plugins.Manifest) {
+			m.API.Groups = append(m.API.Groups, modproto.Group{Path: "other", Summary: "Module commands"})
+		},
+		"other module raw":      func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/download" },
+		"raw on module command": func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/items" },
+		"other module agent":    func(m *plugins.Manifest) { m.API.AgentRoutes[0].Path = "/tools/other/run" },
+		"overlapping patterns":  func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/x/{y}" },
+		"missing parent group":  func(m *plugins.Manifest) { m.API.Commands[0].Path = "nogroup.ls" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hs := newHarness(t)
+			other := testManifest("other")
+			other.API.RawRoutes = append(other.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/other/{x}/x"})
+			hs.activate(t, other)
+			beforeCmds, beforeGroups := hs.reg.Commands(), hs.reg.Groups()
+			beforeAgent := hs.gw.agentRoutes()
+
+			m := testManifest("mod")
+			mutate(&m)
+			hs.modules["mod"] = &testModule{}
+			err := hs.gw.Activate(m)
+			if err == nil {
+				t.Fatal("conflicting manifest activated")
+			}
+			if !reflect.DeepEqual(paths(hs.reg.Commands()), paths(beforeCmds)) || !reflect.DeepEqual(hs.reg.Groups(), beforeGroups) {
+				t.Fatalf("registry changed: %v %v", paths(hs.reg.Commands()), hs.reg.Groups())
+			}
+			if !reflect.DeepEqual(hs.gw.agentRoutes(), beforeAgent) {
+				t.Fatalf("agent routes changed: %+v", hs.gw.agentRoutes())
+			}
+			// Untouched routes of the rejected manifest are not served.
+			if rr := hs.do("POST", "/api/mod/items", `{"count":1}`, nil); rr.Code != 404 {
+				t.Fatalf("rejected module served: %d", rr.Code)
+			}
+			// The core and the other module keep working.
+			if rr := hs.do("GET", "/api/daemon/status", "", nil); rr.Code != 200 {
+				t.Fatalf("core route = %d", rr.Code)
+			}
+			if rr := hs.do("GET", "/api/other/bob/items", "", nil); rr.Code != 200 {
+				t.Fatalf("other module route = %d %s", rr.Code, rr.Body)
+			}
+			t.Log(err)
+		})
+	}
+}
+
+// A failed version switch keeps the active version.
+func TestActivateConflictKeepsActiveVersion(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	next := testManifest("mod")
+	next.API.Commands[0].Path = "daemon.status"
+	if err := hs.gw.Activate(next); err == nil {
+		t.Fatal("conflicting version activated")
+	}
+	if rr := hs.do("POST", "/api/mod/items", `{"count":1}`, nil); rr.Code != 200 {
+		t.Fatalf("active version lost: %d %s", rr.Code, rr.Body)
+	}
+	if _, ok := hs.reg.Get("mod.ls"); !ok {
+		t.Fatal("active version unregistered")
+	}
+}
+
+func TestRawRouteStreams(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	const size = 1 << 20
+	payload := bytes.Repeat([]byte("0123456789abcdef"), size/16)
+	release := make(chan struct{})
+	mod.answer = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(payload[:1024])
+		w.(http.Flusher).Flush()
+		select { // the rest only after the client saw the first chunk
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		for off := 1024; off < size; off += 64 << 10 {
+			_, _ = w.Write(payload[off:min(off+64<<10, size)])
+		}
+	}
+	ts := httptest.NewServer(hs.h)
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/api/mod/bob/download")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("raw route = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	br := bufio.NewReader(resp.Body)
+	first := make([]byte, 1024)
+	if _, err := io.ReadFull(br, first); err != nil {
+		t.Fatalf("first chunk not streamed: %v", err)
+	}
+	close(release)
+	rest, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := append(first, rest...); !bytes.Equal(got, payload) {
+		t.Fatalf("body = %d bytes, want %d identical bytes", len(got), size)
+	}
+}
+
+func paths(cmds []registry.Command) []string {
+	out := make([]string, 0, len(cmds))
+	for _, c := range cmds {
+		out = append(out, c.Path)
+	}
+	return out
+}
