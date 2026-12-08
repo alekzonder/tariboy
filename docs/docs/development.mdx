@@ -414,8 +414,9 @@ cross-compiles one archive for each server platform into
 `tariboy_<version>_linux-x86_64.tar.gz`,
 `tariboy_<version>_linux-aarch64.tar.gz` and
 `tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the nine
-binaries of the Desktop set (every binary except `tariboy-store`, `tbox` and
-`tariboy-module-scripts` included), `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
+binaries of the Desktop set (`DESKTOP_BINARIES`: every binary of `make build`
+except `tariboy-store`, with `tbox` and `tariboy-module-scripts` included),
+`VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
 `make install` installs the resulting commands under `$HOME/.local/bin`; it is

@@ -205,14 +205,13 @@ rewrites the marker to match the database.
 
 ### Legacy script tables
 
-`scripts`, `script_runs` and `script_result_outbox` held agent scripts while
-they were part of the core. They are now legacy tables of the module
-`scripts` (`store.LegacyModuleTables`):
+`scripts`, `script_runs` and `script_result_outbox` in `tariboyd.db` are the
+legacy tables of the module `scripts` (`store.LegacyModuleTables`):
 
 | State | Meaning |
 | --- | --- |
-| Before the handover | The rows are what the earlier daemon wrote. The module reads them once through `GET /api/module/v1/handover/{table}`. |
-| After the handover | `module_handover` has a row for the table. The core does not read, run, show or back up these rows. It still deletes an agent's rows when the agent is removed (they are marked `Legacy` in `store.AgentTables`), and an agent restore hands an old archive's rows to the module as `legacy_tables`. |
+| Before the handover | The rows were written by a daemon version without the module. The module reads them once through `GET /api/module/v1/handover/{table}`. |
+| After the handover | `module_handover` has a row for the table. The core does not read, run, show or back up these rows. It deletes an agent's rows when the agent is removed with `remove` or `purge` (they are marked `Legacy` in `store.AgentTables`) and keeps them with `keep`. An agent restore hands an archive's rows of these tables to the module as `legacy_tables`. |
 
 The tables and their rows stay in `tariboyd.db`.
 
