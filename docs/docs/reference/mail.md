@@ -494,7 +494,9 @@ unless `notice` is set. An older skill that still sends `channel` is mapped:
 any other channel the owning agent.
 
 Scripts run only local commands. A non-quiet run sends a `script.result`
-request from `system:scripts` to the owning agent. Its `data` holds the script
+request from `system:scripts` to the owning agent. The
+[`scripts` core module](/docs/plugins/built-in/scripts) sends it through the
+module API with the idempotency key `script-result:<run id>`. Its `data` holds the script
 and run ids, name, mode, status, optional exit code and the absolute
 `log_path`; the log starts with the resolved working directory, and the
 combined output stays in that file. Sending the result also stops a recurring

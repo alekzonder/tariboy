@@ -19,7 +19,11 @@ sidebar:
   per-agent sticky goal selection, agent pools, queue triggers, events, and a
   durable notification outbox;
 - the **SQLite store** — `tariboyd.db`, all durable state;
-- the **plugin supervisor** — spawns, health-checks, and restarts plugins;
+- the **plugin supervisor** — spawns, health-checks, and restarts plugins and
+  modules;
+- the **module gateway, module API and event log** — they route operator and
+  agent requests to modules and let modules call the core (see
+  [Core and modules](/docs/architecture/modules));
 - the **AI proxy** — every LLM call flows through it;
 - API and WebSocket surfaces for clients. The Desktop UI is shipped by Tauri,
   not embedded in the daemon.
@@ -42,24 +46,30 @@ flowchart LR
     manager[Loop manager]
     proxy[In-process AI proxy]
     plugins[Plugin supervisor]
+    gateway[Module gateway and module API]
     store[(SQLite and agent files)]
     api <--> store
     agentapi <--> store
     manager <--> store
     proxy <--> store
     plugins <--> store
+    api --> gateway
+    agentapi --> gateway
   end
 
   manager -->|one supervised iteration| shim[tariboy-shim and harness]
   shim -->|identity-bound capability calls| agentapi
   shim -->|short-lived scoped token| proxy
   plugins -->|mail and declared API| daemon
+  gateway -->|commands, routes, hooks| modules[Module processes]
+  modules -->|module API with a per-start token| gateway
 ```
 
 | Surface | Typical client | Boundary and identity |
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket, authenticated by a token that is valid for one module process and limited to the manifest's permissions. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -83,7 +93,9 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Assessments | Immutable assessments of iterations and tasks with their image and workflow snapshots. Agents write them through `POST /tools/assessment/add` (capability `assessments`). Operators read them through `assessment.ls` and `assessment.show` | Updates, deletes, or a write through the operator API |
 | Native Tasks service | Queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or running script processes |
 | Workflow script worker | Executing pending check and watch runs: environment, working directory, process group, timeout, run log, and result parsing | What a verdict means for the task |
-| Plugin host | Plugin process lifecycle, plugin tokens, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
+| Plugin host | Plugin and module process lifecycle, plugin tokens, bundled discovery, leftover-process eviction, module agent program links, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
+| Module gateway (`internal/gateway`) | Activating a module's commands and routes, forwarding operator and agent requests with identity headers, and `503 module_unavailable` while a module is down | What a module's command does |
+| Module API and event log (`internal/moduleapi`, `internal/modevents`) | The routes a module calls, their permissions, the one-time legacy table handover, and the durable `module_events` log | A module's own database |
 | AI proxy and pricing catalog | Provider routing, scoped tokens, budgets, immutable request costs, daily model-price refresh, usage, and transcripts | Durable provider keys or proxy leases in SQLite |
 | API and event hub | Command registry, REST responses, and resumable event hints | State changes outside their owning services |
 
@@ -98,7 +110,7 @@ Path resolution lives in `internal/paths`:
 
 - **Data dir** — `$TARIBOY_BASE_DIR`, else `~/.tariboy`. Holds the DB,
   agent working dirs, built images, and side-by-side external plugin
-  versions.
+  versions with each plugin's working directory under `plugins/<name>/`.
 - **Runtime dir** — `$TARIBOY_RUNTIME_DIR`, else `~/.tariboyd`. Holds the
   control socket (`tariboyd.sock`), pidfile, and log.
 
@@ -151,6 +163,7 @@ sequenceDiagram
   D->>S: replace managed price rows when the cache is valid
   D->>M: refresh shims; adopt and reconcile live iterations
   D->>P: bind proxy and prepare plugin host
+  D->>P: start installed plugins and modules, then install the bundled ones
   D->>D: refresh stale prices without blocking clients; run background workers
   D->>C: bind the API listener and optional HTTP/WS listener, then serve them
   O->>D: cancellation, controlled stop, or a listener failure
@@ -174,7 +187,8 @@ a resource always stops before the resources it uses. The order is:
 4. Background workers, canceled and awaited.
 5. Running operations (image and workflow builds), canceled and awaited; each
    records the status `interrupted`.
-6. Plugins, then the loop manager.
+6. Plugins and modules, all at once: each module first gets its `module.stop`
+   hook, then `SIGTERM`. Then the loop manager.
 7. Telemetry flush, then the SQLite store, then the PID file.
 
 All listeners bind before the daemon reports itself started, so a busy HTTP
@@ -382,9 +396,9 @@ flowchart LR
 | Condition | Automatic behavior | Evidence or operator action |
 | --- | --- | --- |
 | Daemon restart during a live shim | Replacement daemon adopts persisted running iterations and proxy handoff leases. It reaps a tmux session only when no live iteration owns it. | Inspect agent/iteration state and audit; never start a second daemon against the same base directory. |
-| Daemon restart during a script run | `tariboy update` and `tariboy daemon restart` leave the run running, and the replacement daemon publishes its original exit code. `tariboy daemon stop`, or a process lost at restart, records `interrupted`. | Inspect the run with `script runs` and its log; rerun an interrupted run explicitly. |
+| Daemon or module restart during a script run | `tariboy update`, `tariboy daemon restart` and a module crash or restart leave the run running, and the next `scripts` module process publishes its original exit code. `tariboy daemon stop`, `plugin disable scripts`, or a process lost at restart, records `interrupted`. | Inspect the run with `script runs` and its log; rerun an interrupted run explicitly. |
 | Harness timeout or error | The shim records a terminal outcome; loop policy may restart or stop future work. Open letters render again. | Review result, shim logs, audit, and agent loop policy. |
-| Plugin failure | The host health-checks and restarts enabled plugins; open letters to a plugin are delivered again. | Inspect plugin status/logs; never place upstream AI credentials in plugin configuration. |
+| Plugin or module failure | The host health-checks and restarts enabled plugins and modules; open letters to a plugin are delivered again. While a module is down, its routes answer `503 module_unavailable` and the rest of the daemon works. | Inspect `tariboy plugin ls` and `tariboy plugin logs NAME`; never place upstream AI credentials in plugin configuration. |
 | Model-price refresh failure | The proxy keeps the last valid runtime generation, or built-in fallbacks when none has loaded. The next daily check retries. | Inspect `pricing_catalog_error` daemon logs/events; fields are bounded to source, generation time, model count, and a stable error class. |
 | Missed notification or daemon crash | The durable outbox and the ingress reconciler replay pending intent; task state remains in SQLite. | Inspect task event history; the publisher retries on its own. |
 | Budget denial | Proxy rejects/reports before provider access and records usage/audit evidence. | Inspect usage, budgets, and the sensitive per-iteration transcript. |
@@ -419,6 +433,9 @@ transcripts are sensitive data and support bundles intentionally exclude them.
 - `--auth-token-file` — required for non-loopback TCP.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
+- `--modules=off` — run the core alone: no plugin or module process starts.
+  `TARIBOY_MODULES=off` does the same; the flag wins. See
+  [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.
 
 ## Command registry
@@ -444,7 +461,8 @@ all derived from it.
   HTTP answer for both the operator API and the per-agent capability socket:
   `api.UserError`, `*tasks.Error`, `*mail.Error` and `*assessment.Error` carry
   their own status, a parameter error
-  is `400`, not-found sentinels are `404`, script state conflicts are `409`.
+  is `400`, not-found sentinels are `404`. A module's command answers with its
+  own status and code, which the gateway returns unchanged.
   Any other error is `500 internal` with a fixed text, and its detail goes only
   to the daemon log. Both servers decode JSON bodies with the same size limit
   and a fixed `bad_json` text.
@@ -583,6 +601,10 @@ than launching the binary directly. See
   </Card>
   <Card title="State model" href="/docs/architecture/state-model" icon="database">
     Why the DB is the single source of truth.
+  </Card>
+  <Card title="Core and modules" href="/docs/architecture/modules" icon="boxes">
+    Protocol 2 modules, the gateway, the module API, hooks, events, and
+    core-only mode.
   </Card>
   <Card title="Native Tasks" href="/docs/tasks" icon="list-tree">
     Queue keys, recursive access, comments, answer tracking, and delegation.

@@ -11,13 +11,29 @@ open. It is included in the official Store's `basic` source. It does not
 send arbitrary letters; the separate [`schedule`](/docs/plugins/built-in/schedule)
 plugin owns timed letters.
 
+The capability is provided by the **core module** `scripts`: the executable
+`tariboy-module-scripts`, which ships beside `tariboyd`, runs as its own
+supervised process and keeps its own database. The daemon installs and starts
+it at each start. See [Core and modules](/docs/architecture/modules) for what a
+module is.
+
 ## Capability surface
 
 The agent uses `tscripts`, the managed alias of the `tariboy-scripts` binary.
-Agent provisioning puts it on the agent `PATH`. It calls
-`/tools/script/<action>` on the identity-bound agent socket. The skill launcher
+While the module runs, the daemon links the module's copy as
+`<runtime-dir>/bin/tscripts`, on the agent `PATH`. It calls
+`/tools/script/<action>` on the identity-bound agent socket, and the daemon
+forwards those routes to the module. The skill launcher
 `scripts/scripts.sh` stays a thin launcher, `exec tscripts "$@"`, like
 `tasks.sh` and `mail.sh`.
+
+When the module is not running, the routes answer as follows:
+
+| Situation | Agent routes (`tscripts`) | Operator routes (CLI, Desktop **Scripts** tab) |
+| --- | --- | --- |
+| The agent's plugin list lacks `scripts` | `404 plugin_disabled` | — |
+| The module crashed or is restarting | `503 module_unavailable` | `503 module_unavailable` |
+| The module is disabled or removed, or the daemon runs with `--modules=off` | `503 module_unavailable`, and no `tscripts` link | `404 not_found` |
 
 Run exactly once:
 
@@ -106,8 +122,9 @@ Exit codes:
   and leaves the schedule running;
 - every other nonzero exit, including `2`, records `failed` and publishes a
   result;
-- timeout, cancellation, and daemon-restart interruption have distinct
-  statuses without invented exit codes.
+- cancellation and interruption have their own statuses, `cancelled` and
+  `interrupted`, without invented exit codes. A run has no time limit; the
+  `timed_out` status appears only on runs recorded by earlier versions.
 
 Every published result stops a recurring definition until it is resumed. A
 one-shot run that exits `111` is an ordinary failure and publishes its result.
@@ -136,50 +153,95 @@ protocol and is an ordinary failure for agent scripts.
 
 The former `--quiet-exit CODE` flag, and the `quiet_exit` request parameter
 behind it, are deprecated. The official Store skills no longer send it; the
-daemon still accepts it for one more release, and a later release removes it. A code other than `111` wraps the stored command in a nested `sh -c`
+module still accepts it for one more release, and a later release removes it. A code other than `111` wraps the stored command in a nested `sh -c`
 that reports that code as `111`; the definition then shows the wrapped command.
 Schedules created before this change were rewritten the same way when the
 daemon was upgraded.
 
+## Data, logs and results
+
+The module keeps definitions, runs and the result outbox in its own SQLite
+database, `<base-dir>/plugins/scripts/workdir/scripts.db`, not in
+`tariboyd.db`. Each run's log is `<agent-dir>/scripts/<run id>.log`, owner
+only, beside a `.state` file of the run wrapper. The module's own log is
+`<base-dir>/plugins/scripts/logs/plugin.log` (`tariboy plugin logs scripts`).
+
+The module asks the daemon for the agent's launch (working directory,
+environment, secrets and shell scripts) through the module API and starts the
+command as `tariboy-module-scripts __script-run -- …` in its own process
+group. When the daemon cannot build the launch, for example because the
+agent's secrets cannot be read, the run fails with the cause in its log.
+
+A terminal run writes its result to the module's outbox in the same
+transaction. The module sends it through the daemon as a `script.result`
+request from `system:scripts` with the idempotency key
+`script-result:<run id>`, so a result is delivered once even when it is sent
+again. When the daemon is unreachable, the result waits in the outbox; a send
+the daemon refuses is retried with a growing delay. A result for a full inbox
+is stored dead by the mailbox and counts as sent.
+
+When the module reads the `agent.removed` event of an agent, it cancels the
+agent's runs and deletes its definitions, runs and outbox rows. This holds for
+every removal mode, `keep` included, because the module does not keep script
+data of a removed agent. An agent backup includes the agent's script data,
+and a restore gives it back through the module; see
+[Backup and restore](/docs/architecture/modules#backup-and-restore). A
+restore with `--force` over an existing agent stops that agent's running
+scripts and replaces its script data.
+
 ## Restart and lifecycle
 
-Pending runs remain claimable after restart.
+Pending runs remain claimable after a restart.
 
-A run that is running keeps running when the daemon is restarted with
-`tariboy update` or `tariboy daemon restart`. The run's process does not
-belong to the daemon. The daemon starts it through a small wrapper,
-`tariboy-shim __script-run`, that writes the exit code of the command to a
-state file next to the run log. The new daemon finds the run, waits for its
-end, and publishes `script.result` with the original exit code and status
-`succeeded` or `failed`. The log continues in the same file. The timeout
-counts from the original start of the run, and `cancel` works as before. A run
-that was `cancelling` before the restart is stopped by the new daemon and
-becomes `cancelled`.
+**Module restart.** A run that is running keeps running when the module process
+is restarted: after a crash, after failed health checks, by
+`tariboy plugin restart scripts`, by a new module version, and by a daemon
+restart with `tariboy update` or `tariboy daemon restart`. The run's process
+does not belong to the module. The wrapper writes the exit code of the command
+to the state file next to the run log. The next module process finds the run,
+waits for its end, and publishes `script.result` with the original exit code
+and status `succeeded` or `failed`. The log continues in the same file, and
+`cancel` works as before. A run that was `cancelling` before the restart is
+stopped by the new process and becomes `cancelled`. Runs started by
+`tariboy-shim __script-run` before the module existed are adopted the same
+way.
 
 In these cases the run becomes `interrupted`:
 
-- `tariboy daemon stop` stops the daemon. A plain stop ends every running run
+- `tariboy daemon stop` stops the daemon, or `tariboy plugin disable scripts`
+  or `tariboy plugin rm scripts` stops the module. These end every running run
   with `SIGTERM`, and `SIGKILL` two seconds later.
-- The run's process is gone without an exit code at the next daemon start, for
+- The run's process is gone without an exit code at the next module start, for
   example after a host reboot.
 - The run was started by a daemon version without the wrapper.
 
-The new daemon publishes these results when it starts. An interrupted run is
+The module publishes these results when it starts. An interrupted run is
 not repeated, because the command may have completed an external side effect
 before it stopped. A recurring definition stops after the interrupted result,
 as it does after any other published result. An interrupted one-shot becomes
 completed as well. You resume both with `rerun`.
 
 If the daemon stops without the stop sequence, for example after a crash, the
-run continues. The next daemon finds it and publishes its real exit code. A
-restart from the Desktop app is a plain stop and start, so its runs become
-`interrupted`.
+run continues. The next module process finds it and publishes its real exit
+code. A restart from the Desktop app is a plain stop and start, so its runs
+become `interrupted`.
+
+While the module is down, nothing starts and no result is published; due
+schedules and finished runs are handled when it is back. With
+`tariboy plugin disable scripts`, or a daemon started with `--modules=off`,
+scripts do not run at all, and the data stays in the module's database for
+the next start.
 
 Cancellation is durable and idempotent. A running attempt is shown as
 `cancelling` until its process group actually exits, and it continues to occupy
-the script's active slot during that window. A daemon restart preserves the
+the script's active slot during that window. A restart preserves the
 request. If the process is gone at the restart, the attempt becomes
 `cancelled`, not `interrupted`.
+
+**Upgrade.** An installation that ran scripts in the daemon before the module
+existed moves them into the module at its first start, with the same ids and
+result keys. See [Upgrading an installation with agent
+scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts).
 
 Removing an active definition, or one whose cancelled process has not exited
 yet, returns `409 script_active`; cancel it first and wait for its run to become
@@ -212,11 +274,15 @@ Scripts execute with the agent's environment and filesystem permissions. The
 capability does not create a sandbox, elevate privileges, or make an unsafe
 shell command safe. Treat command bodies as executable input and avoid placing
 credentials directly in them. Log reads and downloads are owner-scoped and
-confined to the agent's scripts directory. The daemon opens the recorded file
+confined to the agent's scripts directory. The module opens the recorded file
 relative to a pinned directory descriptor and refuses symlinks, hard links,
-and non-regular files.
+and non-regular files. The module holds the core-only `agents.runtime`
+permission, which gives it the launch environment of any agent; see
+[Security and controls](/docs/security-controls#modules).
 
 ## Related reference
+
+- [Core and modules](/docs/architecture/modules)
 
 - [Agent tools: durable scripts](/docs/binaries/agent-tools#durable-scripts)
 - [Mail: schedules and scripts](/docs/reference/mail#schedules-and-scripts)

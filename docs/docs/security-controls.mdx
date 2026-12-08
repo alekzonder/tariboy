@@ -36,11 +36,14 @@ persisted `otlp_endpoint` daemon setting.
   file editor and image source files), whose limit fits their largest file
   after JSON escaping. The agent tools API limits every body to 1 MiB.
 - The operator API and the agent tools API map a domain error to an HTTP
-  status and code in one place, so both give the same answer. For example, an
-  unknown script is 404 `not_found` and an active script is 409
-  `script_active` on both. Any other error is HTTP 500 `internal` with the
-  fixed text "internal error, see daemon log", and its detail goes only to the
-  daemon log. A body that is not valid JSON gets 400 `bad_json` with a fixed
+  status and code in one place, so both give the same answer. Any other error
+  is HTTP 500 `internal` with the fixed text "internal error, see daemon log",
+  and its detail goes only to the daemon log. A module maps the errors of its
+  own commands and routes, and the gateway returns its answer unchanged: the
+  `scripts` module answers an unknown script with 404 `not_found` and an active
+  script with 409 `script_active` on both APIs, and any other error with 500
+  `internal` and the text "internal error"; the detail goes to the module's
+  log. A body that is not valid JSON gets 400 `bad_json` with a fixed
   text, not the text of the JSON decoder.
 - Every websocket route (Tasks, message and agent-state hints, and the agent
   terminal) checks the browser `Origin` when the request has no bearer token:
@@ -191,9 +194,11 @@ Local data defaults to `~/.tariboy`; runtime files default to
 `~/.local/lib/tariboy`; managed symlinks live in `~/.local/bin`. The local
 Desktop installer preflights all eleven command paths before changing any of
 them and refuses regular files, directories, or symlinks not owned by the
-verified Tariboy app bundle. The bundle has eight real payload files, `tbox`
-among them; `ttasks`, `tmail` and `tscripts` are managed aliases whose sources
-are `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`.
+verified Tariboy app bundle. The bundle has nine real payload files, `tbox`
+and `tariboy-module-scripts` among them; `tariboy-module-scripts` has no
+command path, because the daemon starts it from beside `tariboyd`. `ttasks`,
+`tmail` and `tscripts` are managed aliases whose sources are `tariboy-tasks`,
+`tariboy-mail` and `tariboy-scripts`.
 
 The Desktop package carries no server binaries. An SSH server downloads the
 archive of the Desktop version from the GitHub release over HTTPS, with the
@@ -248,6 +253,58 @@ Usage rows, and **agent and queue secret values in plaintext**. Unlike
 each kept backup until rotation removes it. Treat backups like the database
 itself and never copy them off the host casually. Backups are outside the
 support-bundle allowlist.
+
+## Modules
+
+A [module](/docs/architecture/modules) is a separate process under the
+daemon's account. Its boundary with the core is a declared contract, not a
+sandbox: a module can read whatever the account can read. The controls below
+limit what it gets from the core and what reaches it.
+
+- **Tokens.** Each start of a module gets a new token in
+  `TARIBOY_PLUGIN_TOKEN`. The token is revoked when the process ends. Every
+  call under `/api/module/v1/` needs it; a missing or stale token is
+  `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
+- **Permissions.** Each module API route needs one permission from the
+  manifest (`mail.send`, `agents.read`, `agents.runtime`, `events.read`), and
+  the event log returns only the event types the manifest declares. A missing
+  permission is `403 forbidden`. `tariboy plugin inspect` shows a module's
+  permissions and capabilities.
+- **`agents.runtime`.** It returns the launch of a command as any agent: the
+  agent's working directory and its full environment, which holds the
+  daemon's environment, the agent's environment and the agent's secrets. Only
+  a core module may hold it; an operator install of a manifest that declares it
+  is `403 permission_denied`. The same holds for `mail.legacy_key_prefixes`
+  and `legacy_tables`. Today only the `scripts` module holds it.
+- **Identity headers.** The gateway sets `X-Tariboy-Caller`,
+  `X-Tariboy-Principal`, and for an agent `X-Tariboy-Agent` and
+  `X-Tariboy-Iteration`, after it removed every `X-Tariboy-*` header the client
+  sent. An agent route derives the agent from the tools socket, so an agent
+  cannot claim another identity, and the route's capability must be in the
+  agent's plugin list.
+- **Operator credentials.** The gateway never forwards the `Authorization`
+  and `Cookie` headers or the `token` query parameter to a module. An operator
+  command reaches the module as a new request that carries only the bound
+  parameters, the identity headers and `Content-Type`.
+- **Provider keys.** The module process environment has no
+  `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, as for every plugin.
+- **Socket directory.** `<base-dir>/plugins/<name>/`, which holds the module
+  socket, its working directory and its logs, is created with mode `0700`.
+  The `modkit` SDK of the core modules refuses to listen when that directory
+  is open to group or other or owned by another user, and creates the socket
+  with mode `0600`.
+- **Legacy table handover.** A module reads a core table only through the
+  handover routes, only once, and only when the table is both in its manifest's
+  `legacy_tables` and in the core's fixed list `store.LegacyModuleTables`
+  (today `scripts`, `script_runs` and `script_result_outbox` for the module
+  `scripts`). Any other table is `403 forbidden`. A module never opens
+  `tariboyd.db`.
+- **Leftover processes.** At start, the daemon stops a process left on a
+  plugin socket by an earlier daemon only after it verifies the process's
+  user id and that its executable or working directory lies under that
+  plugin's directory; otherwise it leaves the process alone.
+- **Core-only mode.** `tariboyd --modules=off` or `TARIBOY_MODULES=off` starts
+  no plugin or module process.
 
 ## Workflow scripts and queue secrets
 
@@ -433,7 +490,8 @@ unchanged from policy version 1. `diagnostics.json` reports policy version 2.
 
 The collector never includes credentials or environment values, SSH
 aliases/configuration, `PROMPT.md`, context, transcripts, audit, workdirs,
-configured cwd contents, global or agent shell scripts, image/plugin state,
+configured cwd contents, global or agent shell scripts, image/plugin state
+(module databases and plugin logs under `<base-dir>/plugins/` included),
 provisioning replies, or user files. It does not open agent environment
 configuration. Harness output can nevertheless contain arbitrary private natural
 language, so inspect the ZIP before sending it under your organization's support

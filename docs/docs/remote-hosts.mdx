@@ -178,10 +178,13 @@ fails, the step **Download release** fails with the URL in the message.
 Desktop removes the staging directory, and the active release on the host
 does not change. Desktop does not fall back to an upload.
 
-The archive holds the eight binaries (`tariboyd`, `tariboy`, `tariboy-tasks`,
-`tariboy-mail`, `tariboy-scripts`, `tariboy-shim`, `tariboy-plugin-telegram`
-and the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums,
-and a copy of the installer. Desktop does not run that copy. It runs its own built-in
+The archive holds the nine binaries (`tariboyd`, `tariboy`, `tariboy-tasks`,
+`tariboy-mail`, `tariboy-scripts`, `tariboy-module-scripts`, `tariboy-shim`,
+`tariboy-plugin-telegram` and the standalone [`tbox`](/docs/binaries/tbox)), a
+version marker, checksums, and a copy of the installer.
+`tariboy-module-scripts` gets no link in `~/.local/bin`: the daemon finds it
+beside `tariboyd` in the release directory and starts it as the
+[`scripts` core module](/docs/architecture/modules). Desktop does not run that copy. It runs its own built-in
 `remote-install.sh`, which:
 
 - validates checksums;

@@ -1,0 +1,759 @@
+---
+title: Core and modules
+description: What stays in the daemon core, how core modules and external modules run beside it, the protocol 2 manifest, the gateway, the module API, hooks, events, and how to operate modules.
+sidebar:
+  label: Core and modules
+  icon: boxes
+---
+
+`tariboyd` without any module is the **core**. A **module** is a separate
+process that the core starts, supervises, and talks to over HTTP on Unix
+sockets. A module can add operator commands, operator routes, agent tool
+routes and agent programs, and it can keep its own database. It reaches the
+core only through the documented [module API](#module-api).
+
+This page describes the model, the contract a module implements, and how an
+operator runs modules.
+
+## The model
+
+### Core, core modules and external modules
+
+| Term | Meaning |
+| --- | --- |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Native Tasks, workflows, assessments, Stores, backup and maintenance, and the module host itself. |
+| Core module | A module developed and released with Tariboy. Its executable ships beside `tariboyd`, the daemon installs it at start, and it is enabled by default. It is still a separate process: a core-only daemon runs without it. Agent scripts are the core module `scripts`. |
+| External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
+
+A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
+There is one extension mechanism: modules use the plugin host, the plugin
+install directory, the plugin commands (`tariboy plugin …`) and the plugin
+state. A plugin with a protocol 1 manifest, such as the bundled Telegram
+plugin, is still called a plugin and works as described in
+[Plugins](/docs/plugins#external-plugins). Everything that this page says about
+a module applies only to protocol 2.
+
+### Processes and sockets
+
+```mermaid
+flowchart LR
+  operator[Operator, Desktop or CLI] -->|operator API| api[tariboyd operator API]
+  agent[Agent tool program] -->|per-agent tools socket| tools[tariboyd tools socket]
+  api --> gw[Gateway]
+  tools --> gw
+  gw -->|/commands, raw routes, /tools, /hooks| module[Module process]
+  module -->|/api/module/v1/ with the module token| mapi[tariboyd module API]
+```
+
+- The core creates the module's socket path and passes it in the environment.
+  The module listens on it and serves `/health`, its commands, its routes and
+  its hooks.
+- The module calls the core on the daemon socket, under `/api/module/v1/`
+  only, with the token it got at start.
+- The module process runs under the same account as the daemon.
+
+### Ownership
+
+| The core owns | A module owns |
+| --- | --- |
+| `tariboyd.db`, the agent directories, the event log, the plugin records | Its working directory `<base-dir>/plugins/<name>/workdir/` and any database in it |
+| Starting, health-checking, restarting and stopping the module process | Its own child processes |
+| Argument validation of the module's operator commands, and the identity of every caller | What its commands and routes do |
+| Agent removal, agent backup and restore, the nightly database backup | Deleting, exporting, importing and snapshotting its own data through events and hooks |
+
+A module never reads `tariboyd.db`. The core never reads a module database.
+There are no transactions across the two: the core writes an event in the
+same transaction as the change it describes, and the module applies it later.
+
+### The Go SDK
+
+The repository has an internal Go package, `internal/modkit`, that the core
+modules are written with. It serves the module protocol (health, commands,
+routes, hooks), takes a single-instance lock on `<workdir>/module.lock`, prints
+the handshake, refuses a socket directory that group or other can access,
+creates the socket with mode `0600`, and has a client of the module API,
+including an event follower that handles `410 cursor_expired`. It is internal
+to this repository: an external module, in Go or any other language,
+implements the wire protocol on this page directly. A test in
+`internal/modkit` limits what a package under `internal/modules/` may import
+from the repository to `internal/modproto`, `internal/modkit`,
+`internal/scriptproto`, `internal/apischema`, `internal/migrate` and
+`internal/version`.
+
+## Manifest protocol 2
+
+The manifest is `plugin.json` in the version directory of the module,
+`<base-dir>/plugins/<name>/<version>/plugin.json`, as for every plugin. The
+wire types are in `internal/modproto`; the validation is in
+`internal/plugins/manifest.go` and `manifest_v2.go`.
+
+### Example: the scripts module
+
+The core module `scripts` prints its manifest with
+`tariboy-module-scripts manifest`. This copy is abridged: the module declares
+nine commands, and only `script.ls` is shown, with its component schemas
+shortened.
+
+```jsonc
+{
+  "name": "scripts",
+  "version": "0.116.0",
+  "protocol_version": 2,
+  "exec": "tariboy-module-scripts",
+  "description": "Agent scripts: one-shot and fixed-interval local commands run as the agent",
+  "requires": {"core": ">=0.116.0", "modules": {}},
+  "permissions": ["mail.send", "agents.read", "agents.runtime", "events.read"],
+  "capabilities": ["scripts"],
+  "mail": {
+    "senders": ["system:scripts"],
+    "legacy_key_prefixes": ["script-result:"]
+  },
+  "api": {
+    "commands": [
+      {
+        "path": "script.ls",
+        "summary": "List an agent's local scripts",
+        "args": [{"name": "name", "type": "string", "required": true, "help": "agent name"}],
+        "http": {"method": "GET", "path": "/api/agents/{name}/scripts"},
+        "result_schema": {"$ref": "#/components/schemas/AgentScriptList"},
+        "schemas": {
+          "AgentScriptList": {"type": "object", "additionalProperties": false /* … */},
+          "AgentScript": {"type": "object", "additionalProperties": false /* … */},
+          "AgentScriptRun": {"type": "object", "additionalProperties": false /* … */}
+        }
+      }
+      // script.run, script.schedule, script.rerun, script.runs, script.run-get,
+      // script.logs, script.cancel, script.rm
+    ],
+    "groups": [{"path": "script", "summary": "Manage agent background scripts"}],
+    "raw_routes": [
+      {"method": "GET", "path": "/api/agents/{name}/script-runs/{id}/download"}
+    ],
+    "agent_routes": [
+      {"method": "POST", "path": "/tools/script/run", "capability": "scripts"},
+      {"method": "POST", "path": "/tools/script/schedule", "capability": "scripts"},
+      {"method": "POST", "path": "/tools/script/rerun", "capability": "scripts"},
+      {"method": "GET", "path": "/tools/script/ls", "capability": "scripts"},
+      {"method": "GET", "path": "/tools/script/runs/{id}", "capability": "scripts"},
+      {"method": "GET", "path": "/tools/script/logs/{id}", "capability": "scripts"},
+      {"method": "POST", "path": "/tools/script/cancel", "capability": "scripts"},
+      {"method": "POST", "path": "/tools/script/rm", "capability": "scripts"}
+    ]
+  },
+  "agent_bins": [{"name": "tscripts", "exec": "tariboy-scripts"}],
+  "hooks": ["agent.export", "agent.import", "data.snapshot", "module.stop"],
+  "events": ["agent.removed"],
+  "agent_data": [
+    {"name": "scripts", "on_remove": "delete", "backup": true},
+    {"name": "script_runs", "on_remove": "delete", "backup": true},
+    {"name": "script_result_outbox", "on_remove": "delete", "backup": true}
+  ],
+  "legacy_tables": ["scripts", "script_runs", "script_result_outbox"]
+}
+```
+
+### Fields
+
+| Field | Meaning and rules |
+| --- | --- |
+| `name` | Plugin name, `^[a-z0-9][a-z0-9_-]*$`. |
+| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`). |
+| `protocol_version` | `2`. A protocol 1 manifest that has any protocol 2 field is rejected. |
+| `exec` | Executable file relative to the version directory. An absolute path or a path that leaves the directory is rejected; at start the resolved path, after symlinks, must stay inside the directory. |
+| `description` | Optional text. |
+| `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
+| `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
+| `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
+| `permissions` | Any of `mail.send`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
+| `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
+| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. |
+| `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:`. Needs `mail.send`. Core modules only. |
+| `mail.send` | Optional; needs the `mail.send` permission. |
+| `api.commands` | Operator commands. See [Commands](#commands). |
+| `api.groups` | Command groups the module adds: `path` and `summary` are required. |
+| `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. |
+| `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
+| `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. See [Agent programs](#agent-programs). |
+| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`. |
+| `events` | Event types the module reads: `agent.created`, `agent.removed`. |
+| `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
+| `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
+| `ui` | Reserved and ignored. |
+
+Route paths may not contain a `..` segment. The other protocol 1 fields
+(`operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
+protocol 1 meaning.
+
+### Commands
+
+A command is the serializable part of a registry command:
+
+| Field | Meaning |
+| --- | --- |
+| `path` | Dotted command path, unique in the manifest, for example `script.ls`. Its parent group must exist in the core or in `api.groups`. |
+| `summary`, `help` | One-line and long description. `summary` is required. |
+| `args` | `name`, `type` (`string`, `bool`, `int`, `integer_list`, `secret_file`, `json_object`), and optional `flag`, `short`, `default`, `required`, `repeatable`, `rest`, `help`, `schema`. |
+| `http` | Required: `method` and a `path` under `/api/`, with `{name}` wildcards. |
+| `result_schema` | Required: an OpenAPI schema with `$ref` to a component. |
+| `schemas` | The component schemas the result reaches, by name. |
+| `cli_hidden` | Hides the command from the CLI. |
+
+A `GET` or `DELETE` command may not declare an argument named `token`: the
+gateway never passes the `token` query parameter to a module.
+
+### Install checks
+
+Besides validation, every install, operator or bundled, checks:
+
+| Check | Answer |
+| --- | --- |
+| An external module declares `agents.runtime`, `mail.legacy_key_prefixes` or `legacy_tables` | `403 permission_denied`, naming the field |
+| An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
+| A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
+| `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
+
+Any other install failure, a validation error included, is
+`400 install_failed`. The core checks the routes and command paths later, when
+the module first serves; see [Activation](#activation).
+
+## Starting a module
+
+The core starts the active version's `exec` with no arguments, in its own
+session and process group:
+
+| Item | Value |
+| --- | --- |
+| Working directory | `<base-dir>/plugins/<name>/workdir/` |
+| `TARIBOY_PLUGIN_NAME` | The installed name |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock`, the socket to listen on |
+| `TARIBOY_PLUGIN_WORKDIR` | The working directory |
+| `TARIBOY_DAEMON_SOCKET` | The daemon's Unix socket, for the module API |
+| `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
+| Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
+
+The directory `<base-dir>/plugins/<name>/`, which holds the socket, the
+version directories, `workdir/` and `logs/`, is created with mode `0700`.
+A module should listen only when that directory is not open to group or
+other, and should make its socket `0600`; `modkit` does both.
+
+Readiness:
+
+1. Within 5 seconds the module prints one JSON line to stdout, at most 64 KiB:
+   `{"name": "<name>", "version": "<version>", "types": [], "protocol_version": 2, "socket": "<socket>"}`.
+   The name must equal the installed name and the protocol must be `2`.
+2. The core calls `GET /health`. The first `2xx` answer makes the module
+   `running`. The core then [activates](#activation) it and links its agent
+   programs.
+3. The core calls `GET /health` every 5 seconds. Three failures in a row
+   restart the module.
+
+The rest of stdout and all of stderr go, with a timestamp on each line, to
+`<base-dir>/plugins/<name>/logs/plugin.log` (`tariboy plugin logs NAME`).
+
+A module that exits, fails the handshake or becomes unhealthy is started
+again after a pause of 0.5 seconds, doubled after each failure up to 30
+seconds. A start that reached `running` resets the pause.
+
+A module must also serve:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /health` | Health check |
+| `POST /commands/<path>` | An operator command, see [Gateway](#gateway) |
+| Each `api.raw_routes` and `api.agent_routes` route | The same method and path |
+| `POST /hooks/<name>` | Each declared hook |
+
+A protocol 2 module that also declares `mail.receive` gets its letters at
+`POST /deliver`, as a protocol 1 plugin does.
+
+### Activation
+
+When a module becomes `running`, the core registers its commands and groups in
+the command registry and adds its routes to the gateway. The commands then
+appear in `/api/openapi.json` and `/api/help.json`. Activation is refused,
+and nothing changes, when the manifest has:
+
+- a command path or group that the core or another active module owns;
+- a command route, raw route or agent route that the core or another active
+  module serves, compared with wildcard names ignored;
+- a route pattern that overlaps an existing one;
+- a command whose parent group does not exist;
+- a `GET` or `DELETE` command with a `token` argument.
+
+A refused module is stopped with the state `error` and the detail
+`activation: <reason>` in `tariboy plugin ls` and `tariboy plugin inspect`, and
+it is not restarted. Install does not run these checks, so
+`tariboy plugin install` can report success while the module then ends in this
+state. A new version replaces the active one only when the new manifest is
+accepted; when it is refused, the module stops serving.
+
+## Gateway
+
+The gateway forwards operator commands, raw routes and agent routes to the
+running module. Every request to a module has the URL host `module`.
+
+### Identity headers
+
+The core sets these headers on every forwarded request:
+
+| Header | Operator command or raw route | Agent route |
+| --- | --- | --- |
+| `X-Tariboy-Caller` | `operator` | `agent` |
+| `X-Tariboy-Principal` | `user:<customer login>` | `agent:<name>` |
+| `X-Tariboy-Agent` | — | The calling agent |
+| `X-Tariboy-Iteration` | — | The agent's current iteration, when there is one |
+
+Before it sets them, the core removes every `X-Tariboy-*` header the client
+sent, and the `Authorization` and `Cookie` headers. A module therefore sees
+only the core's values and never the operator's daemon credentials. A module
+takes the caller's identity from these headers, never from the request body.
+
+### Commands
+
+For an operator command, the core:
+
+1. reads the parameters from the path, the query and the JSON body, without
+   the `token` query parameter;
+2. validates and converts them as for a core command: a missing argument is
+   `400 missing_param`, a wrong type `400 invalid_param`, a bad body
+   `400 bad_json`, and the module is not called;
+3. sends `POST /commands/<path>` with the body `{"params": {...}}`,
+   `Content-Type: application/json` and the identity headers, and no other
+   client header;
+4. returns the module's status, `Content-Type` and body unchanged.
+
+The module answers in the envelope of the operator API, `{"ok": true,
+"result": ...}` or `{"ok": false, "error": {"code": ..., "message": ...}}`, with
+a result that matches its `result_schema`.
+
+### Raw routes and agent routes
+
+A raw route is reverse-proxied with the same method, path and query (without
+`token`) and the client's headers, less hop-by-hop headers, `X-Forwarded-*`,
+`Authorization`, `Cookie` and `X-Tariboy-*`. The response streams to the
+client as the module writes it.
+
+An agent route arrives on the agent's [tools
+socket](/docs/architecture#system-context-and-trust-boundaries). Routes the
+core serves itself win. Otherwise, when the path is an agent route of an
+active module, the core checks the route's capability against the agent's
+plugin list and proxies the request with the agent identity headers.
+
+### Timeouts and errors
+
+| Route | Limit |
+| --- | --- |
+| Operator command | The whole answer within 30 seconds |
+| Raw route | Response headers within 30 seconds, then the body streams without a limit |
+| Agent route | Response headers within 30 seconds, then the body streams without a limit |
+
+| Condition | Answer |
+| --- | --- |
+| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart | `503 module_unavailable`, `module <name> is unavailable` |
+| The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
+| The module is not active: disabled, removed, stopped, refused, not started yet after daemon start, or the daemon runs with modules off | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
+| The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
+
+For agent routes of a module that is not active, the core keeps a table of the
+capabilities of core modules and their path prefixes, `scripts` →
+`/tools/script/`. A request under such a prefix answers `404 plugin_disabled`
+when the agent lacks the capability, and otherwise
+`503 module_unavailable`: `capability scripts is provided by module scripts,
+which is not installed or not running`. An agent route of an external module
+that is not active is an unknown route.
+
+## Module API
+
+The core serves the module API under `/api/module/v1/` on every daemon
+listener. A request carries the module token as `Authorization: Bearer
+<token>` or `X-Plugin-Token: <token>`. Answers use the envelope of the
+operator API.
+
+| Condition | Answer |
+| --- | --- |
+| No token, or a token that is not live | `401 unauthorized` |
+| The token belongs to a protocol 1 plugin, or the manifest lacks the route's permission | `403 forbidden` |
+| Unknown route or method | `404 not_found` |
+| Body larger than 1 MiB | `413 too_large` |
+| Body that is not valid JSON | `400 bad_json` |
+
+A token is valid only for one life of the module process. It is revoked when
+the process ends.
+
+### Routes
+
+| Method and path | Permission | Request | Result |
+| --- | --- | --- | --- |
+| `POST mail/send` | `mail.send` | `{from, to, subject, text, kind, data, notice, instant, idempotency_key}` | `{letters}` |
+| `GET agents` | `agents.read` | — | `[{name, enabled, group, image}]` |
+| `GET agents/{name}` | `agents.read` | — | `{name, enabled, group, image}` |
+| `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
+| `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
+| `GET handover/{table}` | — | — | `{rows, done}` |
+| `POST handover/{table}/done` | — | — | `{rows: [], done: true}` |
+
+Paths are relative to `/api/module/v1/`.
+
+**`POST mail/send`.** `from` defaults to `plugin:<name>`; any other value must
+be in `mail.senders`, else `403 forbidden`. The letter is a request unless
+`notice` is true. An `idempotency_key` longer than 256 bytes is
+`400 bad_idempotency_key`. A key is stored as `plugin:<name>:<key>`, except a
+key that starts with one of the module's `mail.legacy_key_prefixes`, which is
+stored unchanged. A repeated key returns the first letter. When the
+recipient's inbox is full, the letter is stored dead and the answer is
+`409 inbox_full` with the letter under `error.details.letter`. Recipient and
+other mail errors have the codes of the operator mail API.
+
+**`GET agents`, `GET agents/{name}`.** A narrow, read-only projection: name,
+whether the agent is enabled, its group, and its image ref. An unknown agent is
+`404 not_found`.
+
+**`POST agents/{name}/runtime`.** The launch of a command "as the agent", the
+same launch the core uses for an agent's processes: `cwd` is the agent's
+effective working directory; `env` is the daemon environment, the agent's
+environment and its secrets, with the agent bin directory on `PATH`; `argv`
+is the request's `argv` wrapped so that Bash first sources the global and the
+agent shell scripts; `agent_dir` is the absolute agent directory. With
+`tools_socket: false` the environment has none of `TARIBOY_TOOLS_SOCKET`,
+`TARIBOY_DAEMON_SOCKET`, `TARIBOY_PLUGIN_SOCKET` and `TARIBOY_PLUGIN_TOKEN`.
+An empty `argv` is `400 bad_request`, an unknown agent `404 not_found`. When
+the agent exists but the launch cannot be built, for example because its
+secrets cannot be read or Bash is missing, the answer is
+`422 launch_failed` with the cause as the message and the agent directory
+under `error.details.agent_dir`.
+
+**`GET events`.** See [Event log](#event-log).
+
+**Handover routes.** See [Legacy table handover](#legacy-table-handover).
+
+### The module API contract
+
+The route table in `internal/moduleapi/api.go` builds both the router and an
+OpenAPI 3 document of the module API, with each operation's permission in
+`x-permission`. The document is committed as
+`internal/moduleapi/testdata/openapi.json`, and `TestModuleOpenAPISnapshot`
+fails when it differs from the code. After a change to a route, regenerate it:
+
+```bash
+go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi
+```
+
+The daemon does not serve this document; the hooks are described on this
+page. The version in the path changes only for an incompatible change; a new
+route or an optional field keeps `v1`.
+
+## Permissions
+
+| Permission | Grants |
+| --- | --- |
+| `mail.send` | Sending letters from `plugin:<name>` and from the names in `mail.senders` |
+| `agents.read` | The agent list and one agent, read-only |
+| `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
+| `events.read` | The event log, limited to the types in `events` |
+
+The core checks the permission on every module API call and shows a module's
+permissions and capabilities in `tariboy plugin inspect` and
+`tariboy plugin ls`. Permissions are a declared contract, not a sandbox: a
+module runs under the daemon's account. See
+[Security and controls](/docs/security-controls#modules).
+
+## Event log
+
+The event log is the table `module_events` in `tariboyd.db`. The core writes an
+event in the same transaction as the change it describes, so an event is never
+lost and never appears without its change.
+
+| Type | When | `data` |
+| --- | --- | --- |
+| `agent.created` | An agent is created | `{"name"}` |
+| `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
+
+An event has `seq` (increasing), `type`, `agent`, `ts` (UTC, nine fractional
+digits) and `data`.
+
+`GET /api/module/v1/events` reads it:
+
+| Parameter | Meaning |
+| --- | --- |
+| `after` | Cursor: return events with a greater `seq`. Default `0`. |
+| `types` | Comma-separated types. Empty means every type in the manifest's `events`. A type the manifest does not declare is `403 forbidden`. |
+| `limit` | 1 to 500, default 100. |
+| `wait_s` | 0 to 25 seconds, default 0. When no event is ready, the request waits up to this long for one. |
+
+A bad value is `400 bad_request`. A module whose manifest declares no event
+type always gets an empty list. When the daemon starts to stop, every waiting
+request returns at once with what is there.
+
+Delivery is at least once. The module keeps its cursor in its own storage,
+saves it after it has handled an event, and handles events idempotently.
+
+The nightly maintenance deletes events older than the retention period. A
+cursor older than the oldest kept event is answered `410 cursor_expired`, with
+`error.details.first_seq`, the oldest `seq` a read can still return. To
+recover, a module reconciles its state with the core through the read API (for
+example, it removes the data of agents that `GET agents` no longer lists), then
+reads on from `first_seq - 1`.
+
+## Hooks
+
+A hook is `POST /hooks/<name>` on the module socket with a JSON body. The
+module answers in the operator envelope: `{"ok": true, "result": ...}`. A
+non-`2xx` answer is a failure that carries the module's `code: message`. The
+core calls a hook only when the manifest declares it.
+
+| Hook | When | Request | Result | Limit | On failure or timeout |
+| --- | --- | --- | --- | --- | --- |
+| `module.stop` | Before the core stops a running module process | `{"reason"}` | Ignored | 5 s | Logged; the stop goes on |
+| `agent.export` | Agent backup | `{"agent"}` | `{"data"}`, any JSON | 60 s | The backup fails |
+| `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables"}` | Ignored | 60 s | The restore fails |
+| `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
+
+### `module.stop`
+
+After the hook answers or its limit passes, the core sends `SIGTERM` to the
+module's process group and `SIGKILL` 5 seconds later. The hook is not sent
+after a crash. The reason says what comes next:
+
+| Reason | Sent by |
+| --- | --- |
+| `handoff` | A daemon stop while the handoff marker exists (`tariboy update`, `tariboy daemon restart`), `tariboy plugin restart`, a version switch, and a restart after failed health checks. The process will start again. |
+| `stop` | A plain daemon stop (`tariboy daemon stop`, a Desktop stop), and a module whose activation was refused. |
+| `disable` | `tariboy plugin disable` and `tariboy plugin rm`. |
+
+A module that runs work of its own decides from the reason whether to leave it
+running for the next process or to end it.
+
+### `agent.export` and `agent.import`
+
+`agent.export` returns the module's data of one agent as `data`. A non-empty,
+non-`null` value goes into the archive's `meta.json` under
+`modules.<module>`.
+
+`agent.import` gets that value as `data`. `agent` is the restored name,
+`old_name` the name in the archive, and `agent_dir` the absolute directory of
+the restored agent. For an archive written before a table moved to the module,
+`legacy_tables` holds that agent's rows of the module's legacy tables, by table
+name. On a restore with `--force`, the module replaces the data it holds for
+`agent`.
+
+### `data.snapshot`
+
+`dir` is an absolute, empty directory that the core created with mode `0700`:
+`<base-dir>/backups/db/modules/<module>-<UTC time>/`. The module writes a
+consistent copy of its data into it.
+
+## Legacy table handover
+
+A table that the core owned before a feature moved into a core module is a
+**legacy table** of that module. The core's list is
+`store.LegacyModuleTables`: the tables `scripts`, `script_runs` and
+`script_result_outbox` belong to the module `scripts`. A module may read a
+table only when its manifest's `legacy_tables` and this list both name it;
+otherwise the handover routes answer `403 forbidden`. Only a core module may
+declare `legacy_tables`.
+
+The handover runs once:
+
+1. `GET handover/{table}` returns every row as `{"rows": [...], "done": false}`.
+2. The module writes the rows and its own mark that the table was taken over,
+   in one transaction.
+3. The module calls `POST handover/{table}/done`. The core records the table in
+   `module_handover`.
+
+After that, `GET handover/{table}` returns `{"rows": [], "done": true}`. A
+failure between steps 2 and 3 is safe: at the next start the module sees its
+mark and only repeats step 3, which is idempotent.
+
+The core no longer reads, shows, runs or backs up the rows of a legacy table.
+It still deletes an agent's rows with the agent, and the tables stay in
+`tariboyd.db`.
+
+## Agent programs
+
+`agent_bins` names client programs that agents run. While the module is
+running, the core links `<runtime-dir>/bin/<name>` to
+`<base-dir>/plugins/<module>/<version>/<exec>`. That directory is on the
+`PATH` of agent processes of a packaged daemon. A link is refused when the name
+is a core command or a program another module links. The core removes the link
+when the module is disabled, removed or stopped, and when the daemon starts,
+before any module serves. The link stays while a module restarts after a
+crash.
+
+A bundled module's install copies each `agent_bins` file from beside the
+module executable into the version directory.
+
+## Agent data and removal
+
+`agent_data` lets the core report a module's data without calling the module.
+`tariboy agent rm` lists the `agent_data` names of the installed and enabled
+modules after the core's entries, in module-name order: under `deleted` for
+`remove` and `--purge`, under `kept` for `keep`. The module itself deletes its
+rows when it reads the `agent.removed` event.
+
+## Operating modules
+
+### Install, enable, disable and remove
+
+| Command | Effect |
+| --- | --- |
+| `tariboy plugin install DIR` | Installs and starts an external module from a directory with `plugin.json` and its executable |
+| `tariboy plugin disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
+| `tariboy plugin enable NAME` | Removes the marker and starts the module |
+| `tariboy plugin restart NAME` | Stops with reason `handoff` and starts again |
+| `tariboy plugin rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included |
+
+The enabled state is stored in the database and survives a daemon restart. The
+`disabled` marker mirrors it for tools without database access; a daemon
+start with modules on rewrites the marker to match the database.
+
+`plugin disable`, `plugin rm` and `plugin restart` wait up to 15 seconds for
+the process to stop: the 5-second hook, the 5-second `SIGTERM` grace, and a
+margin.
+
+Removing a core module writes a tombstone in `plugin_tombstones`, so the next
+daemon start does not install it again, and an operator install of that name
+is `409 name_reserved`. `tariboy plugin enable NAME` installs it again from the
+executable beside the daemon and clears the tombstone. Use `plugin disable` to
+keep a module's data: `plugin rm` deletes it.
+
+### Core modules at daemon start
+
+At each start, unless modules are off, the daemon:
+
+1. starts every enabled plugin and module that is installed;
+2. installs the plugins shipped beside the daemon executable: the Telegram
+   plugin when `tariboy-plugin-telegram` is there, and every regular,
+   executable file named `tariboy-module-*`. For each file it runs
+   `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
+   the provider keys removed from the environment, and validates the manifest
+   as a core module's. A file that fails is logged and skipped.
+
+A bundled install of a version that is already active changes nothing. A new
+version is installed and activated. A name with a tombstone is skipped. A
+disabled record stays disabled across daemon starts, the Telegram plugin
+included: the new files are installed, and nothing starts. A core module whose
+capability an operator-installed plugin already declares is skipped with
+`capability_conflict` in the daemon log. A core module that requires another
+core module is installed once that one is.
+
+### Leftover processes from an earlier daemon
+
+A daemon that was killed leaves its plugin and module processes running,
+because they run in their own sessions. Before it starts a plugin or module,
+the daemon checks whether a process still listens on its socket. It stops that
+process only when it can prove the process is this plugin's own: the process
+has the daemon's user id, the daemon did not start it, and its executable or
+working directory (on macOS, also the script argument of an interpreted
+plugin) lies inside `<base-dir>/plugins/<name>/`. Such a process gets
+`SIGTERM`, and `SIGKILL` 5 seconds later if it still verifies. A process that
+does not verify is left alone with a warning in the daemon log. With modules
+off, nothing is stopped. A `modkit` module also refuses to start while another
+instance holds its working directory lock.
+
+### Crash and restart
+
+While a module is down between two starts, its operator commands, raw routes
+and agent routes answer `503 module_unavailable`; the rest of the daemon works.
+The core does not touch the module's child processes. A module that starts
+after a pause first catches up on the event log.
+
+### Daemon stop, restart and update
+
+A daemon stop stops all modules in parallel: each gets `module.stop` and then
+`SIGTERM`. `tariboy daemon stop`, `tariboy daemon restart`, `tariboy update`
+and the Desktop app therefore wait up to 15 seconds for the daemon to exit
+before they kill it. `tariboy daemon restart` and `tariboy update` leave the
+handoff marker, so modules get `handoff`; a plain stop gives `stop`.
+
+### Core-only mode
+
+`tariboyd --modules=off`, or `TARIBOY_MODULES=off` in the daemon's
+environment, runs the core alone. Any other value of either is a start-up
+error; the flag wins over the variable. With modules off:
+
+- no plugin or module process starts, protocol 1 plugins such as Telegram
+  included, and no bundled plugin is installed;
+- installed versions and enabled states do not change. `plugin enable` and
+  `plugin install` record their change but start nothing;
+- the gateway and the module API are mounted, but no module is active, so
+  module operator routes answer `404 not_found` and the agent routes of core
+  modules answer `503 module_unavailable`;
+- the event log is still written, and a module reads what it missed at its next
+  start;
+- agents have no module programs such as `tscripts` on their runtime `PATH`;
+- an agent backup fails with `module_unavailable` when an installed module
+  keeps agent data (see [Backup and restore](#backup-and-restore)).
+
+The CLI reads module commands from the manifests under `<base-dir>/plugins/`,
+so `tariboy --help` lists them while the daemon is down. With
+`TARIBOY_MODULES=off` in the CLI's environment it lists none.
+
+There are three ways to a permanent core-only installation: build without
+modules (`make build-core`), disable the core modules, or run the daemon with
+`--modules=off`.
+
+### Backup and restore
+
+| Case | Behavior |
+| --- | --- |
+| Backup; no installed module declares `agent.export` | As before: no `modules` section |
+| Backup; a module that declares `agent.export` is enabled and running | Its `data` goes into `meta.json` under `modules.<module>` |
+| Backup; that module is disabled, not running, or held off by `--modules=off` | `409 module_unavailable`, naming the module and its state; no archive is left. Enable or remove the module, then back up again |
+| Backup; the hook fails | `400 backup_failed`, naming the module |
+| Restore; the archive has a module section or legacy table rows, and that module is installed, enabled, running and declares `agent.import` | The core restores its rows and files, then calls `agent.import` |
+| Restore; that module is missing, disabled or not running | The restore succeeds without that data, and the answer names the module in `skipped_modules` |
+| Restore; `agent.import` fails | `400 restore_failed`: the agent itself was restored, the message names the module and asks to restore again with `--force` once the module works |
+
+The nightly maintenance run asks each enabled module that declares
+`data.snapshot` for a copy after the core database copy. A module that fails
+or does not run is a warning in the daemon log, and its partial directory is
+removed. The newest configured number of copies is kept per module. See
+[Nightly backup](/docs/architecture/state-model#nightly-backup-and-data-retention).
+The core copy and the module copies are taken at different moments.
+
+### Upgrading an installation with agent scripts
+
+Agent scripts were part of the core before the `scripts` module. At the first
+start of a version with the module:
+
+1. The daemon installs and starts the bundled `scripts` module.
+2. The module takes the three script tables over through the
+   [handover](#legacy-table-handover). Script ids, run ids and result
+   idempotency keys (`script-result:<run id>`) keep their values, so a result
+   letter that the earlier daemon already sent is not sent again.
+3. A run that the earlier daemon left running through a `tariboy update` or
+   `tariboy daemon restart` handoff is adopted from its state file, and its
+   result is published once.
+4. The core's own `tscripts` link in `<runtime-dir>/bin` is removed, and the
+   module links its copy.
+
+Until the module has started once, scripts do not run; `tariboy plugin ls`
+shows its state. An earlier daemon version started after the handover does
+not see scripts or runs created since.
+
+## Current limitations
+
+- Modules have no frontend of their own. The Desktop UI is one bundle and the
+  manifest's `ui` section is ignored. The **Scripts** tab calls the same HTTP
+  routes, which answer `404` on a host where the module does not run.
+- Only agent scripts are a module. Native Tasks, Goal, workflows, assessments,
+  metrics, Stores, Compose and onboarding are part of the core, and Telegram is
+  a protocol 1 plugin.
+- The module API has the routes, permissions, hooks and event types listed on
+  this page and no others.
+- A module is not isolated: it runs under the daemon's account, so the
+  permissions are a contract, not a sandbox. For that reason an external module
+  cannot hold `agents.runtime`.
+- `requires.modules` is checked by name at install only; the core does not
+  order the start of dependent modules.
+- `internal/modkit` is not a public SDK.
+
+## Related reference
+
+- [Plugins](/docs/plugins) — protocol 1 plugins and the plugin host.
+- [scripts](/docs/plugins/built-in/scripts) — the core module `scripts`.
+- [State model](/docs/architecture/state-model#modules) — the module tables and
+  the module database.
+- [Security and controls](/docs/security-controls#modules) — the module trust
+  boundary.
+- [Development](/docs/development#modules) — building and testing modules.

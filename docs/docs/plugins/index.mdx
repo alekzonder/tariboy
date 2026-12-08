@@ -12,14 +12,28 @@ execution, and prompt behavior are not the same.
 
 <CardGroup cols={2}>
   <Card title="Built-in plugins" href="/docs/plugins/built-in" icon="package-check">
-    Daemon-owned capabilities such as context, messages, scripts, and Native
-    Tasks and Goal, plus instruction-only plugins such as workdir. They do not run as
-    separate plugin processes.
+    Daemon-owned capabilities such as context, messages, and Native Tasks and
+    Goal, plus instruction-only plugins such as workdir, and the `scripts`
+    capability that the core module `scripts` provides.
   </Card>
   <Card title="External plugins" href="#external-plugins" icon="unplug">
-    Explicitly installed bundles that the daemon supervises as subprocesses.
+    Bundles that the daemon installs and supervises as subprocesses, modules
+    included.
   </Card>
 </CardGroup>
+
+## Plugins and modules
+
+A **module** is an external plugin whose `plugin.json` declares
+`protocol_version: 2`. It uses the same plugin host, install directory,
+`tariboy plugin …` commands and state as a protocol 1 plugin, and it can also
+add operator commands and routes, agent tool routes and agent programs, keep
+its own database, and call the daemon's module API. A plugin with a protocol 1
+manifest, such as Telegram, stays a plugin. **Core modules** ship with Tariboy
+beside `tariboyd` and are installed at daemon start; the `scripts` capability
+is the core module `scripts`. Every other module is an **external module**.
+See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
+and for operating modules.
 
 ## Choose the right model
 
@@ -141,6 +155,31 @@ and versioned-directory path. Immutable versions live side by side under
 version is active and one process is supervised per plugin name. Reinstalling
 identical bytes is idempotent; different bytes at an existing name/version are
 rejected.
+
+| Command | Effect |
+| --- | --- |
+| `tariboy plugin disable NAME` | Stops the plugin, keeps its files and data, and writes the marker `$PLUGINS/<name>/disabled`. The state survives a daemon restart. |
+| `tariboy plugin enable NAME` | Removes the marker and starts the plugin. |
+| `tariboy plugin restart NAME` | Stops and starts the plugin in place. |
+| `tariboy plugin rm NAME` | Stops the plugin and deletes `$PLUGINS/<name>/`, its working directory included. |
+| `tariboy plugin logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
+
+`disable`, `restart` and `rm` wait up to 15 seconds for the process to stop. A
+bundled plugin that the operator disabled stays disabled across daemon starts,
+the Telegram plugin included: a newer bundled version is installed, but it does
+not start.
+
+Plugins run in their own sessions, so a daemon that was killed leaves them
+running. Before a plugin starts, the daemon stops a process that still listens
+on the plugin's socket when it can prove the process is that plugin's own: it
+has the daemon's user id, this daemon did not start it, and its executable or
+working directory lies under `$PLUGINS/<name>/`. Any other process is left
+alone with a warning in the daemon log. See [Leftover
+processes](/docs/architecture/modules#leftover-processes-from-an-earlier-daemon).
+
+`tariboyd --modules=off` or `TARIBOY_MODULES=off` starts no plugin process at
+all, protocol 1 plugins included. See [Core-only
+mode](/docs/architecture/modules#core-only-mode).
 
 An image selects an external capability by name, not by installed version.
 Activating another installed version therefore changes what future launches of
@@ -265,6 +304,8 @@ topics, reactions, edits, and webhooks are not supported.
 
 - [Built-in plugins](/docs/plugins/built-in) lists every daemon-owned
   capability and its command surface.
+- [Core and modules](/docs/architecture/modules) defines protocol 2 modules,
+  the module API and the core modules.
 - [Agent capability scripts](/docs/binaries/agent-tools) explains skill-local
   launchers and the `tasks` compatibility shim used inside an agent.
 - [Mail](/docs/reference/mail) defines letters, `tmail`, the mail routes,

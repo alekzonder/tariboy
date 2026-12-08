@@ -1,12 +1,12 @@
 ---
 title: Binaries & commands
-description: Core binaries and the Telegram plugin built by make build.
+description: Core binaries, the scripts core module and the Telegram plugin built by make build.
 sidebar:
   label: Overview
   icon: terminal
 ---
 
-`make build` builds nine real binaries:
+`make build` builds ten real binaries:
 
 | Binary | Role |
 | --- | --- |
@@ -15,6 +15,7 @@ sidebar:
 | `tariboy-tasks` | The Native Tasks client; installers also provide its `ttasks` alias. |
 | `tariboy-mail` | The [mail client](/docs/reference/mail); installers also provide its `tmail` alias. |
 | `tariboy-scripts` | The agent client of the [`scripts` plugin](/docs/plugins/built-in/scripts); installers also provide its `tscripts` alias. |
+| `tariboy-module-scripts` | The core module [`scripts`](/docs/plugins/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
 | `tariboy-shim` | Runs [one harness iteration under a watchdog](/docs/architecture/shim). |
 | `tariboy-store` | A standalone [image registry](/docs/binaries/store) server. |
 | `tariboy-plugin-telegram` | The bundled Telegram mail and operator-surface plugin. |
@@ -23,11 +24,24 @@ sidebar:
 All of them carry the same version. A release ships every binary except
 `tariboy-store` in the Desktop package and in the server archives, so the
 Desktop CLI install, a remote host install and `tariboy update` provide
-`tariboy`, `ttasks`, `tmail`, `tbox` and the rest together. `make install` and
-`make server-install` install all nine.
+`tariboy`, `ttasks`, `tmail`, `tbox` and the rest together.
+`tariboy-module-scripts` ships wherever `tariboy-plugin-telegram` ships: in
+every release payload, the Desktop bundle, the server archives and
+self-update. It sits beside `tariboyd` and gets no managed link in
+`~/.local/bin`; the global `tariboy-scripts` and `tscripts` links stay.
+`make install` and `make server-install` install all ten.
 
-The daemon installs or refreshes the Telegram plugin from its sibling binary at
-startup. Optional external plugins are built and distributed independently.
+`make build-core` builds only the core: `tariboyd`, `tariboy`,
+`tariboy-shim` and `tariboy-mail`. A daemon without
+`tariboy-module-scripts` beside it runs without the `scripts` module, and its
+agents have no `tscripts`. `tariboyd` itself links no module code; the test
+`TestDaemonDoesNotLinkModules` in `cmd/tariboyd` checks that.
+
+At startup the daemon installs or refreshes the Telegram plugin and every
+`tariboy-module-*` core module from its sibling binaries; see
+[Core and modules](/docs/architecture/modules#core-modules-at-daemon-start).
+Optional external plugins and modules are built and distributed
+independently.
 
 `make build` does not embed agent image sources or skills. Register a Store such
 as the `tariboy` Store (**Add tariboy Store** on the Stores page, or
