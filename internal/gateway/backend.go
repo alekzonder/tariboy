@@ -108,7 +108,14 @@ func (t backendTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	body := &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	if rw, ok := resp.Body.(io.ReadWriteCloser); ok {
+		// The body of a 101 Switching Protocols answer is the connection:
+		// httputil.ReverseProxy writes the client's stream into it.
+		resp.Body = &cancelOnCloseWriter{cancelOnClose: body, w: rw}
+		return resp, nil
+	}
+	resp.Body = body
 	return resp, nil
 }
 
@@ -124,3 +131,11 @@ func (b *cancelOnClose) Close() error {
 	b.once.Do(b.cancel)
 	return err
 }
+
+// cancelOnCloseWriter is cancelOnClose for a body that is also written to.
+type cancelOnCloseWriter struct {
+	*cancelOnClose
+	w io.Writer
+}
+
+func (b *cancelOnCloseWriter) Write(p []byte) (int, error) { return b.w.Write(p) }

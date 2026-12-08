@@ -62,6 +62,9 @@ type HTTPRoute struct {
 	Method string `json:"method"`
 	// Path is the route path with {name} placeholders.
 	Path string `json:"path"`
+	// MaxBodyBytes bounds the JSON body of the command when positive; zero
+	// keeps the core's default of 1 MiB.
+	MaxBodyBytes int64 `json:"max_body_bytes,omitempty"`
 }
 
 // Group declares a command group.
@@ -78,6 +81,11 @@ type Route struct {
 	Method string `json:"method"`
 	// Path is the route path with {name} placeholders.
 	Path string `json:"path"`
+	// Stream marks a GET route that a browser opens as a WebSocket or an
+	// event stream: the core accepts the daemon token as the token query
+	// parameter, checks the Origin of an unauthenticated request, and passes
+	// a 101 Switching Protocols answer through.
+	Stream bool `json:"stream,omitempty"`
 }
 
 // AgentRoute is a route that an agent tool calls.

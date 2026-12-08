@@ -6,21 +6,67 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/registry"
 )
 
-// fakeGateway claims the requests whose path is in paths.
-type fakeGateway struct{ paths map[string]bool }
+// fakeGateway claims the requests whose path is in paths; the paths in stream
+// are its stream routes. served, when set, counts ServeGateway calls.
+type fakeGateway struct {
+	paths  map[string]bool
+	stream map[string]bool
+	served *atomic.Int32
+}
 
 func (g fakeGateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
+	if g.served != nil {
+		g.served.Add(1)
+	}
 	if !g.paths[r.URL.Path] {
 		return false
 	}
 	w.WriteHeader(http.StatusTeapot)
 	_, _ = io.WriteString(w, "gateway "+r.URL.Path)
 	return true
+}
+
+func (g fakeGateway) StreamRoute(r *http.Request) bool { return g.stream[r.URL.Path] }
+
+// An unauthenticated request from a foreign browser page to a module's stream
+// route is refused before the gateway sees it, as for the core's own
+// WebSocket routes; other gateway routes are passed on.
+func TestGatewayStreamRouteRejectsForeignOrigin(t *testing.T) {
+	t.Parallel()
+	srv := gatewayTestServer(t, registry.New())
+	var served atomic.Int32
+	srv.SetGateway(fakeGateway{
+		paths:  map[string]bool{"/api/demo/ws": true, "/api/demo/other": true},
+		stream: map[string]bool{"/api/demo/ws": true},
+		served: &served,
+	})
+	h := srv.Handler()
+	call := func(path, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Origin", origin)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return rr
+	}
+	rr := call("/api/demo/ws", "https://evil.example")
+	if rr.Code != http.StatusForbidden || !strings.Contains(rr.Body.String(), `"forbidden_origin"`) {
+		t.Fatalf("foreign origin to a stream route = %d %s, want 403 forbidden_origin", rr.Code, rr.Body)
+	}
+	if n := served.Load(); n != 0 {
+		t.Fatalf("ServeGateway called %d times for a refused request", n)
+	}
+	if rr := call("/api/demo/other", "https://evil.example"); rr.Code != http.StatusTeapot {
+		t.Fatalf("foreign origin to a non-stream route = %d %s, want the gateway's answer", rr.Code, rr.Body)
+	}
+	if rr := call("/api/demo/ws", "http://localhost:5173"); rr.Code != http.StatusTeapot {
+		t.Fatalf("allowed origin to a stream route = %d %s, want the gateway's answer", rr.Code, rr.Body)
+	}
 }
 
 func gatewayTestServer(t *testing.T, reg *registry.Registry) *Server {

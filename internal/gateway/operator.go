@@ -54,7 +54,7 @@ type Gateway struct {
 
 	mu     sync.Mutex // serializes Activate and Deactivate
 	active map[string]*module
-	routes atomic.Pointer[http.ServeMux]
+	routes atomic.Pointer[routeTable]
 	agent  atomic.Pointer[agentTable]
 }
 
@@ -63,6 +63,13 @@ type module struct {
 	manifest plugins.Manifest
 	commands []registry.Command
 	groups   []registry.Group
+}
+
+// routeTable is the operator route table of the active modules.
+type routeTable struct {
+	mux *http.ServeMux
+	// stream holds the patterns of the raw routes declared with stream.
+	stream map[string]bool
 }
 
 // moduleAgentRoute is an agent route of an active module.
@@ -173,6 +180,7 @@ func (g *Gateway) unregister(mod *module) {
 
 // rebuild swaps in a route table of the active modules.
 func (g *Gateway) rebuild() {
+	stream := map[string]bool{}
 	mux, err := buildMux(nil, func(handle func(pattern string, h http.Handler)) {
 		for _, name := range g.activeNames() {
 			for _, c := range g.active[name].commands {
@@ -181,7 +189,11 @@ func (g *Gateway) rebuild() {
 				}
 			}
 			for _, rt := range g.active[name].manifest.API.RawRoutes {
-				handle(rt.Method+" "+rt.Path, g.serveRaw(name))
+				pattern := rt.Method + " " + rt.Path
+				handle(pattern, g.serveRaw(name))
+				if rt.Stream {
+					stream[pattern] = true
+				}
 			}
 		}
 	})
@@ -189,7 +201,7 @@ func (g *Gateway) rebuild() {
 		g.log.Error("module route table", "err", err)
 		return
 	}
-	g.routes.Store(mux)
+	g.routes.Store(&routeTable{mux: mux, stream: stream})
 	g.rebuildAgent()
 }
 
@@ -219,15 +231,26 @@ func (g *Gateway) agentRoutes() []moduleAgentRoute {
 // and reports whether it did; it writes nothing otherwise. It implements
 // api.Gateway.
 func (g *Gateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
-	mux := g.routes.Load()
-	if mux == nil {
+	t := g.routes.Load()
+	if t == nil {
 		return false
 	}
-	if _, pattern := mux.Handler(r); pattern == "" {
+	if _, pattern := t.mux.Handler(r); pattern == "" {
 		return false
 	}
-	mux.ServeHTTP(w, r) // matches again to set the path values
+	t.mux.ServeHTTP(w, r) // matches again to set the path values
 	return true
+}
+
+// StreamRoute reports whether r is a raw route of an active module declared
+// with stream. It implements api.Gateway.
+func (g *Gateway) StreamRoute(r *http.Request) bool {
+	t := g.routes.Load()
+	if t == nil {
+		return false
+	}
+	_, pattern := t.mux.Handler(r)
+	return t.stream[pattern]
 }
 
 // ServeHTTP is ServeGateway that answers 404 not_found for a route of no

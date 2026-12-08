@@ -53,7 +53,7 @@ func TestParseListenBadSpec(t *testing.T) {
 func TestAuthMiddleware(t *testing.T) {
 	t.Parallel()
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
-	h := AuthMiddleware("tok", next)
+	h := AuthMiddleware("tok", nil, next)
 
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest("GET", "/api/x", nil))
@@ -71,7 +71,7 @@ func TestAuthMiddleware(t *testing.T) {
 
 	// empty token = auth disabled
 	rr = httptest.NewRecorder()
-	AuthMiddleware("", next).ServeHTTP(rr, httptest.NewRequest("GET", "/api/x", nil))
+	AuthMiddleware("", nil, next).ServeHTTP(rr, httptest.NewRequest("GET", "/api/x", nil))
 	if rr.Code != 200 {
 		t.Fatalf("auth-disabled path broken: %d", rr.Code)
 	}

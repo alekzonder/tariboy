@@ -62,7 +62,7 @@ func registryCommand(module string, c modproto.Command) (registry.Command, error
 		Module: module, Handler: unavailableHandler(module),
 	}
 	if c.HTTP != nil {
-		cmd.HTTP = &registry.HTTPRoute{Method: c.HTTP.Method, Path: c.HTTP.Path}
+		cmd.HTTP = &registry.HTTPRoute{Method: c.HTTP.Method, Path: c.HTTP.Path, MaxBodyBytes: c.HTTP.MaxBodyBytes}
 	}
 	return cmd, nil
 }

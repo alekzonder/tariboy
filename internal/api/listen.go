@@ -61,7 +61,10 @@ func ParseListen(spec, authTokenFile string) (Listen, error) {
 	}
 }
 
-func AuthMiddleware(token string, next http.Handler) http.Handler {
+// AuthMiddleware requires the bearer token on every request when token is set.
+// queryToken, which may be nil, reports further routes that accept the token
+// as the token query parameter, such as the stream routes of modules.
+func AuthMiddleware(token string, queryToken func(*http.Request) bool, next http.Handler) http.Handler {
 	if token == "" {
 		return next
 	}
@@ -70,13 +73,15 @@ func AuthMiddleware(token string, next http.Handler) http.Handler {
 		// EventSource and WebSocket browser APIs cannot set an Authorization header,
 		// so the SSE stream route (/events) and terminal websocket route (/terminal)
 		// ALONE also accept the bearer as a ?token= query param. Scoped to paths
-		// ending in "/events" or "/terminal", plus the exact Tasks socket route,
-		// so no other route exposes a token-in-URL
+		// ending in "/events" or "/terminal", plus the exact Tasks socket route
+		// and the stream routes of active modules (queryToken), so no other
+		// route exposes a token-in-URL
 		// surface. accessLog logs only r.URL.Path (not the query), so the token is
 		// not logged; federated daemons must run over TLS (the token rides in the URL).
 		queryTokenRoute := strings.HasSuffix(r.URL.Path, "/events") ||
 			strings.HasSuffix(r.URL.Path, "/terminal") ||
-			r.URL.Path == "/api/tasks/ws"
+			r.URL.Path == "/api/tasks/ws" ||
+			(queryToken != nil && queryToken(r))
 		if provided == "" && queryTokenRoute {
 			if q := r.URL.Query().Get("token"); q != "" {
 				provided = "Bearer " + q

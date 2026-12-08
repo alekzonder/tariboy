@@ -299,6 +299,17 @@ limit what it gets from the core and what reaches it.
   and `Cookie` headers or the `token` query parameter to a module. An operator
   command reaches the module as a new request that carries only the bound
   parameters, the identity headers and `Content-Type`.
+- **Stream routes.** A raw route declared with `stream: true` must be `GET`.
+  The core treats it as its own stream routes: on the bearer-authenticated TCP
+  listener it accepts the daemon token as the `token` query parameter, which
+  it does on no other module route, and before the gateway forwards an
+  unauthenticated request it applies the websocket `Origin` check above, so a
+  foreign browser page gets `403 forbidden_origin` and the module is never
+  called. The module cannot tell whether a request was authenticated, so it
+  cannot make this check itself.
+- **Body limit.** The JSON body of a module command is limited to 1 MiB, or
+  to the command's `http.max_body_bytes`; a larger body is
+  `413 too_large` and the module is not called.
 - **Provider keys.** The module process environment has no
   `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, as for every plugin.
 - **Socket directory.** `<base-dir>/plugins/<name>/`, which holds the module

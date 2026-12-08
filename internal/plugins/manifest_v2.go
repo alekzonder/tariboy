@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -118,6 +119,9 @@ func (m Manifest) validateV2API() error {
 		if r.Method == "" || !underPrefix(r.Path, "/api/") {
 			return fmt.Errorf("module %s has invalid raw route %s %q (want a method and a path under /api/)", m.Name, r.Method, r.Path)
 		}
+		if r.Stream && r.Method != http.MethodGet {
+			return fmt.Errorf("module %s has stream raw route %s %q (a stream route must be GET)", m.Name, r.Method, r.Path)
+		}
 	}
 	for _, r := range m.API.AgentRoutes {
 		if r.Method == "" || !underPrefix(r.Path, "/tools/") {
@@ -143,6 +147,9 @@ func (m Manifest) validateV2Command(c modproto.Command, seen map[string]bool) er
 	}
 	if c.HTTP == nil || c.HTTP.Method == "" || !underPrefix(c.HTTP.Path, "/api/") {
 		return fmt.Errorf("module %s command %q needs an HTTP route under /api/", m.Name, c.Path)
+	}
+	if c.HTTP.MaxBodyBytes < 0 {
+		return fmt.Errorf("module %s command %q has negative max_body_bytes %d", m.Name, c.Path, c.HTTP.MaxBodyBytes)
 	}
 	if ref, _ := c.ResultSchema["$ref"].(string); ref == "" {
 		return fmt.Errorf("module %s command %q needs a result_schema with $ref", m.Name, c.Path)

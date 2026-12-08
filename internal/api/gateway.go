@@ -8,9 +8,13 @@ import (
 
 // Gateway serves the operator routes of active modules. ServeGateway returns
 // false, having written nothing, when the request is not one of its routes;
-// the server then answers as it would without a gateway.
+// the server then answers as it would without a gateway. StreamRoute reports
+// whether the request is a stream route of a module: the server treats it as
+// its own stream routes, accepting the bearer token as ?token= and refusing an
+// unauthenticated request from a foreign browser Origin.
 type Gateway interface {
 	ServeGateway(w http.ResponseWriter, r *http.Request) bool
+	StreamRoute(r *http.Request) bool
 }
 
 // gatewayRef boxes the Gateway interface for atomic.Pointer.
@@ -27,9 +31,25 @@ func (s *Server) SetGateway(g Gateway) {
 	s.gateway.Store(&gatewayRef{g: g})
 }
 
+// serveGateway serves r through the current gateway. A stream route passes
+// the Origin check of the core's WebSocket routes first: the module cannot
+// tell whether the request was authenticated.
 func (s *Server) serveGateway(w http.ResponseWriter, r *http.Request) bool {
 	ref := s.gateway.Load()
-	return ref != nil && ref.g.ServeGateway(w, r)
+	if ref == nil {
+		return false
+	}
+	if ref.g.StreamRoute(r) && rejectUntrustedOrigin(w, r) {
+		return true
+	}
+	return ref.g.ServeGateway(w, r)
+}
+
+// gatewayStreamRoute reports whether r is a stream route of the current
+// gateway; AuthMiddleware accepts the query token on such a route.
+func (s *Server) gatewayStreamRoute(r *http.Request) bool {
+	ref := s.gateway.Load()
+	return ref != nil && ref.g.StreamRoute(r)
 }
 
 // RouteTaken reports whether method and path (a pattern with {name}
