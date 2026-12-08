@@ -721,10 +721,34 @@ answer is `{"rows": [...], "done": false, "next": N, "more": true|false}`:
 (the request's `after` when the page is empty), and `more` tells that rows
 follow.
 
+The legacy tables have a text primary key, so their `rowid` is not a stable
+column: SQLite permits a `VACUUM` to renumber it. A page with `after=0`
+begins a **pass** of the table, and the core remembers in memory the count
+of database compactions at that moment. The core answers a later page
+(`after` above 0) with `409 handover_restarted` and the message
+`table <name> changed its row order since the first page; read it again from the first page`
+when:
+
+- maintenance (nightly, or `tariboy maintenance run`) compacted
+  `tariboyd.db` with a full `VACUUM` since the pass's first page, or while
+  the page was read;
+- no pass of the table began in this daemon process, for example because the
+  daemon restarted between two pages.
+
+The refusal detects a moved cursor; it does not keep the compaction from
+running. A first page always begins a new pass and is never refused. A table
+that was handed over answers `done` before any of this. On
+`handover_restarted` a module drops what it read of the table in this pass
+and reads it again from `after=0`. The `scripts` module rolls back the
+table's transaction and tries at most three passes per table at each start;
+the third refusal fails the import like any other handover error (see
+[Upgrading an installation with agent scripts](#upgrading-an-installation-with-agent-scripts)).
+
 The handover runs once:
 
 1. The module reads the pages, from `after=0` on with each page's `next`,
-   until `more` is false.
+   until `more` is false. On `409 handover_restarted` it starts again from
+   `after=0`, with nothing of the refused pass kept.
 2. The module writes the rows of every page and its own mark that the table
    was taken over, in one transaction. It holds one page in memory at a time.
 3. The module calls `POST handover/{table}/done`. The core records the table in

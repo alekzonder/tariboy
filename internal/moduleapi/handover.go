@@ -2,8 +2,10 @@ package moduleapi
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -12,9 +14,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
+// ErrHandoverRestarted is returned by Handover.Rows for a page after the first
+// one when the rowid cursor may no longer mean the same row: the database was
+// compacted since the pass began, or no pass of the table began in this
+// process. The module reads the table again from the first page.
+var ErrHandoverRestarted = errors.New("handover restarted")
+
 // Handover reads the legacy tables a module takes over.
 type Handover interface {
-	// Rows returns at most limit rows of the table after the rowid after.
+	// Rows returns at most limit rows of the table after the rowid after. A
+	// first page (after 0) begins a pass of the table; a later page fails
+	// with ErrHandoverRestarted unless it belongs to an unbroken pass.
 	Rows(table string, after int64, limit int) (store.HandoverPage, error)
 	// Done reports whether the table was handed over.
 	Done(table string) (bool, error)
@@ -22,27 +32,64 @@ type Handover interface {
 	MarkDone(table, module string) error
 }
 
+// storeHandover reads the daemon database. passes holds, per table, the
+// compaction generation at the first page of the table's current pass; it
+// lives in memory, so a daemon restart forgets every pass.
 type storeHandover struct {
 	db    *sql.DB
 	clock func() time.Time
+	gen   func() uint64
+
+	mu     sync.Mutex
+	passes map[string]uint64
 }
 
 // NewStoreHandover returns the Handover over the daemon database. A nil clock
 // means time.Now.
 func NewStoreHandover(db *sql.DB, clock func() time.Time) Handover {
+	return newStoreHandover(db, clock, store.CompactionGeneration)
+}
+
+// newStoreHandover is NewStoreHandover with the source of the compaction
+// generation.
+func newStoreHandover(db *sql.DB, clock func() time.Time, gen func() uint64) *storeHandover {
 	if clock == nil {
 		clock = time.Now
 	}
-	return storeHandover{db: db, clock: clock}
+	return &storeHandover{db: db, clock: clock, gen: gen, passes: map[string]uint64{}}
 }
 
-func (h storeHandover) Rows(table string, after int64, limit int) (store.HandoverPage, error) {
-	return store.HandoverRows(h.db, table, after, limit)
+// Rows reads a page. VACUUM may renumber the rowids of a table without an
+// INTEGER PRIMARY KEY, so a cursor of one pass is trusted only while the
+// compaction generation stays the one of the pass's first page: before the
+// query and after it.
+func (h *storeHandover) Rows(table string, after int64, limit int) (store.HandoverPage, error) {
+	gen := h.gen()
+	if after == 0 {
+		h.mu.Lock()
+		h.passes[table] = gen
+		h.mu.Unlock()
+		return store.HandoverRows(h.db, table, after, limit)
+	}
+	h.mu.Lock()
+	start, ok := h.passes[table]
+	h.mu.Unlock()
+	if !ok || start != gen {
+		return store.HandoverPage{}, ErrHandoverRestarted
+	}
+	page, err := store.HandoverRows(h.db, table, after, limit)
+	if err != nil {
+		return store.HandoverPage{}, err
+	}
+	if h.gen() != gen {
+		return store.HandoverPage{}, ErrHandoverRestarted
+	}
+	return page, nil
 }
 
-func (h storeHandover) Done(table string) (bool, error) { return store.HandoverDone(h.db, table) }
+func (h *storeHandover) Done(table string) (bool, error) { return store.HandoverDone(h.db, table) }
 
-func (h storeHandover) MarkDone(table, module string) error {
+func (h *storeHandover) MarkDone(table, module string) error {
 	return store.MarkHandoverDone(h.db, table, module, h.clock())
 }
 
@@ -87,6 +134,11 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		return
 	}
 	page, err := a.cfg.Handover.Rows(table, after, limit)
+	if errors.Is(err, ErrHandoverRestarted) {
+		api.WriteErr(w, http.StatusConflict, modproto.CodeHandoverRestarted,
+			"table "+table+" changed its row order since the first page; read it again from the first page")
+		return
+	}
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
 		return

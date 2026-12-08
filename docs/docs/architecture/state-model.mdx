@@ -210,7 +210,7 @@ legacy tables of the module `scripts` (`store.LegacyModuleTables`):
 
 | State | Meaning |
 | --- | --- |
-| Before the handover | The rows were written by a daemon version without the module. The module reads them once, page by page in `rowid` order, through `GET /api/module/v1/handover/{table}`. |
+| Before the handover | The rows were written by a daemon version without the module. The module reads them once, page by page in `rowid` order, through `GET /api/module/v1/handover/{table}`. A compaction of `tariboyd.db` or a daemon restart between two pages makes the core refuse the next page with `409 handover_restarted`, and the module reads the table again from the first page. |
 | After the handover | `module_handover` has a row for the table. The core does not read, run, show or back up these rows. It deletes an agent's rows when the agent is removed with `remove` or `purge` (they are marked `Legacy` in `store.AgentTables`) and keeps them with `keep`. An agent restore hands an archive's rows of these tables to the module as `legacy_tables`. |
 
 The tables and their rows stay in `tariboyd.db`.
@@ -466,7 +466,11 @@ full `VACUUM` plus `wal_checkpoint(TRUNCATE)` returns the space to the file
 system. `VACUUM` holds the daemon's single writer connection, so every write
 waits for the few seconds this takes; the read-only pool that serves the polled
 API reads continues. The disk needs free space about the size of the database. A failed `VACUUM` is rolled back by SQLite and recorded in
-the run result. The scheduler checks the wall clock every minute, so the slot
+the run result. The store counts each compaction in memory; a module that
+pages a legacy table across one is refused with `409 handover_restarted` and
+reads the table again (see
+[Legacy table handover](/docs/architecture/modules#legacy-table-handover)).
+The scheduler checks the wall clock every minute, so the slot
 holds across system sleep; a slot noticed more than 15 minutes late — the
 daemon was down or the machine asleep — is skipped, not caught up.
 

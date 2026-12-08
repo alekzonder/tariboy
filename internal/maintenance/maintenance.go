@@ -529,8 +529,10 @@ func (s *Service) compact(thresholdPct int) (bool, error) {
 	if pages == 0 || free == 0 || free*100 < int64(thresholdPct)*pages {
 		return false, nil
 	}
-	if _, err := s.st.DB.Exec(`VACUUM`); err != nil {
-		return false, fmt.Errorf("vacuum: %w", err)
+	// The store counts the compaction: a legacy table handover that pages by
+	// rowid across it starts again from the first page.
+	if err := s.st.Compact(); err != nil {
+		return false, err
 	}
 	if _, err := s.st.DB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		return true, fmt.Errorf("wal checkpoint: %w", err)
