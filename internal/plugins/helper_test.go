@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // TestMain lets the test binary re-exec itself as a real plugin process (no
@@ -71,6 +72,12 @@ const (
 	fakeModuleHangEnv = "TARIBOY_FAKE_MODULE_HANG"
 	// fakeModuleIgnoreTermEnv makes the module record SIGTERM and keep running.
 	fakeModuleIgnoreTermEnv = "TARIBOY_FAKE_MODULE_IGNORE_TERM"
+	// fakeModuleSetsidEnv makes the module start its own session, like a
+	// plugin process the host spawned.
+	fakeModuleSetsidEnv = "TARIBOY_FAKE_MODULE_SETSID"
+	// fakeModuleSlowEnv names a hook the module answers after one second,
+	// recording "hook done <name>" just before the answer.
+	fakeModuleSlowEnv = "TARIBOY_FAKE_MODULE_SLOW"
 )
 
 // fakeModuleMain is a protocol 2 module. It prints its handshake and serves
@@ -81,6 +88,10 @@ func fakeModuleMain() {
 	name := os.Getenv("TARIBOY_PLUGIN_NAME")
 	sock := os.Getenv("TARIBOY_PLUGIN_SOCKET")
 	hang := os.Getenv(fakeModuleHangEnv)
+	slow := os.Getenv(fakeModuleSlowEnv)
+	if os.Getenv(fakeModuleSetsidEnv) != "" {
+		_, _ = syscall.Setsid()
+	}
 	record := func(line string) {
 		f, err := os.OpenFile(os.Getenv(fakeModuleLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -128,6 +139,10 @@ func fakeModuleMain() {
 		if hook == hang {
 			<-r.Context().Done()
 			return
+		}
+		if hook == slow {
+			time.Sleep(time.Second)
+			record("hook done " + hook)
 		}
 		ok(w, map[string]any{"hook": hook})
 	})
