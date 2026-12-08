@@ -62,6 +62,13 @@ func fakeModuleSource(t *testing.T, name, version, logPath string, hooks []strin
 	return dir
 }
 
+// installCoreModule installs src the way the daemon installs a module shipped
+// beside it (bundled): the fake module declares an agent program, which only
+// a core module may.
+func installCoreModule(h *Host, src string) (map[string]any, error) {
+	return h.install(src, installOptions{bundled: true})
+}
+
 // moduleHost is a host with the real exec runner and real timers, for tests
 // that run the fake module as a process.
 func moduleHost(t *testing.T, mutate func(*HostConfig)) *Host {
@@ -162,7 +169,7 @@ func TestModuleStopReasons(t *testing.T) {
 			}
 		}},
 		{"version switch", modproto.StopReasonHandoff, nil, func(t *testing.T, h *Host, logPath string) {
-			if _, err := h.Install(fakeModuleSource(t, "mod", "2.0.0", logPath, stopHook)); err != nil {
+			if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "2.0.0", logPath, stopHook)); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -181,7 +188,7 @@ func TestModuleStopReasons(t *testing.T) {
 			t.Parallel()
 			logPath := filepath.Join(t.TempDir(), "module.log")
 			h := moduleHost(t, tc.mutate)
-			if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, stopHook)); err != nil {
+			if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, stopHook)); err != nil {
 				t.Fatal(err)
 			}
 			waitModuleState(t, h, "mod", "running")
@@ -199,7 +206,7 @@ func TestModuleHungStopHookIsBounded(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "module.log")
 	h := moduleHost(t, func(c *HostConfig) { c.HookTimeout = hookTimeout })
 	src := fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop}, fakeModuleHangEnv+"="+modproto.HookModuleStop)
-	if _, err := h.Install(src); err != nil {
+	if _, err := installCoreModule(h, src); err != nil {
 		t.Fatal(err)
 	}
 	waitModuleState(t, h, "mod", "running")
@@ -266,7 +273,7 @@ func TestModuleServingCallbacksFollowLives(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "module.log")
 	calls := &stateCalls{}
 	h := moduleHost(t, calls.wire)
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
 		t.Fatal(err)
 	}
 	up := []string{"state mod true", "link tmod 1.0.0/tmod"}
@@ -301,7 +308,7 @@ func TestModuleDisabledWhileDownIsWithdrawn(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "module.log")
 	calls := &stateCalls{}
 	h := moduleHost(t, calls.wire)
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
 		t.Fatal(err)
 	}
 	up := []string{"state mod true", "link tmod 1.0.0/tmod"}
@@ -341,11 +348,11 @@ func TestModuleRefusedVersionSwitchUnlinksOldPrograms(t *testing.T) {
 			return nil
 		}
 	})
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
 		t.Fatal(err)
 	}
 	calls.waitCalls(t, []string{"state mod 1.0.0 true", "link tmod 1.0.0/tmod"})
-	if _, err := h.Install(fakeModuleSource(t, "mod", "2.0.0", logPath, nil)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "2.0.0", logPath, nil)); err != nil {
 		t.Fatal(err)
 	}
 	calls.waitCalls(t, []string{"state mod 1.0.0 true", "link tmod 1.0.0/tmod", "state mod 2.0.0 true", "unlink tmod"})
@@ -359,7 +366,7 @@ func TestModuleRefusedActivationStopsWithError(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "module.log")
 	calls := &stateCalls{refuse: errors.New("module mod: route GET /api/x is already owned by the core")}
 	h := moduleHost(t, calls.wire)
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop})); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop})); err != nil {
 		t.Fatal(err)
 	}
 	waitModuleState(t, h, "mod", "error")
@@ -389,7 +396,7 @@ func TestHostHookAndModules(t *testing.T) {
 	if err := h.Hook("mod", modproto.HookAgentExport, nil, nil, 0); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("Hook before install = %v, want ErrNotRunning", err)
 	}
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookAgentExport})); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookAgentExport})); err != nil {
 		t.Fatal(err)
 	}
 	waitModuleState(t, h, "mod", "running")
@@ -405,7 +412,7 @@ func TestHostHookAndModules(t *testing.T) {
 	waitLog(t, logPath, "hook_agent.export")
 
 	mods := h.Modules()
-	if len(mods) != 1 || mods[0].Name != "mod" || !mods[0].Running || !mods[0].Enabled || mods[0].Bundled ||
+	if len(mods) != 1 || mods[0].Name != "mod" || !mods[0].Running || !mods[0].Enabled || !mods[0].Bundled ||
 		!mods[0].Manifest.HasHook(modproto.HookAgentExport) || len(mods[0].Manifest.AgentBins) != 1 {
 		t.Fatalf("Modules = %+v", mods)
 	}
@@ -463,7 +470,7 @@ func TestRestartWaitsDrainGrace(t *testing.T) {
 			return time.After(d)
 		}
 	})
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
 		t.Fatal(err)
 	}
 	waitModuleState(t, h, "mod", "running")

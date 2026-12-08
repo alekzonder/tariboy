@@ -22,8 +22,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// A serving module's operator command answers through the daemon socket and
-// its program is linked; a crash makes the command answer 503 until the
+// A serving core module's operator command answers through the daemon socket
+// and its program is linked; a crash makes the command answer 503 until the
 // module serves again; disable removes both; a daemon stop asks the module to
 // stop with reason stop before the signal.
 func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
@@ -31,11 +31,9 @@ func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
-	mod := writeFakeModule(t)
-	cl, stop := startIsolatedDaemon(t, base)
-	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
-		t.Fatal(err)
-	}
+	mod, exeDir := writeBundledFakeModule(t, "")
+	d := startModuleDaemon(t, base, exeDir, Options{})
+	cl, stop := d.cl, d.stop
 	sock := p.Socket()
 	body := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
@@ -159,16 +157,10 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
-	mod := writeFakeModule(t)
 	// The core already serves /api/plugins: a module command there conflicts.
 	manifest := strings.Replace(fakeModuleManifest, `"path": "/api/fake/ping"`, `"path": "/api/plugins"`, 1)
-	if err := os.WriteFile(filepath.Join(mod.dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cl, _ := startIsolatedDaemon(t, base)
-	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
-		t.Fatal(err)
-	}
+	_, exeDir := writeBundledFakeModule(t, manifest)
+	cl := startModuleDaemon(t, base, exeDir, Options{}).cl
 	var view string
 	if !testutil.WaitFor(20*time.Second, func() bool {
 		raw, err := cl.Call("GET", "/api/plugins", nil)

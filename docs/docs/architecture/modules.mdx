@@ -166,14 +166,14 @@ shortened.
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
 | `permissions` | Any of `mail.send`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
-| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. |
+| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:budget`, `system:goal`, `system:proxy`, `system:schedule`, `system:tariboyd`, `system:tasks`, `system:workflow`). |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:`. Needs `mail.send`. Core modules only. |
 | `mail.send` | Optional; needs the `mail.send` permission. |
 | `api.commands` | Operator commands. See [Commands](#commands). |
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
-| `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. See [Agent programs](#agent-programs). |
+| `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`. |
 | `events` | Event types the module reads: `agent.created`, `agent.removed`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
@@ -207,7 +207,8 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `mail.legacy_key_prefixes` or `legacy_tables` | `403 permission_denied`, naming the field |
+| An external module declares `agents.runtime`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the field |
+| Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
 | `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
@@ -446,7 +447,7 @@ route or an optional field keeps `v1`.
 
 | Permission | Grants |
 | --- | --- |
-| `mail.send` | Sending letters from `plugin:<name>` and from the names in `mail.senders` |
+| `mail.send` | Sending letters from `plugin:<name>` and, for a core module, from the names in `mail.senders` |
 | `agents.read` | The agent list and one agent, read-only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `events.read` | The event log, limited to the types in `events` |
@@ -583,7 +584,10 @@ and keeps them with `keep`. The tables stay in `tariboyd.db`.
 
 ## Agent programs
 
-`agent_bins` names client programs that agents run. While the module is
+`agent_bins` names client programs that agents run. Only a core module may
+declare it: `<runtime-dir>/bin` comes before the rest of `PATH` for agents and
+the daemon, so a program there takes the place of any program of that name.
+While the module is
 running, the core links `<runtime-dir>/bin/<name>` to
 `<base-dir>/plugins/<module>/<version>/<exec>`. That directory is on the
 `PATH` of agent processes of a packaged daemon. A link is refused when the name
@@ -761,7 +765,8 @@ not see scripts or runs created since.
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`.
+  cannot hold `agents.runtime`, send as a `system:<component>` sender, or ship
+  agent programs (`agent_bins`).
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
 - `internal/modkit` is not a public SDK.

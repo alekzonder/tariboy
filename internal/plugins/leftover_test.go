@@ -76,7 +76,7 @@ func startLeftover(t *testing.T, sock, dir, logPath string, env ...string) int {
 // Start begins a new life of an installed module.
 func stoppedModule(t *testing.T, h *Host, logPath string, env ...string) Record {
 	t.Helper()
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop}, env...)); err != nil {
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop}, env...)); err != nil {
 		t.Fatal(err)
 	}
 	waitModuleState(t, h, "mod", "running")
@@ -184,7 +184,7 @@ func TestStopThenStartLetsStopHookFinish(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "module.log")
 	h := moduleHost(t, nil)
-	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop},
+	if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, []string{modproto.HookModuleStop},
 		fakeModuleSlowEnv+"="+modproto.HookModuleStop)); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestDrainingClearedWhenLifeEnds(t *testing.T) {
 			t.Parallel()
 			logPath := filepath.Join(t.TempDir(), "module.log")
 			h := moduleHost(t, nil)
-			if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+			if _, err := installCoreModule(h, fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
 				t.Fatal(err)
 			}
 			waitModuleState(t, h, "mod", "running")
