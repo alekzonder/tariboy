@@ -1,12 +1,14 @@
 package plugins
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -23,6 +25,9 @@ func TestMain(m *testing.M) {
 		// handshake and ignores SIGTERM, so only a SIGKILL to its process
 		// group reaps it. Used to prove the handshake-timeout kill path.
 		silentPluginMain()
+		return
+	case "module":
+		fakeModuleMain()
 		return
 	}
 	os.Exit(m.Run())
@@ -55,4 +60,71 @@ func silentPluginMain() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, syscall.SIGTERM)
 	select {} // block until SIGKILL
+}
+
+// Environment of the fake protocol 2 module (TARIBOY_FAKE_PLUGIN=module).
+const (
+	// fakeModuleLogEnv names the file the module appends its records to:
+	// "start <pid>", "hook <name> <reason>" and "signal TERM".
+	fakeModuleLogEnv = "TARIBOY_FAKE_MODULE_LOG"
+	// fakeModuleHangEnv names a hook the module never answers.
+	fakeModuleHangEnv = "TARIBOY_FAKE_MODULE_HANG"
+)
+
+// fakeModuleMain is a protocol 2 module. It prints its handshake and serves
+// /health, /commands/..., /tools/... and /hooks/... on the assigned socket.
+// It records its start, every hook call and SIGTERM (after which it exits) in
+// the file named by fakeModuleLogEnv.
+func fakeModuleMain() {
+	name := os.Getenv("TARIBOY_PLUGIN_NAME")
+	sock := os.Getenv("TARIBOY_PLUGIN_SOCKET")
+	hang := os.Getenv(fakeModuleHangEnv)
+	record := func(line string) {
+		f, err := os.OpenFile(os.Getenv(fakeModuleLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return
+		}
+		fmt.Fprintln(f, line)
+		f.Close()
+	}
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM)
+	go func() {
+		<-sigs
+		record("signal TERM")
+		os.Exit(0)
+	}()
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		os.Exit(1)
+	}
+	record(fmt.Sprintf("start %d", os.Getpid()))
+	fmt.Printf(`{"name":%q,"version":"1.0.0","types":[],"protocol_version":2,"socket":%q}`+"\n", name, sock)
+	os.Stdout.Sync()
+	ok := func(w http.ResponseWriter, result map[string]any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	mux.HandleFunc("/commands/", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"module": name, "command": strings.TrimPrefix(r.URL.Path, "/commands/"), "pid": os.Getpid()})
+	})
+	mux.HandleFunc("/tools/", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"module": name, "path": r.URL.Path, "agent": r.Header.Get("X-Tariboy-Agent"), "pid": os.Getpid()})
+	})
+	mux.HandleFunc("/hooks/", func(w http.ResponseWriter, r *http.Request) {
+		hook := strings.TrimPrefix(r.URL.Path, "/hooks/")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reason, _ := body["reason"].(string)
+		record(strings.TrimSpace("hook " + hook + " " + reason))
+		if hook == hang {
+			<-r.Context().Done()
+			return
+		}
+		ok(w, map[string]any{"hook": hook})
+	})
+	_ = http.Serve(ln, mux)
 }

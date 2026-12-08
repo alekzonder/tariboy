@@ -95,3 +95,56 @@ func TestMissingNamesARequiredToolOnlyWhenAbsent(t *testing.T) {
 		t.Fatal("a tool outside the list is never reported")
 	}
 }
+
+// useModulePrograms makes names module programs for the test and installs
+// active as the check of serving modules.
+func useModulePrograms(t *testing.T, active func(string) bool, names ...string) {
+	t.Helper()
+	saved := modulePrograms
+	modulePrograms = map[string]bool{}
+	for _, name := range names {
+		modulePrograms[name] = true
+	}
+	SetActivePrograms(active)
+	t.Cleanup(func() {
+		modulePrograms = saved
+		SetActivePrograms(nil)
+	})
+}
+
+// A module program is required only while a serving module links it.
+func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
+	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
+	active := false
+	useModulePrograms(t, func(name string) bool { return active && name == "tscripts" }, "tscripts")
+	if r := Check(); r.State != "ready" {
+		t.Fatalf("no module serves tscripts: Check() = %+v, want ready", r)
+	}
+	if _, missing := Missing("tscripts"); missing {
+		t.Fatal("Missing(tscripts) reported while no module serves it")
+	}
+	active = true
+	if got := missingNames(Check()); !reflect.DeepEqual(got, []string{"tscripts"}) {
+		t.Fatalf("module serves tscripts: missing = %v", got)
+	}
+	if _, missing := Missing("tscripts"); !missing {
+		t.Fatal("Missing(tscripts) not reported while a module serves it")
+	}
+}
+
+// Without an installed check no module program is active.
+func TestModuleProgramWithoutActiveCheck(t *testing.T) {
+	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
+	useModulePrograms(t, nil, "tscripts")
+	if r := Check(); r.State != "ready" {
+		t.Fatalf("Check() = %+v, want ready", r)
+	}
+}
+
+// Until the switch-over the core ships tscripts itself: it is required
+// whether or not a module serves it.
+func TestTscriptsStaysUnconditional(t *testing.T) {
+	if modulePrograms["tscripts"] {
+		t.Fatal("tscripts must stay a core requirement until the switch-over")
+	}
+}

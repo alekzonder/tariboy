@@ -121,6 +121,60 @@ func (c *Client) doJSON(req *http.Request) (map[string]any, error) {
 	return out, nil
 }
 
+// maxHookErrorBody bounds how much of a failed hook answer is read for the
+// error text.
+const maxHookErrorBody = 4 << 10
+
+// Hook POSTs in as JSON to the module's /hooks/<name>. The answer is the API
+// envelope {"ok":true,"result":...}; its result is decoded into out (nil
+// skips the decode). A non-2xx answer is an error carrying the module's
+// message. Only ctx bounds the call: the client's default timeout does not
+// apply, because a hook may take up to its own limit.
+func (c *Client) Hook(ctx context.Context, name string, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/hooks/"+name, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: c.http.Transport}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxHookErrorBody))
+		var envelope struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		msg := string(bytes.TrimSpace(raw))
+		if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Message != "" {
+			msg = envelope.Error.Code + ": " + envelope.Error.Message
+		}
+		return fmt.Errorf("module hook %s returned %d: %s", name, resp.StatusCode, msg)
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	var envelope struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		return fmt.Errorf("module hook %s answer: %w", name, err)
+	}
+	if len(envelope.Result) == 0 {
+		return nil
+	}
+	return json.Unmarshal(envelope.Result, out)
+}
+
 // Deliver POSTs {letter} to the plugin's /deliver (mail-sink). A non-2xx is
 // an error, so the drainer leaves the letter open for the next attempt.
 func (c *Client) Deliver(ctx context.Context, letter mail.Letter) error {

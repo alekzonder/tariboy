@@ -1,0 +1,54 @@
+package gateway
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"sync"
+)
+
+// socketBackend sends requests over HTTP to the unix socket of a running
+// module.
+type socketBackend struct {
+	socketOf func(module string) (string, bool)
+
+	mu         sync.Mutex
+	transports map[string]*http.Transport // by socket path
+}
+
+// NewSocketBackend returns a Backend that sends each request over HTTP to
+// the unix socket socketOf returns for the module, resolved at request time.
+// It keeps one transport, which reuses connections, per socket path. When
+// socketOf reports false, or the socket cannot be dialled, Do returns an
+// error, which the gateway answers with 503 module_unavailable. Do does not
+// retry. The response body is passed through as the module sent it.
+func NewSocketBackend(socketOf func(module string) (string, bool)) Backend {
+	return &socketBackend{socketOf: socketOf, transports: map[string]*http.Transport{}}
+}
+
+func (b *socketBackend) Do(module string, r *http.Request) (*http.Response, error) {
+	sock, ok := b.socketOf(module)
+	if !ok {
+		return nil, fmt.Errorf("module %s is not running", module)
+	}
+	return b.transport(sock).RoundTrip(r)
+}
+
+func (b *socketBackend) transport(sock string) *http.Transport {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, ok := b.transports[sock]
+	if !ok {
+		t = &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", sock)
+			},
+			DisableCompression:  true,
+			MaxIdleConnsPerHost: 8,
+		}
+		b.transports[sock] = t
+	}
+	return t
+}

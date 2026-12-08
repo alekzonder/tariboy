@@ -1,0 +1,244 @@
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agentapi"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+// moduleParts are what serves protocol 2 modules: the gateway that proxies
+// their operator commands, raw routes and agent routes, the module API they
+// call back through, and the durable event log the API reads. They are built
+// with modules off too, then simply have no active module.
+type moduleParts struct {
+	gateway *gateway.Gateway
+	// api is the module API handler (/api/module/v1/); buildManager sets it
+	// once the manager, whose runtime it needs, exists.
+	api    http.Handler
+	events *modevents.Log
+}
+
+// buildModules builds the gateway and the event log, and wires the event log
+// to the agent store. taken reports the routes the API server serves outside
+// the registry.
+func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
+	gw := gateway.New(reg, gateway.NewSocketBackend(pl.host.RunningSocket), operator, proc.log, taken)
+	gw.AgentRouteTaken = agentapi.CoreRouteTaken
+	events := modevents.New(c.st)
+	c.agents.SetEventHook(events.Notify)
+	return &moduleParts{gateway: gw, events: events}
+}
+
+// newModuleAPI builds the module API over the daemon's parts.
+func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, log *slog.Logger) http.Handler {
+	return moduleapi.New(moduleapi.Config{
+		Tokens:   pl.tokens,
+		Mail:     c.mail,
+		Agents:   moduleapi.NewStoreReader(c.agents),
+		Runtime:  runtime,
+		Events:   mods.events,
+		Handover: moduleapi.NewStoreHandover(c.st.DB, time.Now),
+		Log:      log,
+	})
+}
+
+// moduleState is the host's OnModuleState: a serving module is activated in
+// the gateway and a stopped one deactivated. When the gateway refuses the
+// manifest (a route or command the core or another module owns), any version
+// of the module still active is deactivated too, so an older version does not
+// keep serving, and the error goes back to the host, which stops the module
+// and shows the error as its state.
+func (pl *pluginParts) moduleState(m plugins.Manifest, running bool) error {
+	if pl.modules == nil { // buildManager sets it before any module starts
+		return errors.New("module gateway is not ready")
+	}
+	gw := pl.modules.gateway
+	if !running {
+		gw.Deactivate(m.Name)
+		return nil
+	}
+	if err := gw.Activate(m); err != nil {
+		gw.Deactivate(m.Name)
+		return err
+	}
+	return nil
+}
+
+// handoffMarked reports whether the handoff marker exists: a restart or an
+// update is handing this daemon over to the next one.
+func handoffMarked(p paths.Paths) func() bool {
+	return func() bool {
+		_, err := os.Stat(p.HandoffMarker())
+		return err == nil
+	}
+}
+
+// moduleStopReason is the module.stop reason of a daemon stop: handoff while
+// the handoff marker exists, else stop.
+func moduleStopReason(p paths.Paths) func() string {
+	marked := handoffMarked(p)
+	return func() string {
+		if marked() {
+			return modproto.StopReasonHandoff
+		}
+		return modproto.StopReasonStop
+	}
+}
+
+// coreProgramNames are the commands the core itself ships: a module agent
+// program may not take one of these names.
+func coreProgramNames() map[string]bool {
+	names := map[string]bool{
+		"tariboy": true, "tariboyd": true, "tariboy-shim": true,
+		"tariboy-store": true, "tariboy-plugin-telegram": true,
+	}
+	for _, alias := range runtimeAliases {
+		names[alias.payload] = true
+		names[alias.link] = true
+	}
+	return names
+}
+
+// agentBins links the agent programs of serving modules into <runtime>/bin,
+// the directory and mechanism of the core's runtime aliases (see
+// installRuntimeAlias). A link always points at a file of a module under the
+// plugins directory.
+type agentBins struct {
+	runtimeDir string
+	pluginsDir string
+	reserved   map[string]bool
+	log        *slog.Logger
+
+	mu     sync.Mutex
+	linked map[string]string // program name -> target
+}
+
+func newAgentBins(p paths.Paths, log *slog.Logger) *agentBins {
+	return &agentBins{
+		runtimeDir: p.RuntimeDir(), pluginsDir: p.PluginsDir(),
+		reserved: coreProgramNames(), log: log, linked: map[string]string{},
+	}
+}
+
+// moduleOf returns the module directory name of a target under the plugins
+// directory, or "" when target is not a module file.
+func (b *agentBins) moduleOf(target string) string {
+	if !filepath.IsAbs(target) {
+		return ""
+	}
+	rel, err := filepath.Rel(b.pluginsDir, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	module, rest, ok := strings.Cut(rel, string(filepath.Separator))
+	if !ok || rest == "" {
+		return ""
+	}
+	return module
+}
+
+// link points <runtime>/bin/<name> at target, a module file. It refuses a
+// core command name and a link that another module or the core owns.
+func (b *agentBins) link(name, target string) error {
+	if b.reserved[name] {
+		return fmt.Errorf("agent program %s has the name of a core command; not linked", name)
+	}
+	module := b.moduleOf(target)
+	if module == "" {
+		return fmt.Errorf("agent program %s target %s is not a module file", name, target)
+	}
+	sameModule := func(existing string) bool { return b.moduleOf(existing) == module }
+	if _, err := linkRuntimeCommand(b.runtimeDir, name, target, sameModule); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.linked[name] = target
+	b.mu.Unlock()
+	return nil
+}
+
+// unlink removes <runtime>/bin/<name> when it is a link to a module file.
+func (b *agentBins) unlink(name string) error {
+	b.mu.Lock()
+	delete(b.linked, name)
+	b.mu.Unlock()
+	link := filepath.Join(b.runtimeDir, "bin", name)
+	target, err := os.Readlink(link)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("agent program %s: %w", name, err)
+	}
+	if b.moduleOf(target) == "" {
+		return nil // the core's or someone else's: leave it
+	}
+	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// active reports whether a serving module links the program name.
+func (b *agentBins) active(name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.linked[name]
+	return ok
+}
+
+// sweep removes the module links a previous daemon left behind: at start no
+// module serves yet, and a serving module links its programs again.
+func (b *agentBins) sweep() {
+	dir := filepath.Join(b.runtimeDir, "bin")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		if err := b.unlink(e.Name()); err != nil {
+			b.log.Warn("remove stale module program link", "program", e.Name(), "err", err)
+		}
+	}
+}
+
+// lateRouteTaken is the gateway's check of the API server's raw routes. The
+// server is built after the gateway (it needs the manager, which needs the
+// gateway), and before any module can activate; until then every route
+// counts as taken.
+type lateRouteTaken struct {
+	mu  sync.Mutex
+	srv *api.Server
+}
+
+func (l *lateRouteTaken) set(srv *api.Server) {
+	l.mu.Lock()
+	l.srv = srv
+	l.mu.Unlock()
+}
+
+func (l *lateRouteTaken) taken(method, path string) bool {
+	l.mu.Lock()
+	srv := l.srv
+	l.mu.Unlock()
+	return srv == nil || srv.RouteTaken(method, path)
+}

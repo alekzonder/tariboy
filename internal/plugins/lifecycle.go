@@ -43,7 +43,7 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 	if err := h.writeDisabledMarker(name); err != nil {
 		return nil, err
 	}
-	h.stopWait(name)
+	h.stopWait(name, modproto.StopReasonDisable)
 	return h.Inspect(name)
 }
 
@@ -91,16 +91,16 @@ func (h *Host) enableFromBundled(name string) (map[string]any, error) {
 	return h.Inspect(name)
 }
 
-// stopWait stops the plugin's life and waits until it has drained, at most
-// restartDrainGrace.
-func (h *Host) stopWait(name string) {
+// stopWait stops the plugin's life with the module.stop reason and waits
+// until it has drained, at most restartDrainGrace.
+func (h *Host) stopWait(name, reason string) {
 	h.mu.Lock()
 	rp := h.running[name]
 	h.mu.Unlock()
 	if rp == nil {
 		return
 	}
-	h.stop(name)
+	h.stop(name, reason)
 	select {
 	case <-rp.done:
 	case <-h.cfg.DrainAfter(restartDrainGrace):

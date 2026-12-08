@@ -1,0 +1,284 @@
+package daemon
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agentapi"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
+)
+
+// A serving module's operator command answers through the daemon socket and
+// its program is linked; a crash makes the command answer 503 until the
+// module serves again; disable removes both; a daemon stop asks the module to
+// stop with reason stop before the signal.
+func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	mod := writeFakeModule(t)
+	cl, stop := startIsolatedDaemon(t, base)
+	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+		t.Fatal(err)
+	}
+	sock := p.Socket()
+	body := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
+	if target, err := os.Readlink(link); err != nil || !strings.HasPrefix(target, p.PluginsDir()+string(filepath.Separator)) {
+		t.Fatalf("program link %s -> %q, %v; want a module file", link, target, err)
+	}
+
+	mod.kill(t, pidOf(t, body))
+	waitAnswer(t, sock, "GET", "/api/fake/ping", 503, modproto.CodeModuleUnavailable)
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("program link gone during a crash: %v", err)
+	}
+	mod.release(t)
+	again := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	if pidOf(t, again) == pidOf(t, body) {
+		t.Fatal("the restarted module has the old pid")
+	}
+
+	if _, err := cl.Call("POST", "/api/plugins/fake/disable", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitAnswer(t, sock, "GET", "/api/fake/ping", 404, "not_found")
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("program link after disable: %v", err)
+	}
+	if _, err := cl.Call("POST", "/api/plugins/fake/enable", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+
+	stop()
+	got := mod.records(t)
+	last := got[len(got)-2:]
+	if !slices.Equal(last, []string{"hook module.stop stop", "signal TERM"}) {
+		t.Fatalf("module records = %v, want module.stop stop then signal TERM last", got)
+	}
+}
+
+// A daemon stopped while its handoff marker exists asks modules to stop with
+// reason handoff.
+func TestDaemonStopWithHandoffMarkerSendsHandoff(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	mod := writeFakeModule(t)
+	cl, stop := startIsolatedDaemon(t, base)
+	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+		t.Fatal(err)
+	}
+	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, "operator")
+	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	got := mod.records(t)
+	if !slices.Equal(got[len(got)-2:], []string{"hook module.stop handoff", "signal TERM"}) {
+		t.Fatalf("module records = %v, want module.stop handoff then signal TERM last", got)
+	}
+}
+
+// The daemon's module wiring serves a module's agent route through a real
+// tools socket and its command through a real API server on a unix socket; a
+// crash makes both answer 503 and the restart brings them back.
+func TestModuleRoutesThroughRealSockets(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	proc := &process{log: slog.New(slog.NewTextHandler(io.Discard, nil)), paths: p}
+	var stack shutdownStack
+	t.Cleanup(func() { stack.run(proc.log, nil) })
+	c, err := openStore(context.Background(), proc, &stack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := buildPlugins(proc, c)
+	stack.push("plugins", pl.host.StopAll)
+	reg := commands.BuildRegistry()
+	srv := api.NewServer(reg, &registry.Ctx{Store: c.st, Log: proc.log, Plugins: pl.host})
+	pl.modules = buildModules(proc, c, pl, reg, func() string { return "user:customer" }, srv.RouteTaken)
+	srv.SetGateway(pl.modules.gateway)
+	apiSock := filepath.Join(testutil.ShortDir(t), "api.sock")
+	serveAPI, err := srv.BindUnix(apiSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go serveAPI()
+	stack.push("api", func() { _ = srv.Shutdown(context.Background()) })
+	tools := agentapi.NewServer(agentapi.Deps{
+		Agent: "bob", Plugins: []string{"fake"}, Log: proc.log,
+		ModuleRoute: pl.modules.gateway.ServeAgent("bob", "bob-1"),
+	})
+	toolsSock := filepath.Join(testutil.ShortDir(t), "tools.sock")
+	ln, err := tools.Listen(toolsSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go tools.ServeListener(ln)
+	stack.push("tools", func() { _ = tools.Shutdown(context.Background()) })
+
+	mod := writeFakeModule(t)
+	if _, err := pl.host.Install(mod.dir); err != nil {
+		t.Fatal(err)
+	}
+	body := waitAnswer(t, toolsSock, "POST", "/tools/fake/ping", 200, `"agent":"bob"`)
+	waitAnswer(t, apiSock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+
+	mod.kill(t, pidOf(t, body))
+	waitAnswer(t, toolsSock, "POST", "/tools/fake/ping", 503, modproto.CodeModuleUnavailable)
+	waitAnswer(t, apiSock, "GET", "/api/fake/ping", 503, modproto.CodeModuleUnavailable)
+	mod.release(t)
+	waitAnswer(t, toolsSock, "POST", "/tools/fake/ping", 200, `"agent":"bob"`)
+	waitAnswer(t, apiSock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+}
+
+// A module whose manifest the gateway refuses is stopped with the reason as
+// its state, and its routes are not served.
+func TestModuleRefusedByGatewayShowsError(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	mod := writeFakeModule(t)
+	// The core already serves /api/plugins: a module command there conflicts.
+	manifest := strings.Replace(fakeModuleManifest, `"path": "/api/fake/ping"`, `"path": "/api/plugins"`, 1)
+	if err := os.WriteFile(filepath.Join(mod.dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cl, _ := startIsolatedDaemon(t, base)
+	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+		t.Fatal(err)
+	}
+	var view string
+	if !testutil.WaitFor(20*time.Second, func() bool {
+		raw, err := cl.Call("GET", "/api/plugins", nil)
+		view = string(raw)
+		return err == nil && strings.Contains(view, `"state":"error"`) && strings.Contains(view, "activation")
+	}) {
+		t.Fatalf("plugin ls = %s, want the module in error with the activation reason", view)
+	}
+	if _, err := os.Lstat(filepath.Join(p.RuntimeDir(), "bin", "tfake")); !os.IsNotExist(err) {
+		t.Fatalf("a refused module's program is linked: %v", err)
+	}
+}
+
+func TestAgentBinsLinkRules(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	file := func(module, name string) string {
+		path := filepath.Join(p.PluginsDir(), module, "1.0.0", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	bin := filepath.Join(p.RuntimeDir(), "bin")
+	for _, name := range []string{"ttasks", "tmail", "tscripts", "tariboy", "tariboy-mail"} {
+		if err := b.link(name, file("mod", name)); err == nil {
+			t.Errorf("link(%s) = nil, want a refusal of a core name", name)
+		}
+	}
+	if err := b.link("tmod", "/usr/bin/true"); err == nil {
+		t.Error("a target outside the plugins directory was linked")
+	}
+	if err := b.link("tmod", file("mod", "tmod")); err != nil {
+		t.Fatal(err)
+	}
+	if !b.active("tmod") {
+		t.Fatal("linked program not active")
+	}
+	if err := b.link("tmod", file("other", "tmod")); err == nil {
+		t.Error("another module took over the program of mod")
+	}
+	if err := b.link("tmod", file("mod", "tmod2")); err != nil {
+		t.Errorf("the same module could not relink its program: %v", err)
+	}
+	// A core alias link is left alone by unlink and sweep.
+	if err := os.Symlink("/opt/tariboy/tariboy-tasks", filepath.Join(bin, "ttasks")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.unlink("ttasks"); err != nil {
+		t.Fatal(err)
+	}
+	b.sweep()
+	if _, err := os.Lstat(filepath.Join(bin, "ttasks")); err != nil {
+		t.Fatalf("core link removed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "tmod")); !os.IsNotExist(err) {
+		t.Fatalf("sweep left the module link: %v", err)
+	}
+	if b.active("tmod") {
+		t.Fatal("swept program still active")
+	}
+}
+
+// writeBundledModule writes an executable tariboy-module-<name> that prints
+// its manifest; requires names modules it requires.
+func writeBundledModule(t *testing.T, dir, name string, requires ...string) {
+	t.Helper()
+	req := ""
+	for i, r := range requires {
+		if i > 0 {
+			req += ","
+		}
+		req += `"` + r + `":">=0.0.0"`
+	}
+	exec := "tariboy-module-" + name
+	manifest := `{"name":"` + name + `","version":"1.0.0","protocol_version":2,"exec":"` + exec + `","requires":{"modules":{` + req + `}}}`
+	script := "#!/bin/sh\ncat <<'EOF'\n" + manifest + "\nEOF\n"
+	if err := os.WriteFile(filepath.Join(dir, exec), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A bundled module that requires another installs whatever the directory
+// order: it is retried after the module it requires.
+func TestEnsureBundledRetriesRequiredModules(t *testing.T) {
+	t.Parallel()
+	exeDir := t.TempDir()
+	writeBundledModule(t, exeDir, "alpha", "beta") // listed first, requires beta
+	writeBundledModule(t, exeDir, "beta", "gamma")
+	writeBundledModule(t, exeDir, "gamma")
+	writeBundledModule(t, exeDir, "delta", "missing") // never installable
+	st := storetest.Open(t)
+	ps := plugins.NewStore(st, nil)
+	host := plugins.NewHost(plugins.HostConfig{
+		Store: ps, Tokens: plugins.NewTokenRegistry(nil), PluginsDir: filepath.Join(t.TempDir(), "plugins"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ModulesOff: true,
+	})
+	proc := &process{log: slog.New(slog.NewTextHandler(io.Discard, nil)), exeDir: exeDir}
+	ensureBundled(context.Background(), proc, host)
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		if _, ok, err := ps.Get(name); err != nil || !ok {
+			t.Errorf("%s not installed: ok=%v err=%v", name, ok, err)
+		}
+	}
+	if _, ok, _ := ps.Get("delta"); ok {
+		t.Error("delta installed without its required module")
+	}
+}

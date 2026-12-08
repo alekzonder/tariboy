@@ -338,6 +338,14 @@ func installRuntimeAlias(exeDir, runtimeDir, payload, name string) (string, erro
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return "", fmt.Errorf("payload of %s is not executable", payload)
 	}
+	owned := func(target string) bool { return filepath.IsAbs(target) && filepath.Base(target) == payload }
+	return linkRuntimeCommand(runtimeDir, name, source, owned)
+}
+
+// linkRuntimeCommand points <runtime>/bin/<name> at source by an atomic
+// rename and returns the bin directory. It refuses to replace a file that is
+// not a symlink, and a symlink whose current target owned rejects.
+func linkRuntimeCommand(runtimeDir, name, source string, owned func(target string) bool) (string, error) {
 	binDir := filepath.Join(runtimeDir, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		return "", err
@@ -351,7 +359,7 @@ func installRuntimeAlias(exeDir, runtimeDir, payload, name string) (string, erro
 	} else if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
-	if target, err := os.Readlink(link); err == nil && (!filepath.IsAbs(target) || filepath.Base(target) != payload) {
+	if target, err := os.Readlink(link); err == nil && !owned(target) {
 		return "", fmt.Errorf("refusing to replace foreign %s command symlink", name)
 	}
 	stage, err := os.MkdirTemp(binDir, "."+name+"-")

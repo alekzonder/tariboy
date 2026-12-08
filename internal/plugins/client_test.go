@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,4 +194,50 @@ func TestClientHungPluginTimesOut(t *testing.T) {
 			t.Fatalf("Deliver took %v; client timeout should have fired well before that", elapsed)
 		}
 	})
+}
+
+func TestClientHookSendsBodyAndUnwrapsResult(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotType string
+	var gotBody map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotType = r.Method+" "+r.URL.Path, r.Header.Get("Content-Type")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"data": "x"}})
+	})
+	var out struct {
+		Data string `json:"data"`
+	}
+	err := NewClient(serveUnixMux(t, mux)).Hook(context.Background(), "agent.export", map[string]any{"agent": "bob"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "POST /hooks/agent.export" || gotType != "application/json" || gotBody["agent"] != "bob" || out.Data != "x" {
+		t.Fatalf("path %q type %q body %v out %+v", gotPath, gotType, gotBody, out)
+	}
+}
+
+func TestClientHookErrors(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hooks/fail", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": map[string]any{"code": "boom", "message": "it broke"}})
+	})
+	mux.HandleFunc("/hooks/slow", func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+	c := NewClient(serveUnixMux(t, mux))
+	if err := c.Hook(context.Background(), "fail", struct{}{}, nil); err == nil || !strings.Contains(err.Error(), "it broke") {
+		t.Fatalf("failing hook err = %v, want the module's message", err)
+	}
+	// The hook is bounded by ctx, not by the client's 2 s default.
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := c.Hook(ctx, "slow", struct{}{}, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) < 2400*time.Millisecond {
+		t.Fatalf("slow hook err = %v after %v, want the ctx deadline", err, time.Since(start))
+	}
 }

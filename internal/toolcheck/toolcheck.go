@@ -5,6 +5,7 @@ package toolcheck
 import (
 	"os/exec"
 	"strings"
+	"sync/atomic"
 )
 
 // Tool names one missing command, what needs it and how to get it.
@@ -31,6 +32,36 @@ var required = []Tool{
 	{"ttasks", "the ttasks command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
 	{"tmail", "the tmail command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
 	{"tscripts", "the tscripts command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
+}
+
+// modulePrograms names the required tools that a module ships as an agent
+// program rather than the core. Each is required only while a serving module
+// links it (see SetActivePrograms). It is empty while the core still ships
+// every agent command itself.
+var modulePrograms = map[string]bool{}
+
+// activePrograms reports whether a serving module links an agent program.
+var activePrograms atomic.Pointer[func(name string) bool]
+
+// SetActivePrograms installs the check that reports whether a serving module
+// links the named agent program; nil removes it, and then no module program
+// is active. The daemon installs it once at start.
+func SetActivePrograms(active func(name string) bool) {
+	if active == nil {
+		activePrograms.Store(nil)
+		return
+	}
+	activePrograms.Store(&active)
+}
+
+// requiredNow reports whether tool is required: a core tool always, a module
+// program only while a serving module links it.
+func requiredNow(tool Tool) bool {
+	if !modulePrograms[tool.Name] {
+		return true
+	}
+	active := activePrograms.Load()
+	return active != nil && (*active)(tool.Name)
 }
 
 var harnesses = []string{"claude", "codex", "opencode", "agent"}
@@ -63,7 +94,7 @@ func Harnesses() []Harness {
 // Missing returns the required tool named name when it is not on PATH.
 func Missing(name string) (Tool, bool) {
 	for _, tool := range required {
-		if tool.Name == name {
+		if tool.Name == name && requiredNow(tool) {
 			_, err := exec.LookPath(name)
 			return tool, err != nil
 		}
@@ -75,6 +106,9 @@ func Missing(name string) (Tool, bool) {
 func Check() Result {
 	var missing []Tool
 	for _, tool := range required {
+		if !requiredNow(tool) {
+			continue
+		}
 		if _, err := exec.LookPath(tool.Name); err != nil {
 			missing = append(missing, tool)
 		}

@@ -66,7 +66,7 @@ func stopAndDrain(t *testing.T, h *Host, name string) {
 	h.mu.Lock()
 	rp := h.running[name]
 	h.mu.Unlock()
-	h.stop(name)
+	h.stop(name, "")
 	if rp != nil {
 		<-rp.done
 	}

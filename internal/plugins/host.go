@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -95,6 +96,28 @@ type HostConfig struct {
 	// CoreVersion is the version requires.core is checked against; empty
 	// means version.Version.
 	CoreVersion string
+	// StopReason gives the module.stop reason of a life that StopAll (or the
+	// daemon context) ends; nil or "" means modproto.StopReasonStop. The
+	// daemon returns handoff while its handoff marker exists.
+	StopReason func() string
+	// OnModuleState is told, for a protocol 2 module only, that a life serves
+	// (running=true, after the handshake and the first health check) and that
+	// the module is withdrawn (running=false: disable, remove or a plain stop;
+	// before the process is signalled). A crash, a failed health check and a
+	// handoff stop (restart, version switch) withdraw nothing: the module
+	// stays announced and the next life that serves announces it again.
+	// Calls are serialised. An error on true refuses the life: its state
+	// becomes "error" with the message, and it is stopped and not restarted.
+	OnModuleState func(m Manifest, running bool) error
+	// LinkAgentBin exposes one agent program of a serving module to agents:
+	// name is the program name, target the absolute path of the module's
+	// file. UnlinkAgentBin removes it again when the life ends. Errors are
+	// logged; the module keeps running.
+	LinkAgentBin   func(name, target string) error
+	UnlinkAgentBin func(name string) error
+	// HookTimeout bounds the module.stop hook; zero means
+	// modproto.HookTimeout. A test seam.
+	HookTimeout time.Duration
 }
 
 // Host is the registry of running plugins: it starts a Supervisor per enabled
@@ -121,6 +144,12 @@ type Host struct {
 	// tariboy, by name. See RegisterBundled.
 	bundledMu sync.Mutex
 	bundled   map[string]BundledModule
+
+	// moduleMu serialises OnModuleState and the agent program links;
+	// serving holds the life whose running=true call was the last accepted,
+	// by module name, so a late running=false of an older life is dropped.
+	moduleMu sync.Mutex
+	serving  map[string]*runningPlugin
 }
 
 type Contribution struct {
@@ -132,6 +161,7 @@ type Contribution struct {
 
 type runningPlugin struct {
 	rec    Record
+	ctx    context.Context // the life's context; done once it is stopped
 	cancel context.CancelFunc
 	mu     sync.Mutex
 	token  string
@@ -142,6 +172,20 @@ type runningPlugin struct {
 	// never contends with the old one for the same socket. Nil until the
 	// supervisor goroutine is spawned (a setup-failure path never starts it).
 	done chan struct{}
+	// stopReason is the module.stop reason of the stop that cancelled this
+	// life; "" takes HostConfig.StopReason. Under mu.
+	stopReason string
+	// manifest and links are the manifest this life was announced with and
+	// the agent programs it linked. Under Host.moduleMu.
+	manifest Manifest
+	links    []string
+}
+
+// setStopReason records why this life is being stopped.
+func (rp *runningPlugin) setStopReason(reason string) {
+	rp.mu.Lock()
+	rp.stopReason = reason
+	rp.mu.Unlock()
 }
 
 func NewHost(cfg HostConfig) *Host {
@@ -171,6 +215,7 @@ func NewHost(cfg HostConfig) *Host {
 		running:    map[string]*runningPlugin{},
 		wakes:      map[string]chan struct{}{},
 		bundled:    map[string]BundledModule{},
+		serving:    map[string]*runningPlugin{},
 	}
 }
 
@@ -397,7 +442,7 @@ func (h *Host) Start(rec Record) error {
 		return nil // already running or starting
 	}
 	ctx, cancel := context.WithCancel(h.rootCtx)
-	rp := &runningPlugin{rec: rec, cancel: cancel, state: "starting", health: map[string]any{}, done: make(chan struct{})}
+	rp := &runningPlugin{rec: rec, ctx: ctx, cancel: cancel, state: "starting", health: map[string]any{}, done: make(chan struct{})}
 	h.running[name] = rp
 	// The reservation holds h.wg from here, under mu, so StopAll's Wait can
 	// never miss this life; the supervisor goroutine (or fail) releases it.
@@ -441,7 +486,7 @@ func (h *Host) Start(rec Record) error {
 		return fail(err)
 	}
 
-	identity, err := identityFor(rec, packageDir)
+	manifest, identity, err := lifeManifest(rec, packageDir)
 	if err != nil {
 		h.cfg.Log.Warn("module manifest unreadable; refusing to start", "plugin", name, "err", err)
 		return fail(err)
@@ -480,29 +525,7 @@ func (h *Host) Start(rec Record) error {
 
 	// Carry-forward (b): the token scope is the plugin's declared mail surface.
 
-	sup := NewSupervisor(SupervisorConfig{
-		Name: name, Manifest: manifestFromRecord(rec), Spec: spec,
-		Runner: h.cfg.Runner, Client: NewClient(sock), LogWriter: logtw,
-		Clock: h.cfg.Clock, After: h.cfg.After, Log: h.cfg.Log,
-		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
-		MintToken: func() (string, error) {
-			tok, err := h.cfg.Tokens.Mint(identity)
-			if err == nil {
-				rp.mu.Lock()
-				rp.token = tok
-				rp.mu.Unlock()
-			}
-			return tok, err
-		},
-		RevokeToken: func(tok string) {
-			h.cfg.Tokens.Revoke(tok)
-			rp.mu.Lock()
-			if rp.token == tok {
-				rp.token = ""
-			}
-			rp.mu.Unlock()
-		},
-	})
+	sup := NewSupervisor(h.supervisorConfig(rp, manifest, identity, spec, packageDir, logtw))
 
 	// A mail-sink plugin gets the drainer of its inbox.
 	h.startDrain(ctx, rec, sock)
@@ -533,6 +556,162 @@ func (h *Host) Start(rec Record) error {
 	return nil
 }
 
+// supervisorConfig is the supervisor configuration of one life of rp. A
+// protocol 2 module also gets the stop reason and the serving callback.
+func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity Identity, spec SpawnSpec, packageDir string, logw io.Writer) SupervisorConfig {
+	name := spec.Name
+	cfg := SupervisorConfig{
+		Name: name, Manifest: manifest, Spec: spec,
+		Runner: h.cfg.Runner, Client: NewClient(spec.Socket), LogWriter: logw,
+		Clock: h.cfg.Clock, After: h.cfg.After, Log: h.cfg.Log,
+		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
+		MintToken: func() (string, error) {
+			tok, err := h.cfg.Tokens.Mint(identity)
+			if err == nil {
+				rp.mu.Lock()
+				rp.token = tok
+				rp.mu.Unlock()
+			}
+			return tok, err
+		},
+		RevokeToken: func(tok string) {
+			h.cfg.Tokens.Revoke(tok)
+			rp.mu.Lock()
+			if rp.token == tok {
+				rp.token = ""
+			}
+			rp.mu.Unlock()
+		},
+		StopReason:  func() string { return h.lifeStopReason(rp) },
+		HookTimeout: h.cfg.HookTimeout,
+	}
+	if manifest.IsModule() {
+		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
+	}
+	return cfg
+}
+
+// lifeStopReason is the module.stop reason of rp's stop: the reason of the
+// call that stopped it, else HostConfig.StopReason, else stop.
+func (h *Host) lifeStopReason(rp *runningPlugin) string {
+	rp.mu.Lock()
+	reason := rp.stopReason
+	rp.mu.Unlock()
+	if reason == "" && h.cfg.StopReason != nil {
+		reason = h.cfg.StopReason()
+	}
+	if reason == "" {
+		reason = modproto.StopReasonStop
+	}
+	return reason
+}
+
+// moduleServing tells the daemon that a life of module m serves or ended,
+// and links or unlinks its agent programs. The module is withdrawn
+// (OnModuleState false, programs unlinked) only when its life was stopped for
+// good: disable, remove or a plain stop. After a crash, a failed health check
+// or a handoff stop (restart, version switch) it stays announced, so its
+// routes answer 503 module_unavailable until the next life serves and is
+// announced again. A call of a life that is no longer the serving one is
+// dropped.
+func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, running bool) error {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	prev := h.serving[m.Name]
+	if running {
+		if h.cfg.OnModuleState != nil {
+			if err := h.cfg.OnModuleState(m, true); err != nil {
+				// The daemon withdrew the module; so do its programs.
+				if prev != nil {
+					h.unlinkAgentBins(m.Name, prev.links)
+					delete(h.serving, m.Name)
+				}
+				return err
+			}
+		}
+		rp.manifest = m
+		rp.links = h.linkAgentBins(m, packageDir)
+		if prev != nil {
+			h.unlinkAgentBins(m.Name, without(prev.links, rp.links))
+		}
+		h.serving[m.Name] = rp
+		return nil
+	}
+	if prev == rp && h.withdrawn(rp) {
+		h.withdrawLocked(m.Name)
+	}
+	return nil
+}
+
+// withdraw withdraws the module name if it is announced: the stop of a
+// module for good also covers a module that is down between two lives,
+// which no ending life withdraws.
+func (h *Host) withdraw(name string) {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	h.withdrawLocked(name)
+}
+
+// withdrawLocked tells the daemon the announced module name is gone and
+// unlinks its programs. The caller holds moduleMu.
+func (h *Host) withdrawLocked(name string) {
+	rp := h.serving[name]
+	if rp == nil {
+		return
+	}
+	delete(h.serving, name)
+	if h.cfg.OnModuleState != nil {
+		if err := h.cfg.OnModuleState(rp.manifest, false); err != nil {
+			h.cfg.Log.Warn("module withdraw failed", "plugin", name, "err", err)
+		}
+	}
+	h.unlinkAgentBins(name, rp.links)
+}
+
+// withdrawn reports whether rp's life was stopped for good: cancelled with a
+// reason other than handoff.
+func (h *Host) withdrawn(rp *runningPlugin) bool {
+	return rp.ctx.Err() != nil && h.lifeStopReason(rp) != modproto.StopReasonHandoff
+}
+
+// linkAgentBins links the agent programs of m and returns the names linked.
+func (h *Host) linkAgentBins(m Manifest, packageDir string) []string {
+	if h.cfg.LinkAgentBin == nil {
+		return nil
+	}
+	var linked []string
+	for _, bin := range m.AgentBins {
+		if err := h.cfg.LinkAgentBin(bin.Name, filepath.Join(packageDir, bin.Exec)); err != nil {
+			h.cfg.Log.Warn("module agent program not linked", "plugin", m.Name, "program", bin.Name, "err", err)
+			continue
+		}
+		linked = append(linked, bin.Name)
+	}
+	return linked
+}
+
+func (h *Host) unlinkAgentBins(module string, names []string) {
+	if h.cfg.UnlinkAgentBin == nil {
+		return
+	}
+	for _, name := range names {
+		if err := h.cfg.UnlinkAgentBin(name); err != nil {
+			h.cfg.Log.Warn("module agent program not unlinked", "plugin", module, "program", name, "err", err)
+		}
+	}
+}
+
+// without returns the names of a that are not in b.
+func without(a, b []string) []string {
+	var out []string
+	for _, name := range a {
+		if !slices.Contains(b, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // onState fans a supervisor state change to the live snapshot, the durable
 // store, and the daemon log. Repeated idempotent "running" emissions are
 // deduped so a healthy plugin does not spam the log.
@@ -560,19 +739,25 @@ func (h *Host) onState(name, state string, health map[string]any) {
 // Stop cancels the supervisor and removes it from the registry. The per-life
 // token is revoked by the supervisor's RevokeToken seam on the exit path.
 func (h *Host) Stop(name string) error {
-	h.stop(name)
+	h.stop(name, modproto.StopReasonStop)
 	return nil
 }
 
-// stop cancels name's life, if any. The supervisor and sink drainer exit on
-// that context.
-func (h *Host) stop(name string) {
+// stop cancels name's life, if any, with the module.stop reason ("" takes
+// HostConfig.StopReason). The supervisor and sink drainer exit on that
+// context. A stop for good (an explicit reason other than handoff) withdraws
+// the module at once, before its process is signalled.
+func (h *Host) stop(name, reason string) {
 	h.mu.Lock()
 	rp := h.running[name]
 	delete(h.running, name)
 	h.mu.Unlock()
 	if rp != nil {
+		rp.setStopReason(reason)
 		rp.cancel()
+	}
+	if reason != "" && reason != modproto.StopReasonHandoff {
+		h.withdraw(name)
 	}
 }
 
@@ -612,7 +797,7 @@ func (h *Host) Restart(name string) error {
 	rp := h.running[name]
 	h.mu.Unlock()
 	if rp != nil {
-		h.stop(name)
+		h.stop(name, modproto.StopReasonHandoff)
 		select {
 		case <-rp.done:
 		case <-h.cfg.DrainAfter(restartDrainGrace):
@@ -639,7 +824,7 @@ func (h *Host) StopAll() {
 	h.mu.Unlock()
 	cancel()
 	for _, n := range names {
-		h.stop(n)
+		h.stop(n, "")
 	}
 	h.wg.Wait()
 }
@@ -737,7 +922,7 @@ func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 	h.mu.Lock()
 	previousRunning := h.running[rec.Name]
 	h.mu.Unlock()
-	h.stop(rec.Name)
+	h.stop(rec.Name, modproto.StopReasonHandoff)
 	if previousRunning != nil {
 		select {
 		case <-previousRunning.done:
@@ -762,7 +947,7 @@ func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 // activateStopped records rec as active without starting it: a disabled
 // record, or any record while modules are off.
 func (h *Host) activateStopped(rec Record, prior *priorInstall) error {
-	h.stopWait(rec.Name)
+	h.stopWait(rec.Name, modproto.StopReasonHandoff)
 	if err := h.activate(rec); err != nil {
 		if rollbackErr := prior.restore(); rollbackErr != nil {
 			err = errors.Join(err, fmt.Errorf("roll back plugin %s: %w", rec.Name, rollbackErr))
@@ -897,7 +1082,7 @@ func (p *priorInstall) restart(after *runningPlugin) {
 // started, restores the store, and restarts the previous version once started
 // has drained. It returns the error Install reports.
 func (p *priorInstall) abort(started *runningPlugin, cause error) error {
-	p.h.stop(p.name)
+	p.h.stop(p.name, modproto.StopReasonHandoff)
 	if rollbackErr := p.restore(); rollbackErr != nil {
 		cause = errors.Join(cause, fmt.Errorf("roll back plugin %s: %w", p.name, rollbackErr))
 	}
@@ -936,7 +1121,8 @@ func (h *Host) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	h.stop(name)
+	// Wait for the process: Remove deletes the files it runs from.
+	h.stopWait(name, modproto.StopReasonDisable)
 	if ok && rec.Bundled {
 		if err := h.cfg.Store.AddTombstone(name); err != nil {
 			return err
@@ -1034,21 +1220,28 @@ func (h *Host) Logs(name string, tail int) ([]string, error) {
 	return lines, sc.Err()
 }
 
-// identityFor builds the token identity of a plugin. A protocol 2 module takes
-// its permissions and mail rules from the plugin.json of its version
-// directory, because the Record keeps none of the protocol 2 fields.
-func identityFor(rec Record, packageDir string) (Identity, error) {
+// lifeManifest returns the manifest a life of rec runs under and its token
+// identity. A protocol 2 module takes both from the plugin.json of its
+// version directory, because the Record keeps none of the protocol 2 fields.
+func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 	if rec.ProtocolVersion != modproto.ProtocolV2 {
-		return Identity{Name: rec.Name, Protocol: ProtocolVersion, Bundled: rec.Bundled,
-			Send: rec.Mail.Send && manifestFromRecord(rec).HasType("mail-source")}, nil
+		m := manifestFromRecord(rec)
+		return m, Identity{Name: rec.Name, Protocol: ProtocolVersion, Bundled: rec.Bundled,
+			Send: rec.Mail.Send && m.HasType("mail-source")}, nil
 	}
 	m, err := LoadManifest(packageDir)
 	if err != nil {
-		return Identity{}, err
+		return Manifest{}, Identity{}, err
 	}
-	return Identity{Name: rec.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
+	return m, Identity{Name: rec.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
 		Permissions: m.Permissions, Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
 		Events: m.Events, LegacyTables: m.LegacyTables, Bundled: rec.Bundled}, nil
+}
+
+// identityFor builds the token identity of a plugin (see lifeManifest).
+func identityFor(rec Record, packageDir string) (Identity, error) {
+	_, identity, err := lifeManifest(rec, packageDir)
+	return identity, err
 }
 
 func manifestFromRecord(r Record) Manifest {
