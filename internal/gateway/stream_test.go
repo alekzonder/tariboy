@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
@@ -177,6 +178,9 @@ func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T) {
 		{"GET", "/api/demo/ws", true},
 		{"GET", "/api/demo/ws?token=x", true},
 		{"POST", "/api/demo/ws", false},
+		{"HEAD", "/api/demo/ws", false}, // a GET pattern matches HEAD; streams are GET only
+		{"GET", "/api/demo//ws", false}, // the mux redirects an unclean path
+		{"GET", "/api/demo/./ws?token=x", false},
 		{"GET", "/api/demo/bob/download", false}, // a raw route without stream
 		{"GET", "/api/demo/bob/items", false},    // a command route
 		{"GET", "/api/other/ws", false},
@@ -189,5 +193,75 @@ func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T) {
 	gw.Deactivate("demo")
 	if gw.StreamRoute(req("GET", "/api/demo/ws")) {
 		t.Fatal("StreamRoute true after Deactivate")
+	}
+}
+
+// The origin decision and the serving of a request read one route table: the
+// callback gets the stream flag of the route that is then served, even when a
+// module is deactivated meanwhile.
+func TestServeGuardedUsesOneRouteTable(t *testing.T) {
+	t.Parallel()
+	gw := New(registry.New(), NewHandlerBackend(func(string) (http.Handler, bool) {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) }), true
+	}), func() string { return testPrincipal }, nil, nil)
+	must(t, gw.Activate(streamManifest()))
+	req := func(path string) *http.Request { return httptest.NewRequest("GET", path, nil) }
+
+	var flags []bool
+	rr := httptest.NewRecorder()
+	handled := gw.ServeGuarded(rr, req("/api/demo/ws"), func(stream bool) bool {
+		flags = append(flags, stream)
+		gw.Deactivate("demo") // the table changes between the decision and the serving
+		return true
+	})
+	if !handled || rr.Code != http.StatusTeapot || len(flags) != 1 || !flags[0] {
+		t.Fatalf("handled %v, status %d, flags %v; want the stream route served once with true", handled, rr.Code, flags)
+	}
+
+	must(t, gw.Activate(streamManifest()))
+	flags = nil
+	rr = httptest.NewRecorder()
+	if !gw.ServeGuarded(rr, req("/api/demo/bob/download"), func(stream bool) bool {
+		flags = append(flags, stream)
+		return true
+	}) || len(flags) != 1 || flags[0] {
+		t.Fatalf("raw route without stream: flags %v, want [false]", flags)
+	}
+
+	// before returning false stops the request: nothing is served, the callback wrote the answer.
+	rr = httptest.NewRecorder()
+	if !gw.ServeGuarded(rr, req("/api/demo/ws"), func(bool) bool { return false }) || rr.Code != http.StatusOK {
+		t.Fatalf("stopped request: status %d, want nothing written by the gateway", rr.Code)
+	}
+
+	// An unknown route is not handled and the callback is not called.
+	called := false
+	if gw.ServeGuarded(httptest.NewRecorder(), req("/api/none"), func(bool) bool { called = true; return true }) || called {
+		t.Fatalf("unknown route: handled or called (%v)", called)
+	}
+}
+
+// The daemon token is accepted as ?token= only where the request is really
+// served by the stream route: not for HEAD and not for an unclean path, which
+// the mux answers with a redirect that repeats the query.
+func TestQueryTokenOnlyForRequestsServedByTheStreamRoute(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, streamManifest())
+	h := api.AuthMiddleware("sekret", hs.gw.StreamRoute, hs.h)
+	cases := []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/demo/ws?token=sekret", http.StatusOK},
+		{"GET", "/api/demo//ws?token=sekret", http.StatusUnauthorized},
+		{"HEAD", "/api/demo/ws?token=sekret", http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(c.method, c.path, nil))
+		if rr.Code != c.want {
+			t.Errorf("%s %s = %d, want %d (Location %q)", c.method, c.path, rr.Code, c.want, rr.Header().Get("Location"))
+		}
 	}
 }

@@ -6,14 +6,18 @@ import (
 	"strings"
 )
 
-// Gateway serves the operator routes of active modules. ServeGateway returns
+// Gateway serves the operator routes of active modules. ServeGuarded returns
 // false, having written nothing, when the request is not one of its routes;
-// the server then answers as it would without a gateway. StreamRoute reports
-// whether the request is a stream route of a module: the server treats it as
-// its own stream routes, accepting the bearer token as ?token= and refusing an
-// unauthenticated request from a foreign browser Origin.
+// the server then answers as it would without a gateway. For a route it
+// matches, it calls before, with whether the route is a stream route, ahead of
+// the module and serves the request only if before returns true (before then
+// has written the answer). The decision and the serving use one route table.
+// A stream route is treated as the server's own stream routes: an
+// unauthenticated request from a foreign browser Origin is refused. StreamRoute
+// reports the same flag for a request without serving it; the TCP listener
+// uses it to accept the bearer token as ?token=.
 type Gateway interface {
-	ServeGateway(w http.ResponseWriter, r *http.Request) bool
+	ServeGuarded(w http.ResponseWriter, r *http.Request, before func(stream bool) bool) bool
 	StreamRoute(r *http.Request) bool
 }
 
@@ -39,10 +43,9 @@ func (s *Server) serveGateway(w http.ResponseWriter, r *http.Request) bool {
 	if ref == nil {
 		return false
 	}
-	if ref.g.StreamRoute(r) && rejectUntrustedOrigin(w, r) {
-		return true
-	}
-	return ref.g.ServeGateway(w, r)
+	return ref.g.ServeGuarded(w, r, func(stream bool) bool {
+		return !stream || !rejectUntrustedOrigin(w, r)
+	})
 }
 
 // gatewayStreamRoute reports whether r is a stream route of the current

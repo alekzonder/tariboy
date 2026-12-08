@@ -13,19 +13,22 @@ import (
 )
 
 // fakeGateway claims the requests whose path is in paths; the paths in stream
-// are its stream routes. served, when set, counts ServeGateway calls.
+// are its stream routes. served, when set, counts the requests it serves.
 type fakeGateway struct {
 	paths  map[string]bool
 	stream map[string]bool
 	served *atomic.Int32
 }
 
-func (g fakeGateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
-	if g.served != nil {
-		g.served.Add(1)
-	}
+func (g fakeGateway) ServeGuarded(w http.ResponseWriter, r *http.Request, before func(stream bool) bool) bool {
 	if !g.paths[r.URL.Path] {
 		return false
+	}
+	if !before(g.stream[r.URL.Path]) {
+		return true
+	}
+	if g.served != nil {
+		g.served.Add(1)
 	}
 	w.WriteHeader(http.StatusTeapot)
 	_, _ = io.WriteString(w, "gateway "+r.URL.Path)
@@ -59,7 +62,7 @@ func TestGatewayStreamRouteRejectsForeignOrigin(t *testing.T) {
 		t.Fatalf("foreign origin to a stream route = %d %s, want 403 forbidden_origin", rr.Code, rr.Body)
 	}
 	if n := served.Load(); n != 0 {
-		t.Fatalf("ServeGateway called %d times for a refused request", n)
+		t.Fatalf("gateway served %d requests that were refused", n)
 	}
 	if rr := call("/api/demo/other", "https://evil.example"); rr.Code != http.StatusTeapot {
 		t.Fatalf("foreign origin to a non-stream route = %d %s, want the gateway's answer", rr.Code, rr.Body)
@@ -199,5 +202,31 @@ func TestRequestParamsMergesQueryAndPath(t *testing.T) {
 	serve(mux, "GET", "/api/a/bob?name=eve&limit=3")
 	if got["name"] != "bob" || got["limit"] != "3" {
 		t.Fatalf("params = %#v", got)
+	}
+}
+
+// staleStreamGateway reports no stream route through StreamRoute (as if its
+// table changed after that call) but serves /api/demo/ws as a stream route.
+type staleStreamGateway struct{ fakeGateway }
+
+func (staleStreamGateway) StreamRoute(*http.Request) bool { return false }
+
+// The Origin decision comes from the table the gateway serves with, not from
+// a separate StreamRoute call.
+func TestGatewayOriginDecisionUsesTheServingTable(t *testing.T) {
+	t.Parallel()
+	srv := gatewayTestServer(t, registry.New())
+	var served atomic.Int32
+	srv.SetGateway(staleStreamGateway{fakeGateway{
+		paths:  map[string]bool{"/api/demo/ws": true},
+		stream: map[string]bool{"/api/demo/ws": true},
+		served: &served,
+	}})
+	r := httptest.NewRequest("GET", "/api/demo/ws", nil)
+	r.Header.Set("Origin", "https://evil.example")
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, r)
+	if rr.Code != http.StatusForbidden || served.Load() != 0 {
+		t.Fatalf("foreign origin = %d, served %d; want 403 and nothing served", rr.Code, served.Load())
 	}
 }
