@@ -15,7 +15,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -32,11 +31,6 @@ func TestErrorResponseMapsDomainErrors(t *testing.T) {
 		{"wrapped user error", fmt.Errorf("ctx: %w", UserError{Code: "bad", Msg: "m"}), 400, "bad", "m"},
 		{"tasks error", &tasks.Error{Status: 409, Code: "stale", Msg: "revision changed"}, 409, "stale", "revision changed"},
 		{"param error", &registry.ParamError{Name: "x", Code: "missing_param", Msg: "missing required argument: x"}, 400, "missing_param", "missing required argument: x"},
-		{"script not found", fmt.Errorf("load: %w", script.ErrNotFound), 404, "not_found", "script or run not found"},
-		{"script active", fmt.Errorf("cannot remove script %q: %w", "/secret/path", script.ErrActive), 409, "script_active", script.ErrActive.Error()},
-		{"script mode", script.ErrMode, 409, "script_mode", script.ErrMode.Error()},
-		{"script conflict", script.ErrConflict, 409, "script_conflict", script.ErrConflict.Error()},
-		{"script invalid", fmt.Errorf("%w: interval must be positive", script.ErrInvalid), 400, "invalid_script", "invalid script: interval must be positive"},
 		{"schedule not found", schedule.ErrNotFound, 404, "not_found", "schedule not found"},
 		{"schedule invalid", fmt.Errorf("%w: bad cron", schedule.ErrInvalid), 400, "invalid_schedule", "invalid schedule: bad cron"},
 		{"mail not found", fmt.Errorf("show: %w", &mail.Error{Status: 404, Code: "not_found", Msg: "letter m-1 not found"}), 404, "not_found", "letter m-1 not found"},

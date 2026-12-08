@@ -17,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -47,21 +46,12 @@ type Deps struct {
 	// unavailable.
 	MailAction func(action string, body map[string]any) (any, error)
 
-	// Schedule/script surface (OPTIONAL plugins: gated).
+	// Schedule surface (OPTIONAL plugin: gated).
 	// AddSchedule's to is the recipient principal; channel is the legacy
 	// field older skills send, mapped to a recipient by the daemon.
-	AddSchedule        func(kind, spec, to, channel, template string) (map[string]any, error)
-	ListSchedules      func() ([]map[string]any, error)
-	CancelSchedule     func(id string) error
-	RunScriptOnce      func(script.CreateOnce) (script.Definition, script.Run, error)
-	ScheduleScript     func(script.CreateSchedule) (script.Definition, script.Run, error)
-	RerunScript        func(scriptID string) (script.Run, error)
-	ListScripts        func() ([]script.Definition, error)
-	ListScriptRuns     func(scriptID string) ([]script.Run, error)
-	GetScriptRun       func(runID string) (script.Run, error)
-	LogScriptRun       func(runID string) (string, error)
-	CancelScriptTarget func(id string) error
-	RemoveScript       func(id string) error
+	AddSchedule    func(kind, spec, to, channel, template string) (map[string]any, error)
+	ListSchedules  func() ([]map[string]any, error)
+	CancelSchedule func(id string) error
 
 	// Image authoring surface (OPTIONAL image-creator capability: gated). Nil
 	// yields unavailable. BuildImage authors + builds a new image from a
@@ -207,18 +197,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tools/status", s.gated("status", s.status))
 	mux.HandleFunc("POST /tools/status/set", s.gated("status", s.statusSet))
 
-	// Schedule/script surface (OPTIONAL plugins: gated).
+	// Schedule surface (OPTIONAL plugin: gated). The /tools/script/ routes
+	// belong to the scripts module (imagecontract.ModuleCapabilityRoutes).
 	mux.HandleFunc("POST /tools/schedule/add", s.gated("schedule", s.scheduleAdd))
 	mux.HandleFunc("GET /tools/schedule/ls", s.gated("schedule", s.scheduleLs))
 	mux.HandleFunc("POST /tools/schedule/cancel", s.gated("schedule", s.scheduleCancel))
-	mux.HandleFunc("POST /tools/script/run", s.gated("scripts", s.scriptRunOnce))
-	mux.HandleFunc("POST /tools/script/schedule", s.gated("scripts", s.scriptSchedule))
-	mux.HandleFunc("POST /tools/script/rerun", s.gated("scripts", s.scriptRerun))
-	mux.HandleFunc("GET /tools/script/ls", s.gated("scripts", s.scriptLs))
-	mux.HandleFunc("GET /tools/script/runs/{id}", s.gated("scripts", s.scriptRuns))
-	mux.HandleFunc("GET /tools/script/logs/{id}", s.gated("scripts", s.scriptLogs))
-	mux.HandleFunc("POST /tools/script/cancel", s.gated("scripts", s.scriptCancel))
-	mux.HandleFunc("POST /tools/script/rm", s.gated("scripts", s.scriptRemove))
 	mux.HandleFunc("POST /tools/image/build", s.gated("image-creator", s.imageBuild))
 	mux.HandleFunc("POST /tools/goal/set", s.gated("goal", s.goalSet))
 	mux.HandleFunc("POST /tools/tasks/{action}", s.gated("tasks", s.nativeTaskAction))
@@ -471,171 +454,6 @@ func (s *Server) scheduleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.WriteOK(w, map[string]any{"cancelled": body.ID})
-}
-
-func (s *Server) scriptRunOnce(w http.ResponseWriter, r *http.Request) {
-	if s.d.RunScriptOnce == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	var body script.CreateOnce
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if body.Description == "" {
-		body.Description = body.Name
-	}
-	definition, run, err := s.d.RunScriptOnce(body)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, map[string]any{"script": scriptView(definition), "run": scriptRunView(run)})
-}
-
-func (s *Server) scriptSchedule(w http.ResponseWriter, r *http.Request) {
-	if s.d.ScheduleScript == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	var body script.CreateSchedule
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if body.Description == "" {
-		body.Description = body.Name
-	}
-	definition, run, err := s.d.ScheduleScript(body)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, map[string]any{"script": scriptView(definition), "run": scriptRunView(run)})
-}
-
-func (s *Server) scriptLs(w http.ResponseWriter, r *http.Request) {
-	if s.d.ListScripts == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	records, err := s.d.ListScripts()
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	rows := make([]map[string]any, 0, len(records))
-	for _, definition := range records {
-		rows = append(rows, scriptView(definition))
-	}
-	api.WriteOK(w, map[string]any{"scripts": rows, "count": len(rows)})
-}
-
-func (s *Server) scriptRerun(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID string `json:"id"`
-	}
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if s.d.RerunScript == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	run, err := s.d.RerunScript(body.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, scriptRunView(run))
-}
-
-func (s *Server) scriptRuns(w http.ResponseWriter, r *http.Request) {
-	if s.d.ListScriptRuns == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	runs, err := s.d.ListScriptRuns(r.PathValue("id"))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	rows := make([]map[string]any, 0, len(runs))
-	for _, run := range runs {
-		rows = append(rows, scriptRunView(run))
-	}
-	api.WriteOK(w, map[string]any{"runs": rows, "count": len(rows)})
-}
-
-func (s *Server) scriptLogs(w http.ResponseWriter, r *http.Request) {
-	if s.d.GetScriptRun == nil || s.d.LogScriptRun == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	run, err := s.d.GetScriptRun(r.PathValue("id"))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	logText, err := s.d.LogScriptRun(run.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, map[string]any{"run": scriptRunView(run), "log": logText})
-}
-
-func (s *Server) scriptCancel(w http.ResponseWriter, r *http.Request) {
-	var body struct{ ID string }
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if s.d.CancelScriptTarget == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	if err := s.d.CancelScriptTarget(body.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, map[string]any{"id": body.ID, "cancelled": true})
-}
-
-func (s *Server) scriptRemove(w http.ResponseWriter, r *http.Request) {
-	var body struct{ ID string }
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if s.d.RemoveScript == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "scripts are not available")
-		return
-	}
-	if err := s.d.RemoveScript(body.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, map[string]any{"id": body.ID, "removed": true})
-}
-
-func scriptView(definition script.Definition) map[string]any {
-	row := map[string]any{"id": definition.ID, "agent": definition.Agent, "name": definition.Name, "description": definition.Description,
-		"command": definition.Command, "mode": definition.Mode, "interval_seconds": definition.IntervalSeconds, "state": definition.State,
-		"created_at": definition.CreatedAt, "next_run_at": definition.NextRunAt}
-	if definition.LatestRun != nil {
-		row["latest_run"] = scriptRunView(*definition.LatestRun)
-	}
-	return row
-}
-
-func scriptRunView(run script.Run) map[string]any {
-	row := map[string]any{"id": run.ID, "script_id": run.ScriptID, "agent": run.Agent, "status": run.Status,
-		"created_at": run.CreatedAt, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "log_path": run.LogPath}
-	if run.PID != nil {
-		row["pid"] = *run.PID
-	}
-	if run.ExitCode != nil {
-		row["exit_code"] = *run.ExitCode
-	}
-	return row
 }
 
 func (s *Server) imageBuild(w http.ResponseWriter, r *http.Request) {

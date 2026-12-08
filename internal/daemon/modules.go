@@ -219,8 +219,10 @@ func (b *agentBins) active(name string) bool {
 	return ok
 }
 
-// sweep removes the module links a previous daemon left behind: at start no
-// module serves yet, and a serving module links its programs again.
+// sweep removes the module links a previous daemon left behind, and the
+// retired core links (retiredRuntimeAliases) an earlier version made to its
+// own payload: at start no module serves yet, and a serving module links its
+// programs again.
 func (b *agentBins) sweep() {
 	dir := filepath.Join(b.runtimeDir, "bin")
 	entries, err := os.ReadDir(dir)
@@ -231,8 +233,28 @@ func (b *agentBins) sweep() {
 		if e.Type()&os.ModeSymlink == 0 {
 			continue
 		}
+		b.removeRetired(e.Name())
 		if err := b.unlink(e.Name()); err != nil {
 			b.log.Warn("remove stale module program link", "program", e.Name(), "err", err)
+		}
+	}
+}
+
+// removeRetired removes <runtime>/bin/<name> when it is a retired core link:
+// an absolute link to the retired payload outside the plugins directory. A
+// link the operator pointed elsewhere stays.
+func (b *agentBins) removeRetired(name string) {
+	for _, alias := range retiredRuntimeAliases {
+		if alias.link != name {
+			continue
+		}
+		link := filepath.Join(b.runtimeDir, "bin", name)
+		target, err := os.Readlink(link)
+		if err != nil || !filepath.IsAbs(target) || filepath.Base(target) != alias.payload || b.moduleOf(target) != "" {
+			return
+		}
+		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+			b.log.Warn("remove retired core program link", "program", name, "err", err)
 		}
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -50,19 +49,6 @@ type groupTools interface {
 	groupToolsLoop(caller, member, action string) (map[string]any, error)
 }
 
-// scriptControl manages an agent's durable scripts.
-type scriptControl interface {
-	RunOnce(agent string, in script.CreateOnce) (script.Definition, script.Run, error)
-	ScheduleScript(agent string, in script.CreateSchedule) (script.Definition, script.Run, error)
-	RerunScript(agent, id string) (script.Run, error)
-	ListScripts(agent string) ([]script.Definition, error)
-	ListScriptRuns(agent, id string) ([]script.Run, error)
-	GetScriptRun(agent, id string) (script.Run, error)
-	LogScriptRun(agent, id string) (string, error)
-	CancelScriptTarget(agent, id string) error
-	RemoveScript(agent, id string) error
-}
-
 // toolsFacade builds one agent's tools API. It deliberately depends on the
 // agent name, never on a loop engine: the same server is bound for an agent
 // whose engine has not started (and may never start) while its iteration is
@@ -75,7 +61,6 @@ type toolsFacade struct {
 	goals      goalRecorder
 	loop       loopController
 	groups     groupTools
-	scripts    scriptControl
 	// pluginResolver resolves image plugins for an agent-built image.
 	pluginResolver func() plugincaps.ExternalResolver
 }
@@ -98,7 +83,6 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	f.mailDeps(&d)
 	f.assessmentDeps(&d)
 	f.scheduleDeps(&d)
-	f.scriptDeps(&d)
 	f.groupDeps(&d)
 	if f.cfg.ModuleRoutes != nil {
 		d.ModuleRoute = func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
@@ -277,21 +261,6 @@ func (f toolsFacade) scheduleDeps(d *agentapi.Deps) {
 		}
 		return f.cfg.Schedules.Cancel(agName, id)
 	}
-}
-
-func (f toolsFacade) scriptDeps(d *agentapi.Deps) {
-	agName, s := f.agent, f.scripts
-	d.RunScriptOnce = func(in script.CreateOnce) (script.Definition, script.Run, error) { return s.RunOnce(agName, in) }
-	d.ScheduleScript = func(in script.CreateSchedule) (script.Definition, script.Run, error) {
-		return s.ScheduleScript(agName, in)
-	}
-	d.RerunScript = func(id string) (script.Run, error) { return s.RerunScript(agName, id) }
-	d.ListScripts = func() ([]script.Definition, error) { return s.ListScripts(agName) }
-	d.ListScriptRuns = func(id string) ([]script.Run, error) { return s.ListScriptRuns(agName, id) }
-	d.GetScriptRun = func(id string) (script.Run, error) { return s.GetScriptRun(agName, id) }
-	d.LogScriptRun = func(id string) (string, error) { return s.LogScriptRun(agName, id) }
-	d.CancelScriptTarget = func(id string) error { return s.CancelScriptTarget(agName, id) }
-	d.RemoveScript = func(id string) error { return s.RemoveScript(agName, id) }
 }
 
 func (f toolsFacade) groupDeps(d *agentapi.Deps) {

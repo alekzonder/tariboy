@@ -2,7 +2,7 @@ GO      ?= go
 BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
-BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-store tariboy-plugin-telegram tbox
+BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-store tariboy-plugin-telegram tbox
 MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-store:tariboy-store tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox
 SA := $(BINDIR)/tariboy
 LONG_SOCKET_TESTS := TestHostInstallDrainTimeoutRestartsRolledBackActiveVersion|TestStartupRefreshReadsCurrentWatchesAtDeliveryBoundary
@@ -56,6 +56,7 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-tasks ./cmd/tariboy-tasks
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-scripts ./cmd/tariboy-scripts
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scripts ./cmd/tariboy-module-scripts
 	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
 
 install:

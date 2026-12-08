@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -541,8 +540,8 @@ func TestGroupToolsUnavailable(t *testing.T) {
 	}
 }
 
-func TestScheduleAndScriptGated(t *testing.T) {
-	// schedule/script absent from plugins -> 404 plugin_disabled.
+func TestScheduleGated(t *testing.T) {
+	// schedule absent from plugins -> 404 plugin_disabled.
 	s := NewServer(Deps{Agent: "smoke", Plugins: []string{"whoami", "loop", "messages"},
 		CurrentIteration: func() string { return "i" }, SetDone: func(string, bool) error { return nil }})
 	rr := httptest.NewRecorder()
@@ -552,20 +551,14 @@ func TestScheduleAndScriptGated(t *testing.T) {
 	}
 }
 
-func TestScheduleAddAndScriptRun(t *testing.T) {
-	var ran string
+func TestScheduleAdd(t *testing.T) {
 	s := NewServer(Deps{
-		Agent: "smoke", Plugins: []string{"whoami", "loop", "messages", "schedule", "scripts"},
+		Agent: "smoke", Plugins: []string{"whoami", "loop", "messages", "schedule"},
 		CurrentIteration: func() string { return "i" }, SetDone: func(string, bool) error { return nil },
 		AddSchedule: func(kind, spec, to, channel, tpl string) (map[string]any, error) {
 			return map[string]any{"id": "sch-1", "kind": kind, "to": to}, nil
 		},
 		ListSchedules: func() ([]map[string]any, error) { return []map[string]any{{"id": "sch-1"}}, nil },
-		RunScriptOnce: func(in script.CreateOnce) (script.Definition, script.Run, error) {
-			ran = in.Name
-			return script.Definition{ID: "scr-1", Name: in.Name, Mode: script.ModeOnce, State: script.StateActive}, script.Run{ID: "srun-1", ScriptID: "scr-1", Status: script.RunPending}, nil
-		},
-		ListScripts: func() ([]script.Definition, error) { return []script.Definition{{ID: "scr-0", Name: "greet"}}, nil },
 	})
 	h := s.Handler()
 
@@ -574,50 +567,6 @@ func TestScheduleAddAndScriptRun(t *testing.T) {
 	h.ServeHTTP(rr, httptest.NewRequest("POST", "/tools/schedule/add", bytes.NewReader(body)))
 	if ok, res := decode(t, rr.Body.Bytes()); !ok || res["id"] != "sch-1" {
 		t.Fatalf("schedule add = %v", res)
-	}
-
-	rbody, _ := json.Marshal(map[string]any{"name": "greet", "description": "greet", "command": "echo hi"})
-	rr = httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest("POST", "/tools/script/run", bytes.NewReader(rbody)))
-	if ok, _ := decode(t, rr.Body.Bytes()); !ok || ran != "greet" {
-		t.Fatalf("script run not invoked: ran=%q", ran)
-	}
-}
-
-func TestScriptToolsCreateAndCancel(t *testing.T) {
-	var created script.CreateOnce
-	var cancelled string
-	s := NewServer(Deps{
-		Agent: "smoke", Plugins: []string{"scripts"},
-		RunScriptOnce: func(in script.CreateOnce) (script.Definition, script.Run, error) {
-			created = in
-			return script.Definition{ID: "scr-1", Agent: "smoke", Name: in.Name, Description: in.Description, Command: in.Command, Mode: script.ModeOnce, State: script.StateActive}, script.Run{ID: "srun-1", ScriptID: "scr-1", Agent: "smoke", Status: script.RunPending}, nil
-		},
-		CancelScriptTarget: func(id string) error { cancelled = id; return nil },
-	})
-	h := s.Handler()
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest("POST", "/tools/script/run", strings.NewReader(`{"name":"ci","description":"check","command":"true"}`)))
-	ok, res := decode(t, rr.Body.Bytes())
-	if !ok || rr.Code != http.StatusOK || res["script"].(map[string]any)["id"] != "scr-1" || created.Command != "true" {
-		t.Fatalf("add status=%d result=%v create=%#v", rr.Code, res, created)
-	}
-	rr = httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest("POST", "/tools/script/cancel", strings.NewReader(`{"id":"scr-1"}`)))
-	if ok, _ := decode(t, rr.Body.Bytes()); !ok || rr.Code != http.StatusOK || cancelled != "scr-1" {
-		t.Fatalf("cancel status=%d id=%q", rr.Code, cancelled)
-	}
-}
-
-func TestScriptToolsRejectActiveRemoval(t *testing.T) {
-	s := NewServer(Deps{
-		Agent: "smoke", Plugins: []string{"scripts"},
-		RemoveScript: func(string) error { return script.ErrActive },
-	})
-	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/tools/script/rm", strings.NewReader(`{"id":"scr-1"}`)))
-	if ok, res := decode(t, rr.Body.Bytes()); ok || rr.Code != http.StatusConflict || res["code"] != "script_active" {
-		t.Fatalf("remove status=%d ok=%v result=%v", rr.Code, ok, res)
 	}
 }
 

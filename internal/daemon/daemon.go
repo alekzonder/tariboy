@@ -73,6 +73,10 @@ type Options struct {
 	// plugin records and markers stay as they are. Empty follows
 	// $TARIBOY_MODULES; any other value is a start-up error.
 	Modules string
+	// exeDir replaces the directory of the daemon executable, where the
+	// daemon finds tariboy-shim, the agent command payloads and the bundled
+	// modules; test-only seam.
+	exeDir string
 
 	// onShutdownStep and serveHook are test-only seams: onShutdownStep gets the
 	// name of each shutdown step before it runs, and serveHook may wrap the
@@ -304,10 +308,16 @@ const shellEnvMarker = "TARIBOY_SHELL_ENV"
 var runtimeAliases = []struct{ payload, link string }{
 	{"tariboy-tasks", "ttasks"},
 	{"tariboy-mail", "tmail"},
+}
+
+// retiredRuntimeAliases are links an earlier daemon made to its own payload
+// and a module now owns: tscripts belongs to the scripts module, which links
+// it to its own copy of tariboy-scripts (see agentBins.sweep).
+var retiredRuntimeAliases = []struct{ payload, link string }{
 	{"tariboy-scripts", "tscripts"},
 }
 
-// installTasksAlias exposes the sibling payloads ttasks, tmail and tscripts to all
+// installTasksAlias exposes the sibling payloads ttasks and tmail to all
 // daemon children, including fresh Desktop agents before optional CLI
 // installation. The stable runtime path survives daemon handoff; explicit
 // agent PATH overrides still win. It returns the runtime bin directory, or ""

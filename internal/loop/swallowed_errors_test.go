@@ -1,55 +1,15 @@
 package loop
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/script"
 )
-
-func TestStartScriptSecretMapFailureDoesNotStartScript(t *testing.T) {
-	t.Parallel()
-	m, as, _, raw := newManager(t, &fakeRunner{})
-	st := script.NewStore(raw, time.Now)
-	m.cfg.Scripts = st
-	workdir := t.TempDir()
-	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: workdir}); err != nil {
-		t.Fatal(err)
-	}
-	marker := filepath.Join(workdir, "started")
-	_, r, err := st.CreateOnce("worker", script.CreateOnce{Name: "needs-secrets", Description: "test", Command: "touch " + marker})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.DB.Exec(`DROP TABLE secrets`); err != nil {
-		t.Fatal(err)
-	}
-
-	m.scripts.startScript(context.Background(), agent.Agent{Name: "worker", Cwd: workdir}, r)
-	m.wg.Wait()
-
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("script started without its secrets (stat err=%v)", err)
-	}
-	run, err := st.GetRun("worker", r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Status != script.RunFailed {
-		t.Fatalf("run status = %q, want %q", run.Status, script.RunFailed)
-	}
-	body, err := os.ReadFile(run.LogPath)
-	if err != nil || !strings.Contains(string(body), "load agent secrets") {
-		t.Fatalf("run log = %q (err %v), want the secrets error", body, err)
-	}
-}
 
 func TestSwapReprovisionedTreeJoinsIdentityRollbackFailure(t *testing.T) {
 	t.Parallel()

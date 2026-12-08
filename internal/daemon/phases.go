@@ -39,8 +39,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/retention"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
-	"github.com/alekzonder/tariboy/internal/scriptnotify"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
@@ -50,7 +48,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 	"github.com/alekzonder/tariboy/internal/tidy"
-	"github.com/alekzonder/tariboy/internal/toolcheck"
 	"github.com/alekzonder/tariboy/internal/userpath"
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -155,12 +152,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		}
 	}
 
-	exeDir := ""
-	if exe, err := os.Executable(); err == nil {
-		exeDir = filepath.Dir(exe)
-	} else {
-		log.Warn("resolve daemon executable", "err", err)
-	}
+	exeDir := daemonExeDir(o, log)
 	tasksBinDir, err := installTasksAlias(firstNonEmpty(exeDir, "."), p.RuntimeDir())
 	if err != nil {
 		return nil, fmt.Errorf("prepare bundled Tasks command: %w", err)
@@ -171,6 +163,22 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		}
 	}
 	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff}, nil
+}
+
+// daemonExeDir is the directory of the daemon executable, where it finds
+// tariboy-shim, the agent command payloads and the bundled modules, or "" when
+// it cannot be resolved. A test sets Options.exeDir to point the daemon at
+// real binaries.
+func daemonExeDir(o Options, log *slog.Logger) string {
+	if o.exeDir != "" {
+		return o.exeDir
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		log.Warn("resolve daemon executable", "err", err)
+		return ""
+	}
+	return filepath.Dir(exe)
 }
 
 // coreParts are the store and what every later phase shares through it.
@@ -496,7 +504,6 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		bins:   newAgentBins(p, log),
 	}
 	pl.bins.sweep()
-	toolcheck.SetActivePrograms(pl.bins.active)
 	pl.host = plugins.NewHost(plugins.HostConfig{
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
@@ -517,12 +524,11 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 // managerParts are the loop manager, the stores it drives, and the registry
 // context the API and the Store auto-builder dispatch commands through.
 type managerParts struct {
-	manager         *loop.Manager
-	schedules       *schedule.Store
-	scriptPublisher *scriptnotify.Publisher
-	maint           *maintenance.Service
-	reg             *registry.Registry
-	cctx            *registry.Ctx
+	manager   *loop.Manager
+	schedules *schedule.Store
+	maint     *maintenance.Service
+	reg       *registry.Registry
+	cctx      *registry.Ctx
 	// srv is the API server; serve binds its listeners.
 	srv *api.Server
 }
@@ -531,8 +537,6 @@ type managerParts struct {
 func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, pl *pluginParts) *managerParts {
 	log, p, st := proc.log, proc.paths, c.st
 	schedStore := schedule.NewStore(st, time.Now)
-	scriptStore := script.NewStore(st, time.Now)
-	scriptPublisher := scriptnotify.New(st.DB, c.mail, time.Now, log)
 	groupProv := groups.NewProvisioner(groups.ProvisionerConfig{
 		Groups:    groups.NewStore(st, time.Now),
 		Agents:    c.agents,
@@ -593,12 +597,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		AgentsDir: p.AgentsDir(), RuntimeDir: p.RuntimeDir(),
 		ShimBin:  firstNonEmpty(os.Getenv("TARIBOY_SHIM_BIN"), filepath.Join(firstNonEmpty(proc.exeDir, "."), "tariboy-shim")),
 		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail, Assessments: c.assessments,
-		Schedules: schedStore, Scripts: scriptStore, ScriptResults: scriptPublisher, Emit: c.hub.Emit, Proxy: px.proxy,
-		// `tariboy update` and `daemon restart` write the marker before they
-		// stop this daemon; then the next daemon adopts the script runs.
-		ScriptHandoff: handoffMarked(p),
-		ModuleRoutes:  pl.modules.gateway.ServeAgent,
-		Groups:        groupProv,
+		Schedules: schedStore, Emit: c.hub.Emit, Proxy: px.proxy,
+		ModuleRoutes: pl.modules.gateway.ServeAgent,
+		Groups:       groupProv,
 		CodexApproval: func() string {
 			v, _, err := st.ConfigGet(harness.CodexApprovalConfigKey)
 			if err != nil {
@@ -675,7 +676,8 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 
 	cctx := &registry.Ctx{
 		Store: st, Log: log, BaseDir: p.Base, Socket: p.Socket(), HTTPAddr: o.HTTPAddr,
-		Version: version.Version, StartedAt: time.Now(), Control: manager, Scripts: manager, Mail: c.mail, Plugins: pl.host,
+		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
+		AgentPrograms:  pl.bins.active,
 		Modules:        modData,
 		Groups:         groupProv,
 		Assessments:    c.assessments,
@@ -698,7 +700,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	srv := api.NewServer(reg, cctx)
 	serverRoutes.set(srv)
 	return &managerParts{
-		manager: manager, schedules: schedStore, scriptPublisher: scriptPublisher,
+		manager: manager, schedules: schedStore,
 		maint: maint, reg: reg, cctx: cctx, srv: srv,
 	}
 }
@@ -838,7 +840,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	wg.Go(func() { px.ingester.Run(gctx) })
 	wg.Go(func() { tk.publisher.Run(gctx) })
 	wg.Go(func() { tk.goal.Run(gctx) })
-	wg.Go(func() { mg.scriptPublisher.Run(gctx) })
 	wg.Go(func() {
 		runWorkflowObservationReconciler(gctx, tk.service, tk.ingress.C(), workflowObservationReconcileInterval, log)
 	})

@@ -198,7 +198,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		return path
 	}
 	bin := filepath.Join(p.RuntimeDir(), "bin")
-	for _, name := range []string{"ttasks", "tmail", "tscripts", "tariboy", "tariboy-mail"} {
+	for _, name := range []string{"ttasks", "tmail", "tariboy", "tariboy-mail"} {
 		if err := b.link(name, file("mod", name)); err == nil {
 			t.Errorf("link(%s) = nil, want a refusal of a core name", name)
 		}
@@ -234,6 +234,36 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	}
 	if b.active("tmod") {
 		t.Fatal("swept program still active")
+	}
+}
+
+// The tscripts link an earlier daemon made to its own tariboy-scripts payload
+// is removed at start, so the scripts module can link its program; a link
+// the operator pointed elsewhere stays.
+func TestAgentBinsSweepRemovesRetiredCoreLink(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		target string
+		kept   bool
+	}{
+		{"/opt/tariboy/tariboy-scripts", false},
+		{"/usr/local/bin/my-scripts", true},
+		{"tariboy-scripts", true}, // relative: not a link the daemon made
+	} {
+		p := paths.New(testutil.ShortDir(t))
+		b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		bin := filepath.Join(p.RuntimeDir(), "bin")
+		if err := os.MkdirAll(bin, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(c.target, filepath.Join(bin, "tscripts")); err != nil {
+			t.Fatal(err)
+		}
+		b.sweep()
+		_, err := os.Lstat(filepath.Join(bin, "tscripts"))
+		if kept := err == nil; kept != c.kept {
+			t.Errorf("tscripts -> %s kept = %v, want %v", c.target, kept, c.kept)
+		}
 	}
 }
 

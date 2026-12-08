@@ -18,9 +18,10 @@ DPID=""
 trap '"$BIN/tariboy" --socket "$SOCK" agent kill worker >/dev/null 2>&1 || true; kill "${DPID:-}" 2>/dev/null || true; wait "${DPID:-}" 2>/dev/null || true; rm -rf "$BASE" "$RUNTIME"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Compile the current source without modifying workspace artifacts.
+# Compile the current source without modifying workspace artifacts. The
+# bundled scripts module sits beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 
@@ -148,7 +149,18 @@ TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks list --queue AGT --sort prior
 [ "$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks list --subtree "$OPS_KEY")" = "no tasks match" ] || fail "agent list --subtree exposed an invisible tree"
 
 echo "--- tscripts runs, schedules, reruns and removes agent scripts"
-test "$(readlink "$RUNTIME/bin/tscripts")" = "$BIN/tariboy-scripts" || fail "runtime alias tscripts does not select the bundled payload"
+# The scripts module links tscripts to its own copy of tariboy-scripts once
+# it serves.
+for _ in $(seq 1 200); do
+  case "$(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || true)" in
+    "$BASE/plugins/scripts/"*/tariboy-scripts) break ;;
+  esac
+  sleep 0.1
+done
+case "$(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || true)" in
+  "$BASE/plugins/scripts/"*/tariboy-scripts) ;;
+  *) fail "tscripts is not the scripts module's program: $(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || echo missing)" ;;
+esac
 tscripts() { TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$RUNTIME/bin/tscripts" "$@"; }
 # jget EXPR prints a Python expression over the JSON document d on stdin.
 jget() { python3 -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }

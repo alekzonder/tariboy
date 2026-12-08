@@ -10,7 +10,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/script"
 )
 
 var updateWorkflowsGolden = flag.Bool("update-workflows-golden", false, "rewrite testdata/workflows_responses.golden.json")
@@ -108,29 +107,14 @@ func writeRichWorkflowSource(t *testing.T) string {
 	return dir
 }
 
-// scriptsFixture serves the fake script control for the agent alice with no
-// scripts yet.
-func scriptsFixture(t *testing.T) (*registry.Ctx, *fakeScriptControl) {
+// aliceFixture is a context with the agent alice.
+func aliceFixture(t *testing.T) *registry.Ctx {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeScriptControl{definitions: map[string]script.Definition{}, runs: map[string][]script.Run{}}
-	c.Scripts = fake
-	return c, fake
-}
-
-// addFinishedRun records a finished run with a pid and an exit code for the
-// script id and makes it the script's latest run.
-func addFinishedRun(fake *fakeScriptControl, id string) {
-	pid, code := 4242, 3
-	run := script.Run{ID: "srun-done", ScriptID: id, Agent: "alice", Status: script.RunFailed, PID: &pid, ExitCode: &code,
-		CreatedAt: "2026-07-14T10:00:00Z", StartedAt: "2026-07-14T10:00:01Z", FinishedAt: "2026-07-14T10:00:02Z", LogPath: "/logs/srun-done.log"}
-	fake.runs[id] = append([]script.Run{run}, fake.runs[id]...)
-	definition := fake.definitions[id]
-	definition.LatestRun = &run
-	fake.definitions[id] = definition
+	return c
 }
 
 // addGoldenSchedule stores one cron schedule for alice at a fixed clock.
@@ -142,8 +126,8 @@ func addGoldenSchedule(t *testing.T, c *registry.Ctx) {
 	}
 }
 
-// Catches a typed workflow, script or schedule response changing the JSON a
-// client sees: the set of keys, their JSON types, and their values must match
+// Catches a typed workflow or schedule response changing the JSON a client
+// sees: the set of keys, their JSON types, and their values must match
 // the recorded responses.
 func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
@@ -175,23 +159,9 @@ func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 	}
 	call(c, "workflow.validate invalid", "workflow.validate", registry.Params{"path": demo})
 
-	sc, fake := scriptsFixture(t)
-	call(sc, "script.ls empty", "script.ls", registry.Params{"name": "alice"})
-	call(sc, "script.run", "script.run", registry.Params{"name": "alice", "script_name": "check", "description": "check repo", "command": "make check"})
-	addFinishedRun(fake, "scr-1")
-	call(sc, "script.ls latest run", "script.ls", registry.Params{"name": "alice"})
-	call(sc, "script.runs", "script.runs", registry.Params{"name": "alice", "id": "scr-1"})
-	call(sc, "script.run-get finished", "script.run-get", registry.Params{"name": "alice", "id": "srun-done"})
-	call(sc, "script.run-get pending", "script.run-get", registry.Params{"name": "alice", "id": "srun-1"})
-	call(sc, "script.logs", "script.logs", registry.Params{"name": "alice", "id": "srun-done"})
-	call(sc, "script.rerun", "script.rerun", registry.Params{"name": "alice", "id": "scr-1"})
-	call(sc, "script.cancel", "script.cancel", registry.Params{"name": "alice", "id": "scr-1"})
-	definition := fake.definitions["scr-1"]
-	definition.State = script.StateCancelled
-	fake.definitions["scr-1"] = definition
-	call(sc, "script.rm", "script.rm", registry.Params{"name": "alice", "id": "scr-1"})
-	call(sc, "script.schedule", "script.schedule", registry.Params{"name": "alice", "script_name": "poll", "description": "poll repo", "command": "make poll", "interval_seconds": 60, "quiet_exit": 111})
-
+	// The script.* answers are the scripts module's; its own golden test
+	// (internal/modules/scripts) keeps the entries this file had.
+	sc := aliceFixture(t)
 	call(sc, "schedule.ls empty", "schedule.ls", registry.Params{"name": "alice"})
 	addGoldenSchedule(t, sc)
 	call(sc, "schedule.ls", "schedule.ls", registry.Params{"name": "alice"})
@@ -200,23 +170,13 @@ func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 
 func init() { typedCallSets["workflows"] = workflowsTypedCalls }
 
-// workflowsTypedCalls serves two workflow sources, the fake script control
-// for alice with a finished run of an inactive script scr-1, and one cron
-// schedule.
+// workflowsTypedCalls serves two workflow sources and one cron schedule of
+// alice.
 func workflowsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 	c := workflowCtx(t)
 	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeScriptControl{definitions: map[string]script.Definition{}, runs: map[string][]script.Run{}}
-	c.Scripts = fake
-	if _, err := h(t, "script.run")(c, registry.Params{"name": "alice", "script_name": "check", "description": "check repo", "command": "make check"}); err != nil {
-		t.Fatal(err)
-	}
-	addFinishedRun(fake, "scr-1")
-	definition := fake.definitions["scr-1"]
-	definition.State = script.StateCancelled
-	fake.definitions["scr-1"] = definition
 	addGoldenSchedule(t, c)
 	demo := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	rich := writeRichWorkflowSource(t)
@@ -238,16 +198,6 @@ func workflowsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 		{"GET", "/api/workflow-images/{name}/{tag}", "/api/workflow-images/rich/0.1.0", nil},
 		{"DELETE", "/api/workflow-images/{name}/{tag}", "/api/workflow-images/demo/latest", nil},
 		{"DELETE", "/api/workflow-images/{name}/{tag}", "/api/workflow-images/demo/1.0.0", nil},
-		{"GET", "/api/agents/{name}/scripts", "/api/agents/alice/scripts", nil},
-		{"GET", "/api/agents/{name}/scripts/{id}/runs", "/api/agents/alice/scripts/scr-1/runs", nil},
-		{"GET", "/api/agents/{name}/script-runs/{id}", "/api/agents/alice/script-runs/srun-done", nil},
-		{"GET", "/api/agents/{name}/script-runs/{id}", "/api/agents/alice/script-runs/srun-1", nil},
-		{"GET", "/api/agents/{name}/script-runs/{id}/logs", "/api/agents/alice/script-runs/srun-done/logs", nil},
-		{"POST", "/api/agents/{name}/scripts/{id}/rerun", "/api/agents/alice/scripts/scr-1/rerun", nil},
-		{"POST", "/api/agents/{name}/script-targets/{id}/cancel", "/api/agents/alice/script-targets/scr-1/cancel", nil},
-		{"DELETE", "/api/agents/{name}/scripts/{id}", "/api/agents/alice/scripts/scr-1", nil},
-		{"POST", "/api/agents/{name}/scripts/run", "/api/agents/alice/scripts/run", map[string]any{"script_name": "once", "description": "once", "command": "true"}},
-		{"POST", "/api/agents/{name}/scripts/schedule", "/api/agents/alice/scripts/schedule", map[string]any{"script_name": "poll", "description": "poll repo", "command": "make poll", "interval_seconds": 60}},
 		{"GET", "/api/agents/{name}/schedules", "/api/agents/alice/schedules", nil},
 		{"GET", "/api/agents/{name}/schedules", "/api/agents/nobody-else/schedules", nil},
 	}
