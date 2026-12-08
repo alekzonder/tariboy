@@ -149,7 +149,7 @@ func TestServeTerminalCrossOrigin(t *testing.T) {
 	srv := NewServer(registry.New(), &registry.Ctx{
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Control: ctrl,
 	})
-	ts := httptest.NewServer(AuthMiddleware("tok", srv.Handler()))
+	ts := httptest.NewServer(AuthMiddleware("tok", nil, srv.Handler()))
 	t.Cleanup(ts.Close)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

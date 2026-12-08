@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"errors"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -82,5 +84,32 @@ func TestRegistryCommandsEmptyForProtocol1(t *testing.T) {
 	cmds, groups, err := RegistryCommands(plugins.Manifest{Name: "telegram", ProtocolVersion: 1})
 	if err != nil || len(cmds) != 0 || len(groups) != 0 {
 		t.Fatalf("protocol 1 = %v %v %v", cmds, groups, err)
+	}
+}
+
+// A command's http.max_body_bytes bounds its JSON body as a core command's
+// route limit does: a larger body is 413 too_large before the module is called.
+func TestCommandBodyLimitComesFromTheManifest(t *testing.T) {
+	t.Parallel()
+	body := `{"count":1}` + strings.Repeat(" ", 64-len(`{"count":1}`))
+	limited := testManifest("mod")
+	limited.API.Commands[1].HTTP.MaxBodyBytes = 16
+	hs := newHarness(t)
+	mod := hs.activate(t, limited)
+	rr := hs.do("POST", "/api/mod/items", body, nil)
+	if rr.Code != http.StatusRequestEntityTooLarge || errorCode(t, rr.Body.Bytes()) != "too_large" {
+		t.Fatalf("64-byte body with a 16-byte limit = %d %s, want 413 too_large", rr.Code, rr.Body)
+	}
+	if calls := mod.Calls(); len(calls) != 0 {
+		t.Fatalf("the module was called: %+v", calls)
+	}
+
+	plain := newHarness(t)
+	mod = plain.activate(t, testManifest("mod"))
+	if rr := plain.do("POST", "/api/mod/items", body, nil); rr.Code != http.StatusOK {
+		t.Fatalf("64-byte body without a limit = %d %s, want 200", rr.Code, rr.Body)
+	}
+	if calls := mod.Calls(); len(calls) != 1 {
+		t.Fatalf("module calls = %d, want 1", len(calls))
 	}
 }

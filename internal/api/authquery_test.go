@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 func TestAuthQueryTokenScopedToEvents(t *testing.T) {
@@ -12,7 +14,7 @@ func TestAuthQueryTokenScopedToEvents(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	h := AuthMiddleware("sekret", next)
+	h := AuthMiddleware("sekret", nil, next)
 
 	// SSE path with a query token → allowed (EventSource cannot set a header).
 	rr := httptest.NewRecorder()
@@ -65,5 +67,39 @@ func TestAuthQueryTokenScopedToEvents(t *testing.T) {
 	h.ServeHTTP(rr, httptest.NewRequest("GET", "/api/tasks/ws?token=sekret", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("tasks ws?token= = %d, want 200", rr.Code)
+	}
+}
+
+// A stream raw route of an active module accepts the bearer as ?token= like
+// the core's own stream routes; another gateway route does not.
+func TestAuthQueryTokenOnGatewayStreamRoutes(t *testing.T) {
+	t.Parallel()
+	srv := gatewayTestServer(t, registry.New())
+	srv.SetGateway(fakeGateway{
+		paths:  map[string]bool{"/api/demo/ws": true, "/api/demo/other": true},
+		stream: map[string]bool{"/api/demo/ws": true},
+	})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	h := AuthMiddleware("sekret", srv.gatewayStreamRoute, next)
+	cases := []struct {
+		path string
+		want int
+	}{
+		{"/api/demo/ws?token=sekret", http.StatusOK},
+		{"/api/demo/ws?token=nope", http.StatusUnauthorized},
+		{"/api/demo/other?token=sekret", http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest("GET", c.path, nil))
+		if rr.Code != c.want {
+			t.Errorf("GET %s = %d, want %d", c.path, rr.Code, c.want)
+		}
+	}
+	srv.SetGateway(nil)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest("GET", "/api/demo/ws?token=sekret", nil))
+	if rr.Code != http.StatusUnauthorized {
+		t.Errorf("without a gateway GET /api/demo/ws?token= = %d, want 401", rr.Code)
 	}
 }

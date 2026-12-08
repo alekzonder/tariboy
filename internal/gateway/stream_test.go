@@ -1,0 +1,193 @@
+package gateway
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/coder/websocket"
+)
+
+// streamManifest is testManifest("demo") with a stream raw route
+// GET /api/demo/ws beside its plain raw route.
+func streamManifest() plugins.Manifest {
+	m := testManifest("demo")
+	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/demo/ws", Stream: true})
+	return m
+}
+
+// echoModule is a module whose GET /api/demo/ws is a WebSocket that echoes
+// every message. It records the identity headers and the query of the
+// handshake it saw.
+type echoModule struct {
+	mu     sync.Mutex
+	header http.Header
+	query  string
+}
+
+func (m *echoModule) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/demo/ws" {
+		http.NotFound(w, r)
+		return
+	}
+	m.mu.Lock()
+	m.header, m.query = r.Header.Clone(), r.URL.RawQuery
+	m.mu.Unlock()
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	for {
+		typ, data, err := ws.Read(r.Context())
+		if err != nil {
+			return
+		}
+		if err := ws.Write(r.Context(), typ, data); err != nil {
+			return
+		}
+	}
+}
+
+func (m *echoModule) seen() (http.Header, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.header, m.query
+}
+
+// streamGateway serves mod on a unix socket and returns a gateway with the
+// stream manifest active, served by an httptest server, and the function that
+// stops the module and removes its socket.
+func streamGateway(t *testing.T, mod http.Handler) (*Gateway, *httptest.Server, func()) {
+	t.Helper()
+	sock, stop := unixModule(t, mod)
+	gw := New(registry.New(), NewSocketBackend(func(string) (string, bool) { return sock, true }),
+		func() string { return testPrincipal }, nil, nil)
+	must(t, gw.Activate(streamManifest()))
+	ts := httptest.NewServer(gw)
+	t.Cleanup(ts.Close)
+	return gw, ts, stop
+}
+
+func wsURL(ts *httptest.Server, path string) string {
+	return "ws" + strings.TrimPrefix(ts.URL, "http") + path
+}
+
+func TestStreamRouteUpgradesThroughTheGateway(t *testing.T) {
+	t.Parallel()
+	mod := &echoModule{}
+	_, ts, _ := streamGateway(t, mod)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, wsURL(ts, "/api/demo/ws?after=3&token=sekret"), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer sekret"}, "X-Tariboy-Caller": {"agent"}},
+	})
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("dial through the gateway: %v (status %d)", err, status)
+	}
+	defer ws.CloseNow()
+	if err := ws.Write(ctx, websocket.MessageText, []byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	typ, data, err := ws.Read(ctx)
+	if err != nil || typ != websocket.MessageText || string(data) != "ping" {
+		t.Fatalf("echo = %v %q %v, want text ping", typ, data, err)
+	}
+	header, query := mod.seen()
+	if header.Get(modproto.HeaderCaller) != "operator" || header.Get(modproto.HeaderPrincipal) != testPrincipal {
+		t.Fatalf("identity headers = %v", header)
+	}
+	if header.Get("Authorization") != "" {
+		t.Fatalf("the module saw the daemon credentials: %v", header)
+	}
+	if strings.Contains(query, "token") || query != "after=3" {
+		t.Fatalf("module query = %q, want after=3 without token", query)
+	}
+	_ = ws.Close(websocket.StatusNormalClosure, "")
+}
+
+// A module that closes the stream after the upgrade closes it for the client
+// with the module's close status.
+func TestStreamRouteCloseFromTheModuleReachesTheClient(t *testing.T) {
+	t.Parallel()
+	_, ts, _ := streamGateway(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		_ = ws.Close(websocket.StatusGoingAway, "module stops")
+	}))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL(ts, "/api/demo/ws"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if _, _, err := ws.Read(ctx); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Fatalf("read after the module closed = %v, want close status %d", err, websocket.StatusGoingAway)
+	}
+}
+
+func TestStreamRouteAnswers503WhenTheModuleIsGone(t *testing.T) {
+	t.Parallel()
+	_, ts, stop := streamGateway(t, &echoModule{})
+	stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, wsURL(ts, "/api/demo/ws"), nil)
+	if err == nil {
+		ws.CloseNow()
+		t.Fatal("handshake succeeded with the module gone")
+	}
+	if resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("handshake answer = %v (%v), want 503", resp, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if code := errorCode(t, body); code != modproto.CodeModuleUnavailable {
+		t.Fatalf("code = %q, want %s", code, modproto.CodeModuleUnavailable)
+	}
+}
+
+func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T) {
+	t.Parallel()
+	gw := New(registry.New(), NewHandlerBackend(func(string) (http.Handler, bool) { return nil, false }),
+		func() string { return testPrincipal }, nil, nil)
+	req := func(method, path string) *http.Request { return httptest.NewRequest(method, path, nil) }
+	if gw.StreamRoute(req("GET", "/api/demo/ws")) {
+		t.Fatal("StreamRoute true before any module is active")
+	}
+	must(t, gw.Activate(streamManifest()))
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/demo/ws", true},
+		{"GET", "/api/demo/ws?token=x", true},
+		{"POST", "/api/demo/ws", false},
+		{"GET", "/api/demo/bob/download", false}, // a raw route without stream
+		{"GET", "/api/demo/bob/items", false},    // a command route
+		{"GET", "/api/other/ws", false},
+	}
+	for _, c := range cases {
+		if got := gw.StreamRoute(req(c.method, c.path)); got != c.want {
+			t.Errorf("StreamRoute(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+	gw.Deactivate("demo")
+	if gw.StreamRoute(req("GET", "/api/demo/ws")) {
+		t.Fatal("StreamRoute true after Deactivate")
+	}
+}

@@ -171,7 +171,7 @@ shortened.
 | `mail.send` | Optional; needs the `mail.send` permission. |
 | `api.commands` | Operator commands. See [Commands](#commands). |
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
-| `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. |
+| `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`. |
@@ -193,7 +193,7 @@ A command is the serializable part of a registry command:
 | `path` | Dotted command path, unique in the manifest, for example `script.ls`. Its parent group must exist in the core or in `api.groups`. |
 | `summary`, `help` | One-line and long description. `summary` is required. |
 | `args` | `name`, `type` (`string`, `bool`, `int`, `integer_list`, `secret_file`, `json_object`), and optional `flag`, `short`, `default`, `required`, `repeatable`, `rest`, `help`, `schema`. |
-| `http` | Required: `method` and a `path` under `/api/`, with `{name}` wildcards. |
+| `http` | Required: `method` and a `path` under `/api/`, with `{name}` wildcards. Optional `max_body_bytes` limits the JSON body; `0` or absent keeps the default of 1 MiB, and a negative value is rejected. |
 | `result_schema` | Required: an OpenAPI schema with `$ref` to a component. |
 | `schemas` | The component schemas the result reaches, by name. |
 | `cli_hidden` | Hides the command from the CLI. |
@@ -326,7 +326,8 @@ For an operator command, the core:
    the `token` query parameter;
 2. validates and converts them as for a core command: a missing argument is
    `400 missing_param`, a wrong type `400 invalid_param`, a bad body
-   `400 bad_json`, and the module is not called;
+   `400 bad_json`, a body over the limit (`http.max_body_bytes`, or 1 MiB)
+   `413 too_large`, and the module is not called;
 3. sends `POST /commands/<path>` with the body `{"params": {...}}`,
    `Content-Type: application/json` and the identity headers, and no other
    client header;
@@ -342,6 +343,25 @@ A raw route is reverse-proxied with the same method, path and query (without
 `token`) and the client's headers, less hop-by-hop headers, `X-Forwarded-*`,
 `Authorization`, `Cookie` and `X-Tariboy-*`. The response streams to the
 client as the module writes it.
+
+A raw route declared with `stream: true` is a stream route. For it the core
+does what it does for its own stream routes:
+
+- on the bearer-authenticated TCP listener it accepts the daemon token as the
+  `token` query parameter, because the browser `WebSocket` and `EventSource`
+  APIs cannot set an `Authorization` header. The module never sees the
+  parameter;
+- before the request reaches the gateway, it refuses an unauthenticated
+  request whose browser `Origin` the loopback listener does not allow with
+  `403 forbidden_origin`, the rule of the core's WebSocket routes. The module
+  cannot tell whether the request was authenticated, so the core checks;
+- it passes a `101 Switching Protocols` answer and the two-way stream after
+  it. Either side closing the connection closes the other.
+
+A raw route without `stream` gets neither the query token nor the `Origin`
+check. A stream that is open when its module is deactivated or stops ends
+when the module's connection closes; a new request gets the answers in
+[Timeouts and errors](#timeouts-and-errors).
 
 An agent route arrives on the agent's [tools
 socket](/docs/architecture#system-context-and-trust-boundaries). Routes the

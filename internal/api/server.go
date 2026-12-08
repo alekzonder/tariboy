@@ -967,7 +967,7 @@ func (s *Server) ServeTCP(addr, authToken string) error {
 // BindTCP binds the bearer-authenticated TCP listener and returns the function
 // that serves it.
 func (s *Server) BindTCP(addr, authToken string) (func() error, error) {
-	handler := corsMiddleware(AuthMiddleware(authToken, s.Handler()))
+	handler := corsMiddleware(AuthMiddleware(authToken, s.gatewayStreamRoute, s.Handler()))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err

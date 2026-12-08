@@ -3,6 +3,7 @@ package plugins
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -94,6 +95,8 @@ func TestManifestV2Rejects(t *testing.T) {
 		"command no result schema": func(m *Manifest) { m.API.Commands[0].ResultSchema = nil },
 		"command schema no ref":    func(m *Manifest) { m.API.Commands[0].ResultSchema = map[string]any{"type": "object"} },
 		"command bad arg type":     func(m *Manifest) { m.API.Commands[0].Args[0].Type = "float" },
+		"negative max body bytes":  func(m *Manifest) { m.API.Commands[0].HTTP.MaxBodyBytes = -1 },
+		"stream route not GET":     func(m *Manifest) { m.API.RawRoutes[0].Method, m.API.RawRoutes[0].Stream = "POST", true },
 		"agent route outside":      func(m *Manifest) { m.API.AgentRoutes[0].Path = "/api/script/run" },
 		"agent route no cap":       func(m *Manifest) { m.API.AgentRoutes[0].Capability = "other" },
 		"raw route outside api":    func(m *Manifest) { m.API.RawRoutes[0].Path = "/tools/x" },
@@ -119,6 +122,37 @@ func TestManifestV2Accepts(t *testing.T) {
 	m.Types = []string{"tool"}
 	if err := m.Validate(); err != nil {
 		t.Fatalf("rejected: %v", err)
+	}
+}
+
+// A raw route's stream flag and a command route's max_body_bytes survive
+// ParseManifest; both are optional and absent by default.
+func TestManifestV2StreamAndBodyLimitRoundTrip(t *testing.T) {
+	t.Parallel()
+	if m := specModule(t); m.API.RawRoutes[0].Stream || m.API.Commands[0].HTTP.MaxBodyBytes != 0 {
+		t.Fatalf("defaults = %+v %+v", m.API.RawRoutes[0], m.API.Commands[0].HTTP)
+	}
+	src := specModule(t)
+	src.API.RawRoutes = append(src.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/scripts/ws", Stream: true})
+	src.API.Commands[0].HTTP.MaxBodyBytes = 524288
+	b, err := json.Marshal(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"stream":true`, `"max_body_bytes":524288`} {
+		if !strings.Contains(string(b), field) {
+			t.Fatalf("manifest JSON lacks %s: %s", field, b)
+		}
+	}
+	m, err := ParseManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("rejected: %v", err)
+	}
+	if !m.API.RawRoutes[1].Stream || m.API.RawRoutes[0].Stream || m.API.Commands[0].HTTP.MaxBodyBytes != 524288 {
+		t.Fatalf("round trip = %+v %+v", m.API.RawRoutes, m.API.Commands[0].HTTP)
 	}
 }
 
