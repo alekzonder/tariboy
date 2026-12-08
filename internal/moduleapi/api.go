@@ -1,0 +1,166 @@
+// Package moduleapi is the API the daemon offers to modules under
+// /api/module/v1/. A module authenticates with its per-life plugin token; each
+// route needs a permission the module declared in its manifest. The package
+// depends on small interfaces, so it imports neither the loop nor the daemon.
+package moduleapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+)
+
+// Sender is the slice of the mail service the module API needs.
+type Sender interface {
+	Send(mail.Letter) ([]mail.Letter, error)
+}
+
+// AgentReader reads the agent projection a module may see.
+type AgentReader interface {
+	ListAgents() ([]modproto.AgentView, error)
+	// GetAgent returns false, with a nil error, for an unknown agent.
+	GetAgent(name string) (modproto.AgentView, bool, error)
+}
+
+// RuntimeFunc builds the launch environment of an agent. Task 6 serves it.
+type RuntimeFunc func(agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error)
+
+// EventReader reads the event log. Task 7 serves it.
+type EventReader interface {
+	Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error)
+}
+
+// Handover pages the legacy tables a module takes over. Task 7 serves it.
+type Handover interface {
+	Rows(table string) ([]map[string]any, bool, error)
+	Done(table, module string) error
+}
+
+// Config holds the dependencies of the API. A nil dependency makes the
+// routes that need it answer 503 unavailable.
+type Config struct {
+	Tokens   *plugins.TokenRegistry
+	Mail     Sender
+	Agents   AgentReader
+	Runtime  RuntimeFunc
+	Events   EventReader
+	Handover Handover
+	Log      *slog.Logger
+}
+
+// API serves /api/module/v1/.
+type API struct {
+	cfg Config
+	mux *http.ServeMux
+}
+
+// New builds the API and its router from the route table.
+func New(cfg Config) *API {
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	a := &API{cfg: cfg, mux: http.NewServeMux()}
+	for _, rt := range routes {
+		a.mux.HandleFunc(rt.method+" "+rt.pattern(), a.guard(rt))
+	}
+	return a
+}
+
+// route is one entry of the route table. The router and the OpenAPI document
+// both read it, so a later task adds a route by adding one entry.
+type route struct {
+	method string
+	// path is relative to modproto.APIPrefix; {name} marks a wildcard.
+	path string
+	// permission is the manifest permission the route needs.
+	permission string
+	summary    string
+	operation  string
+	handler    func(*API, http.ResponseWriter, *http.Request, plugins.Identity)
+	// request is a zero value of the body type, or nil.
+	request any
+	// result is a zero value of the result type; list tells the result is an
+	// array of it.
+	result any
+	list   bool
+}
+
+func (rt route) pattern() string { return modproto.APIPrefix + rt.path }
+
+func (rt route) resultType() reflect.Type { return reflect.TypeOf(rt.result) }
+
+// routes is the route table of module API version 1.
+var routes = []route{
+	{method: http.MethodPost, path: "mail/send", permission: modproto.PermMailSend,
+		summary: "Send a letter as the module", operation: "mail.send",
+		handler: (*API).sendMail, request: modproto.MailSendRequest{}, result: mail.MailSendResult{}},
+	{method: http.MethodGet, path: "agents", permission: modproto.PermAgentsRead,
+		summary: "List agents", operation: "agents.list",
+		handler: (*API).listAgents, result: modproto.AgentView{}, list: true},
+	{method: http.MethodGet, path: "agents/{name}", permission: modproto.PermAgentsRead,
+		summary: "Get one agent", operation: "agents.get",
+		handler: (*API).getAgent, result: modproto.AgentView{}},
+}
+
+// ServeHTTP routes a request below modproto.APIPrefix.
+func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if _, pattern := a.mux.Handler(r); pattern == "" {
+		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown module API route "+r.Method+" "+r.URL.Path)
+		return
+	}
+	a.mux.ServeHTTP(w, r)
+}
+
+// guard authenticates the call and checks the route permission, then runs the
+// handler.
+func (a *API) guard(rt route) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := a.authenticate(w, r, rt.permission)
+		if !ok {
+			return
+		}
+		rt.handler(a, w, r, id)
+	}
+}
+
+// token extracts the plugin token from Authorization: Bearer or X-Plugin-Token.
+func token(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return strings.TrimSpace(h[len("Bearer "):])
+	}
+	return strings.TrimSpace(r.Header.Get("X-Plugin-Token"))
+}
+
+func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission string) (plugins.Identity, bool) {
+	if a.cfg.Tokens == nil {
+		unavailable(w, "module API tokens")
+		return plugins.Identity{}, false
+	}
+	id, ok := a.cfg.Tokens.Resolve(token(r))
+	if !ok {
+		api.WriteErr(w, http.StatusUnauthorized, "unauthorized", "invalid module token")
+		return plugins.Identity{}, false
+	}
+	if id.Protocol != modproto.ProtocolV2 {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "plugin "+id.Name+" is not a protocol 2 module")
+		return plugins.Identity{}, false
+	}
+	if !slices.Contains(id.Permissions, permission) {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare "+permission)
+		return plugins.Identity{}, false
+	}
+	return id, true
+}
+
+func unavailable(w http.ResponseWriter, what string) {
+	api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", what+" is not available")
+}

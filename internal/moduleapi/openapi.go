@@ -1,0 +1,95 @@
+package moduleapi
+
+import (
+	"reflect"
+	"regexp"
+	"strings"
+
+	"github.com/alekzonder/tariboy/internal/apischema"
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+var wildcard = regexp.MustCompile(`\{([^}]+)\}`)
+
+// OpenAPI describes the module API as an OpenAPI 3 document built from the
+// route table. Each operation carries its permission in x-permission.
+func OpenAPI() map[string]any {
+	paths := map[string]any{}
+	components := map[string]any{}
+	for _, rt := range routes {
+		path := modproto.APIPrefix + rt.path
+		result, schemas := apischema.ResultSchemas(rt.resultType())
+		merge(components, schemas)
+		if rt.list {
+			result = map[string]any{"type": "array", "items": result}
+		}
+		op := map[string]any{
+			"summary":      rt.summary,
+			"operationId":  rt.operation,
+			"x-permission": rt.permission,
+			"security":     []any{map[string]any{"bearerAuth": []any{}}},
+			"responses": map[string]any{
+				"200":     response("Success", resultEnvelope(result)),
+				"default": response("Typed error", errorEnvelope()),
+			},
+		}
+		if params := pathParams(rt.path); len(params) > 0 {
+			op["parameters"] = params
+		}
+		if rt.request != nil {
+			body, schemas := apischema.ResultSchemas(reflect.TypeOf(rt.request))
+			merge(components, schemas)
+			op["requestBody"] = map[string]any{"required": true,
+				"content": map[string]any{"application/json": map[string]any{"schema": body}}}
+		}
+		entry, _ := paths[path].(map[string]any)
+		if entry == nil {
+			entry = map[string]any{}
+			paths[path] = entry
+		}
+		entry[strings.ToLower(rt.method)] = op
+	}
+	return map[string]any{
+		"openapi": "3.0.3",
+		"info":    map[string]any{"title": "tariboyd module API", "version": "v1"},
+		"paths":   paths,
+		"components": map[string]any{
+			"schemas": components,
+			"securitySchemes": map[string]any{"bearerAuth": map[string]any{
+				"type": "http", "scheme": "bearer",
+				"description": "The per-life plugin token; X-Plugin-Token is accepted as well."}},
+		},
+	}
+}
+
+func merge(into map[string]any, schemas map[string]map[string]any) {
+	for name, s := range schemas {
+		into[name] = s
+	}
+}
+
+func pathParams(path string) []any {
+	var params []any
+	for _, m := range wildcard.FindAllStringSubmatch(path, -1) {
+		params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
+	}
+	return params
+}
+
+func response(description string, schema map[string]any) map[string]any {
+	return map[string]any{"description": description,
+		"content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+}
+
+func resultEnvelope(result map[string]any) map[string]any {
+	return map[string]any{"type": "object", "required": []string{"ok", "result"},
+		"properties": map[string]any{"ok": map[string]any{"type": "boolean"}, "result": result}}
+}
+
+func errorEnvelope() map[string]any {
+	return map[string]any{"type": "object", "required": []string{"ok", "error"}, "properties": map[string]any{
+		"ok": map[string]any{"type": "boolean"},
+		"error": map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{
+			"code": map[string]any{"type": "string"}, "message": map[string]any{"type": "string"},
+			"details": map[string]any{"type": "object"}}}}}
+}

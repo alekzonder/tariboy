@@ -12,6 +12,17 @@ import (
 type Identity struct {
 	Name string
 	Send bool
+	// Protocol is the manifest protocol: 1 for a plugin, 2 for a module.
+	Protocol int
+	// Permissions, Senders, LegacyKeyPrefixes, Events and LegacyTables come
+	// from the manifest of a protocol 2 module.
+	Permissions       []string
+	Senders           []string
+	LegacyKeyPrefixes []string
+	Events            []string
+	LegacyTables      []string
+	// Bundled marks a core module shipped with the daemon.
+	Bundled bool
 }
 
 // TokenRegistry maps short-lived plugin-tokens to scoped identities. In-memory

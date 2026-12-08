@@ -127,6 +127,8 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 		{"GET", "/api/agents/{name}/script-runs/{id}/download"},
 		{"GET", "/api/tasks/ws"},
 		{"POST", "/api/plugin/mail"},
+		{"POST", "/api/module/v1/mail/send"},
+		{"GET", "/api/module/v1/agents/{name}"},
 		{"GET", "/api/daemon/support-bundle"},
 	}
 	for _, r := range routes {

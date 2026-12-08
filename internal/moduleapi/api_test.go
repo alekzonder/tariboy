@@ -1,0 +1,320 @@
+package moduleapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+)
+
+var updateModuleOpenAPI = flag.Bool("update-module-openapi", false, "rewrite testdata/openapi.json")
+
+// capDirectory knows agent alice with an inbox cap of 2, and the plugin echo.
+type capDirectory struct{}
+
+func (capDirectory) AgentExists(name string) (bool, error) { return name == "alice", nil }
+func (capDirectory) InboxCap(string) (int, error)          { return 2, nil }
+func (capDirectory) CustomerLogin() string                 { return "customer" }
+func (capDirectory) PluginInstalled(name string) (bool, error) {
+	return name == "echo", nil
+}
+func (d capDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
+func (capDirectory) QueueExists(string) (bool, error)               { return false, nil }
+func (capDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
+
+// recorder is a Sender that keeps the letters it is given.
+type recorder struct{ letters []mail.Letter }
+
+func (r *recorder) Send(l mail.Letter) ([]mail.Letter, error) {
+	r.letters = append(r.letters, l)
+	return []mail.Letter{l}, nil
+}
+
+type fakeAgents struct {
+	views []modproto.AgentView
+	err   error
+}
+
+func (f fakeAgents) ListAgents() ([]modproto.AgentView, error) { return f.views, f.err }
+func (f fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
+	for _, v := range f.views {
+		if v.Name == name {
+			return v, true, nil
+		}
+	}
+	return modproto.AgentView{}, false, f.err
+}
+
+func module(perms ...string) plugins.Identity {
+	return plugins.Identity{Name: "scripts", Protocol: 2, Permissions: perms, Send: true,
+		Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script-run:"}}
+}
+
+func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func call(a *API, method, path, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rr := httptest.NewRecorder()
+	a.ServeHTTP(rr, req)
+	return rr
+}
+
+func errCode(t *testing.T, rr *httptest.ResponseRecorder) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &env); err != nil {
+		t.Fatalf("body %q: %v", rr.Body, err)
+	}
+	return env.Error.Code
+}
+
+func TestAuthMatrix(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	rec := &recorder{}
+	a := New(Config{Tokens: reg, Mail: rec, Agents: fakeAgents{}, Log: quiet()})
+	full, _ := reg.Mint(module(modproto.PermMailSend, modproto.PermAgentsRead))
+	readOnly, _ := reg.Mint(module(modproto.PermAgentsRead))
+	v1, _ := reg.Mint(plugins.Identity{Name: "echo", Send: true, Protocol: 1, Permissions: []string{modproto.PermMailSend}})
+	sendBody := `{"to":"agent:alice","text":"x"}`
+	tests := []struct {
+		name, method, path, token, body string
+		status                          int
+		code                            string
+	}{
+		{"no token", "POST", "/api/module/v1/mail/send", "", sendBody, 401, "unauthorized"},
+		{"unknown token", "POST", "/api/module/v1/mail/send", "plg-nope", sendBody, 401, "unauthorized"},
+		{"protocol 1 token", "POST", "/api/module/v1/mail/send", v1, sendBody, 403, "forbidden"},
+		{"missing permission", "POST", "/api/module/v1/mail/send", readOnly, sendBody, 403, "forbidden"},
+		{"granted send", "POST", "/api/module/v1/mail/send", full, sendBody, 200, ""},
+		{"granted agents", "GET", "/api/module/v1/agents", readOnly, "", 200, ""},
+		{"unknown route", "GET", "/api/module/v1/nope", full, "", 404, "not_found"},
+		{"wrong method", "GET", "/api/module/v1/mail/send", full, "", 404, "not_found"},
+	}
+	for _, tc := range tests {
+		rr := call(a, tc.method, tc.path, tc.token, tc.body)
+		if rr.Code != tc.status {
+			t.Errorf("%s: status = %d, want %d (%s)", tc.name, rr.Code, tc.status, rr.Body)
+			continue
+		}
+		if tc.code != "" && errCode(t, rr) != tc.code {
+			t.Errorf("%s: code = %s, want %s", tc.name, errCode(t, rr), tc.code)
+		}
+	}
+}
+
+func TestPluginTokenHeader(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Agents: fakeAgents{}, Log: quiet()})
+	tok, _ := reg.Mint(module(modproto.PermAgentsRead))
+	req := httptest.NewRequest("GET", "/api/module/v1/agents", nil)
+	req.Header.Set("X-Plugin-Token", tok)
+	rr := httptest.NewRecorder()
+	a.ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatalf("X-Plugin-Token status = %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestMissingDependencyAnswers503(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Log: quiet()})
+	tok, _ := reg.Mint(module(modproto.PermMailSend, modproto.PermAgentsRead))
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/module/v1/mail/send"}, {"GET", "/api/module/v1/agents"}, {"GET", "/api/module/v1/agents/alice"},
+	} {
+		rr := call(a, c.method, c.path, tok, `{}`)
+		if rr.Code != 503 || errCode(t, rr) != "unavailable" {
+			t.Errorf("%s %s = %d %s", c.method, c.path, rr.Code, rr.Body)
+		}
+	}
+}
+
+func TestMailFromRules(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	rec := &recorder{}
+	a := New(Config{Tokens: reg, Mail: rec, Log: quiet()})
+	tok, _ := reg.Mint(module(modproto.PermMailSend))
+	cases := []struct {
+		from   string
+		status int
+		want   string
+	}{
+		{"", 200, "plugin:scripts"},
+		{"plugin:scripts", 200, "plugin:scripts"},
+		{"system:scripts", 200, "system:scripts"},
+		{"system:other", 403, ""},
+		{"plugin:echo", 403, ""},
+		{"agent:alice", 403, ""},
+	}
+	for _, c := range cases {
+		rec.letters = nil
+		body, _ := json.Marshal(modproto.MailSendRequest{From: c.from, To: "agent:alice", Text: "x"})
+		rr := call(a, "POST", "/api/module/v1/mail/send", tok, string(body))
+		if rr.Code != c.status {
+			t.Errorf("from %q: status = %d, want %d (%s)", c.from, rr.Code, c.status, rr.Body)
+			continue
+		}
+		if c.status == 200 && (len(rec.letters) != 1 || rec.letters[0].From != c.want) {
+			t.Errorf("from %q: letters = %+v, want from %s", c.from, rec.letters, c.want)
+		}
+		if c.status == 403 && len(rec.letters) != 0 {
+			t.Errorf("from %q: a letter was sent", c.from)
+		}
+	}
+}
+
+func TestMailKeyNamespacing(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	rec := &recorder{}
+	a := New(Config{Tokens: reg, Mail: rec, Log: quiet()})
+	tok, _ := reg.Mint(module(modproto.PermMailSend))
+	for key, want := range map[string]string{
+		"":              "",
+		"update-9":      "plugin:scripts:update-9",
+		"script-run:42": "script-run:42",
+	} {
+		rec.letters = nil
+		body, _ := json.Marshal(modproto.MailSendRequest{To: "agent:alice", Text: "x", IdempotencyKey: key, Notice: true, Kind: "k"})
+		if rr := call(a, "POST", "/api/module/v1/mail/send", tok, string(body)); rr.Code != 200 {
+			t.Fatalf("key %q: %d %s", key, rr.Code, rr.Body)
+		}
+		got := rec.letters[0]
+		if got.IdempotencyKey != want || got.NeedsReply || got.Kind != "k" {
+			t.Errorf("key %q: letter = %+v, want key %q", key, got, want)
+		}
+	}
+	long, _ := json.Marshal(modproto.MailSendRequest{To: "agent:alice", IdempotencyKey: strings.Repeat("k", 257)})
+	rr := call(a, "POST", "/api/module/v1/mail/send", tok, string(long))
+	if rr.Code != 400 || errCode(t, rr) != "bad_idempotency_key" {
+		t.Fatalf("long key = %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestMailRepeatedKeyAndInboxFull(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	m := mail.New(s, func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }, capDirectory{})
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Mail: m, Log: quiet()})
+	id := module(modproto.PermMailSend)
+	id.Name = "echo"
+	tok, _ := reg.Mint(id)
+	send := func(text, key string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(modproto.MailSendRequest{To: "agent:alice", Text: text, IdempotencyKey: key})
+		return call(a, "POST", "/api/module/v1/mail/send", tok, string(body))
+	}
+	first, second := send("hello", "k1"), send("again", "k1")
+	if first.Code != 200 || second.Code != 200 {
+		t.Fatalf("send = %d %d", first.Code, second.Code)
+	}
+	var f, s2 struct {
+		Result mail.MailSendResult `json:"result"`
+	}
+	if json.Unmarshal(first.Body.Bytes(), &f) != nil || json.Unmarshal(second.Body.Bytes(), &s2) != nil ||
+		len(f.Result.Letters) != 1 || len(s2.Result.Letters) != 1 || f.Result.Letters[0].ID != s2.Result.Letters[0].ID {
+		t.Fatalf("repeated key: %s / %s", first.Body, second.Body)
+	}
+	if rr := send("fits", ""); rr.Code != 200 {
+		t.Fatalf("second letter = %d %s", rr.Code, rr.Body)
+	}
+	rr := send("over", "")
+	if rr.Code != 409 || errCode(t, rr) != "inbox_full" {
+		t.Fatalf("over the cap = %d %s", rr.Code, rr.Body)
+	}
+	if rr := call(a, "POST", "/api/module/v1/mail/send", tok, `{`); rr.Code != 400 || errCode(t, rr) != "bad_json" {
+		t.Fatalf("bad json = %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestAgents(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	views := []modproto.AgentView{{Name: "alice", Enabled: true, Group: "team", Image: "base:1"}, {Name: "bob"}}
+	a := New(Config{Tokens: reg, Agents: fakeAgents{views: views}, Log: quiet()})
+	tok, _ := reg.Mint(module(modproto.PermAgentsRead))
+	var list struct {
+		Result []modproto.AgentView `json:"result"`
+	}
+	rr := call(a, "GET", "/api/module/v1/agents", tok, "")
+	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil || len(list.Result) != 2 || list.Result[0] != views[0] {
+		t.Fatalf("list = %s (%v)", rr.Body, err)
+	}
+	var one struct {
+		Result modproto.AgentView `json:"result"`
+	}
+	rr = call(a, "GET", "/api/module/v1/agents/alice", tok, "")
+	if err := json.Unmarshal(rr.Body.Bytes(), &one); err != nil || one.Result != views[0] {
+		t.Fatalf("get = %s (%v)", rr.Body, err)
+	}
+	if rr = call(a, "GET", "/api/module/v1/agents/ghost", tok, ""); rr.Code != 404 || errCode(t, rr) != "not_found" {
+		t.Fatalf("unknown agent = %d %s", rr.Code, rr.Body)
+	}
+	empty := New(Config{Tokens: reg, Agents: fakeAgents{}, Log: quiet()})
+	if rr = call(empty, "GET", "/api/module/v1/agents", tok, ""); !strings.Contains(rr.Body.String(), `"result":[]`) {
+		t.Fatalf("empty list = %s", rr.Body)
+	}
+	broken := New(Config{Tokens: reg, Agents: fakeAgents{err: errors.New("db down")}, Log: quiet()})
+	if rr = call(broken, "GET", "/api/module/v1/agents", tok, ""); rr.Code != http.StatusInternalServerError {
+		t.Fatalf("store error = %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestModuleOpenAPISnapshot(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(OpenAPI())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	if err := json.Indent(&got, raw, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	got.WriteByte('\n')
+	const snapshot = "testdata/openapi.json"
+	if *updateModuleOpenAPI {
+		if err := os.WriteFile(snapshot, got.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(snapshot)
+	if err != nil {
+		t.Fatalf("%v; create it with: go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi", err)
+	}
+	if !bytes.Equal(want, got.Bytes()) {
+		t.Fatal("the module OpenAPI document differs from " + snapshot + "; update it with: go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi")
+	}
+}
+
+func TestEveryRouteHasPermission(t *testing.T) {
+	t.Parallel()
+	for _, rt := range routes {
+		if rt.permission == "" || rt.handler == nil || rt.result == nil {
+			t.Errorf("route %s %s is incomplete", rt.method, rt.path)
+		}
+	}
+}

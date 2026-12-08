@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tidy"
@@ -420,6 +421,12 @@ func (h *Host) Start(rec Record) error {
 		return fail(err)
 	}
 
+	identity, err := identityFor(rec, packageDir)
+	if err != nil {
+		h.cfg.Log.Warn("module manifest unreadable; refusing to start", "plugin", name, "err", err)
+		return fail(err)
+	}
+
 	logf, err := os.OpenFile(h.logPath(name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fail(err)
@@ -452,7 +459,6 @@ func (h *Host) Start(rec Record) error {
 	}
 
 	// Carry-forward (b): the token scope is the plugin's declared mail surface.
-	identity := Identity{Name: name, Send: rec.Mail.Send && manifestFromRecord(rec).HasType("mail-source")}
 
 	sup := NewSupervisor(SupervisorConfig{
 		Name: name, Manifest: manifestFromRecord(rec), Spec: spec,
@@ -911,6 +917,23 @@ func (h *Host) Logs(name string, tail int) ([]string, error) {
 		}
 	}
 	return lines, sc.Err()
+}
+
+// identityFor builds the token identity of a plugin. A protocol 2 module takes
+// its permissions and mail rules from the plugin.json of its version
+// directory, because the Record keeps none of the protocol 2 fields.
+func identityFor(rec Record, packageDir string) (Identity, error) {
+	if rec.ProtocolVersion != modproto.ProtocolV2 {
+		return Identity{Name: rec.Name, Protocol: ProtocolVersion,
+			Send: rec.Mail.Send && manifestFromRecord(rec).HasType("mail-source")}, nil
+	}
+	m, err := LoadManifest(packageDir)
+	if err != nil {
+		return Identity{}, err
+	}
+	return Identity{Name: rec.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
+		Permissions: m.Permissions, Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
+		Events: m.Events, LegacyTables: m.LegacyTables}, nil
 }
 
 func manifestFromRecord(r Record) Manifest {

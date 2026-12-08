@@ -413,3 +413,32 @@ func TestPluginRoutesMounted(t *testing.T) {
 		t.Fatalf("plugin handler saw %v, want all of %+v", seen, cases)
 	}
 }
+
+// The module API is mounted at /api/module/v1/ for every method and path
+// below it; before it is installed the prefix answers the plain JSON 404.
+func TestModuleAPIMounted(t *testing.T) {
+	t.Parallel()
+	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	srv := NewServer(registry.New(), cctx)
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/module/v1/agents", nil))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("before SetModuleAPI = %d", rr.Code)
+	}
+	var seen []string
+	srv.SetModuleAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		WriteOK(w, map[string]any{"ok": true})
+	}))
+	h := srv.Handler()
+	for _, c := range [][2]string{{"POST", "/api/module/v1/mail/send"}, {"GET", "/api/module/v1/agents/alice"}} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(c[0], c[1], nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d", c[0], c[1], rr.Code)
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("module handler saw %v", seen)
+	}
+}
