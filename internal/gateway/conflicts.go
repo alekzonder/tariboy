@@ -123,6 +123,9 @@ func (g *Gateway) checkConflicts(m plugins.Manifest, cmds []registry.Command, gr
 		if owner, ok := s.agent[key]; ok {
 			return fmt.Errorf("module %s: agent route %s %s is already owned by %s", m.Name, rt.Method, rt.Path, owner)
 		}
+		if g.AgentRouteTaken != nil && g.AgentRouteTaken(rt.Method, rt.Path) {
+			return fmt.Errorf("module %s: agent route %s %s is already owned by %s", m.Name, rt.Method, rt.Path, coreOwner)
+		}
 		s.agent[key] = moduleOwner(m.Name)
 	}
 	if _, err := buildMux(append(s.patterns, patterns...), nil); err != nil {

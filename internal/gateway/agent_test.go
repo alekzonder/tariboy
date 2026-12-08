@@ -1,0 +1,176 @@
+package gateway
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agentapi"
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+func hasOnly(caps ...string) func(string) bool {
+	return func(c string) bool {
+		for _, x := range caps {
+			if x == c {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func serveAgent(hs *harness, agent, iteration string, has func(string) bool, r *http.Request) (*httptest.ResponseRecorder, bool) {
+	rr := httptest.NewRecorder()
+	ok := hs.gw.ServeAgent(agent, iteration)(rr, r, has)
+	return rr, ok
+}
+
+func TestServeAgentProxiesWithIdentity(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	mod.answer = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Custom", "yes")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, "payload")
+	}
+	r := httptest.NewRequest("POST", "/tools/mod/run?a=1&b=2", strings.NewReader(`{"x":1}`))
+	r.Header.Set("X-Tariboy-Agent", "intruder")
+	r.Header.Set("X-Tariboy-Principal", "user:customer")
+	r.Header.Set("Authorization", "Bearer secret")
+	r.Header.Set("Cookie", "s=1")
+	rr, ok := serveAgent(hs, "bob", "bob-7", hasOnly("mod"), r)
+	if !ok || rr.Code != http.StatusAccepted || rr.Body.String() != "payload" || rr.Header().Get("X-Custom") != "yes" {
+		t.Fatalf("ok=%v %d %q %v", ok, rr.Code, rr.Body, rr.Header())
+	}
+	calls := mod.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("calls = %d", len(calls))
+	}
+	c := calls[0]
+	if c.Method != "POST" || c.Path != "/tools/mod/run" || c.Query != "a=1&b=2" || c.Body != `{"x":1}` {
+		t.Fatalf("call = %+v", c)
+	}
+	want := map[string]string{
+		modproto.HeaderCaller: "agent", modproto.HeaderPrincipal: "agent:bob",
+		modproto.HeaderAgent: "bob", modproto.HeaderIteration: "bob-7",
+	}
+	for k, v := range want {
+		if got := c.Header.Values(k); len(got) != 1 || got[0] != v {
+			t.Errorf("%s = %v, want %s", k, got, v)
+		}
+	}
+	if c.Header.Get("Authorization") != "" || c.Header.Get("Cookie") != "" {
+		t.Errorf("credentials forwarded: %v", c.Header)
+	}
+}
+
+func TestServeAgentOmitsEmptyIteration(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	r := httptest.NewRequest("POST", "/tools/mod/run", nil)
+	r.Header.Set("X-Tariboy-Iteration", "forged")
+	if _, ok := serveAgent(hs, "bob", "", hasOnly("mod"), r); !ok {
+		t.Fatal("not served")
+	}
+	if got := mod.Calls()[0].Header.Values(modproto.HeaderIteration); len(got) != 0 {
+		t.Fatalf("iteration header = %v", got)
+	}
+}
+
+func TestServeAgentWithoutCapabilityIsGated(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	rr, ok := serveAgent(hs, "bob", "i", hasOnly(), httptest.NewRequest("POST", "/tools/mod/run", nil))
+	if !ok {
+		t.Fatal("not served")
+	}
+	want := httptest.NewRecorder()
+	agentapi.WritePluginDisabled(want, "mod")
+	if rr.Code != 404 || rr.Body.String() != want.Body.String() {
+		t.Fatalf("got %d %q, want %q", rr.Code, rr.Body, want.Body)
+	}
+	if len(mod.Calls()) != 0 {
+		t.Fatal("module was called")
+	}
+}
+
+func TestServeAgentUnknownPathIsNotMine(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	for _, c := range [][2]string{{"POST", "/tools/other/x"}, {"GET", "/tools/mod/run"}} {
+		rr, ok := serveAgent(hs, "bob", "i", hasOnly("mod"), httptest.NewRequest(c[0], c[1], nil))
+		if ok || rr.Body.Len() != 0 {
+			t.Errorf("%s %s: ok=%v body=%q", c[0], c[1], ok, rr.Body)
+		}
+	}
+}
+
+func TestServeAgentAbsentModule(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	r := httptest.NewRequest("GET", "/tools/script/ls", nil)
+	rr, ok := serveAgent(hs, "bob", "i", hasOnly("scripts"), r)
+	if !ok || rr.Code != 503 || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+		t.Fatalf("ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+	if !strings.Contains(rr.Body.String(), "capability scripts is provided by module scripts, which is not installed or not running") {
+		t.Fatalf("message: %s", rr.Body)
+	}
+	rr, ok = serveAgent(hs, "bob", "i", hasOnly(), r)
+	want := httptest.NewRecorder()
+	agentapi.WritePluginDisabled(want, "scripts")
+	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
+		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+}
+
+func TestServeAgentModuleDownAndTimeout(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	hs.gw.AgentTimeout = 50 * time.Millisecond
+	mod.answer = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	rr, ok := serveAgent(hs, "bob", "i", hasOnly("mod"), httptest.NewRequest("POST", "/tools/mod/run", nil))
+	if !ok || rr.Code != 503 || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+		t.Fatalf("timeout: ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+	delete(hs.modules, "mod")
+	rr, ok = serveAgent(hs, "bob", "i", hasOnly("mod"), httptest.NewRequest("POST", "/tools/mod/run", nil))
+	if !ok || rr.Code != 503 {
+		t.Fatalf("down: ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+}
+
+func TestServeAgentAfterDeactivate(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, testManifest("mod"))
+	hs.gw.Deactivate("mod")
+	if _, ok := serveAgent(hs, "bob", "i", hasOnly("mod"), httptest.NewRequest("POST", "/tools/mod/run", nil)); ok {
+		t.Fatal("route still served")
+	}
+}
+
+func TestActivateRejectsCoreAgentRoute(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.gw.AgentRouteTaken = agentapi.CoreRouteTaken
+	m := testManifest("mod")
+	m.API.AgentRoutes = []modproto.AgentRoute{{Method: "POST", Path: "/tools/mail/{verb}", Capability: "mod"}}
+	err := hs.gw.Activate(m)
+	if err == nil || !strings.Contains(err.Error(), "the core") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := hs.gw.agentRoutes(); len(got) != 0 {
+		t.Fatalf("agent routes = %+v", got)
+	}
+	must(t, hs.gw.Activate(testManifest("mod")))
+}

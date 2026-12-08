@@ -55,7 +55,12 @@ type ScriptResultNotifier interface {
 }
 
 type ManagerConfig struct {
-	AgentsDir string
+	// ModuleRoutes returns the handler of module routes for an agent's tools
+	// socket and the agent's current iteration id ("" for none); see
+	// agentapi.Deps.ModuleRoute. The facade calls it per request. Nil means no
+	// modules.
+	ModuleRoutes func(agent, iteration string) func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool
+	AgentsDir    string
 	// RuntimeDir holds the agent sockets. Empty keeps them in each agent
 	// directory; the environment is never consulted.
 	RuntimeDir string

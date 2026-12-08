@@ -32,6 +32,25 @@ const queryTokenParam = "token"
 // (Authorization, Cookie) and every X-Tariboy-* header a client sent, and sets
 // the operator identity.
 func setOperatorIdentity(h http.Header, principal string) {
+	stripCredentials(h)
+	h.Set(modproto.HeaderCaller, "operator")
+	h.Set(modproto.HeaderPrincipal, principal)
+}
+
+// setAgentIdentity is setOperatorIdentity for a call from an agent's tools
+// socket. An empty iteration sets no iteration header.
+func setAgentIdentity(h http.Header, agent, iteration string) {
+	stripCredentials(h)
+	h.Set(modproto.HeaderCaller, "agent")
+	h.Set(modproto.HeaderPrincipal, "agent:"+agent)
+	h.Set(modproto.HeaderAgent, agent)
+	if iteration != "" {
+		h.Set(modproto.HeaderIteration, iteration)
+	}
+}
+
+// stripCredentials removes Authorization, Cookie and every X-Tariboy-* header.
+func stripCredentials(h http.Header) {
 	h.Del("Authorization")
 	h.Del("Cookie")
 	for k := range h {
@@ -39,8 +58,6 @@ func setOperatorIdentity(h http.Header, principal string) {
 			delete(h, k)
 		}
 	}
-	h.Set(modproto.HeaderCaller, "operator")
-	h.Set(modproto.HeaderPrincipal, principal)
 }
 
 // dropQueryToken removes the token query parameter from u, keeping the rest of
