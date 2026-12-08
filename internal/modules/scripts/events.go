@@ -1,0 +1,150 @@
+package scripts
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// Agent removal modes of the agent.removed event.
+const (
+	removeModeRemove = "remove"
+	removeModeKeep   = "keep"
+	removeModePurge  = "purge"
+)
+
+// followEvents reads agent.removed events until ctx ends, with the cursor in
+// meta under events:cursor. It returns only an error of reading the cursor.
+func (m *Module) followEvents(ctx context.Context, core modkit.Core, st *Store, sup *Supervisor) error {
+	load := func() (int64, error) {
+		value, ok, err := st.Meta(eventsCursorKey)
+		if err != nil || !ok {
+			return 0, err
+		}
+		return strconv.ParseInt(value, 10, 64)
+	}
+	save := func(seq int64) error { return st.SetMeta(eventsCursorKey, strconv.FormatInt(seq, 10)) }
+	handle := func(e modproto.Event) error { return m.onEvent(st, sup, e) }
+	onExpired := func() error { return m.onExpired(ctx, core, st, sup) }
+	return modkit.FollowEvents(ctx, core, []string{modproto.EventAgentRemoved}, load, handle, save, onExpired)
+}
+
+// onEvent handles one event. The removal of an agent in mode remove or purge
+// ends its active runs and deletes its rows created at or before the event,
+// as the daemon's removal deleted them in its transaction; an agent created
+// again under the same name after the event keeps its new rows. Mode keep
+// keeps everything, as it did. Repeating an event is harmless.
+func (m *Module) onEvent(st *Store, sup *Supervisor, e modproto.Event) error {
+	if e.Type != modproto.EventAgentRemoved {
+		return nil
+	}
+	name := e.Agent
+	if name == "" {
+		name, _ = e.Data["name"].(string)
+	}
+	mode, _ := e.Data["mode"].(string)
+	switch mode {
+	case removeModeKeep:
+		return nil
+	case removeModeRemove, removeModePurge:
+	default:
+		m.cfg.Log.Warn("agent.removed event with an unknown mode ignored", "seq", e.Seq, "agent", name, "mode", mode)
+		return nil
+	}
+	at, err := parseInputTime(e.TS)
+	if err != nil || name == "" {
+		m.cfg.Log.Warn("agent.removed event without an agent or a time ignored", "seq", e.Seq, "agent", name, "ts", e.TS)
+		return nil
+	}
+	return removeAgentRows(st, sup, name, at)
+}
+
+// onExpired runs when the event cursor is older than the kept log: removal
+// events may be lost, so every agent of the module database that the core no
+// longer has loses its runs and rows.
+func (m *Module) onExpired(ctx context.Context, core modkit.Core, st *Store, sup *Supervisor) error {
+	agents, err := core.Agents(ctx)
+	if err != nil {
+		return err
+	}
+	live := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		live[a.Name] = true
+	}
+	names, err := st.agentNames()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if live[name] {
+			continue
+		}
+		m.cfg.Log.Info("removing the scripts of an agent the core no longer has", "agent", name)
+		if err := removeAgentRows(st, sup, name, time.Time{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeAgentRows ends the agent's active runs created at or before upTo (all
+// for a zero upTo) and deletes the same rows.
+func removeAgentRows(st *Store, sup *Supervisor, agent string, upTo time.Time) error {
+	if err := sup.CancelAgentRuns(agent, upTo); err != nil {
+		return err
+	}
+	return st.deleteAgentRows(agent, upTo)
+}
+
+// deleteAgentRows deletes, in one transaction, the agent's definitions and
+// runs created at or before upTo (all for a zero upTo) and their results,
+// published or not, as the daemon's removal deleted the outbox rows of the
+// agent. A result whose script and run rows are both gone (the script was
+// removed before its result was sent) has no time of its own and goes too.
+func (s *Store) deleteAgentRows(agent string, upTo time.Time) error {
+	cutoff := ""
+	if !upTo.IsZero() {
+		cutoff = modkit.FormatTime(upTo)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	inScope := `(?='' OR created_at<=?)`
+	if _, err := tx.Exec(`DELETE FROM script_result_outbox WHERE agent=? AND (
+		run_id IN (SELECT id FROM script_runs WHERE agent=? AND `+inScope+`)
+		OR script_id IN (SELECT id FROM scripts WHERE agent=? AND `+inScope+`)
+		OR (run_id NOT IN (SELECT id FROM script_runs) AND script_id NOT IN (SELECT id FROM scripts)))`,
+		agent, agent, cutoff, cutoff, agent, cutoff, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM script_runs WHERE agent=? AND `+inScope, agent, cutoff, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM scripts WHERE agent=? AND `+inScope, agent, cutoff, cutoff); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// agentNames lists every agent with a row in the module database.
+func (s *Store) agentNames() ([]string, error) {
+	rows, err := s.db.Query(`SELECT agent FROM scripts UNION SELECT agent FROM script_runs UNION SELECT agent FROM script_result_outbox ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
