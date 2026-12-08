@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -219,6 +220,9 @@ func run(ctx context.Context, m *Module, start func(ctx context.Context, env Env
 	if cfg.socket == "" || cfg.workdir == "" {
 		return errors.New("modkit: TARIBOY_PLUGIN_SOCKET and TARIBOY_PLUGIN_WORKDIR must be set")
 	}
+	if err := checkSocketDir(filepath.Dir(cfg.socket)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.workdir, 0o700); err != nil {
 		return err
 	}
@@ -302,6 +306,27 @@ wait:
 		}
 	}
 	return result
+}
+
+// ErrSocketDirNotPrivate means the directory of the module socket is open to
+// group or other, or is not owned by the current user.
+var ErrSocketDirNotPrivate = errors.New("modkit: socket directory is not private")
+
+// checkSocketDir requires dir to be owned by the current user with no group or
+// other access, so the socket is never reachable between Listen and Chmod. It
+// does not touch the process umask, which is process-global.
+func checkSocketDir(dir string) error {
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%w: %s has mode %04o", ErrSocketDirNotPrivate, dir, fi.Mode().Perm())
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%w: %s is owned by uid %d", ErrSocketDirNotPrivate, dir, st.Uid)
+	}
+	return nil
 }
 
 // listenUnix removes a stale socket file (the caller holds the lock, so it is

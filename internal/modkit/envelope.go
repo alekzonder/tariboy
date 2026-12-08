@@ -3,7 +3,9 @@
 // lock, prints the handshake, talks to the daemon's module API and opens the
 // module's database. A package under internal/modules/ imports only this
 // package, modproto, scriptproto, apischema, migrate and version from the
-// repository; importguard_test.go enforces it.
+// repository; importguard_test.go enforces it. The module socket is protected
+// by the private plugin directory and its file mode (0600), as for protocol 1
+// plugins; Run refuses a socket directory open to group or other.
 package modkit
 
 import (
