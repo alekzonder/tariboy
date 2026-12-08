@@ -128,6 +128,7 @@
         "assessments": 0,
         "events": 0,
         "mail": 0,
+        "module_events": 0,
         "operations": 0,
         "task_idempotency": 0,
         "tasks": 0
@@ -168,6 +169,7 @@
       "assessments": 0,
       "events": 0,
       "mail": 0,
+      "module_events": 0,
       "operations": 0,
       "task_idempotency": 0,
       "tasks": 0

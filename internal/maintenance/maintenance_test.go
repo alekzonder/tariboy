@@ -422,6 +422,24 @@ func TestCleanupAIRequestsMailAndEvents(t *testing.T) {
 	}
 }
 
+func TestCleanupModuleEvents(t *testing.T) {
+	svc, st, _ := open(t)
+	exec(t, st.DB, `INSERT INTO module_events(type,agent,ts) VALUES ('agent.created','old',?),('agent.created','new',?)`, ts(100), ts(1))
+	res, err := svc.Run()
+	if err != nil || res.Error != "" {
+		t.Fatalf("run: %+v %v", res, err)
+	}
+	if got := count(t, st.DB, `SELECT COUNT(*) FROM module_events WHERE agent='new'`); got != 1 {
+		t.Errorf("recent module event was pruned")
+	}
+	if got := count(t, st.DB, `SELECT COUNT(*) FROM module_events WHERE agent='old'`); got != 0 {
+		t.Errorf("old module event remains")
+	}
+	if res.Deleted["module_events"] != 1 {
+		t.Errorf("deleted = %v", res.Deleted)
+	}
+}
+
 func letterIDs(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT id FROM mail ORDER BY id`)

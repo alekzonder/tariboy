@@ -1,0 +1,143 @@
+// Package modevents is the durable event log modules read with a cursor. An
+// event row is written in the same transaction as the state change it
+// describes, so an event is never lost and never appears without its change.
+// The package imports only the standard library, the store and modproto.
+package modevents
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/store"
+)
+
+// ErrCursorExpired means the cursor is older than the oldest kept event.
+var ErrCursorExpired = errors.New("event cursor expired")
+
+// AppendTx appends an event in the caller's transaction. data nil is stored as
+// an empty object.
+func AppendTx(tx *sql.Tx, typ, agent string, data map[string]any, at time.Time) error {
+	if data == nil {
+		data = map[string]any{}
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("encode event %s: %w", typ, err)
+	}
+	_, err = tx.Exec(`INSERT INTO module_events (type, agent, ts, data) VALUES (?,?,?,?)`,
+		typ, agent, store.FormatTime(at), string(b))
+	return err
+}
+
+// Log reads the event log and wakes long-polling readers.
+type Log struct {
+	st *store.Store
+
+	mu   sync.Mutex
+	wake chan struct{}
+}
+
+// New returns the log over the store.
+func New(s *store.Store) *Log {
+	return &Log{st: s, wake: make(chan struct{})}
+}
+
+// Notify wakes every reader waiting for new events. Call it after a commit
+// that appended an event.
+func (l *Log) Notify() {
+	l.mu.Lock()
+	close(l.wake)
+	l.wake = make(chan struct{})
+	l.mu.Unlock()
+}
+
+func (l *Log) waiter() <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.wake
+}
+
+// Read returns the events with seq > after, ordered by seq, at most limit.
+// types empty means every type. When none are available it waits up to wait
+// for Notify or the end of ctx, then reads once more. It returns
+// ErrCursorExpired when the cursor is older than the oldest kept event.
+func (l *Log) Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	ch := l.waiter()
+	events, err := l.query(ctx, after, types, limit)
+	if err != nil || len(events) > 0 || wait <= 0 {
+		return events, err
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	// The context may have ended; the read below then fails or returns what is there.
+	rctx := ctx
+	if ctx.Err() != nil {
+		rctx = context.WithoutCancel(ctx)
+	}
+	return l.query(rctx, after, types, limit)
+}
+
+func (l *Log) query(ctx context.Context, after int64, types []string, limit int) ([]modproto.Event, error) {
+	db := l.st.Reader()
+	var first, last int64
+	var minSeq sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT MIN(seq) FROM module_events`).Scan(&minSeq); err != nil {
+		return nil, err
+	}
+	if minSeq.Valid {
+		first = minSeq.Int64
+	} else {
+		// An emptied table: the next seq follows the last one ever issued.
+		err := db.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name='module_events'`).Scan(&last)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		first = last + 1
+	}
+	if after+1 < first {
+		return nil, ErrCursorExpired
+	}
+	q := `SELECT seq, type, agent, ts, data FROM module_events WHERE seq > ?`
+	args := []any{after}
+	if len(types) > 0 {
+		q += ` AND type IN (?` + strings.Repeat(`,?`, len(types)-1) + `)`
+		for _, t := range types {
+			args = append(args, t)
+		}
+	}
+	q += ` ORDER BY seq LIMIT ?`
+	args = append(args, limit)
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []modproto.Event{}
+	for rows.Next() {
+		var e modproto.Event
+		var data string
+		if err := rows.Scan(&e.Seq, &e.Type, &e.Agent, &e.TS, &data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(data), &e.Data); err != nil {
+			return nil, fmt.Errorf("event %d data: %w", e.Seq, err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

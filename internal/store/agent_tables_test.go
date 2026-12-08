@@ -12,6 +12,7 @@ var agentKeyedExempt = map[string]string{
 	"assessment_violations":   "historical quality evidence keyed by a snapshot of the agent name (cascade from assessments)",
 	"assessments":             "historical quality evidence keyed by a snapshot of the agent name",
 	"events":                  "audit log: kept after the agent is removed",
+	"module_events":           "module event log: agent.removed is written here, and modules read it after the agent is gone",
 	"eval_results":            "eval history keyed by image and iteration: kept for image quality reports",
 	"task_agent_pool_members": "tasks own pool membership (FK RESTRICT to agents; a remove or purge rejects a pool member first)",
 	"task_queue_owners":       "tasks own queue ownership",

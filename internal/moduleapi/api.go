@@ -109,6 +109,9 @@ var routes = []route{
 	{method: http.MethodGet, path: "agents/{name}", permission: modproto.PermAgentsRead,
 		summary: "Get one agent", operation: "agents.get",
 		handler: (*API).getAgent, result: modproto.AgentView{}},
+	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
+		summary: "Read the event log after a cursor", operation: "events.read",
+		handler: (*API).readEvents, result: modproto.EventsResponse{}},
 }
 
 // ServeHTTP routes a request below modproto.APIPrefix.
