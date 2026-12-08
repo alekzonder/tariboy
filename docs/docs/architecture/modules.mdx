@@ -350,9 +350,11 @@ does what it does for its own stream routes:
 - on the bearer-authenticated TCP listener it accepts the daemon token as the
   `token` query parameter, because the browser `WebSocket` and `EventSource`
   APIs cannot set an `Authorization` header. The module never sees the
-  parameter. Only a `GET` request on a clean path counts: a `HEAD` request or
-  a path such as `/api/demo//ws`, which the router redirects, gets no query
-  token;
+  parameter. The token is accepted only for a `GET` request that the
+  stream route itself answers: a `HEAD` request, or a path that the router
+  redirects such as `/api/demo//ws`, gets no query token. A stream route path
+  cannot end in `/`, since the router would redirect the path without it and
+  repeat the query;
 - before the request reaches the gateway, it refuses an unauthenticated
   request whose browser `Origin` the loopback listener does not allow with
   `403 forbidden_origin`, the rule of the core's WebSocket routes. The module

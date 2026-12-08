@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -73,12 +72,40 @@ type routeTable struct {
 	stream map[string]bool
 }
 
-// isStream reports whether r, matched to pattern, is served by a stream route:
-// the method is GET (a HEAD request also matches a GET pattern) and the path
-// is clean (for an unclean path the mux reports the pattern of the cleaned
-// path but answers with a redirect that repeats the query).
-func (t *routeTable) isStream(r *http.Request, pattern string) bool {
-	return t.stream[pattern] && r.Method == http.MethodGet && path.Clean(r.URL.Path) == r.URL.Path
+// routeHandler is the handler of every route of the table. Handler on the mux
+// returns it for a request that the route itself will answer, and something
+// else (a redirect, not found) for a request that it will not.
+type routeHandler struct {
+	http.Handler
+	stream bool
+}
+
+// match asks the mux what it will do with r. served is the route's handler
+// when the route itself answers r, nil when the mux answers with a redirect or
+// an error; pattern is what the mux matched, empty when nothing matched.
+func (t *routeTable) match(r *http.Request) (served *routeHandler, pattern string) {
+	h, pattern := t.mux.Handler(r)
+	rh, _ := h.(*routeHandler)
+	return rh, pattern
+}
+
+// queryToken reports whether r may carry the daemon token as ?token=: a GET
+// request that a stream route itself answers. A redirect never qualifies,
+// since its Location repeats the query.
+func (t *routeTable) queryToken(r *http.Request) bool {
+	rh, _ := t.match(r)
+	return rh != nil && rh.stream && r.Method == http.MethodGet
+}
+
+// originCheck reports whether r needs the Origin check of stream routes. It
+// fails closed: a request that a stream route serves needs it for any method,
+// and so does one matched to a stream pattern that the mux answers otherwise.
+func (t *routeTable) originCheck(r *http.Request) bool {
+	rh, pattern := t.match(r)
+	if rh != nil {
+		return rh.stream
+	}
+	return t.stream[pattern]
 }
 
 // moduleAgentRoute is an agent route of an active module.
@@ -194,12 +221,12 @@ func (g *Gateway) rebuild() {
 		for _, name := range g.activeNames() {
 			for _, c := range g.active[name].commands {
 				if c.HTTP != nil {
-					handle(c.HTTP.Method+" "+c.HTTP.Path, g.serveCommand(name, c))
+					handle(c.HTTP.Method+" "+c.HTTP.Path, &routeHandler{Handler: g.serveCommand(name, c)})
 				}
 			}
 			for _, rt := range g.active[name].manifest.API.RawRoutes {
 				pattern := rt.Method + " " + rt.Path
-				handle(pattern, g.serveRaw(name))
+				handle(pattern, &routeHandler{Handler: g.serveRaw(name), stream: rt.Stream})
 				if rt.Stream {
 					stream[pattern] = true
 				}
@@ -254,11 +281,10 @@ func (g *Gateway) ServeGuarded(w http.ResponseWriter, r *http.Request, before fu
 	if t == nil {
 		return false
 	}
-	_, pattern := t.mux.Handler(r)
-	if pattern == "" {
+	if _, pattern := t.match(r); pattern == "" {
 		return false
 	}
-	if !before(t.isStream(r, pattern)) {
+	if !before(t.originCheck(r)) {
 		return true
 	}
 	t.mux.ServeHTTP(w, r) // matches again to set the path values
@@ -272,8 +298,7 @@ func (g *Gateway) StreamRoute(r *http.Request) bool {
 	if t == nil {
 		return false
 	}
-	_, pattern := t.mux.Handler(r)
-	return t.isStream(r, pattern)
+	return t.queryToken(r)
 }
 
 // ServeHTTP is ServeGateway that answers 404 not_found for a route of no

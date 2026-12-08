@@ -122,6 +122,9 @@ func (m Manifest) validateV2API() error {
 		if r.Stream && r.Method != http.MethodGet {
 			return fmt.Errorf("module %s has stream raw route %s %q (a stream route must be GET)", m.Name, r.Method, r.Path)
 		}
+		if r.Stream && strings.HasSuffix(r.Path, "/") {
+			return fmt.Errorf("module %s has stream raw route %q (a stream route path cannot end in /: the router redirects the path without it and repeats the query)", m.Name, r.Path)
+		}
 	}
 	for _, r := range m.API.AgentRoutes {
 		if r.Method == "" || !underPrefix(r.Path, "/tools/") {

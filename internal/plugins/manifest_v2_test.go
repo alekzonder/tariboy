@@ -97,6 +97,7 @@ func TestManifestV2Rejects(t *testing.T) {
 		"command bad arg type":     func(m *Manifest) { m.API.Commands[0].Args[0].Type = "float" },
 		"negative max body bytes":  func(m *Manifest) { m.API.Commands[0].HTTP.MaxBodyBytes = -1 },
 		"stream route not GET":     func(m *Manifest) { m.API.RawRoutes[0].Method, m.API.RawRoutes[0].Stream = "POST", true },
+		"stream route subtree":     func(m *Manifest) { m.API.RawRoutes[0].Path, m.API.RawRoutes[0].Stream = "/api/scripts/ws/", true },
 		"agent route outside":      func(m *Manifest) { m.API.AgentRoutes[0].Path = "/api/script/run" },
 		"agent route no cap":       func(m *Manifest) { m.API.AgentRoutes[0].Capability = "other" },
 		"raw route outside api":    func(m *Manifest) { m.API.RawRoutes[0].Path = "/tools/x" },
@@ -245,5 +246,17 @@ func TestModprotoManifestParses(t *testing.T) {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s = %#v, want %#v", c.name, c.got, c.want)
 		}
+	}
+}
+
+// A raw route whose path ends in / is a subtree pattern and stays valid unless
+// it is a stream route: the mux redirects /api/scripts/files to it and repeats
+// the query, token included.
+func TestManifestV2SubtreeRawRouteWithoutStream(t *testing.T) {
+	t.Parallel()
+	m := specModule(t)
+	m.API.RawRoutes[0].Path = "/api/scripts/files/"
+	if err := m.Validate(); err != nil {
+		t.Fatalf("rejected: %v", err)
 	}
 }
