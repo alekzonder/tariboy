@@ -2,6 +2,7 @@ package scripts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -254,7 +255,9 @@ func TestScriptSupervisorMakeExitTwoCreatesFailureResult(t *testing.T) {
 	}
 }
 
-func TestFinishScriptDoesNotPublishResultWithoutLogPath(t *testing.T) {
+// A run that ends before it has a log fails with one result whose log_path is
+// empty; nothing is sent until the publisher runs.
+func TestFinishScriptWithoutLogPathEnqueuesResultWithEmptyLogPath(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	s := h.supervisor()
@@ -263,10 +266,25 @@ func TestFinishScriptDoesNotPublishResultWithoutLogPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.finishScript(r.ID, r, -1, errors.New("log path unavailable"), "")
+	s.finishScript(runKey(r.Agent, r.ID), r, -1, errors.New("log path unavailable"), "")
 
-	if got := h.core.mail(); len(got) != 0 {
-		t.Fatalf("published result without log path: %#v", got)
+	got, err := h.st.GetRun("worker", r.ID)
+	if err != nil || got.Status != RunFailed || got.ExitCode != nil || got.LogPath != "" {
+		t.Fatalf("run = %#v err=%v, want failed without exit code or log", got, err)
+	}
+	var payload string
+	if err := h.st.db.QueryRow(`SELECT payload FROM script_result_outbox WHERE run_id=?`, r.ID).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(payload), &data); err != nil {
+		t.Fatal(err)
+	}
+	if data["status"] != RunFailed || data["log_path"] != "" {
+		t.Fatalf("result payload = %s, want failed with an empty log_path", payload)
+	}
+	if sent := h.core.mail(); len(sent) != 0 {
+		t.Fatalf("sent without a publisher: %#v", sent)
 	}
 }
 

@@ -51,14 +51,7 @@ func (s *Supervisor) openScriptLog(agentName, runID string) (*os.File, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	if info, err := os.Lstat(root); os.IsNotExist(err) {
-		return nil, "", ErrNotFound
-	} else if err != nil {
-		return nil, "", err
-	} else if !info.IsDir() {
-		return nil, "", errors.New("script log directory is not a directory")
-	}
-	dir, err := os.OpenRoot(root)
+	dir, err := s.openLogRoot(root)
 	if err != nil {
 		return nil, "", err
 	}
@@ -69,7 +62,7 @@ func (s *Supervisor) openScriptLog(agentName, runID string) (*os.File, string, e
 	} else if err != nil {
 		return nil, "", err
 	} else if info.Mode()&os.ModeSymlink != 0 {
-		return nil, "", errors.New("script log is not a regular owner-only file")
+		return nil, "", errLogNotOwnerOnly
 	}
 	file, err := dir.OpenFile(filename, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if os.IsNotExist(err) {
@@ -86,9 +79,49 @@ func (s *Supervisor) openScriptLog(agentName, runID string) (*os.File, string, e
 	stat, _ := info.Sys().(*syscall.Stat_t)
 	if !info.Mode().IsRegular() || stat == nil || stat.Nlink != 1 {
 		file.Close()
-		return nil, "", errors.New("script log is not a regular owner-only file")
+		return nil, "", errLogNotOwnerOnly
 	}
 	return file, filename, nil
+}
+
+// errLogNotOwnerOnly is the refusal of a log that is not a plain file of the
+// agent's scripts directory.
+var errLogNotOwnerOnly = errors.New("script log is not a regular owner-only file")
+
+// openLogRoot opens the scripts directory root, which must be a real
+// directory: the directory opened must be the one checked, so a swap for a
+// symlink in between is refused.
+func (s *Supervisor) openLogRoot(root string) (*os.Root, error) {
+	checked, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !checked.IsDir() {
+		return nil, errLogNotOwnerOnly
+	}
+	if s.beforeLogRootOpen != nil {
+		s.beforeLogRootOpen()
+	}
+	dir, err := os.OpenRoot(root)
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	if err != nil {
+		dir.Close()
+		return nil, err
+	}
+	if !os.SameFile(checked, opened) {
+		dir.Close()
+		return nil, errLogNotOwnerOnly
+	}
+	return dir, nil
 }
 
 // LogScriptRun returns a bounded tail after confirming the record belongs to
