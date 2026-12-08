@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,17 @@ var allowedInternal = map[string]bool{
 // allowedThirdParty are the modules of go.mod a module may import.
 var allowedThirdParty = []string{
 	"modernc.org/sqlite",
+	"github.com/coder/websocket",
+}
+
+// dirExceptions are the further repository packages the files of one
+// directory under internal/modules (and its subdirectories) may import.
+//
+// Transitional: the tasks module runs inside the daemon in stage 2 and is
+// handed the live task service; the list only shrinks and goes away when the
+// module becomes a process (stage 2, PR 7).
+var dirExceptions = map[string][]string{
+	"tasks": {"internal/tasks"},
 }
 
 // checkImports returns the forbidden imports of the non-test Go files below
@@ -42,9 +54,10 @@ func checkImports(t *testing.T, root string) []string {
 		if err != nil {
 			return err
 		}
+		dir := moduleDir(p)
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
-			if !importAllowed(path) {
+			if !importAllowedIn(dir, path) {
 				bad = append(bad, p+" imports "+path)
 			}
 		}
@@ -54,6 +67,36 @@ func checkImports(t *testing.T, root string) []string {
 		t.Fatal(err)
 	}
 	return bad
+}
+
+// moduleDir returns the directory directly below internal/modules that holds
+// file, or "" for a file outside a module directory.
+func moduleDir(file string) string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return ""
+	}
+	const marker = "/internal/modules/"
+	slashed := filepath.ToSlash(abs)
+	i := strings.LastIndex(slashed, marker)
+	if i < 0 {
+		return ""
+	}
+	dir, _, ok := strings.Cut(slashed[i+len(marker):], "/")
+	if !ok {
+		return "" // a file directly in internal/modules
+	}
+	return dir
+}
+
+// importAllowedIn reports whether a file of the module directory dir (see
+// moduleDir) may import path: the common allow-list or one of the
+// directory's exceptions.
+func importAllowedIn(dir, path string) bool {
+	if rest, ok := strings.CutPrefix(path, modulePath); ok && slices.Contains(dirExceptions[dir], rest) {
+		return true
+	}
+	return importAllowed(path)
 }
 
 func importAllowed(path string) bool {
@@ -100,6 +143,8 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "internal/commands":      false,
 		modulePath + "internal/registry":      false,
 		"modernc.org/sqlite":                  true,
+		"github.com/coder/websocket":          true,
+		modulePath + "internal/tasks":         false,
 		"github.com/spf13/cobra":              false,
 		"golang.org/x/sys/unix":               false,
 		modulePath + "internal/modkitx":       false,
@@ -118,5 +163,53 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 	}
 	if bad := checkImports(t, dir); len(bad) != 1 {
 		t.Fatalf("checkImports = %v, want one violation", bad)
+	}
+}
+
+// TestImportGuardExceptionsStayInTheirDirectory checks that a directory
+// exception holds for that module directory only.
+func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		dir, path string
+		want      bool
+	}{
+		{"tasks", modulePath + "internal/tasks", true},
+		{"tasks", modulePath + "internal/store", false},
+		{"tasks", modulePath + "internal/tasks/x", false},
+		{"tasks", modulePath + "internal/modkit", true},
+		{"scripts", modulePath + "internal/tasks", false},
+		{"tasksx", modulePath + "internal/tasks", false},
+		{"", modulePath + "internal/tasks", false},
+	} {
+		if got := importAllowedIn(c.dir, c.path); got != c.want {
+			t.Errorf("importAllowedIn(%q, %q) = %v, want %v", c.dir, c.path, got, c.want)
+		}
+	}
+	for file, want := range map[string]string{
+		"/r/internal/modules/tasks/module.go":     "tasks",
+		"/r/internal/modules/tasks/sub/x.go":      "tasks",
+		"/r/internal/modules/scripts/commands.go": "scripts",
+		"/r/internal/modules/x.go":                "",
+		"/r/internal/modkit/module.go":            "",
+	} {
+		if got := moduleDir(file); got != want {
+			t.Errorf("moduleDir(%q) = %q, want %q", file, got, want)
+		}
+	}
+	root := t.TempDir()
+	src := "package x\n\nimport _ \"" + modulePath + "internal/tasks\"\n"
+	for _, dir := range []string{"tasks", "scripts", "other"} {
+		d := filepath.Join(root, "internal", "modules", dir)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "x.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad := checkImports(t, filepath.Join(root, "internal", "modules"))
+	if len(bad) != 2 || strings.Contains(strings.Join(bad, "\n"), "tasks"+string(filepath.Separator)+"x.go") {
+		t.Fatalf("checkImports = %v, want the scripts and other files only", bad)
 	}
 }
