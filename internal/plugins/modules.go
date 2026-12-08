@@ -3,6 +3,8 @@ package plugins
 import (
 	"context"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -18,8 +20,9 @@ type ModuleInfo struct {
 	Bundled  bool
 }
 
-// Modules lists the installed protocol 2 modules by name. A module whose
-// manifest cannot be read is logged and left out.
+// Modules lists the installed protocol 2 modules by name, the embedded
+// modules included (enabled and bundled; a record of the same name is left
+// out). A module whose manifest cannot be read is logged and left out.
 func (h *Host) Modules() []ModuleInfo {
 	recs, err := h.cfg.Store.List()
 	if err != nil {
@@ -27,8 +30,11 @@ func (h *Host) Modules() []ModuleInfo {
 		return nil
 	}
 	var out []ModuleInfo
+	for _, e := range h.embeddedModules() {
+		out = append(out, ModuleInfo{Name: e.manifest.Name, Manifest: e.manifest, Enabled: true, Running: e.running, Bundled: true})
+	}
 	for _, rec := range recs {
-		if rec.ProtocolVersion != modproto.ProtocolV2 {
+		if rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
 		}
 		m, err := LoadManifest(h.packageDir(rec))
@@ -39,6 +45,7 @@ func (h *Host) Modules() []ModuleInfo {
 		_, running := h.RunningSocket(rec.Name)
 		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled, Running: running, Bundled: rec.Bundled})
 	}
+	slices.SortStableFunc(out, func(a, b ModuleInfo) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
@@ -46,7 +53,7 @@ func (h *Host) Modules() []ModuleInfo {
 // protocol 2 modules: program name to the file in the module's active version
 // directory, the target its link has while the module serves. With modules
 // off it returns none, since no module starts. A module whose manifest cannot
-// be read has none.
+// be read has none, and so has an embedded module and a record of its name.
 func (h *Host) AgentPrograms() map[string]string {
 	out := map[string]string{}
 	if h.cfg.ModulesOff {
@@ -58,7 +65,7 @@ func (h *Host) AgentPrograms() map[string]string {
 		return out
 	}
 	for _, rec := range recs {
-		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 {
+		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
 		}
 		dir := h.packageDir(rec)
