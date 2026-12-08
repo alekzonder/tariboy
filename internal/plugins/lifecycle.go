@@ -92,7 +92,7 @@ func (h *Host) enableFromBundled(name string) (map[string]any, error) {
 }
 
 // stopWait stops the plugin's life with the module.stop reason and waits
-// until it has drained, at most restartDrainGrace.
+// until it has drained, at most drainGrace.
 func (h *Host) stopWait(name, reason string) {
 	h.mu.Lock()
 	rp := h.running[name]
@@ -103,7 +103,7 @@ func (h *Host) stopWait(name, reason string) {
 	h.stop(name, reason)
 	select {
 	case <-rp.done:
-	case <-h.cfg.DrainAfter(restartDrainGrace):
+	case <-h.cfg.DrainAfter(h.drainGrace()):
 		h.cfg.Log.Warn("plugin stop: instance did not drain before deadline", "plugin", name)
 	}
 }

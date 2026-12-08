@@ -53,6 +53,16 @@ const (
 // HookTimeout is how long the daemon waits for a hook to answer.
 const HookTimeout = 5 * time.Second
 
+// StopGrace is how long the daemon waits for a module process to exit after
+// SIGTERM before it sends SIGKILL.
+const StopGrace = 5 * time.Second
+
+// StopBudget is the worst-case time one module takes to stop: the module.stop
+// hook, then the SIGTERM grace, then SIGKILL. Modules stop in parallel, so a
+// caller that waits for the daemon to stop (daemon stop, restart) waits at
+// least this long plus a margin before it kills the daemon.
+const StopBudget = HookTimeout + StopGrace
+
 // Reasons carried by StopRequest.
 const (
 	// StopReasonStop is a plain stop of the module.
