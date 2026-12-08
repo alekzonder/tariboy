@@ -37,8 +37,8 @@ func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
 	sock := p.Socket()
 	body := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
-	if target, err := os.Readlink(link); err != nil || !strings.HasPrefix(target, p.PluginsDir()+string(filepath.Separator)) {
-		t.Fatalf("program link %s -> %q, %v; want a module file", link, target, err)
+	if target := waitLink(t, link); !strings.HasPrefix(target, p.PluginsDir()+string(filepath.Separator)) {
+		t.Fatalf("program link %s -> %q; want a module file", link, target)
 	}
 
 	mod.kill(t, pidOf(t, body))
@@ -324,15 +324,7 @@ func TestDaemonRestartKeepsTheLinkOfAnEnabledModule(t *testing.T) {
 	first := startModuleDaemon(t, base, exeDir, Options{})
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
-	// The core links the program right after it activates the module.
-	var target string
-	if !testutil.WaitFor(10*time.Second, func() bool {
-		var err error
-		target, err = os.Readlink(link)
-		return err == nil
-	}) {
-		t.Fatal("the serving module's program was never linked")
-	}
+	target := waitLink(t, link)
 	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -411,6 +403,22 @@ func TestDaemonStartRunsOneLifeOfACoreModule(t *testing.T) {
 	}
 	build("1.1.0")
 	run("update", []string{"spawn 1.1.0", "hook module.stop stop"})
+}
+
+// waitLink waits for the program link of a module that serves and returns
+// its target: the core links the program right after it activates the
+// module, so an answer of the module can come first.
+func waitLink(t *testing.T, link string) string {
+	t.Helper()
+	var target string
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		var err error
+		target, err = os.Readlink(link)
+		return err == nil
+	}) {
+		t.Fatalf("the serving module's program %s was never linked", link)
+	}
+	return target
 }
 
 // link and unlink check the program name themselves: a name with a path
