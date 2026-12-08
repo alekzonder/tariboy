@@ -133,7 +133,11 @@ type Host struct {
 	rootCancel context.CancelFunc
 	stopping   bool
 	running    map[string]*runningPlugin
-	wg         sync.WaitGroup
+	// draining holds the life stop last took out of running, until a new
+	// Start of the name has seen it end; under mu. A Start waits for it, so
+	// the host never mistakes its own stopping child for a leftover.
+	draining map[string]*runningPlugin
+	wg       sync.WaitGroup
 
 	// wakeMu guards wakes: one buffered signal per plugin that tells its mail
 	// drainer a letter arrived. See WakePlugins.
@@ -213,6 +217,7 @@ func NewHost(cfg HostConfig) *Host {
 		rootCtx:    rootCtx,
 		rootCancel: rootCancel,
 		running:    map[string]*runningPlugin{},
+		draining:   map[string]*runningPlugin{},
 		wakes:      map[string]chan struct{}{},
 		bundled:    map[string]BundledModule{},
 		serving:    map[string]*runningPlugin{},
@@ -458,6 +463,7 @@ func (h *Host) Start(rec Record) error {
 		}
 		h.mu.Unlock()
 		cancel()
+		close(rp.done) // no supervisor runs for this life; a drain wait ends now
 		h.wg.Done()
 		return err
 	}
@@ -468,6 +474,7 @@ func (h *Host) Start(rec Record) error {
 			return fail(err)
 		}
 	}
+	h.awaitDrain(name)
 	h.evictLeftover(name, sock)
 
 	// SECURITY (CF-1 containment): resolve the exec through the symlink-safe gate
@@ -752,6 +759,9 @@ func (h *Host) stop(name, reason string) {
 	h.mu.Lock()
 	rp := h.running[name]
 	delete(h.running, name)
+	if rp != nil {
+		h.draining[name] = rp
+	}
 	h.mu.Unlock()
 	if rp != nil {
 		rp.setStopReason(reason)
@@ -760,6 +770,28 @@ func (h *Host) stop(name, reason string) {
 	if reason != "" && reason != modproto.StopReasonHandoff {
 		h.withdraw(name)
 	}
+}
+
+// awaitDrain waits, at most the drain grace, for a stopping life of name
+// that this host started, so that life finishes its module.stop hook before a
+// new one starts and is never treated as a leftover.
+func (h *Host) awaitDrain(name string) {
+	h.mu.Lock()
+	prev := h.draining[name]
+	h.mu.Unlock()
+	if prev == nil {
+		return
+	}
+	select {
+	case <-prev.done:
+	case <-h.cfg.DrainAfter(h.drainGrace()):
+		h.cfg.Log.Warn("plugin start: previous instance did not drain before deadline; starting anyway", "plugin", name)
+	}
+	h.mu.Lock()
+	if h.draining[name] == prev {
+		delete(h.draining, name)
+	}
+	h.mu.Unlock()
 }
 
 // drainMargin is what the drain wait adds above the worst-case stop of a life.
