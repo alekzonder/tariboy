@@ -93,10 +93,21 @@ func moduleDir(file string) string {
 
 // importAllowedIn reports whether a file of the module directory dir (see
 // moduleDir) may import path: the common allow-list or one of the
-// directory's exceptions.
+// directory's exceptions. A module directory that has exceptions may be
+// imported from itself only, so no other module reaches the excepted
+// packages through it.
 func importAllowedIn(dir, path string) bool {
-	if rest, ok := strings.CutPrefix(path, modulePath); ok && slices.Contains(dirExceptions[dir], rest) {
+	rest, internal := strings.CutPrefix(path, modulePath)
+	if internal && slices.Contains(dirExceptions[dir], rest) {
 		return true
+	}
+	if internal {
+		if target, ok := strings.CutPrefix(rest, "internal/modules/"); ok {
+			target, _, _ = strings.Cut(target, "/")
+			if _, excepted := dirExceptions[target]; excepted && target != dir {
+				return false
+			}
+		}
 	}
 	return importAllowed(path)
 }
@@ -183,6 +194,14 @@ func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
 		{"scripts", modulePath + "internal/tasks", false},
 		{"tasksx", modulePath + "internal/tasks", false},
 		{"", modulePath + "internal/tasks", false},
+		// A module directory with exceptions is no way around them: no other
+		// module directory, and no file outside one, may import it.
+		{"scripts", modulePath + "internal/modules/tasks", false},
+		{"scripts", modulePath + "internal/modules/tasks/sub", false},
+		{"", modulePath + "internal/modules/tasks", false},
+		{"tasks", modulePath + "internal/modules/tasks/sub", true},
+		{"scripts", modulePath + "internal/modules/tasksx", true},
+		{"tasks", modulePath + "internal/modules/scripts", true},
 	} {
 		if got := importAllowedIn(c.dir, c.path); got != c.want {
 			t.Errorf("importAllowedIn(%q, %q) = %v, want %v", c.dir, c.path, got, c.want)
@@ -213,5 +232,18 @@ func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
 	bad := checkImports(t, filepath.Join(root, "internal", "modules"))
 	if len(bad) != 3 || strings.Contains(strings.Join(bad, "\n"), "tasks"+string(filepath.Separator)+"x.go") {
 		t.Fatalf("checkImports = %v, want the scripts, other and tasks/sub files only", bad)
+	}
+	// Another module reaching internal/tasks through the tasks module.
+	via := t.TempDir()
+	d := filepath.Join(via, "internal", "modules", "scripts")
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src = "package x\n\nimport _ \"" + modulePath + "internal/modules/tasks\"\n"
+	if err := os.WriteFile(filepath.Join(d, "x.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if bad := checkImports(t, filepath.Join(via, "internal", "modules")); len(bad) != 1 {
+		t.Fatalf("checkImports = %v, want the scripts import of the tasks module", bad)
 	}
 }

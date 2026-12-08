@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -162,15 +163,25 @@ func hookHandler(h HookFunc) http.HandlerFunc {
 }
 
 // safely turns a handler panic into an error, so one bad call does not end the
-// whole module.
+// whole module. The error is a *panicError: WriteError answers it 500
+// internal and logs the stack it carries.
 func safely(f func() (any, error)) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = fmt.Errorf("handler panic: %v", p)
+			err = &panicError{value: p, stack: debug.Stack()}
 		}
 	}()
 	return f()
 }
+
+// panicError is a handler panic with the stack of the goroutine that
+// panicked.
+type panicError struct {
+	value any
+	stack []byte
+}
+
+func (e *panicError) Error() string { return fmt.Sprintf("handler panic: %v", e.value) }
 
 // Env is what Run hands to the start function.
 type Env struct {
