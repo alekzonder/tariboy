@@ -30,7 +30,7 @@ var (
 // is read again after a backoff. An unreachable or failing core is retried with
 // a doubling backoff (500 ms to 10 s). When the core answers cursor_expired,
 // FollowEvents calls onExpired, then resumes from the first event the log still
-// keeps (first_seq - 1, saved before reading on); onExpired may therefore run
+// keeps (first_seq - 1, or 0, saved before reading on); onExpired may therefore run
 // again after a failure. Because delivery is at-least-once, handle and
 // onExpired must be idempotent. A handle or save error that never clears
 // blocks the follower on that event: it is retried forever, with the backoff.
@@ -100,15 +100,19 @@ func (f *follower) step(ctx context.Context, cursor int64) (int64, error) {
 }
 
 // recover runs onExpired and finds where to resume. When the log still answers
-// cursor 0, the events of that probe are returned to be handled; otherwise the
-// next cursor_expired answer gives first_seq, and the cursor first_seq - 1 is
-// saved and returned with no events.
+// cursor 0, the cursor 0 is saved and the events of that probe are returned to
+// be handled; otherwise the next cursor_expired answer gives first_seq, and the
+// cursor first_seq - 1 is saved and returned with no events. Either way the
+// saved cursor no longer expires, even when no event follows.
 func (f *follower) recover(ctx context.Context, cursor int64) (int64, []modproto.Event, error) {
 	if err := f.onExpired(); err != nil {
 		return cursor, nil, err
 	}
 	events, err := f.core.Events(ctx, 0, f.types, 0)
 	if err == nil {
+		if err := f.save(0); err != nil {
+			return cursor, nil, err
+		}
 		return 0, events, nil
 	}
 	var ce *CoreError

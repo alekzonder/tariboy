@@ -280,6 +280,96 @@ func TestFollowEventsExpiredAfterEmptiedLog(t *testing.T) {
 	}
 }
 
+// A cursor ahead of the log (tariboyd.db restored from an older copy) is
+// expired: onExpired runs once, the kept events are delivered from the start
+// and a new event follows, instead of waiting until seq catches up.
+func TestFollowEventsCursorAheadOfTheLog(t *testing.T) {
+	fastFollow(t)
+	f := newCoreFixture(t)
+	for range 2 {
+		f.addEvent(t, modproto.EventAgentCreated, "a")
+	}
+	cur := &cursorStore{value: 40}
+	var mu sync.Mutex
+	var seen []int64
+	expired := 0
+	stop := runFollow(t, f.client, cur, func(e modproto.Event) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, e.Seq)
+		return nil
+	}, func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		expired++
+		return nil
+	})
+	if !testutil.WaitFor(5*time.Second, func() bool { return cur.get() == 2 }) {
+		t.Fatalf("cursor = %d, want 2; seen %v", cur.get(), seen)
+	}
+	f.addEvent(t, modproto.EventAgentRemoved, "a")
+	if !testutil.WaitFor(5*time.Second, func() bool { return cur.get() == 3 }) {
+		t.Fatalf("cursor = %d, want 3", cur.get())
+	}
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	if expired != 1 || len(seen) != 3 || seen[0] != 1 || seen[2] != 3 {
+		t.Fatalf("onExpired ran %d times, seen %v; want once and [1 2 3]", expired, seen)
+	}
+}
+
+// A cursor ahead of a log that never had an event (a restored copy from
+// before any event, or a fresh daemon) recovers to 0 once and does not loop
+// on cursor_expired.
+func TestFollowEventsCursorAheadOfAnEmptyLog(t *testing.T) {
+	fastFollow(t)
+	f := newCoreFixture(t)
+	cur := &cursorStore{value: 5}
+	expired := make(chan struct{}, 10)
+	stop := runFollow(t, f.client, cur, func(modproto.Event) error { return nil },
+		func() error { expired <- struct{}{}; return nil })
+	if !testutil.WaitFor(5*time.Second, func() bool { return len(expired) > 0 }) {
+		t.Fatal("onExpired never ran for a cursor ahead of an empty log")
+	}
+	f.addEvent(t, modproto.EventAgentCreated, "b")
+	if !testutil.WaitFor(5*time.Second, func() bool { return cur.get() == 1 }) {
+		t.Fatalf("cursor = %d, want 1", cur.get())
+	}
+	stop()
+	if len(expired) != 1 {
+		t.Fatalf("onExpired ran %d times, want 1", len(expired))
+	}
+}
+
+// A recovery whose probe at cursor 0 returns no event (an empty log, or none
+// of the follower's types) saves the cursor 0, so the next read does not
+// expire again: onExpired runs once while the follower keeps polling.
+func TestFollowEventsRecoveryWithoutEventsSavesTheCursor(t *testing.T) {
+	fastFollow(t)
+	core := &scriptedCore{fn: func(after int64, _ int) ([]modproto.Event, error) {
+		if after > 0 {
+			return nil, &CoreError{Status: 410, Code: modproto.CodeCursorExpired, FirstSeq: 1}
+		}
+		return nil, nil
+	}}
+	cur := &cursorStore{value: 5}
+	expired := make(chan struct{}, 100)
+	stop := runFollow(t, core, cur, func(modproto.Event) error { return nil },
+		func() error { expired <- struct{}{}; return nil })
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		core.mu.Lock()
+		defer core.mu.Unlock()
+		return len(core.calls) >= 10
+	}) {
+		t.Fatal("the follower stopped polling")
+	}
+	stop()
+	if len(expired) != 1 || cur.get() != 0 {
+		t.Fatalf("onExpired ran %d times, cursor %d; want once and the cursor 0 saved", len(expired), cur.get())
+	}
+}
+
 func TestFollowEventsReturnsLoadError(t *testing.T) {
 	want := errors.New("no db")
 	err := FollowEvents(context.Background(), &scriptedCore{}, nil,

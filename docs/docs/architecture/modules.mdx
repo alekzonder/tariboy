@@ -490,10 +490,13 @@ saves it after it has handled an event, and handles events idempotently.
 
 The nightly maintenance deletes events older than the retention period. A
 cursor older than the oldest kept event is answered `410 cursor_expired`, with
-`error.details.first_seq`, the oldest `seq` a read can still return. To
+`error.details.first_seq`, the oldest `seq` a read can still return. So is a
+cursor greater than the last `seq` the log ever issued: `tariboyd.db` was
+replaced with an older copy, and the events after that copy are gone. To
 recover, a module reconciles its state with the core through the read API (for
-example, it removes the data of agents that `GET agents` no longer lists), then
-reads on from `first_seq - 1`.
+example, it removes the data of agents that `GET agents` no longer lists),
+then saves and reads on from `first_seq - 1`, or from `0` when the log still
+answers it. Neither cursor expires again, even when no event follows.
 
 ## Hooks
 

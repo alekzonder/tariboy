@@ -18,7 +18,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
-// ErrCursorExpired means the cursor is older than the oldest kept event.
+// ErrCursorExpired means the cursor is older than the oldest kept event, or
+// ahead of the last issued one (the database was restored from an older
+// copy).
 var ErrCursorExpired = errors.New("event cursor expired")
 
 // ExpiredError is the error of an expired cursor. It matches ErrCursorExpired
@@ -94,7 +96,8 @@ func (l *Log) waiter() <-chan struct{} {
 // Read returns the events with seq > after, ordered by seq, at most limit.
 // types empty means every type. When none are available it waits up to wait
 // for Notify, Shutdown or the end of ctx, then reads once more. It returns
-// ErrCursorExpired when the cursor is older than the oldest kept event.
+// ErrCursorExpired when the cursor is older than the oldest kept event or
+// greater than the last issued seq.
 func (l *Log) Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error) {
 	if limit <= 0 {
 		limit = 100
@@ -128,25 +131,11 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 		return nil, err
 	}
 	defer db.Rollback()
-	var first, last int64
-	var minSeq sql.NullInt64
-	if err := db.QueryRowContext(ctx, `SELECT MIN(seq) FROM module_events`).Scan(&minSeq); err != nil {
+	first, last, err := l.bounds(ctx, db)
+	if err != nil {
 		return nil, err
 	}
-	if l.afterMin != nil {
-		l.afterMin()
-	}
-	if minSeq.Valid {
-		first = minSeq.Int64
-	} else {
-		// An emptied table: the next seq follows the last one ever issued.
-		err = db.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name='module_events'`).Scan(&last)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		first = last + 1
-	}
-	if after+1 < first {
+	if after+1 < first || after > last {
 		return nil, &ExpiredError{First: first}
 	}
 	q := `SELECT seq, type, agent, ts, data FROM module_events WHERE seq > ?`
@@ -177,4 +166,25 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// bounds returns the first seq a read can return and the last seq ever
+// issued. An emptied table's first is last + 1.
+func (l *Log) bounds(ctx context.Context, db *sql.Tx) (first, last int64, err error) {
+	var minSeq, maxSeq sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT MIN(seq), MAX(seq) FROM module_events`).Scan(&minSeq, &maxSeq); err != nil {
+		return 0, 0, err
+	}
+	if l.afterMin != nil {
+		l.afterMin()
+	}
+	err = db.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name='module_events'`).Scan(&last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, err
+	}
+	last = max(last, maxSeq.Int64)
+	if minSeq.Valid {
+		return minSeq.Int64, last, nil
+	}
+	return last + 1, last, nil
 }

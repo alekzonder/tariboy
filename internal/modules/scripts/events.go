@@ -67,7 +67,11 @@ func (m *Module) drainEvents(ctx context.Context, core modkit.Core, st *Store, s
 			if err := m.onExpired(ctx, core, st, sup); err != nil {
 				return fmt.Errorf("catch up on the event log: %w", err)
 			}
+			// The saved cursor 0 does not expire again when no event follows.
 			expired, cursor = true, 0
+			if err := saveCursor(st, cursor); err != nil {
+				return err
+			}
 			continue
 		case modkit.IsCursorExpired(err) && errors.As(err, &ce) && ce.FirstSeq > 0:
 			cursor = ce.FirstSeq - 1
@@ -144,7 +148,7 @@ func restoredAfter(st *Store, agent string, at time.Time) (bool, error) {
 	return !at.After(restoredAt), nil
 }
 
-// onExpired runs when the event cursor is older than the kept log: removal
+// onExpired runs when the event cursor is outside the kept log: removal
 // events may be lost, so every agent of the module database that the core no
 // longer has loses its runs and rows.
 func (m *Module) onExpired(ctx context.Context, core modkit.Core, st *Store, sup *Supervisor) error {

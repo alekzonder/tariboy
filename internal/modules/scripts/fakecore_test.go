@@ -46,6 +46,11 @@ type fakeCore struct {
 	// agentsErr, while set, is returned by Agents.
 	eventsErr []error
 	agentsErr error
+	// cursorRule makes Events answer cursor_expired like the daemon: for a
+	// cursor before the first kept event or after the last issued one
+	// (lastSeq, or the largest seq of events when that is larger).
+	cursorRule bool
+	lastSeq    int64
 	// runtime is the launch environment per agent; Argv of the answer is the
 	// requested argv. runtimeErr, while set for an agent, is returned instead.
 	runtime     map[string]modproto.RuntimeResponse
@@ -255,6 +260,25 @@ func (f *fakeCore) Runtime(_ context.Context, agent string, req modproto.Runtime
 	return resp, nil
 }
 
+// expired is the daemon's cursor rule over the fake log. The caller holds mu.
+func (f *fakeCore) expired(after int64) error {
+	last := f.lastSeq
+	first := int64(0)
+	for _, e := range f.events {
+		last = max(last, e.Seq)
+		if first == 0 || e.Seq < first {
+			first = e.Seq
+		}
+	}
+	if first == 0 {
+		first = last + 1
+	}
+	if after+1 < first || after > last {
+		return &modkit.CoreError{Status: 410, Code: modproto.CodeCursorExpired, Msg: "expired", FirstSeq: first}
+	}
+	return nil
+}
+
 func (f *fakeCore) Events(_ context.Context, after int64, _ []string, _ time.Duration) ([]modproto.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -263,6 +287,11 @@ func (f *fakeCore) Events(_ context.Context, after int64, _ []string, _ time.Dur
 		err := f.eventsErr[0]
 		f.eventsErr = f.eventsErr[1:]
 		return nil, err
+	}
+	if f.cursorRule {
+		if err := f.expired(after); err != nil {
+			return nil, err
+		}
 	}
 	var out []modproto.Event
 	for _, e := range f.events {
