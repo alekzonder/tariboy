@@ -33,7 +33,7 @@ func OpenAPI() map[string]any {
 				"default": response("Typed error", errorEnvelope()),
 			},
 		}
-		if params := pathParams(rt.path); len(params) > 0 {
+		if params := append(pathParams(rt.path), queryParams(rt.query)...); len(params) > 0 {
 			op["parameters"] = params
 		}
 		if rt.request != nil {
@@ -72,6 +72,15 @@ func pathParams(path string) []any {
 	var params []any
 	for _, m := range wildcard.FindAllStringSubmatch(path, -1) {
 		params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
+	}
+	return params
+}
+
+func queryParams(query []queryParam) []any {
+	var params []any
+	for _, q := range query {
+		params = append(params, map[string]any{"name": q.name, "in": "query", "required": false,
+			"description": q.description, "schema": map[string]any{"type": q.typ}})
 	}
 	return params
 }

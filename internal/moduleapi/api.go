@@ -75,6 +75,11 @@ func New(cfg Config) *API {
 	return a
 }
 
+// queryParam is one documented query parameter.
+type queryParam struct {
+	name, typ, description string
+}
+
 // route is one entry of the route table. The router and the OpenAPI document
 // both read it, so a later task adds a route by adding one entry.
 type route struct {
@@ -86,6 +91,8 @@ type route struct {
 	summary    string
 	operation  string
 	handler    func(*API, http.ResponseWriter, *http.Request, plugins.Identity)
+	// query documents the query parameters in the OpenAPI model.
+	query []queryParam
 	// request is a zero value of the body type, or nil.
 	request any
 	// result is a zero value of the result type; list tells the result is an
@@ -97,6 +104,13 @@ type route struct {
 func (rt route) pattern() string { return modproto.APIPrefix + rt.path }
 
 func (rt route) resultType() reflect.Type { return reflect.TypeOf(rt.result) }
+
+var eventsQuery = []queryParam{
+	{"after", "integer", "Cursor: return events with a greater sequence number."},
+	{"types", "string", "Comma-separated event types; empty means every type the manifest declares."},
+	{"limit", "integer", "Most events to return, 1 to 500; default 100."},
+	{"wait_s", "integer", "Seconds to wait for an event when none is ready, 0 to 25."},
+}
 
 // routes is the route table of module API version 1.
 var routes = []route{
@@ -111,7 +125,7 @@ var routes = []route{
 		handler: (*API).getAgent, result: modproto.AgentView{}},
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
-		handler: (*API).readEvents, result: modproto.EventsResponse{}},
+		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},
 }
 
 // ServeHTTP routes a request below modproto.APIPrefix.
