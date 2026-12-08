@@ -2,6 +2,7 @@ package main
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,12 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list -deps: %v", err)
 	}
-	for pkg := range strings.FieldsSeq(string(out)) {
+	deps := strings.Fields(string(out))
+	own := "github.com/alekzonder/tariboy/cmd/tariboyd"
+	if len(deps) == 0 || !slices.Contains(deps, own) {
+		t.Fatalf("go list -deps lists %d packages and not %s: the check would pass on nothing", len(deps), own)
+	}
+	for _, pkg := range deps {
 		if strings.Contains(pkg, "/internal/modules/") || strings.HasSuffix(pkg, "/internal/modules") {
 			t.Errorf("cmd/tariboyd links the module package %s", pkg)
 		}

@@ -4,6 +4,9 @@ PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-store tariboy-plugin-telegram tbox
 MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-store:tariboy-store tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox
+# Payload files `install` copies that have no managed link (the module
+# executables the daemon discovers beside itself). `uninstall` removes them too.
+UNLINKED_BINARIES := $(filter-out $(foreach link,$(MANAGED_LINKS),$(word 2,$(subst :, ,$(link)))),$(BINARIES))
 SA := $(BINDIR)/tariboy
 LONG_SOCKET_TESTS := TestHostInstallDrainTimeoutRestartsRolledBackActiveVersion|TestStartupRefreshReadsCurrentWatchesAtDeliveryBoundary
 # Desktop E2E specs receive separate owner-only state from their fixture, so
@@ -107,6 +110,10 @@ setup:
 uninstall:
 	@for link in $(MANAGED_LINKS); do \
 		name=$${link%%:*}; \
+		echo "rm -f $(INSTALLDIR)/$$name"; \
+		rm -f $(INSTALLDIR)/$$name; \
+	done
+	@for name in $(UNLINKED_BINARIES); do \
 		echo "rm -f $(INSTALLDIR)/$$name"; \
 		rm -f $(INSTALLDIR)/$$name; \
 	done

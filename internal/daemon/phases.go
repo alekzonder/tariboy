@@ -178,18 +178,20 @@ func daemonExeDir(o Options, log *slog.Logger) string {
 		log.Warn("resolve daemon executable", "err", err)
 		return ""
 	}
-	return resolvedExeDir(exe)
+	return resolvedExeDir(exe, log)
 }
 
 // resolvedExeDir is the directory of the real file behind exe. The managed
 // link ~/.local/bin/tariboyd points into a release directory, and the bundled
 // modules sit beside the real executable there, not beside the link. Linux
 // reports the real path already; macOS may report the link.
-func resolvedExeDir(exe string) string {
-	if real, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = real
+func resolvedExeDir(exe string, log *slog.Logger) string {
+	real, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		log.Debug("resolve daemon executable symlinks", "exe", exe, "err", err)
+		real = exe
 	}
-	return filepath.Dir(exe)
+	return filepath.Dir(real)
 }
 
 // coreParts are the store and what every later phase shares through it.
