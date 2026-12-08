@@ -1,0 +1,1106 @@
+{
+  "script.cancel": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "POST",
+      "Path": "/api/agents/{name}/script-targets/{id}/cancel"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.cancel",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptCancelResult"
+    },
+    "Schemas": {
+      "AgentScriptCancelResult": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cancelled"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Cancel a script or one run"
+  },
+  "script.logs": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "GET",
+      "Path": "/api/agents/{name}/script-runs/{id}/logs"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.logs",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptRunLog"
+    },
+    "Schemas": {
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      },
+      "AgentScriptRunLog": {
+        "additionalProperties": false,
+        "properties": {
+          "log": {
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          }
+        },
+        "required": [
+          "run",
+          "log"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Read a bounded script run log tail"
+  },
+  "script.ls": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "GET",
+      "Path": "/api/agents/{name}/scripts"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.ls",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptList"
+    },
+    "Schemas": {
+      "AgentScript": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "latest_run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "name",
+          "description",
+          "command",
+          "mode",
+          "interval_seconds",
+          "state",
+          "created_at",
+          "next_run_at"
+        ],
+        "type": "object"
+      },
+      "AgentScriptList": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/AgentScript"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scripts",
+          "count"
+        ],
+        "type": "object"
+      },
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "List an agent's local scripts"
+  },
+  "script.rerun": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "POST",
+      "Path": "/api/agents/{name}/scripts/{id}/rerun"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.rerun",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptRun"
+    },
+    "Schemas": {
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Run a stored script now, resuming a stopped schedule"
+  },
+  "script.rm": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "DELETE",
+      "Path": "/api/agents/{name}/scripts/{id}"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.rm",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptRemoveResult"
+    },
+    "Schemas": {
+      "AgentScriptRemoveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Remove an inactive script"
+  },
+  "script.run": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "script-name",
+        "Help": "script name",
+        "Name": "script_name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "description",
+        "Name": "description",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "shell command",
+        "Name": "command",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "POST",
+      "Path": "/api/agents/{name}/scripts/run"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.run",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptStarted"
+    },
+    "Schemas": {
+      "AgentScript": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "latest_run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "name",
+          "description",
+          "command",
+          "mode",
+          "interval_seconds",
+          "state",
+          "created_at",
+          "next_run_at"
+        ],
+        "type": "object"
+      },
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      },
+      "AgentScriptStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          },
+          "script": {
+            "$ref": "#/components/schemas/AgentScript"
+          }
+        },
+        "required": [
+          "script",
+          "run"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Run a local command once"
+  },
+  "script.run-get": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "GET",
+      "Path": "/api/agents/{name}/script-runs/{id}"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.run-get",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptRun"
+    },
+    "Schemas": {
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Get one script run"
+  },
+  "script.runs": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "script or run id",
+        "Name": "id",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "GET",
+      "Path": "/api/agents/{name}/scripts/{id}/runs"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.runs",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptRunList"
+    },
+    "Schemas": {
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      },
+      "AgentScriptRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentScriptRun"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "count"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "List a script's runs"
+  },
+  "script.schedule": {
+    "AbsPathArgs": null,
+    "Args": [
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "agent name",
+        "Name": "name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "script-name",
+        "Help": "script name",
+        "Name": "script_name",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "description",
+        "Name": "description",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "",
+        "Help": "shell command",
+        "Name": "command",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "string"
+      },
+      {
+        "Default": null,
+        "Flag": "interval-seconds",
+        "Help": "delay after each completion",
+        "Name": "interval_seconds",
+        "Repeatable": false,
+        "Required": true,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "int"
+      },
+      {
+        "Default": null,
+        "Flag": "quiet-exit",
+        "Help": "deprecated: the quiet exit code is always 111; another value wraps the command so that code is reported as 111",
+        "Name": "quiet_exit",
+        "Repeatable": false,
+        "Required": false,
+        "Rest": false,
+        "Schema": null,
+        "Short": "",
+        "Type": "int"
+      }
+    ],
+    "CLIHidden": false,
+    "FollowFlag": "",
+    "HTTP": {
+      "Method": "POST",
+      "Path": "/api/agents/{name}/scripts/schedule"
+    },
+    "HasExit": false,
+    "HasFollow": false,
+    "HasLocal": false,
+    "Help": "",
+    "MaxBodyBytes": 0,
+    "Path": "script.schedule",
+    "ResultSchema": {
+      "$ref": "#/components/schemas/AgentScriptStarted"
+    },
+    "Schemas": {
+      "AgentScript": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "latest_run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "name",
+          "description",
+          "command",
+          "mode",
+          "interval_seconds",
+          "state",
+          "created_at",
+          "next_run_at"
+        ],
+        "type": "object"
+      },
+      "AgentScriptRun": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log_path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "script_id",
+          "agent",
+          "status",
+          "cancel_requested",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "log_path"
+        ],
+        "type": "object"
+      },
+      "AgentScriptStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/AgentScriptRun"
+          },
+          "script": {
+            "$ref": "#/components/schemas/AgentScript"
+          }
+        },
+        "required": [
+          "script",
+          "run"
+        ],
+        "type": "object"
+      }
+    },
+    "Summary": "Schedule a fixed-interval local command"
+  }
+}

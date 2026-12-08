@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -173,37 +174,74 @@ type envelope struct {
 	} `json:"error"`
 }
 
-// TestCommandsMatchTheDaemonGolden replays the script calls of the daemon's
-// TestWorkflowsResponsesMatchGolden against the module and compares each
-// answer with the recorded response in
-// internal/commands/testdata/workflows_responses.golden.json.
-func TestCommandsMatchTheDaemonGolden(t *testing.T) {
-	t.Parallel()
-	raw, err := os.ReadFile("../../commands/testdata/workflows_responses.golden.json")
+var updateGolden = flag.Bool("update-golden", false, "rewrite the golden files under testdata")
+
+// responsesGolden holds the answers of the nine commands. The daemon served
+// them until the module took scripts over; the file started as the script
+// entries of the daemon's internal/commands/testdata/workflows_responses.golden.json.
+const responsesGolden = "testdata/commands_responses.golden.json"
+
+// checkGolden compares got, a JSON value per label, with the golden file
+// path; -update-golden rewrites the file first.
+func checkGolden(t *testing.T, path string, got map[string]json.RawMessage) {
+	t.Helper()
+	if *updateGolden {
+		indented := map[string]any{}
+		for label, raw := range got {
+			var v any
+			if err := json.Unmarshal(raw, &v); err != nil {
+				t.Fatal(err)
+			}
+			indented[label] = v
+		}
+		data, err := json.MarshalIndent(indented, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
+		t.Fatalf("%v; create it with: go test ./internal/modules/scripts -run %s -update-golden", err, t.Name())
+	}
+	var want map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &want); err != nil {
 		t.Fatal(err)
 	}
-	var golden map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatal(err)
+	for label, w := range want {
+		g, ok := got[label]
+		if !ok {
+			t.Errorf("no answer recorded for %q", label)
+			continue
+		}
+		if canonical(t, g) != canonical(t, w) {
+			t.Errorf("%s:\n module: %s\n golden: %s", label, canonical(t, g), canonical(t, w))
+		}
 	}
+	if len(got) != len(want) {
+		t.Errorf("recorded %d answers, golden has %d", len(got), len(want))
+	}
+}
+
+// TestCommandsMatchTheGolden replays the script calls the daemon's golden
+// test made before the switch-over and compares each answer with the golden
+// file.
+func TestCommandsMatchTheGolden(t *testing.T) {
+	t.Parallel()
 	core := newFakeCore()
 	core.addAgent("alice", t.TempDir(), t.TempDir())
 	fake := newFakeControl()
 	h := servedModule(t, core, fake)
+	got := map[string]json.RawMessage{}
 	call := func(label, path string, params map[string]any) {
 		t.Helper()
 		status, env := callCommand(t, h, path, params)
 		if status != 200 || !env.OK {
 			t.Fatalf("%s: %d %+v", label, status, env.Error)
 		}
-		want, ok := golden[label]
-		if !ok {
-			t.Fatalf("golden has no %q", label)
-		}
-		if canonical(t, env.Result) != canonical(t, want) {
-			t.Errorf("%s:\n module: %s\n golden: %s", label, canonical(t, env.Result), canonical(t, want))
-		}
+		got[label] = env.Result
 	}
 	call("script.ls empty", "script.ls", map[string]any{"name": "alice"})
 	call("script.run", "script.run", map[string]any{"name": "alice", "script_name": "check", "description": "check repo", "command": "make check"})
@@ -224,6 +262,7 @@ func TestCommandsMatchTheDaemonGolden(t *testing.T) {
 	if fake.scheduled.QuietExit == nil || *fake.scheduled.QuietExit != 111 {
 		t.Fatalf("quiet_exit not passed on: %+v", fake.scheduled)
 	}
+	checkGolden(t, responsesGolden, got)
 }
 
 func canonical(t *testing.T, raw json.RawMessage) string {

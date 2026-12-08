@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -92,27 +91,10 @@ func TestManifestDeclaresTheModule(t *testing.T) {
 	}
 }
 
-// coreScriptCommands returns today's script commands and group of the daemon
-// registry, by path.
-func coreScriptCommands(t *testing.T) (map[string]registry.Command, string) {
-	t.Helper()
-	reg := commands.BuildRegistry()
-	out := map[string]registry.Command{}
-	for _, p := range scriptCommandPaths {
-		c, ok := reg.Get(p)
-		if !ok {
-			t.Fatalf("daemon registry has no %s", p)
-		}
-		out[p] = c
-	}
-	summary := ""
-	for _, g := range reg.Groups() {
-		if g.Path == "script" {
-			summary = g.Summary
-		}
-	}
-	return out, summary
-}
+// contractGolden holds every field of the nine commands as the gateway
+// registers them. It started as the daemon's own script commands: until the
+// switch-over this test compared the manifest with commands.BuildRegistry().
+const contractGolden = "testdata/commands_contract.golden.json"
 
 // commandContract is every field of a registry command except what the
 // gateway sets itself (the handler and the module name).
@@ -140,36 +122,26 @@ func comparableCommand(c registry.Command) commandContract {
 	return out
 }
 
-// TestManifestCommandsEqualTheDaemonCommands converts the manifest the way the
-// gateway does and compares every field of the nine commands with today's
-// registry: arguments (names, flags, types, required, help), summary, route
-// and result schema with its components.
-func TestManifestCommandsEqualTheDaemonCommands(t *testing.T) {
+// TestManifestCommandsMatchTheGolden converts the manifest the way the
+// gateway does and compares every field of the nine commands, and the group,
+// with the golden file: arguments (names, flags, types, required, help),
+// summary, route and result schema with its components.
+func TestManifestCommandsMatchTheGolden(t *testing.T) {
 	t.Parallel()
 	cmds, groups, err := gateway.RegistryCommands(parsedManifest(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, groupSummary := coreScriptCommands(t)
-	if !reflect.DeepEqual(groups, []registry.Group{{Path: "script", Summary: groupSummary}}) {
-		t.Fatalf("groups = %+v, want script %q", groups, groupSummary)
+	if !reflect.DeepEqual(groups, []registry.Group{{Path: "script", Summary: "Manage agent background scripts"}}) {
+		t.Fatalf("groups = %+v", groups)
 	}
+	got := map[string]json.RawMessage{}
 	var paths []string
 	for _, c := range cmds {
 		paths = append(paths, c.Path)
-		want := comparableCommand(core[c.Path])
-		got := comparableCommand(c)
-		// JSON turns the schemas into generic values; compare them as JSON.
-		if jsonText(t, got) != jsonText(t, want) {
-			t.Errorf("%s:\n module: %s\n daemon: %s", c.Path, jsonText(t, got), jsonText(t, want))
-		}
-		if !reflect.DeepEqual(got.Args, want.Args) {
-			t.Errorf("%s args = %+v, want %+v", c.Path, got.Args, want.Args)
-		}
-		if !reflect.DeepEqual(got.HTTP, want.HTTP) {
-			t.Errorf("%s http = %+v, want %+v", c.Path, got.HTTP, want.HTTP)
-		}
+		got[c.Path] = json.RawMessage(jsonText(t, comparableCommand(c)))
 	}
+	checkGolden(t, contractGolden, got)
 	slices.Sort(paths)
 	want := slices.Clone(scriptCommandPaths)
 	slices.Sort(want)

@@ -1,0 +1,185 @@
+{
+  "script.cancel": {
+    "cancelled": true,
+    "id": "scr-1"
+  },
+  "script.logs": {
+    "log": "log",
+    "run": {
+      "agent": "alice",
+      "cancel_requested": false,
+      "created_at": "2026-07-14T10:00:00Z",
+      "exit_code": 3,
+      "finished_at": "2026-07-14T10:00:02Z",
+      "id": "srun-done",
+      "log_path": "/logs/srun-done.log",
+      "pid": 4242,
+      "script_id": "scr-1",
+      "started_at": "2026-07-14T10:00:01Z",
+      "status": "failed"
+    }
+  },
+  "script.ls empty": {
+    "count": 0,
+    "scripts": []
+  },
+  "script.ls latest run": {
+    "count": 1,
+    "scripts": [
+      {
+        "agent": "alice",
+        "command": "make check",
+        "created_at": "",
+        "description": "check repo",
+        "id": "scr-1",
+        "interval_seconds": 0,
+        "latest_run": {
+          "agent": "alice",
+          "cancel_requested": false,
+          "created_at": "2026-07-14T10:00:00Z",
+          "exit_code": 3,
+          "finished_at": "2026-07-14T10:00:02Z",
+          "id": "srun-done",
+          "log_path": "/logs/srun-done.log",
+          "pid": 4242,
+          "script_id": "scr-1",
+          "started_at": "2026-07-14T10:00:01Z",
+          "status": "failed"
+        },
+        "mode": "once",
+        "name": "check",
+        "next_run_at": "",
+        "state": "active"
+      }
+    ]
+  },
+  "script.rerun": {
+    "agent": "alice",
+    "cancel_requested": false,
+    "created_at": "",
+    "finished_at": "",
+    "id": "srun-rerun",
+    "log_path": "",
+    "script_id": "scr-1",
+    "started_at": "",
+    "status": "pending"
+  },
+  "script.rm": {
+    "id": "scr-1",
+    "removed": true
+  },
+  "script.run": {
+    "run": {
+      "agent": "alice",
+      "cancel_requested": false,
+      "created_at": "",
+      "finished_at": "",
+      "id": "srun-1",
+      "log_path": "",
+      "script_id": "scr-1",
+      "started_at": "",
+      "status": "pending"
+    },
+    "script": {
+      "agent": "alice",
+      "command": "make check",
+      "created_at": "",
+      "description": "check repo",
+      "id": "scr-1",
+      "interval_seconds": 0,
+      "latest_run": {
+        "agent": "alice",
+        "cancel_requested": false,
+        "created_at": "",
+        "finished_at": "",
+        "id": "srun-1",
+        "log_path": "",
+        "script_id": "scr-1",
+        "started_at": "",
+        "status": "pending"
+      },
+      "mode": "once",
+      "name": "check",
+      "next_run_at": "",
+      "state": "active"
+    }
+  },
+  "script.run-get finished": {
+    "agent": "alice",
+    "cancel_requested": false,
+    "created_at": "2026-07-14T10:00:00Z",
+    "exit_code": 3,
+    "finished_at": "2026-07-14T10:00:02Z",
+    "id": "srun-done",
+    "log_path": "/logs/srun-done.log",
+    "pid": 4242,
+    "script_id": "scr-1",
+    "started_at": "2026-07-14T10:00:01Z",
+    "status": "failed"
+  },
+  "script.run-get pending": {
+    "agent": "alice",
+    "cancel_requested": false,
+    "created_at": "",
+    "finished_at": "",
+    "id": "srun-1",
+    "log_path": "",
+    "script_id": "scr-1",
+    "started_at": "",
+    "status": "pending"
+  },
+  "script.runs": {
+    "count": 2,
+    "runs": [
+      {
+        "agent": "alice",
+        "cancel_requested": false,
+        "created_at": "2026-07-14T10:00:00Z",
+        "exit_code": 3,
+        "finished_at": "2026-07-14T10:00:02Z",
+        "id": "srun-done",
+        "log_path": "/logs/srun-done.log",
+        "pid": 4242,
+        "script_id": "scr-1",
+        "started_at": "2026-07-14T10:00:01Z",
+        "status": "failed"
+      },
+      {
+        "agent": "alice",
+        "cancel_requested": false,
+        "created_at": "",
+        "finished_at": "",
+        "id": "srun-1",
+        "log_path": "",
+        "script_id": "scr-1",
+        "started_at": "",
+        "status": "pending"
+      }
+    ]
+  },
+  "script.schedule": {
+    "run": {
+      "agent": "alice",
+      "cancel_requested": false,
+      "created_at": "",
+      "finished_at": "",
+      "id": "srun-2",
+      "log_path": "",
+      "script_id": "scr-2",
+      "started_at": "",
+      "status": "pending"
+    },
+    "script": {
+      "agent": "alice",
+      "command": "make poll",
+      "created_at": "",
+      "description": "poll repo",
+      "id": "scr-2",
+      "interval_seconds": 60,
+      "mode": "every",
+      "name": "poll",
+      "next_run_at": "",
+      "state": "active"
+    }
+  }
+}
