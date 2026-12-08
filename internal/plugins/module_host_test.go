@@ -78,7 +78,8 @@ func moduleHost(t *testing.T, mutate func(*HostConfig)) *Host {
 	cfg := HostConfig{
 		Store: ps, Mail: mail.New(s, time.Now, pluginDirectory{ps}), Tokens: NewTokenRegistry(nil),
 		PluginsDir: filepath.Join(testutil.ShortDir(t), "plugins"), DaemonSocket: "/tmp/d.sock",
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
+		Log:               slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	if mutate != nil {
 		mutate(&cfg)

@@ -104,6 +104,9 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			return nil, err
 		}
 	}
+	if o.runtimeDir != "" {
+		p.Runtime = o.runtimeDir
+	}
 	if err := p.EnsureBase(); err != nil {
 		return nil, fmt.Errorf("ensure base dir: %w", err)
 	}
@@ -521,7 +524,10 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	pl.host = plugins.NewHost(plugins.HostConfig{
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
-		Clock: time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
+		// The embedded modules' sockets live in the runtime directory, the
+		// socket directory: the base directory may be too long for one.
+		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modules"),
+		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
 		StopReason:     moduleStopReason(p),
 		OnModuleState:  pl.moduleState,
 		LinkAgentBin:   pl.bins.link,

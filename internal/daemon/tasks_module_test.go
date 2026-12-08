@@ -21,9 +21,10 @@ import (
 	"github.com/coder/websocket"
 )
 
-// tasksSocket is the socket the daemon serves the embedded tasks module on.
+// tasksSocket is the socket the daemon serves the embedded tasks module on:
+// it lives in the runtime directory, the socket directory.
 func tasksSocket(p paths.Paths) string {
-	return filepath.Join(p.PluginsDir(), "tasks", "plugin.sock")
+	return filepath.Join(p.RuntimeDir(), "modules", "tasks.sock")
 }
 
 // unixClient is an HTTP client whose every request goes to sock.
@@ -72,6 +73,40 @@ func TestDaemonServesTasksThroughTheEmbeddedModule(t *testing.T) {
 		t.Fatalf("%s mode = %v, want a socket with 0600", sock, fi.Mode())
 	}
 	if code, body := unixCall(t, sock, "GET", "/health", ""); code != 200 {
+		t.Fatalf("module /health = %d %s", code, body)
+	}
+	if fi, err := os.Stat(filepath.Dir(sock)); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("socket directory %v %v, want mode 0700", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(d.p.PluginsDir(), "tasks", "plugin.sock")); !os.IsNotExist(err) {
+		t.Fatalf("<plugins>/tasks/plugin.sock: %v, want none", err)
+	}
+}
+
+// TestDaemonServesTasksWithALongBaseDirectory starts a daemon whose base
+// directory is too long for a socket under it, with a short runtime
+// directory: every socket the daemon listens on, the embedded module's too,
+// lives in the runtime directory, so the daemon starts and serves tasks.
+func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
+	t.Parallel()
+	// Long enough that <base>/plugins/tasks/plugin.sock, the socket path
+	// before the runtime directory held it, is over the limit.
+	base := t.TempDir()
+	if n := paths.MaxSockPath - 15 - len(base); n > 0 {
+		base = filepath.Join(base, strings.Repeat("b", n))
+	}
+	base = filepath.Join(base, "base")
+	if len(base) <= paths.MaxSockPath-30 || paths.BindableSocketPath(filepath.Join(base, "plugins", "tasks", "plugin.sock")) == nil {
+		t.Fatalf("base %s is not long enough", base)
+	}
+	storetest.Seed(t, paths.New(base).DB())
+	runtime := testutil.ShortDir(t)
+	d := startModuleDaemon(t, base, "", Options{runtimeDir: runtime})
+	if d.p.RuntimeDir() != runtime {
+		t.Fatalf("runtime directory = %s, want %s", d.p.RuntimeDir(), runtime)
+	}
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	if code, body := unixCall(t, filepath.Join(runtime, "modules", "tasks.sock"), "GET", "/health", ""); code != 200 {
 		t.Fatalf("module /health = %d %s", code, body)
 	}
 }
@@ -276,9 +311,10 @@ func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	leftoverSock := filepath.Join(p.PluginsDir(), "tasks", "plugin.sock")
 	for path, body := range map[string]string{
 		filepath.Join(p.PluginsDir(), "tasks", "active-version"): "1.0.0\n",
-		tasksSocket(p): "stale",
+		leftoverSock: "stale",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -298,13 +334,26 @@ func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T) {
 
 	d := startModuleDaemon(t, base, "", Options{})
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
-	if code, body := unixCall(t, tasksSocket(p), "GET", "/health", ""); code != 200 {
+	if code, body := unixCall(t, tasksSocket(d.p), "GET", "/health", ""); code != 200 {
 		t.Fatalf("module /health = %d %s", code, body)
+	}
+	// The operator plugin's directory keeps its stale socket file.
+	if got, err := os.ReadFile(leftoverSock); err != nil || string(got) != "stale" {
+		t.Fatalf("leftover plugin.sock = %q %v, want it unchanged", got, err)
 	}
 	// Stop the daemon first: a life of the plugin started at any point of
 	// its run has recorded its start by the time the host has stopped it.
 	d.stop()
 	if records := fake.records(t); len(records) != 0 {
 		t.Fatalf("the leftover tasks plugin started: %v", records)
+	}
+	st, err = store.Open(p.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rec, ok, err := plugins.NewStore(st, time.Now).Get("tasks")
+	if err != nil || !ok || rec.Version != "1.0.0" || rec.Exec != "run.sh" || !rec.Enabled || rec.State != "installed" {
+		t.Fatalf("leftover record = %+v %v %v, want it unchanged", rec, ok, err)
 	}
 }

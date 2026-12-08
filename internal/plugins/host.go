@@ -82,10 +82,16 @@ type HostConfig struct {
 	Tokens       *TokenRegistry
 	PluginsDir   string
 	DaemonSocket string
-	Runner       Runner
-	Clock        func() time.Time
-	After        func(time.Duration) <-chan time.Time
-	DrainAfter   func(time.Duration) <-chan time.Time
+	// EmbeddedSocketDir holds the sockets of the embedded modules,
+	// <dir>/<name>.sock. The daemon sets it to <runtime>/modules: the runtime
+	// directory is the socket directory, and the base directory (and with it
+	// <plugins>/<name>/) may be too long for a socket path. The host creates
+	// it with mode 0700. AddEmbedded refuses when it is empty.
+	EmbeddedSocketDir string
+	Runner            Runner
+	Clock             func() time.Time
+	After             func(time.Duration) <-chan time.Time
+	DrainAfter        func(time.Duration) <-chan time.Time
 	// SinkAfter is the sink drainer's fallback timer (default time.After).
 	SinkAfter func(time.Duration) <-chan time.Time
 	Log       *slog.Logger
@@ -260,7 +266,7 @@ func (h *Host) socketIfRunning(name string) (string, error) {
 		if !running {
 			return "", ErrNotRunning
 		}
-		return h.SocketPath(name), nil
+		return h.embeddedSocketPath(name), nil
 	}
 	h.mu.Lock()
 	rp := h.running[name]

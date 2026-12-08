@@ -78,6 +78,10 @@ type Options struct {
 	// daemon finds tariboy-shim, the agent command payloads and the bundled
 	// modules; test-only seam.
 	exeDir string
+	// runtimeDir replaces the runtime directory paths.New derives for
+	// BaseDir; test-only seam, so a parallel test sets it without the
+	// process environment.
+	runtimeDir string
 
 	// onShutdownStep and serveHook are test-only seams: onShutdownStep gets the
 	// name of each shutdown step before it runs, and serveHook may wrap the

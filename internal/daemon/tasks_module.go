@@ -75,8 +75,11 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		stop()
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	// A server that ends on its own leaves every task route answering 503:
-	// say so in the log and withdraw the module, so plugin.ls shows it.
+	// A server that ends on its own is logged as an error and the module is
+	// withdrawn (StopEmbedded): plugin.ls shows it stopped, the gateway drops
+	// its routes, so an operator task route answers 404 not_found and an
+	// agent's /tools/tasks/ call 503 module_unavailable, until the daemon
+	// restarts.
 	go srv.watch(func(err error) {
 		proc.log.Error("embedded module server stopped", "scope", "tasks-module", "module", tasksmodule.Name, "err", err)
 		pl.host.StopEmbedded(tasksmodule.Name)
