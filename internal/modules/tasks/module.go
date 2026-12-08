@@ -1,5 +1,6 @@
-// Package tasksmodule is the Native Tasks module: the task operator commands
-// served over the module protocol 2. In this stage the module runs inside the
+// Package tasksmodule is the Native Tasks module: the task operator commands,
+// the task event stream and the agent task actions served over the module
+// protocol 2. In this stage the module runs inside the
 // daemon process (an embedded module) and is handed the daemon's live task
 // service; that is why it may import internal/tasks, an exception the import
 // guard in internal/modkit lists until the module becomes a process.
@@ -114,7 +115,8 @@ type Config struct {
 	// module that only declares its manifest, and its commands answer 503
 	// module_unavailable.
 	Control Control
-	// Events is the task event source of the event stream.
+	// Events is the task event source of the event stream. Nil makes the
+	// stream answer 503 module_unavailable.
 	Events tasks.EventSource
 	// Usage returns the AI usage per task and agent of agent ("" for every
 	// agent) in [since, until); a zero time is an open bound. Nil means no
@@ -141,6 +143,7 @@ func New(cfg Config) *Module {
 		Name: Name, Version: cfg.Version,
 		Manifest: func() modproto.Manifest { return manifest(cfg.Version) },
 		Commands: m.commands(),
+		Routes:   m.routes,
 	}
 	return m
 }
@@ -165,7 +168,7 @@ func manifest(version string) modproto.Manifest {
 		Requires:     modproto.Requires{Modules: map[string]string{}},
 		Permissions:  []string{},
 		Capabilities: []string{capability},
-		API:          modproto.API{Groups: groups()},
+		API:          modproto.API{Groups: groups(), RawRoutes: rawRoutes(), AgentRoutes: agentRoutes()},
 	}
 }
 
