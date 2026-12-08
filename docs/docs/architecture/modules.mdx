@@ -24,7 +24,7 @@ operator runs modules.
 | Term | Meaning |
 | --- | --- |
 | Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Native Tasks, workflows, assessments, Stores, backup and maintenance, and the module host itself. |
-| Core module | A module developed and released with Tariboy. Its executable ships beside `tariboyd`, the daemon installs it at start, and it is enabled by default. It is still a separate process: a core-only daemon runs without it. Agent scripts are the core module `scripts`. |
+| Core module | A module developed and released with Tariboy. Apart from an embedded module, its executable ships beside `tariboyd`, the daemon installs it at start, and it is enabled by default; it is still a separate process, and a core-only daemon runs without it. Agent scripts are the core module `scripts`. |
 | Embedded module | A core module that the daemon serves inside its own process, on a real module socket and with a real module token, but without an executable. The task routes are the embedded module `tasks`. See [Embedded modules](#embedded-modules). |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
@@ -214,7 +214,7 @@ Besides validation, every install, operator or bundled, checks:
 | --- | --- |
 | An external module declares `agents.runtime`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the field |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
-| An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before any other check |
+| An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
 | `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
@@ -330,9 +330,19 @@ How it differs from a module process:
 
 - There is no executable, handshake, health check or restart. The daemon
   serves the module after the operator API server exists and before the
-  listeners bind, so no request finds its routes missing, and stops it after
-  the listeners close. A failed activation is a daemon start error, not a
-  module state.
+  listeners bind, so no request finds its routes missing. A failed activation
+  is a daemon start error, not a module state.
+- At daemon stop the steps run in this order: the operator API servers, the
+  access log, the AI proxy, the workers, the operations, the plugins and
+  module processes, the agent manager, which closes the agents' tools sockets,
+  then the embedded module, then the AI proxy listener, telemetry, the store
+  and the PID file. The module therefore stops after every listener that
+  reaches it has closed and before the store closes; its stop withdraws its
+  routes and revokes its token.
+- If the module's server ends on its own while the daemon runs, the daemon
+  logs the error `embedded module server stopped` and withdraws the module,
+  and `tariboy plugin ls` shows it as `stopped`. It is not restarted: restart
+  the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
   directly, not through the module API, and gets the AI usage of
   `tasks.activity` from the daemon.
@@ -344,13 +354,11 @@ How it differs from a module process:
 - `tariboy plugin ls` lists it as `running` and enabled, with no types, and
   `tariboy plugin inspect` shows it as a bundled protocol 2 module with no
   `exec`.
-- Its lifecycle is the daemon's. `tariboy plugin disable`, `plugin enable`,
-  `plugin logs` and an install of its name answer
-  `409 module_embedded`: `module tasks is part of the daemon in this version`.
-  `plugin restart` answers `400 restart_failed`, `plugin action` answers
-  `400 bad_action_data`, and `plugin rm --force` answers `400 rm_failed`,
-  each with the same text; `plugin rm` without `--force` answers
-  `400 running`, as for any running plugin.
+- Its lifecycle is the daemon's. Every `tariboy plugin` command that names
+  it answers `409 module_embedded`, `module tasks is part of the daemon in
+  this version`: `plugin disable`, `enable`, `restart`, `rm` with or without
+  `--force`, `logs`, `routes`, `action`, and `plugin install` of a package
+  with that name. `plugin ls` and `plugin inspect` answer normally.
 - Its name is reserved, and its capability counts as provided: an install that
   declares the capability is `409 capability_conflict`, and a module that
   requires it by name finds it installed.
@@ -362,6 +370,14 @@ version; reinstall the plugin under another name`, with the plugin's name.
 Its record and its files, its `workdir/` included, are not changed, and its
 operator commands are not routed. To keep using that plugin, install it again
 under another name.
+
+This is a current limitation: while the name is embedded, every `tariboy
+plugin` command on it is refused, so the old record and its package directory
+`<base-dir>/plugins/tasks/` stay, and this version has no supported way to
+remove them. While that package is installed as an enabled protocol 2 module,
+the `tariboy` CLI also prints `tariboy: warning: module tasks: …` on every
+call, because its commands collide with the ones the CLI registers for the
+embedded module.
 
 ### The tasks module
 
@@ -378,9 +394,11 @@ The embedded module `tasks` serves:
 
 Their paths, arguments, results and errors are the ones described in
 [Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
-`tariboy` CLI registers the task commands from the module's code, so
-`tariboy help` lists the `tasks` group with modules off and while the daemon
-is down.
+`tariboy` CLI registers the `tasks` group, its subgroups and their summaries
+from the module's code, so `tariboy help` lists the `tasks` group with modules
+off and while the daemon is down. Every task command is `cli_hidden` and is
+left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
+client in operator mode, which builds its commands from the same code.
 
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
@@ -850,8 +868,9 @@ error; the flag wins over the variable. With modules off:
 The CLI reads module commands from the manifests under `<base-dir>/plugins/`,
 so `tariboy --help` lists them while the daemon is down. With
 `TARIBOY_MODULES=off` in the CLI's environment it lists none of them. The
-commands of the embedded module `tasks` come from the CLI's own code and are
-always listed.
+`tasks` group of the embedded module comes from the CLI's own code and is
+always listed; its commands are `cli_hidden` and are not listed, because
+`tariboy tasks …` runs the `ttasks` client.
 
 There are three ways to a permanent core-only installation: build without
 modules (`make build-core`), disable the core modules, or run the daemon with

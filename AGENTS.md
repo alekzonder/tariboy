@@ -161,7 +161,10 @@ for the full workflow and an end-to-end example.
   returns `map[string]any`; `TestHTTPCommandsDeclareResultSchema` and
   `TestCommandsReturnNoRawMaps` fail otherwise. A new typed operation also
   needs a call in its domain's `typedCallSets` for
-  `TestTypedResponsesMatchOpenAPI`.
+  `TestTypedResponsesMatchOpenAPI`. The task commands live in
+  `internal/modules/tasks`, declare their results with `modkit.WithResult`,
+  get their typed calls in `typedModuleCallSets`, and change the snapshot in
+  the same way; see "The tasks module" in `docs/docs/development.mdx`.
 - A change to a command's arguments, summary, route, or result type changes
   the contract. In the same pull request, update the snapshot
   `internal/commands/testdata/openapi.json` with
