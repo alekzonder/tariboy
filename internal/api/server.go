@@ -47,7 +47,8 @@ type Server struct {
 	externalPlugins plugincaps.ExternalResolver
 	access          *slog.Logger
 	gateway         atomic.Pointer[gatewayRef]
-	rawRoutes       atomic.Pointer[http.ServeMux] // routes outside the registry, see RouteTaken
+	rawLookupOnce   sync.Once
+	rawLookup       *http.ServeMux // every raw route, for RouteTaken
 }
 
 func NewServer(reg *registry.Registry, cctx *registry.Ctx) *Server {
@@ -104,50 +105,11 @@ func (s *Server) Handler() http.Handler {
 			s.dispatch(cmd, w, r)
 		})
 	}
-	// raw holds the routes registered below, outside the registry, so that
-	// RouteTaken can tell a module whether one of them is taken.
-	raw := http.NewServeMux()
-	handle := func(pattern string, h http.HandlerFunc) {
-		mux.HandleFunc(pattern, h)
-		raw.HandleFunc(pattern, h)
+	for _, rt := range s.rawRoutes() {
+		if rt.on {
+			mux.HandleFunc(rt.pattern, rt.handler)
+		}
 	}
-	if s.events != nil {
-		handle("GET /api/agents/{name}/events", s.serveEvents)
-		handle("GET /api/mail/ws", s.serveMail)
-		handle("GET /api/agent-states/ws", s.serveAgentStates)
-		handle("GET /api/operations/ws", s.serveOperations)
-	}
-	if s.cctx.Operations != nil {
-		handle("GET /api/operations/{id}/log/download", s.serveOperationLogDownload)
-	}
-	handle("GET /api/agents/{name}/terminal", s.serveTerminal)
-	handle("GET /api/agents/{name}/audit-export", s.serveAuditExport)
-	if s.cctx.Scripts != nil {
-		handle("GET /api/agents/{name}/script-runs/{id}/download", s.serveScriptLogDownload)
-	}
-	handle("GET /api/images/{ref}/export", s.serveImageExport)
-	handle("POST /api/image-imports", s.serveImageImportPreview)
-	handle("POST /api/image-imports/{id}/apply", s.serveImageImportApply)
-	handle("GET /api/workflow-images/{name}/{tag}/export", s.serveWorkflowImageExport)
-	handle("POST /api/workflow-image-imports", s.serveWorkflowImageImport)
-	handle("GET /api/groups/{name}/export", s.serveTeamExport)
-	handle("POST /api/team-imports", s.serveTeamImportPreview)
-	handle("PUT /api/files/raw", s.serveFileUpload)
-	if s.tasks != nil {
-		handle("GET /api/tasks/ws", s.serveTasks)
-	}
-	if s.plugins != nil {
-		handle("POST /api/plugin/mail", s.plugins.ServeHTTP)
-	}
-	if s.support != nil {
-		handle("GET /api/daemon/support-bundle", s.serveSupportBundle)
-	}
-	handle("GET /api/help.json", func(w http.ResponseWriter, r *http.Request) {
-		WriteOK(w, s.reg.Tree())
-	})
-	handle("GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) {
-		WriteOK(w, s.openapi())
-	})
 	// The daemon serves no UI: it is API + WS only, and the desktop app carries
 	// the SPA. Every unmatched path — /api/* miss or not — is a JSON 404.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -156,8 +118,42 @@ func (s *Server) Handler() http.Handler {
 		}
 		WriteErr(w, http.StatusNotFound, "not_found", "unknown route "+r.Method+" "+r.URL.Path)
 	})
-	s.rawRoutes.Store(raw)
 	return VersionHeader(s.accessLog(mux))
+}
+
+// rawRoute is a route the server serves outside the command registry. on
+// tells whether its dependency is wired; RouteTaken reserves it either way.
+type rawRoute struct {
+	pattern string
+	handler http.HandlerFunc
+	on      bool
+}
+
+// rawRoutes lists every route the server can serve outside the registry.
+func (s *Server) rawRoutes() []rawRoute {
+	return []rawRoute{
+		{"GET /api/agents/{name}/events", s.serveEvents, s.events != nil},
+		{"GET /api/mail/ws", s.serveMail, s.events != nil},
+		{"GET /api/agent-states/ws", s.serveAgentStates, s.events != nil},
+		{"GET /api/operations/ws", s.serveOperations, s.events != nil},
+		{"GET /api/operations/{id}/log/download", s.serveOperationLogDownload, s.cctx.Operations != nil},
+		{"GET /api/agents/{name}/terminal", s.serveTerminal, true},
+		{"GET /api/agents/{name}/audit-export", s.serveAuditExport, true},
+		{"GET /api/agents/{name}/script-runs/{id}/download", s.serveScriptLogDownload, s.cctx.Scripts != nil},
+		{"GET /api/images/{ref}/export", s.serveImageExport, true},
+		{"POST /api/image-imports", s.serveImageImportPreview, true},
+		{"POST /api/image-imports/{id}/apply", s.serveImageImportApply, true},
+		{"GET /api/workflow-images/{name}/{tag}/export", s.serveWorkflowImageExport, true},
+		{"POST /api/workflow-image-imports", s.serveWorkflowImageImport, true},
+		{"GET /api/groups/{name}/export", s.serveTeamExport, true},
+		{"POST /api/team-imports", s.serveTeamImportPreview, true},
+		{"PUT /api/files/raw", s.serveFileUpload, true},
+		{"GET /api/tasks/ws", s.serveTasks, s.tasks != nil},
+		{"POST /api/plugin/mail", func(w http.ResponseWriter, r *http.Request) { s.plugins.ServeHTTP(w, r) }, s.plugins != nil},
+		{"GET /api/daemon/support-bundle", s.serveSupportBundle, s.support != nil},
+		{"GET /api/help.json", func(w http.ResponseWriter, r *http.Request) { WriteOK(w, s.reg.Tree()) }, true},
+		{"GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) { WriteOK(w, s.openapi()) }, true},
+	}
 }
 
 func (s *Server) serveFileUpload(w http.ResponseWriter, r *http.Request) {

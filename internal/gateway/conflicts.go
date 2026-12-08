@@ -161,7 +161,25 @@ func (g *Gateway) checkCommand(s *surface, c registry.Command, newGroups map[str
 	if c.HTTP == nil {
 		return nil
 	}
+	if err := checkQueryArgs(c); err != nil {
+		return err
+	}
 	return g.checkRoute(s, "command "+c.Path+" route", c.HTTP.Method, c.HTTP.Path)
+}
+
+// checkQueryArgs rejects a GET or DELETE command with an argument named token:
+// its arguments come from the query, and the gateway drops the token query
+// parameter because it may carry the daemon's bearer token.
+func checkQueryArgs(c registry.Command) error {
+	if c.HTTP.Method != http.MethodGet && c.HTTP.Method != http.MethodDelete {
+		return nil
+	}
+	for _, a := range c.Args {
+		if a.Name == queryTokenParam {
+			return fmt.Errorf("command %s: a %s command cannot take an argument named %s", c.Path, c.HTTP.Method, queryTokenParam)
+		}
+	}
+	return nil
 }
 
 // checkRoute rejects a route the registry, another module or the server's own
