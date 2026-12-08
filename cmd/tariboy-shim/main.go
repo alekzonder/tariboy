@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -18,8 +19,8 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) >= 3 && os.Args[1] == shim.ScriptRunMode && os.Args[2] == "--" {
-		if err := shim.RunScript(os.Args[3:]); err != nil {
+	if len(os.Args) >= 3 && os.Args[1] == scriptproto.ScriptRunMode && os.Args[2] == "--" {
+		if err := scriptproto.RunScript(os.Args[3:]); err != nil {
 			fmt.Fprintln(os.Stderr, "tariboy-shim script run:", err)
 			os.Exit(1)
 		}

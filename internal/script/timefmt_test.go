@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -21,7 +22,7 @@ func TestDueDefinitionsComparesSameSecondByTime(t *testing.T) {
 		t.Fatalf("claim=%v err=%v", claimed, err)
 	}
 	finished := base.Add(11 - 30*time.Second)
-	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(QuietExit),
+	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(scriptproto.QuietExit),
 		FinishedAt: finished.Format(time.RFC3339Nano), LogPath: "/tmp/watch.log"}); err != nil {
 		t.Fatal(err)
 	}

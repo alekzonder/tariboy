@@ -1,4 +1,4 @@
-package loop
+package scriptproto
 
 import (
 	"encoding/json"
@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
-	"github.com/alekzonder/tariboy/internal/shim"
 	"golang.org/x/sys/unix"
 )
 
@@ -15,10 +15,10 @@ import (
 // JSON object.
 const maxScriptStateBytes = 4096
 
-// createScriptState creates a run's state file and takes its exclusive lock.
+// CreateState creates a run's state file and takes its exclusive lock.
 // The caller passes the file to the script-run wrapper, which keeps the lock
 // until it exits, and then closes its own copy.
-func createScriptState(path string) (*os.File, error) {
+func CreateState(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
@@ -30,11 +30,11 @@ func createScriptState(path string) (*os.File, error) {
 	return f, nil
 }
 
-// probeScriptState tells whether a run's wrapper still lives. A held lock
+// ProbeState tells whether a run's wrapper still lives. A held lock
 // means it does; a free lock with a result means the run ended with it; a
 // free lock without one, or no file, means the process is lost. The pid takes
 // no part, so a reused pid never looks like a live run.
-func probeScriptState(path string) (alive bool, state *shim.ScriptState, err error) {
+func ProbeState(path string) (alive bool, state *ScriptState, err error) {
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return false, nil, nil
@@ -60,9 +60,14 @@ func probeScriptState(path string) (alive bool, state *shim.ScriptState, err err
 	if err != nil {
 		return false, nil, err
 	}
-	var result shim.ScriptState
+	var result ScriptState
 	if json.Unmarshal(raw, &result) != nil || !result.Finished() {
 		return false, nil, nil
 	}
 	return false, &result, nil
+}
+
+// StatePath is the state file of the run whose log is logPath.
+func StatePath(logPath string) string {
+	return strings.TrimSuffix(logPath, ".log") + ".state"
 }

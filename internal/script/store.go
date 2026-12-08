@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -50,8 +51,8 @@ func (s *Store) CreateSchedule(agent string, in CreateSchedule) (Definition, Run
 		if *in.QuietExit < 0 || *in.QuietExit > 255 {
 			return Definition{}, Run{}, fmt.Errorf("%w: quiet exit must be between 0 and 255", ErrInvalid)
 		}
-		if *in.QuietExit != QuietExit {
-			command = LegacyQuietCommand(command, *in.QuietExit)
+		if *in.QuietExit != scriptproto.QuietExit {
+			command = scriptproto.LegacyQuietCommand(command, *in.QuietExit)
 		}
 	}
 	return s.create(agent, in.Name, in.Description, command, ModeEvery, in.IntervalSeconds)
@@ -316,7 +317,7 @@ func (s *Store) CompleteRun(agent, runID string, completion Completion) (Run, er
 	// one-shot run always reports. A recurring script keeps its schedule only
 	// while it stays quiet. Any published result stops it, so the agent is
 	// notified once and resumes it deliberately with Rerun.
-	quiet := definition.Mode == ModeEvery && completion.ExitCode != nil && *completion.ExitCode == QuietExit
+	quiet := definition.Mode == ModeEvery && completion.ExitCode != nil && *completion.ExitCode == scriptproto.QuietExit
 	state := StateCompleted
 	var nextRun any
 	if definition.Mode == ModeEvery && definition.State == StateActive && quiet {

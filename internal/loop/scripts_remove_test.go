@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -73,7 +74,7 @@ func (f *scriptRemovalFixture) script(t *testing.T, names ...string) (string, []
 				if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(scriptStatePath(path), []byte("state"), 0o600); err != nil {
+				if err := os.WriteFile(scriptproto.StatePath(path), []byte("state"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -102,7 +103,7 @@ func (f *scriptRemovalFixture) wantKept(t *testing.T, id string, paths ...string
 		t.Fatalf("definition was removed: %v", err)
 	}
 	for _, path := range paths {
-		for _, name := range []string{path, scriptStatePath(path)} {
+		for _, name := range []string{path, scriptproto.StatePath(path)} {
 			if _, err := os.Stat(name); err != nil {
 				t.Fatalf("%s was not kept: %v", filepath.Base(name), err)
 			}

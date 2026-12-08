@@ -1,4 +1,4 @@
-package script
+package scriptproto
 
 import (
 	"errors"

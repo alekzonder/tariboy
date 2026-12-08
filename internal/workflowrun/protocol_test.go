@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -26,15 +26,15 @@ func TestClassifyExitTable(t *testing.T) {
 	}{
 		{"check 0", tasks.RunKindCheck, 0, "", tasks.VerdictPass, ""},
 		{"check 0 ignores outcome", tasks.RunKindCheck, 0, `{"outcome":"nope"}`, tasks.VerdictPass, ""},
-		{"check 111", tasks.RunKindCheck, script.QuietExit, "", tasks.VerdictFailure, ""},
-		{"check 112", tasks.RunKindCheck, script.RejectExit, "", tasks.VerdictReject, ""},
+		{"check 111", tasks.RunKindCheck, scriptproto.QuietExit, "", tasks.VerdictFailure, ""},
+		{"check 112", tasks.RunKindCheck, scriptproto.RejectExit, "", tasks.VerdictReject, ""},
 		{"check other", tasks.RunKindCheck, 3, "", tasks.VerdictFailure, ""},
 		{"watch 0 outcome", tasks.RunKindWatch, 0, `{"outcome":"merged"}`, tasks.VerdictOutcome, "merged"},
 		{"watch 0 no file", tasks.RunKindWatch, 0, "", tasks.VerdictFailure, ""},
 		{"watch 0 no outcome", tasks.RunKindWatch, 0, `{"message":"x"}`, tasks.VerdictFailure, ""},
 		{"watch 0 undeclared", tasks.RunKindWatch, 0, `{"outcome":"lost"}`, tasks.VerdictFailure, ""},
-		{"watch 111", tasks.RunKindWatch, script.QuietExit, "garbage", tasks.VerdictQuiet, ""},
-		{"watch 112", tasks.RunKindWatch, script.RejectExit, "", tasks.VerdictFailure, ""},
+		{"watch 111", tasks.RunKindWatch, scriptproto.QuietExit, "garbage", tasks.VerdictQuiet, ""},
+		{"watch 112", tasks.RunKindWatch, scriptproto.RejectExit, "", tasks.VerdictFailure, ""},
 		{"watch other", tasks.RunKindWatch, 1, "", tasks.VerdictFailure, ""},
 		{"unknown kind", "other", 0, "", tasks.VerdictFailure, ""},
 	}

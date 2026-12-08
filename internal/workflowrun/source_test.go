@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -36,10 +36,10 @@ func TestClassifySourceExitCodes(t *testing.T) {
 		result string
 		want   tasks.Verdict
 	}{
-		{"quiet ignores the file", script.QuietExit, "garbage", tasks.VerdictQuiet},
+		{"quiet ignores the file", scriptproto.QuietExit, "garbage", tasks.VerdictQuiet},
 		{"0 without a file is no items", 0, "", tasks.VerdictItems},
 		{"0 with an empty list", 0, `{"items":[]}`, tasks.VerdictItems},
-		{"reject code", script.RejectExit, "", tasks.VerdictFailure},
+		{"reject code", scriptproto.RejectExit, "", tasks.VerdictFailure},
 		{"other code", 2, `{"items":[]}`, tasks.VerdictFailure},
 	}
 	for _, c := range cases {
