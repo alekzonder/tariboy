@@ -1,0 +1,96 @@
+// Package modproto is the wire contract between the daemon and its modules:
+// the protocol 2 manifest, the module API request and response types, the hook
+// payloads and the fixed strings both sides agree on. The daemon and a module
+// may both import it, so it imports only the standard library.
+package modproto
+
+import "time"
+
+// ProtocolV2 is the manifest protocol version that declares an API, hooks and
+// events.
+const ProtocolV2 = 2
+
+// APIPrefix is the path prefix of the module API the daemon serves.
+const APIPrefix = "/api/module/v1/"
+
+// Headers the daemon sets on a request it proxies to a module. A client's own
+// values are removed first, so a module sees only the daemon's.
+const (
+	// HeaderCaller names the kind of caller: operator or agent.
+	HeaderCaller = "X-Tariboy-Caller"
+	// HeaderPrincipal names the authenticated principal of the call.
+	HeaderPrincipal = "X-Tariboy-Principal"
+	// HeaderAgent names the calling agent on an agent route.
+	HeaderAgent = "X-Tariboy-Agent"
+	// HeaderIteration carries the iteration id of the calling agent.
+	HeaderIteration = "X-Tariboy-Iteration"
+)
+
+// Permissions a manifest declares and the daemon checks on every module API call.
+const (
+	// PermMailSend allows sending letters.
+	PermMailSend = "mail.send"
+	// PermAgentsRead allows reading the agent list and one agent.
+	PermAgentsRead = "agents.read"
+	// PermAgentsRuntime allows requesting a launch environment for an agent.
+	PermAgentsRuntime = "agents.runtime"
+	// PermEventsRead allows reading the event log.
+	PermEventsRead = "events.read"
+)
+
+// Hooks the daemon calls on a module socket.
+const (
+	// HookAgentExport exports the module's data of one agent.
+	HookAgentExport = "agent.export"
+	// HookAgentImport imports the module's data of one agent.
+	HookAgentImport = "agent.import"
+	// HookDataSnapshot writes a consistent copy of the module's data.
+	HookDataSnapshot = "data.snapshot"
+	// HookModuleStop asks the module to stop.
+	HookModuleStop = "module.stop"
+)
+
+// HookTimeout is how long the daemon waits for a hook to answer.
+const HookTimeout = 5 * time.Second
+
+// Reasons carried by StopRequest.
+const (
+	// StopReasonStop is a plain stop of the module.
+	StopReasonStop = "stop"
+	// StopReasonHandoff is a stop before another process takes over.
+	StopReasonHandoff = "handoff"
+	// StopReasonDisable is a stop because the module is disabled.
+	StopReasonDisable = "disable"
+)
+
+// Event types in the event log.
+const (
+	// EventAgentCreated is written when an agent is created.
+	EventAgentCreated = "agent.created"
+	// EventAgentRemoved is written when an agent is removed.
+	EventAgentRemoved = "agent.removed"
+)
+
+// Error codes of the module API and of the gateway.
+const (
+	// CodeModuleUnavailable is answered with 503 when the module is down or hung.
+	CodeModuleUnavailable = "module_unavailable"
+	// CodeCursorExpired is answered with 410 when an event cursor is older than the kept log.
+	CodeCursorExpired = "cursor_expired"
+)
+
+// Values of Arg.Type.
+const (
+	// ArgString is a string argument.
+	ArgString = "string"
+	// ArgBool is a boolean flag.
+	ArgBool = "bool"
+	// ArgInt is an integer argument.
+	ArgInt = "int"
+	// ArgIntegerList is a list of integers.
+	ArgIntegerList = "integer_list"
+	// ArgSecretFile is a secret read from a file.
+	ArgSecretFile = "secret_file"
+	// ArgJSONObject is a JSON object.
+	ArgJSONObject = "json_object"
+)
