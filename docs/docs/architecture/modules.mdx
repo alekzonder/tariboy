@@ -162,7 +162,7 @@ shortened.
 | Field | Meaning and rules |
 | --- | --- |
 | `name` | Plugin name, `^[a-z0-9][a-z0-9_-]*$`. |
-| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`). |
+| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`, and `embedded`, the working directory of an [embedded module](#embedded-modules) of the same name). |
 | `protocol_version` | `2`. A protocol 1 manifest that has any protocol 2 field is rejected. |
 | `exec` | Executable file relative to the version directory. An absolute path or a path that leaves the directory is rejected; at start the resolved path, after symlinks, must stay inside the directory. |
 | `description` | Optional text. |
@@ -340,16 +340,19 @@ How it differs from a module process:
   reaches it has closed and before the store closes; its stop withdraws its
   routes and revokes its token.
 - If the module's server ends on its own while the daemon runs, the daemon
-  logs the error `embedded module server stopped` and withdraws the module:
-  `tariboy plugin ls` shows it as `stopped`, and the gateway drops its routes,
-  so an operator task route answers `404 not_found` and an agent's
-  `/tools/tasks/` call answers `503 module_unavailable`. It is not restarted:
-  restart the daemon.
+  logs the error `embedded module server stopped`, revokes the module's
+  token and marks it not running: `tariboy plugin ls` shows it as `stopped`.
+  Its routes stay in the gateway, so the operator task routes and an agent's
+  `/tools/tasks/` calls answer `503 module_unavailable` until the daemon is
+  restarted. It is not restarted on its own: restart the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
   directly, not through the module API, and gets the AI usage of
   `tasks.activity` from the daemon.
-- Before it listens, the daemon removes a stale socket file that a crashed
-  daemon left at the module's socket path. A leftover process of an operator
+- A stale socket file that a crashed daemon left at the module's socket path
+  is removed by the module's server once it holds the module lock
+  (`module.lock` in its working directory), never before: a daemon that
+  starts while another still drains does not unlink the other's live socket,
+  and fails on the lock instead. A leftover process of an operator
   plugin with the module's name, on that plugin's own socket, is stopped under
   the rules of [Leftover processes from an earlier
   daemon](#leftover-processes-from-an-earlier-daemon).
@@ -371,8 +374,11 @@ An operator plugin with the name of an embedded module, installed before the
 name was taken, is not started. The daemon logs one warning at start,
 `plugin not started: its name belongs to a module of the daemon in this
 version; reinstall the plugin under another name`, with the plugin's name.
-Its record and its files, its `workdir/` included, are not changed, and its
-operator commands are not routed. To keep using that plugin, install it again
+Its data and its package, its `workdir/` included, are not changed, and its
+operator commands are not routed. The daemon does create the embedded
+module's `embedded/` directory inside `<base-dir>/plugins/<name>/`, and the
+record still goes through the host's usual preparation at start: the
+migration of a legacy package layout and the `disabled` marker. To keep using that plugin, install it again
 under another name.
 
 This is a current limitation: while the name is embedded, every `tariboy
@@ -468,10 +474,11 @@ does what it does for its own stream routes:
   redirects such as `/api/demo//ws`, gets no query token. A stream route path
   cannot end in `/`, since the router would redirect the path without it and
   repeat the query;
-- before the request reaches the gateway, it refuses an unauthenticated
-  request whose browser `Origin` the loopback listener does not allow with
-  `403 forbidden_origin`, the rule of the core's WebSocket routes. The module
-  cannot tell whether the request was authenticated, so the core checks;
+- in the gateway's dispatch, before the module is called, it refuses an
+  unauthenticated request whose browser `Origin` the loopback listener does
+  not allow with `403 forbidden_origin`, the rule of the core's WebSocket
+  routes. The module cannot tell whether the request was authenticated, so
+  the core checks;
 - it passes a `101 Switching Protocols` answer and the two-way stream after
   it. Either side closing the connection closes the other.
 
@@ -496,7 +503,7 @@ plugin list and proxies the request with the agent identity headers.
 
 | Condition | Answer |
 | --- | --- |
-| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart | `503 module_unavailable`, `module <name> is unavailable` |
+| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart; for an embedded module, its server ended on its own | `503 module_unavailable`, `module <name> is unavailable` |
 | The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
 | The module is not active: disabled, removed, stopped, refused, not started yet after daemon start, or the daemon runs with modules off | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
