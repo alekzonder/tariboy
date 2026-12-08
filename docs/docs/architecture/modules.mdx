@@ -316,7 +316,7 @@ Everything between the core and the module is real:
 | Item | Value |
 | --- | --- |
 | Manifest | Built from the module's code with `modkit` and validated as a core module's manifest, except that it has no `exec` |
-| Socket | `<base-dir>/plugins/<name>/plugin.sock`, mode `0600`, in a directory with mode `0700`. The gateway reaches the module over it as it reaches a module process |
+| Socket | `<runtime-dir>/modules/<name>.sock`, mode `0600`, in a directory with mode `0700` that the daemon creates (and tightens to `0700` if it is wider). It lives in the runtime directory, the socket directory, because the base directory may be too long for a socket path. The gateway reaches the module over it as it reaches a module process |
 | Working directory | `<base-dir>/plugins/<name>/embedded/`, mode `0700` |
 | Token | A module token with the manifest's permissions, minted when the daemon starts and revoked when it stops |
 | Activation | The same path as a module process: commands and groups in the registry, routes in the gateway, the same conflict checks |
@@ -340,15 +340,19 @@ How it differs from a module process:
   reaches it has closed and before the store closes; its stop withdraws its
   routes and revokes its token.
 - If the module's server ends on its own while the daemon runs, the daemon
-  logs the error `embedded module server stopped` and withdraws the module,
-  and `tariboy plugin ls` shows it as `stopped`. It is not restarted: restart
-  the daemon.
+  logs the error `embedded module server stopped` and withdraws the module:
+  `tariboy plugin ls` shows it as `stopped`, and the gateway drops its routes,
+  so an operator task route answers `404 not_found` and an agent's
+  `/tools/tasks/` call answers `503 module_unavailable`. It is not restarted:
+  restart the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
   directly, not through the module API, and gets the AI usage of
   `tasks.activity` from the daemon.
-- Before it listens, the daemon removes a stale socket file and stops a
-  leftover process on the socket under the rules of [Leftover processes from
-  an earlier daemon](#leftover-processes-from-an-earlier-daemon).
+- Before it listens, the daemon removes a stale socket file that a crashed
+  daemon left at the module's socket path. A leftover process of an operator
+  plugin with the module's name, on that plugin's own socket, is stopped under
+  the rules of [Leftover processes from an earlier
+  daemon](#leftover-processes-from-an-earlier-daemon).
 - It runs with `--modules=off` too, and in a core-only build: the task routes
   are part of every daemon.
 - `tariboy plugin ls` lists it as `running` and enabled, with no types, and
@@ -376,8 +380,8 @@ plugin` command on it is refused, so the old record and its package directory
 `<base-dir>/plugins/tasks/` stay, and this version has no supported way to
 remove them. While that package is installed as an enabled protocol 2 module,
 the `tariboy` CLI also prints `tariboy: warning: module tasks: …` on every
-call, because its commands collide with the ones the CLI registers for the
-embedded module.
+call if its commands collide with the ones the CLI registers for the embedded
+module.
 
 ### The tasks module
 

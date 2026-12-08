@@ -99,6 +99,9 @@ func startModuleDaemon(t *testing.T, base, exeDir string, opts Options) *moduleD
 	t.Cleanup(stop)
 	waitDaemonReady(t, base)
 	p := paths.New(base)
+	if opts.runtimeDir != "" {
+		p.Runtime = opts.runtimeDir
+	}
 	return &moduleDaemon{base: base, p: p, cl: client.New(p.Socket()), stop: stop}
 }
 

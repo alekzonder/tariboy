@@ -650,8 +650,9 @@ client and `tariboy tasks` build their operator commands from
   module socket, for the operator route and for the agent tool route:
   `go test ./internal/modules/tasks -run '^$' -bench BenchmarkTask`. The
   gateway paths start at the handler of the operator API server or of the
-  agent tools server: the client's socket hop into the daemon and the
-  authentication and access-log middleware are not in the number.
+  agent tools server: the client's socket hop into the daemon is not in the
+  number, no access log is written and the socket authentication is not
+  exercised.
 
 ### tbox
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // EmbeddedEnv is what the daemon serves an embedded module with.
@@ -37,18 +38,20 @@ func ErrEmbedded(name string) error {
 }
 
 // AddEmbedded registers a module the daemon serves in its own process. It
-// validates m as a core module's manifest, creates <plugins>/<name>/ (when
-// missing) and its working directory <plugins>/<name>/embedded with mode
-// 0700, and mints the module token. The module is not running yet.
+// validates m as a core module's manifest, makes the socket directory
+// (HostConfig.EmbeddedSocketDir) exist with mode 0700, removes a stale socket
+// file a crashed daemon left at <dir>/<name>.sock, creates the working
+// directory <plugins>/<name>/embedded with mode 0700, and mints the module
+// token. The module is not running yet. A socket path over the OS limit is
+// refused with the error of paths.BindableSocketPath.
 //
 // The record and the files of an operator plugin of the same name are left
-// alone: its workdir is not the embedded module's, and the record is neither
-// listed nor started while the name is embedded. The daemon calls AddEmbedded
-// before StartAll, so such a plugin never starts; if a life of it does run
-// (AddEmbedded called late), it is stopped first, which records its state as
-// a stop does. A leftover process that provably belongs to that plugin is
-// evicted from the socket and a stale socket file is removed, so the daemon
-// can listen on it.
+// alone: AddEmbedded only creates embedded/ inside <plugins>/<name>/, and the
+// record is neither listed nor started while the name is embedded. The daemon
+// calls AddEmbedded before StartAll, so such a plugin never starts; if a life
+// of it does run (AddEmbedded called late), it is stopped first, which
+// records its state as a stop does. A leftover process that provably belongs
+// to that plugin is stopped as well.
 func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	if err := checkEmbeddedManifest(m); err != nil {
 		return EmbeddedEnv{}, err
@@ -66,8 +69,9 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 }
 
 // reserveEmbedded enters m in the embedded table. A host that StopAll has
-// begun to stop takes no new module; stopping is checked again after the
-// entry is in, so a StopAll that ran meanwhile takes the entry out again.
+// begun to stop takes no new module. Stopping is checked again after the
+// entry is in: when a StopAll began meanwhile, reserveEmbedded drops the
+// entry itself and returns ErrHostStopping.
 func (h *Host) reserveEmbedded(m Manifest) (*embeddedModule, error) {
 	if h.isStopping() {
 		return nil, ErrHostStopping
@@ -109,12 +113,20 @@ func checkEmbeddedManifest(m Manifest) error {
 }
 
 // prepareEmbedded makes the directories and the socket path of e ready and
-// mints its token.
+// mints its token. It returns ErrHostStopping, and revokes the new token,
+// when a concurrent StopEmbedded stopped the entry meanwhile.
 func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	name := e.manifest.Name
-	sock := h.SocketPath(name)
+	sock, err := h.embeddedSocket(name)
+	if err != nil {
+		return EmbeddedEnv{}, err
+	}
 	h.stopWait(name, modproto.StopReasonStop)
-	if err := h.privateNameDir(name); err != nil {
+	h.evictLeftover(name, h.SocketPath(name))
+	if err := privateDir(h.cfg.EmbeddedSocketDir); err != nil {
+		return EmbeddedEnv{}, err
+	}
+	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return EmbeddedEnv{}, err
 	}
 	workdir := h.embeddedWorkdir(name)
@@ -122,10 +134,6 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 		return EmbeddedEnv{}, err
 	}
 	if err := os.Chmod(workdir, 0o700); err != nil {
-		return EmbeddedEnv{}, err
-	}
-	h.evictLeftover(name, sock)
-	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return EmbeddedEnv{}, err
 	}
 	tok, err := h.cfg.Tokens.Mint(moduleIdentity(e.manifest, true))
@@ -145,14 +153,29 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	return EmbeddedEnv{Name: name, Socket: sock, Workdir: workdir, DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
 }
 
-// privateNameDir makes <plugins>/<name>/, the host's own directory and the
-// directory of the socket, exist and be private: modkit.Serve refuses a socket
-// directory with group or other bits. It is created with mode 0700 when
-// missing; an existing one is tightened to 0700 only when it has such bits, so
-// a private directory is not touched. What it holds (an operator plugin's
-// workdir and package) is left alone.
-func (h *Host) privateNameDir(name string) error {
-	dir := h.dir(name)
+// embeddedSocket is the socket path of the embedded module name:
+// <EmbeddedSocketDir>/<name>.sock. It is an error when the host has no
+// socket directory or the path is over the OS limit.
+func (h *Host) embeddedSocket(name string) (string, error) {
+	if h.cfg.EmbeddedSocketDir == "" {
+		return "", fmt.Errorf("embedded module %s: the plugin host has no embedded socket directory", name)
+	}
+	sock := h.embeddedSocketPath(name)
+	if err := paths.BindableSocketPath(sock); err != nil {
+		return "", fmt.Errorf("embedded module %s: %w", name, err)
+	}
+	return sock, nil
+}
+
+// embeddedSocketPath is <EmbeddedSocketDir>/<name>.sock.
+func (h *Host) embeddedSocketPath(name string) string {
+	return filepath.Join(h.cfg.EmbeddedSocketDir, name+".sock")
+}
+
+// privateDir makes dir, a directory of the daemon's own, exist with mode
+// 0700: modkit.Serve refuses a socket directory with group or other bits.
+// An existing one with such bits is tightened.
+func privateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -314,7 +337,7 @@ func (h *Host) inspectEmbedded(m Manifest, running bool) map[string]any {
 		"name": m.Name, "version": m.Version, "types": []string{},
 		"protocol_version": modproto.ProtocolV2, "exec": "", "source_path": "",
 		"mail": m.Mail, "enabled": true, "state": embeddedStateName(running),
-		"installed_at": "", "socket": h.SocketPath(m.Name),
+		"installed_at": "", "socket": h.embeddedSocketPath(m.Name),
 		"bundled": true, "permissions": m.Permissions, "capabilities": m.Capabilities,
 	}
 }

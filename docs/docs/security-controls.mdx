@@ -270,7 +270,9 @@ limit what it gets from the core and what reaches it.
   It still gets its own module token, minted at daemon start with the
   permissions of its manifest (none) and revoked at daemon stop, and the
   gateway reaches it only over its socket
-  `<base-dir>/plugins/tasks/plugin.sock`, with the identity headers and
+  `<runtime-dir>/modules/tasks.sock` (mode `0600`, in a `0700` directory of
+  the daemon; the runtime directory is the socket directory, since the base
+  directory may be too long for a socket path), with the identity headers and
   credential stripping below. Its stream route `GET /api/tasks/ws` is a
   stream route like any other: the core accepts the query token and checks
   the `Origin` before the module sees the request.
