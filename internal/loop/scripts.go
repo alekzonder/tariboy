@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/harness"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -357,16 +358,14 @@ func (s *scriptSupervisor) startScript(_ context.Context, ag agent.Agent, r scri
 		s.finishScript(key, r, -1, err, logPath)
 		return
 	}
-	env := agentScriptEnv(s.cfg.BaseEnv, ag, l, secrets, l.Sock())
-	// Appended last: os/exec keeps the final value of a duplicated key, so an
-	// agent's own environment cannot redefine the protocol.
-	env = append(env, script.ProtocolEnv()...)
-	bash, err := harness.FindExecutable("bash", env, cwdOf(ag, l))
+	// The protocol variables go last: os/exec keeps the final value of a
+	// duplicated key, so an agent's own environment cannot redefine the protocol.
+	launch, err := buildAgentLaunch(s.cfg, ag, l, secrets, l.Sock(), script.ProtocolEnv(), []string{"sh", "-c", definition.Command})
 	if err != nil {
-		s.finishScript(key, r, -1, errors.New("bash is required for agent shell scripts"), logPath)
+		s.finishScript(key, r, -1, err, logPath)
 		return
 	}
-	argv := agentShellCommand(bash, filepath.Dir(s.cfg.AgentsDir), l, []string{"sh", "-c", definition.Command})
+	env, argv := launch.Env, launch.Argv
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		s.finishScript(key, r, -1, err, logPath)
 		return
@@ -379,7 +378,7 @@ func (s *scriptSupervisor) startScript(_ context.Context, ag agent.Agent, r scri
 	// The wrapper holds the log and the state file from here on; this daemon
 	// keeps no copy, so the run outlives it.
 	defer func() { logCleanup(s.cfg.Log, "close script log", logFile.Close(), "agent", r.Agent, "run", r.ID) }()
-	dir := cwdOf(ag, l)
+	dir := launch.Cwd
 	if _, err := fmt.Fprintf(logFile, "cwd: %s\n", dir); err != nil {
 		s.finishScript(key, r, -1, err, logPath)
 		return
@@ -852,6 +851,65 @@ func (m *Manager) ScriptRuntime(agentName string) (cwd string, env []string, err
 		return "", nil, fmt.Errorf("agent shell scripts of agent %q: %w", agentName, err)
 	}
 	return cwd, env, nil
+}
+
+// agentLaunch is how a process starts as an agent: its environment, its
+// command wrapped in the agent shell scripts, and its working directory.
+type agentLaunch struct {
+	Env  []string
+	Argv []string
+	Cwd  string
+}
+
+// buildAgentLaunch is the one place that computes the launch of a process "as
+// the agent", for script runs and for modules. toolsSock is the agent tools
+// socket, or "" for a process that must not reach the daemon. extraEnv is
+// appended after the agent environment, before bash is looked up.
+func buildAgentLaunch(cfg *ManagerConfig, ag agent.Agent, l agentdir.Layout, secrets map[string]string, toolsSock string, extraEnv, command []string) (agentLaunch, error) {
+	env := agentScriptEnv(cfg.BaseEnv, ag, l, secrets, toolsSock)
+	env = append(env, extraEnv...)
+	cwd := cwdOf(ag, l)
+	bash, err := harness.FindExecutable("bash", env, cwd)
+	if err != nil {
+		return agentLaunch{}, errors.New("bash is required for agent shell scripts")
+	}
+	return agentLaunch{Env: env, Argv: agentShellCommand(bash, filepath.Dir(cfg.AgentsDir), l, command), Cwd: cwd}, nil
+}
+
+// ModuleRuntime returns the launch environment of agentName for a module: the
+// environment without protocol variables (the module adds its own), the argv
+// wrapped in the agent's shell scripts, the working directory and the agent
+// directory. toolsSocket false strips the daemon access variables. An unknown
+// agent returns an error that wraps agent.ErrNotFound.
+func (m *Manager) ModuleRuntime(agentName string, argv []string, toolsSocket bool) (modproto.RuntimeResponse, error) {
+	if len(argv) == 0 {
+		return modproto.RuntimeResponse{}, errors.New("argv is empty")
+	}
+	ag, err := m.cfg.Store.Get(agentName)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, agent.ErrNotFound) {
+		return modproto.RuntimeResponse{}, fmt.Errorf("agent %q: %w", agentName, agent.ErrNotFound)
+	}
+	if err != nil {
+		return modproto.RuntimeResponse{}, fmt.Errorf("load agent %q: %w", agentName, err)
+	}
+	secrets, err := m.cfg.Store.SecretMap(ag.Name)
+	if err != nil {
+		return modproto.RuntimeResponse{}, fmt.Errorf("load secrets of agent %q: %w", agentName, err)
+	}
+	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
+	sock := ""
+	if toolsSocket {
+		sock = l.Sock()
+	}
+	launch, err := buildAgentLaunch(&m.cfg, ag, l, secrets, sock, nil, argv)
+	if err != nil {
+		return modproto.RuntimeResponse{}, err
+	}
+	root, err := filepath.Abs(l.Root)
+	if err != nil {
+		return modproto.RuntimeResponse{}, fmt.Errorf("resolve agent directory: %w", err)
+	}
+	return modproto.RuntimeResponse{Cwd: launch.Cwd, Env: launch.Env, Argv: launch.Argv, AgentDir: root}, nil
 }
 
 // agentScriptEnv is the environment of a script that runs as ag: the daemon

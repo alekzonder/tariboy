@@ -31,18 +31,13 @@ type AgentReader interface {
 	GetAgent(name string) (modproto.AgentView, bool, error)
 }
 
-// RuntimeFunc builds the launch environment of an agent. Task 6 serves it.
-type RuntimeFunc func(agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error)
+// RuntimeFunc builds the launch environment of an agent. It returns an error
+// wrapping agent.ErrNotFound for an unknown agent.
+type RuntimeFunc func(agent string, argv []string, toolsSocket bool) (modproto.RuntimeResponse, error)
 
-// EventReader reads the event log. Task 7 serves it.
+// EventReader reads the event log.
 type EventReader interface {
 	Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error)
-}
-
-// Handover pages the legacy tables a module takes over. Task 7 serves it.
-type Handover interface {
-	Rows(table string) ([]map[string]any, bool, error)
-	Done(table, module string) error
 }
 
 // Config holds the dependencies of the API. A nil dependency makes the
@@ -126,6 +121,17 @@ var routes = []route{
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
 		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},
+	{method: http.MethodPost, path: "agents/{name}/runtime", permission: modproto.PermAgentsRuntime,
+		summary: "Get the launch environment of an agent", operation: "agents.runtime",
+		handler: (*API).agentRuntime, request: modproto.RuntimeRequest{}, result: modproto.RuntimeResponse{}},
+	// The handover routes need no permission: the token's legacy tables and
+	// the core's list of tables per module decide.
+	{method: http.MethodGet, path: "handover/{table}",
+		summary: "Read a legacy table the module takes over", operation: "handover.rows",
+		handler: (*API).getHandover, result: modproto.HandoverResponse{}},
+	{method: http.MethodPost, path: "handover/{table}/done",
+		summary: "Mark a legacy table as taken over", operation: "handover.done",
+		handler: (*API).postHandoverDone, result: modproto.HandoverResponse{}},
 }
 
 // ServeHTTP routes a request below modproto.APIPrefix.
@@ -171,7 +177,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission st
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "plugin "+id.Name+" is not a protocol 2 module")
 		return plugins.Identity{}, false
 	}
-	if !slices.Contains(id.Permissions, permission) {
+	if permission != "" && !slices.Contains(id.Permissions, permission) {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare "+permission)
 		return plugins.Identity{}, false
 	}

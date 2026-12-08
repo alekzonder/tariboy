@@ -1,0 +1,110 @@
+package loop
+
+import (
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/script"
+)
+
+func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
+	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+	t.Setenv("MODULE_RUNTIME_BASELINE", "base")
+	workdir := t.TempDir()
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: workdir,
+		Env: map[string]string{"AGENT_ONLY": "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := as.SecretSet("worker", "AGENT_TOKEN", "t0k3n"); err != nil {
+		t.Fatal(err)
+	}
+	ag, err := as.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := as.SecretMap("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := agentdir.New(agentsDir, "worker").WithRuntime(m.cfg.RuntimeDir)
+	argv := []string{"sh", "-c", "echo hi"}
+
+	// What startScript computes for the same agent, through the shared helper.
+	want, err := buildAgentLaunch(&m.cfg, ag, l, secrets, l.Sock(), script.ProtocolEnv(), argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.ModuleRuntime("worker", argv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Argv, want.Argv) || got.Cwd != want.Cwd || got.Cwd != workdir {
+		t.Fatalf("argv/cwd = %v %q, want %v %q", got.Argv, got.Cwd, want.Argv, want.Cwd)
+	}
+	// The module adds its own protocol variables, so none are present.
+	if wantEnv := want.Env[:len(want.Env)-len(script.ProtocolEnv())]; !slices.Equal(got.Env, wantEnv) {
+		t.Fatalf("env differs from the script environment without protocol variables:\n got %v\nwant %v", got.Env, wantEnv)
+	}
+	if !slices.Contains(got.Env, "AGENT_TOKEN=t0k3n") || !slices.Contains(got.Env, "AGENT_ONLY=a") {
+		t.Fatalf("env misses the agent environment or secrets: %v", got.Env)
+	}
+	for _, kv := range script.ProtocolEnv() {
+		if slices.Contains(got.Env, kv) {
+			t.Fatalf("env carries the protocol variable %s", kv)
+		}
+	}
+	wantRoot, _ := filepath.Abs(l.Root)
+	if got.AgentDir != wantRoot || !filepath.IsAbs(got.AgentDir) {
+		t.Fatalf("AgentDir = %q, want %q", got.AgentDir, wantRoot)
+	}
+	if got.Argv[len(got.Argv)-1] != "echo hi" {
+		t.Fatalf("argv = %v, want the command last", got.Argv)
+	}
+}
+
+func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
+	m, as, _, _ := newManager(t, &fakeRunner{})
+	for _, name := range script.DaemonAccessEnv {
+		t.Setenv(name, "/baseline/"+name)
+	}
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	has := func(env []string, name string) bool {
+		return slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+	}
+	off, err := m.ModuleRuntime("worker", []string{"true"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range script.DaemonAccessEnv {
+		if has(off.Env, name) {
+			t.Errorf("%s present without the tools socket", name)
+		}
+	}
+	on, err := m.ModuleRuntime("worker", []string{"true"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(on.Env) <= len(off.Env) {
+		t.Errorf("the tools socket added no variables: %d vs %d", len(on.Env), len(off.Env))
+	}
+}
+
+func TestModuleRuntimeErrors(t *testing.T) {
+	m, as, _, _ := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ModuleRuntime("ghost", []string{"true"}, false); !errors.Is(err, agent.ErrNotFound) {
+		t.Fatalf("unknown agent error = %v, want agent.ErrNotFound", err)
+	}
+	if _, err := m.ModuleRuntime("worker", nil, false); err == nil || errors.Is(err, agent.ErrNotFound) {
+		t.Fatalf("empty argv error = %v", err)
+	}
+}
