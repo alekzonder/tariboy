@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -63,6 +64,9 @@ func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
 	env := addEmbedded(t, h)
 	if env.Name != "demo" || env.Socket != h.SocketPath("demo") || env.DaemonSocket != "/tmp/d.sock" {
 		t.Fatalf("env = %+v", env)
+	}
+	if env.Workdir != filepath.Join(h.dir("demo"), "embedded") {
+		t.Fatalf("workdir = %s, want the embedded directory", env.Workdir)
 	}
 	if fi, err := os.Stat(env.Workdir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("workdir %s: %v %v", env.Workdir, fi, err)
@@ -244,8 +248,9 @@ func TestEmbeddedModuleShadowsARecordOfTheSameName(t *testing.T) {
 	if isRunning(h, "demo") {
 		t.Fatal("StartAll started the record of the embedded module")
 	}
-	if n := strings.Count(logs.String(), "plugin=demo"); n < 1 || !strings.Contains(logs.String(), "embedded") {
-		t.Fatalf("StartAll logged no warning naming demo: %s", logs.String())
+	warning := `level=WARN msg="plugin not started: its name belongs to a module of the daemon in this version; reinstall the plugin under another name" plugin=demo`
+	if n := strings.Count(logs.String(), warning); n != 1 {
+		t.Fatalf("StartAll logged the shadow warning %d times, want 1:\n%s", n, logs.String())
 	}
 	if err := h.Start(Record{Name: "demo", Version: "0.1.0", ProtocolVersion: 1, Exec: "run.sh", Enabled: true}); err == nil {
 		t.Fatal("Start of the record succeeded")
@@ -326,20 +331,17 @@ func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) {
 	}
 }
 
-// AddEmbedded takes over a leftover directory and socket file of the name.
+// AddEmbedded serves over a leftover socket file of the name.
 func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
-	if err := os.MkdirAll(h.workdir("demo"), 0o755); err != nil {
+	if err := os.MkdirAll(h.dir("demo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(h.SocketPath("demo"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := addEmbedded(t, h)
-	if fi, err := os.Stat(env.Workdir); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("workdir %v %v", fi, err)
-	}
 	if _, err := os.Stat(env.Socket); !os.IsNotExist(err) {
 		t.Fatalf("stale socket file left: %v", err)
 	}
@@ -381,5 +383,88 @@ func TestStopAllStopsEmbeddedModules(t *testing.T) {
 	}
 	if _, err := h.AddEmbedded(Manifest{Name: "late", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2}); !errors.Is(err, ErrHostStopping) {
 		t.Fatalf("AddEmbedded after StopAll = %v, want ErrHostStopping", err)
+	}
+}
+
+// The embedded module leaves the record and the files of an operator plugin
+// of the same name alone: it works in its own directory.
+func TestEmbeddedModuleLeavesTheOperatorPluginAlone(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	rec := sampleRecord("demo")
+	if err := h.cfg.Store.Upsert(rec); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := h.cfg.Store.Get("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(h.workdir("demo"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.dir("demo"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(h.workdir("demo"), "state.db")
+	if err := os.WriteFile(data, []byte("operator data"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	env := addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	h.StopEmbedded("demo")
+
+	if env.Workdir != filepath.Join(h.dir("demo"), "embedded") {
+		t.Fatalf("workdir = %s, want the embedded directory", env.Workdir)
+	}
+	if fi, err := os.Stat(env.Workdir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("embedded workdir %v %v", fi, err)
+	}
+	after, ok, err := h.cfg.Store.Get("demo")
+	if err != nil || !ok || !reflect.DeepEqual(after, before) {
+		t.Fatalf("record = %+v %v %v, want unchanged %+v", after, ok, err, before)
+	}
+	for path, mode := range map[string]os.FileMode{h.dir("demo"): 0o750, h.workdir("demo"): 0o750, data: 0o640} {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != mode {
+			t.Fatalf("%s: %v %v, want mode %v", path, fi, err, mode)
+		}
+	}
+	if got, err := os.ReadFile(data); err != nil || string(got) != "operator data" {
+		t.Fatalf("operator data = %q %v", got, err)
+	}
+	if entries, err := os.ReadDir(h.workdir("demo")); err != nil || len(entries) != 1 {
+		t.Fatalf("operator workdir = %v %v, want only its file", entries, err)
+	}
+}
+
+// An operator action of an embedded name is refused: the shadowed record's
+// manifest does not describe the module that would answer it.
+func TestEmbeddedModuleRefusesOperatorActions(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	addEmbedded(t, h)
+	err := h.ValidateOperatorAction("demo", "status", map[string]any{})
+	wantUserError(t, err, "module_embedded", http.StatusConflict)
+}
+
+// The listing shows no types for an embedded module, even when its manifest
+// declares some.
+func TestEmbeddedModuleListsNoTypes(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	m := embeddedManifest()
+	m.Types = []string{"tool"}
+	if _, err := h.AddEmbedded(m); err != nil {
+		t.Fatal(err)
+	}
+	list, err := h.List()
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0]["types"], []string{}) {
+		t.Fatalf("List = %v %v", list, err)
+	}
+	view, err := h.Inspect("demo")
+	if err != nil || !reflect.DeepEqual(view["types"], []string{}) {
+		t.Fatalf("Inspect types = %v %v", view["types"], err)
 	}
 }

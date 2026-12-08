@@ -27,11 +27,14 @@ const (
 	// column is the source of truth; the marker lets tools without database
 	// access see the state.
 	disabledMarkerFile = "disabled"
+	// embeddedDirName is the working directory of an embedded module, apart
+	// from the workdir of an operator plugin of the same name.
+	embeddedDirName = "embedded"
 )
 
 // reservedDirNames lists the entries above. A manifest version may not use
 // one of them, and a layout migration never copies them into a version.
-var reservedDirNames = []string{activeVersionFile, logsDirName, workdirName, socketFileName, disabledMarkerFile}
+var reservedDirNames = []string{activeVersionFile, logsDirName, workdirName, socketFileName, disabledMarkerFile, embeddedDirName}
 
 func reservedDirName(name string) bool { return slices.Contains(reservedDirNames, name) }
 

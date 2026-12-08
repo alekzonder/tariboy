@@ -337,6 +337,11 @@ func (h *Host) ValidateOperatorAction(name, action string, data map[string]any) 
 	if err := checkName(name); err != nil {
 		return err
 	}
+	// The action would reach the embedded module, which a shadowed record's
+	// manifest does not describe.
+	if err := h.refuseEmbedded(name); err != nil {
+		return err
+	}
 	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
@@ -377,7 +382,8 @@ func (h *Host) StartAll(ctx context.Context) error {
 			continue
 		}
 		if h.isEmbedded(rec.Name) {
-			h.cfg.Log.Warn("plugin not started: an embedded module of the daemon has its name", "plugin", rec.Name)
+			h.cfg.Log.Warn("plugin not started: its name belongs to a module of the daemon in this version; reinstall the plugin under another name",
+				"plugin", rec.Name)
 			continue
 		}
 		if err := h.Start(rec); err != nil {

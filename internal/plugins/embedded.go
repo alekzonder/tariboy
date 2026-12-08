@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -36,40 +37,64 @@ func ErrEmbedded(name string) error {
 }
 
 // AddEmbedded registers a module the daemon serves in its own process. It
-// validates m as a core module's manifest, creates <plugins>/<name>/ and its
-// workdir with mode 0700, and mints the module token. The module is not
-// running yet.
+// validates m as a core module's manifest, creates <plugins>/<name>/ (when
+// missing) and its working directory <plugins>/<name>/embedded with mode
+// 0700, and mints the module token. The module is not running yet.
 //
-// A life of a stored plugin of the same name is stopped first, a leftover
-// process that provably belongs to that plugin is evicted from the socket and
-// a stale socket file is removed, so the daemon can listen on it.
+// The record and the files of an operator plugin of the same name are left
+// alone: its workdir is not the embedded module's, and the record is neither
+// listed nor started while the name is embedded. The daemon calls AddEmbedded
+// before StartAll, so such a plugin never starts; if a life of it does run
+// (AddEmbedded called late), it is stopped first, which records its state as
+// a stop does. A leftover process that provably belongs to that plugin is
+// evicted from the socket and a stale socket file is removed, so the daemon
+// can listen on it.
 func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	if err := checkEmbeddedManifest(m); err != nil {
 		return EmbeddedEnv{}, err
 	}
-	name := m.Name
-	if h.isStopping() {
-		return EmbeddedEnv{}, ErrHostStopping
+	e, err := h.reserveEmbedded(m)
+	if err != nil {
+		return EmbeddedEnv{}, err
 	}
-	e := &embeddedModule{manifest: m}
-	h.embeddedMu.Lock()
-	if prev := h.embedded[name]; prev != nil && !prev.stopped {
-		h.embeddedMu.Unlock()
-		return EmbeddedEnv{}, fmt.Errorf("embedded module %s is already registered", name)
-	}
-	h.embedded[name] = e
-	h.embeddedMu.Unlock()
-
 	env, err := h.prepareEmbedded(e)
 	if err != nil {
-		h.embeddedMu.Lock()
-		if h.embedded[name] == e {
-			delete(h.embedded, name)
-		}
-		h.embeddedMu.Unlock()
+		h.dropEmbedded(e)
 		return EmbeddedEnv{}, err
 	}
 	return env, nil
+}
+
+// reserveEmbedded enters m in the embedded table. StopAll is checked again
+// after the entry is in: a StopAll that took its snapshot of the table before
+// the entry went in has set stopping by then, so the entry is taken out
+// again instead of keeping a token StopAll never revokes.
+func (h *Host) reserveEmbedded(m Manifest) (*embeddedModule, error) {
+	if h.isStopping() {
+		return nil, ErrHostStopping
+	}
+	e := &embeddedModule{manifest: m}
+	h.embeddedMu.Lock()
+	if prev := h.embedded[m.Name]; prev != nil && !prev.stopped {
+		h.embeddedMu.Unlock()
+		return nil, fmt.Errorf("embedded module %s is already registered", m.Name)
+	}
+	h.embedded[m.Name] = e
+	h.embeddedMu.Unlock()
+	if h.isStopping() {
+		h.dropEmbedded(e)
+		return nil, ErrHostStopping
+	}
+	return e, nil
+}
+
+// dropEmbedded takes e out of the embedded table if it is still there.
+func (h *Host) dropEmbedded(e *embeddedModule) {
+	h.embeddedMu.Lock()
+	if h.embedded[e.manifest.Name] == e {
+		delete(h.embedded, e.manifest.Name)
+	}
+	h.embeddedMu.Unlock()
 }
 
 // checkEmbeddedManifest validates m as the manifest of a core module that has
@@ -90,14 +115,17 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	name := e.manifest.Name
 	sock := h.SocketPath(name)
 	h.stopWait(name, modproto.StopReasonStop)
-	for _, d := range []string{h.dir(name), h.workdir(name)} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			return EmbeddedEnv{}, err
-		}
-		// A leftover directory of an operator plugin may be wider.
-		if err := os.Chmod(d, 0o700); err != nil {
-			return EmbeddedEnv{}, err
-		}
+	// The name directory may belong to an operator plugin of the same name:
+	// it is created when missing and otherwise left as it is.
+	if err := os.MkdirAll(h.dir(name), 0o700); err != nil {
+		return EmbeddedEnv{}, err
+	}
+	workdir := h.embeddedWorkdir(name)
+	if err := os.MkdirAll(workdir, 0o700); err != nil {
+		return EmbeddedEnv{}, err
+	}
+	if err := os.Chmod(workdir, 0o700); err != nil {
+		return EmbeddedEnv{}, err
 	}
 	h.evictLeftover(name, sock)
 	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -117,7 +145,14 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 		h.cfg.Tokens.Revoke(tok)
 		return EmbeddedEnv{}, ErrHostStopping
 	}
-	return EmbeddedEnv{Name: name, Socket: sock, Workdir: h.workdir(name), DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
+	return EmbeddedEnv{Name: name, Socket: sock, Workdir: workdir, DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
+}
+
+// embeddedWorkdir is the working directory of the embedded module name. It is
+// not the workdir of a plugin, so the data of an operator plugin of the same
+// name stays its own.
+func (h *Host) embeddedWorkdir(name string) string {
+	return filepath.Join(h.dir(name), embeddedDirName)
 }
 
 // ServeEmbedded marks the module running and activates it
@@ -254,18 +289,10 @@ func embeddedStateName(running bool) string {
 	return "stopped"
 }
 
-// embeddedTypes is the types of an embedded manifest, never nil.
-func embeddedTypes(m Manifest) []string {
-	if m.Types == nil {
-		return []string{}
-	}
-	return m.Types
-}
-
 // embeddedListEntry is the List entry of an embedded module.
 func embeddedListEntry(s embeddedSnapshot) map[string]any {
 	return map[string]any{
-		"name": s.manifest.Name, "version": s.manifest.Version, "types": embeddedTypes(s.manifest),
+		"name": s.manifest.Name, "version": s.manifest.Version, "types": []string{},
 		"enabled": true, "state": embeddedStateName(s.running), "health": json.RawMessage("{}"),
 	}
 }
@@ -273,7 +300,7 @@ func embeddedListEntry(s embeddedSnapshot) map[string]any {
 // inspectEmbedded is the Inspect view of an embedded module.
 func (h *Host) inspectEmbedded(m Manifest, running bool) map[string]any {
 	return map[string]any{
-		"name": m.Name, "version": m.Version, "types": embeddedTypes(m),
+		"name": m.Name, "version": m.Version, "types": []string{},
 		"protocol_version": modproto.ProtocolV2, "exec": "", "source_path": "",
 		"mail": m.Mail, "enabled": true, "state": embeddedStateName(running),
 		"installed_at": "", "socket": h.SocketPath(m.Name),
