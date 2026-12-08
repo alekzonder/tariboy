@@ -168,7 +168,7 @@ func (s *syncWriter) Write(p []byte) (int, error) {
 const (
 	defaultHandshakeTimeout = 5 * time.Second
 	defaultHealthInterval   = 5 * time.Second
-	defaultStopGrace        = 5 * time.Second
+	defaultStopGrace        = modproto.StopGrace
 	healthFailThreshold     = 3
 )
 

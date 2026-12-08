@@ -468,6 +468,7 @@ func (h *Host) Start(rec Record) error {
 			return fail(err)
 		}
 	}
+	h.evictLeftover(name, sock)
 
 	// SECURITY (CF-1 containment): resolve the exec through the symlink-safe gate
 	// before spawning. Manifest.Validate is string-only and cannot see through
@@ -761,11 +762,21 @@ func (h *Host) stop(name, reason string) {
 	}
 }
 
-// restartDrainGrace bounds how long Restart waits for the previous instance's
-// supervisor goroutine to exit before launching a fresh one. It sits above the
-// supervisor's StopGrace (default 5s) so a graceful SIGTERM has time to land
-// before we give up and start anyway.
-const restartDrainGrace = defaultStopGrace + 5*time.Second
+// drainMargin is what the drain wait adds above the worst-case stop of a life.
+const drainMargin = 5 * time.Second
+
+// drainGrace bounds how long Restart, a version switch, Disable and Remove
+// wait for the previous life's supervisor to exit. It covers the module.stop
+// hook (the per-host HookTimeout), the supervisor's StopGrace and a margin, so
+// a module that hangs in module.stop and ignores SIGTERM is killed before the
+// next life starts on the same socket or its files are removed.
+func (h *Host) drainGrace() time.Duration {
+	hook := h.cfg.HookTimeout
+	if hook <= 0 {
+		hook = modproto.HookTimeout
+	}
+	return hook + defaultStopGrace + drainMargin
+}
 
 // Restart cycles a single named plugin without disturbing any other plugin or
 // the daemon: it stops the current instance, waits for that instance's
@@ -800,7 +811,7 @@ func (h *Host) Restart(name string) error {
 		h.stop(name, modproto.StopReasonHandoff)
 		select {
 		case <-rp.done:
-		case <-h.cfg.DrainAfter(restartDrainGrace):
+		case <-h.cfg.DrainAfter(h.drainGrace()):
 			h.cfg.Log.Warn("plugin restart: previous instance did not drain before deadline; starting fresh instance anyway",
 				"plugin", name)
 		}
@@ -926,7 +937,7 @@ func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 	if previousRunning != nil {
 		select {
 		case <-previousRunning.done:
-		case <-h.cfg.DrainAfter(restartDrainGrace):
+		case <-h.cfg.DrainAfter(h.drainGrace()):
 			prior.restart(previousRunning)
 			return fmt.Errorf("plugin %s previous version did not drain before activation deadline", rec.Name)
 		}

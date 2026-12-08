@@ -431,3 +431,48 @@ func TestProtocol1LifeHasNoModuleCallbacks(t *testing.T) {
 		t.Fatal("protocol 1 life has OnRunning")
 	}
 }
+
+// The drain wait covers the whole stop of a life: the module.stop hook, the
+// SIGTERM grace and a margin, so a module that hangs in module.stop and
+// ignores SIGTERM is killed before the next life or the file removal.
+func TestDrainGraceCoversHookAndStopGrace(t *testing.T) {
+	t.Parallel()
+	for _, hook := range []time.Duration{0, 300 * time.Millisecond} {
+		h := moduleHost(t, func(c *HostConfig) { c.HookTimeout = hook })
+		want := hook
+		if want == 0 {
+			want = modproto.HookTimeout
+		}
+		if got := h.drainGrace(); got < want+defaultStopGrace+time.Second {
+			t.Fatalf("HookTimeout %v: drainGrace = %v, want at least %v", hook, got, want+defaultStopGrace+time.Second)
+		}
+	}
+}
+
+// Restart waits the drain grace, not a shorter fixed time.
+func TestRestartWaitsDrainGrace(t *testing.T) {
+	t.Parallel()
+	var asked []time.Duration
+	var mu sync.Mutex
+	logPath := filepath.Join(t.TempDir(), "module.log")
+	h := moduleHost(t, func(c *HostConfig) {
+		c.DrainAfter = func(d time.Duration) <-chan time.Time {
+			mu.Lock()
+			asked = append(asked, d)
+			mu.Unlock()
+			return time.After(d)
+		}
+	})
+	if _, err := h.Install(fakeModuleSource(t, "mod", "1.0.0", logPath, nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitModuleState(t, h, "mod", "running")
+	if err := h.Restart("mod"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) == 0 || asked[len(asked)-1] < modproto.HookTimeout+defaultStopGrace {
+		t.Fatalf("drain waits = %v, want at least hook timeout plus stop grace", asked)
+	}
+}

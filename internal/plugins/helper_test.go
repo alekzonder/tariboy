@@ -69,6 +69,8 @@ const (
 	fakeModuleLogEnv = "TARIBOY_FAKE_MODULE_LOG"
 	// fakeModuleHangEnv names a hook the module never answers.
 	fakeModuleHangEnv = "TARIBOY_FAKE_MODULE_HANG"
+	// fakeModuleIgnoreTermEnv makes the module record SIGTERM and keep running.
+	fakeModuleIgnoreTermEnv = "TARIBOY_FAKE_MODULE_IGNORE_TERM"
 )
 
 // fakeModuleMain is a protocol 2 module. It prints its handshake and serves
@@ -92,6 +94,9 @@ func fakeModuleMain() {
 	go func() {
 		<-sigs
 		record("signal TERM")
+		if os.Getenv(fakeModuleIgnoreTermEnv) != "" {
+			select {} // only SIGKILL ends it
+		}
 		os.Exit(0)
 	}()
 	_ = os.Remove(sock)
