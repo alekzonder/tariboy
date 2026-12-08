@@ -191,6 +191,16 @@ func TestScriptRunWithReusedPIDIsNotAdopted(t *testing.T) {
 					t.Fatal(err)
 				}
 				state.Close()
+				// flock belongs to the open file description: a parallel
+				// test that forks gives its child a copy until the child
+				// execs, so wait until the lock is seen free before the
+				// supervisor's one adoption probe.
+				if !testutil.WaitFor(5*time.Second, func() bool {
+					alive, _, err := scriptproto.ProbeState(filepath.Join(dir, run.ID+".state"))
+					return err == nil && !alive
+				}) {
+					t.Fatal("closed state file still looks locked")
+				}
 			}
 
 			h.start(t)

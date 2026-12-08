@@ -4,7 +4,29 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
+
+// probeReleased probes path until its lock is free and returns that probe.
+// flock belongs to the open file description: a parallel test of this
+// package that forks (startScriptRun) gives its child a copy of every open
+// descriptor until the child execs, so right after Close the lock can still
+// look held for a moment. The daemon polls for the same reason.
+func probeReleased(t *testing.T, path string) (*ScriptState, error) {
+	t.Helper()
+	var state *ScriptState
+	var err error
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		var alive bool
+		alive, state, err = ProbeState(path)
+		return err != nil || !alive
+	}) {
+		t.Fatalf("%s: lock still held 5s after the file was closed", filepath.Base(path))
+	}
+	return state, err
+}
 
 func TestProbeScriptStateLockedIsAlive(t *testing.T) {
 	t.Parallel()
@@ -34,9 +56,9 @@ func TestProbeScriptStateFinishedReturnsResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	held.Close()
-	alive, state, err := ProbeState(path)
-	if err != nil || alive || state == nil || state.ExitCode == nil || *state.ExitCode != 7 {
-		t.Fatalf("alive=%v state=%+v err=%v, want finished with 7", alive, state, err)
+	state, err := probeReleased(t, path)
+	if err != nil || state == nil || state.ExitCode == nil || *state.ExitCode != 7 {
+		t.Fatalf("state=%+v err=%v, want finished with 7", state, err)
 	}
 }
 
@@ -54,9 +76,9 @@ func TestProbeScriptStateMissingOrEmptyIsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{filepath.Join(dir, "missing.state"), empty, garbage} {
-		alive, state, err := ProbeState(path)
-		if err != nil || alive || state != nil {
-			t.Fatalf("%s: alive=%v state=%+v err=%v, want lost", filepath.Base(path), alive, state, err)
+		state, err := probeReleased(t, path)
+		if err != nil || state != nil {
+			t.Fatalf("%s: state=%+v err=%v, want lost", filepath.Base(path), state, err)
 		}
 	}
 }

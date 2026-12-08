@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -96,6 +97,15 @@ func (s *Store) insertLegacyRows(table string, rows []map[string]any) error {
 	return tx.Commit()
 }
 
+// timeColumns are the time columns of the three tables (every column of
+// theirs ending in _at; TestTimeColumnsCoverTheSchema keeps it complete).
+// insertRow stores their values in the canonical layout.
+var timeColumns = map[string][]string{
+	"scripts":              {"created_at", "next_run_at"},
+	"script_runs":          {"created_at", "started_at", "finished_at"},
+	"script_result_outbox": {"next_attempt_at", "published_at"},
+}
+
 type column struct {
 	name    string
 	integer bool
@@ -140,6 +150,12 @@ func insertRow(tx *sql.Tx, table string, cols []column, row map[string]any, skip
 		arg, err := convertValue(c, v)
 		if err != nil {
 			return fmt.Errorf("column %s: %w", c.name, err)
+		}
+		if s, ok := arg.(string); ok && slices.Contains(timeColumns[table], c.name) {
+			// Rows of an archive or a daemon before the canonical layout may
+			// carry offsets or short fractions; a value that is not a time is
+			// kept, as the daemon's backup restore kept it.
+			arg, _ = normalizeTimeValue(s)
 		}
 		if c.pk {
 			key = c.name
