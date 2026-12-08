@@ -313,7 +313,10 @@ func TestModuleOpenAPISnapshot(t *testing.T) {
 func TestEveryRouteHasPermission(t *testing.T) {
 	t.Parallel()
 	for _, rt := range routes {
-		if rt.permission == "" || rt.handler == nil || rt.result == nil {
+		// Only the handover routes have no permission: the token's legacy
+		// tables decide.
+		noPermissionOK := strings.HasPrefix(rt.path, "handover/")
+		if (rt.permission == "" && !noPermissionOK) || rt.handler == nil || rt.result == nil {
 			t.Errorf("route %s %s is incomplete", rt.method, rt.path)
 		}
 	}

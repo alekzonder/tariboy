@@ -32,6 +32,9 @@ type AgentTable struct {
 	// MaskCols are blanked in a backup unless secrets are included.
 	MaskCols []string
 	Phase    Phase
+	// Legacy marks a table whose rows belong to a module after handover; the
+	// core only deletes them with the agent.
+	Legacy bool
 	// KeepOnRemove keeps the rows when agent rm runs without --purge: they
 	// are the agent's history.
 	KeepOnRemove bool
