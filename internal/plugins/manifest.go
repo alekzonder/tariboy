@@ -150,6 +150,33 @@ func ParseManifest(b []byte) (Manifest, error) {
 
 // Validate is the security gate for what the daemon will spawn.
 func (m Manifest) Validate() error {
+	if err := m.validateIdentity(); err != nil {
+		return err
+	}
+	if m.Exec == "" {
+		return fmt.Errorf("plugin %s has no exec", m.Name)
+	}
+	if err := m.validateContributions(); err != nil {
+		return err
+	}
+	if err := m.validatePaths(); err != nil {
+		return err
+	}
+	if m.Mail.Send && !m.IsModule() && !m.HasType("mail-source") {
+		return fmt.Errorf("plugin %s declares mail.send without type mail-source", m.Name)
+	}
+	if m.Mail.Receive && !m.HasType("mail-sink") {
+		return fmt.Errorf("plugin %s declares mail.receive without type mail-sink", m.Name)
+	}
+	if m.IsModule() {
+		return m.validateV2()
+	}
+	return nil
+}
+
+// validateIdentity checks the name, the version, the protocol and the
+// declared types, in that order.
+func (m Manifest) validateIdentity() error {
 	if !ValidName(m.Name) {
 		return fmt.Errorf("invalid plugin name %q (want ^[a-z0-9][a-z0-9_-]*$)", m.Name)
 	}
@@ -173,12 +200,11 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("plugin %s declares unknown type %q", m.Name, t)
 		}
 	}
-	if m.Exec == "" {
-		return fmt.Errorf("plugin %s has no exec", m.Name)
-	}
-	if err := m.validateContributions(); err != nil {
-		return err
-	}
+	return nil
+}
+
+// validatePaths checks that exec and prompt stay inside the plugin dir.
+func (m Manifest) validatePaths() error {
 	if filepath.IsAbs(m.Exec) {
 		return fmt.Errorf("plugin %s exec must be relative to the plugin dir, got absolute %q", m.Name, m.Exec)
 	}
@@ -186,23 +212,15 @@ func (m Manifest) Validate() error {
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("plugin %s exec escapes the plugin dir: %q", m.Name, m.Exec)
 	}
-	if m.Prompt != "" {
-		if filepath.IsAbs(m.Prompt) {
-			return fmt.Errorf("plugin %s prompt must be relative to the plugin dir, got absolute %q", m.Name, m.Prompt)
-		}
-		pc := filepath.Clean(m.Prompt)
-		if pc == ".." || strings.HasPrefix(pc, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("plugin %s prompt escapes the plugin dir: %q", m.Name, m.Prompt)
-		}
+	if m.Prompt == "" {
+		return nil
 	}
-	if m.Mail.Send && !m.IsModule() && !m.HasType("mail-source") {
-		return fmt.Errorf("plugin %s declares mail.send without type mail-source", m.Name)
+	if filepath.IsAbs(m.Prompt) {
+		return fmt.Errorf("plugin %s prompt must be relative to the plugin dir, got absolute %q", m.Name, m.Prompt)
 	}
-	if m.Mail.Receive && !m.HasType("mail-sink") {
-		return fmt.Errorf("plugin %s declares mail.receive without type mail-sink", m.Name)
-	}
-	if m.IsModule() {
-		return m.validateV2()
+	pc := filepath.Clean(m.Prompt)
+	if pc == ".." || strings.HasPrefix(pc, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("plugin %s prompt escapes the plugin dir: %q", m.Name, m.Prompt)
 	}
 	return nil
 }
