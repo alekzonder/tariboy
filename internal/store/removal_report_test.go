@@ -8,13 +8,17 @@ import (
 
 // TestRemovalReportNamesEveryAgentTable proves each removal mode names every
 // registry table and every table that cascades from one exactly once, either
-// as deleted or as kept.
+// as deleted or as kept. A Legacy table is the module's to name (see
+// TestRemovalReportLeavesLegacyTablesToTheirModule).
 func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
 		deleted, kept := RemovalReport(mode, nil)
 		all := append(slices.Clone(deleted), kept...)
 		for _, at := range AgentTables {
+			if legacyReportTable(at.Name) {
+				continue
+			}
 			n := 0
 			for _, item := range all {
 				if item == at.Name || strings.HasPrefix(item, at.Name+" ") {
@@ -30,6 +34,9 @@ func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 			}
 		}
 		for child := range CascadeParent {
+			if legacyReportTable(child) {
+				continue
+			}
 			if slices.Contains(deleted, child) == slices.Contains(kept, child) {
 				t.Errorf("%s: cascade table %s must be in exactly one list: %v / %v", mode, child, deleted, kept)
 			}
@@ -40,8 +47,8 @@ func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 func TestRemovalReportRemoveMode(t *testing.T) {
 	t.Parallel()
 	deleted, kept := RemovalReport(RemoveModeRemove, nil)
-	for _, want := range []string{"agents", "secrets", "agent_budgets", "budgets", "schedules", "scripts", "script_runs",
-		"script_result_outbox", "retention_policies", "mail (inbox)", "image/", "bin/", "workdir/"} {
+	for _, want := range []string{"agents", "secrets", "agent_budgets", "budgets", "schedules",
+		"retention_policies", "mail (inbox)", "image/", "bin/", "workdir/"} {
 		if !slices.Contains(deleted, want) {
 			t.Errorf("remove deleted = %v, missing %s", deleted, want)
 		}
@@ -69,6 +76,39 @@ func TestRemovalReportKeepAndPurgeModes(t *testing.T) {
 	}
 	if !slices.Equal(kept, []string{"mail (sent)", "assessments"}) {
 		t.Errorf("purge kept = %v", kept)
+	}
+}
+
+// legacyReportTable reports whether table is a Legacy registry table or
+// cascades from one.
+func legacyReportTable(table string) bool {
+	for _, at := range AgentTables {
+		if at.Legacy && (at.Name == table || CascadeParent[table] == at.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRemovalReportLeavesLegacyTablesToTheirModule: the rows of a Legacy
+// table belong to a module, whose agent_data names (the same names for the
+// scripts module) the report appends; the core names none of them, so no
+// name appears twice.
+func TestRemovalReportLeavesLegacyTablesToTheirModule(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
+		deleted, kept := RemovalReport(mode, nil)
+		for _, item := range append(slices.Clone(deleted), kept...) {
+			name, _, _ := strings.Cut(item, " ")
+			if legacyReportTable(name) {
+				t.Errorf("%s: report names legacy table %s: %v / %v", mode, name, deleted, kept)
+			}
+		}
+	}
+	for _, name := range []string{"scripts", "script_runs", "script_result_outbox"} {
+		if !legacyReportTable(name) {
+			t.Errorf("%s is not a legacy table", name)
+		}
 	}
 }
 

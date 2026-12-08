@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 )
 
 var updateAgentsGolden = flag.Bool("update-agents-golden", false, "rewrite testdata/agents_responses.golden.json")
@@ -87,6 +88,10 @@ func agentsFixture(t *testing.T) (*registry.Ctx, *fakeControl, image.Ref, image.
 func TestAgentsResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c, fc, ref, manifest := agentsFixture(t)
+	// A default installation runs the scripts module: the removal report
+	// names its agent data after the core's.
+	c.Modules = &fakeModuleData{agentData: []store.ModuleData{{Module: "scripts",
+		Names: []string{"scripts", "script_runs", "script_result_outbox"}}}}
 	type call struct {
 		label, path string
 		params      registry.Params

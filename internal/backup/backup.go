@@ -75,19 +75,26 @@ type tableSpec struct {
 }
 
 // backupTables enumerates the agent-scoped tables: the store.AgentTables rows
-// with a BackupOrder, in that order. Every table has
-// an explicit ORDER BY for determinism. mail holds the letters to and from
-// the agent: its inbox, archive and sent letters.
+// with a BackupOrder, in that order, then the Legacy tables in registry
+// order. Every table has an explicit ORDER BY for determinism. mail holds the
+// letters to and from the agent: its inbox, archive and sent letters. A
+// Legacy table is neither dumped nor restored: it is listed so a restore
+// hands an old archive's rows to their module and an overwrite deletes the
+// agent's rows that remain in it.
 var backupTables = registryBackupTables()
 
 func registryBackupTables() []tableSpec {
-	var tables []store.AgentTable
+	var tables, legacy []store.AgentTable
 	for _, at := range store.AgentTables {
-		if at.BackupOrder > 0 {
+		switch {
+		case at.Legacy:
+			legacy = append(legacy, at)
+		case at.BackupOrder > 0:
 			tables = append(tables, at)
 		}
 	}
 	sort.Slice(tables, func(i, j int) bool { return tables[i].BackupOrder < tables[j].BackupOrder })
+	tables = append(tables, legacy...)
 	out := make([]tableSpec, 0, len(tables))
 	for _, at := range tables {
 		deleteWhere := at.DeleteWhere

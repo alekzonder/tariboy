@@ -54,13 +54,17 @@ var AgentTables = []AgentTable{
 	{Name: "agent_budgets", Where: "agent_name = ?", AgentCol: "agent_name", Phase: PhaseCore},
 	{Name: "agents", Where: "name = ?", AgentCol: "name", OrderBy: "name", Phase: PhaseCore, BackupOrder: 1},
 	{Name: "schedules", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Phase: PhaseData, BackupOrder: 6},
-	{Name: "scripts", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Phase: PhaseData, BackupOrder: 7},
-	{Name: "script_result_outbox", Where: "agent = ?", AgentCol: "agent", OrderBy: "idempotency_key", Phase: PhaseData, BackupOrder: 9},
+	// The scripts module owns the three script tables (store.LegacyModuleTables):
+	// it imports their rows once, and backs up and removes its own data. The
+	// core only deletes their rows with the agent; a backup holds them in the
+	// module's section.
+	{Name: "scripts", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Phase: PhaseData, Legacy: true},
+	{Name: "script_result_outbox", Where: "agent = ?", AgentCol: "agent", OrderBy: "idempotency_key", Phase: PhaseData, Legacy: true},
 	{Name: "ai_requests", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Phase: PhaseData, KeepOnRemove: true, BackupOrder: 3},
 	{Name: "retention_policies", Where: "agent = ?", AgentCol: "agent", Phase: PhaseData},
 	{Name: "budgets", Where: "scope = ?", Scope: "agent:", Phase: PhaseData},
 	// script_runs go with their scripts by ON DELETE CASCADE.
-	{Name: "script_runs", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", BackupOrder: 8},
+	{Name: "script_runs", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Legacy: true},
 	// A backup holds the agent's inbox, archive and sent letters; removal
 	// deletes the letters to the agent and keeps the ones it sent, which sit
 	// in other mailboxes.

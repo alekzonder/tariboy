@@ -23,7 +23,8 @@ func clk() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }
 
 // seedBus inserts the agent-scoped rows (schedules, script definitions and
 // runs, and the agent's mail: a letter to it, its reply, and a letter it sent)
-// scoped to ag.
+// scoped to ag. The script rows sit in the core's legacy tables, as on a
+// daemon whose scripts module has not imported them yet.
 // IDs are prefixed with the agent name so tests can assert agent-scoping. Rows
 // are inserted in reverse-id order to exercise the dump's stable ORDER BY.
 func seedBus(t *testing.T, s *store.Store, ag string) {
@@ -147,10 +148,15 @@ func TestBuildDumpsAllBusTables(t *testing.T) {
 	m := readMeta(t, buf.Bytes())
 
 	// All agent-scoped durable tables must be present as keys.
-	for _, tbl := range []string{"agents", "iterations", "ai_requests", "secrets",
-		"schedules", "scripts", "script_runs", "script_result_outbox", "mail"} {
+	for _, tbl := range []string{"agents", "iterations", "ai_requests", "secrets", "schedules", "mail"} {
 		if _, ok := m.Tables[tbl]; !ok {
 			t.Fatalf("table %q missing from dump", tbl)
+		}
+	}
+	// The script tables are the scripts module's: its section holds them.
+	for _, tbl := range []string{"scripts", "script_runs", "script_result_outbox"} {
+		if _, ok := m.Tables[tbl]; ok {
+			t.Fatalf("legacy table %q dumped by the core", tbl)
 		}
 	}
 
@@ -158,17 +164,6 @@ func TestBuildDumpsAllBusTables(t *testing.T) {
 	sch := m.Tables["schedules"]
 	if len(sch) != 2 || sch[0]["id"] != "bot-sch-a" || sch[1]["id"] != "bot-sch-b" {
 		t.Fatalf("schedules not present/ordered: %+v", sch)
-	}
-	// scripts: the deploy script present.
-	scr := m.Tables["scripts"]
-	if len(scr) != 1 || scr[0]["name"] != "deploy" || scr[0]["id"] != "bot-scr-1" {
-		t.Fatalf("scripts not present: %+v", scr)
-	}
-	if got := m.Tables["script_runs"]; len(got) != 1 || got[0]["script_id"] != "bot-scr-1" || got[0]["id"] != "bot-run-1" {
-		t.Fatalf("script runs not present: %+v", got)
-	}
-	if got := m.Tables["script_result_outbox"]; len(got) != 1 || got[0]["run_id"] != "bot-run-1" {
-		t.Fatalf("script result outbox not present: %+v", got)
 	}
 	// mail: the letter to bot and the reply it sent, in seq order.
 	mail := m.Tables["mail"]
@@ -199,14 +194,12 @@ func TestBuildAgentScoping(t *testing.T) {
 		return false
 	}
 	// bot's rows present.
-	if !has("schedules", "id", "bot-sch-a") || !has("scripts", "id", "bot-scr-1") ||
-		!has("script_runs", "id", "bot-run-1") || !has("script_result_outbox", "run_id", "bot-run-1") ||
+	if !has("schedules", "id", "bot-sch-a") ||
 		!has("mail", "id", "bot-mail-in") || !has("mail", "id", "bot-mail-reply") {
 		t.Fatalf("bot rows missing under scoping: %+v", m.Tables)
 	}
 	// other's rows absent.
-	if has("schedules", "id", "other-sch-a") || has("scripts", "id", "other-scr-1") ||
-		has("script_runs", "id", "other-run-1") || has("script_result_outbox", "run_id", "other-run-1") ||
+	if has("schedules", "id", "other-sch-a") ||
 		has("mail", "id", "other-mail-in") || has("mail", "id", "other-mail-reply") {
 		t.Fatalf("other agent's rows leaked into bot backup: %+v", m.Tables)
 	}
@@ -288,10 +281,11 @@ func TestBackupTablesComeFromRegistry(t *testing.T) {
 		{name: "ai_requests", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
 		{name: "secrets", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "key", agentCol: "agent", maskCols: []string{"value"}},
 		{name: "schedules", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
-		{name: "scripts", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
-		{name: "script_runs", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
-		{name: "script_result_outbox", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "idempotency_key", agentCol: "agent"},
 		{name: "mail", where: "('agent:' || ?) IN (recipient, sender)", deleteWhere: "recipient = 'agent:' || ?", orderBy: "seq"},
+		// The legacy tables follow, in registry order.
+		{name: "scripts", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent", legacy: true},
+		{name: "script_result_outbox", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "idempotency_key", agentCol: "agent", legacy: true},
+		{name: "script_runs", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent", legacy: true},
 	}
 	if got := registryBackupTables(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("backup tables from registry =\n%#v\nwant\n%#v", got, want)

@@ -248,12 +248,6 @@ func restoreTable(tx *sql.Tx, ts tableSpec, recs []map[string]any, target restor
 	}
 	for _, rec := range recs {
 		row := remapRow(rec, ts, target.oldName, target.newName, idMaps)
-		if ts.name == "script_runs" {
-			remapScriptRunLogPath(row, target.agentsDir, target.newName)
-		}
-		if ts.name == "script_result_outbox" {
-			remapScriptResultOutbox(row, rec, target.agentsDir, target.oldName, target.newName, idMaps)
-		}
 		if ts.name == "mail" {
 			// The live table numbers its rows; a letter the agent sent
 			// survives its removal and is not inserted twice.
@@ -418,13 +412,10 @@ type remapRef struct {
 // references may be empty; neither is owned by this archive and both must
 // survive a rename byte-for-byte.
 var remapRefs = map[string][]remapRef{
-	"iterations":           {{"id", "iterations"}},
-	"ai_requests":          {{"id", "ai_requests"}, {"iteration", "iterations"}},
-	"schedules":            {{"id", "schedules"}},
-	"scripts":              {{"id", "scripts"}},
-	"script_runs":          {{"id", "script_runs"}, {"script_id", "scripts"}},
-	"script_result_outbox": {{"script_id", "scripts"}, {"run_id", "script_runs"}},
-	"mail":                 {{"id", "mail"}, {"in_reply_to", "mail"}, {"answer_id", "mail"}, {"produced_in_iteration", "iterations"}},
+	"iterations":  {{"id", "iterations"}},
+	"ai_requests": {{"id", "ai_requests"}, {"iteration", "iterations"}},
+	"schedules":   {{"id", "schedules"}},
+	"mail":        {{"id", "mail"}, {"in_reply_to", "mail"}, {"answer_id", "mail"}, {"produced_in_iteration", "iterations"}},
 }
 
 func buildIDMaps(tx *sql.Tx, tables map[string][]map[string]any, oldName, newName string) (map[string]map[string]string, error) {
@@ -432,7 +423,8 @@ func buildIDMaps(tx *sql.Tx, tables map[string][]map[string]any, oldName, newNam
 	if oldName == newName {
 		return result, nil
 	}
-	for _, table := range []string{"iterations", "ai_requests", "schedules", "scripts", "script_runs", "mail"} {
+	// The rows of a Legacy table go to their module, which maps its own ids.
+	for _, table := range []string{"iterations", "ai_requests", "schedules", "mail"} {
 		mapped := map[string]string{}
 		reserved := map[string]bool{}
 		for _, row := range tables[table] {
@@ -458,48 +450,6 @@ func buildIDMaps(tx *sql.Tx, tables map[string][]map[string]any, oldName, newNam
 		result[table] = mapped
 	}
 	return result, nil
-}
-
-func remapScriptRunLogPath(row map[string]any, agentsDir, agentName string) {
-	logPath, _ := row["log_path"].(string)
-	if logPath == "" {
-		return
-	}
-	runID, _ := row["id"].(string)
-	row["log_path"] = filepath.Join(agentdir.New(agentsDir, agentName).Root, "scripts", runID+filepath.Ext(logPath))
-}
-
-func remapScriptResultOutbox(row, original map[string]any, agentsDir, oldName, newName string, ids map[string]map[string]string) {
-	if oldName != newName {
-		for _, ref := range []remapRef{{"script_id", "scripts"}, {"run_id", "script_runs"}} {
-			originalID, _ := original[ref.column].(string)
-			if mapped, ok := ids[ref.owner][originalID]; ok {
-				row[ref.column] = mapped
-			} else if originalID != "" {
-				// Outbox intent outlives removable script/run metadata. Remap its
-				// semantic IDs even when the owning rows are no longer in the archive.
-				row[ref.column] = remapID(originalID, oldName, newName)
-			}
-		}
-	}
-	runID, _ := row["run_id"].(string)
-	row["idempotency_key"] = "script-result:" + runID
-	payloadText, _ := row["payload"].(string)
-	if payloadText == "" {
-		return
-	}
-	payload := map[string]any{}
-	if json.Unmarshal([]byte(payloadText), &payload) != nil {
-		return
-	}
-	payload["script_id"] = row["script_id"]
-	payload["run_id"] = runID
-	if logPath, _ := payload["log_path"].(string); logPath != "" {
-		payload["log_path"] = filepath.Join(agentdir.New(agentsDir, newName).Root, "scripts", runID+filepath.Ext(logPath))
-	}
-	if encoded, err := json.Marshal(payload); err == nil {
-		row["payload"] = string(encoded)
-	}
 }
 
 // remapPath re-prefixes each path segment beginning <old>- to <new>- (the
