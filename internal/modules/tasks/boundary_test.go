@@ -9,6 +9,17 @@ package tasksmodule
 // entry"). So a list can only shrink and always tells the truth. The lists
 // reach zero when the module becomes its own process.
 //
+// What the scans cannot see, so that nobody reads an empty list as proof of
+// absence: imports are read from the non-test Go files only; SQL is found in
+// string literals and migration *.sql files, so a table name built by
+// concatenation or fmt.Sprintf ("FROM " + name), SQL assembled at run time,
+// SQL read from an embedded file that is not a migration, and a table reached
+// through a view, a trigger or a foreign key are invisible. A table name is
+// found after FROM (also in a comma list), JOIN, INTO, UPDATE, TABLE and
+// REFERENCES, bare, quoted ("x", `x`, [x]) or with a schema prefix. The sql
+// list holds one entry per file and table, so a new file that names a table
+// is a new crossing even in a package that already has one.
+//
 // To record a shrunk state after removing crossings, run
 //
 //	go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary
@@ -78,7 +89,17 @@ var coreTables = []string{"mail", "agents", "groups", "iterations", "ai_requests
 // taskMigrationMarker selects the migrations that define the tables of Tasks:
 // the files of internal/store/migrations with "task" in their name. The tables
 // are read from them, so a new task table is counted without editing the test.
+// A task-family table created by a migration whose name lacks "task" is not
+// found: add that file's base name to extraTaskMigrations below.
 const taskMigrationMarker = "task"
+
+// extraTaskMigrations are base names of migrations without the marker that
+// still create or change a table of Tasks. Empty today.
+var extraTaskMigrations = []string{}
+
+// knownTaskTables must always be in the computed set, so that a renamed
+// migration or table cannot silently shrink the set the SQL scan uses.
+var knownTaskTables = []string{"tasks", "task_queues", "task_events"}
 
 type boundaryLists struct {
 	FamilyImports []string `json:"family_imports"`
@@ -298,7 +319,7 @@ func familyImportEntries(t *testing.T, root string) []string {
 // cmd/tariboyd depends on, itself included.
 func reachablePackages(t *testing.T, root string) []string {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", "./cmd/tariboyd")
+	cmd := exec.Command(goBinary(), "list", "-deps", "-f", "{{.ImportPath}}", "./cmd/tariboyd")
 	cmd.Dir = root
 	raw, err := cmd.Output()
 	if err != nil {
@@ -314,7 +335,26 @@ func reachablePackages(t *testing.T, root string) []string {
 			out = append(out, rel)
 		}
 	}
-	return sortedUnique(out)
+	out = sortedUnique(out)
+	if !slices.Contains(out, "cmd/tariboyd") || !slices.Contains(out, "internal/daemon") {
+		t.Fatalf("go list -deps ./cmd/tariboyd found %d repository packages and not both cmd/tariboyd and internal/daemon: the reachable set is wrong, and core_imports would pass with nothing to scan", len(out))
+	}
+	return out
+}
+
+// goBinary returns the go tool of the GOROOT that "go test" exports (the
+// toolchain that runs the test; runtime.GOROOT is deprecated), and falls
+// back to the one on PATH.
+func goBinary() string {
+	if root := os.Getenv("GOROOT"); root != "" && fileExists(filepath.Join(root, "bin", "go")) {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 func coreImportEntries(t *testing.T, root string) []string {
@@ -337,6 +377,10 @@ var (
 	sqlKeyword  = regexp.MustCompile(`(?i)\b(SELECT|INSERT|UPDATE|DELETE|FROM|JOIN|CREATE|ALTER|DROP)\b`)
 	tableChange = regexp.MustCompile(`(?i)(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|RENAME\s+TO)\s+(\w+)`)
 	sqlComment  = regexp.MustCompile(`(?m)--.*$`)
+	// fromClause captures what follows a FROM up to a semicolon or a
+	// parenthesis; fromEnd cuts it at the first keyword that ends the list.
+	fromClause = regexp.MustCompile(`(?is)\bFROM\s+([^;()]*)`)
+	fromEnd    = regexp.MustCompile(`(?i)\b(?:WHERE|GROUP|ORDER|LIMIT|HAVING|UNION|JOIN|ON|SET|VALUES)\b`)
 )
 
 // taskTables returns the tables that exist after the task migrations ran, in
@@ -351,7 +395,8 @@ func taskTables(t *testing.T, root string) []string {
 	sort.Strings(files)
 	live := map[string]bool{}
 	for _, f := range files {
-		if !strings.Contains(filepath.Base(f), taskMigrationMarker) {
+		base := filepath.Base(f)
+		if !strings.Contains(base, taskMigrationMarker) && !slices.Contains(extraTaskMigrations, base) {
 			continue
 		}
 		raw, err := os.ReadFile(f)
@@ -367,6 +412,11 @@ func taskTables(t *testing.T, root string) []string {
 	sort.Strings(out)
 	if len(out) == 0 {
 		t.Fatal("no task tables found in internal/store/migrations")
+	}
+	for _, known := range knownTaskTables {
+		if !slices.Contains(out, known) {
+			t.Fatalf("task table %q is missing from the tables computed from internal/store/migrations (%v): a migration or table was renamed, or taskMigrationMarker no longer selects it", known, out)
+		}
 	}
 	return out
 }
@@ -389,9 +439,10 @@ func applyTableChanges(live map[string]bool, sql string) {
 }
 
 // tablesNamed returns the tables that text names after FROM, JOIN, INTO,
-// UPDATE or TABLE (so DELETE FROM, INSERT INTO, CREATE/ALTER/DROP TABLE count).
-// Prose that merely mentions a table ("the agents stay") is not SQL and is not
-// counted.
+// UPDATE, TABLE or REFERENCES (so DELETE FROM, INSERT INTO, CREATE/ALTER/DROP
+// TABLE and a foreign key count), bare, quoted or behind a schema prefix, and
+// the later items of a comma list after FROM. Prose that merely mentions a
+// table ("the agents stay") is not SQL and is not counted.
 func tablesNamed(text string, tables []string) []string {
 	if !sqlKeyword.MatchString(text) {
 		return nil
@@ -400,13 +451,27 @@ func tablesNamed(text string, tables []string) []string {
 	for i, tb := range tables {
 		quoted[i] = regexp.QuoteMeta(tb)
 	}
-	re := regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(` + strings.Join(quoted, "|") + `)\b`)
+	// A table reference: optional quote, optional schema prefix, the name.
+	ref := "[\"`\\[]?(?:\\w+[\"`\\]]?\\.[\"`\\[]?)?(" + strings.Join(quoted, "|") + ")\\b"
+	re := regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?` + ref)
+	item := regexp.MustCompile(`(?i)^\s*` + ref)
 	seen := map[string]bool{}
 	var out []string
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		if name := strings.ToLower(m[1]); !seen[name] {
+	add := func(name string) {
+		if name = strings.ToLower(name); !seen[name] {
 			seen[name] = true
 			out = append(out, name)
+		}
+	}
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		add(m[1])
+	}
+	for _, m := range fromClause.FindAllStringSubmatch(text, -1) {
+		items := strings.Split(fromEnd.Split(m[1], 2)[0], ",")
+		for _, it := range items[1:] {
+			if mm := item.FindStringSubmatch(it); mm != nil {
+				add(mm[1])
+			}
 		}
 	}
 	return out
@@ -432,15 +497,23 @@ func literalsOf(t *testing.T, fset *token.FileSet, file string) []string {
 	return out
 }
 
+// sqlPiece is one piece of SQL source and the file it comes from.
+type sqlPiece struct{ file, text string }
+
 // sqlTextOf returns the SQL source pieces of the package in dir: the string
-// literals of its non-test Go files, and the *.sql files of its migrations
-// directory with comments removed.
-func sqlTextOf(t *testing.T, dir string) []string {
+// literals of its non-test Go files, and, when migrations is set, the *.sql
+// files of its migrations directory with comments removed.
+func sqlTextOf(t *testing.T, dir string, migrations bool) []sqlPiece {
 	t.Helper()
 	fset := token.NewFileSet()
-	var out []string
+	var out []sqlPiece
 	for _, file := range goFiles(dir) {
-		out = append(out, literalsOf(t, fset, file)...)
+		for _, lit := range literalsOf(t, fset, file) {
+			out = append(out, sqlPiece{file, lit})
+		}
+	}
+	if !migrations {
+		return out
 	}
 	sqls, _ := filepath.Glob(filepath.Join(dir, "migrations", "*.sql"))
 	for _, f := range sqls {
@@ -448,49 +521,37 @@ func sqlTextOf(t *testing.T, dir string) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, sqlComment.ReplaceAllString(string(raw), ""))
+		out = append(out, sqlPiece{f, sqlComment.ReplaceAllString(string(raw), "")})
 	}
 	return out
 }
 
-// sqlEntries returns the package/table pairs across the boundary: core tables
-// named by family code, and task tables named by other packages of internal/.
-// The daemon's own migrations (internal/store/migrations) define the task
-// tables and are not scanned.
+// sqlEntries returns the file/table pairs across the boundary (the file path
+// is relative to the repository root): core tables named by family code, and
+// task tables named by other packages of internal/. The daemon's own
+// migrations (internal/store/migrations) define the task tables and are not
+// scanned; the Go files of internal/store are.
 func sqlEntries(t *testing.T, root string) []string {
 	t.Helper()
 	tasks := taskTables(t, root)
-	dirs := sourceDirs(t, root, "internal")
-	// A package may keep SQL in a migrations directory next to Go files; the
-	// scan of sqlTextOf covers it. internal/store is the exception above.
 	var out []string
-	for _, pkg := range dirs {
+	for _, pkg := range sourceDirs(t, root, "internal") {
 		tables := tasks
 		if isFamily(pkg) {
 			tables = coreTables
 		}
-		for _, piece := range sqlTextOfPackage(t, root, pkg) {
-			for _, tb := range tablesNamed(piece, tables) {
-				out = append(out, pkg+" : "+tb)
+		dir := filepath.Join(root, filepath.FromSlash(pkg))
+		for _, piece := range sqlTextOf(t, dir, pkg != "internal/store") {
+			rel, err := filepath.Rel(root, piece.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tb := range tablesNamed(piece.text, tables) {
+				out = append(out, filepath.ToSlash(rel)+" : "+tb)
 			}
 		}
 	}
 	return sortedUnique(out)
-}
-
-func sqlTextOfPackage(t *testing.T, root, pkg string) []string {
-	t.Helper()
-	dir := filepath.Join(root, filepath.FromSlash(pkg))
-	if pkg == "internal/store" {
-		// Go files only: the migrations directory defines the task tables.
-		fset := token.NewFileSet()
-		var out []string
-		for _, file := range goFiles(dir) {
-			out = append(out, literalsOf(t, fset, file)...)
-		}
-		return out
-	}
-	return sqlTextOf(t, dir)
 }
 
 func TestTasksFamilyImports(t *testing.T) {
@@ -536,11 +597,32 @@ func TestBoundaryScannersOnAFixture(t *testing.T) {
 		t.Fatalf("repoImports = %v", got)
 	}
 	var named []string
-	for _, piece := range sqlTextOf(t, dir) {
-		named = append(named, tablesNamed(piece, []string{"tasks", "mail", "task_events"})...)
+	for _, piece := range sqlTextOf(t, dir, false) {
+		named = append(named, tablesNamed(piece.text, []string{"tasks", "mail", "task_events"})...)
 	}
 	if want := []string{"tasks", "mail"}; !slices.Equal(named, want) {
 		t.Fatalf("tables named = %v, want %v", named, want)
+	}
+	for _, c := range []struct{ name, sql, want string }{
+		{"references", "CREATE TABLE x (a INTEGER REFERENCES agents(id))", "agents"},
+		{"double quoted", `SELECT 1 FROM "agents"`, "agents"},
+		{"backtick quoted", "SELECT 1 FROM `agents`", "agents"},
+		{"bracket quoted", "SELECT 1 FROM [agents]", "agents"},
+		{"schema prefix", "SELECT 1 FROM main.agents", "agents"},
+		{"quoted schema prefix", `SELECT 1 FROM "main"."agents"`, "agents"},
+		{"comma list", "SELECT 1 FROM tasks t, agents a WHERE a.id = t.id", "agents"},
+		{"comma list with quote", `SELECT 1 FROM tasks t, "agents" a`, "agents"},
+		{"comma list after join", "SELECT 1 FROM x JOIN y ON 1, agents", ""},
+		{"prose", "select the agents from the list", ""},
+	} {
+		got := tablesNamed(c.sql, []string{"agents"})
+		var want []string
+		if c.want != "" {
+			want = []string{c.want}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: tablesNamed(%q) = %v, want %v", c.name, c.sql, got, want)
+		}
 	}
 	live := map[string]bool{}
 	applyTableChanges(live, "CREATE TABLE tasks (a);CREATE TABLE tasks_new (a);DROP TABLE tasks;ALTER TABLE tasks_new RENAME TO tasks;CREATE TABLE gone (a);DROP TABLE gone;")
