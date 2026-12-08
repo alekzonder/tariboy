@@ -55,26 +55,32 @@ func TestCatchAllAsksGatewayAtRequestTime(t *testing.T) {
 	}
 }
 
-// A module command registered before the handler was built sits in the mux
-// snapshot; the gateway still serves it instead of the registry stub.
-func TestSnapshotCommandRouteAsksGatewayFirst(t *testing.T) {
+// A module command never enters the server mux, even when it was registered
+// before the handler was built: only the gateway serves it, and once the
+// gateway declines it the route is the ordinary 404.
+func TestModuleCommandStaysOutOfServerMux(t *testing.T) {
 	t.Parallel()
 	reg := registry.New()
 	stub := func(c *registry.Ctx, p registry.Request) (any, error) {
 		return nil, UserError{Code: "module_unavailable", Status: 503, Msg: "stub"}
 	}
-	if err := reg.Register(registry.Command{Path: "mod.x", Summary: "s", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/mod/x"}, Handler: stub}); err != nil {
+	if err := reg.Register(registry.Command{Path: "mod.x", Summary: "s", Module: "mod",
+		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/mod/x"}, Handler: stub}); err != nil {
 		t.Fatal(err)
 	}
 	srv := gatewayTestServer(t, reg)
 	srv.SetGateway(fakeGateway{paths: map[string]bool{"/api/mod/x": true}})
 	h := srv.Handler()
 	if code, _ := serve(h, "GET", "/api/mod/x"); code != http.StatusTeapot {
-		t.Fatalf("snapshot module route = %d, want the gateway's answer", code)
+		t.Fatalf("module route = %d, want the gateway's answer", code)
 	}
 	srv.SetGateway(fakeGateway{})
-	if code, body := serve(h, "GET", "/api/mod/x"); code != 503 || !strings.Contains(body, "module_unavailable") {
-		t.Fatalf("snapshot route the gateway declines = %d %q, want the registry handler", code, body)
+	if code, body := serve(h, "GET", "/api/mod/x"); code != 404 || !strings.Contains(body, "unknown route GET /api/mod/x") {
+		t.Fatalf("module route the gateway declines = %d %q, want the usual 404", code, body)
+	}
+	// The registry still lists it in openapi and help.
+	if _, body := serve(h, "GET", "/api/openapi.json"); !strings.Contains(body, `"/api/mod/x"`) {
+		t.Fatalf("openapi lacks the module command: %s", body)
 	}
 }
 

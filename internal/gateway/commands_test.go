@@ -34,7 +34,7 @@ func TestRegistryCommandsConvertsManifest(t *testing.T) {
 	}
 	c := cmds[0]
 	src := m.API.Commands[0]
-	if c.Path != src.Path || c.Summary != src.Summary || c.Help != "long help" || !c.CLIHidden {
+	if c.Path != src.Path || c.Summary != src.Summary || c.Help != "long help" || !c.CLIHidden || c.Module != "mod" {
 		t.Fatalf("command fields = %+v", c)
 	}
 	if c.HTTP == nil || c.HTTP.Method != src.HTTP.Method || c.HTTP.Path != src.HTTP.Path {

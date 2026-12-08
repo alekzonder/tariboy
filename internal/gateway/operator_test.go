@@ -171,6 +171,27 @@ func TestOpenAPIAndHelpFollowActivation(t *testing.T) {
 	hs.gw.Deactivate("unknown") // never active: no-op
 }
 
+// The daemon activates modules before its listeners bind, so the server
+// handler is built with module commands in the registry. They are served
+// through the gateway, and after Deactivate they are the ordinary 404.
+func TestModuleActivatedBeforeHandlerBuilt(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, testManifest("mod"))
+	hs.h = hs.srv.Handler() // rebuilt with the module commands registered
+	if rr := hs.do("POST", "/api/mod/items", `{"count":1}`, nil); rr.Code != 200 || len(mod.Calls()) != 1 {
+		t.Fatalf("module command = %d %s, calls %d", rr.Code, rr.Body, len(mod.Calls()))
+	}
+	hs.gw.Deactivate("mod")
+	for _, req := range [][2]string{{"POST", "/api/mod/items"}, {"GET", "/api/mod/bob/items"}, {"GET", "/api/mod/bob/download"}} {
+		rr := hs.do(req[0], req[1], `{"count":1}`, nil)
+		want := "unknown route " + req[0] + " " + req[1]
+		if rr.Code != 404 || errorCode(t, rr.Body.Bytes()) != "not_found" || !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("after Deactivate %s %s = %d %s, want 404 %q", req[0], req[1], rr.Code, rr.Body, want)
+		}
+	}
+}
+
 func TestActivateReplacesActiveVersion(t *testing.T) {
 	t.Parallel()
 	hs := newHarness(t)
