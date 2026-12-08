@@ -239,8 +239,12 @@ request. If the process is gone at the restart, the attempt becomes
 
 **Upgrade.** An installation whose `tariboyd.db` still holds script rows that
 no module has taken over gets them taken over by the module at its first
-start, with the same ids and result keys. See [Upgrading an installation with agent
-scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts).
+start, with the same ids and result keys. A run whose script is missing is
+skipped with a warning in the plugin log. When the import fails, the module
+does not serve scripts and starts again until it succeeds; the plugin log
+names the table and row. See [Upgrading an installation with agent
+scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts)
+for what `tariboy plugin ls` shows and how to get past a failure.
 
 Removing an active definition, or one whose cancelled process has not exited
 yet, returns `409 script_active`; cancel it first and wait for its run to become
