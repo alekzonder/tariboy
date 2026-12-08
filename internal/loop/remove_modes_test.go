@@ -125,6 +125,29 @@ func TestRemoveKeepLeavesStoppedRow(t *testing.T) {
 	}
 }
 
+// TestRemoveWritesAgentRemovedEventPerMode: the three modes each append one
+// agent.removed event carrying the mode, in the transaction of the change.
+func TestRemoveWritesAgentRemovedEventPerMode(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []store.RemoveMode{store.RemoveModeRemove, store.RemoveModeKeep, store.RemoveModePurge} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			m, _, _, s := removeFixture(t, "ev")
+			if err := m.Remove("ev", true, mode); err != nil {
+				t.Fatalf("remove: %v", err)
+			}
+			var data string
+			err := s.DB.QueryRow(`SELECT data FROM module_events WHERE type='agent.removed' AND agent='ev'`).Scan(&data)
+			if err != nil || !strings.Contains(data, `"mode":"`+string(mode)+`"`) {
+				t.Fatalf("agent.removed data = %q, %v", data, err)
+			}
+			if n := countRows(t, s, `SELECT COUNT(*) FROM module_events WHERE type='agent.removed'`); n != 1 {
+				t.Fatalf("agent.removed events = %d, want 1", n)
+			}
+		})
+	}
+}
+
 // TestRemoveDefaultDeletesRowLeftByOldVersion covers an agent that an older
 // version "removed": the row is stopped and the image tree is gone.
 func TestRemoveDefaultDeletesRowLeftByOldVersion(t *testing.T) {

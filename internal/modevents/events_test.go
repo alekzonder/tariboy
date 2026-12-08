@@ -1,0 +1,177 @@
+package modevents
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+)
+
+var at = time.Date(2026, time.December, 8, 10, 0, 0, 0, time.UTC)
+
+func appendOne(t *testing.T, s *store.Store, typ, agent string) {
+	t.Helper()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendTx(tx, typ, agent, map[string]any{"name": agent}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppendAndReadFilters(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	l := New(s)
+	appendOne(t, s, "agent.created", "a")
+	appendOne(t, s, "agent.removed", "a")
+	appendOne(t, s, "agent.created", "b")
+
+	all, err := l.Read(context.Background(), 0, nil, 10, 0)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all = %v, %v", all, err)
+	}
+	if all[0].Seq >= all[1].Seq || all[0].Agent != "a" || all[0].Data["name"] != "a" || all[0].TS != store.FormatTime(at) {
+		t.Fatalf("event = %+v", all[0])
+	}
+	created, _ := l.Read(context.Background(), 0, []string{"agent.created"}, 10, 0)
+	if len(created) != 2 {
+		t.Fatalf("created = %v", created)
+	}
+	page, _ := l.Read(context.Background(), all[0].Seq, nil, 1, 0)
+	if len(page) != 1 || page[0].Seq != all[1].Seq {
+		t.Fatalf("page = %v", page)
+	}
+}
+
+func TestAppendNilDataStoresEmptyObject(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	tx, _ := s.DB.Begin()
+	if err := AppendTx(tx, "x", "", nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var data string
+	if err := s.DB.QueryRow(`SELECT data FROM module_events`).Scan(&data); err != nil || data != "{}" {
+		t.Fatalf("data = %q, %v", data, err)
+	}
+}
+
+func TestEventRollsBackWithTransaction(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	tx, _ := s.DB.Begin()
+	if err := AppendTx(tx, "x", "a", nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM module_events`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows = %d, %v", n, err)
+	}
+}
+
+func TestLongPollReturnsOnNotify(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	l := New(s)
+	done := make(chan []int64, 1)
+	go func() {
+		ev, _ := l.Read(context.Background(), 0, nil, 10, 10*time.Second)
+		var seqs []int64
+		for _, e := range ev {
+			seqs = append(seqs, e.Seq)
+		}
+		done <- seqs
+	}()
+	// Keep appending and notifying until the reader has returned: the reader
+	// may not have started waiting yet.
+	deadline := time.After(10 * time.Second)
+	appendOne(t, s, "agent.created", "a")
+	for {
+		l.Notify()
+		select {
+		case seqs := <-done:
+			if len(seqs) != 1 {
+				t.Fatalf("seqs = %v", seqs)
+			}
+			return
+		case <-deadline:
+			t.Fatal("long poll did not return")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestLongPollEmptyAtDeadline(t *testing.T) {
+	t.Parallel()
+	l := New(storetest.Open(t))
+	start := time.Now()
+	ev, err := l.Read(context.Background(), 0, nil, 10, 50*time.Millisecond)
+	if err != nil || len(ev) != 0 || ev == nil {
+		t.Fatalf("ev = %#v, %v", ev, err)
+	}
+	if time.Since(start) < 40*time.Millisecond {
+		t.Fatal("returned before the deadline")
+	}
+}
+
+func TestLongPollEndsWithContext(t *testing.T) {
+	t.Parallel()
+	l := New(storetest.Open(t))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	ev, err := l.Read(ctx, 0, nil, 10, time.Minute)
+	if err != nil || len(ev) != 0 {
+		t.Fatalf("ev = %v, %v", ev, err)
+	}
+}
+
+func TestCursorExpiredRule(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := storetest.Open(t)
+	l := New(s)
+	// A fresh log: cursor 0 is valid.
+	if _, err := l.Read(ctx, 0, nil, 10, 0); err != nil {
+		t.Fatalf("fresh: %v", err)
+	}
+	for range 5 {
+		appendOne(t, s, "agent.created", "a")
+	}
+	if _, err := s.DB.Exec(`DELETE FROM module_events WHERE seq <= 3`); err != nil {
+		t.Fatal(err)
+	}
+	// first = 4: cursor 3 is the last pruned event and is fine, 2 is expired.
+	if ev, err := l.Read(ctx, 3, nil, 10, 0); err != nil || len(ev) != 2 {
+		t.Fatalf("cursor 3: %v, %v", ev, err)
+	}
+	if _, err := l.Read(ctx, 2, nil, 10, 0); !errors.Is(err, ErrCursorExpired) {
+		t.Fatalf("cursor 2: %v", err)
+	}
+	// An emptied table: next seq is 6, so cursor 5 is valid and 4 is expired.
+	if _, err := s.DB.Exec(`DELETE FROM module_events`); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := l.Read(ctx, 5, nil, 10, 0); err != nil || len(ev) != 0 {
+		t.Fatalf("emptied, cursor 5: %v, %v", ev, err)
+	}
+	if _, err := l.Read(ctx, 4, nil, 10, 0); !errors.Is(err, ErrCursorExpired) {
+		t.Fatalf("emptied, cursor 4: %v", err)
+	}
+	if _, err := l.Read(ctx, 0, nil, 10, 0); !errors.Is(err, ErrCursorExpired) {
+		t.Fatalf("emptied, cursor 0: %v", err)
+	}
+}

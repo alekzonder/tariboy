@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -329,9 +331,34 @@ func (s *Store) SnapshotIterationImage(iterationID, ref, version, digest, templa
 
 // Store reads and writes agents through the writer connection; List, which
 // the UI polls, reads through the read-only pool.
-type Store struct{ db, read *sql.DB }
+type Store struct {
+	db, read *sql.DB
+	// now stamps the events written with a state change.
+	now func() time.Time
+	// hook is called after each commit that appended an event.
+	hook func()
+}
 
-func NewStore(s *store.Store) *Store { return &Store{db: s.DB, read: s.Reader()} }
+func NewStore(s *store.Store) *Store {
+	return &Store{db: s.DB, read: s.Reader(), now: time.Now}
+}
+
+// SetEventHook sets the function called after each commit that appended an
+// event to the module event log; the daemon wires the log's Notify. Call it
+// before the store is shared between goroutines.
+func (s *Store) SetEventHook(f func()) { s.hook = f }
+
+func (s *Store) appended() {
+	if s.hook != nil {
+		s.hook()
+	}
+}
+
+// appendRemoved writes agent.removed for the agent in tx.
+func (s *Store) appendRemoved(tx *sql.Tx, name, mode string) error {
+	return modevents.AppendTx(tx, modproto.EventAgentRemoved, name,
+		map[string]any{"name": name, "mode": mode}, s.now())
+}
 
 func b2i(b bool) int {
 	if b {
@@ -383,7 +410,12 @@ func (s *Store) Create(a Agent) error {
 	if a.GoalDeliveryCooldownS < 1 {
 		return ErrInvalidGoalWaitCustomerTimeout
 	}
-	_, err = s.db.Exec(`INSERT INTO agents
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO agents
 		(name, image_ref, image_digest, error_reason, cwd, harness_type, model, effort,
 		 interactive, enabled, interval_s, timeout_s, hard_timeout_s,
 		 on_timeout, on_error, user_prompt, env, plugins, messages_batch, messages_max_queue, "group", alias, notes, color,
@@ -396,7 +428,17 @@ func (s *Store) Create(a Agent) error {
 		a.MessagesBatch, a.MessagesMaxQueue, a.Group, a.Alias, a.Notes, a.Color, a.MaxIdleIterations,
 		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
 		instantSendersValue(a.MailInstantSenders))
-	return err
+	if err != nil {
+		return err
+	}
+	if err := modevents.AppendTx(tx, modproto.EventAgentCreated, a.Name, map[string]any{"name": a.Name}, s.now()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.appended()
+	return nil
 }
 
 // SetMailInstantSenders sets the agents that may send name an instant letter;
@@ -418,7 +460,14 @@ func instantSendersValue(senders []string) any {
 	return string(b)
 }
 
-func (s *Store) Update(a Agent) error {
+func (s *Store) Update(a Agent) error { return updateAgent(s.db, a) }
+
+// execer is the Exec of a *sql.DB and a *sql.Tx.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func updateAgent(db execer, a Agent) error {
 	if a.GoalWaitCustomerTimeoutS < 1 || a.GoalDeliveryCooldownS < 1 {
 		return ErrInvalidGoalWaitCustomerTimeout
 	}
@@ -430,7 +479,7 @@ func (s *Store) Update(a Agent) error {
 	if a.Plugins == nil {
 		plugins = []byte("[]")
 	}
-	res, err := s.db.Exec(`UPDATE agents SET
+	res, err := db.Exec(`UPDATE agents SET
 		cwd=?, harness_type=?, model=?, effort=?,
 		interactive=?, enabled=?, interval_s=?, timeout_s=?, hard_timeout_s=?,
 		on_timeout=?, on_error=?, user_prompt=?, env=?, plugins=?,
@@ -637,12 +686,20 @@ func (s *Store) Delete(name string) error {
 	if err != nil {
 		return err
 	}
+	if deleted["agents"] == 0 {
+		// Orphaned core rows are still cleared, but no agent was removed.
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return ErrNotFound
+	}
+	if err := s.appendRemoved(tx, name, "purge"); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if deleted["agents"] == 0 {
-		return ErrNotFound
-	}
+	s.appended()
 	return nil
 }
 
@@ -662,7 +719,36 @@ func (s *Store) Remove(name string) error {
 	if deleted["agents"] == 0 {
 		return ErrNotFound
 	}
-	return tx.Commit()
+	if err := s.appendRemoved(tx, name, "remove"); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.appended()
+	return nil
+}
+
+// DisableKept turns the agent off and writes agent.removed with mode "keep" in
+// one transaction: the keep mode of a remove. a.Enabled is forced to false.
+func (s *Store) DisableKept(a Agent) error {
+	a.Enabled = false
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := updateAgent(tx, a); err != nil {
+		return err
+	}
+	if err := s.appendRemoved(tx, a.Name, "keep"); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.appended()
+	return nil
 }
 
 // HasAgentRows reports whether any registry table still holds rows of the

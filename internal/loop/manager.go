@@ -1381,8 +1381,7 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 
 	switch mode {
 	case store.RemoveModeKeep:
-		ag.Enabled = false
-		if err := m.cfg.Store.Update(ag); err != nil {
+		if err := m.cfg.Store.DisableKept(ag); err != nil {
 			return err
 		}
 	case store.RemoveModeRemove:
