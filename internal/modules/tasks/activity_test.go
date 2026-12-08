@@ -33,10 +33,10 @@ func TestActivityBoundsParseLikeTheStore(t *testing.T) {
 	if formatStoredTime(local) != store.FormatTime(local) {
 		t.Errorf("format %v: module %q, store %q", local, formatStoredTime(local), store.FormatTime(local))
 	}
-	if _, _, err := activityBound("not a time"); err == nil || err.Error() != "bad_time: since and until must be RFC 3339 times" {
+	if _, err := activityBound("not a time"); err == nil || err.Error() != "bad_time: since and until must be RFC 3339 times" {
 		t.Errorf("activityBound(bad) = %v", err)
 	}
-	if tm, s, err := activityBound(""); err != nil || !tm.IsZero() || s != "" {
-		t.Errorf("activityBound(\"\") = %v %q %v", tm, s, err)
+	if s, err := activityBound(""); err != nil || s != "" {
+		t.Errorf("activityBound(\"\") = %q %v", s, err)
 	}
 }

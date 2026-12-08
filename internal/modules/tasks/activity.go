@@ -96,11 +96,11 @@ func (m *Module) taskActivity() modkit.Command {
 
 func (m *Module) taskActivityHandler(ctx context.Context, actor tasks.Actor, r modkit.Request) (any, error) {
 	p := modkit.Params(r.Params)
-	sinceTime, since, err := activityBound(p.String("since"))
+	since, err := activityBound(p.String("since"))
 	if err != nil {
 		return nil, err
 	}
-	untilTime, until, err := activityBound(p.String("until"))
+	until, err := activityBound(p.String("until"))
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (m *Module) taskActivityHandler(ctx context.Context, actor tasks.Actor, r m
 
 	var usage []Usage
 	if m.cfg.Usage != nil {
-		if usage, err = m.cfg.Usage(agentName, sinceTime, untilTime); err != nil {
+		if usage, err = m.cfg.Usage(agentName, since, until); err != nil {
 			return nil, err
 		}
 	}
@@ -251,15 +251,14 @@ func parseInputTime(s string) (time.Time, error) {
 func formatStoredTime(t time.Time) string { return t.UTC().Format(storedTimeLayout) }
 
 // activityBound validates an optional RFC 3339 bound with any offset and
-// returns it as a time and in the stored time format; an empty value is the
-// zero time and "".
-func activityBound(value string) (time.Time, string, error) {
+// returns it in the stored time format; an empty value is "".
+func activityBound(value string) (string, error) {
 	if value == "" {
-		return time.Time{}, "", nil
+		return "", nil
 	}
 	t, err := parseInputTime(value)
 	if err != nil {
-		return time.Time{}, "", modkit.Error{Code: "bad_time", Msg: "since and until must be RFC 3339 times"}
+		return "", modkit.Error{Code: "bad_time", Msg: "since and until must be RFC 3339 times"}
 	}
-	return t, formatStoredTime(t), nil
+	return formatStoredTime(t), nil
 }

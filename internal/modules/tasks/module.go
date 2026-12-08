@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -119,9 +118,10 @@ type Config struct {
 	// stream answer 503 module_unavailable.
 	Events tasks.EventSource
 	// Usage returns the AI usage per task and agent of agent ("" for every
-	// agent) in [since, until); a zero time is an open bound. Nil means no
-	// usage rows.
-	Usage func(agent string, since, until time.Time) ([]Usage, error)
+	// agent) in [since, until). The bounds are stored-format time strings,
+	// as the usage filter of the core takes them; "" is an open bound. Nil
+	// means no usage rows.
+	Usage func(agent, since, until string) ([]Usage, error)
 	// Log receives the errors that have no public answer; nil means
 	// slog.Default().
 	Log *slog.Logger
