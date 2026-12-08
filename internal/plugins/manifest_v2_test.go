@@ -1,0 +1,215 @@
+package plugins
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// specManifest is the example manifest of the core and modules design.
+const specManifest = `{
+  "name": "scripts",
+  "version": "0.117.0",
+  "protocol_version": 2,
+  "exec": "tariboy-module-scripts",
+  "requires": {"core": ">=0.117.0", "modules": {}},
+  "permissions": ["mail.send", "agents.read", "agents.runtime", "events.read"],
+  "capabilities": ["scripts"],
+  "mail": {"senders": ["system:scripts"]},
+  "api": {
+    "commands": [
+      {
+        "path": "script.ls",
+        "summary": "List an agent's local scripts",
+        "args": [{"name": "name", "type": "string", "required": true, "help": "agent name"}],
+        "http": {"method": "GET", "path": "/api/agents/{name}/scripts"},
+        "result_schema": {"$ref": "#/components/schemas/AgentScriptList"},
+        "schemas": {"AgentScriptList": {}, "AgentScript": {}}
+      }
+    ],
+    "groups": [{"path": "script", "summary": "Manage agent scripts"}],
+    "raw_routes": [
+      {"method": "GET", "path": "/api/agents/{name}/script-runs/{id}/download"}
+    ],
+    "agent_routes": [
+      {"method": "POST", "path": "/tools/script/run", "capability": "scripts"},
+      {"method": "GET", "path": "/tools/script/ls", "capability": "scripts"}
+    ]
+  },
+  "agent_bins": [{"name": "tscripts", "exec": "tariboy-scripts"}],
+  "hooks": ["agent.export", "agent.import", "data.snapshot", "module.stop"],
+  "events": ["agent.removed"],
+  "agent_data": [
+    {"name": "scripts", "on_remove": "delete", "backup": true},
+    {"name": "script_runs", "on_remove": "delete", "backup": true},
+    {"name": "script_result_outbox", "on_remove": "delete", "backup": true}
+  ],
+  "legacy_tables": ["scripts", "script_runs", "script_result_outbox"],
+  "ui": {}
+}`
+
+func specModule(t *testing.T) Manifest {
+	t.Helper()
+	m, err := ParseManifest([]byte(specManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestSpecManifestParsesAndValidates(t *testing.T) {
+	t.Parallel()
+	m := specModule(t)
+	if err := m.Validate(); err != nil {
+		t.Fatalf("spec manifest rejected: %v", err)
+	}
+	if !m.IsModule() || !m.HasHook(modproto.HookModuleStop) || m.HasHook("nope") ||
+		!m.HasPermission(modproto.PermMailSend) || m.HasPermission("nope") {
+		t.Fatalf("helpers wrong for %+v", m)
+	}
+	if len(m.Types) != 0 || len(m.API.Commands) != 1 || len(m.AgentBins) != 1 || len(m.AgentData) != 3 {
+		t.Fatalf("manifest = %+v", m)
+	}
+}
+
+func TestManifestV2Rejects(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(*Manifest){
+		"unknown permission":       func(m *Manifest) { m.Permissions = append(m.Permissions, "disk.format") },
+		"unknown hook":             func(m *Manifest) { m.Hooks = []string{"agent.explode"} },
+		"unknown event":            func(m *Manifest) { m.Events = []string{"agent.exploded"} },
+		"sender not system":        func(m *Manifest) { m.Mail.Senders = []string{"agent:alice"} },
+		"sender uppercase":         func(m *Manifest) { m.Mail.Senders = []string{"system:Scripts"} },
+		"senders without send":     func(m *Manifest) { m.Permissions = []string{modproto.PermAgentsRead} },
+		"send flag without perm":   func(m *Manifest) { m.Permissions = nil; m.Mail = MailCaps{Send: true} },
+		"prefix without send":      func(m *Manifest) { m.Permissions = nil; m.Mail = MailCaps{LegacyKeyPrefixes: []string{"a:"}} },
+		"prefix empty":             func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{""} },
+		"prefix without colon":     func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"script"} },
+		"command without path":     func(m *Manifest) { m.API.Commands[0].Path = "" },
+		"command without summary":  func(m *Manifest) { m.API.Commands[0].Summary = "" },
+		"command without http":     func(m *Manifest) { m.API.Commands[0].HTTP = nil },
+		"command http outside api": func(m *Manifest) { m.API.Commands[0].HTTP.Path = "/x/scripts" },
+		"command no result schema": func(m *Manifest) { m.API.Commands[0].ResultSchema = nil },
+		"command schema no ref":    func(m *Manifest) { m.API.Commands[0].ResultSchema = map[string]any{"type": "object"} },
+		"command bad arg type":     func(m *Manifest) { m.API.Commands[0].Args[0].Type = "float" },
+		"agent route outside":      func(m *Manifest) { m.API.AgentRoutes[0].Path = "/api/script/run" },
+		"agent route no cap":       func(m *Manifest) { m.API.AgentRoutes[0].Capability = "other" },
+		"raw route outside api":    func(m *Manifest) { m.API.RawRoutes[0].Path = "/tools/x" },
+		"raw route dot segments":   func(m *Manifest) { m.API.RawRoutes[0].Path = "/api/../x" },
+		"agent bin abs exec":       func(m *Manifest) { m.AgentBins[0].Exec = "/bin/sh" },
+		"agent bin escaping exec":  func(m *Manifest) { m.AgentBins[0].Exec = "../sh" },
+		"agent data keep":          func(m *Manifest) { m.AgentData[0].OnRemove = "keep" },
+		"unknown protocol":         func(m *Manifest) { m.ProtocolVersion = 3 },
+	}
+	for name, mutate := range cases {
+		m := specModule(t)
+		mutate(&m)
+		if err := m.Validate(); err == nil {
+			t.Errorf("%s: expected validation error, got nil", name)
+		}
+	}
+}
+
+func TestManifestV2Accepts(t *testing.T) {
+	t.Parallel()
+	m := specModule(t)
+	m.Mail.LegacyKeyPrefixes = []string{"script:"}
+	m.Types = []string{"tool"}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("rejected: %v", err)
+	}
+}
+
+func TestManifestV1RejectsV2Sections(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(*Manifest){
+		"permissions":  func(m *Manifest) { m.Permissions = []string{modproto.PermMailSend} },
+		"capabilities": func(m *Manifest) { m.Capabilities = []string{"x"} },
+		"requires":     func(m *Manifest) { m.Requires.Core = ">=1" },
+		"api":          func(m *Manifest) { m.API.RawRoutes = []modproto.Route{{Method: "GET", Path: "/api/x"}} },
+		"agent bins":   func(m *Manifest) { m.AgentBins = []modproto.AgentBin{{Name: "x", Exec: "x"}} },
+		"hooks":        func(m *Manifest) { m.Hooks = []string{modproto.HookModuleStop} },
+		"events":       func(m *Manifest) { m.Events = []string{modproto.EventAgentRemoved} },
+		"agent data":   func(m *Manifest) { m.AgentData = []modproto.AgentData{{Name: "x", OnRemove: "delete"}} },
+		"tables":       func(m *Manifest) { m.LegacyTables = []string{"x"} },
+		"ui":           func(m *Manifest) { m.UI = json.RawMessage(`{}`) },
+		"senders":      func(m *Manifest) { m.Mail.Senders = []string{"system:x"} },
+		"prefixes":     func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"x:"} },
+	}
+	for name, mutate := range cases {
+		m, _ := ParseManifest([]byte(goodManifest))
+		mutate(&m)
+		if err := m.Validate(); err == nil {
+			t.Errorf("%s: expected validation error, got nil", name)
+		}
+	}
+}
+
+func TestHandshakeFollowsManifestProtocol(t *testing.T) {
+	t.Parallel()
+	m := specModule(t)
+	if err := (Handshake{Name: "scripts", ProtocolVersion: 2}).Validate(m); err != nil {
+		t.Fatalf("protocol 2 handshake rejected: %v", err)
+	}
+	if err := (Handshake{Name: "scripts", ProtocolVersion: 1}).Validate(m); err == nil {
+		t.Fatal("protocol 1 handshake for a protocol 2 manifest should reject")
+	}
+}
+
+func TestModprotoManifestParses(t *testing.T) {
+	t.Parallel()
+	src := modproto.Manifest{
+		Name: "scripts", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "mod",
+		Description:  "d",
+		Requires:     modproto.Requires{Core: ">=0.1.0", Modules: map[string]string{"other": ">=1"}},
+		Permissions:  []string{modproto.PermMailSend, modproto.PermEventsRead},
+		Capabilities: []string{"scripts"},
+		Mail:         modproto.MailV2{Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script:"}},
+		API: modproto.API{
+			Commands: []modproto.Command{{
+				Path: "script.ls", Summary: "s", Args: []modproto.Arg{{Name: "n", Type: modproto.ArgString}},
+				HTTP:         &modproto.HTTPRoute{Method: "GET", Path: "/api/x"},
+				ResultSchema: map[string]any{"$ref": "#/components/schemas/X"},
+				Schemas:      map[string]map[string]any{"X": {}},
+			}},
+			Groups:      []modproto.Group{{Path: "script", Summary: "g"}},
+			RawRoutes:   []modproto.Route{{Method: "GET", Path: "/api/raw"}},
+			AgentRoutes: []modproto.AgentRoute{{Method: "GET", Path: "/tools/x", Capability: "scripts"}},
+		},
+		AgentBins:    []modproto.AgentBin{{Name: "tscripts", Exec: "bin"}},
+		Hooks:        []string{modproto.HookAgentExport},
+		Events:       []string{modproto.EventAgentRemoved},
+		AgentData:    []modproto.AgentData{{Name: "scripts", OnRemove: "delete", Backup: true}},
+		LegacyTables: []string{"scripts"},
+		UI:           json.RawMessage(`{}`),
+	}
+	b, err := json.Marshal(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := ParseManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("modproto manifest rejected: %v", err)
+	}
+	checks := []struct {
+		name      string
+		got, want any
+	}{
+		{"requires", m.Requires, src.Requires}, {"permissions", m.Permissions, src.Permissions},
+		{"capabilities", m.Capabilities, src.Capabilities}, {"senders", m.Mail.Senders, src.Mail.Senders},
+		{"prefixes", m.Mail.LegacyKeyPrefixes, src.Mail.LegacyKeyPrefixes}, {"api", m.API, src.API},
+		{"agent bins", m.AgentBins, src.AgentBins}, {"hooks", m.Hooks, src.Hooks}, {"events", m.Events, src.Events},
+		{"agent data", m.AgentData, src.AgentData}, {"tables", m.LegacyTables, src.LegacyTables},
+		{"ui", string(m.UI), string(src.UI)},
+	}
+	for _, c := range checks {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s = %#v, want %#v", c.name, c.got, c.want)
+		}
+	}
+}

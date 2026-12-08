@@ -9,11 +9,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 )
 
-// ProtocolVersion is the plugin protocol this daemon speaks. A
-// manifest/handshake with a different value is rejected.
+// ProtocolVersion is the protocol 1 plugin protocol. Protocol 2 is
+// modproto.ProtocolV2; a manifest or handshake of any other value is rejected.
 const ProtocolVersion = 1
 
 // Entries a plugin's name directory keeps beside its version directories.
@@ -50,6 +51,11 @@ var knownTypes = map[string]bool{
 type MailCaps struct {
 	Send    bool `json:"send"`
 	Receive bool `json:"receive"`
+	// Senders are the system:<component> names a protocol 2 module may send as.
+	Senders []string `json:"senders,omitempty"`
+	// LegacyKeyPrefixes are idempotency key prefixes of moved data that stay
+	// unprefixed. Protocol 2 only.
+	LegacyKeyPrefixes []string `json:"legacy_key_prefixes,omitempty"`
 }
 
 type OperatorCommand struct {
@@ -115,6 +121,19 @@ type Manifest struct {
 	// it. Optional. Kept with the plugin so plugin-tied guidance is owned by the
 	// plugin, not hardcoded in the daemon's builtin capability table.
 	Prompt string `json:"prompt,omitempty"`
+
+	// The fields below belong to protocol 2 (modproto.Manifest) and are
+	// rejected in a protocol 1 manifest. Their JSON names equal modproto's.
+	Requires     modproto.Requires    `json:"requires,omitzero"`
+	Permissions  []string             `json:"permissions,omitempty"`
+	Capabilities []string             `json:"capabilities,omitempty"`
+	API          modproto.API         `json:"api,omitzero"`
+	AgentBins    []modproto.AgentBin  `json:"agent_bins,omitempty"`
+	Hooks        []string             `json:"hooks,omitempty"`
+	Events       []string             `json:"events,omitempty"`
+	AgentData    []modproto.AgentData `json:"agent_data,omitempty"`
+	LegacyTables []string             `json:"legacy_tables,omitempty"`
+	UI           json.RawMessage      `json:"ui,omitempty"`
 }
 
 func ParseManifest(b []byte) (Manifest, error) {
@@ -133,11 +152,17 @@ func (m Manifest) Validate() error {
 	if m.Version == "" || strings.ContainsAny(m.Version, `/\\`) || m.Version == "." || m.Version == ".." || reservedDirName(m.Version) {
 		return fmt.Errorf("plugin %s has invalid version %q", m.Name, m.Version)
 	}
-	if m.ProtocolVersion != ProtocolVersion {
-		return fmt.Errorf("unsupported protocol_version %d (daemon speaks %d)", m.ProtocolVersion, ProtocolVersion)
-	}
-	if len(m.Types) == 0 {
-		return fmt.Errorf("plugin %s declares no types", m.Name)
+	switch m.ProtocolVersion {
+	case ProtocolVersion:
+		if m.hasV2Sections() {
+			return fmt.Errorf("plugin %s declares protocol_version 1 but has protocol 2 sections", m.Name)
+		}
+		if len(m.Types) == 0 {
+			return fmt.Errorf("plugin %s declares no types", m.Name)
+		}
+	case modproto.ProtocolV2:
+	default:
+		return fmt.Errorf("unsupported protocol_version %d (daemon speaks %d and %d)", m.ProtocolVersion, ProtocolVersion, modproto.ProtocolV2)
 	}
 	for _, t := range m.Types {
 		if !knownTypes[t] {
@@ -166,11 +191,14 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("plugin %s prompt escapes the plugin dir: %q", m.Name, m.Prompt)
 		}
 	}
-	if m.Mail.Send && !m.HasType("mail-source") {
+	if m.Mail.Send && !m.IsModule() && !m.HasType("mail-source") {
 		return fmt.Errorf("plugin %s declares mail.send without type mail-source", m.Name)
 	}
 	if m.Mail.Receive && !m.HasType("mail-sink") {
 		return fmt.Errorf("plugin %s declares mail.receive without type mail-sink", m.Name)
+	}
+	if m.IsModule() {
+		return m.validateV2()
 	}
 	return nil
 }
