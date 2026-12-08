@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
@@ -402,8 +404,10 @@ func TestEmbeddedModuleLeavesTheOperatorPluginAlone(t *testing.T) {
 	if err := os.MkdirAll(h.workdir("demo"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(h.dir("demo"), 0o750); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{h.dir("demo"), h.workdir("demo")} {
+		if err := os.Chmod(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
 	}
 	data := filepath.Join(h.workdir("demo"), "state.db")
 	if err := os.WriteFile(data, []byte("operator data"), 0o640); err != nil {
@@ -411,10 +415,17 @@ func TestEmbeddedModuleLeavesTheOperatorPluginAlone(t *testing.T) {
 	}
 
 	env := addEmbedded(t, h)
+	// The name directory holds the socket: the host tightens it, so the
+	// socket directory check of modkit.Serve passes.
+	if fi, err := os.Stat(h.dir("demo")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("name directory %v %v, want mode 0700", fi, err)
+	}
+	stopServe := serveModkit(t, env)
 	if err := h.ServeEmbedded("demo"); err != nil {
 		t.Fatal(err)
 	}
 	h.StopEmbedded("demo")
+	stopServe()
 
 	if env.Workdir != filepath.Join(h.dir("demo"), "embedded") {
 		t.Fatalf("workdir = %s, want the embedded directory", env.Workdir)
@@ -426,7 +437,7 @@ func TestEmbeddedModuleLeavesTheOperatorPluginAlone(t *testing.T) {
 	if err != nil || !ok || !reflect.DeepEqual(after, before) {
 		t.Fatalf("record = %+v %v %v, want unchanged %+v", after, ok, err, before)
 	}
-	for path, mode := range map[string]os.FileMode{h.dir("demo"): 0o750, h.workdir("demo"): 0o750, data: 0o640} {
+	for path, mode := range map[string]os.FileMode{h.workdir("demo"): 0o750, data: 0o640} {
 		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != mode {
 			t.Fatalf("%s: %v %v, want mode %v", path, fi, err, mode)
 		}
@@ -437,6 +448,50 @@ func TestEmbeddedModuleLeavesTheOperatorPluginAlone(t *testing.T) {
 	if entries, err := os.ReadDir(h.workdir("demo")); err != nil || len(entries) != 1 {
 		t.Fatalf("operator workdir = %v %v, want only its file", entries, err)
 	}
+}
+
+// serveModkit serves an empty module with modkit.Serve on env, as the daemon
+// does, and waits until it listens. The returned function ends Serve and
+// fails the test if Serve returned an error.
+func serveModkit(t *testing.T, env EmbeddedEnv) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	listening := make(chan struct{})
+	served := make(chan error, 1)
+	m := &modkit.Module{Name: env.Name, Version: "1.0.0", Manifest: func() modproto.Manifest { return modproto.Manifest{} }}
+	go func() {
+		served <- modkit.Serve(ctx, m, nil, modkit.ServeConfig{Socket: env.Socket, Workdir: env.Workdir,
+			DaemonSocket: env.DaemonSocket, Token: env.Token, OnListening: func() { close(listening) }})
+	}()
+	select {
+	case <-listening:
+	case err := <-served:
+		cancel()
+		t.Fatalf("modkit.Serve on the embedded socket: %v", err)
+	}
+	return func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Fatalf("modkit.Serve: %v", err)
+		}
+	}
+}
+
+// A name directory that is already private is left as it is.
+func TestAddEmbeddedLeavesAPrivateNameDirectory(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	if err := os.MkdirAll(h.dir("demo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.dir("demo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := addEmbedded(t, h)
+	if fi, err := os.Stat(h.dir("demo")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("name directory %v %v, want mode 0700", fi, err)
+	}
+	serveModkit(t, env)()
 }
 
 // An operator action of an embedded name is refused: the shadowed record's
