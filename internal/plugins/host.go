@@ -88,6 +88,13 @@ type HostConfig struct {
 	// SinkAfter is the sink drainer's fallback timer (default time.After).
 	SinkAfter func(time.Duration) <-chan time.Time
 	Log       *slog.Logger
+	// ModulesOff is the daemon's modules-off mode: StartAll does nothing and
+	// Start refuses with ErrModulesOff, so no managed process runs; the
+	// commands still work against the stored records.
+	ModulesOff bool
+	// CoreVersion is the version requires.core is checked against; empty
+	// means version.Version.
+	CoreVersion string
 }
 
 // Host is the registry of running plugins: it starts a Supervisor per enabled
@@ -109,6 +116,11 @@ type Host struct {
 	// drainer a letter arrived. See WakePlugins.
 	wakeMu sync.Mutex
 	wakes  map[string]chan struct{}
+
+	// bundledMu guards bundled: the registered sources of plugins shipped with
+	// tariboy, by name. See RegisterBundled.
+	bundledMu sync.Mutex
+	bundled   map[string]BundledModule
 }
 
 type Contribution struct {
@@ -158,6 +170,7 @@ func NewHost(cfg HostConfig) *Host {
 		rootCancel: rootCancel,
 		running:    map[string]*runningPlugin{},
 		wakes:      map[string]chan struct{}{},
+		bundled:    map[string]BundledModule{},
 	}
 }
 
@@ -287,8 +300,12 @@ func (h *Host) logPath(name string) string {
 	return filepath.Join(h.dir(name), logsDirName, "plugin.log")
 }
 
-// StartAll re-launches every enabled plugin after a daemon restart.
+// StartAll re-launches every enabled plugin after a daemon restart and makes
+// each disabled marker match its record. With modules off it does nothing.
 func (h *Host) StartAll(ctx context.Context) error {
+	if h.cfg.ModulesOff {
+		return nil
+	}
 	h.mu.Lock()
 	if h.stopping {
 		h.mu.Unlock()
@@ -308,6 +325,9 @@ func (h *Host) StartAll(ctx context.Context) error {
 		if err := h.migrateLegacyPackage(rec); err != nil {
 			h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
 			continue
+		}
+		if err := h.syncDisabledMarker(rec); err != nil {
+			h.cfg.Log.Warn("plugin disabled marker not updated", "plugin", rec.Name, "err", err)
 		}
 		if !rec.Enabled {
 			continue
@@ -359,6 +379,9 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 // runtime errors (those become health state); it only fails on setup errors.
 func (h *Host) Start(rec Record) error {
 	name := rec.Name
+	if h.cfg.ModulesOff {
+		return ErrModulesOff
+	}
 
 	// Reserve the name atomically under the lock (TOCTOU-safe): a concurrent
 	// Start(sameName) sees the reservation and bails, so exactly one supervisor
@@ -406,10 +429,7 @@ func (h *Host) Start(rec Record) error {
 	// symlinks; a same-dir-looking exec (e.g. ok.py -> /bin/sh) must be refused.
 	// The plugin is marked "error" (persisted + system:plugins event via onState)
 	// and NOT spawned.
-	packageDir := h.versionDir(name, rec.Version)
-	if _, statErr := os.Stat(packageDir); os.IsNotExist(statErr) {
-		packageDir = h.dir(name)
-	}
+	packageDir := h.packageDir(rec)
 	resolved, err := ResolveExec(packageDir, rec.Exec)
 	if err != nil {
 		h.cfg.Log.Warn("plugin exec failed containment check; refusing to start",
@@ -625,7 +645,26 @@ func (h *Host) StopAll() {
 }
 
 // Install validates+copies a plugin dir into PluginsDir, records it, and starts it.
+// It is an operator install: the plugin is not bundled, and the install-time
+// checks reject a reserved name, a privileged permission, a capability
+// conflict and an unmet requires with an api.UserError.
 func (h *Host) Install(sourcePath string) (map[string]any, error) {
+	return h.install(sourcePath, installOptions{})
+}
+
+// installOptions tell an install apart: an operator install from a path (the
+// zero value) or a bundled install from EnsureBundled.
+type installOptions struct {
+	// bundled marks a plugin shipped with tariboy: it may use privileged
+	// fields, and a disabled record of it stays disabled.
+	bundled bool
+	// enable turns a disabled bundled record on (plugin enable).
+	enable bool
+	// sourcePath replaces the recorded source path when set.
+	sourcePath string
+}
+
+func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, error) {
 	// SECURITY: reject the whole source tree if it
 	// contains ANY symlink, anywhere (not just the top level). A plugin package
 	// shipping a symlink whose target lies outside the plugin dir would let a
@@ -638,44 +677,108 @@ func (h *Host) Install(sourcePath string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := h.checkInstall(m, opts.bundled); err != nil {
+		return nil, err
+	}
 	dest := h.versionDir(m.Name, m.Version)
 	if err := placeVersion(sourcePath, dest, m); err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(filepath.Join(dest, m.Exec), 0o700); err != nil {
+	if err := makeExecutables(dest, m); err != nil {
 		return nil, err
-	}
-	rec := Record{
-		Name: m.Name, Version: m.Version, Types: m.Types, ProtocolVersion: m.ProtocolVersion,
-		Exec: m.Exec, SourcePath: sourcePath, Mail: m.Mail, Enabled: true, State: "installed",
 	}
 	prior, err := h.capturePriorInstall(m.Name)
 	if err != nil {
 		return nil, err
 	}
+	rec := Record{
+		Name: m.Name, Version: m.Version, Types: m.Types, ProtocolVersion: m.ProtocolVersion,
+		Exec: m.Exec, SourcePath: sourcePath, Mail: m.Mail, Enabled: true, State: "installed",
+		Bundled: opts.bundled,
+	}
+	if opts.sourcePath != "" {
+		rec.SourcePath = opts.sourcePath
+	}
+	if opts.bundled && !opts.enable && prior.hasRecord {
+		rec.Enabled = prior.record.Enabled
+	}
+	if !rec.Enabled || h.cfg.ModulesOff {
+		err = h.activateStopped(rec, prior)
+	} else {
+		err = h.activateRunning(rec, prior)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := h.afterInstall(rec); err != nil {
+		return nil, err
+	}
+	return map[string]any{"name": m.Name, "version": m.Version, "types": m.Types, "installed": true}, nil
+}
+
+// makeExecutables gives the exec and every agent bin of the placed version the
+// executable bit; copyTree writes files without it.
+func makeExecutables(dest string, m Manifest) error {
+	if err := os.Chmod(filepath.Join(dest, m.Exec), 0o700); err != nil {
+		return err
+	}
+	for _, bin := range m.AgentBins {
+		if err := os.Chmod(filepath.Join(dest, bin.Exec), 0o700); err != nil {
+			return fmt.Errorf("module %s agent bin %s: %w", m.Name, bin.Name, err)
+		}
+	}
+	return nil
+}
+
+// activateRunning replaces the running version with rec: it stops the
+// previous instance, starts rec and records it as active, rolling back to the
+// previous version on failure.
+func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 	h.mu.Lock()
-	previousRunning := h.running[m.Name]
+	previousRunning := h.running[rec.Name]
 	h.mu.Unlock()
-	h.stop(m.Name)
+	h.stop(rec.Name)
 	if previousRunning != nil {
 		select {
 		case <-previousRunning.done:
 		case <-h.cfg.DrainAfter(restartDrainGrace):
 			prior.restart(previousRunning)
-			return nil, fmt.Errorf("plugin %s previous version did not drain before activation deadline", m.Name)
+			return fmt.Errorf("plugin %s previous version did not drain before activation deadline", rec.Name)
 		}
 	}
 	if err := h.Start(rec); err != nil {
 		prior.restart(nil)
-		return nil, err
+		return err
 	}
 	h.mu.Lock()
-	newRunning := h.running[m.Name]
+	newRunning := h.running[rec.Name]
 	h.mu.Unlock()
 	if err := h.activate(rec); err != nil {
-		return nil, prior.abort(newRunning, err)
+		return prior.abort(newRunning, err)
 	}
-	return map[string]any{"name": m.Name, "version": m.Version, "types": m.Types, "installed": true}, nil
+	return nil
+}
+
+// activateStopped records rec as active without starting it: a disabled
+// record, or any record while modules are off.
+func (h *Host) activateStopped(rec Record, prior *priorInstall) error {
+	h.stopWait(rec.Name)
+	if err := h.activate(rec); err != nil {
+		if rollbackErr := prior.restore(); rollbackErr != nil {
+			err = errors.Join(err, fmt.Errorf("roll back plugin %s: %w", rec.Name, rollbackErr))
+		}
+		return err
+	}
+	return nil
+}
+
+// afterInstall makes the disabled marker match the installed record and
+// clears a tombstone of its name: an install that passed the checks owns it.
+func (h *Host) afterInstall(rec Record) error {
+	if err := h.syncDisabledMarker(rec); err != nil {
+		return err
+	}
+	return h.cfg.Store.ClearTombstone(rec.Name)
 }
 
 // placeVersion makes dest hold the source tree. An existing version directory
@@ -823,12 +926,22 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 	}()
 }
 
-// Remove stops the plugin, deletes the row and files.
+// Remove stops the plugin, deletes the row and files. Removing a bundled
+// plugin writes its tombstone, so EnsureBundled does not install it again.
 func (h *Host) Remove(name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
+	rec, ok, err := h.cfg.Store.Get(name)
+	if err != nil {
+		return err
+	}
 	h.stop(name)
+	if ok && rec.Bundled {
+		if err := h.cfg.Store.AddTombstone(name); err != nil {
+			return err
+		}
+	}
 	if err := h.cfg.Store.Delete(name); err != nil {
 		return err
 	}
@@ -884,11 +997,13 @@ func (h *Host) Inspect(name string) (map[string]any, error) {
 			state, _ = e["state"].(string)
 		}
 	}
+	permissions, capabilities := h.moduleDeclarations(rec)
 	return map[string]any{
 		"name": rec.Name, "version": rec.Version, "types": rec.Types,
 		"protocol_version": rec.ProtocolVersion, "exec": rec.Exec, "source_path": rec.SourcePath,
 		"mail": rec.Mail, "enabled": rec.Enabled, "state": state,
 		"installed_at": rec.InstalledAt, "socket": h.SocketPath(name),
+		"bundled": rec.Bundled, "permissions": permissions, "capabilities": capabilities,
 	}, nil
 }
 
@@ -924,7 +1039,7 @@ func (h *Host) Logs(name string, tail int) ([]string, error) {
 // directory, because the Record keeps none of the protocol 2 fields.
 func identityFor(rec Record, packageDir string) (Identity, error) {
 	if rec.ProtocolVersion != modproto.ProtocolV2 {
-		return Identity{Name: rec.Name, Protocol: ProtocolVersion,
+		return Identity{Name: rec.Name, Protocol: ProtocolVersion, Bundled: rec.Bundled,
 			Send: rec.Mail.Send && manifestFromRecord(rec).HasType("mail-source")}, nil
 	}
 	m, err := LoadManifest(packageDir)
@@ -933,7 +1048,7 @@ func identityFor(rec Record, packageDir string) (Identity, error) {
 	}
 	return Identity{Name: rec.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
 		Permissions: m.Permissions, Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
-		Events: m.Events, LegacyTables: m.LegacyTables}, nil
+		Events: m.Events, LegacyTables: m.LegacyTables, Bundled: rec.Bundled}, nil
 }
 
 func manifestFromRecord(r Record) Manifest {

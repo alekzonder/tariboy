@@ -68,6 +68,12 @@ type Options struct {
 	// onboardingSource replaces the default Store source; test-only seam.
 	onboardingSource string
 
+	// Modules is "off" to run the core alone: no managed process starts (no
+	// StartAll, no bundled module discovery, no EnsureBundled), and stored
+	// plugin records and markers stay as they are. Empty follows
+	// $TARIBOY_MODULES; any other value is a start-up error.
+	Modules string
+
 	// onShutdownStep and serveHook are test-only seams: onShutdownStep gets the
 	// name of each shutdown step before it runs, and serveHook may wrap the
 	// serve function of a server ("ai-proxy", "api", "web").

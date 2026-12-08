@@ -45,6 +45,12 @@ func pluginInstall() registry.Command {
 			}
 			res, err := pc.Install(path)
 			if err != nil {
+				// An install check (permission_denied, name_reserved,
+				// capability_conflict, requires_unmet) keeps its code and status.
+				var ue api.UserError
+				if errors.As(err, &ue) {
+					return nil, ue
+				}
 				return nil, api.UserError{Code: "install_failed", Msg: err.Error()}
 			}
 			return pluginResult[PluginInstallResult](res)
@@ -186,6 +192,49 @@ func pluginRestart() registry.Command {
 				return nil, api.UserError{Code: "restart_failed", Msg: err.Error()}
 			}
 			return PluginRestarted{Restarted: name}, nil
+		},
+	})
+}
+
+func pluginEnable() registry.Command {
+	return pluginToggle("plugin.enable", "Enable a plugin and start it; the state survives a daemon restart",
+		"/api/plugins/{name}/enable", "enable_failed", registry.PluginControl.Enable)
+}
+
+func pluginDisable() registry.Command {
+	return pluginToggle("plugin.disable", "Disable a plugin and stop it, keeping its data; the state survives a daemon restart",
+		"/api/plugins/{name}/disable", "disable_failed", registry.PluginControl.Disable)
+}
+
+// pluginToggle is plugin.enable or plugin.disable: it calls toggle on the host
+// and returns the plugin view.
+func pluginToggle(path, summary, route, failCode string, toggle func(registry.PluginControl, string) (map[string]any, error)) registry.Command {
+	return registry.WithResult[PluginView](registry.Command{
+		Path:    path,
+		Summary: summary,
+		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "plugin name"}},
+		HTTP:    &registry.HTTPRoute{Method: "POST", Path: route},
+		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+			pc, err := requirePlugins(c)
+			if err != nil {
+				return nil, err
+			}
+			name := p.String("name")
+			if err := checkPluginName(name); err != nil {
+				return nil, err
+			}
+			res, err := toggle(pc, name)
+			if err != nil {
+				if errors.Is(err, plugins.ErrNotFound) {
+					return nil, api.UserError{Code: "not_found", Msg: "plugin " + name + " not found"}
+				}
+				var ue api.UserError
+				if errors.As(err, &ue) {
+					return nil, ue
+				}
+				return nil, api.UserError{Code: failCode, Msg: err.Error()}
+			}
+			return pluginResult[PluginView](res)
 		},
 	})
 }

@@ -29,6 +29,9 @@ type Record struct {
 	InstalledAt     string
 	State           string // installed | running | unhealthy | stopped
 	Health          string // json blob
+	// Bundled marks a plugin shipped with tariboy and installed by
+	// EnsureBundled; an operator install from a path is never bundled.
+	Bundled bool
 }
 
 type Store struct {
@@ -59,20 +62,20 @@ func (s *Store) Upsert(r Record) error {
 		r.Health = "{}"
 	}
 	_, err := s.db.Exec(`INSERT INTO plugins
-		(name, version, types, protocol_version, exec, source_path, mail, enabled, installed_at, state, health)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)
+		(name, version, types, protocol_version, exec, source_path, mail, enabled, installed_at, state, health, bundled)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET
 			version=excluded.version, types=excluded.types, protocol_version=excluded.protocol_version,
 			exec=excluded.exec, source_path=excluded.source_path, mail=excluded.mail,
-			enabled=excluded.enabled, state=excluded.state, health=excluded.health`,
+			enabled=excluded.enabled, state=excluded.state, health=excluded.health, bundled=excluded.bundled`,
 		r.Name, r.Version, string(types), r.ProtocolVersion, r.Exec, r.SourcePath, string(chans),
-		boolToInt(r.Enabled), installed, r.State, r.Health)
+		boolToInt(r.Enabled), installed, r.State, r.Health, boolToInt(r.Bundled))
 	return err
 }
 
 func (s *Store) Get(name string) (Record, bool, error) {
 	row := s.db.QueryRow(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health FROM plugins WHERE name=?`, name)
+		mail, enabled, installed_at, state, health, bundled FROM plugins WHERE name=?`, name)
 	r, err := scanRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, false, nil
@@ -85,7 +88,7 @@ func (s *Store) Get(name string) (Record, bool, error) {
 
 func (s *Store) List() ([]Record, error) {
 	rows, err := s.db.Query(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health FROM plugins ORDER BY name`)
+		mail, enabled, installed_at, state, health, bundled FROM plugins ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -145,14 +148,35 @@ func (s *Store) Delete(name string) error {
 	return err
 }
 
+// AddTombstone records that the operator removed the bundled plugin name, so
+// EnsureBundled does not install it again.
+func (s *Store) AddTombstone(name string) error {
+	_, err := s.db.Exec(`INSERT INTO plugin_tombstones(name, removed_at) VALUES(?,?)
+		ON CONFLICT(name) DO UPDATE SET removed_at=excluded.removed_at`, name, store.FormatTime(s.clock()))
+	return err
+}
+
+// HasTombstone reports whether the operator removed the bundled plugin name.
+func (s *Store) HasTombstone(name string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM plugin_tombstones WHERE name=?`, name).Scan(&n)
+	return n > 0, err
+}
+
+// ClearTombstone forgets the removal of name; a missing tombstone is no error.
+func (s *Store) ClearTombstone(name string) error {
+	_, err := s.db.Exec(`DELETE FROM plugin_tombstones WHERE name=?`, name)
+	return err
+}
+
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanRecord(row rowScanner) (Record, error) {
 	var r Record
 	var types, chans string
-	var enabled int
+	var enabled, bundled int
 	if err := row.Scan(&r.Name, &r.Version, &types, &r.ProtocolVersion, &r.Exec, &r.SourcePath,
-		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health); err != nil {
+		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health, &bundled); err != nil {
 		return Record{}, err
 	}
 	if err := json.Unmarshal([]byte(types), &r.Types); err != nil {
@@ -162,6 +186,7 @@ func scanRecord(row rowScanner) (Record, error) {
 		return Record{}, fmt.Errorf("plugin %s: bad mail json: %w", r.Name, err)
 	}
 	r.Enabled = enabled != 0
+	r.Bundled = bundled != 0
 	return r, nil
 }
 

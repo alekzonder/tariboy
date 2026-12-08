@@ -2,6 +2,8 @@ package commands
 
 import (
 	"errors"
+	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -14,6 +16,10 @@ type fakePlugins struct {
 	removed       string
 	restarted     string
 	restartErr    error
+	installErr    error
+	toggleErr     error
+	enabled       string
+	disabled      string
 	routesFn      func(name string) (map[string]any, error)
 	actionFn      func(name string, body map[string]any) (map[string]any, error)
 	validateFn    func(name, action string, body map[string]any) error
@@ -37,7 +43,24 @@ func (f *fakePlugins) ValidateOperatorAction(name, action string, body map[strin
 
 func (f *fakePlugins) Install(path string) (map[string]any, error) {
 	f.installed = path
+	if f.installErr != nil {
+		return nil, f.installErr
+	}
 	return map[string]any{"name": "echo", "installed": true}, nil
+}
+func (f *fakePlugins) Enable(name string) (map[string]any, error) {
+	if f.toggleErr != nil {
+		return nil, f.toggleErr
+	}
+	f.enabled = name
+	return map[string]any{"name": name, "enabled": true, "bundled": true, "capabilities": []string{"scripts"}}, nil
+}
+func (f *fakePlugins) Disable(name string) (map[string]any, error) {
+	if f.toggleErr != nil {
+		return nil, f.toggleErr
+	}
+	f.disabled = name
+	return map[string]any{"name": name, "enabled": false}, nil
 }
 func (f *fakePlugins) Remove(name string) error { f.removed = name; return nil }
 func (f *fakePlugins) Restart(name string) error {
@@ -214,6 +237,75 @@ func TestPluginRestart(t *testing.T) {
 	c.Plugins = &fakePlugins{restartErr: errors.New("boom")}
 	_, err = h(t, "plugin.restart")(c, registry.Params{"name": "echo"})
 	wantUserErr(t, err, "restart_failed")
+}
+
+// TestPluginEnableDisable proves both handlers forward the name, return the
+// plugin view, refuse a traversing name and map ErrNotFound to not_found.
+func TestPluginEnableDisable(t *testing.T) {
+	t.Parallel()
+	c, _, _ := ctxWithStore(t)
+	fp := &fakePlugins{}
+	c.Plugins = fp
+
+	res, err := h(t, "plugin.enable")(c, registry.Params{"name": "scripts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := res.(PluginView)
+	if fp.enabled != "scripts" || !view.Enabled || !view.Bundled || len(view.Capabilities) != 1 {
+		t.Fatalf("enable forwarded %q, view %+v", fp.enabled, view)
+	}
+	res, err = h(t, "plugin.disable")(c, registry.Params{"name": "scripts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fp.disabled != "scripts" || res.(PluginView).Enabled {
+		t.Fatalf("disable forwarded %q, view %+v", fp.disabled, res)
+	}
+	for _, path := range []string{"plugin.enable", "plugin.disable"} {
+		_, err = h(t, path)(c, registry.Params{"name": "../victim"})
+		wantUserErr(t, err, "bad_name")
+	}
+	c.Plugins = &fakePlugins{toggleErr: plugins.ErrNotFound}
+	for _, path := range []string{"plugin.enable", "plugin.disable"} {
+		_, err = h(t, path)(c, registry.Params{"name": "ghost"})
+		wantUserErr(t, err, "not_found")
+	}
+	c.Plugins = &fakePlugins{toggleErr: errors.New("boom")}
+	_, err = h(t, "plugin.enable")(c, registry.Params{"name": "echo"})
+	wantUserErr(t, err, "enable_failed")
+	_, err = h(t, "plugin.disable")(c, registry.Params{"name": "echo"})
+	wantUserErr(t, err, "disable_failed")
+}
+
+// An install check that fails with an api.UserError keeps its code and
+// status; any other install error stays install_failed.
+func TestPluginInstallKeepsCheckErrors(t *testing.T) {
+	t.Parallel()
+	c, _, _ := ctxWithStore(t)
+	c.Plugins = &fakePlugins{installErr: api.UserError{Code: "permission_denied", Status: 403, Msg: "no"}}
+	_, err := h(t, "plugin.install")(c, registry.Params{"path": "/tmp/x"})
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != 403 {
+		t.Fatalf("err = %#v, want permission_denied 403", err)
+	}
+	c.Plugins = &fakePlugins{installErr: errors.New("boom")}
+	_, err = h(t, "plugin.install")(c, registry.Params{"path": "/tmp/x"})
+	wantUserErr(t, err, "install_failed")
+}
+
+// A real host refuses an external module that asks for agents.runtime with
+// 403 permission_denied.
+func TestPluginInstallRejectsExternalAgentsRuntime(t *testing.T) {
+	t.Parallel()
+	f := newPluginsMiscFixture(t)
+	src := filepath.Join(t.TempDir(), "ext")
+	writePluginPackage(t, src, `{"name":"ext","version":"1.0.0","protocol_version":2,"exec":"run.sh","permissions":["agents.runtime"]}`)
+	_, err := h(t, "plugin.install")(f.c, registry.Params{"path": src})
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden {
+		t.Fatalf("err = %#v, want permission_denied 403", err)
+	}
 }
 
 // TestPluginActionForwards proves --data is forwarded as an opaque object with

@@ -180,6 +180,8 @@ tariboy has four command surfaces:
 | `tariboy operation show ID` | Show a background operation |
 | `tariboy plugin action NAME ACTION` | Invoke a generic action on a running plugin |
 | `tariboy plugin contributions` | List enabled plugin CLI and settings contributions |
+| `tariboy plugin disable NAME` | Disable a plugin and stop it, keeping its data; the state survives a daemon restart |
+| `tariboy plugin enable NAME` | Enable a plugin and start it; the state survives a daemon restart |
 | `tariboy plugin inspect NAME` | Show one plugin's manifest, state and socket |
 | `tariboy plugin install PATH` | Install and start a plugin from a directory with plugin.json |
 | `tariboy plugin logs NAME` | Show captured plugin stdout/stderr |
