@@ -29,19 +29,30 @@ var argTypes = map[string]registry.ArgType{
 // stub that answers 503 module_unavailable: the HTTP path goes through the
 // gateway and never calls it.
 func RegistryCommands(m plugins.Manifest) ([]registry.Command, []registry.Group, error) {
-	cmds := make([]registry.Command, 0, len(m.API.Commands))
-	for _, c := range m.API.Commands {
-		cmd, err := registryCommand(m.Name, c)
-		if err != nil {
-			return nil, nil, err
-		}
-		cmds = append(cmds, cmd)
+	cmds, err := CommandsOf(m.Name, m.API.Commands)
+	if err != nil {
+		return nil, nil, err
 	}
 	groups := make([]registry.Group, 0, len(m.API.Groups))
 	for _, g := range m.API.Groups {
 		groups = append(groups, registry.Group{Path: g.Path, Summary: g.Summary})
 	}
 	return cmds, groups, nil
+}
+
+// CommandsOf converts the commands of module, a bare command list, into
+// registry commands as RegistryCommands does. A client that only builds
+// requests from a module's command definitions (ttasks) uses it.
+func CommandsOf(module string, cmds []modproto.Command) ([]registry.Command, error) {
+	out := make([]registry.Command, 0, len(cmds))
+	for _, c := range cmds {
+		cmd, err := registryCommand(module, c)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cmd)
+	}
+	return out, nil
 }
 
 func registryCommand(module string, c modproto.Command) (registry.Command, error) {
