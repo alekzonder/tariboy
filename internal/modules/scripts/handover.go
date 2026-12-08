@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -28,16 +29,26 @@ const handoverMetaPrefix = "handover:"
 // The core answers with JSON decoded by modkit.Client into float64 numbers, so
 // an integer above 2^53 is rejected rather than rounded; the script tables
 // hold only small integers (text ids, pids, exit codes, counters).
-func (s *Store) ImportLegacy(ctx context.Context, core modkit.Core) error {
+func (s *Store) ImportLegacy(ctx context.Context, core modkit.Core, opts ImportOptions) error {
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
 	for _, table := range legacyTables {
-		if err := s.importTable(ctx, core, table); err != nil {
+		if err := s.importTable(ctx, core, table, log); err != nil {
 			return fmt.Errorf("import %s: %w", table, err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) importTable(ctx context.Context, core modkit.Core, table string) error {
+// ImportOptions are the optional settings of ImportLegacy.
+type ImportOptions struct {
+	// Log receives the import warnings; nil means slog.Default().
+	Log *slog.Logger
+}
+
+func (s *Store) importTable(ctx context.Context, core modkit.Core, table string, log *slog.Logger) error {
 	_, marked, err := s.Meta(handoverMetaPrefix + table)
 	if err != nil {
 		return err
@@ -51,7 +62,10 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string)
 	}
 	if resp.Done && len(resp.Rows) == 0 {
 		// Nothing to import: a fresh installation, or the core handed the table
-		// over before and this module database is new.
+		// over before and this module database is new. In the second case the
+		// rows can no longer be imported; the warning names the table once,
+		// since the mark below keeps a restart from asking again.
+		log.Warn("legacy script table was already handed over; no rows to import", "table", table)
 		return s.SetMeta(handoverMetaPrefix+table, modkit.FormatTime(s.clock()))
 	}
 	if err := s.insertLegacyRows(table, resp.Rows); err != nil {

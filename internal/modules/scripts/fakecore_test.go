@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -29,10 +30,72 @@ type fakeCore struct {
 	handoverErr map[string]error
 	doneErr     map[string]error
 
-	// Mail, agents, runtime and events: not used by the store tests yet.
+	// Mail, agents, runtime and events.
 	sentMail []modproto.MailSendRequest
-	agents   []modproto.AgentView
-	events   []modproto.Event
+	// mailErr is returned by the next SendMail calls, one per call; the
+	// request is recorded either way, as a sent attempt.
+	mailErr []error
+	agents  []modproto.AgentView
+	events  []modproto.Event
+	// runtime is the launch environment per agent; Argv of the answer is the
+	// requested argv. runtimeErr, while set for an agent, is returned instead.
+	runtime     map[string]modproto.RuntimeResponse
+	runtimeErr  map[string]error
+	runtimeReqs []modproto.RuntimeRequest
+}
+
+// addAgent makes name a known agent whose runtime has agentDir as its agent
+// directory and cwd as its working directory.
+func (f *fakeCore) addAgent(name, agentDir, cwd string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.agents = append(f.agents, modproto.AgentView{Name: name, Enabled: true})
+	if f.runtime == nil {
+		f.runtime = map[string]modproto.RuntimeResponse{}
+	}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + cwd}
+	f.runtime[name] = modproto.RuntimeResponse{Cwd: cwd, Env: env, AgentDir: agentDir}
+}
+
+// setRuntimeErr makes Runtime of agent fail with err; nil clears it.
+func (f *fakeCore) setRuntimeErr(agent string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runtimeErr == nil {
+		f.runtimeErr = map[string]error{}
+	}
+	if err == nil {
+		delete(f.runtimeErr, agent)
+		return
+	}
+	f.runtimeErr[agent] = err
+}
+
+// failMail makes the next SendMail calls fail with errs, in order.
+func (f *fakeCore) failMail(errs ...error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mailErr = append(f.mailErr, errs...)
+}
+
+// mail returns a copy of the recorded SendMail requests.
+func (f *fakeCore) mail() []modproto.MailSendRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]modproto.MailSendRequest(nil), f.sentMail...)
+}
+
+// countCalls returns how many recorded calls equal call.
+func (f *fakeCore) countCalls(call string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == call {
+			n++
+		}
+	}
+	return n
 }
 
 var _ modkit.Core = (*fakeCore)(nil)
@@ -119,6 +182,11 @@ func (f *fakeCore) SendMail(_ context.Context, req modproto.MailSendRequest) err
 	defer f.mu.Unlock()
 	f.record("SendMail")
 	f.sentMail = append(f.sentMail, req)
+	if len(f.mailErr) > 0 {
+		err := f.mailErr[0]
+		f.mailErr = f.mailErr[1:]
+		return err
+	}
 	return nil
 }
 
@@ -141,11 +209,21 @@ func (f *fakeCore) Agent(_ context.Context, name string) (modproto.AgentView, er
 	return modproto.AgentView{}, &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent not found"}
 }
 
-func (f *fakeCore) Runtime(_ context.Context, agent string, _ modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
+func (f *fakeCore) Runtime(_ context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("Runtime " + agent)
-	return modproto.RuntimeResponse{}, errors.New("fakeCore: Runtime is not programmed")
+	f.runtimeReqs = append(f.runtimeReqs, req)
+	if err := f.runtimeErr[agent]; err != nil {
+		return modproto.RuntimeResponse{}, err
+	}
+	resp, ok := f.runtime[agent]
+	if !ok {
+		return modproto.RuntimeResponse{}, errors.New("fakeCore: Runtime is not programmed")
+	}
+	resp.Env = append([]string(nil), resp.Env...)
+	resp.Argv = append([]string(nil), req.Argv...)
+	return resp, nil
 }
 
 func (f *fakeCore) Events(_ context.Context, after int64, _ []string, _ time.Duration) ([]modproto.Event, error) {
