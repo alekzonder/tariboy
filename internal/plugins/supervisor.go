@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
@@ -209,6 +210,18 @@ type SupervisorConfig struct {
 	HandshakeTimeout time.Duration
 	HealthInterval   time.Duration
 	StopGrace        time.Duration
+
+	// StopReason gives the reason sent with the module.stop hook when the
+	// life is cancelled; nil or "" means modproto.StopReasonStop.
+	StopReason func() string
+	// OnRunning is told that a life serves (true, after the first health
+	// check passed and the state is "running") and that a served life ends
+	// (false, before the process is signalled; also after a crash). An error
+	// on true refuses the life: the state becomes "error" with the message,
+	// the process is stopped and the supervisor does not restart it.
+	OnRunning func(running bool) error
+	// HookTimeout bounds the module.stop hook (default modproto.HookTimeout).
+	HookTimeout time.Duration
 }
 
 // Supervisor is a per-plugin state machine. It owns no store/bus state; it
@@ -238,6 +251,9 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	if cfg.StopGrace <= 0 {
 		cfg.StopGrace = defaultStopGrace
 	}
+	if cfg.HookTimeout <= 0 {
+		cfg.HookTimeout = modproto.HookTimeout
+	}
 	return &Supervisor{cfg: cfg}
 }
 
@@ -262,6 +278,11 @@ func (s *Supervisor) Run(ctx context.Context) {
 		reason, reachedRunning := s.oneLife(ctx)
 		if reason == lifeCancelled {
 			s.state("stopped", "daemon shutdown")
+			return
+		}
+		if reason == lifeRefused {
+			// The daemon refused to serve the module (its "error" state says
+			// why). Restarting would only be refused again.
 			return
 		}
 		if reachedRunning {
@@ -289,6 +310,8 @@ const (
 	lifeExited    lifeReason = "exited"
 	lifeUnhealthy lifeReason = "unhealthy"
 	lifeRejected  lifeReason = "rejected"
+	// lifeRefused is a life OnRunning refused: it is not restarted.
+	lifeRefused lifeReason = "refused"
 )
 
 // oneLife runs a single spawn→handshake→health cycle and returns why it
@@ -320,28 +343,55 @@ func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRun
 		s.state("unhealthy", "spawn failed: "+err.Error())
 		return lifeExited, reachedRunning
 	}
-	// Graceful process-group stop on every exit path. Carry-forward 2: on a
+	// Graceful process-group stop on every exit path, after the daemon stopped
+	// routing to the module and asked it to stop. Carry-forward 2: on a
 	// handshake timeout this is what unblocks the blocked ReadHandshake reader
 	// (killing the group closes the plugin's stdout).
-	defer h.Stop(s.cfg.StopGrace)
+	activated := false
+	defer func() { s.endLife(h, reason, reachedRunning, activated) }()
 
-	// Handshake within the timeout.
+	if why, ok := s.awaitHandshake(ctx, h); !ok {
+		return why, false
+	}
+
+	// Confirm the socket is listenable before declaring the plugin up.
+	if err := s.probe(ctx); err != nil {
+		s.state("unhealthy", "initial health: "+err.Error())
+		return lifeExited, false
+	}
+	s.state("running", "")
+	reachedRunning = true
+	if s.cfg.OnRunning != nil {
+		if err := s.cfg.OnRunning(true); err != nil {
+			s.cfg.Log.Warn("module refused", "plugin", s.cfg.Name, "err", err)
+			s.state("error", "activation: "+err.Error())
+			return lifeRefused, true
+		}
+		activated = true
+	}
+	return s.watch(ctx, h), true
+}
+
+// awaitHandshake waits for the plugin's handshake within the timeout and
+// checks it. It reports false, with the reason the life ends, when the
+// handshake fails or ctx ends first.
+func (s *Supervisor) awaitHandshake(ctx context.Context, h ProcHandle) (lifeReason, bool) {
 	select {
 	case <-ctx.Done():
-		return lifeCancelled, reachedRunning
+		return lifeCancelled, false
 	case hr := <-h.Handshake():
 		if hr.Err != nil {
 			s.state("unhealthy", "handshake read: "+hr.Err.Error())
-			return lifeRejected, reachedRunning
+			return lifeRejected, false
 		}
 		hs, err := ReadHandshake(bytes.NewReader(append(hr.Line, '\n')))
 		if err != nil {
 			s.state("unhealthy", "handshake parse: "+err.Error())
-			return lifeRejected, reachedRunning
+			return lifeRejected, false
 		}
 		if err := hs.Validate(s.cfg.Manifest); err != nil {
 			s.state("unhealthy", "handshake invalid: "+err.Error())
-			return lifeRejected, reachedRunning
+			return lifeRejected, false
 		}
 		// Carry-forward 4: the daemon owns the socket. Never trust the socket
 		// the plugin echoes; the Client always dials the daemon-assigned path.
@@ -356,40 +406,75 @@ func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRun
 			s.cfg.Log.Warn("plugin handshake types differ from manifest; using manifest",
 				"plugin", s.cfg.Name, "announced", hs.Types, "manifest", s.cfg.Manifest.Types)
 		}
+		return "", true
 	case <-s.cfg.After(s.cfg.HandshakeTimeout):
 		s.state("unhealthy", "handshake timeout")
-		return lifeRejected, reachedRunning
+		return lifeRejected, false
 	}
+}
 
-	// Confirm the socket is listenable before declaring the plugin up.
-	if err := s.probe(ctx); err != nil {
-		s.state("unhealthy", "initial health: "+err.Error())
-		return lifeExited, reachedRunning
-	}
-	s.state("running", "")
-	reachedRunning = true
-
-	// Health loop.
+// watch runs the health loop of a running life and returns why it ended.
+func (s *Supervisor) watch(ctx context.Context, h ProcHandle) lifeReason {
 	fails := 0
 	for {
 		select {
 		case <-ctx.Done():
-			return lifeCancelled, reachedRunning
+			return lifeCancelled
 		case <-h.Done():
 			s.state("unhealthy", "process exited")
-			return lifeExited, reachedRunning
+			return lifeExited
 		case <-s.cfg.After(s.cfg.HealthInterval):
 			if err := s.probe(ctx); err != nil {
 				fails++
 				if fails >= healthFailThreshold {
 					s.state("unhealthy", "health failed x"+fmt.Sprint(fails))
-					return lifeUnhealthy, reachedRunning
+					return lifeUnhealthy
 				}
 			} else {
 				fails = 0
 			}
 		}
 	}
+}
+
+// endLife stops a life's process. A served life is first withdrawn
+// (OnRunning(false)); a module that declares module.stop is then asked to stop
+// with the reason, waiting at most HookTimeout, unless its process already
+// exited. A hook error or timeout is logged and the stop proceeds.
+func (s *Supervisor) endLife(h ProcHandle, reason lifeReason, served, activated bool) {
+	if activated {
+		if err := s.cfg.OnRunning(false); err != nil {
+			s.cfg.Log.Warn("module withdraw failed", "plugin", s.cfg.Name, "err", err)
+		}
+	}
+	if served && reason != lifeExited && s.cfg.Manifest.HasHook(modproto.HookModuleStop) {
+		why := s.stopReason(reason)
+		ctx, cancel := context.WithTimeout(context.Background(), s.cfg.HookTimeout)
+		err := s.cfg.Client.Hook(ctx, modproto.HookModuleStop, modproto.StopRequest{Reason: why}, nil)
+		cancel()
+		if err != nil {
+			s.cfg.Log.Warn("module.stop hook failed; stopping by signal", "plugin", s.cfg.Name, "reason", why, "err", err)
+		}
+	}
+	tidy.Log(s.cfg.Log, "plugin process stop failed", h.Stop(s.cfg.StopGrace), "plugin", s.cfg.Name)
+}
+
+// stopReason is the module.stop reason of a life that ended for reason: a
+// health restart hands over, a refused life stops, and a cancelled life takes
+// the reason of whoever cancelled it.
+func (s *Supervisor) stopReason(reason lifeReason) string {
+	switch reason {
+	case lifeUnhealthy:
+		return modproto.StopReasonHandoff
+	case lifeRefused:
+		return modproto.StopReasonStop
+	}
+	if s.cfg.StopReason != nil {
+		if why := s.cfg.StopReason(); why != "" {
+			return why
+		}
+	}
+	return modproto.StopReasonStop
 }
 
 func (s *Supervisor) probe(ctx context.Context) error {

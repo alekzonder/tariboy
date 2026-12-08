@@ -49,6 +49,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 	"github.com/alekzonder/tariboy/internal/tidy"
+	"github.com/alekzonder/tariboy/internal/toolcheck"
 	"github.com/alekzonder/tariboy/internal/userpath"
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -471,31 +472,45 @@ func recordCursorUsage(ctx context.Context, proc *process, c *coreParts, px *pro
 	}
 }
 
-// pluginParts are the external plugin host (spec §7) and its API.
+// pluginParts are the external plugin host (spec §7) and its API, the
+// agent programs of serving modules, and the module gateway, module API and
+// event log (modules, set by buildManager before any module starts).
 type pluginParts struct {
-	store *plugins.Store
-	host  *plugins.Host
-	api   http.Handler
+	store   *plugins.Store
+	host    *plugins.Host
+	api     http.Handler
+	tokens  *plugins.TokenRegistry
+	bins    *agentBins
+	modules *moduleParts
 }
 
 // buildPlugins builds the plugin host and API and connects them to mail. One
-// TokenRegistry is shared between the host (which mints per-plugin tokens)
-// and the plugin API (which resolves them).
+// TokenRegistry is shared between the host (which mints per-plugin tokens),
+// the plugin API and the module API (which resolve them).
 func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	log, p := proc.log, proc.paths
-	pluginTokens := plugins.NewTokenRegistry(nil)
-	pluginStore := plugins.NewStore(c.st, time.Now)
-	pluginHost := plugins.NewHost(plugins.HostConfig{
-		Store: pluginStore, Mail: c.mail, Tokens: pluginTokens,
+	pl := &pluginParts{
+		tokens: plugins.NewTokenRegistry(nil),
+		store:  plugins.NewStore(c.st, time.Now),
+		bins:   newAgentBins(p, log),
+	}
+	pl.bins.sweep()
+	toolcheck.SetActivePrograms(pl.bins.active)
+	pl.host = plugins.NewHost(plugins.HostConfig{
+		Store: pl.store, Mail: c.mail, Tokens: pl.tokens,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
 		Clock: time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
+		StopReason:     moduleStopReason(p),
+		OnModuleState:  pl.moduleState,
+		LinkAgentBin:   pl.bins.link,
+		UnlinkAgentBin: pl.bins.unlink,
 	})
-	pluginAPI := plugins.NewAPI(pluginTokens, c.mail, log, func(plugin, action, detail string) {
+	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
 	})
 	// A letter to plugin:<name> wakes that plugin's inbox drainer.
-	c.mail.SetPluginWakeHook(pluginHost.WakePlugins)
-	return &pluginParts{store: pluginStore, host: pluginHost, api: pluginAPI}
+	c.mail.SetPluginWakeHook(pl.host.WakePlugins)
+	return pl
 }
 
 // managerParts are the loop manager, the stores it drives, and the registry
@@ -507,6 +522,8 @@ type managerParts struct {
 	maint           *maintenance.Service
 	reg             *registry.Registry
 	cctx            *registry.Ctx
+	// srv is the API server; serve binds its listeners.
+	srv *api.Server
 }
 
 // buildManager builds the loop manager and wires the mail hooks that need it.
@@ -523,6 +540,14 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 	var _ loop.GroupProvisioner = groupProv
 	c.mail.SetDeadlines(schedule.Deadlines{Store: schedStore})
+	// The registry is built first: the module gateway registers module
+	// commands in it, and the manager serves module agent routes through the
+	// gateway. The gateway asks the API server, built last, for its routes.
+	reg := commands.BuildRegistry()
+	serverRoutes := &lateRouteTaken{}
+	pl.modules = buildModules(proc, c, pl, reg, func() string {
+		return tasks.CustomerActor(tk.service.CustomerLogin()).Principal
+	}, serverRoutes.taken)
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
 	// every agent's iterations per its policy after the database backup.
@@ -566,11 +591,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Schedules: schedStore, Scripts: scriptStore, ScriptResults: scriptPublisher, Emit: c.hub.Emit, Proxy: px.proxy,
 		// `tariboy update` and `daemon restart` write the marker before they
 		// stop this daemon; then the next daemon adopts the script runs.
-		ScriptHandoff: func() bool {
-			_, err := os.Stat(p.HandoffMarker())
-			return err == nil
-		},
-		Groups: groupProv,
+		ScriptHandoff: handoffMarked(p),
+		ModuleRoutes:  pl.modules.gateway.ServeAgent,
+		Groups:        groupProv,
 		CodexApproval: func() string {
 			v, _, err := st.ConfigGet(harness.CodexApprovalConfigKey)
 			if err != nil {
@@ -609,6 +632,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 		},
 	})
+	pl.modules.api = newModuleAPI(c, pl, pl.modules, manager.ModuleRuntime, log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.
@@ -656,7 +680,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		WorkflowImages: tk.workflowImages.Store,
 		Operations:     operationRunner,
 	}
-	reg := commands.BuildRegistry()
 	cctx.Onboarding = &onboarding.Service{
 		DB: st, Catalog: stores.New(st, p.Base), Images: &image.Store{Dir: p.ImagesDir()},
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
@@ -666,9 +689,11 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			return callImageBuild(ctx, reg, cctx, selector, "onboarding")
 		},
 	}
+	srv := api.NewServer(reg, cctx)
+	serverRoutes.set(srv)
 	return &managerParts{
 		manager: manager, schedules: schedStore, scriptPublisher: scriptPublisher,
-		maint: maint, reg: reg, cctx: cctx,
+		maint: maint, reg: reg, cctx: cctx, srv: srv,
 	}
 }
 
@@ -746,9 +771,38 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	sources = append(sources, plugins.DiscoverBundled(ctx, proc.exeDir, proc.log)...)
 	for _, src := range sources {
 		host.RegisterBundled(src.Executable, src.Manifest)
-		if _, err := host.EnsureBundled(src.Executable, src.Manifest); err != nil {
-			proc.log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", err)
+	}
+	installBundled(host, sources, proc.log)
+}
+
+// installBundled installs every bundled source. A source that fails only
+// because a module it requires is not installed yet is retried after the
+// others, pass after pass, until a pass installs nothing more; so one bundled
+// module may require another whatever the directory order.
+func installBundled(host *plugins.Host, sources []plugins.BundledModule, log *slog.Logger) {
+	pending := sources
+	for len(pending) > 0 {
+		var waiting []plugins.BundledModule
+		failed := map[string]error{}
+		for _, src := range pending {
+			_, err := host.EnsureBundled(src.Executable, src.Manifest)
+			var ue api.UserError
+			if errors.As(err, &ue) && ue.Code == "requires_unmet" {
+				waiting = append(waiting, src)
+				failed[src.Manifest.Name] = err
+				continue
+			}
+			if err != nil {
+				log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", err)
+			}
 		}
+		if len(waiting) == len(pending) {
+			for _, src := range waiting {
+				log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", failed[src.Manifest.Name])
+			}
+			return
+		}
+		pending = waiting
 	}
 }
 
@@ -847,7 +901,7 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *task
 		return fmt.Errorf("open access log: %w", err)
 	}
 	stack.push("access-log", func() { accessLog.Close() })
-	srv := api.NewServer(mg.reg, mg.cctx)
+	srv := mg.srv
 	var stopOnce sync.Once
 	var stopErr error
 	stopAPI := func() error {
@@ -869,6 +923,11 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *task
 		return tasks.CustomerActor(tk.service.CustomerLogin())
 	})
 	srv.SetPluginAPI(pl.api)
+	// The gateway serves the operator routes of active modules; the module
+	// API is meant for the unix socket and sits behind the operator auth on
+	// the TCP and web listeners, like every other route.
+	srv.SetGateway(pl.modules.gateway)
+	srv.SetModuleAPI(pl.modules.api)
 	srv.SetAccessLog(slog.New(slog.NewJSONHandler(accessLog, nil)))
 	srv.SetExternalPlugins(plugins.ResolveInstalled(p.PluginsDir()))
 	srv.SetSupportBundleSource(supportbundle.Collector{

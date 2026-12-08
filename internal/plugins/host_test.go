@@ -826,7 +826,7 @@ func TestHostInstallFailureRestoresPreviousActiveVersion(t *testing.T) {
 	h.mu.Lock()
 	first := h.running["rollback"]
 	h.mu.Unlock()
-	h.stop("rollback")
+	h.stop("rollback", "")
 	<-first.done
 	logs := filepath.Join(h.cfg.PluginsDir, "rollback", "logs")
 	if err := os.RemoveAll(logs); err != nil {
