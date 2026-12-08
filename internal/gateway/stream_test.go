@@ -265,3 +265,61 @@ func TestQueryTokenOnlyForRequestsServedByTheStreamRoute(t *testing.T) {
 		}
 	}
 }
+
+// tailManifest is testManifest("demo") with a stream route that matches a
+// whole subtree: GET /api/demo/bob/ws/{rest...}.
+func tailManifest() plugins.Manifest {
+	m := testManifest("demo")
+	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/demo/bob/ws/{rest...}", Stream: true})
+	return m
+}
+
+// A request that the mux serves without a redirect gets the Origin check
+// whether or not its path looks clean, and ?token= is accepted for it.
+func TestStreamRouteWithWildcardTail(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	mod := hs.activate(t, tailManifest())
+	foreign := http.Header{"Origin": {"https://evil.example"}}
+	for _, path := range []string{"/api/demo/bob/ws/a/b", "/api/demo/bob/ws/"} {
+		rr := hs.do("GET", path, "", foreign)
+		if rr.Code != http.StatusForbidden || errorCode(t, rr.Body.Bytes()) != "forbidden_origin" {
+			t.Errorf("foreign origin GET %s = %d %s, want 403 forbidden_origin", path, rr.Code, rr.Body)
+		}
+	}
+	if calls := mod.Calls(); len(calls) != 0 {
+		t.Fatalf("the module was called: %+v", calls)
+	}
+	h := api.AuthMiddleware("sekret", hs.gw.StreamRoute, hs.h)
+	for _, path := range []string{"/api/demo/bob/ws/a/b?token=sekret", "/api/demo/bob/ws/?token=sekret"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+		if rr.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200 (Location %q)", path, rr.Code, rr.Header().Get("Location"))
+		}
+	}
+	// Encoded dot segments: the mux and URL.Path disagree about them. Whatever
+	// the mux does, the module must not be reached from a foreign Origin.
+	before := len(mod.Calls())
+	for _, path := range []string{"/api/demo/bob/ws/%2e%2e/x", "/api/demo/bob/ws/%2e/x", "/api/demo/bob/ws/..%2fx"} {
+		hs.do("GET", path, "", foreign)
+		if calls := mod.Calls(); len(calls) != before {
+			t.Errorf("GET %s with a foreign Origin reached the module: %+v", path, calls)
+		}
+	}
+}
+
+// A redirect of any kind never accepts ?token=: the Location repeats the query.
+func TestQueryTokenNotAcceptedForRedirects(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.activate(t, tailManifest())
+	h := api.AuthMiddleware("sekret", hs.gw.StreamRoute, hs.h)
+	for _, path := range []string{"/api/demo/bob/ws/a//b?token=sekret", "/api/demo/bob/ws/./x?token=sekret"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+		if rr.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s = %d, want 401 (Location %q)", path, rr.Code, rr.Header().Get("Location"))
+		}
+	}
+}
