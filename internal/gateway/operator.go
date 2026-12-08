@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -70,6 +71,14 @@ type routeTable struct {
 	mux *http.ServeMux
 	// stream holds the patterns of the raw routes declared with stream.
 	stream map[string]bool
+}
+
+// isStream reports whether r, matched to pattern, is served by a stream route:
+// the method is GET (a HEAD request also matches a GET pattern) and the path
+// is clean (for an unclean path the mux reports the pattern of the cleaned
+// path but answers with a redirect that repeats the query).
+func (t *routeTable) isStream(r *http.Request, pattern string) bool {
+	return t.stream[pattern] && r.Method == http.MethodGet && path.Clean(r.URL.Path) == r.URL.Path
 }
 
 // moduleAgentRoute is an agent route of an active module.
@@ -228,15 +237,29 @@ func (g *Gateway) agentRoutes() []moduleAgentRoute {
 }
 
 // ServeGateway serves r when it is a command or raw route of an active module
-// and reports whether it did; it writes nothing otherwise. It implements
-// api.Gateway.
+// and reports whether it did; it writes nothing otherwise.
 func (g *Gateway) ServeGateway(w http.ResponseWriter, r *http.Request) bool {
+	return g.ServeGuarded(w, r, func(bool) bool { return true })
+}
+
+// ServeGuarded serves r like ServeGateway, but calls before once the route is
+// matched and before the module is called, with whether the matched route is a
+// stream route (see StreamRoute). When before returns false the request is
+// over: ServeGuarded reports true and before has written the answer. The
+// decision and the serving use one route table, so a module activated
+// meanwhile cannot turn a request that before saw as plain into a stream.
+// It implements api.Gateway.
+func (g *Gateway) ServeGuarded(w http.ResponseWriter, r *http.Request, before func(stream bool) bool) bool {
 	t := g.routes.Load()
 	if t == nil {
 		return false
 	}
-	if _, pattern := t.mux.Handler(r); pattern == "" {
+	_, pattern := t.mux.Handler(r)
+	if pattern == "" {
 		return false
+	}
+	if !before(t.isStream(r, pattern)) {
+		return true
 	}
 	t.mux.ServeHTTP(w, r) // matches again to set the path values
 	return true
@@ -250,7 +273,7 @@ func (g *Gateway) StreamRoute(r *http.Request) bool {
 		return false
 	}
 	_, pattern := t.mux.Handler(r)
-	return t.stream[pattern]
+	return t.isStream(r, pattern)
 }
 
 // ServeHTTP is ServeGateway that answers 404 not_found for a route of no

@@ -75,9 +75,9 @@ func AuthMiddleware(token string, queryToken func(*http.Request) bool, next http
 		// ALONE also accept the bearer as a ?token= query param. Scoped to paths
 		// ending in "/events" or "/terminal", plus the exact Tasks socket route
 		// and the stream routes of active modules (queryToken), so no other
-		// route exposes a token-in-URL
-		// surface. accessLog logs only r.URL.Path (not the query), so the token is
-		// not logged; federated daemons must run over TLS (the token rides in the URL).
+		// route exposes a token-in-URL surface. accessLog logs only r.URL.Path
+		// (not the query), so the token is not logged; federated daemons must
+		// run over TLS (the token rides in the URL).
 		queryTokenRoute := strings.HasSuffix(r.URL.Path, "/events") ||
 			strings.HasSuffix(r.URL.Path, "/terminal") ||
 			r.URL.Path == "/api/tasks/ws" ||
