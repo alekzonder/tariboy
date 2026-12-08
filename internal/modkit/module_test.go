@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -206,7 +207,7 @@ func TestMainManifestArgumentPrintsManifest(t *testing.T) {
 
 // running is a module started with run.
 type running struct {
-	cfg    runConfig
+	cfg    ServeConfig
 	cancel context.CancelFunc
 	done   chan error
 }
@@ -214,13 +215,13 @@ type running struct {
 func startRun(t *testing.T, workdir string, start func(context.Context, Env) error) (*running, plugins.Handshake) {
 	t.Helper()
 	pr, pw := io.Pipe()
-	cfg := runConfig{name: "demo", socket: filepath.Join(testutil.ShortDir(t), "m.sock"), workdir: workdir,
-		daemonSocket: "/nonexistent", token: "tok", stdout: pw}
+	cfg := ServeConfig{Name: "demo", Socket: filepath.Join(testutil.ShortDir(t), "m.sock"), Workdir: workdir,
+		DaemonSocket: "/nonexistent", Token: "tok", Handshake: pw}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	r := &running{cfg: cfg, cancel: cancel, done: make(chan error, 1)}
 	go func() {
-		err := run(ctx, testModule(), start, cfg)
+		err := Serve(ctx, testModule(), start, cfg)
 		pw.Close()
 		r.done <- err
 	}()
@@ -239,30 +240,30 @@ func TestRunServesAndPrintsHandshake(t *testing.T) {
 		<-ctx.Done()
 		return nil
 	})
-	if hs.Name != "demo" || hs.Version != "1.2.3" || hs.ProtocolVersion != 2 || hs.Socket != r.cfg.socket || len(hs.Types) != 0 {
+	if hs.Name != "demo" || hs.Version != "1.2.3" || hs.ProtocolVersion != 2 || hs.Socket != r.cfg.Socket || len(hs.Types) != 0 {
 		t.Fatalf("handshake = %+v", hs)
 	}
 	if err := (plugins.Handshake{Name: "demo", ProtocolVersion: 2}).Validate(plugins.Manifest{Name: "demo", ProtocolVersion: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(r.cfg.socket); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(r.cfg.Socket); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket = %v %v", fi, err)
 	}
-	if err := plugins.NewClient(r.cfg.socket).Health(context.Background()); err != nil {
+	if err := plugins.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var out map[string]any
-	if err := plugins.NewClient(r.cfg.socket).Hook(context.Background(), "module.stop", modproto.StopRequest{Reason: "stop"}, &out); err != nil || out["stopped"] != "stop" {
+	if err := plugins.NewClient(r.cfg.Socket).Hook(context.Background(), "module.stop", modproto.StopRequest{Reason: "stop"}, &out); err != nil || out["stopped"] != "stop" {
 		t.Fatalf("hook = %v %v", out, err)
 	}
-	if env := <-started; env.Workdir != r.cfg.workdir || env.Core == nil {
+	if env := <-started; env.Workdir != r.cfg.Workdir || env.Core == nil {
 		t.Fatalf("env = %+v", env)
 	}
 	r.cancel()
 	if err := <-r.done; err != nil {
 		t.Fatalf("run = %v", err)
 	}
-	if _, err := net.Dial("unix", r.cfg.socket); err == nil {
+	if _, err := net.Dial("unix", r.cfg.Socket); err == nil {
 		t.Fatal("socket still accepts after Run returned")
 	}
 }
@@ -273,19 +274,19 @@ func TestRunSecondInstanceIsLocked(t *testing.T) {
 	first, _ := startRun(t, workdir, nil)
 	var printed bytes.Buffer
 	cfg := first.cfg
-	cfg.socket = filepath.Join(testutil.ShortDir(t), "second.sock")
-	cfg.stdout = &printed
-	err := run(context.Background(), testModule(), nil, cfg)
+	cfg.Socket = filepath.Join(testutil.ShortDir(t), "second.sock")
+	cfg.Handshake = &printed
+	err := Serve(context.Background(), testModule(), nil, cfg)
 	if !errors.Is(err, ErrLocked) {
 		t.Fatalf("second run = %v, want ErrLocked", err)
 	}
 	if printed.Len() != 0 {
 		t.Fatalf("second instance printed %q", printed.String())
 	}
-	if _, err := os.Stat(cfg.socket); err == nil {
+	if _, err := os.Stat(cfg.Socket); err == nil {
 		t.Fatal("second instance created its socket")
 	}
-	if err := plugins.NewClient(first.cfg.socket).Health(context.Background()); err != nil {
+	if err := plugins.NewClient(first.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatalf("first instance disturbed: %v", err)
 	}
 	first.cancel()
@@ -320,10 +321,10 @@ func TestRunReplacesStaleSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr, pw := io.Pipe()
-	cfg := runConfig{name: "demo", socket: sock, workdir: t.TempDir(), stdout: pw}
+	cfg := ServeConfig{Name: "demo", Socket: sock, Workdir: t.TempDir(), Handshake: pw}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, testModule(), nil, cfg) }()
+	go func() { done <- Serve(ctx, testModule(), nil, cfg) }()
 	if _, err := plugins.ReadHandshake(pr); err != nil {
 		t.Fatal(err)
 	}
@@ -333,9 +334,44 @@ func TestRunReplacesStaleSocket(t *testing.T) {
 	}
 }
 
+func TestServeWithoutHandshakeCallsOnListening(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(testutil.ShortDir(t), "m.sock")
+	var listening atomic.Int32
+	cfg := ServeConfig{Name: "demo", Socket: sock, Workdir: t.TempDir(),
+		OnListening: func() { listening.Add(1) }}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	startedAfterListening := make(chan bool, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, testModule(), func(ctx context.Context, _ Env) error {
+			startedAfterListening <- listening.Load() == 1
+			<-ctx.Done()
+			return nil
+		}, cfg)
+	}()
+	if !testutil.WaitFor(5*time.Second, func() bool { return len(startedAfterListening) > 0 }) {
+		t.Fatal("start never ran")
+	}
+	if !<-startedAfterListening {
+		t.Fatal("start ran before OnListening")
+	}
+	if err := plugins.NewClient(sock).Health(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Serve = %v", err)
+	}
+	if n := listening.Load(); n != 1 {
+		t.Fatalf("OnListening called %d times", n)
+	}
+}
+
 func TestRunRequiresEnvironment(t *testing.T) {
 	t.Parallel()
-	if err := run(context.Background(), testModule(), nil, runConfig{stdout: io.Discard}); err == nil {
+	if err := Serve(context.Background(), testModule(), nil, ServeConfig{Handshake: io.Discard}); err == nil {
 		t.Fatal("run without socket and workdir succeeded")
 	}
 }

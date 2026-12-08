@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"reflect"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -26,9 +27,20 @@ type Error struct {
 	Code string
 	// Msg is the human-readable message.
 	Msg string
+	// Data is written as error.details when it is not empty.
+	Data map[string]any
 }
 
 func (e Error) Error() string { return e.Code + ": " + e.Msg }
+
+// Is makes errors.Is match an Error that equals target field for field. Data
+// makes Error non-comparable, which would otherwise end the matching of a
+// package-level sentinel Error.
+func (e Error) Is(target error) bool {
+	t, ok := target.(Error)
+	return ok && e.Status == t.Status && e.Code == t.Code && e.Msg == t.Msg &&
+		(len(e.Data) == 0 && len(t.Data) == 0 || reflect.DeepEqual(e.Data, t.Data))
+}
 
 // WriteOK writes {"ok":true,"result":v} with status 200, the operator envelope.
 func WriteOK(w http.ResponseWriter, v any) {
@@ -36,7 +48,7 @@ func WriteOK(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": v})
 }
 
-// WriteError writes {"ok":false,"error":{"code","message"}}. An Error (or
+// WriteError writes {"ok":false,"error":{"code","message"[,"details"]}}. An Error (or
 // *Error) keeps its status, code and message; any other error is 500 internal
 // with a generic message, and is logged.
 func WriteError(w http.ResponseWriter, err error) {
@@ -55,10 +67,11 @@ func WriteError(w http.ResponseWriter, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(me.Status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ok":    false,
-		"error": map[string]any{"code": me.Code, "message": me.Msg},
-	})
+	errBody := map[string]any{"code": me.Code, "message": me.Msg}
+	if len(me.Data) > 0 {
+		errBody["details"] = me.Data
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": errBody})
 }
 
 // Identity returns the identity headers the daemon sets on a proxied request:
