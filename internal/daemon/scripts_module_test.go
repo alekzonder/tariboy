@@ -296,8 +296,13 @@ func TestCoreOnlyDaemon(t *testing.T) {
 	if code, body := unixCall(t, sock, "GET", "/tools/script/ls", ""); code != 503 || !strings.Contains(body, "module_unavailable") {
 		t.Fatalf("/tools/script/ls = %d %s, want 503 module_unavailable", code, body)
 	}
-	if code, body := unixCall(t, d.p.Socket(), "GET", "/api/agents/solo/scripts", ""); code != 404 {
-		t.Fatalf("script.ls = %d %s, want 404", code, body)
+	// With modules off the gateway never activates the scripts module: its
+	// command and raw routes are the server's plain unknown-route 404.
+	for _, path := range []string{"/api/agents/solo/scripts", "/api/agents/solo/script-runs/srun-solo-x/download"} {
+		code, body := unixCall(t, d.p.Socket(), "GET", path, "")
+		if code != 404 || !strings.Contains(body, `"code":"not_found"`) || !strings.Contains(body, "unknown route GET "+path) {
+			t.Fatalf("GET %s = %d %s, want 404 not_found unknown route", path, code, body)
+		}
 	}
 }
 
