@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
@@ -346,7 +347,7 @@ func TestStartAppliesPendingRemovalsBeforeAnyRun(t *testing.T) {
 func TestStartFailsWhenTheEventLogCannotBeRead(t *testing.T) {
 	t.Parallel()
 	core := newFakeCore()
-	core.eventsErr = []error{unreachableErr(t)}
+	core.eventsErr = []error{&modkit.CoreError{Status: http.StatusInternalServerError, Code: "internal", Msg: "internal error"}}
 	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
 	if err := m.Start(context.Background(), modkit.Env{Workdir: pendingWorkdir(t), Core: core}); err == nil {
 		t.Fatal("Start served without catching up on the event log")
@@ -358,6 +359,47 @@ func TestStartFailsWhenTheEventLogCannotBeRead(t *testing.T) {
 	}
 	if n := core.countCalls("Runtime worker"); n != 0 {
 		t.Fatalf("a run started: %d runtime requests", n)
+	}
+}
+
+// TestStartWaitsForAnUnreachableCore: the daemon starts its modules before
+// its socket listens, so an unreachable core during the catch-up is waited
+// for, and Start serves once the core answers.
+func TestStartWaitsForAnUnreachableCore(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.eventsErr = []error{unreachableErr(t), unreachableErr(t)}
+	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- m.Start(ctx, modkit.Env{Workdir: pendingWorkdir(t), Core: core}) }()
+	select {
+	case <-m.Ready():
+	case err := <-done:
+		t.Fatalf("Start = %v before serving, want it to wait for the core", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start never served")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Start = %v after the context ended", err)
+	}
+}
+
+// TestStartEndsCleanlyWhileWaitingForTheCore: a module stopped while it waits
+// for the core returns nil, not the end of its context as an error.
+func TestStartEndsCleanlyWhileWaitingForTheCore(t *testing.T) {
+	t.Parallel()
+	core := modkit.NewClient(filepath.Join(testutil.ShortDir(t), "missing.sock"), "token")
+	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := m.Start(ctx, modkit.Env{Workdir: pendingWorkdir(t), Core: core}); err != nil {
+		t.Fatalf("Start = %v, want nil once the context ended", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("Start took %s after its context ended", d)
 	}
 }
 

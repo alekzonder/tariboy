@@ -195,7 +195,8 @@ const eventsCursorKey = "events:cursor"
 // catches up on the event log, starts the supervisor, the result publisher
 // and the event loop, and serves until ctx ends. Then it stops them and
 // closes the store last. An error of the import or of the catch-up ends Start
-// before anything is served or run: an empty list or a reused id would follow
+// before anything is served or run (an unreachable core is waited for first,
+// see modkit.WaitForCore): an empty list or a reused id would follow
 // from serving without the legacy rows, and a schedule of an agent removed
 // while the module was down could fire for a new agent of the same name. A
 // module.stop hook that came before the supervisor started makes Start
@@ -210,15 +211,21 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.ImportLegacy(ctx, env.Core, ImportOptions{Log: m.cfg.Log}); err != nil {
-		return err
+	// The daemon starts its modules before its socket listens: the first
+	// core calls wait for it, up to modkit's bound.
+	if err := modkit.WaitForCore(ctx, func(ctx context.Context) error {
+		return st.ImportLegacy(ctx, env.Core, ImportOptions{Log: m.cfg.Log})
+	}); err != nil {
+		return startError(ctx, err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pub := NewPublisher(st, env.Core, m.cfg.Clock, m.cfg.Log)
 	sup := NewSupervisor(SupervisorConfig{Store: st, Core: env.Core, Self: self, Clock: m.cfg.Clock, Log: m.cfg.Log, OnResult: pub.Wake})
-	if err := m.drainEvents(ctx, env.Core, st, sup); err != nil {
-		return err
+	if err := modkit.WaitForCore(ctx, func(ctx context.Context) error {
+		return m.drainEvents(ctx, env.Core, st, sup)
+	}); err != nil {
+		return startError(ctx, err)
 	}
 	if m.stopReason() != "" {
 		return nil
@@ -255,6 +262,16 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	sup.Stop(m.stopReason())
 	wg.Wait()
 	return result
+}
+
+// startError is the result of a Start that ended before serving: nil when
+// ctx ended (the daemon stopped the module while it waited for the core or
+// imported), err otherwise.
+func startError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 func (m *Module) self() (string, error) {
