@@ -77,8 +77,8 @@ to this repository: an external module, in Go or any other language,
 implements the wire protocol on this page directly. A test in
 `internal/modkit` limits what a package under `internal/modules/` may import
 from the repository to `internal/modproto`, `internal/modkit`,
-`internal/scriptproto`, `internal/apischema`, `internal/migrate` and
-`internal/version`.
+`internal/scriptproto`, `internal/apischema`, `internal/migrate`, `internal/version` and other
+packages under `internal/modules/`.
 
 ## Manifest protocol 2
 
@@ -181,7 +181,7 @@ shortened.
 | `ui` | Reserved and ignored. |
 
 Route paths may not contain a `..` segment. The other protocol 1 fields
-(`operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
+(`commands`, `operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
 protocol 1 meaning.
 
 ### Commands
@@ -531,8 +531,8 @@ non-`null` value goes into the archive's `meta.json` under
 
 `agent.import` gets that value as `data`. `agent` is the restored name,
 `old_name` the name in the archive, and `agent_dir` the absolute directory of
-the restored agent. For an archive written before a table moved to the module,
-`legacy_tables` holds that agent's rows of the module's legacy tables, by table
+the restored agent. For an archive that contains rows of the module's legacy
+tables, `legacy_tables` holds that agent's rows of the module's legacy tables, by table
 name. On a restore with `--force`, the module replaces the data it holds for
 `agent`.
 
@@ -544,8 +544,8 @@ consistent copy of its data into it.
 
 ## Legacy table handover
 
-A table that the core owned before a feature moved into a core module is a
-**legacy table** of that module. The core's list is
+A **legacy table** of a core module is a table in `tariboyd.db` that holds
+data the module now owns. The core's list is
 `store.LegacyModuleTables`: the tables `scripts`, `script_runs` and
 `script_result_outbox` belong to the module `scripts`. A module may read a
 table only when its manifest's `legacy_tables` and this list both name it;
@@ -564,9 +564,9 @@ After that, `GET handover/{table}` returns `{"rows": [], "done": true}`. A
 failure between steps 2 and 3 is safe: at the next start the module sees its
 mark and only repeats step 3, which is idempotent.
 
-The core no longer reads, shows, runs or backs up the rows of a legacy table.
-It still deletes an agent's rows with the agent, and the tables stay in
-`tariboyd.db`.
+The core does not read, show, run or back up the rows of a legacy table. It
+deletes an agent's rows when the agent is removed with `remove` or `purge`
+and keeps them with `keep`. The tables stay in `tariboyd.db`.
 
 ## Agent programs
 
@@ -588,7 +588,8 @@ module executable into the version directory.
 `tariboy agent rm` lists the `agent_data` names of the installed and enabled
 modules after the core's entries, in module-name order: under `deleted` for
 `remove` and `--purge`, under `kept` for `keep`. The module itself deletes its
-rows when it reads the `agent.removed` event.
+rows when it reads the `agent.removed` event of a `remove` or `purge`, and
+keeps them for `keep`.
 
 ## Operating modules
 
@@ -621,7 +622,9 @@ keep a module's data: `plugin rm` deletes it.
 At each start, unless modules are off, the daemon:
 
 1. starts every enabled plugin and module that is installed;
-2. installs the plugins shipped beside the daemon executable: the Telegram
+2. installs the plugins shipped beside the daemon executable, in the directory
+   of the real file after symlinks are resolved, so a daemon started through
+   the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
    plugin when `tariboy-plugin-telegram` is there, and every regular,
    executable file named `tariboy-module-*`. For each file it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
@@ -682,7 +685,7 @@ error; the flag wins over the variable. With modules off:
   start;
 - agents have no module programs such as `tscripts` on their runtime `PATH`;
 - an agent backup fails with `module_unavailable` when an installed module
-  keeps agent data (see [Backup and restore](#backup-and-restore)).
+  declares the `agent.export` hook (see [Backup and restore](#backup-and-restore)).
 
 The CLI reads module commands from the manifests under `<base-dir>/plugins/`,
 so `tariboy --help` lists them while the daemon is down. With
@@ -696,7 +699,7 @@ modules (`make build-core`), disable the core modules, or run the daemon with
 
 | Case | Behavior |
 | --- | --- |
-| Backup; no installed module declares `agent.export` | As before: no `modules` section |
+| Backup; no installed module declares `agent.export` | The archive has no `modules` section |
 | Backup; a module that declares `agent.export` is enabled and running | Its `data` goes into `meta.json` under `modules.<module>` |
 | Backup; that module is disabled, not running, or held off by `--modules=off` | `409 module_unavailable`, naming the module and its state; no archive is left. Enable or remove the module, then back up again |
 | Backup; the hook fails | `400 backup_failed`, naming the module |
@@ -713,8 +716,9 @@ The core copy and the module copies are taken at different moments.
 
 ### Upgrading an installation with agent scripts
 
-Agent scripts were part of the core before the `scripts` module. At the first
-start of a version with the module:
+An installation whose `tariboyd.db` still holds rows of the legacy script
+tables that no module has taken over is upgraded at the first start of a
+version with the `scripts` module:
 
 1. The daemon installs and starts the bundled `scripts` module.
 2. The module takes the three script tables over through the
@@ -735,7 +739,8 @@ not see scripts or runs created since.
 
 - Modules have no frontend of their own. The Desktop UI is one bundle and the
   manifest's `ui` section is ignored. The **Scripts** tab calls the same HTTP
-  routes, which answer `404` on a host where the module does not run.
+  routes, which answer `404` on a host where the module is not active
+  (disabled, removed or modules off) and `503` while it crashed or restarts.
 - Only agent scripts are a module. Native Tasks, Goal, workflows, assessments,
   metrics, Stores, Compose and onboarding are part of the core, and Telegram is
   a protocol 1 plugin.

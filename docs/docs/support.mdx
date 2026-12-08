@@ -44,18 +44,21 @@ plugin stop working:
 2. Read the plugin's own log with `tariboy plugin logs NAME`, which is
    `<base-dir>/plugins/<name>/logs/plugin.log`, and `tariboyd.log` for
    warnings such as a leftover process that the daemon did not stop.
-3. A route that answers `503 module_unavailable` belongs to a module that is
-   installed but not running right now; it usually comes back by itself. A
-   `404` from a script route means the module is disabled or removed, or the
-   daemon runs with `--modules=off`. `tariboy plugin enable scripts` installs
-   and starts it again.
+3. An operator route that answers `503 module_unavailable` belongs to a
+   module that is active but not running right now; it usually comes back by
+   itself. A `404` from an operator script route means the module is disabled
+   or removed, or the daemon runs with `--modules=off`; `tscripts` then gets
+   `503 module_unavailable`, and `404 plugin_disabled` when the agent lacks
+   the `scripts` capability. `tariboy plugin enable scripts` installs and
+   starts the module again.
 4. To rule modules out, start an isolated daemon, or restart the daemon, with
    `--modules=off` (or `TARIBOY_MODULES=off`). The core then runs alone; see
    [Core-only mode](/docs/architecture/modules#core-only-mode).
 
 `tariboy daemon stop` waits up to 15 seconds while the modules stop; a daemon
 that takes longer is killed. An agent backup fails with `module_unavailable`
-while a module that holds the agent's data is installed but not running.
+while a module that declares the `agent.export` hook is installed but not
+running.
 
 Support bundles do not include plugin logs or module data under
 `<base-dir>/plugins/`.

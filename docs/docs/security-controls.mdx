@@ -275,7 +275,7 @@ limit what it gets from the core and what reaches it.
   daemon's environment, the agent's environment and the agent's secrets. Only
   a core module may hold it; an operator install of a manifest that declares it
   is `403 permission_denied`. The same holds for `mail.legacy_key_prefixes`
-  and `legacy_tables`. Today only the `scripts` module holds it.
+  and `legacy_tables`. The `scripts` module holds it.
 - **Identity headers.** The gateway sets `X-Tariboy-Caller`,
   `X-Tariboy-Principal`, and for an agent `X-Tariboy-Agent` and
   `X-Tariboy-Iteration`, after it removed every `X-Tariboy-*` header the client
@@ -296,7 +296,7 @@ limit what it gets from the core and what reaches it.
 - **Legacy table handover.** A module reads a core table only through the
   handover routes, only once, and only when the table is both in its manifest's
   `legacy_tables` and in the core's fixed list `store.LegacyModuleTables`
-  (today `scripts`, `script_runs` and `script_result_outbox` for the module
+  (`scripts`, `script_runs` and `script_result_outbox` for the module
   `scripts`). Any other table is `403 forbidden`. A module never opens
   `tariboyd.db`.
 - **Leftover processes.** At start, the daemon stops a process left on a

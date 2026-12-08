@@ -152,8 +152,8 @@ command would have stayed quiet forever. Exit `112` is reserved by the same
 protocol and is an ordinary failure for agent scripts.
 
 The former `--quiet-exit CODE` flag, and the `quiet_exit` request parameter
-behind it, are deprecated. The official Store skills no longer send it; the
-module still accepts it for one more release, and a later release removes it. A code other than `111` wraps the stored command in a nested `sh -c`
+behind it, are deprecated. The official Store skills do not send it; the
+module accepts it. A code other than `111` wraps the stored command in a nested `sh -c`
 that reports that code as `111`; the definition then shows the wrapped command.
 Schedules created before this change were rewritten the same way when the
 daemon was upgraded.
@@ -180,10 +180,10 @@ again. When the daemon is unreachable, the result waits in the outbox; a send
 the daemon refuses is retried with a growing delay. A result for a full inbox
 is stored dead by the mailbox and counts as sent.
 
-When the module reads the `agent.removed` event of an agent, it cancels the
-agent's runs and deletes its definitions, runs and outbox rows. This holds for
-every removal mode, `keep` included, because the module does not keep script
-data of a removed agent. An agent backup includes the agent's script data,
+When the module reads the `agent.removed` event of an agent removed with
+`remove` or `purge`, it cancels the agent's runs and deletes its definitions,
+runs and outbox rows. With `keep` (`compose down`) the module keeps the
+agent's script data. An agent backup includes the agent's script data,
 and a restore gives it back through the module; see
 [Backup and restore](/docs/architecture/modules#backup-and-restore). A
 restore with `--force` over an existing agent stops that agent's running
@@ -201,10 +201,9 @@ does not belong to the module. The wrapper writes the exit code of the command
 to the state file next to the run log. The next module process finds the run,
 waits for its end, and publishes `script.result` with the original exit code
 and status `succeeded` or `failed`. The log continues in the same file, and
-`cancel` works as before. A run that was `cancelling` before the restart is
-stopped by the new process and becomes `cancelled`. Runs started by
-`tariboy-shim __script-run` before the module existed are adopted the same
-way.
+`cancel` works on it. A run that was `cancelling` before the restart is
+stopped by the new process and becomes `cancelled`. Runs whose wrapper is
+`tariboy-shim __script-run` are adopted the same way.
 
 In these cases the run becomes `interrupted`:
 
@@ -238,9 +237,9 @@ the script's active slot during that window. A restart preserves the
 request. If the process is gone at the restart, the attempt becomes
 `cancelled`, not `interrupted`.
 
-**Upgrade.** An installation that ran scripts in the daemon before the module
-existed moves them into the module at its first start, with the same ids and
-result keys. See [Upgrading an installation with agent
+**Upgrade.** An installation whose `tariboyd.db` still holds script rows that
+no module has taken over gets them taken over by the module at its first
+start, with the same ids and result keys. See [Upgrading an installation with agent
 scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts).
 
 Removing an active definition, or one whose cancelled process has not exited
