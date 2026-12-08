@@ -94,7 +94,7 @@ const (
 const (
 	// CodeModuleUnavailable is answered with 503 when the module is down or hung.
 	CodeModuleUnavailable = "module_unavailable"
-	// CodeCursorExpired is answered with 410 when an event cursor is older than the kept log.
+	// CodeCursorExpired is answered with 410 when an event cursor is older than the kept log or ahead of the last issued seq.
 	CodeCursorExpired = "cursor_expired"
 	// CodeLaunchFailed is answered with 422 by agents/{name}/runtime when the
 	// agent exists but its launch cannot be built; error.details.agent_dir

@@ -274,6 +274,96 @@ func TestStartCleansUpAfterAnExpiredCursor(t *testing.T) {
 	}
 }
 
+// cursorAheadWorkdir makes a module database whose event cursor is cursor,
+// with a finished script of the agent gone.
+func cursorAheadWorkdir(t *testing.T, cursor string) string {
+	t.Helper()
+	workdir := t.TempDir()
+	st, err := OpenStore(filepath.Join(workdir, "scripts.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishedScript(t, st, "gone", "lost")
+	if cursor != "" {
+		if err := st.SetMeta(eventsCursorKey, cursor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	return workdir
+}
+
+// waitCursor waits until the module's saved event cursor is want.
+func waitCursor(t *testing.T, m *Module, want string) {
+	t.Helper()
+	var got string
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		_, _ = m.with(func(s *state) (any, error) {
+			got, _, _ = s.st.Meta(eventsCursorKey)
+			return nil, nil
+		})
+		return got == want
+	}) {
+		t.Fatalf("event cursor = %q, want %q", got, want)
+	}
+}
+
+// TestStartReconcilesACursorAheadOfTheLog: the daemon database went back to
+// an older copy, so the module's cursor is ahead of the log. The module
+// reconciles once against the agent list, removing the rows of an agent the
+// core no longer has, and reads the log from its start.
+func TestStartReconcilesACursorAheadOfTheLog(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.cursorRule = true
+	core.addAgent("alive", t.TempDir(), t.TempDir())
+	core.addEvent(modproto.Event{Seq: 1, Type: modproto.EventAgentRemoved, Agent: "old", TS: "2026-08-01T00:00:00Z",
+		Data: map[string]any{"name": "old", "mode": "keep"}})
+	core.addEvent(modproto.Event{Seq: 2, Type: modproto.EventAgentRemoved, Agent: "old", TS: "2026-08-01T00:00:00Z",
+		Data: map[string]any{"name": "old", "mode": "keep"}})
+	m, _ := startModule(t, core, cursorAheadWorkdir(t, "12"))
+	<-m.Ready()
+	waitCursor(t, m, "2")
+	_, _ = m.with(func(s *state) (any, error) {
+		if n := countAgentRows(t, s.st, "scripts", "gone"); n != 0 {
+			t.Errorf("scripts of the gone agent = %d, want 0", n)
+		}
+		return nil, nil
+	})
+	if n := core.countCalls("Agents"); n != 1 {
+		t.Fatalf("reconciliations = %d, want 1", n)
+	}
+}
+
+// TestStartCursorAheadOfAnEmptyLogDoesNotLoop: a cursor ahead of a log that
+// never had an event expires once and goes on from 0; a fresh module (cursor
+// 0, empty log) never expires.
+func TestStartCursorAheadOfAnEmptyLogDoesNotLoop(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, cursor string
+		reconciles   int
+	}{
+		{"ahead", "5", 1},
+		{"fresh", "", 0},
+	} {
+		core := newFakeCore()
+		core.cursorRule = true
+		m, _ := startModule(t, core, cursorAheadWorkdir(t, tc.cursor))
+		<-m.Ready()
+		if tc.cursor != "" {
+			waitCursor(t, m, "0")
+		}
+		// The follower polls the empty log meanwhile; a new event arrives.
+		core.addEvent(modproto.Event{Seq: 1, Type: modproto.EventAgentRemoved, Agent: "old", TS: "2026-08-01T00:00:00Z",
+			Data: map[string]any{"name": "old", "mode": "keep"}})
+		waitCursor(t, m, "1")
+		if n := core.countCalls("Agents"); n != tc.reconciles {
+			t.Fatalf("%s: reconciliations = %d, want %d", tc.name, n, tc.reconciles)
+		}
+	}
+}
+
 // TestStartFailsWhenTheImportFails: no serving before the legacy rows are in.
 func TestStartFailsWhenTheImportFails(t *testing.T) {
 	t.Parallel()

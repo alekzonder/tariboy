@@ -453,8 +453,9 @@ when retention is `0`:
   is written in the same transaction as the state change it describes
   (`agent.created`, `agent.removed` with mode `remove`, `keep` or `purge`).
   The table is not deleted with an agent, because `agent.removed` lives
-  there. A cursor older than the oldest kept row is answered `410
-  cursor_expired`.
+  there. A cursor older than the oldest kept row, or greater than the last
+  `seq` the log issued (after a restore of an older `tariboyd.db`), is
+  answered `410 cursor_expired`.
 - **Assessments** — `assessments` rows created before the cutoff, with their
   axes and violations by cascade. The run counts them as `assessments`. The
   category uses the general retention period and has no separate setting.
@@ -470,7 +471,9 @@ holds across system sleep; a slot noticed more than 15 minutes late — the
 daemon was down or the machine asleep — is skipped, not caught up.
 
 To restore, stop the daemon, replace `tariboyd.db` with a backup file (and
-remove any `tariboyd.db-wal` and `tariboyd.db-shm`), then start it again.
+remove any `tariboyd.db-wal` and `tariboyd.db-shm`), then start it again. A
+module whose event cursor is past the restored log reconciles its data with
+the agents of the restored database at its next read.
 
 ### Iteration retention
 

@@ -18,6 +18,23 @@ func TestEventsRouteBlankTypesMeansDeclaredTypes(t *testing.T) {
 	}
 }
 
+// A module with events.read and no declared event type reads an empty page,
+// whatever the log holds; it never reads every type.
+func TestEventsRouteNoDeclaredTypesReadsNothing(t *testing.T) {
+	t.Parallel()
+	for _, declared := range [][]string{nil, {}} {
+		a, tok, st := eventsAPI(t, declared)
+		addEvent(t, st, modproto.EventAgentRemoved, "a")
+		addEvent(t, st, modproto.EventAgentCreated, "b")
+		for _, q := range []string{"", "?types=", "?types=,", "?after=0&wait_s=0"} {
+			rr := call(a, "GET", "/api/module/v1/events"+q, tok, "")
+			if rr.Code != http.StatusOK || len(decodeEvents(t, rr.Body.Bytes())) != 0 {
+				t.Fatalf("declared %v, query %q: %d %s, want an empty page", declared, q, rr.Code, rr.Body)
+			}
+		}
+	}
+}
+
 func TestOpenAPIDocumentsEventsQuery(t *testing.T) {
 	t.Parallel()
 	raw, _ := json.Marshal(OpenAPI())

@@ -221,3 +221,40 @@ func TestCursorExpiredRule(t *testing.T) {
 		t.Fatalf("emptied, cursor 0: %v", err)
 	}
 }
+
+// A cursor ahead of the last issued seq (the daemon database was restored
+// from an older copy) is expired, with the first seq the log can return, so
+// the reader reconciles instead of waiting until seq catches up.
+func TestCursorAheadOfTheLogExpires(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := storetest.Open(t)
+	l := New(s)
+	// A fresh log: cursor 0 is valid, any later cursor is ahead of it.
+	var expired *ExpiredError
+	if _, err := l.Read(ctx, 7, nil, 10, 0); !errors.As(err, &expired) || expired.First != 1 {
+		t.Fatalf("fresh, cursor 7: %v, want expired with first 1", err)
+	}
+	if ev, err := l.Read(ctx, expired.First-1, nil, 10, 0); err != nil || len(ev) != 0 {
+		t.Fatalf("fresh, cursor first-1: %v, %v", ev, err)
+	}
+	for range 3 {
+		appendOne(t, s, "agent.created", "a")
+	}
+	if ev, err := l.Read(ctx, 3, nil, 10, 0); err != nil || len(ev) != 0 {
+		t.Fatalf("cursor 3 = last: %v, %v", ev, err)
+	}
+	if _, err := l.Read(ctx, 4, nil, 10, 0); !errors.As(err, &expired) || expired.First != 1 {
+		t.Fatalf("cursor 4: %v, want expired with first 1", err)
+	}
+	// An empty log after seq 3: first is 4, and cursor 3 (first - 1) reads.
+	if _, err := s.DB.Exec(`DELETE FROM module_events`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Read(ctx, 9, nil, 10, 0); !errors.As(err, &expired) || expired.First != 4 {
+		t.Fatalf("emptied, cursor 9: %v, want expired with first 4", err)
+	}
+	if ev, err := l.Read(ctx, expired.First-1, nil, 10, 0); err != nil || len(ev) != 0 {
+		t.Fatalf("emptied, cursor first-1: %v, %v", ev, err)
+	}
+}

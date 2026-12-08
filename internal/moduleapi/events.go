@@ -55,7 +55,7 @@ func (a *API) readEvents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 			if errors.As(err, &expired) {
 				details = map[string]any{"first_seq": expired.First}
 			}
-			api.WriteErrData(w, http.StatusGone, modproto.CodeCursorExpired, "the event cursor is older than the kept log", details)
+			api.WriteErrData(w, http.StatusGone, modproto.CodeCursorExpired, "the event cursor is outside the kept log", details)
 			return
 		}
 		if err != nil {
