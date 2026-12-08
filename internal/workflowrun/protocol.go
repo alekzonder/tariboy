@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -72,7 +72,7 @@ func Classify(kind tasks.RunKind, exit *int, timedOut bool, rawResult []byte, re
 	}
 
 	// A quiet watch run publishes nothing, so its result file is not read.
-	if kind == tasks.RunKindWatch && code == script.QuietExit {
+	if kind == tasks.RunKindWatch && code == scriptproto.QuietExit {
 		return Verdict{Kind: tasks.VerdictQuiet}
 	}
 
@@ -84,7 +84,7 @@ func Classify(kind tasks.RunKind, exit *int, timedOut bool, rawResult []byte, re
 			return failure("%v", err)
 		}
 		return classifySuccess(kind, res, declared)
-	case kind == tasks.RunKindCheck && code == script.RejectExit:
+	case kind == tasks.RunKindCheck && code == scriptproto.RejectExit:
 		if err != nil {
 			return failure("%v", err)
 		}
@@ -96,9 +96,9 @@ func Classify(kind tasks.RunKind, exit *int, timedOut bool, rawResult []byte, re
 			msg = defaultRejectMessage
 		}
 		return Verdict{Kind: tasks.VerdictReject, Message: msg}
-	case kind == tasks.RunKindCheck && code == script.QuietExit:
+	case kind == tasks.RunKindCheck && code == scriptproto.QuietExit:
 		return failure("exit %d is the quiet code and is not valid for a check", code)
-	case kind == tasks.RunKindWatch && code == script.RejectExit:
+	case kind == tasks.RunKindWatch && code == scriptproto.RejectExit:
 		return failure("exit %d is the reject code and is not valid for a watch script", code)
 	}
 	msg := "the script failed with exit " + strconv.Itoa(code)
@@ -321,8 +321,8 @@ func ProtocolEnv(v EnvValues) []string {
 		"TARIBOY_TASK_FILE":        v.TaskFile,
 		"TARIBOY_TASK_DIR":         v.TaskDir,
 		"TARIBOY_RESULT_FILE":      v.ResultFile,
-		"TARIBOY_QUIET_EXIT":       strconv.Itoa(script.QuietExit),
-		"TARIBOY_REJECT_EXIT":      strconv.Itoa(script.RejectExit),
+		"TARIBOY_QUIET_EXIT":       strconv.Itoa(scriptproto.QuietExit),
+		"TARIBOY_REJECT_EXIT":      strconv.Itoa(scriptproto.RejectExit),
 	}
 	if v.Outcome != "" {
 		pairs["TARIBOY_WORKFLOW_OUTCOME"] = v.Outcome

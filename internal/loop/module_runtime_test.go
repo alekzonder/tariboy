@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 )
 
 func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
@@ -35,7 +35,7 @@ func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
 	argv := []string{"sh", "-c", "echo hi"}
 
 	// What startScript computes for the same agent, through the shared helper.
-	want, err := buildAgentLaunch(&m.cfg, ag, l, secrets, l.Sock(), script.ProtocolEnv(), argv)
+	want, err := buildAgentLaunch(&m.cfg, ag, l, secrets, l.Sock(), scriptproto.ProtocolEnv(), argv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,13 +47,13 @@ func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
 		t.Fatalf("argv/cwd = %v %q, want %v %q", got.Argv, got.Cwd, want.Argv, want.Cwd)
 	}
 	// The module adds its own protocol variables, so none are present.
-	if wantEnv := want.Env[:len(want.Env)-len(script.ProtocolEnv())]; !slices.Equal(got.Env, wantEnv) {
+	if wantEnv := want.Env[:len(want.Env)-len(scriptproto.ProtocolEnv())]; !slices.Equal(got.Env, wantEnv) {
 		t.Fatalf("env differs from the script environment without protocol variables:\n got %v\nwant %v", got.Env, wantEnv)
 	}
 	if !slices.Contains(got.Env, "AGENT_TOKEN=t0k3n") || !slices.Contains(got.Env, "AGENT_ONLY=a") {
 		t.Fatalf("env misses the agent environment or secrets: %v", got.Env)
 	}
-	for _, kv := range script.ProtocolEnv() {
+	for _, kv := range scriptproto.ProtocolEnv() {
 		if slices.Contains(got.Env, kv) {
 			t.Fatalf("env carries the protocol variable %s", kv)
 		}
@@ -69,7 +69,7 @@ func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
 
 func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
 	m, as, _, _ := newManager(t, &fakeRunner{})
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		t.Setenv(name, "/baseline/"+name)
 	}
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
@@ -82,7 +82,7 @@ func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		if has(off.Env, name) {
 			t.Errorf("%s present without the tools socket", name)
 		}

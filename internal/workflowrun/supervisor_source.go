@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -37,7 +37,7 @@ type unrecordedSource struct {
 // A source run has no task, so it gets no task key, status, or snapshot.
 func SourceEnv(job tasks.SourceJob, workflowDir, sourceDir, resultFile string) []string {
 	return []string{
-		"TARIBOY_QUIET_EXIT=" + strconv.Itoa(script.QuietExit),
+		"TARIBOY_QUIET_EXIT=" + strconv.Itoa(scriptproto.QuietExit),
 		"TARIBOY_RESULT_FILE=" + resultFile,
 		"TARIBOY_SOURCE_DIR=" + sourceDir,
 		"TARIBOY_SOURCE_NAME=" + job.Source,

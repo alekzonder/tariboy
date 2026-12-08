@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -586,7 +586,7 @@ func (w *worker) prepare(job tasks.RunJob) (Spec, string) {
 
 // mergeEnv joins environment lists so that a later value replaces an earlier
 // one of the same name, keeping the order of first appearance, and drops the
-// variables in script.DaemonAccessEnv: a run never receives them, whatever its
+// variables in scriptproto.DaemonAccessEnv: a run never receives them, whatever its
 // baseline holds.
 func mergeEnv(lists ...[]string) []string {
 	values := map[string]string{}
@@ -605,7 +605,7 @@ func mergeEnv(lists ...[]string) []string {
 	}
 	out := make([]string, 0, len(order))
 	for _, name := range order {
-		if !contains(script.DaemonAccessEnv, name) {
+		if !contains(scriptproto.DaemonAccessEnv, name) {
 			out = append(out, name+"="+values[name])
 		}
 	}

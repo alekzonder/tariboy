@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/scriptnotify"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -148,7 +149,7 @@ func TestScriptRunLostAtRestartIsInterrupted(t *testing.T) {
 	}
 	statePath := strings.TrimSuffix(run.LogPath, ".log") + ".state"
 	if !testutil.WaitFor(5*time.Second, func() bool {
-		alive, _, _ := probeScriptState(statePath)
+		alive, _, _ := scriptproto.ProbeState(statePath)
 		return !alive
 	}) {
 		t.Fatal("killed wrapper still holds the state lock")
@@ -199,7 +200,7 @@ func TestScriptRunWithReusedPIDIsNotAdopted(t *testing.T) {
 				t.Fatalf("pid set=%v err=%v", set, err)
 			}
 			if withState {
-				state, err := createScriptState(filepath.Join(dir, run.ID+".state"))
+				state, err := scriptproto.CreateState(filepath.Join(dir, run.ID+".state"))
 				if err != nil {
 					t.Fatal(err)
 				}

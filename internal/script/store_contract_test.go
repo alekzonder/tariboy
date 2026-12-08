@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -61,9 +62,9 @@ func TestCreateScheduleWrapsOnlyADeprecatedQuietExit(t *testing.T) {
 		want  string
 	}{
 		{"no quiet exit", nil, "poll"},
-		{"the protocol code", intPtr(QuietExit), "poll"},
-		{"a legacy code", intPtr(2), LegacyQuietCommand("poll", 2)},
-		{"legacy code zero", intPtr(0), LegacyQuietCommand("poll", 0)},
+		{"the protocol code", intPtr(scriptproto.QuietExit), "poll"},
+		{"a legacy code", intPtr(2), scriptproto.LegacyQuietCommand("poll", 2)},
+		{"legacy code zero", intPtr(0), scriptproto.LegacyQuietCommand("poll", 0)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -125,7 +126,7 @@ func TestCompleteRunSuppressesOnlyTheQuietExitCode(t *testing.T) {
 		t.Fatalf("claim=%v err=%v", claimed, err)
 	}
 	finished := now.Add(10 * time.Second)
-	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(QuietExit), FinishedAt: finished.Format(time.RFC3339), LogPath: "/tmp/watch.log"}); err != nil {
+	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(scriptproto.QuietExit), FinishedAt: finished.Format(time.RFC3339), LogPath: "/tmp/watch.log"}); err != nil {
 		t.Fatal(err)
 	}
 	var outboxCount int
@@ -171,7 +172,7 @@ func TestOneShotQuietExitCodeStillPublishes(t *testing.T) {
 	if claimed, err := st.ClaimRun("alice", run.ID, now.Format(time.RFC3339), "/tmp/check.log"); err != nil || !claimed {
 		t.Fatalf("claim=%v err=%v", claimed, err)
 	}
-	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(QuietExit), FinishedAt: now.Add(time.Second).Format(time.RFC3339), LogPath: "/tmp/check.log"}); err != nil {
+	if _, err := st.CompleteRun("alice", run.ID, Completion{Status: RunFailed, ExitCode: intPtr(scriptproto.QuietExit), FinishedAt: now.Add(time.Second).Format(time.RFC3339), LogPath: "/tmp/check.log"}); err != nil {
 		t.Fatal(err)
 	}
 	var outboxCount int
@@ -319,7 +320,7 @@ func TestQuietRecurringRunKeepsItsSchedule(t *testing.T) {
 		t.Fatalf("claim=%v err=%v", claimed, err)
 	}
 	finished := now.Add(time.Second)
-	if _, err := st.CompleteRun("alice", first.ID, Completion{Status: RunFailed, ExitCode: intPtr(QuietExit), FinishedAt: finished.Format(time.RFC3339)}); err != nil {
+	if _, err := st.CompleteRun("alice", first.ID, Completion{Status: RunFailed, ExitCode: intPtr(scriptproto.QuietExit), FinishedAt: finished.Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.GetDefinition("alice", definition.ID)

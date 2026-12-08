@@ -1,4 +1,4 @@
-package shim
+package scriptproto
 
 import (
 	"encoding/json"

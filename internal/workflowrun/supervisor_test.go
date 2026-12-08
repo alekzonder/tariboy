@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
@@ -425,7 +425,7 @@ func envFile(t *testing.T, path string) map[string]string {
 
 func noToolsSocket(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		if _, ok := env[name]; ok {
 			t.Fatalf("%s reached the script", name)
 		}

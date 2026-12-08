@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/shim"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -16,8 +16,8 @@ func TestMain(m *testing.M) {
 		return
 	}
 	// The test binary stands in for tariboy-shim when a script run starts.
-	if len(os.Args) >= 3 && os.Args[1] == shim.ScriptRunMode && os.Args[2] == "--" {
-		if shim.RunScript(os.Args[3:]) != nil {
+	if len(os.Args) >= 3 && os.Args[1] == scriptproto.ScriptRunMode && os.Args[2] == "--" {
+		if scriptproto.RunScript(os.Args[3:]) != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)

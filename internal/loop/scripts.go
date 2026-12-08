@@ -21,7 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/harness"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/script"
-	"github.com/alekzonder/tariboy/internal/shim"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -72,11 +72,6 @@ func newScriptSupervisor(cfg *ManagerConfig, wg *sync.WaitGroup) *scriptSupervis
 	}
 }
 
-// scriptStatePath is the state file of the run whose log is logPath.
-func scriptStatePath(logPath string) string {
-	return strings.TrimSuffix(logPath, ".log") + ".state"
-}
-
 // scriptDeadline is the end of a run's timeout counted from its start, so a
 // run adopted after a restart keeps the deadline it had.
 func (s *scriptSupervisor) scriptDeadline(startedAt string) time.Time {
@@ -112,7 +107,7 @@ func (s *scriptSupervisor) terminateScriptProcess(key string, pid int) {
 		}
 		// A free lock means the wrapper is gone and its group may belong to
 		// someone else by now.
-		if alive, _, _ := probeScriptState(proc.statePath); alive {
+		if alive, _, _ := scriptproto.ProbeState(proc.statePath); alive {
 			logCleanup(s.cfg.Log, "kill script process group", syscall.Kill(-pid, syscall.SIGKILL), "run", key, "pid", pid)
 		}
 	})
@@ -136,8 +131,8 @@ func (s *scriptSupervisor) adoptRunningScripts() (map[string]bool, error) {
 			s.cfg.Log.Warn("script run not adopted", "agent", r.Agent, "run", r.ID, "err", err)
 			continue
 		}
-		statePath := scriptStatePath(logPath)
-		alive, state, err := probeScriptState(statePath)
+		statePath := scriptproto.StatePath(logPath)
+		alive, state, err := scriptproto.ProbeState(statePath)
 		if err != nil {
 			s.cfg.Log.Warn("script run not adopted", "agent", r.Agent, "run", r.ID, "err", err)
 			continue
@@ -173,7 +168,7 @@ func (s *scriptSupervisor) watchScripts() {
 	}
 	s.mu.Unlock()
 	for key, proc := range procs {
-		alive, state, err := probeScriptState(proc.statePath)
+		alive, state, err := scriptproto.ProbeState(proc.statePath)
 		if err != nil {
 			s.cfg.Log.Error("probe script run", "run", key, "err", err)
 		}
@@ -197,7 +192,7 @@ func (s *scriptSupervisor) watchScripts() {
 
 // scriptOutcome maps a wrapper's recorded state to the exit code and error
 // finishScript records.
-func scriptOutcome(state *shim.ScriptState, timedOut bool) (int, error) {
+func scriptOutcome(state *scriptproto.ScriptState, timedOut bool) (int, error) {
 	switch {
 	case timedOut:
 		return -1, context.DeadlineExceeded
@@ -239,7 +234,7 @@ func (s *scriptSupervisor) stopScripts() {
 	deadline := time.Now().Add(scriptCancelGrace)
 	for key, proc := range procs {
 		for {
-			if alive, _, _ := probeScriptState(proc.statePath); !alive {
+			if alive, _, _ := scriptproto.ProbeState(proc.statePath); !alive {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -360,7 +355,7 @@ func (s *scriptSupervisor) startScript(_ context.Context, ag agent.Agent, r scri
 	}
 	// The protocol variables go last: os/exec keeps the final value of a
 	// duplicated key, so an agent's own environment cannot redefine the protocol.
-	launch, err := buildAgentLaunch(s.cfg, ag, l, secrets, l.Sock(), script.ProtocolEnv(), []string{"sh", "-c", definition.Command})
+	launch, err := buildAgentLaunch(s.cfg, ag, l, secrets, l.Sock(), scriptproto.ProtocolEnv(), []string{"sh", "-c", definition.Command})
 	if err != nil {
 		s.finishScript(key, r, -1, err, logPath)
 		return
@@ -383,15 +378,15 @@ func (s *scriptSupervisor) startScript(_ context.Context, ag agent.Agent, r scri
 		s.finishScript(key, r, -1, err, logPath)
 		return
 	}
-	statePath := scriptStatePath(logPath)
-	state, err := createScriptState(statePath)
+	statePath := scriptproto.StatePath(logPath)
+	state, err := scriptproto.CreateState(statePath)
 	if err != nil {
 		s.finishScript(key, r, -1, err, logPath)
 		return
 	}
 	// The run is started through the tariboy-shim wrapper, which records the
 	// exit code for whichever daemon watches the run when it ends.
-	cmd := exec.Command(s.cfg.ShimBin, append([]string{shim.ScriptRunMode, "--"}, argv...)...)
+	cmd := exec.Command(s.cfg.ShimBin, append([]string{scriptproto.ScriptRunMode, "--"}, argv...)...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
@@ -787,8 +782,8 @@ func (s *scriptSupervisor) discardScriptLogs(moved []quarantinedScriptLog, logPa
 		}
 	}
 	for _, path := range logPaths {
-		if err := os.Remove(scriptStatePath(path)); err != nil && !os.IsNotExist(err) {
-			s.cfg.Log.Error("remove script state", "path", scriptStatePath(path), "err", err)
+		if err := os.Remove(scriptproto.StatePath(path)); err != nil && !os.IsNotExist(err) {
+			s.cfg.Log.Error("remove script state", "path", scriptproto.StatePath(path), "err", err)
 		}
 	}
 }
@@ -926,7 +921,7 @@ func agentScriptEnv(base []string, ag agent.Agent, l agentdir.Layout, secrets ma
 	out := env[:0]
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(script.DaemonAccessEnv, name) {
+		if !slices.Contains(scriptproto.DaemonAccessEnv, name) {
 			out = append(out, kv)
 		}
 	}
@@ -939,7 +934,7 @@ func GlobalShellEnv(baseDir string) ([]string, error) {
 	// The script sees none of the variables that reach the daemon API.
 	base := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(script.DaemonAccessEnv, name)
+		return slices.Contains(scriptproto.DaemonAccessEnv, name)
 	})
 	env, err := agentShellEnv(baseDir, "", baseDir, base)
 	if err != nil {

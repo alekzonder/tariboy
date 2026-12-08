@@ -39,6 +39,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/script"
 	"github.com/alekzonder/tariboy/internal/scriptnotify"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -221,8 +222,8 @@ func TestScriptSupervisorDeprecatedQuietExitTwoStaysQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = awaitScriptRun(t, st, "worker", r.ID, func(r script.Run) bool { return r.Status == script.RunFailed })
-	if r.ExitCode == nil || *r.ExitCode != script.QuietExit {
-		t.Fatalf("run=%#v, want the legacy exit 2 reported as %d", r, script.QuietExit)
+	if r.ExitCode == nil || *r.ExitCode != scriptproto.QuietExit {
+		t.Fatalf("run=%#v, want the legacy exit 2 reported as %d", r, scriptproto.QuietExit)
 	}
 	definition, err = st.GetDefinition("worker", definition.ID)
 	if err != nil {
@@ -256,8 +257,8 @@ func TestScriptSupervisorExportsTheQuietExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = awaitScriptRun(t, st, "worker", r.ID, func(r script.Run) bool { return r.Status == script.RunFailed })
-	if r.ExitCode == nil || *r.ExitCode != script.QuietExit {
-		t.Fatalf("run=%#v, want exit %d from $TARIBOY_QUIET_EXIT", r, script.QuietExit)
+	if r.ExitCode == nil || *r.ExitCode != scriptproto.QuietExit {
+		t.Fatalf("run=%#v, want exit %d from $TARIBOY_QUIET_EXIT", r, scriptproto.QuietExit)
 	}
 	definition, err = st.GetDefinition("worker", definition.ID)
 	if err != nil {
@@ -532,7 +533,7 @@ func TestStartScriptDoesNotLaunchCanceledPendingRecord(t *testing.T) {
 
 func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		t.Setenv(name, "/baseline/"+name)
 	}
 	t.Setenv("SCRIPT_RUNTIME_BASELINE", "base")
@@ -572,7 +573,7 @@ func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T
 			t.Fatalf("%s = %q, want %q", name, values[name], want)
 		}
 	}
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		if _, ok := values[name]; ok {
 			t.Fatalf("%s is present in the script runtime environment", name)
 		}
@@ -3624,7 +3625,7 @@ func TestGlobalShellEnvStopsAHangingScript(t *testing.T) {
 
 func TestGlobalShellEnvHidesDaemonAccessFromTheScript(t *testing.T) {
 	base := t.TempDir()
-	for _, name := range script.DaemonAccessEnv {
+	for _, name := range scriptproto.DaemonAccessEnv {
 		t.Setenv(name, "/daemon/"+name)
 	}
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"),

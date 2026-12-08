@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/internal/safefs"
-	"github.com/alekzonder/tariboy/internal/script"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -33,7 +33,7 @@ type sourceResult struct {
 // into a verdict. The result is accepted whole or not at all.
 func classifySource(code int, raw []byte, readErr error, declared Declared) Verdict {
 	switch {
-	case code == script.QuietExit:
+	case code == scriptproto.QuietExit:
 		return Verdict{Kind: tasks.VerdictQuiet}
 	case code != 0:
 		return failure("the script failed with exit %d", code)
