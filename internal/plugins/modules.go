@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -37,6 +38,37 @@ func (h *Host) Modules() []ModuleInfo {
 		}
 		_, running := h.RunningSocket(rec.Name)
 		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled, Running: running, Bundled: rec.Bundled})
+	}
+	return out
+}
+
+// AgentPrograms returns the agent programs of the installed and enabled
+// protocol 2 modules: program name to the file in the module's active version
+// directory, the target its link has while the module serves. With modules
+// off it returns none, since no module starts. A module whose manifest cannot
+// be read has none.
+func (h *Host) AgentPrograms() map[string]string {
+	out := map[string]string{}
+	if h.cfg.ModulesOff {
+		return out
+	}
+	recs, err := h.cfg.Store.List()
+	if err != nil {
+		h.cfg.Log.Warn("list modules", "err", err)
+		return out
+	}
+	for _, rec := range recs {
+		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 {
+			continue
+		}
+		dir := h.packageDir(rec)
+		m, err := LoadManifest(dir)
+		if err != nil {
+			continue
+		}
+		for _, bin := range m.AgentBins {
+			out[bin.Name] = filepath.Join(dir, bin.Exec)
+		}
 	}
 	return out
 }

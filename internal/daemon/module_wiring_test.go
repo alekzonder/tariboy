@@ -217,7 +217,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	if err := b.unlink("ttasks"); err != nil {
 		t.Fatal(err)
 	}
-	b.sweep()
+	b.sweep(nil)
 	if _, err := os.Lstat(filepath.Join(bin, "ttasks")); err != nil {
 		t.Fatalf("core link removed: %v", err)
 	}
@@ -251,11 +251,101 @@ func TestAgentBinsSweepRemovesRetiredCoreLink(t *testing.T) {
 		if err := os.Symlink(c.target, filepath.Join(bin, "tscripts")); err != nil {
 			t.Fatal(err)
 		}
-		b.sweep()
+		b.sweep(nil)
 		_, err := os.Lstat(filepath.Join(bin, "tscripts"))
 		if kept := err == nil; kept != c.kept {
 			t.Errorf("tscripts -> %s kept = %v, want %v", c.target, kept, c.kept)
 		}
+	}
+}
+
+// At daemon start the sweep keeps the link of a module that is going to
+// start, pointed at the file of its active version, and removes the link of a
+// module that is not: removed, disabled or held off by modules off (keep has
+// no entry for it), or whose program now belongs to another module.
+func TestAgentBinsSweepKeepsTheLinksOfEnabledModules(t *testing.T) {
+	t.Parallel()
+	p := paths.New(testutil.ShortDir(t))
+	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	file := func(module, version, name string) string {
+		path := filepath.Join(p.PluginsDir(), module, version, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	bin := filepath.Join(p.RuntimeDir(), "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]string{
+		"tsame":    file("same", "1.0.0", "tsame"),
+		"tupdated": file("updated", "1.0.0", "tupdated"),
+		"tgone":    file("gone", "1.0.0", "tgone"),
+		"tmoved":   file("first", "1.0.0", "tmoved"),
+		"tmissing": file("missing", "1.0.0", "tmissing"),
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := map[string]string{
+		"tsame":    links["tsame"],
+		"tupdated": file("updated", "2.0.0", "tupdated"),
+		"tmoved":   file("second", "1.0.0", "tmoved"),
+		"tmissing": filepath.Join(p.PluginsDir(), "missing", "2.0.0", "tmissing"),
+	}
+	b.sweep(keep)
+	for name, want := range map[string]string{"tsame": keep["tsame"], "tupdated": keep["tupdated"]} {
+		if got, err := os.Readlink(filepath.Join(bin, name)); err != nil || got != want {
+			t.Errorf("%s -> %q, %v; want %s", name, got, err, want)
+		}
+	}
+	for _, name := range []string{"tgone", "tmoved", "tmissing"} {
+		if _, err := os.Lstat(filepath.Join(bin, name)); !os.IsNotExist(err) {
+			t.Errorf("%s kept: %v", name, err)
+		}
+	}
+}
+
+// The link of an enabled core module survives a handoff restart of the
+// daemon, before its next life serves, pointing at the file of its version;
+// a daemon started with modules off removes it.
+func TestDaemonRestartKeepsTheLinkOfAnEnabledModule(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	mod, exeDir := writeBundledFakeModule(t, "")
+	first := startModuleDaemon(t, base, exeDir, Options{})
+	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
+	target, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first.stop()
+
+	// The module cannot serve during the next daemon's life.
+	if err := os.WriteFile(mod.block, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := startModuleDaemon(t, base, exeDir, Options{})
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatalf("after a restart tfake -> %q, %v; want %s", got, err, target)
+	}
+	second.stop()
+
+	startModuleDaemon(t, base, exeDir, Options{Modules: "off"})
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("modules off kept the link: %v", err)
 	}
 }
 

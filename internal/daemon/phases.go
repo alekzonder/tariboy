@@ -516,7 +516,6 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		store:  plugins.NewStore(c.st, time.Now),
 		bins:   newAgentBins(p, log),
 	}
-	pl.bins.sweep()
 	pl.host = plugins.NewHost(plugins.HostConfig{
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
@@ -526,6 +525,8 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		LinkAgentBin:   pl.bins.link,
 		UnlinkAgentBin: pl.bins.unlink,
 	})
+	// No module serves yet: keep only the links of the modules that start.
+	pl.bins.sweep(pl.host.AgentPrograms())
 	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
 	})
