@@ -2,21 +2,21 @@ package commands
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-func init() { typedCallSets["tasks"] = tasksTypedCalls }
+func init() { typedModuleCallSets["tasks"] = tasksTypedCalls }
 
 // tasksTypedCalls drives the native task routes the shared taskTypedCalls
 // table leaves out against the tasks golden fixture. Each mutation acts on its
 // own task with the revision read here, so the calls run in any order.
-func tasksTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func tasksTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	t.Helper()
 	c, svc := tasksFixture(t)
 	customer := tasks.CustomerActor("customer")
@@ -79,7 +79,7 @@ func tasksTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 	}
 	window := url.Values{"since": {tasksGoldenClock.Add(-time.Hour).Format(time.RFC3339)}, "until": {tasksGoldenClock.Add(time.Hour).Format(time.RFC3339)}}
 	agentWindow := url.Values{"since": window["since"], "until": window["until"], "agent": {"dev-a"}}
-	return c, []typedCall{
+	return tasksServer(t, c.Tasks, withTaskUsage(c.Store)).Handler(), []typedCall{
 		{"GET", "/api/task-queues", "/api/task-queues", nil},
 		{"POST", "/api/task-queues", "/api/task-queues", map[string]any{"prefix": "NEW", "name": "New"}},
 		{"GET", "/api/task-queues/{prefix}", "/api/task-queues/TYP", nil},

@@ -489,6 +489,8 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	}
 }
 
+// A fresh daemon has no installed plugin; the listing shows only the tasks
+// module, which the daemon serves in its own process.
 func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -523,8 +525,8 @@ func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 	if err := json.Unmarshal(raw, &listing); err != nil {
 		t.Fatal(err)
 	}
-	if listing.Count != 0 || len(listing.Plugins) != 0 {
-		t.Fatalf("fresh plugin list = %+v", listing)
+	if listing.Count != 1 || len(listing.Plugins) != 1 || listing.Plugins[0]["name"] != "tasks" {
+		t.Fatalf("fresh plugin list = %+v, want only the embedded tasks module", listing)
 	}
 }
 

@@ -65,9 +65,6 @@ type Deps struct {
 	GroupObserve func(member string, tail int) (map[string]any, error)
 	GroupLoop    func(member, action string) (map[string]any, error)
 	LoopControl  func(action string) (map[string]any, error)
-	// TaskAction is the native Tasks surface. The daemon binds the caller from
-	// this socket's Agent field; request bodies never carry identity.
-	TaskAction func(action string, body map[string]any) (any, error)
 	// AssessmentAction runs one /tools/assessment/<action> call (add, ls,
 	// show) as this agent. add is gated by the `assessments` capability; the
 	// reads are open to every agent. Nil yields unavailable.
@@ -204,13 +201,13 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /tools/status/set", s.gated("status", s.statusSet))
 
 	// Schedule surface (OPTIONAL plugin: gated). The /tools/script/ routes
-	// belong to the scripts module (imagecontract.ModuleCapabilityRoutes).
+	// belong to the scripts module and the /tools/tasks/ routes to the tasks
+	// module (imagecontract.ModuleCapabilityRoutes).
 	mux.HandleFunc("POST /tools/schedule/add", s.gated("schedule", s.scheduleAdd))
 	mux.HandleFunc("GET /tools/schedule/ls", s.gated("schedule", s.scheduleLs))
 	mux.HandleFunc("POST /tools/schedule/cancel", s.gated("schedule", s.scheduleCancel))
 	mux.HandleFunc("POST /tools/image/build", s.gated("image-creator", s.imageBuild))
 	mux.HandleFunc("POST /tools/goal/set", s.gated("goal", s.goalSet))
-	mux.HandleFunc("POST /tools/tasks/{action}", s.gated("tasks", s.nativeTaskAction))
 	mux.HandleFunc("POST /tools/assessment/add", s.gated("assessments", s.assessmentAdd))
 	mux.HandleFunc("GET /tools/assessment/ls", s.assessmentLs)
 	mux.HandleFunc("GET /tools/assessment/show/{id}", s.assessmentShow)
@@ -238,32 +235,6 @@ func (s *Server) goalSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.d.SetGoal(body.Key)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, result)
-}
-
-func (s *Server) nativeTaskAction(w http.ResponseWriter, r *http.Request) {
-	if s.d.TaskAction == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "native Tasks service is unavailable")
-		return
-	}
-	body := map[string]any{}
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	for _, key := range []string{"author", "actor", "customer", "principal_identity", "iteration", "iteration_id"} {
-		delete(body, key)
-	}
-	// `principal` is an action argument for `ask`, never caller identity. Keep it
-	// only for that action; scrub it everywhere else.
-	action := r.PathValue("action")
-	if action != "ask" {
-		delete(body, "principal")
-	}
-	result, err := s.d.TaskAction(action, body)
 	if err != nil {
 		s.fail(w, r, err)
 		return

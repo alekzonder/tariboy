@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/shim"
@@ -183,6 +184,12 @@ func (s *captureSpawner) envMap(t *testing.T) map[string]string {
 // messages and context, plus extra.
 func buildBasicImage(t *testing.T, dir string, extra ...string) {
 	t.Helper()
+	buildTestImage(t, dir, "basic", extra...)
+}
+
+// buildTestImage builds name:latest as buildBasicImage builds basic:latest.
+func buildTestImage(t *testing.T, dir, imageName string, extra ...string) {
+	t.Helper()
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "task.md"), []byte("BODY"), 0o600); err != nil {
 		t.Fatal(err)
@@ -201,18 +208,25 @@ func buildBasicImage(t *testing.T, dir string, extra ...string) {
 		skills = append(skills, imagefile.SkillEntry{Dir: skill})
 		plugins = append(plugins, imagefile.V2Plugin{Name: name})
 	}
-	launcher := filepath.Join(src, "skills", "loop", "scripts", "loop.sh")
-	if err := os.MkdirAll(filepath.Dir(launcher), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
+	// A capability with a launcher (loop, tasks) needs it in its skill.
+	for _, name := range append([]string{"loop"}, extra...) {
+		capability, ok := imagecontract.Builtin(name)
+		if !ok || capability.Launcher == "" {
+			continue
+		}
+		launcher := filepath.Join(src, "skills", name, capability.Launcher)
+		if err := os.MkdirAll(filepath.Dir(launcher), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st := &image.Store{Dir: dir}
 	if _, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2, Dir: src, Plugins: plugins, Skills: skills,
 		Prompts: []imagefile.PromptEntry{{File: "./task.md"}},
-	}, imagefile.ResolveRoots{}, image.Ref{Name: "basic", Tag: "latest"}, st, time.Now, nil); err != nil {
+	}, imagefile.ResolveRoots{}, image.Ref{Name: imageName, Tag: "latest"}, st, time.Now, nil); err != nil {
 		t.Fatal(err)
 	}
 }

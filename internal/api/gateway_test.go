@@ -173,7 +173,6 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 		{"GET", "/api/agent-states/ws"},
 		{"GET", "/api/operations/ws"},
 		{"GET", "/api/operations/{id}/log/download"},
-		{"GET", "/api/tasks/ws"},
 		{"POST", "/api/plugin/mail"},
 		{"POST", "/api/module/v1/mail/send"},
 		{"GET", "/api/module/v1/agents/{name}"},
@@ -183,6 +182,10 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 		if !srv.RouteTaken(r[0], r[1]) {
 			t.Errorf("RouteTaken(%s %s) = false before its setter ran", r[0], r[1])
 		}
+	}
+	// The Tasks socket route belongs to the tasks module.
+	if srv.RouteTaken("GET", "/api/tasks/ws") {
+		t.Error("RouteTaken(GET /api/tasks/ws) = true, want the route free for the tasks module")
 	}
 	srv.SetPluginAPI(http.NotFoundHandler())
 	srv.SetEventSource(nil)

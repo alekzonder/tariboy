@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -61,11 +58,7 @@ func TestPoolAndTriggerOperatorHTTPKeepsTypedRoutesWithoutWorkflowEngine(t *test
 	t.Parallel()
 	st := storetest.Open(t)
 	svc := tasks.NewService(st.DB, "customer", time.Now)
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Tasks: svc,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, svc)
 
 	resp, err := httpServer.Client().Get(httpServer.URL + "/api/openapi.json")
 	if err != nil {
@@ -177,13 +170,7 @@ func TestTasksHTTPDerivesCustomerScopesListsAndRejectsStaleRevision(t *testing.T
 	taskService := tasks.NewService(st.DB, "customer", func() time.Time {
 		return time.Date(2026, 7, 31, 14, 0, 0, 0, time.UTC)
 	})
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Store: st,
-		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Tasks: taskService,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, taskService)
 
 	status, env := taskRequest(t, httpServer.Client(), http.MethodPost,
 		httpServer.URL+"/api/task-queues", map[string]any{
@@ -271,11 +258,7 @@ func TestTasksHTTPFiltersStatusViewsBeforeBuildingTheResponse(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	svc := tasks.NewService(st.DB, "customer", time.Now)
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Tasks: svc,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, svc)
 	customer := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "VIEW", Name: "Views"}); err != nil {
 		t.Fatal(err)
@@ -330,13 +313,7 @@ func TestTasksHTTPExposesAndValidatesPriority(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	taskService := tasks.NewService(st.DB, "customer", time.Now)
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Store: st,
-		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Tasks: taskService,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, taskService)
 
 	status, env := taskRequest(t, httpServer.Client(), http.MethodPost,
 		httpServer.URL+"/api/task-queues", map[string]any{"prefix": "PRI", "name": "Priority"})
@@ -427,11 +404,7 @@ func TestTaskCreateAndUpdateAcceptPullRequestAndWaitCustomer(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	svc := tasks.NewService(st.DB, "customer", time.Now)
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{
-		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Tasks: svc,
-	})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, svc)
 
 	actor := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(t.Context(), actor, tasks.CreateQueueInput{Prefix: "PR", Name: "Pull requests"}); err != nil {
@@ -471,9 +444,7 @@ func TestTaskCreateAndUpdateAcceptPullRequestAndWaitCustomer(t *testing.T) {
 
 func TestTaskOpenAPIExposesCreateAndUpdatePullRequestAndWaitCustomer(t *testing.T) {
 	t.Parallel()
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	httpServer := httptest.NewServer(server.Handler())
-	t.Cleanup(httpServer.Close)
+	httpServer := tasksHTTPServer(t, nil)
 
 	resp, err := httpServer.Client().Get(httpServer.URL + "/api/openapi.json")
 	if err != nil {

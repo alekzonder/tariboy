@@ -26,8 +26,8 @@ import (
 
 // The API of a default installation is the core registry plus the commands
 // of the core modules. Tests that describe that API (the OpenAPI snapshot,
-// the typed responses) add the scripts module's manifest commands to
-// BuildRegistry; the module itself is served in-process where a test calls
+// the typed responses) add the scripts and tasks modules' manifest commands
+// to BuildRegistry; the module itself is served in-process where a test calls
 // its routes.
 
 // scriptsManifest is the scripts module's manifest as an installation reads
@@ -53,18 +53,20 @@ func scriptsManifest(t *testing.T) plugins.Manifest {
 func defaultRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := BuildRegistry()
-	cmds, groups, err := gateway.RegistryCommands(scriptsManifest(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, g := range groups {
-		if err := reg.RegisterGroup(g.Path, g.Summary); err != nil {
+	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t)} {
+		cmds, groups, err := gateway.RegistryCommands(m)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	for _, c := range cmds {
-		if err := reg.Register(c); err != nil {
-			t.Fatal(err)
+		for _, g := range groups {
+			if err := reg.RegisterGroup(g.Path, g.Summary); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range cmds {
+			if err := reg.Register(c); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return reg

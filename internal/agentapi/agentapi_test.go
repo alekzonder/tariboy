@@ -13,32 +13,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
-
-func TestNativeTasksActionReturnsErrorDataToTheAgent(t *testing.T) {
-	server := NewServer(Deps{
-		Agent: "alice", Plugins: []string{"whoami", "loop", "messages", "tasks"},
-		TaskAction: func(string, map[string]any) (any, error) {
-			return nil, &tasks.Error{Status: http.StatusConflict, Code: "workflow_managed", Msg: "managed",
-				Data: map[string]any{"status": "develop", "outcomes": []string{"ready"}}}
-		},
-	})
-	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest("POST", "/tools/tasks/done", bytes.NewBufferString(`{"key":"DEV-1"}`)))
-	var env struct {
-		Error struct {
-			Code    string         `json:"code"`
-			Details map[string]any `json:"details"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &env); err != nil {
-		t.Fatal(err)
-	}
-	if recorder.Code != http.StatusConflict || env.Error.Code != "workflow_managed" || env.Error.Details["status"] != "develop" {
-		t.Fatalf("status %d body %s", recorder.Code, recorder.Body.String())
-	}
-}
 
 func decode(t *testing.T, body []byte) (bool, map[string]any) {
 	t.Helper()
@@ -176,51 +151,6 @@ func TestGoalSetIsCapabilityGated(t *testing.T) {
 	server.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/tools/goal/set", bytes.NewBufferString(`{"key":"T-2"}`)))
 	if rr.Code != http.StatusNotFound || called != "T-2" {
 		t.Fatalf("disabled response=%d called=%q", rr.Code, called)
-	}
-}
-
-func TestNativeTasksActionIsCapabilityGatedAndScrubsForgedIdentity(t *testing.T) {
-	disabled := NewServer(Deps{
-		Agent: "alice", Plugins: []string{"whoami", "loop", "messages"},
-		TaskAction: func(string, map[string]any) (any, error) {
-			t.Fatal("disabled tasks action must not run")
-			return nil, nil
-		},
-	})
-	request := httptest.NewRequest("POST", "/tools/tasks/create",
-		bytes.NewBufferString(`{"queue":"TEST","title":"work","author":"user:forged"}`))
-	recorder := httptest.NewRecorder()
-	disabled.Handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("disabled status = %d; want 404", recorder.Code)
-	}
-
-	var gotAction string
-	var gotBody map[string]any
-	enabled := NewServer(Deps{
-		Agent: "alice", Plugins: []string{"whoami", "loop", "messages", "tasks"},
-		TaskAction: func(action string, body map[string]any) (any, error) {
-			gotAction, gotBody = action, body
-			return map[string]any{"key": "TEST-1", "author": "agent:alice"}, nil
-		},
-	})
-	request = httptest.NewRequest("POST", "/tools/tasks/create",
-		bytes.NewBufferString(`{
-			"queue":"TEST","title":"work",
-			"author":"user:forged","actor":"user:forged","customer":"user:forged","iteration_id":"forged"
-		}`))
-	recorder = httptest.NewRecorder()
-	enabled.Handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("enabled status = %d body=%s", recorder.Code, recorder.Body.String())
-	}
-	if gotAction != "create" || gotBody["queue"] != "TEST" {
-		t.Fatalf("action/body = %q/%v", gotAction, gotBody)
-	}
-	for _, forbidden := range []string{"author", "actor", "customer", "principal", "iteration_id"} {
-		if _, exists := gotBody[forbidden]; exists {
-			t.Fatalf("forged identity %q reached task service: %v", forbidden, gotBody)
-		}
 	}
 }
 

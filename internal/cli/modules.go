@@ -78,6 +78,13 @@ func installedModule(dir string) (plugins.Manifest, bool, error) {
 	return m, m.ProtocolVersion == modproto.ProtocolV2, nil
 }
 
+// RegisterModule registers the groups and commands of m, all or nothing. The
+// CLI registers a module the daemon serves in its own process (tasks), which
+// has no package on disk, this way.
+func RegisterModule(reg *registry.Registry, m plugins.Manifest) error {
+	return registerModule(reg, m)
+}
+
 // registerModule registers the groups and commands of m, all or nothing.
 func registerModule(reg *registry.Registry, m plugins.Manifest) error {
 	cmds, groups, err := gateway.RegistryCommands(m)

@@ -67,6 +67,8 @@ type process struct {
 	// modulesOff is the modules-off mode (--modules=off or
 	// TARIBOY_MODULES=off): no managed process starts.
 	modulesOff bool
+	// onTasksModule is Options.onTasksModule, a test-only seam.
+	onTasksModule func(plugins.EmbeddedEnv)
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -162,7 +164,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			return nil, err
 		}
 	}
-	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff}, nil
+	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule}, nil
 }
 
 // daemonExeDir is the directory of the daemon executable, where it finds
@@ -564,9 +566,10 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// gateway. The gateway asks the API server, built last, for its routes.
 	reg := commands.BuildRegistry()
 	serverRoutes := &lateRouteTaken{}
-	pl.modules = buildModules(proc, c, pl, reg, func() string {
-		return tasks.CustomerActor(tk.service.CustomerLogin()).Principal
-	}, serverRoutes.taken)
+	// The operator's principal is the customer login the core resolved at
+	// start; the tasks module takes the customer from it.
+	operator := tasks.CustomerActor(c.customerLogin).Principal
+	pl.modules = buildModules(proc, c, pl, reg, func() string { return operator }, serverRoutes.taken)
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
 	// every agent's iterations per its policy after the database backup.
@@ -923,7 +926,7 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 // serve binds the API listeners, then serves them and the AI proxy until ctx
 // ends or a server fails. On both paths every server is shut down and its
 // goroutine awaited before the workers, the manager and the store stop.
-func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, pl *pluginParts, mg *managerParts, stack *shutdownStack) error {
+func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts, stack *shutdownStack) error {
 	log, p := proc.log, proc.paths
 	var proxyServe, apiServe sync.WaitGroup
 	stack.push("ai-proxy", func() {
@@ -955,9 +958,6 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *task
 		}
 	})
 	srv.SetEventSource(c.hub)
-	srv.SetTasks(tk.hub, func() tasks.Actor {
-		return tasks.CustomerActor(tk.service.CustomerLogin())
-	})
 	srv.SetPluginAPI(pl.api)
 	// The gateway serves the operator routes of active modules. The module
 	// API is meant for the unix socket and checks each module's own token on

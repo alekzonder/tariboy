@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -213,19 +214,11 @@ type typedCall struct {
 func TestTypedResponsesMatchOpenAPI(t *testing.T) {
 	// Sequential: daemonTypedCalls sets PATH with t.Setenv through daemonFixture.
 	c, fc, ref, _ := agentsFixture(t)
-	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
-	c.Tasks = &workflowStub{TaskControl: svc}
 	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	httpServer := httptest.NewServer(api.NewServer(BuildRegistry(), c).Handler())
 	t.Cleanup(httpServer.Close)
-	if _, err := c.Store.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest) VALUES ('dev-a', 'basic:latest', 'digest')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
-		t.Fatal(err)
-	}
 	validator := newOpenAPIValidator(t, servedOpenAPI(t))
-	calls := append(agentTypedCalls(ref), taskTypedCalls()...)
+	calls := agentTypedCalls(ref)
 	called := map[string]bool{}
 	validateTypedCalls(t, httpServer, validator, calls, called, func(call typedCall) {
 		fc.live = ""
@@ -323,8 +316,21 @@ func agentTypedCalls(ref image.Ref) []typedCall {
 	}
 }
 
-func taskTypedCalls() []typedCall {
-	return []typedCall{
+func init() { typedModuleCallSets["tasks-workflow"] = taskWorkflowTypedCalls }
+
+// taskWorkflowTypedCalls serves the tasks module over the native Tasks
+// service with agent dev-a and queue FLOW; the workflow stub answers the
+// routes that need a workflow engine.
+func taskWorkflowTypedCalls(t *testing.T) (http.Handler, []typedCall) {
+	st := storetest.Open(t)
+	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest) VALUES ('dev-a', 'basic:latest', 'digest')`); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.NewService(st.DB, "customer", time.Now)
+	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
+		t.Fatal(err)
+	}
+	return tasksServer(t, &workflowStub{TaskControl: svc}).Handler(), []typedCall{
 		{"PATCH", "/api/task-queues/{queue}/pools/{pool}", "/api/task-queues/FLOW/pools/developers", map[string]any{"agents": []string{"dev-a"}, "revision": 0, "idempotency_key": "pool"}},
 		{"GET", "/api/task-queues/{queue}/pools/{pool}", "/api/task-queues/FLOW/pools/developers", nil},
 		{"GET", "/api/task-queues/{queue}/pools", "/api/task-queues/FLOW/pools", nil},

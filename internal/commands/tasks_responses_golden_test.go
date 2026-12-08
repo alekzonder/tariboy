@@ -58,10 +58,11 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 func TestTasksResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c, svc := tasksFixture(t)
+	callTask := taskCaller(t, tasksServer(t, c.Tasks, withTaskUsage(c.Store)))
 	recorder := newGoldenRecorder(t, tasksGoldenVolatile)
 	run := func(call tasksGoldenCall) any {
 		t.Helper()
-		value, err := h(t, call.path)(c, call.params)
+		value, err := callTask(call.path, call.params)
 		if err != nil {
 			t.Fatalf("%s: %v", call.label, err)
 		}
@@ -89,7 +90,7 @@ func TestTasksResponsesMatchGolden(t *testing.T) {
 	// the replacement exists before any response carries the key.
 	create := func(label, alias string, params registry.Params) string {
 		t.Helper()
-		value, err := h(t, "tasks.create")(c, params)
+		value, err := callTask("tasks.create", params)
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
@@ -170,7 +171,7 @@ func TestTasksResponsesMatchGolden(t *testing.T) {
 	if err := json.Unmarshal(raw, &bundleParam); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := h(t, "tasks.import")(target, registry.Params{"bundle": bundleParam})
+	imported, err := taskCaller(t, tasksServer(t, target.Tasks, withTaskUsage(target.Store)))("tasks.import", registry.Params{"bundle": bundleParam})
 	if err != nil {
 		t.Fatalf("tasks.import: %v", err)
 	}

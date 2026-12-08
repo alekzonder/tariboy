@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/loop"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/pricingcatalog"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -83,6 +84,9 @@ type Options struct {
 	// serve function of a server ("ai-proxy", "api", "web").
 	onShutdownStep func(name string)
 	serveHook      func(name string, serve func() error) func() error
+	// onTasksModule, a test-only seam, gets the environment the embedded tasks
+	// module is served with, once it serves.
+	onTasksModule func(plugins.EmbeddedEnv)
 }
 
 type workflowObservationReconciler interface {
@@ -225,9 +229,18 @@ func Run(ctx context.Context, o Options) error {
 	}
 	pl := buildPlugins(proc, c)
 	mg := buildManager(ctx, o, proc, c, tk, px, pl)
+	// The tasks module is registered before the plugins start and serves
+	// before the listeners bind. Its stop goes on the stack after the
+	// workers': it runs after the listeners close and before the task
+	// workers and the store stop.
+	stopTasks, err := startTasksModule(ctx, proc, c, tk, pl)
+	if err != nil {
+		return err
+	}
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
-	return serve(ctx, o, proc, c, tk, px, pl, mg, &stack)
+	stack.push("tasks-module", stopTasks)
+	return serve(ctx, o, proc, c, px, pl, mg, &stack)
 }
 
 const maxPricingDiagnosticSourceBytes = 256
