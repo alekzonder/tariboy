@@ -183,8 +183,8 @@ func startLegacyRun(t *testing.T, p paths.Paths, bins, agent, command string) le
 // the same base: the daemon starts its modules before its socket listens,
 // and the scripts module waits for the core instead of failing its start, so
 // no life of the second daemon's module exits with an error and none is
-// crash-restarted. The daemon's install of the bundled module at start may
-// hand the first life over to a second one; that life ends cleanly.
+// crash-restarted. The bundled module is unchanged, so the second daemon
+// starts it exactly once.
 func TestModuleFirstLifeServesOnDaemonRestart(t *testing.T) {
 	t.Parallel()
 	bins := scriptsModuleBinaries(t)
@@ -201,6 +201,9 @@ func TestModuleFirstLifeServesOnDaemonRestart(t *testing.T) {
 
 	second := startModuleDaemon(t, base, bins, Options{})
 	second.waitScriptsServed(t, "scripter")
+	// startModuleDaemon returns after the bundled install; a handover it
+	// started would show as a second life within this pause.
+	time.Sleep(500 * time.Millisecond)
 	all, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -209,8 +212,8 @@ func TestModuleFirstLifeServesOnDaemonRestart(t *testing.T) {
 	if strings.Contains(tail, "core unreachable") || strings.Contains(tail, "module: ") {
 		t.Fatalf("a module life of the second daemon failed:\n%s", tail)
 	}
-	if lives := strings.Count(tail, `"protocol_version":2`); lives < 1 || lives > 2 {
-		t.Fatalf("module lives of the second daemon = %d, want the start and at most the bundled install's handover:\n%s", lives, tail)
+	if lives := strings.Count(tail, `"protocol_version":2`); lives != 1 {
+		t.Fatalf("module lives of the second daemon = %d, want exactly one: the module is unchanged:\n%s", lives, tail)
 	}
 }
 

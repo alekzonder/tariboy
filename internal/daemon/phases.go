@@ -749,10 +749,16 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 	if proc.modulesOff {
 		log.Info("modules are off: no plugin or module starts")
 	} else {
+		// The bundled plugins are installed before the rest start: an unchanged
+		// one is left as it is, and a changed one (an update) starts as its new
+		// version, so StartAll never starts the version it replaces.
+		if err := pl.host.Prepare(ctx); err != nil {
+			log.Error("plugin host prepare", "err", err)
+		}
+		ensureBundled(ctx, proc, pl.host)
 		if err := pl.host.StartAll(ctx); err != nil {
 			log.Error("plugin host start", "err", err)
 		}
-		ensureBundled(ctx, proc, pl.host)
 	}
 	// StopAll cancels every supervisor + sink drainer and waits, so plugins
 	// stop and their outbox drains before the manager and the store (spec §13).

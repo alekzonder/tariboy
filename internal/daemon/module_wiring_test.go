@@ -324,9 +324,14 @@ func TestDaemonRestartKeepsTheLinkOfAnEnabledModule(t *testing.T) {
 	first := startModuleDaemon(t, base, exeDir, Options{})
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
-	target, err := os.Readlink(link)
-	if err != nil {
-		t.Fatal(err)
+	// The core links the program right after it activates the module.
+	var target string
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		var err error
+		target, err = os.Readlink(link)
+		return err == nil
+	}) {
+		t.Fatal("the serving module's program was never linked")
 	}
 	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -347,6 +352,65 @@ func TestDaemonRestartKeepsTheLinkOfAnEnabledModule(t *testing.T) {
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {
 		t.Fatalf("modules off kept the link: %v", err)
 	}
+}
+
+// A daemon start over the same base starts an unchanged core module once,
+// and after an update (a new version beside the daemon) spawns only the new
+// version: the installed old version is never started.
+func TestDaemonStartRunsOneLifeOfACoreModule(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	storetest.Seed(t, p.DB())
+	mod, exeDir := writeBundledFakeModule(t, "")
+	exe := filepath.Join(exeDir, "tariboy-module-fake")
+	original, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each executable records its build when it is spawned, before anything
+	// else, so a life that is stopped at once still shows.
+	build := func(name string) {
+		t.Helper()
+		script := strings.Replace(string(original), "#!/bin/sh\n", "#!/bin/sh\n[ \"$1\" = manifest ] || echo 'spawn "+name+"' >> '"+mod.log+"'\n", 1)
+		if err := os.WriteFile(exe, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(what string, want []string) {
+		t.Helper()
+		before := len(mod.records(t))
+		d := startModuleDaemon(t, base, exeDir, Options{})
+		waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+		time.Sleep(500 * time.Millisecond)
+		d.stop()
+		got := mod.records(t)[before:]
+		var lives []string
+		for _, r := range got {
+			switch {
+			case strings.HasPrefix(r, "spawn "), strings.HasPrefix(r, "hook module.stop"):
+				lives = append(lives, r)
+			}
+		}
+		if !slices.Equal(lives, want) {
+			t.Fatalf("%s: module records %v, want %v", what, got, want)
+		}
+	}
+	build("1.0.0")
+	// One life per daemon, ended by the daemon's own stop.
+	run("first start", []string{"spawn 1.0.0", "hook module.stop stop"})
+	run("unchanged restart", []string{"spawn 1.0.0", "hook module.stop stop"})
+
+	manifestPath := filepath.Join(filepath.Dir(mod.dir), "bundled.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, []byte(strings.Replace(string(raw), `"version": "1.0.0"`, `"version": "1.1.0"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build("1.1.0")
+	run("update", []string{"spawn 1.1.0", "hook module.stop stop"})
 }
 
 // link and unlink check the program name themselves: a name with a path
