@@ -37,6 +37,10 @@ type fakeCore struct {
 	mailErr []error
 	agents  []modproto.AgentView
 	events  []modproto.Event
+	// eventsErr are returned by the next Events calls, one per call;
+	// agentsErr, while set, is returned by Agents.
+	eventsErr []error
+	agentsErr error
 	// runtime is the launch environment per agent; Argv of the answer is the
 	// requested argv. runtimeErr, while set for an agent, is returned instead.
 	runtime     map[string]modproto.RuntimeResponse
@@ -55,6 +59,13 @@ func (f *fakeCore) addAgent(name, agentDir, cwd string) {
 	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + cwd}
 	f.runtime[name] = modproto.RuntimeResponse{Cwd: cwd, Env: env, AgentDir: agentDir}
+}
+
+// addEvent appends an event to the log the fake serves.
+func (f *fakeCore) addEvent(e modproto.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, e)
 }
 
 // setRuntimeErr makes Runtime of agent fail with err; nil clears it.
@@ -194,6 +205,9 @@ func (f *fakeCore) Agents(context.Context) ([]modproto.AgentView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("Agents")
+	if f.agentsErr != nil {
+		return nil, f.agentsErr
+	}
 	return append([]modproto.AgentView(nil), f.agents...), nil
 }
 
@@ -230,6 +244,11 @@ func (f *fakeCore) Events(_ context.Context, after int64, _ []string, _ time.Dur
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("Events")
+	if len(f.eventsErr) > 0 {
+		err := f.eventsErr[0]
+		f.eventsErr = f.eventsErr[1:]
+		return nil, err
+	}
 	var out []modproto.Event
 	for _, e := range f.events {
 		if e.Seq > after {

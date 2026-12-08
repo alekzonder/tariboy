@@ -86,7 +86,7 @@ func (s *Store) insertLegacyRows(table string, rows []map[string]any) error {
 		return err
 	}
 	for i, row := range rows {
-		if err := insertLegacyRow(tx, table, cols, row); err != nil {
+		if err := insertRow(tx, table, cols, row, true); err != nil {
 			return fmt.Errorf("row %d: %w", i, err)
 		}
 	}
@@ -123,10 +123,12 @@ func tableColumns(tx *sql.Tx, table string) ([]column, error) {
 	return cols, rows.Err()
 }
 
-// insertLegacyRow inserts one row by the module's columns. A key of the row
-// the module does not have is ignored. A module column missing from the row,
-// or NULL in the row for a NOT NULL column with a default, takes the default.
-func insertLegacyRow(tx *sql.Tx, table string, cols []column, row map[string]any) error {
+// insertRow inserts one row by the module's columns. A key of the row the
+// module does not have is ignored. A module column missing from the row, or
+// NULL in the row for a NOT NULL column with a default, takes the default.
+// With skipExisting a row whose primary key is there already is skipped;
+// otherwise it fails as a unique violation.
+func insertRow(tx *sql.Tx, table string, cols []column, row map[string]any, skipExisting bool) error {
 	var names, marks []string
 	var args []any
 	var key string
@@ -152,9 +154,14 @@ func insertLegacyRow(tx *sql.Tx, table string, cols []column, row map[string]any
 	if key == "" {
 		return errors.New("row has no primary key")
 	}
-	// ON CONFLICT on the primary key skips a row that is already there; unlike
-	// INSERT OR IGNORE it does not swallow a CHECK or NOT NULL violation.
-	_, err := tx.Exec(`INSERT INTO `+table+`(`+strings.Join(names, ",")+`) VALUES(`+strings.Join(marks, ",")+`) ON CONFLICT(`+key+`) DO NOTHING`, args...)
+	query := `INSERT INTO ` + table + `(` + strings.Join(names, ",") + `) VALUES(` + strings.Join(marks, ",") + `)`
+	if skipExisting {
+		// ON CONFLICT on the primary key skips a row that is already there;
+		// unlike INSERT OR IGNORE it does not swallow a CHECK or NOT NULL
+		// violation.
+		query += ` ON CONFLICT(` + key + `) DO NOTHING`
+	}
+	_, err := tx.Exec(query, args...)
 	return err
 }
 

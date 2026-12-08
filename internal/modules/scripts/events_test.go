@@ -1,0 +1,301 @@
+package scripts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
+)
+
+var (
+	beforeRemoval = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	removalTime   = time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
+	afterRemoval  = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+)
+
+// finishedScript creates a one-shot script of agent at the clock's time and
+// ends its run, so it has a definition, a run and an unpublished result.
+func finishedScript(t *testing.T, st *Store, agent, name string) Run {
+	t.Helper()
+	_, run, err := st.CreateOnce(agent, CreateOnce{Name: name, Description: "d", Command: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := 0
+	if _, err := st.CompleteRun(agent, run.ID, Completion{Status: RunSucceeded, ExitCode: &code}); err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func removalEvent(seq int64, agent, mode string, at time.Time) modproto.Event {
+	return modproto.Event{Seq: seq, Type: modproto.EventAgentRemoved, Agent: agent, TS: modkit.FormatTime(at),
+		Data: map[string]any{"name": agent, "mode": mode}}
+}
+
+func agentRowCounts(t *testing.T, st *Store, agent string) [3]int {
+	t.Helper()
+	return [3]int{countAgentRows(t, st, "scripts", agent), countAgentRows(t, st, "script_runs", agent),
+		countAgentRows(t, st, "script_result_outbox", agent)}
+}
+
+// TestRemovalEventDeletesOnlyOlderRows: remove and purge delete the agent's
+// rows created at or before the event; rows of an agent created again under
+// the same name after it, and rows of other agents, stay.
+func TestRemovalEventDeletesOnlyOlderRows(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"remove", "purge"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			hs := newHarness(t)
+			hs.clock.set(beforeRemoval)
+			old := finishedScript(t, hs.st, "worker", "old")
+			finishedScript(t, hs.st, "other", "other")
+			hs.clock.set(afterRemoval)
+			fresh := finishedScript(t, hs.st, "worker", "fresh")
+			m, sup := harnessModule(t, hs)
+			if err := m.onEvent(hs.st, sup, removalEvent(1, "worker", mode, removalTime)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := hs.st.GetRun("worker", old.ID); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("old run = %v", err)
+			}
+			if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{1, 1, 1} {
+				t.Fatalf("worker rows after removal = %v, want only the fresh ones", got)
+			}
+			if _, err := hs.st.GetRun("worker", fresh.ID); err != nil {
+				t.Fatalf("fresh run = %v", err)
+			}
+			if got := agentRowCounts(t, hs.st, "other"); got != [3]int{1, 1, 1} {
+				t.Fatalf("other rows = %v", got)
+			}
+			// The event again changes nothing.
+			if err := m.onEvent(hs.st, sup, removalEvent(1, "worker", mode, removalTime)); err != nil {
+				t.Fatal(err)
+			}
+			if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{1, 1, 1} {
+				t.Fatalf("worker rows after a repeat = %v", got)
+			}
+		})
+	}
+}
+
+// TestRemovalEventEndsARunningScript: the active run of a removed agent is
+// ended and its rows go.
+func TestRemovalEventEndsARunningScript(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.grace = scriptCancelGrace / 10
+	m, sup := harnessModule(t, hs)
+	run := hs.runUntilLogged(t, sup, "echo started; sleep 30", "started")
+	if err := m.onEvent(hs.st, sup, removalEvent(1, "worker", "remove", time.Now().Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.WaitFor(5*time.Second, func() bool { return !groupAlive(*run.PID) }) {
+		t.Fatal("the script of the removed agent still runs")
+	}
+	if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{} {
+		t.Fatalf("worker rows = %v", got)
+	}
+}
+
+// TestRemovalEventKeepModeKeepsEverything: compose down keeps the rows.
+func TestRemovalEventKeepModeKeepsEverything(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.clock.set(beforeRemoval)
+	finishedScript(t, hs.st, "worker", "old")
+	m, sup := harnessModule(t, hs)
+	for _, e := range []modproto.Event{removalEvent(1, "worker", "keep", removalTime), removalEvent(2, "worker", "", removalTime),
+		{Seq: 3, Type: modproto.EventAgentCreated, Agent: "worker", TS: modkit.FormatTime(removalTime)}} {
+		if err := m.onEvent(hs.st, sup, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{1, 1, 1} {
+		t.Fatalf("worker rows = %v", got)
+	}
+}
+
+// TestRemovalDeletesAResultThatOutlivedItsScript: a result whose script was
+// removed before it was sent goes with the agent.
+func TestRemovalDeletesAResultThatOutlivedItsScript(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	hs.clock.set(beforeRemoval)
+	run := finishedScript(t, hs.st, "worker", "old")
+	if err := hs.st.RemoveDefinition("worker", run.ScriptID); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{0, 0, 1} {
+		t.Fatalf("rows before = %v", got)
+	}
+	m, sup := harnessModule(t, hs)
+	if err := m.onEvent(hs.st, sup, removalEvent(1, "worker", "remove", removalTime)); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{} {
+		t.Fatalf("rows after = %v", got)
+	}
+}
+
+// TestExpiredCursorRemovesAgentsTheCoreNoLongerHas is Review Focus 3: after
+// cursor_expired the module removes the scripts of agents absent from the
+// core, and keeps the others.
+func TestExpiredCursorRemovesAgentsTheCoreNoLongerHas(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	finishedScript(t, hs.st, "worker", "kept")
+	finishedScript(t, hs.st, "gone", "lost")
+	m, sup := harnessModule(t, hs)
+	if err := m.onExpired(context.Background(), hs.core, hs.st, sup); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentRowCounts(t, hs.st, "gone"); got != [3]int{} {
+		t.Fatalf("rows of the gone agent = %v", got)
+	}
+	if got := agentRowCounts(t, hs.st, "worker"); got != [3]int{1, 1, 1} {
+		t.Fatalf("rows of the live agent = %v", got)
+	}
+	hs.core.mu.Lock()
+	hs.core.agentsErr = errors.New("core down")
+	hs.core.mu.Unlock()
+	if err := m.onExpired(context.Background(), hs.core, hs.st, sup); err == nil {
+		t.Fatal("onExpired ignored a failing agent list")
+	}
+}
+
+// startModule runs Start on a workdir with core until the test ends and
+// returns the module once it serves.
+func startModule(t *testing.T, core *fakeCore, workdir string) (*Module, chan error) {
+	t.Helper()
+	m := New(Config{Version: "0.116.0", Self: "/nonexistent/tariboy-module-scripts", Log: discardLog()})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- m.Start(ctx, modkit.Env{Workdir: workdir, Core: core}) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Start did not return after its context ended")
+		}
+	})
+	return m, done
+}
+
+// TestStartFollowsRemovalEvents: Start takes the legacy tables over, serves,
+// and applies a removal event from the core's log, saving the cursor.
+func TestStartFollowsRemovalEvents(t *testing.T) {
+	t.Parallel()
+	workdir := t.TempDir()
+	clock := &testClock{}
+	clock.set(beforeRemoval)
+	st, err := OpenStore(filepath.Join(workdir, "scripts.db"), clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishedScript(t, st, "worker", "old")
+	finishedScript(t, st, "other", "kept")
+	st.Close()
+
+	core := newFakeCore()
+	core.addAgent("other", t.TempDir(), t.TempDir())
+	core.addEvent(removalEvent(7, "worker", "purge", removalTime))
+	m, done := startModule(t, core, workdir)
+	select {
+	case <-m.Ready():
+	case err := <-done:
+		t.Fatalf("Start returned %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("module not ready")
+	}
+	for _, table := range legacyTables {
+		if !core.isDone(table) {
+			t.Fatalf("handover of %s not confirmed", table)
+		}
+	}
+	h := m.Handler()
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		_, env := callCommand(t, h, "script.ls", map[string]any{"name": "other"})
+		var list AgentScriptList
+		_ = jsonUnmarshal(env.Result, &list)
+		cursor := ""
+		_, _ = m.with(func(s *state) (any, error) {
+			cursor, _, _ = s.st.Meta(eventsCursorKey)
+			return nil, nil
+		})
+		return list.Count == 1 && cursor == "7"
+	}) {
+		t.Fatal("the removal event was not applied")
+	}
+	_, _ = m.with(func(s *state) (any, error) {
+		if got := agentRowCounts(t, s.st, "worker"); got != [3]int{} {
+			t.Errorf("worker rows = %v", got)
+		}
+		return nil, nil
+	})
+}
+
+// TestStartCleansUpAfterAnExpiredCursor: a cursor_expired answer makes Start
+// remove the rows of agents the core no longer has.
+func TestStartCleansUpAfterAnExpiredCursor(t *testing.T) {
+	t.Parallel()
+	workdir := t.TempDir()
+	st, err := OpenStore(filepath.Join(workdir, "scripts.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishedScript(t, st, "gone", "lost")
+	if err := st.SetMeta(eventsCursorKey, "3"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	core := newFakeCore()
+	core.eventsErr = []error{&modkit.CoreError{Status: 410, Code: modproto.CodeCursorExpired, Msg: "expired", FirstSeq: 40}}
+	m, _ := startModule(t, core, workdir)
+	<-m.Ready()
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		n := -1
+		_, _ = m.with(func(s *state) (any, error) {
+			n = countAgentRows(t, s.st, "script_result_outbox", "gone") + countAgentRows(t, s.st, "scripts", "gone")
+			return nil, nil
+		})
+		return n == 0
+	}) {
+		t.Fatal("the rows of the gone agent stayed")
+	}
+}
+
+// TestStartFailsWhenTheImportFails: no serving before the legacy rows are in.
+func TestStartFailsWhenTheImportFails(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.handoverErr["scripts"] = errors.New("core down")
+	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
+	err := m.Start(context.Background(), modkit.Env{Workdir: t.TempDir(), Core: core})
+	if err == nil {
+		t.Fatal("Start served without the legacy rows")
+	}
+	select {
+	case <-m.Ready():
+		t.Fatal("ready after a failed import")
+	default:
+	}
+	if status, env := callCommand(t, m.Handler(), "script.ls", map[string]any{"name": "worker"}); status != 503 {
+		t.Fatalf("ls = %d %+v", status, env.Error)
+	}
+}
+
+func jsonUnmarshal(raw []byte, v any) error {
+	if len(raw) == 0 {
+		return errors.New("empty")
+	}
+	return json.Unmarshal(raw, v)
+}
