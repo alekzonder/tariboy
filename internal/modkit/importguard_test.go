@@ -31,7 +31,7 @@ var allowedThirdParty = []string{
 }
 
 // dirExceptions are the further repository packages the files of one
-// directory under internal/modules (and its subdirectories) may import.
+// directory under internal/modules (not its subdirectories) may import.
 //
 // Transitional: the tasks module runs inside the daemon in stage 2 and is
 // handed the live task service; the list only shrinks and goes away when the
@@ -70,7 +70,9 @@ func checkImports(t *testing.T, root string) []string {
 }
 
 // moduleDir returns the directory directly below internal/modules that holds
-// file, or "" for a file outside a module directory.
+// file, or "" for a file outside such a directory: a file directly in
+// internal/modules or in a subdirectory of a module directory has no
+// directory exception.
 func moduleDir(file string) string {
 	abs, err := filepath.Abs(file)
 	if err != nil {
@@ -82,9 +84,9 @@ func moduleDir(file string) string {
 	if i < 0 {
 		return ""
 	}
-	dir, _, ok := strings.Cut(slashed[i+len(marker):], "/")
-	if !ok {
-		return "" // a file directly in internal/modules
+	dir, rest, ok := strings.Cut(slashed[i+len(marker):], "/")
+	if !ok || strings.Contains(rest, "/") {
+		return "" // directly in internal/modules, or below a module directory
 	}
 	return dir
 }
@@ -188,7 +190,7 @@ func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
 	}
 	for file, want := range map[string]string{
 		"/r/internal/modules/tasks/module.go":     "tasks",
-		"/r/internal/modules/tasks/sub/x.go":      "tasks",
+		"/r/internal/modules/tasks/sub/x.go":      "",
 		"/r/internal/modules/scripts/commands.go": "scripts",
 		"/r/internal/modules/x.go":                "",
 		"/r/internal/modkit/module.go":            "",
@@ -199,7 +201,7 @@ func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
 	}
 	root := t.TempDir()
 	src := "package x\n\nimport _ \"" + modulePath + "internal/tasks\"\n"
-	for _, dir := range []string{"tasks", "scripts", "other"} {
+	for _, dir := range []string{"tasks", "scripts", "other", filepath.Join("tasks", "sub")} {
 		d := filepath.Join(root, "internal", "modules", dir)
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -209,7 +211,7 @@ func TestImportGuardExceptionsStayInTheirDirectory(t *testing.T) {
 		}
 	}
 	bad := checkImports(t, filepath.Join(root, "internal", "modules"))
-	if len(bad) != 2 || strings.Contains(strings.Join(bad, "\n"), "tasks"+string(filepath.Separator)+"x.go") {
-		t.Fatalf("checkImports = %v, want the scripts and other files only", bad)
+	if len(bad) != 3 || strings.Contains(strings.Join(bad, "\n"), "tasks"+string(filepath.Separator)+"x.go") {
+		t.Fatalf("checkImports = %v, want the scripts, other and tasks/sub files only", bad)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -124,11 +125,31 @@ func TestCommandsReadNumbersAfterTheJSONHop(t *testing.T) {
 	}
 }
 
+// TestActivityPassesStoredTimeBoundsToUsage checks that Usage receives the
+// stored-format strings the core handed the AI usage filter: an absent bound
+// is "" and the zero instant is a bound, not an open one.
+func TestActivityPassesStoredTimeBoundsToUsage(t *testing.T) {
+	t.Parallel()
+	var gotSince, gotUntil string
+	h := New(Config{Version: "0.200.0", Control: newService(t),
+		Usage: func(_, s, u string) ([]Usage, error) { gotSince, gotUntil = s, u; return nil, nil }}).Handler()
+
+	mustCall(t, h, "tasks.activity", map[string]any{})
+	if gotSince != "" || gotUntil != "" {
+		t.Fatalf("absent bounds reached Usage as %q %q, want empty", gotSince, gotUntil)
+	}
+	mustCall(t, h, "tasks.activity", map[string]any{"until": "0001-01-01T00:00:00Z"})
+	want := store.FormatTime(time.Time{})
+	if want == "" || gotUntil != want || gotSince != "" {
+		t.Fatalf("zero until reached Usage as since %q until %q, want until %q", gotSince, gotUntil, want)
+	}
+}
+
 func TestActivityMergesUsageRows(t *testing.T) {
 	t.Parallel()
 	svc := newService(t)
 	var gotAgent string
-	var gotSince, gotUntil time.Time
+	var gotSince, gotUntil string
 	cfg := Config{Version: "0.200.0", Control: svc}
 	h := New(cfg).Handler()
 	mustCall(t, h, "tasks.queue.create", map[string]any{"prefix": "ACT", "name": "Activity"})
@@ -145,7 +166,7 @@ func TestActivityMergesUsageRows(t *testing.T) {
 		t.Fatalf("report without usage = %v", report)
 	}
 
-	cfg.Usage = func(agent string, s, u time.Time) ([]Usage, error) {
+	cfg.Usage = func(agent, s, u string) ([]Usage, error) {
 		gotAgent, gotSince, gotUntil = agent, s, u
 		return []Usage{{TaskKey: key, Agent: "alice", Iterations: 2, Requests: 3, Tokens: 40, CostUSD: 0.25,
 			FirstTS: "2026-01-01T00:00:00.000000000Z", LastTS: "2026-01-01T00:01:00.000000000Z"}}, nil
@@ -167,7 +188,7 @@ func TestActivityMergesUsageRows(t *testing.T) {
 	if len(agents) != 1 || agents[0].(map[string]any)["agent"] != "alice" || agents[0].(map[string]any)["requests"] != float64(3) {
 		t.Fatalf("agents = %v", report["agents"])
 	}
-	if gotAgent != "" || !gotSince.Equal(since) || !gotUntil.Equal(until) {
+	if gotAgent != "" || gotSince != store.FormatTime(since) || gotUntil != store.FormatTime(until) {
 		t.Fatalf("usage asked for %q %v %v", gotAgent, gotSince, gotUntil)
 	}
 	if report["since"] != since.Format("2006-01-02T15:04:05.000000000Z") {

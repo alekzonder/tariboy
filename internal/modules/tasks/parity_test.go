@@ -80,7 +80,13 @@ func contractOf(t *testing.T, c registry.Command, core bool) commandContract {
 	for _, a := range c.Args {
 		if core && a.Type == "" {
 			// The registry reads an untyped argument as a string; a manifest
-			// must name the type, so the module declares "string".
+			// must name the type, so the module declares "string". The
+			// difference shows in args[].type of registry.Tree(). The
+			// daemon's help skips these CLI-hidden commands, but
+			// "ttasks --help-json" (which un-hides the operator subset in
+			// internal/taskcli/routes.go) will print "type":"string"
+			// instead of "" once ttasks builds its registry from the
+			// module's commands.
 			a.Type = registry.String
 		}
 		if a.Schema != nil {
