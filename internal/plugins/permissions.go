@@ -3,26 +3,53 @@ package plugins
 import (
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
+// CoreMailSenders are the system:<component> senders the core's own code
+// sends mail as. No module may declare one of them in mail.senders.
+// TestCoreMailSendersCoverTheCoreCode scans the core code for system:<name>
+// literals and fails on one this list lacks.
+var CoreMailSenders = []string{
+	"system:budget",
+	"system:goal",
+	"system:proxy",
+	"system:schedule",
+	"system:tariboyd",
+	"system:tasks",
+	"system:workflow",
+}
+
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime permission, mail.legacy_key_prefixes and
-// legacy_tables. A bundled manifest passes. The error is an api.UserError
-// permission_denied with status 403 that names the field.
+// core may use: the agents.runtime permission, mail.senders,
+// mail.legacy_key_prefixes, legacy_tables and agent_bins. A bundled manifest
+// passes unless it declares a sender of the core (CoreMailSenders). The error
+// is an api.UserError permission_denied with status 403 that names the field
+// or the sender.
 func CheckPermissions(m Manifest, bundled bool) error {
+	for _, sender := range m.Mail.Senders {
+		if slices.Contains(CoreMailSenders, sender) {
+			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+				Msg: fmt.Sprintf("module %s may not use mail sender %s: the core sends as it", m.Name, sender)}
+		}
+	}
 	if bundled {
 		return nil
 	}
 	switch {
 	case m.HasPermission(modproto.PermAgentsRuntime):
 		return permissionDenied(m.Name, "permission "+modproto.PermAgentsRuntime)
+	case len(m.Mail.Senders) > 0:
+		return permissionDenied(m.Name, "mail.senders")
 	case len(m.Mail.LegacyKeyPrefixes) > 0:
 		return permissionDenied(m.Name, "mail.legacy_key_prefixes")
 	case len(m.LegacyTables) > 0:
 		return permissionDenied(m.Name, "legacy_tables")
+	case len(m.AgentBins) > 0:
+		return permissionDenied(m.Name, "agent_bins")
 	}
 	return nil
 }

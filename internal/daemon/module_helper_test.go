@@ -77,8 +77,9 @@ func fakeModuleMain() {
 }
 
 // fakeModuleManifest declares the operator command fake.ping (GET
-// /api/fake/ping), the agent route POST /tools/fake/ping of capability fake,
-// the agent program tfake and the module.stop hook.
+// /api/fake/ping), the agent route POST /tools/fake/ping of capability fake
+// and the module.stop hook. writeBundledFakeModule adds the agent program
+// tfake, which only a core module may ship.
 const fakeModuleManifest = `{
   "name": "fake", "version": "1.0.0", "protocol_version": 2, "exec": "run.sh",
   "capabilities": ["fake"],
@@ -90,7 +91,6 @@ const fakeModuleManifest = `{
     "groups": [{"path": "fake", "summary": "Fake module"}],
     "agent_routes": [{"method": "POST", "path": "/tools/fake/ping", "capability": "fake"}]
   },
-  "agent_bins": [{"name": "tfake", "exec": "bin/tfake"}],
   "hooks": ["module.stop"]
 }`
 
@@ -124,6 +124,42 @@ func writeFakeModule(t *testing.T) fakeModule {
 		}
 	}
 	return m
+}
+
+// writeBundledFakeModule puts the fake module, with manifest
+// (fakeModuleManifest when empty) and the agent program tfake, into a new
+// directory as tariboy-module-fake: a core module that a daemon started with
+// that directory as its executable directory discovers and installs. It
+// returns the module and the directory.
+func writeBundledFakeModule(t *testing.T, manifest string) (fakeModule, string) {
+	t.Helper()
+	m := writeFakeModule(t)
+	if manifest == "" {
+		manifest = fakeModuleManifest
+	}
+	bundled := strings.Replace(manifest, `"exec": "run.sh",`, `"exec": "tariboy-module-fake",`, 1)
+	bundled = strings.Replace(bundled, `"hooks":`, `"agent_bins": [{"name": "tfake", "exec": "bin/tfake"}],
+  "hooks":`, 1)
+	if !strings.Contains(bundled, "tariboy-module-fake") || !strings.Contains(bundled, "tfake") {
+		t.Fatal("fake manifest has no exec or hooks line to rewrite")
+	}
+	work := filepath.Dir(m.dir)
+	manifestPath := filepath.Join(work, "bundled.json")
+	exeDir := filepath.Join(work, "exe")
+	script := "#!/bin/sh\nif [ \"$1\" = manifest ]; then cat '" + manifestPath + "'; exit 0; fi\nexec '" + filepath.Join(m.dir, "run.sh") + "'\n"
+	for path, body := range map[string]string{
+		manifestPath: bundled,
+		filepath.Join(exeDir, "tariboy-module-fake"): script,
+		filepath.Join(exeDir, "bin", "tfake"):        "#!/bin/sh\necho fake\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return m, exeDir
 }
 
 func (m fakeModule) records(t *testing.T) []string {
