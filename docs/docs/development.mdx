@@ -225,9 +225,14 @@ To make the checks required on `main`, mark both job names, `backend-check` and
 The `backend-check` job uses three caches:
 
 - **apt packages.** `awalsh128/cache-apt-pkgs-action` restores the package
-  files on a cache hit and does not run `apt-get update`. On a miss, it
-  installs the packages and saves the cache. To rebuild the cache, increase
-  its `version` input.
+  files on a cache hit. On a miss, it installs the packages and saves the
+  cache. The job runs `sudo apt-get update` in a step before it, about five
+  seconds: the package index of a runner image goes stale between image
+  releases, a clean install from a stale index fails with `404`, and the
+  action saves that empty result as the cache, so `desktop-rust-check` fails
+  in `pkg-config` on every later run. `TestPullRequestsRunCheckGroupsAsParallelCachedJobs`
+  allows this one `apt-get` step and rejects any other. To rebuild the cache,
+  increase its `version` input.
 - **cargo.** `actions/cache` keeps the `desktop-rust-check` target directory
   (`~/.cache/tariboy/desktop-check-target`, the default of
   `TARIBOY_CARGO_CHECK_DIR`) and the cargo registry and git caches. The key
