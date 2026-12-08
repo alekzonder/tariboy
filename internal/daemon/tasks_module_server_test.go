@@ -1,7 +1,11 @@
 package daemon
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,4 +75,30 @@ func TestEmbeddedServerStopIsNotADeath(t *testing.T) {
 		t.Fatal("the stop the daemon asked for was reported as a death")
 	}
 	srv.markStopping() // a second stop is harmless
+}
+
+// downMarker records the modules MarkEmbeddedDown was called for.
+type downMarker struct{ names []string }
+
+func (m *downMarker) MarkEmbeddedDown(name string) { m.names = append(m.names, name) }
+
+// The death of the module server is logged as an error and marks the module
+// down in the host, which keeps its manifest active: its routes answer 503
+// module_unavailable instead of disappearing.
+func TestEmbeddedServerDeathMarksTheModuleDown(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	marker := &downMarker{}
+	srv := runEmbeddedServer(func() error { return errors.New("listener closed") })
+	srv.watch(embeddedDied(log, marker, "tasks"))
+	if !slices.Equal(marker.names, []string{"tasks"}) {
+		t.Fatalf("MarkEmbeddedDown calls = %v, want [tasks]", marker.names)
+	}
+	line := buf.String()
+	for _, want := range []string{`"level":"ERROR"`, `"msg":"embedded module server stopped"`, `"module":"tasks"`, `"err":"listener closed"`} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("log %q lacks %s", line, want)
+		}
+	}
 }

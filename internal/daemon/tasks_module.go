@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
@@ -76,14 +77,12 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
 	// A server that ends on its own is logged as an error and the module is
-	// withdrawn (StopEmbedded): plugin.ls shows it stopped, the gateway drops
-	// its routes, so an operator task route answers 404 not_found and an
-	// agent's /tools/tasks/ call 503 module_unavailable, until the daemon
-	// restarts.
-	go srv.watch(func(err error) {
-		proc.log.Error("embedded module server stopped", "scope", "tasks-module", "module", tasksmodule.Name, "err", err)
-		pl.host.StopEmbedded(tasksmodule.Name)
-	})
+	// marked down (MarkEmbeddedDown): its token is revoked and plugin.ls
+	// shows it stopped, but its manifest stays active in the gateway, so the
+	// operator task routes and an agent's /tools/tasks/ calls answer 503
+	// module_unavailable until the daemon restarts. The stop step still
+	// withdraws it.
+	go srv.watch(embeddedDied(proc.log, pl.host, tasksmodule.Name))
 	if proc.onTasksModule != nil {
 		proc.onTasksModule(env)
 	}
@@ -106,6 +105,19 @@ func taskUsage(st *store.Store) func(agent, since, until string) ([]tasksmodule.
 			})
 		}
 		return out, nil
+	}
+}
+
+// embeddedMarker is the part of the plugin host the watcher of an embedded
+// module server uses.
+type embeddedMarker interface{ MarkEmbeddedDown(name string) }
+
+// embeddedDied is the watcher's callback for the server of the embedded
+// module name: it logs the death as an error and marks the module down.
+func embeddedDied(log *slog.Logger, host embeddedMarker, name string) func(error) {
+	return func(err error) {
+		log.Error("embedded module server stopped", "scope", "tasks-module", "module", name, "err", err)
+		host.MarkEmbeddedDown(name)
 	}
 }
 
