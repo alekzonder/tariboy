@@ -117,6 +117,13 @@ test "$(readlink "$prefix/bin/ttasks")" = tariboy-tasks
 test -f "$prefix/bin/tbox" && test ! -L "$prefix/bin/tbox"
 test "$("$prefix/bin/tbox" --version)" = "$version"
 test ! -e "$tmp/foreign-ttasks/tariboy-tasks"
+# The scripts module is a file beside tariboyd with no link; install puts it
+# there and uninstall removes it with the rest.
+test -x "$prefix/bin/tariboy-module-scripts" && test ! -L "$prefix/bin/tariboy-module-scripts"
+echo "before uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
+HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
+echo "after uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
+test -z "$(ls -A "$prefix/bin")"
 
 seed_old
 install_server

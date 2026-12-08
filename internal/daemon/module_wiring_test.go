@@ -349,3 +349,38 @@ func TestEnsureBundledRetriesRequiredModules(t *testing.T) {
 		t.Error("delta installed without its required module")
 	}
 }
+
+// Leftover siblings from another version never stop the daemon: one whose
+// manifest requires a newer core, one that prints garbage and one that hangs
+// past the manifest timeout are logged and skipped, and a good sibling beside
+// them is still installed.
+func TestEnsureBundledSkipsStaleAndBrokenSiblings(t *testing.T) {
+	t.Parallel()
+	exeDir := t.TempDir()
+	writeBundledModule(t, exeDir, "good")
+	script := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(exeDir, "tariboy-module-"+name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script("newer", `echo '{"name":"newer","version":"1.0.0","protocol_version":2,"exec":"tariboy-module-newer","requires":{"core":">=999.0.0"}}'`+"\n")
+	script("garbage", "echo 'not json'\n")
+	script("hangs", "exec sleep 30\n")
+	st := storetest.Open(t)
+	ps := plugins.NewStore(st, nil)
+	host := plugins.NewHost(plugins.HostConfig{
+		Store: ps, Tokens: plugins.NewTokenRegistry(nil), PluginsDir: filepath.Join(t.TempDir(), "plugins"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ModulesOff: true, CoreVersion: "0.116.0",
+	})
+	proc := &process{log: slog.New(slog.NewTextHandler(io.Discard, nil)), exeDir: exeDir}
+	ensureBundled(context.Background(), proc, host)
+	if _, ok, err := ps.Get("good"); err != nil || !ok {
+		t.Fatalf("good sibling not installed: ok=%v err=%v", ok, err)
+	}
+	for _, name := range []string{"newer", "garbage", "hangs"} {
+		if _, ok, _ := ps.Get(name); ok {
+			t.Errorf("%s was installed", name)
+		}
+	}
+}

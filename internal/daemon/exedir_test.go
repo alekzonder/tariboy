@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,13 +33,13 @@ func TestResolvedExeDirFollowsTheManagedLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dir := resolvedExeDir(link)
+	dir := resolvedExeDir(link, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	want, err := filepath.EvalSymlinks(release)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dir != want {
-		t.Fatalf("resolvedExeDir(link) = %q, want %q", dir, want)
+		t.Fatalf("resolvedExeDir(link, slog.New(slog.NewTextHandler(io.Discard, nil))) = %q, want %q", dir, want)
 	}
 	found := plugins.DiscoverBundled(context.Background(), dir, nil)
 	if len(found) != 1 || found[0].Manifest.Name != "scripts" {
