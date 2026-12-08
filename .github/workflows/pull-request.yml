@@ -37,13 +37,19 @@ jobs:
 
       # desktop-rust-check compiles the Tauri crate, which links the native
       # GTK/WebKit libraries through pkg-config; smoke-contract needs ripgrep.
-      # On a cache hit the action restores the package files without
-      # apt-get update. Bump `version` to rebuild the cache.
+      # The package index of a runner image goes stale between image releases.
+      # A clean install from a stale index fails with 404 for superseded
+      # packages; the action then saves the empty result, and every later run
+      # restores it. So the index is refreshed first. Bump `version` to
+      # rebuild the cache.
+      - name: Refresh the package index
+        run: sudo apt-get update
+
       - name: Install check dependencies
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
           packages: ripgrep libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-          version: 1
+          version: 2
 
       - name: Read Rust toolchain version
         id: rust

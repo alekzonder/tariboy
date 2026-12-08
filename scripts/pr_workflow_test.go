@@ -43,7 +43,11 @@ const (
 	aptCacheAction  = "awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9"
 	cacheAction     = "actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830"
 	codexHarnessRun = "mkdir -p \"$RUNNER_TEMP/bin\"\nprintf '#!/bin/sh\\nexit 0\\n' > \"$RUNNER_TEMP/bin/codex\"\nchmod +x \"$RUNNER_TEMP/bin/codex\"\necho \"$RUNNER_TEMP/bin\" >> \"$GITHUB_PATH\"\n"
-	rustVersionRun  = "echo \"version=$(rustc --version | cut -d' ' -f2)\" >> \"$GITHUB_OUTPUT\"\n"
+	// The apt cache action installs from the package index of the runner image.
+	// A stale index fails the install with 404, and the action saves the empty
+	// result as the cache, so the job refreshes the index first.
+	aptIndexRun    = "sudo apt-get update"
+	rustVersionRun = "echo \"version=$(rustc --version | cut -d' ' -f2)\" >> \"$GITHUB_OUTPUT\"\n"
 )
 
 func TestPullRequestsRunCheckGroupsAsParallelCachedJobs(t *testing.T) {
@@ -81,8 +85,8 @@ func TestPullRequestsRunCheckGroupsAsParallelCachedJobs(t *testing.T) {
 			if step.Uses != "" && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(step.Uses) {
 				t.Errorf("job %s step %d uses %q, want a full commit SHA pin", name, i, step.Uses)
 			}
-			if strings.Contains(step.Run, "apt-get") {
-				t.Errorf("job %s step %d runs apt-get directly; use the apt package cache", name, i)
+			if strings.Contains(step.Run, "apt-get") && step.Run != aptIndexRun {
+				t.Errorf("job %s step %d runs apt-get directly; use the apt package cache (only %q is allowed)", name, i, aptIndexRun)
 			}
 		}
 	}
@@ -142,6 +146,7 @@ func checkBackendJob(t *testing.T, root string, job workflowJob) {
 		{Uses: checkoutAction},
 		{Uses: setupGoAction},
 		{Run: codexHarnessRun},
+		{Run: aptIndexRun},
 		{Uses: aptCacheAction},
 		{Run: rustVersionRun},
 		{Uses: cacheAction},
@@ -151,18 +156,18 @@ func checkBackendJob(t *testing.T, root string, job workflowJob) {
 	if got := job.Steps[1].With.GoVersionFile; got != "go.mod" {
 		t.Errorf("setup-go go-version-file = %q, want go.mod", got)
 	}
-	apt := job.Steps[3].With
+	apt := job.Steps[4].With
 	if got, want := strings.Fields(apt.Packages), []string{"ripgrep", "libwebkit2gtk-4.1-dev", "libxdo-dev", "libssl-dev", "libayatana-appindicator3-dev", "librsvg2-dev"}; !slices.Equal(got, want) {
 		t.Errorf("apt cache packages = %v, want %v", got, want)
 	}
 	if apt.Version == "" {
 		t.Error("apt cache has no version")
 	}
-	if job.Steps[4].ID != "rust" {
-		t.Errorf("rust version step id = %q, want rust", job.Steps[4].ID)
+	if job.Steps[5].ID != "rust" {
+		t.Errorf("rust version step id = %q, want rust", job.Steps[5].ID)
 	}
 
-	cargo := job.Steps[5].With
+	cargo := job.Steps[6].With
 	paths := strings.Fields(cargo.Path)
 	if len(paths) == 0 || paths[0] != cargoCheckDir(t, root) {
 		t.Errorf("cargo cache paths = %v, want the desktop-rust-check target %q first", paths, cargoCheckDir(t, root))
@@ -175,7 +180,7 @@ func checkBackendJob(t *testing.T, root string, job workflowJob) {
 	if !strings.Contains(cargo.RestoreKeys, "${{ steps.rust.outputs.version }}") {
 		t.Errorf("cargo cache restore-keys %q must stay within one Rust version", cargo.RestoreKeys)
 	}
-	checkStaticcheckCache(t, job.Steps[6])
+	checkStaticcheckCache(t, job.Steps[7])
 }
 
 // The staticcheck cache keeps the analysis of the standard library and the
