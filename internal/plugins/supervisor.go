@@ -170,6 +170,9 @@ const (
 	defaultHealthInterval   = 5 * time.Second
 	defaultStopGrace        = modproto.StopGrace
 	healthFailThreshold     = 3
+	// defaultMinUptime is how long a life must serve before its end resets
+	// the restart backoff.
+	defaultMinUptime = 30 * time.Second
 )
 
 // backoff is capped exponential: 500ms, 1s, 2s, 4s, ... capped at 30s.
@@ -222,12 +225,20 @@ type SupervisorConfig struct {
 	OnRunning func(running bool) error
 	// HookTimeout bounds the module.stop hook (default modproto.HookTimeout).
 	HookTimeout time.Duration
+	// MinUptime is how long a life must stay "running" before its end resets
+	// the restart backoff (default defaultMinUptime).
+	MinUptime time.Duration
 }
 
 // Supervisor is a per-plugin state machine. It owns no store/bus state; it
 // reports state changes through OnState (the host turns those into a store
 // update + a system:plugins bus event).
-type Supervisor struct{ cfg SupervisorConfig }
+type Supervisor struct {
+	cfg SupervisorConfig
+	// runningAt is when the current life reached "running". Only the Run
+	// goroutine touches it.
+	runningAt time.Time
+}
 
 func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	if cfg.Clock == nil {
@@ -253,6 +264,9 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	}
 	if cfg.HookTimeout <= 0 {
 		cfg.HookTimeout = modproto.HookTimeout
+	}
+	if cfg.MinUptime <= 0 {
+		cfg.MinUptime = defaultMinUptime
 	}
 	return &Supervisor{cfg: cfg}
 }
@@ -285,11 +299,13 @@ func (s *Supervisor) Run(ctx context.Context) {
 			// why). Restarting would only be refused again.
 			return
 		}
-		if reachedRunning {
-			// The life reached "running" (handshake ok + first health check
-			// passed), so it wasn't a startup crash loop. Reset the backoff
-			// counter so the NEXT restart starts from the floor instead of
-			// carrying a near-cap delay from earlier, unrelated failures.
+		if reachedRunning && s.cfg.Clock().Sub(s.runningAt) >= s.cfg.MinUptime {
+			// The life served for at least MinUptime, so it wasn't a crash
+			// loop. Reset the backoff counter so the NEXT restart starts from
+			// the floor instead of carrying a near-cap delay from earlier,
+			// unrelated failures. A shorter healthy life (a module whose
+			// socket answers /health before its start fails) keeps growing
+			// the delay.
 			attempt = 0
 		}
 		attempt++
@@ -316,9 +332,9 @@ const (
 
 // oneLife runs a single spawn→handshake→health cycle and returns why it
 // ended, plus whether the life ever reached the "running" state (handshake
-// ok + first health check passed). Run uses reachedRunning to reset the
-// backoff counter: a life that got healthy before failing again is not part
-// of a startup crash loop.
+// ok + first health check passed). Run uses reachedRunning and runningAt to
+// reset the backoff counter: a life that served for MinUptime before failing
+// again is not part of a crash loop.
 func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRunning bool) {
 	spec := s.cfg.Spec
 
@@ -361,6 +377,7 @@ func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRun
 	}
 	s.state("running", "")
 	reachedRunning = true
+	s.runningAt = s.cfg.Clock()
 	if s.cfg.OnRunning != nil {
 		if err := s.cfg.OnRunning(true); err != nil {
 			s.cfg.Log.Warn("module refused", "plugin", s.cfg.Name, "err", err)

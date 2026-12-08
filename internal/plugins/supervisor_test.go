@@ -193,7 +193,8 @@ func (r *sequencedRunner) Start(spec SpawnSpec, logw io.Writer) (ProcHandle, err
 // TestBackoffResetsAfterHealthyLife is FINDING 1: a plugin that crashes a few
 // times, then reaches "running" and stays healthy for a while before crashing
 // again, must restart at the backoff FLOOR, not at the grown value the early
-// crashes accumulated.
+// crashes accumulated. The clock moves a minute per reading, so the healthy
+// life outlasts the minimum uptime.
 func TestBackoffResetsAfterHealthyLife(t *testing.T) {
 	t.Parallel()
 	sock := filepath.Join(t.TempDir(), "p.sock")
@@ -221,12 +222,21 @@ func TestBackoffResetsAfterHealthyLife(t *testing.T) {
 		return ch
 	}
 
+	now := time.Unix(1_000_000, 0)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(time.Minute)
+		return now
+	}
+
 	sup := NewSupervisor(SupervisorConfig{
 		Name: "echo", Manifest: m,
 		Spec:             SpawnSpec{Name: "echo", Socket: sock},
 		Runner:           r,
 		Client:           NewClient(sock),
 		OnState:          func(string, map[string]any) {},
+		Clock:            clock,
 		After:            fakeAfter,
 		Log:              discardLog,
 		HandshakeTimeout: handshakeTimeout,

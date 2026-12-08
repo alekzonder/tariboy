@@ -179,6 +179,41 @@ func startLegacyRun(t *testing.T, p paths.Paths, bins, agent, command string) le
 	return r
 }
 
+// TestModuleFirstLifeServesOnDaemonRestart restarts an isolated daemon over
+// the same base: the daemon starts its modules before its socket listens,
+// and the scripts module waits for the core instead of failing its start, so
+// no life of the second daemon's module exits with an error and none is
+// crash-restarted. The daemon's install of the bundled module at start may
+// hand the first life over to a second one; that life ends cleanly.
+func TestModuleFirstLifeServesOnDaemonRestart(t *testing.T) {
+	t.Parallel()
+	bins := scriptsModuleBinaries(t)
+	base := newModuleBase(t)
+	first := startModuleDaemon(t, base, bins, Options{})
+	first.createAgent(t, "scripter", "context")
+	first.waitScriptsServed(t, "scripter")
+	first.stop()
+	logPath := filepath.Join(first.p.PluginsDir(), "scripts", "logs", "plugin.log")
+	before, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := startModuleDaemon(t, base, bins, Options{})
+	second.waitScriptsServed(t, "scripter")
+	all, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := string(all[len(before):])
+	if strings.Contains(tail, "core unreachable") || strings.Contains(tail, "module: ") {
+		t.Fatalf("a module life of the second daemon failed:\n%s", tail)
+	}
+	if lives := strings.Count(tail, `"protocol_version":2`); lives < 1 || lives > 2 {
+		t.Fatalf("module lives of the second daemon = %d, want the start and at most the bundled install's handover:\n%s", lives, tail)
+	}
+}
+
 // TestUpgradeHandsScriptsOver starts the new daemon on the data of an older
 // one: legacy rows in the core tables, a script run still going under the old
 // tariboy-shim wrapper, and the old daemon's tscripts link. The bundled module
