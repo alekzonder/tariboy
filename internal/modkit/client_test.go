@@ -183,3 +183,20 @@ func TestIsUnreachable(t *testing.T) {
 		t.Fatal("IsUnreachable true for a non-transport error")
 	}
 }
+
+// error.details of an answer reaches CoreError.Details; first_seq stays in
+// FirstSeq too.
+func TestCoreErrorCarriesDetails(t *testing.T) {
+	t.Parallel()
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"launch_failed","message":"load agent secrets: x","details":{"agent_dir":"/a","first_seq":4}}}`)
+	}))
+	_, err := NewClient(sock, "t").Runtime(context.Background(), "alice", modproto.RuntimeRequest{Argv: []string{"true"}})
+	var ce *CoreError
+	if !errors.As(err, &ce) || ce.Status != 422 || ce.Code != modproto.CodeLaunchFailed || ce.Msg != "load agent secrets: x" ||
+		ce.Details["agent_dir"] != "/a" || ce.FirstSeq != 4 {
+		t.Fatalf("err = %#v", err)
+	}
+}

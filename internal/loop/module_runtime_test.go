@@ -9,6 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 )
 
@@ -106,5 +107,30 @@ func TestModuleRuntimeErrors(t *testing.T) {
 	}
 	if _, err := m.ModuleRuntime("worker", nil, false); err == nil || errors.Is(err, agent.ErrNotFound) {
 		t.Fatalf("empty argv error = %v", err)
+	}
+}
+
+// An agent whose launch cannot be built answers a LaunchError with the agent
+// directory and the text the daemon wrote into a script log.
+func TestModuleRuntimeLaunchFailureCarriesTheAgentDirectory(t *testing.T) {
+	t.Parallel()
+	m, as, agentsDir, raw := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.DB.Exec(`DROP TABLE secrets`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.ModuleRuntime("worker", []string{"true"}, true)
+	var le *modproto.LaunchError
+	if !errors.As(err, &le) {
+		t.Fatalf("err = %v, want a LaunchError", err)
+	}
+	wantDir, _ := filepath.Abs(agentdir.New(agentsDir, "worker").Root)
+	if le.AgentDir != wantDir || !strings.HasPrefix(le.Msg, "load agent secrets: ") || err.Error() != le.Msg {
+		t.Fatalf("launch error = %+v (%q), want dir %q and the secrets text", le, err, wantDir)
+	}
+	if errors.Is(err, agent.ErrNotFound) {
+		t.Fatal("a launch failure reads as an unknown agent")
 	}
 }
