@@ -34,6 +34,9 @@ type fakeCore struct {
 	// pageErr is returned once by the next Handover call for a page after
 	// the first one.
 	pageErr error
+	// pageErrAlways, while set, is returned by every Handover call for a page
+	// after the first one.
+	pageErrAlways error
 
 	// Mail, agents, runtime and events.
 	sentMail []modproto.MailSendRequest
@@ -184,6 +187,9 @@ func (f *fakeCore) Handover(_ context.Context, table string, after int64, limit 
 	}
 	if err := f.pageErr; err != nil && after > 0 {
 		f.pageErr = nil
+		return modproto.HandoverResponse{}, err
+	}
+	if err := f.pageErrAlways; err != nil && after > 0 {
 		return modproto.HandoverResponse{}, err
 	}
 	if f.done[table] {

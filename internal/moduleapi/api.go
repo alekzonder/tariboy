@@ -108,7 +108,7 @@ var eventsQuery = []queryParam{
 }
 
 var handoverQuery = []queryParam{
-	{"after", "integer", "Cursor: return rows with a greater rowid; the next of the previous page. Default 0."},
+	{"after", "integer", "Cursor: return rows with a greater rowid; the next of the previous page. Default 0. A cursor above 0 is refused with 409 handover_restarted when the database was compacted since the first page or the daemon restarted; read again from 0."},
 	{"limit", "integer", "Most rows to return, 1 to 5000; default 1000."},
 }
 

@@ -28,7 +28,10 @@ const handoverMetaPrefix = "handover:"
 // the rows of every page and the mark are written in one transaction, so an
 // error leaves nothing partly imported, and memory holds one page at a time.
 // A failure between that commit and the confirmation is healed by the next
-// call.
+// call. When the core refuses a later page with handover_restarted (the
+// database was compacted, or the daemon restarted, during the pass), the
+// pass is rolled back and the table is read again from the first page, at
+// most handoverPasses times.
 //
 // The core answers with JSON decoded by modkit.Client into float64 numbers, so
 // an integer above 2^53 is rejected rather than rounded; the script tables
@@ -60,9 +63,37 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string,
 	if marked {
 		return core.HandoverDone(ctx, table)
 	}
+	handedOver := false
+	for pass := 1; ; pass++ {
+		handedOver, err = s.importPass(ctx, core, table, log)
+		if !modkit.IsHandoverRestarted(err) || pass == handoverPasses {
+			break
+		}
+		// The core's rowid cursor may point at another row now (the database
+		// was compacted, or the daemon restarted, between two pages). The
+		// failed pass rolled back what it wrote; read the table again.
+		log.Warn("legacy script table changed its row order while it was read; reading it again from the first page",
+			"table", table, "pass", pass)
+	}
+	if err != nil || handedOver {
+		return err
+	}
+	return core.HandoverDone(ctx, table)
+}
+
+// handoverPasses is the most passes over one table in one import: a table
+// whose later pages the core keeps refusing with handover_restarted fails the
+// import like any other handover error.
+const handoverPasses = 3
+
+// importPass reads the table from the first page and writes it with the
+// handover mark in one transaction. It reports handedOver when the core had
+// handed the table over before, so there was nothing to read and nothing to
+// confirm.
+func (s *Store) importPass(ctx context.Context, core modkit.Core, table string, log *slog.Logger) (handedOver bool, err error) {
 	resp, err := core.Handover(ctx, table, 0, modproto.HandoverDefaultLimit)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if resp.Done && len(resp.Rows) == 0 {
 		// Nothing to import: a fresh installation, or the core handed the table
@@ -70,12 +101,9 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string,
 		// rows can no longer be imported; the warning names the table once,
 		// since the mark below keeps a restart from asking again.
 		log.Warn("legacy script table was already handed over; no rows to import", "table", table)
-		return s.SetMeta(handoverMetaPrefix+table, modkit.FormatTime(s.clock()))
+		return true, s.SetMeta(handoverMetaPrefix+table, modkit.FormatTime(s.clock()))
 	}
-	if err := s.insertLegacyPages(ctx, core, table, resp, log); err != nil {
-		return err
-	}
-	return core.HandoverDone(ctx, table)
+	return false, s.insertLegacyPages(ctx, core, table, resp, log)
 }
 
 // insertLegacyPages writes the rows of page and of every page after it, read

@@ -604,12 +604,18 @@ func TestCompactShrinksDatabase(t *testing.T) {
 	for range 500 {
 		exec(t, st.DB, `INSERT INTO events(ts,kind,data) VALUES (?,?,?)`, ts(100), "old", `"`+payload+`"`)
 	}
+	gen := store.CompactionGeneration()
 	res, err := svc.Run()
 	if err != nil || res.Error != "" {
 		t.Fatalf("run: %+v %v", res, err)
 	}
 	if !res.Compacted || res.SizeAfter >= res.SizeBefore/2 {
 		t.Fatalf("not compacted: %+v", res)
+	}
+	// The compaction went through the store, which counts it for the
+	// handover cursors.
+	if got := store.CompactionGeneration(); got != gen+2 {
+		t.Fatalf("compaction generation = %d, want %d", got, gen+2)
 	}
 }
 

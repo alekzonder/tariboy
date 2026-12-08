@@ -100,6 +100,12 @@ const (
 	// agent exists but its launch cannot be built; error.details.agent_dir
 	// carries the agent directory.
 	CodeLaunchFailed = "launch_failed"
+	// CodeHandoverRestarted is answered with 409 by handover/{table} to a
+	// page after the first one when the database was compacted since the
+	// first page of the pass, or when no pass of the table began in this
+	// daemon process: the rowid cursor may point at another row. The module
+	// drops what it read of the table and reads it again from after=0.
+	CodeHandoverRestarted = "handover_restarted"
 )
 
 // LaunchError is the failure to build the launch of an existing agent: its

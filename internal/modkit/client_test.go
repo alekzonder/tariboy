@@ -219,3 +219,21 @@ func TestClientHandoverSendsCursorAndLimit(t *testing.T) {
 		t.Fatalf("request = %s", q)
 	}
 }
+
+// A 409 handover_restarted answer is told apart from other errors.
+func TestClientHandoverRestarted(t *testing.T) {
+	t.Parallel()
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"handover_restarted","message":"table script_runs changed its row order since the first page; read it again from the first page"}}`)
+	}))
+	_, err := NewClient(sock, "t").Handover(context.Background(), "script_runs", 3, 500)
+	if !IsHandoverRestarted(err) || IsCursorExpired(err) || IsUnreachable(err) {
+		t.Fatalf("err = %v, want handover_restarted", err)
+	}
+	other := &CoreError{Status: http.StatusConflict, Code: "inbox_full"}
+	if IsHandoverRestarted(other) || IsHandoverRestarted(nil) {
+		t.Fatal("another 409 or no error counts as handover_restarted")
+	}
+}

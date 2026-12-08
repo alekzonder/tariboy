@@ -44,7 +44,9 @@ type Core interface {
 	Events(ctx context.Context, after int64, types []string, wait time.Duration) ([]modproto.Event, error)
 	// Handover reads a page of a legacy table the module takes over: at most
 	// limit rows (1 to modproto.HandoverMaxLimit) after the cursor after (the
-	// Next of the previous page, 0 for the first).
+	// Next of the previous page, 0 for the first). A later page fails with
+	// an error for which IsHandoverRestarted is true when the table must be
+	// read again from the first page.
 	Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error)
 	// HandoverDone marks a legacy table as taken over.
 	HandoverDone(ctx context.Context, table string) error
@@ -87,6 +89,14 @@ func IsUnreachable(err error) bool {
 func IsCursorExpired(err error) bool {
 	var ce *CoreError
 	return errors.As(err, &ce) && ce.Status == http.StatusGone && ce.Code == modproto.CodeCursorExpired
+}
+
+// IsHandoverRestarted reports whether err is the daemon's 409
+// handover_restarted: the rowid cursor of a handover pass may point at another
+// row, and the table must be read again from the first page.
+func IsHandoverRestarted(err error) bool {
+	var ce *CoreError
+	return errors.As(err, &ce) && ce.Status == http.StatusConflict && ce.Code == modproto.CodeHandoverRestarted
 }
 
 // Client is the Core over the daemon's unix socket.
