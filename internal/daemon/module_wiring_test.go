@@ -237,6 +237,43 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	}
 }
 
+// link and unlink check the program name themselves: a name with a path
+// separator or "..", which the manifest check already refuses, never reaches
+// a file outside <runtime>/bin.
+func TestAgentBinsRefuseUnsafeNames(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	p := paths.New(base)
+	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	target := filepath.Join(p.PluginsDir(), "mod", "1.0.0", "tmod")
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A module link one level above <runtime>/bin, which unlink("../victim")
+	// would reach without the check.
+	victim := filepath.Join(p.RuntimeDir(), "victim")
+	if err := os.MkdirAll(p.RuntimeDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, victim); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../victim", "..", ".", "a/b", "", "/tmp/x", "UPPER"} {
+		if err := b.link(name, target); err == nil {
+			t.Errorf("link(%q) = nil, want a refusal", name)
+		}
+		if err := b.unlink(name); err == nil {
+			t.Errorf("unlink(%q) = nil, want a refusal", name)
+		}
+	}
+	if _, err := os.Lstat(victim); err != nil {
+		t.Fatalf("a link outside <runtime>/bin was removed: %v", err)
+	}
+}
+
 // writeBundledModule writes an executable tariboy-module-<name> that prints
 // its manifest; requires names modules it requires.
 func writeBundledModule(t *testing.T, dir, name string, requires ...string) {

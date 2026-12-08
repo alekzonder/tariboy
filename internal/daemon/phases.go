@@ -30,6 +30,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/maintenance"
+	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -882,6 +883,17 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 }
 
+// stopAPIServers shuts the API servers down within timeout. It ends the
+// module event long polls first: http.Server.Shutdown does not cancel handler
+// contexts, so a 25 s poll would otherwise hold the stop for the whole
+// timeout and push the module stop past the deadline of daemon stop.
+func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duration) error {
+	events.Shutdown()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return srv.Shutdown(ctx)
+}
+
 // serve binds the API listeners, then serves them and the AI proxy until ctx
 // ends or a server fails. On both paths every server is shut down and its
 // goroutine awaited before the workers, the manager and the store stop.
@@ -906,9 +918,7 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *task
 	var stopErr error
 	stopAPI := func() error {
 		stopOnce.Do(func() {
-			shctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			stopErr = srv.Shutdown(shctx)
+			stopErr = stopAPIServers(srv, pl.modules.events, 10*time.Second)
 			apiServe.Wait()
 		})
 		return stopErr
@@ -923,9 +933,11 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, tk *task
 		return tasks.CustomerActor(tk.service.CustomerLogin())
 	})
 	srv.SetPluginAPI(pl.api)
-	// The gateway serves the operator routes of active modules; the module
-	// API is meant for the unix socket and sits behind the operator auth on
-	// the TCP and web listeners, like every other route.
+	// The gateway serves the operator routes of active modules. The module
+	// API is meant for the unix socket and checks each module's own token on
+	// every call; it is mounted on every listener like every other route, so
+	// the TCP listener also requires the operator token, while the web
+	// listener checks only that the Host is loopback.
 	srv.SetGateway(pl.modules.gateway)
 	srv.SetModuleAPI(pl.modules.api)
 	srv.SetAccessLog(slog.New(slog.NewJSONHandler(accessLog, nil)))

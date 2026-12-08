@@ -21,6 +21,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/logrotate"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
@@ -28,6 +29,14 @@ import (
 // LogMaxBytes is the size from which a new daemon start moves tariboyd.log to
 // tariboyd.log.1. The Desktop launcher uses the same limit.
 const LogMaxBytes = 50 << 20
+
+// StopTimeout is how long Down waits for the daemon to exit after SIGTERM
+// before it sends SIGKILL. The daemon stops its modules in parallel, and one
+// module may take modproto.StopBudget (its module.stop hook, then the SIGTERM
+// grace) to stop; the margin covers the API servers, the workers and the
+// store. A SIGKILLed daemon never signals its modules, which run in their own
+// session and would survive it.
+const StopTimeout = modproto.StopBudget + 5*time.Second
 
 type Config struct {
 	RuntimeDir   string
@@ -37,7 +46,16 @@ type Config struct {
 	DaemonBin    string
 	HTTPAddr     string
 	ReadyTimeout time.Duration
+	// StopTimeout bounds the graceful stop in Down; zero means StopTimeout.
+	StopTimeout  time.Duration
 	PollInterval time.Duration
+}
+
+func (c Config) stopTimeout() time.Duration {
+	if c.StopTimeout <= 0 {
+		return StopTimeout
+	}
+	return c.StopTimeout
 }
 
 // ResolveConfig builds a Config from the environment: runtime paths from the
@@ -64,6 +82,7 @@ func ResolveConfig(getenv func(string) string) (Config, error) {
 		DaemonBin:    bin,
 		HTTPAddr:     getenv("TARIBOY_HTTP_ADDR"),
 		ReadyTimeout: 5 * time.Second,
+		StopTimeout:  StopTimeout,
 		PollInterval: 100 * time.Millisecond,
 	}, nil
 }
@@ -169,7 +188,7 @@ func readPid(cfg Config) (int, bool) {
 }
 
 // Down stops the daemon: SIGTERM, poll for the process to exit, escalate to
-// SIGKILL after the timeout, then clear the pidfile.
+// SIGKILL after the stop timeout, then clear the pidfile.
 func Down(ctx context.Context, cfg Config, out io.Writer) error {
 	pid, ok := readPid(cfg)
 	if !ok {
@@ -187,7 +206,7 @@ func Down(ctx context.Context, cfg Config, out io.Writer) error {
 		}
 		return fmt.Errorf("signal pid %d: %w", pid, err)
 	}
-	deadline := time.Now().Add(cfg.ReadyTimeout)
+	deadline := time.Now().Add(cfg.stopTimeout())
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
 			tidy.Log(nil, "kill daemon after stop timeout", syscall.Kill(pid, syscall.SIGKILL), "pid", pid)

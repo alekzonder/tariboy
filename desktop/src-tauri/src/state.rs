@@ -376,6 +376,7 @@ mod tests {
                 runtime_dir: dir.to_path_buf(),
                 daemon_bin: dir.join("tariboyd"),
                 ready_timeout: Duration::from_millis(500),
+                stop_timeout: Duration::from_millis(500),
                 poll_interval: Duration::from_millis(25),
             },
         )
