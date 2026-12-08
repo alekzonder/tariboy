@@ -806,7 +806,7 @@ fn validate_version(version: &str) -> std::result::Result<(), ssh::SshError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundle::BINARIES;
+    use crate::bundle::{linked_binaries, BINARIES};
     use std::sync::Mutex;
     use std::{fs, process::Command};
 
@@ -1380,7 +1380,7 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         let old = root.join("old");
         write_release(&old, "old", true);
-        for name in BINARIES {
+        for name in linked_binaries() {
             std::os::unix::fs::symlink(old.join(name), bin.join(name)).unwrap();
         }
 
@@ -1396,7 +1396,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(!failure.success());
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(fs::read_link(bin.join(name)).unwrap(), old.join(name));
         }
         assert!(!root.join("new").exists());
@@ -1413,12 +1413,15 @@ mod tests {
             .status()
             .unwrap();
         assert!(success.success());
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(
                 fs::read_link(bin.join(name)).unwrap(),
                 root.join("new").join(name)
             );
         }
+        // The scripts module is published beside tariboyd and has no link.
+        assert!(root.join("new").join("tariboy-module-scripts").is_file());
+        assert!(fs::symlink_metadata(bin.join("tariboy-module-scripts")).is_err());
     }
 
     #[test]
@@ -1504,7 +1507,7 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         fs::create_dir_all(&foreign).unwrap();
         let mut original = Vec::new();
-        for name in BINARIES {
+        for name in linked_binaries() {
             let target = foreign.join(name);
             fs::write(&target, b"foreign\n").unwrap();
             std::os::unix::fs::symlink(&target, bin.join(name)).unwrap();
@@ -1528,7 +1531,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        for (name, target) in BINARIES.iter().zip(original) {
+        for (name, target) in linked_binaries().iter().zip(original) {
             assert_eq!(fs::read_link(bin.join(name)).unwrap(), target);
         }
         assert!(!root.join("new").exists());
@@ -1542,7 +1545,7 @@ mod tests {
         let old = root.join("old");
         write_release(&old, "old", true);
         fs::create_dir_all(&bin).unwrap();
-        for name in BINARIES {
+        for name in linked_binaries() {
             std::os::unix::fs::symlink(old.join(name), bin.join(name)).unwrap();
         }
         std::os::unix::fs::symlink(old.join("tariboy-tasks"), bin.join("ttasks")).unwrap();
@@ -1601,7 +1604,7 @@ mod tests {
             fs::read_link(bin.join("tscripts")).unwrap(),
             root.join("update/tariboy-scripts")
         );
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(
                 fs::read_link(home.path().join(".local/bin").join(name)).unwrap(),
                 root.join("update").join(name)
@@ -1618,10 +1621,10 @@ mod tests {
         for version in ["old", "update", "concurrent"] {
             write_release(&root.join(version), version, true);
         }
-        for name in BINARIES {
+        for name in linked_binaries() {
             std::os::unix::fs::symlink(root.join("old").join(name), bin.join(name)).unwrap();
         }
-        for name in BINARIES {
+        for name in linked_binaries() {
             fs::remove_file(bin.join(name)).unwrap();
             std::os::unix::fs::symlink(root.join("concurrent").join(name), bin.join(name)).unwrap();
         }
@@ -1638,7 +1641,7 @@ mod tests {
 
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("release conflict"));
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(
                 fs::read_link(bin.join(name)).unwrap(),
                 root.join("concurrent").join(name)
@@ -1671,7 +1674,7 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         let old = root.join("old");
         write_release(&old, "old", true);
-        for name in BINARIES {
+        for name in linked_binaries() {
             std::os::unix::fs::symlink(old.join(name), bin.join(name)).unwrap();
         }
         std::os::unix::fs::symlink(old.join("tariboy-tasks"), bin.join("ttasks")).unwrap();
@@ -1719,7 +1722,7 @@ exec /bin/mv "$@""#,
                 .unwrap()
                 >= 18
         );
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(fs::read_link(bin.join(name)).unwrap(), old.join(name));
         }
         assert!(!root.join("new").exists());
@@ -1773,7 +1776,7 @@ exec /bin/mv "$@""#,
         assert!(second.wait().unwrap().success());
 
         let bin = home.path().join(".local/bin");
-        let targets = BINARIES
+        let targets = linked_binaries()
             .iter()
             .map(|name| fs::read_link(bin.join(name)).unwrap())
             .collect::<Vec<_>>();
@@ -1783,7 +1786,7 @@ exec /bin/mv "$@""#,
             "unexpected release {}",
             release.display()
         );
-        for (name, target) in BINARIES.iter().zip(targets) {
+        for (name, target) in linked_binaries().iter().zip(targets) {
             assert_eq!(target, release.join(name));
         }
         assert!(root.join(".install.lock").is_file());
@@ -1847,13 +1850,13 @@ exec /bin/mv "$@""#,
         assert!(first.wait().unwrap().success());
         assert!(second.wait().unwrap().success());
         let bin = home.path().join(".local/bin");
-        let targets = BINARIES
+        let targets = linked_binaries()
             .iter()
             .map(|name| fs::read_link(bin.join(name)).unwrap())
             .collect::<Vec<_>>();
         let release = targets[0].parent().unwrap().to_path_buf();
         assert!(release == root.join("one") || release == root.join("two"));
-        for (name, target) in BINARIES.iter().zip(targets) {
+        for (name, target) in linked_binaries().iter().zip(targets) {
             assert_eq!(target, release.join(name));
         }
     }
@@ -1935,7 +1938,7 @@ exec /bin/mv "$@""#,
             .status()
             .unwrap();
         assert!(status.success());
-        for name in BINARIES {
+        for name in linked_binaries() {
             assert_eq!(
                 fs::read_link(home.path().join(".local/bin").join(name)).unwrap(),
                 root.join("next").join(name)
@@ -2112,7 +2115,7 @@ with tarfile.open(out, "w:gz") as archive:
                 .path()
                 .join(".local/lib/tariboy")
                 .join(DOWNLOAD_VERSION);
-            for name in BINARIES {
+            for name in linked_binaries() {
                 assert_eq!(
                     fs::read_link(home.path().join(".local/bin").join(name)).unwrap(),
                     release.join(name)

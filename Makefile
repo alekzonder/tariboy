@@ -45,7 +45,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-.PHONY: build install uninstall setup check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+.PHONY: build build-core install uninstall setup check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
 
 build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
@@ -58,6 +58,16 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-scripts ./cmd/tariboy-scripts
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scripts ./cmd/tariboy-module-scripts
 	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
+
+# The core-only build: the daemon and the executables it needs without a
+# module. The module executables are built by `build`. Nothing is deleted from
+# $(BINDIR), so a core-only daemon started from a full bin directory still
+# finds the modules beside it.
+build-core:
+	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
+	$(GO) build -trimpath -o $(BINDIR)/tariboy ./cmd/tariboy
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-shim ./cmd/tariboy-shim
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
 
 install:
 	$(MAKE) build
@@ -347,7 +357,7 @@ RELEASE_VERSION := $(shell cat scripts/release-version.txt 2>/dev/null)
 # macOS bundle metadata uses x.y.z. Keep the full canonical string available to
 # Rust as TARIBOY_VERSION while SEMVER owns the Cargo/Tauri comparison.
 SEMVER      := $(firstword $(subst -, ,$(VERSION)))
-DESKTOP_BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-plugin-telegram tbox
+DESKTOP_BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram tbox
 # tbox is a separate Go module (tbox/go.mod), so the cross-compiling recipes
 # build it from inside tbox/ and every other binary from the repository root.
 # The build may run in another directory, so its output path is absolute.

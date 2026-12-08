@@ -196,6 +196,10 @@ for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-
   test "$("$release/$name" --version)" = "$version"
   test "$(readlink "$home/.local/bin/$name")" = "$release/$name"
 done
+# The scripts module sits beside tariboyd, where the daemon discovers it. It is
+# not a user command, so it has no link.
+test "$("$release/tariboy-module-scripts" --version)" = "$version"
+test ! -e "$home/.local/bin/tariboy-module-scripts" && test ! -L "$home/.local/bin/tariboy-module-scripts"
 test "$(readlink "$home/.local/bin/ttasks")" = "$release/tariboy-tasks"
 test "$("$home/.local/bin/ttasks" --version)" = "$version"
 test "$(readlink "$home/.local/bin/tmail")" = "$release/tariboy-mail"

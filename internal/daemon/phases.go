@@ -178,6 +178,17 @@ func daemonExeDir(o Options, log *slog.Logger) string {
 		log.Warn("resolve daemon executable", "err", err)
 		return ""
 	}
+	return resolvedExeDir(exe)
+}
+
+// resolvedExeDir is the directory of the real file behind exe. The managed
+// link ~/.local/bin/tariboyd points into a release directory, and the bundled
+// modules sit beside the real executable there, not beside the link. Linux
+// reports the real path already; macOS may report the link.
+func resolvedExeDir(exe string) string {
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
 	return filepath.Dir(exe)
 }
 
