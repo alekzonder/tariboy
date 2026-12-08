@@ -114,11 +114,17 @@ func (s *Server) Handler() http.Handler {
 		if s.d.ModuleRoute != nil && s.d.ModuleRoute(w, r, s.has) {
 			return
 		}
-		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent route "+r.Method+" "+r.URL.Path)
+		WriteUnknownRoute(w, r)
 	})
 	// One wrapper for the whole agent-facing surface: every response carries the
 	// daemon's version, so a shim pinned to an older build can notice the drift.
 	return api.VersionHeader(mux)
+}
+
+// WriteUnknownRoute answers 404 not_found for a tools socket request that no
+// route serves.
+func WriteUnknownRoute(w http.ResponseWriter, r *http.Request) {
+	api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent route "+r.Method+" "+r.URL.Path)
 }
 
 // CoreRouteTaken reports whether method and path (a pattern with {name}

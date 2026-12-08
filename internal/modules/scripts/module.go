@@ -175,7 +175,7 @@ func (m *Module) serve(s *state) string {
 
 // errNotReady is the answer of a handler before Start serves or after it
 // stopped.
-var errNotReady = modkit.Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "scripts are not available"}
+var errNotReady = modkit.Error{Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable, Msg: "scripts are not available"}
 
 // with runs f with the current state, holding it for reading; it returns
 // errNotReady when the module does not serve.
@@ -317,7 +317,7 @@ func publicError(agent string, err error) error {
 		}
 	}
 	if errors.Is(err, ErrStopping) {
-		return modkit.Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "scripts are stopping"}
+		return modkit.Error{Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable, Msg: "scripts are stopping"}
 	}
 	return coreError(agent, err)
 }

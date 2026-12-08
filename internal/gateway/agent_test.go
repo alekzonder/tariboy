@@ -132,6 +132,34 @@ func TestServeAgentAbsentModule(t *testing.T) {
 	}
 }
 
+// While the module that owns a capability prefix is active, a path or method
+// under the prefix that no declared route matches is the tools socket's 404
+// not_found, not 503: the module is there, the route is not.
+func TestServeAgentUnknownRouteOfAnActiveModuleIsNotFound(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	m := testManifest("scripts")
+	m.API.AgentRoutes = []modproto.AgentRoute{{Method: "GET", Path: "/tools/script/ls", Capability: "scripts"}}
+	mod := hs.activate(t, m)
+	for _, c := range [][2]string{{"GET", "/tools/script/nope"}, {"POST", "/tools/script/ls"}} {
+		rr, ok := serveAgent(hs, "bob", "i", hasOnly("scripts"), httptest.NewRequest(c[0], c[1], nil))
+		if !ok || rr.Code != 404 || errorCode(t, rr.Body.Bytes()) != "not_found" ||
+			!strings.Contains(rr.Body.String(), "unknown agent route "+c[0]+" "+c[1]) {
+			t.Errorf("%s %s: ok=%v %d %s, want the tools socket's 404 not_found", c[0], c[1], ok, rr.Code, rr.Body)
+		}
+	}
+	// Without the capability the answer stays plugin_disabled.
+	rr, ok := serveAgent(hs, "bob", "i", hasOnly(), httptest.NewRequest("GET", "/tools/script/nope", nil))
+	want := httptest.NewRecorder()
+	agentapi.WritePluginDisabled(want, "scripts")
+	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
+		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+	if len(mod.Calls()) != 0 {
+		t.Fatal("module was called")
+	}
+}
+
 func TestServeAgentModuleDownAndTimeout(t *testing.T) {
 	t.Parallel()
 	hs := newHarness(t)

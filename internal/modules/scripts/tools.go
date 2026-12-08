@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -64,6 +65,11 @@ func (m *Module) agentHandler(handle func(ctl control, agent string, w http.Resp
 			modkit.WriteError(w, modkit.Error{Status: http.StatusBadRequest, Code: "bad_request", Msg: "missing agent identity"})
 			return
 		}
+		// The body is read before the state is taken: a client that stalls
+		// mid-upload must not hold the read lock that module.stop waits for.
+		if bufferBody(w, r) != nil {
+			return
+		}
 		result, err := m.with(func(s *state) (any, error) {
 			result, err := handle(s.ctl, agent, w, r)
 			return result, publicError(agent, err)
@@ -76,6 +82,34 @@ func (m *Module) agentHandler(handle func(ctl control, agent string, w http.Resp
 			modkit.WriteOK(w, result)
 		}
 	}
+}
+
+// bufferBody reads the request body into memory, at most maxBodyBytes, and
+// puts it back as r.Body for decodeBody. A larger body is 413 too_large and a
+// failed read 400 bad_json, the answers decodeBody gives; it then returns
+// errBodyWritten.
+func bufferBody(w http.ResponseWriter, r *http.Request) error {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	defer r.Body.Close()
+	tooLarge := modkit.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Msg: "request body exceeds the size limit"}
+	if r.ContentLength > maxBodyBytes {
+		modkit.WriteError(w, tooLarge)
+		return errBodyWritten
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+	switch {
+	case err != nil:
+		modkit.WriteError(w, modkit.Error{Status: http.StatusBadRequest, Code: "bad_json", Msg: "request body is not valid JSON"})
+		return errBodyWritten
+	case int64(len(raw)) > maxBodyBytes:
+		modkit.WriteError(w, tooLarge)
+		return errBodyWritten
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
+	return nil
 }
 
 // decodeBody decodes a JSON body as api.DecodeJSONBody does: an empty body

@@ -355,13 +355,15 @@ plugin list and proxies the request with the agent identity headers.
 | The module is not active: disabled, removed, stopped, refused, not started yet after daemon start, or the daemon runs with modules off | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
-For agent routes of a module that is not active, the core keeps a table of the
-capabilities of core modules and their path prefixes, `scripts` →
-`/tools/script/`. A request under such a prefix answers `404 plugin_disabled`
-when the agent lacks the capability, and otherwise
-`503 module_unavailable`: `capability scripts is provided by module scripts,
-which is not installed or not running`. An agent route of an external module
-that is not active is an unknown route.
+For agent routes, the core keeps a table of the capabilities of core modules
+and their path prefixes, `scripts` → `/tools/script/`. A request under such a
+prefix that no route of an active module matches answers
+`404 plugin_disabled` when the agent lacks the capability. Otherwise, while
+the module that declares the capability is active, it is an unknown route of
+the tools socket, `404 not_found`, `unknown agent route <METHOD> <path>`; while
+no such module is active it is `503 module_unavailable`: `capability scripts
+is provided by module scripts, which is not installed or not running`. An
+agent route of an external module that is not active is an unknown route.
 
 ## Module API
 
