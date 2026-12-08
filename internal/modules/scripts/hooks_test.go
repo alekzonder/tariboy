@@ -308,28 +308,6 @@ func TestImportKeepsActiveStatuses(t *testing.T) {
 	}
 }
 
-// TestImportConflictWritesNothing: an import into an agent that already has
-// rows with the same ids is rejected, and nothing of it is written.
-func TestImportConflictWritesNothing(t *testing.T) {
-	t.Parallel()
-	st := newStore(t)
-	h := storeModule(t, st)
-	tables := legacyArchiveTables(t)
-	only := map[string][]map[string]any{"script_runs": nil, "scripts": tables["scripts"]}
-	if status, env := callHook(t, h, modproto.HookAgentImport,
-		modproto.ImportRequest{Agent: "clone", OldName: "bot", AgentDir: t.TempDir(), LegacyTables: only}); status != 200 {
-		t.Fatalf("first import = %d %+v", status, env.Error)
-	}
-	status, env := callHook(t, h, modproto.HookAgentImport,
-		modproto.ImportRequest{Agent: "clone", OldName: "bot", AgentDir: t.TempDir(), LegacyTables: tables})
-	if status != http.StatusConflict || env.Error.Code != "conflict" {
-		t.Fatalf("second import = %d %+v", status, env.Error)
-	}
-	if countAgentRows(t, st, "scripts", "clone") != 1 || countAgentRows(t, st, "script_runs", "clone") != 0 || countAgentRows(t, st, "script_result_outbox", "clone") != 0 {
-		t.Fatal("a rejected import wrote rows")
-	}
-}
-
 func TestImportRejectsBadRequests(t *testing.T) {
 	t.Parallel()
 	h := storeModule(t, newStore(t))

@@ -2,6 +2,8 @@ package scripts
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -19,17 +21,70 @@ const (
 // followEvents reads agent.removed events until ctx ends, with the cursor in
 // meta under events:cursor. It returns only an error of reading the cursor.
 func (m *Module) followEvents(ctx context.Context, core modkit.Core, st *Store, sup *Supervisor) error {
-	load := func() (int64, error) {
-		value, ok, err := st.Meta(eventsCursorKey)
-		if err != nil || !ok {
-			return 0, err
-		}
-		return strconv.ParseInt(value, 10, 64)
-	}
-	save := func(seq int64) error { return st.SetMeta(eventsCursorKey, strconv.FormatInt(seq, 10)) }
+	load := func() (int64, error) { return loadCursor(st) }
+	save := func(seq int64) error { return saveCursor(st, seq) }
 	handle := func(e modproto.Event) error { return m.onEvent(st, sup, e) }
 	onExpired := func() error { return m.onExpired(ctx, core, st, sup) }
-	return modkit.FollowEvents(ctx, core, []string{modproto.EventAgentRemoved}, load, handle, save, onExpired)
+	return modkit.FollowEvents(ctx, core, eventTypes, load, handle, save, onExpired)
+}
+
+// eventTypes are the event types the module reads.
+var eventTypes = []string{modproto.EventAgentRemoved}
+
+func loadCursor(st *Store) (int64, error) {
+	value, ok, err := st.Meta(eventsCursorKey)
+	if err != nil || !ok {
+		return 0, err
+	}
+	return strconv.ParseInt(value, 10, 64)
+}
+
+func saveCursor(st *Store, seq int64) error {
+	return st.SetMeta(eventsCursorKey, strconv.FormatInt(seq, 10))
+}
+
+// drainEvents catches up on the event log before the supervisor starts: it
+// reads without waiting until a page is empty, handling each event and saving
+// the cursor as the loop does. A cursor_expired answer runs onExpired once and
+// goes on from the start of the kept log. Any other failure, an unreachable
+// core included, is returned.
+func (m *Module) drainEvents(ctx context.Context, core modkit.Core, st *Store, sup *Supervisor) error {
+	cursor, err := loadCursor(st)
+	if err != nil {
+		return err
+	}
+	expired := false
+	for {
+		events, err := core.Events(ctx, cursor, eventTypes, 0)
+		var ce *modkit.CoreError
+		switch {
+		case modkit.IsCursorExpired(err) && !expired:
+			if err := m.onExpired(ctx, core, st, sup); err != nil {
+				return fmt.Errorf("catch up on the event log: %w", err)
+			}
+			expired, cursor = true, 0
+			continue
+		case modkit.IsCursorExpired(err) && errors.As(err, &ce) && ce.FirstSeq > 0:
+			cursor = ce.FirstSeq - 1
+			if err := saveCursor(st, cursor); err != nil {
+				return err
+			}
+			continue
+		case err != nil:
+			return fmt.Errorf("catch up on the event log: %w", err)
+		case len(events) == 0:
+			return nil
+		}
+		for _, e := range events {
+			if err := m.onEvent(st, sup, e); err != nil {
+				return fmt.Errorf("catch up on the event log: event %d: %w", e.Seq, err)
+			}
+			if err := saveCursor(st, e.Seq); err != nil {
+				return err
+			}
+			cursor = e.Seq
+		}
+	}
 }
 
 // onEvent handles one event. The removal of an agent in mode remove or purge

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -71,9 +72,13 @@ func (m *Module) hookExport(_ context.Context, body json.RawMessage) (any, error
 	})
 }
 
-// hookImport answers agent.import: it writes the rows of an export of this
-// module (data) or of an old archive (legacy_tables, the daemon's column set)
-// under the agent's name in one transaction, then renames the run files.
+// hookImport answers agent.import as the daemon's backup restore wrote the
+// script rows: in one transaction the target agent's rows are deleted (the
+// core calls the hook only for a restore it allowed, so rows present belong
+// to the agent being overwritten or to a removed agent of that name), then
+// the rows of an export of this module (data) or of an old archive
+// (legacy_tables, the daemon's column set) are written under the agent's
+// name. The run files are renamed after the commit.
 func (m *Module) hookImport(_ context.Context, body json.RawMessage) (any, error) {
 	var req modproto.ImportRequest
 	if err := decodeHook(body, &req); err != nil {
@@ -84,12 +89,18 @@ func (m *Module) hookImport(_ context.Context, body json.RawMessage) (any, error
 		return nil, err
 	}
 	return m.with(func(s *state) (any, error) {
-		plan := planImport(in)
-		result, err := s.st.importAgent(plan)
+		if s.sup != nil {
+			// As a removal does: no process of the overwritten agent keeps
+			// running or completes a row the import writes.
+			if err := s.sup.CancelAgentRuns(in.newName, time.Time{}); err != nil {
+				return nil, publicError(in.newName, err)
+			}
+		}
+		result, renames, err := s.st.importAgent(in)
 		if err != nil {
 			return nil, err
 		}
-		renameRunFiles(m.cfg.Log, in.agentDir, plan.renames)
+		renameRunFiles(m.cfg.Log, in.agentDir, renames)
 		if s.sup != nil {
 			s.sup.Wake()
 		}
@@ -123,7 +134,38 @@ func importInput(req modproto.ImportRequest) (agentImport, error) {
 		}
 		in.tables = data.Tables
 	}
+	if err := validateArchive(in.tables); err != nil {
+		return agentImport{}, err
+	}
 	return in, nil
+}
+
+// validateArchive rejects an archive whose script id, run id, outbox key or
+// outbox run id is empty or could leave a directory: a run id names its log
+// file under <agent_dir>/scripts.
+func validateArchive(tables map[string][]map[string]any) error {
+	checks := map[string][]string{
+		"scripts":              {"id"},
+		"script_runs":          {"id"},
+		"script_result_outbox": {"idempotency_key", "run_id"},
+	}
+	for _, table := range legacyTables {
+		for i, row := range tables[table] {
+			for _, col := range checks[table] {
+				if v, _ := row[col].(string); !safeID(v) {
+					return modkit.Error{Status: http.StatusBadRequest, Code: "invalid_archive",
+						Msg: fmt.Sprintf("archive %s row %d has an invalid %s", table, i, col)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// safeID reports whether v is a non-empty id without a path separator, a
+// parent reference or a NUL.
+func safeID(v string) bool {
+	return v != "" && !strings.ContainsAny(v, "/\\\x00") && !strings.Contains(v, "..")
 }
 
 // runRename is a run whose id changes with the agent name; its files under
@@ -138,20 +180,11 @@ type importPlan struct {
 
 // planImport rewrites the rows for the new agent name the way the daemon's
 // backup restore did (internal/backup/restore.go): the agent column, the ids
-// the archive owns (scr-<old>- and srun-<old>- become scr-<new>- and
-// srun-<new>-), the references to them, and the outbox key and payload. The
-// log path of a run is never taken from the archive: it is recomputed under
-// the agent directory. Unlike the daemon, an id that is taken is not renamed
-// with a -restored-N suffix: importAgent rejects it as a conflict.
-func planImport(in agentImport) importPlan {
-	ids := map[string]map[string]string{"scripts": {}, "script_runs": {}}
-	for _, table := range []string{"scripts", "script_runs"} {
-		for _, row := range in.tables[table] {
-			if id, ok := row["id"].(string); ok && id != "" {
-				ids[table][id] = remapID(id, in.oldName, in.newName)
-			}
-		}
-	}
+// the archive owns by ids (see buildIDMaps), the references to them, and the
+// outbox key and payload. The log path of a run is never taken from the
+// archive: it is recomputed under the agent directory, and the run's files
+// follow its final id.
+func planImport(in agentImport, ids map[string]map[string]string) importPlan {
 	plan := importPlan{tables: map[string][]map[string]any{}}
 	for _, table := range legacyTables {
 		for _, rec := range in.tables[table] {
@@ -254,41 +287,84 @@ func remapID(s, oldName, newName string) string {
 	return newName + "-" + s
 }
 
-// errImportConflict rejects an import whose rows are there already.
+// errImportConflict rejects an import whose result is taken by a row of
+// another agent (an orphan result remapped onto an existing one).
 func errImportConflict(agent string) error {
 	return modkit.Error{Status: http.StatusConflict, Code: "conflict",
-		Msg: "agent " + agent + " already has script rows with the ids of the archive"}
+		Msg: "agent " + agent + ": a script row of the archive is taken by another agent's row"}
 }
 
-// importAgent writes the plan in one transaction: any failure, a taken id
-// included, writes nothing.
-func (s *Store) importAgent(plan importPlan) (ImportResult, error) {
+// buildIDMaps is the daemon's buildIDMaps for the two script tables: under a
+// new name an id the archive owns becomes remapID of it, and one already used
+// by a row of the table, or earlier in the same archive, gets the suffix
+// -restored-N. Under the same name ids are kept.
+func buildIDMaps(tx *sql.Tx, in agentImport) (map[string]map[string]string, error) {
+	result := map[string]map[string]string{"scripts": {}, "script_runs": {}}
+	if in.oldName == in.newName {
+		return result, nil
+	}
+	for _, table := range []string{"scripts", "script_runs"} {
+		reserved := map[string]bool{}
+		for _, row := range in.tables[table] {
+			oldID, _ := row["id"].(string)
+			candidate := remapID(oldID, in.oldName, in.newName)
+			base := candidate
+			for suffix := 2; ; suffix++ {
+				var count int
+				if err := tx.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE id=?`, candidate).Scan(&count); err != nil {
+					return nil, err
+				}
+				if count == 0 && !reserved[candidate] {
+					break
+				}
+				candidate = fmt.Sprintf("%s-restored-%d", base, suffix)
+			}
+			result[table][oldID] = candidate
+			reserved[candidate] = true
+		}
+	}
+	return result, nil
+}
+
+// importAgent deletes the target agent's rows and writes the archive's rows
+// in one transaction, so any failure writes nothing. It returns the runs
+// whose files are to be renamed.
+func (s *Store) importAgent(in agentImport) (ImportResult, []runRename, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return ImportResult{}, err
+		return ImportResult{}, nil, err
 	}
 	defer tx.Rollback()
-	agent := ""
+	// Children first, as the daemon's restore deleted them.
+	for i := len(legacyTables) - 1; i >= 0; i-- {
+		if _, err := tx.Exec(`DELETE FROM `+legacyTables[i]+` WHERE agent=?`, in.newName); err != nil {
+			return ImportResult{}, nil, err
+		}
+	}
+	ids, err := buildIDMaps(tx, in)
+	if err != nil {
+		return ImportResult{}, nil, err
+	}
+	plan := planImport(in, ids)
 	for _, table := range legacyTables {
 		cols, err := tableColumns(tx, table)
 		if err != nil {
-			return ImportResult{}, err
+			return ImportResult{}, nil, err
 		}
 		for i, row := range plan.tables[table] {
-			agent, _ = row["agent"].(string)
 			if err := insertRow(tx, table, cols, row, false); err != nil {
 				if isUniqueViolation(err) {
-					return ImportResult{}, errImportConflict(agent)
+					return ImportResult{}, nil, errImportConflict(in.newName)
 				}
-				return ImportResult{}, fmt.Errorf("import %s row %d: %w", table, i, err)
+				return ImportResult{}, nil, fmt.Errorf("import %s row %d: %w", table, i, err)
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return ImportResult{}, err
+		return ImportResult{}, nil, err
 	}
 	return ImportResult{Scripts: len(plan.tables["scripts"]), Runs: len(plan.tables["script_runs"]),
-		Results: len(plan.tables["script_result_outbox"])}, nil
+		Results: len(plan.tables["script_result_outbox"])}, plan.renames, nil
 }
 
 // renameRunFiles renames the files of each renamed run under
@@ -409,11 +485,13 @@ func (m *Module) hookStop(_ context.Context, body json.RawMessage) (any, error) 
 	default:
 		reason = modproto.StopReasonStop
 	}
+	// Once the reason is set, Start sees it whatever point it is at: before
+	// the supervisor starts, when it serves, or when it shuts down.
 	m.setStopReason(reason)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.cur != nil && m.cur.sup != nil {
-		m.cur.sup.Stop(reason)
+		m.cur.sup.Stop(m.reason)
 	}
 	return struct{}{}, nil
 }
