@@ -2,14 +2,40 @@ package main
 
 import (
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 )
 
+// linkedModuleExceptions are the module packages the daemon may link.
+//
+// Transitional: the tasks module runs inside the daemon process in stage 2
+// (an embedded module); the exception is removed when the module becomes a
+// process (stage 2, PR 7).
+var linkedModuleExceptions = []string{
+	"github.com/alekzonder/tariboy/internal/modules/tasks",
+}
+
+// linkedModules returns the packages of deps below internal/modules that the
+// daemon may not link.
+func linkedModules(deps []string) []string {
+	var bad []string
+	for _, pkg := range deps {
+		if !strings.Contains(pkg, "/internal/modules/") && !strings.HasSuffix(pkg, "/internal/modules") {
+			continue
+		}
+		if !slices.Contains(linkedModuleExceptions, pkg) {
+			bad = append(bad, pkg)
+		}
+	}
+	return bad
+}
+
 // TestDaemonDoesNotLinkModules keeps the daemon core-only: no package below
-// internal/modules may be among the dependencies of the daemon executable. A
-// module reaches the daemon as a separate process, never as linked code.
+// internal/modules may be among the dependencies of the daemon executable,
+// except linkedModuleExceptions. A module reaches the daemon as a separate
+// process, never as linked code.
 func TestDaemonDoesNotLinkModules(t *testing.T) {
 	t.Parallel()
 	goTool, err := exec.LookPath("go")
@@ -25,9 +51,32 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	if len(deps) == 0 || !slices.Contains(deps, own) {
 		t.Fatalf("go list -deps lists %d packages and not %s: the check would pass on nothing", len(deps), own)
 	}
-	for _, pkg := range deps {
-		if strings.Contains(pkg, "/internal/modules/") || strings.HasSuffix(pkg, "/internal/modules") {
-			t.Errorf("cmd/tariboyd links the module package %s", pkg)
-		}
+	for _, pkg := range linkedModules(deps) {
+		t.Errorf("cmd/tariboyd links the module package %s", pkg)
+	}
+}
+
+// TestLinkedModulesAllowsOnlyTheExceptions checks that the exception covers
+// exactly the listed package, not its neighbours or subpackages.
+func TestLinkedModulesAllowsOnlyTheExceptions(t *testing.T) {
+	t.Parallel()
+	const repo = "github.com/alekzonder/tariboy/"
+	deps := []string{
+		repo + "internal/modules/tasks",
+		repo + "internal/modules/tasks/sub",
+		repo + "internal/modules/tasksx",
+		repo + "internal/modules/scripts",
+		repo + "internal/modules",
+		repo + "internal/tasks",
+		repo + "internal/modkit",
+	}
+	want := []string{
+		repo + "internal/modules/tasks/sub",
+		repo + "internal/modules/tasksx",
+		repo + "internal/modules/scripts",
+		repo + "internal/modules",
+	}
+	if got := linkedModules(deps); !reflect.DeepEqual(got, want) {
+		t.Fatalf("linkedModules = %q, want %q", got, want)
 	}
 }
