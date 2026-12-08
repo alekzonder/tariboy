@@ -115,9 +115,7 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	name := e.manifest.Name
 	sock := h.SocketPath(name)
 	h.stopWait(name, modproto.StopReasonStop)
-	// The name directory may belong to an operator plugin of the same name:
-	// it is created when missing and otherwise left as it is.
-	if err := os.MkdirAll(h.dir(name), 0o700); err != nil {
+	if err := h.privateNameDir(name); err != nil {
 		return EmbeddedEnv{}, err
 	}
 	workdir := h.embeddedWorkdir(name)
@@ -146,6 +144,27 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 		return EmbeddedEnv{}, ErrHostStopping
 	}
 	return EmbeddedEnv{Name: name, Socket: sock, Workdir: workdir, DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
+}
+
+// privateNameDir makes <plugins>/<name>/, the host's own directory and the
+// directory of the socket, exist and be private: modkit.Serve refuses a socket
+// directory with group or other bits. It is created with mode 0700 when
+// missing; an existing one is tightened to 0700 only when it has such bits, so
+// a private directory is not touched. What it holds (an operator plugin's
+// workdir and package) is left alone.
+func (h *Host) privateNameDir(name string) error {
+	dir := h.dir(name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	return os.Chmod(dir, 0o700)
 }
 
 // embeddedWorkdir is the working directory of the embedded module name. It is
