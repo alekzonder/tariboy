@@ -403,6 +403,44 @@
     "/api/module/v1/events": {
       "get": {
         "operationId": "events.read",
+        "parameters": [
+          {
+            "description": "Cursor: return events with a greater sequence number.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Comma-separated event types; empty means every type the manifest declares.",
+            "in": "query",
+            "name": "types",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most events to return, 1 to 500; default 100.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Seconds to wait for an event when none is ready, 0 to 25.",
+            "in": "query",
+            "name": "wait_s",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
