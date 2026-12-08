@@ -180,7 +180,7 @@ func (c *scriptsCore) Events(ctx context.Context, _ int64, _ []string, wait time
 	return nil, nil
 }
 
-func (c *scriptsCore) Handover(context.Context, string) (modproto.HandoverResponse, error) {
+func (c *scriptsCore) Handover(context.Context, string, int64, int) (modproto.HandoverResponse, error) {
 	return modproto.HandoverResponse{Done: true}, nil
 }
 

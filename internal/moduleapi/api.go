@@ -107,6 +107,11 @@ var eventsQuery = []queryParam{
 	{"wait_s", "integer", "Seconds to wait for an event when none is ready, 0 to 25."},
 }
 
+var handoverQuery = []queryParam{
+	{"after", "integer", "Cursor: return rows with a greater rowid; the next of the previous page. Default 0."},
+	{"limit", "integer", "Most rows to return, 1 to 5000; default 1000."},
+}
+
 // routes is the route table of module API version 1.
 var routes = []route{
 	{method: http.MethodPost, path: "mail/send", permission: modproto.PermMailSend,
@@ -127,8 +132,8 @@ var routes = []route{
 	// The handover routes need no permission: the token's legacy tables and
 	// the core's list of tables per module decide.
 	{method: http.MethodGet, path: "handover/{table}",
-		summary: "Read a legacy table the module takes over", operation: "handover.rows",
-		handler: (*API).getHandover, result: modproto.HandoverResponse{}},
+		summary: "Read a page of a legacy table the module takes over", operation: "handover.rows",
+		handler: (*API).getHandover, query: handoverQuery, result: modproto.HandoverResponse{}},
 	{method: http.MethodPost, path: "handover/{table}/done",
 		summary: "Mark a legacy table as taken over", operation: "handover.done",
 		handler: (*API).postHandoverDone, result: modproto.HandoverResponse{}},

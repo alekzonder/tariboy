@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // legacyTables are the daemon tables this module takes over, in import order:
@@ -23,9 +24,11 @@ const handoverMetaPrefix = "handover:"
 
 // ImportLegacy takes over the rows of the daemon's script tables once. It is
 // safe to call on every start: a table with a local mark only confirms the
-// handover to the core again. Per table the rows and the mark are written in
-// one transaction, so an error leaves nothing partly imported; a failure
-// between that commit and the confirmation is healed by the next call.
+// handover to the core again. The core hands a table over in pages; per table
+// the rows of every page and the mark are written in one transaction, so an
+// error leaves nothing partly imported, and memory holds one page at a time.
+// A failure between that commit and the confirmation is healed by the next
+// call.
 //
 // The core answers with JSON decoded by modkit.Client into float64 numbers, so
 // an integer above 2^53 is rejected rather than rounded; the script tables
@@ -57,7 +60,7 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string,
 	if marked {
 		return core.HandoverDone(ctx, table)
 	}
-	resp, err := core.Handover(ctx, table)
+	resp, err := core.Handover(ctx, table, 0, modproto.HandoverDefaultLimit)
 	if err != nil {
 		return err
 	}
@@ -69,14 +72,15 @@ func (s *Store) importTable(ctx context.Context, core modkit.Core, table string,
 		log.Warn("legacy script table was already handed over; no rows to import", "table", table)
 		return s.SetMeta(handoverMetaPrefix+table, modkit.FormatTime(s.clock()))
 	}
-	if err := s.insertLegacyRows(table, resp.Rows); err != nil {
+	if err := s.insertLegacyPages(ctx, core, table, resp); err != nil {
 		return err
 	}
 	return core.HandoverDone(ctx, table)
 }
 
-// insertLegacyRows writes the rows and the handover mark in one transaction.
-func (s *Store) insertLegacyRows(table string, rows []map[string]any) error {
+// insertLegacyPages writes the rows of page and of every page after it, read
+// from the core one at a time, and the handover mark in one transaction.
+func (s *Store) insertLegacyPages(ctx context.Context, core modkit.Core, table string, page modproto.HandoverResponse) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -86,9 +90,24 @@ func (s *Store) insertLegacyRows(table string, rows []map[string]any) error {
 	if err != nil {
 		return err
 	}
-	for i, row := range rows {
-		if err := insertRow(tx, table, cols, row, true); err != nil {
-			return fmt.Errorf("row %d: %w", i, err)
+	stmts := &stmtCache{tx: tx, stmts: map[string]*sql.Stmt{}}
+	defer stmts.close()
+	n := 0
+	for {
+		for _, row := range page.Rows {
+			if err := insertRow(stmts, table, cols, row, true); err != nil {
+				return fmt.Errorf("row %d: %w", n, err)
+			}
+			n++
+		}
+		if !page.More {
+			break
+		}
+		if page, err = core.Handover(ctx, table, page.Next, modproto.HandoverDefaultLimit); err != nil {
+			return err
+		}
+		if page.Done {
+			return fmt.Errorf("the core marked table %s handed over while it was read", table)
 		}
 	}
 	if _, err := tx.Exec(`INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)`, handoverMetaPrefix+table, modkit.FormatTime(s.clock())); err != nil {
@@ -138,7 +157,7 @@ func tableColumns(tx *sql.Tx, table string) ([]column, error) {
 // NULL in the row for a NOT NULL column with a default, takes the default.
 // With skipExisting a row whose primary key is there already is skipped;
 // otherwise it fails as a unique violation.
-func insertRow(tx *sql.Tx, table string, cols []column, row map[string]any, skipExisting bool) error {
+func insertRow(tx execer, table string, cols []column, row map[string]any, skipExisting bool) error {
 	var names, marks []string
 	var args []any
 	var key string
@@ -179,6 +198,36 @@ func insertRow(tx *sql.Tx, table string, cols []column, row map[string]any, skip
 	}
 	_, err := tx.Exec(query, args...)
 	return err
+}
+
+// execer runs a statement: a *sql.Tx, or a stmtCache over one.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// stmtCache runs statements in tx, preparing each distinct query once: rows of
+// a large table share a handful of column sets.
+type stmtCache struct {
+	tx    *sql.Tx
+	stmts map[string]*sql.Stmt
+}
+
+func (c *stmtCache) Exec(query string, args ...any) (sql.Result, error) {
+	stmt, ok := c.stmts[query]
+	if !ok {
+		var err error
+		if stmt, err = c.tx.Prepare(query); err != nil {
+			return nil, err
+		}
+		c.stmts[query] = stmt
+	}
+	return stmt.Exec(args...)
+}
+
+func (c *stmtCache) close() {
+	for _, stmt := range c.stmts {
+		_ = stmt.Close()
+	}
 }
 
 // convertValue converts a JSON-decoded value to the declared type of c.

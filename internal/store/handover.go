@@ -24,42 +24,72 @@ func handoverTable(table string) error {
 	return fmt.Errorf("table %q is not a legacy module table", table)
 }
 
-// HandoverRows returns every row of a legacy module table as a map keyed by
-// column name, in rowid order. Blob values are returned as strings.
-func HandoverRows(db *sql.DB, table string) ([]map[string]any, error) {
+// HandoverPage is one page of a legacy module table.
+type HandoverPage struct {
+	// Rows are the rows of the page as maps keyed by column name, in rowid
+	// order. Blob values are strings.
+	Rows []map[string]any
+	// Next is the rowid of the last row of the page, the cursor of the next
+	// page; with no rows it is the cursor the page was read after.
+	Next int64
+	// More tells that rows follow the page.
+	More bool
+}
+
+// HandoverRows returns at most limit rows of a legacy module table with a
+// rowid greater than after, in rowid order. A limit below 1 reads one row.
+func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPage, error) {
 	if err := handoverTable(table); err != nil {
-		return nil, err
+		return HandoverPage{}, err
 	}
-	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
+	limit = max(limit, 1)
+	rows, err := db.Query(`SELECT rowid, * FROM `+table+` WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit+1)
 	if err != nil {
-		return nil, fmt.Errorf("read table %s: %w", table, err)
+		return HandoverPage{}, fmt.Errorf("read table %s: %w", table, err)
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
-		return nil, err
+		return HandoverPage{}, err
 	}
-	out := []map[string]any{}
+	page := HandoverPage{Rows: []map[string]any{}, Next: after}
 	for rows.Next() {
-		cells := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range cells {
-			ptrs[i] = &cells[i]
+		if len(page.Rows) == limit {
+			page.More = true
+			break
 		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
+		rowid, rec, err := scanHandoverRow(rows, cols)
+		if err != nil {
+			return HandoverPage{}, err
 		}
-		rec := make(map[string]any, len(cols))
-		for i, c := range cols {
-			if b, ok := cells[i].([]byte); ok {
-				rec[c] = string(b)
-			} else {
-				rec[c] = cells[i]
-			}
-		}
-		out = append(out, rec)
+		page.Rows = append(page.Rows, rec)
+		page.Next = rowid
 	}
-	return out, rows.Err()
+	return page, rows.Err()
+}
+
+// scanHandoverRow scans a row of SELECT rowid, *: the rowid and the other
+// columns as a map.
+func scanHandoverRow(rows *sql.Rows, cols []string) (int64, map[string]any, error) {
+	cells := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	var rowid int64
+	ptrs[0] = &rowid
+	for i := 1; i < len(cols); i++ {
+		ptrs[i] = &cells[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		return 0, nil, err
+	}
+	rec := make(map[string]any, len(cols)-1)
+	for i := 1; i < len(cols); i++ {
+		if b, ok := cells[i].([]byte); ok {
+			rec[cols[i]] = string(b)
+		} else {
+			rec[cols[i]] = cells[i]
+		}
+	}
+	return rowid, rec, nil
 }
 
 // HandoverDone reports whether the table was handed over.

@@ -210,7 +210,7 @@ legacy tables of the module `scripts` (`store.LegacyModuleTables`):
 
 | State | Meaning |
 | --- | --- |
-| Before the handover | The rows were written by a daemon version without the module. The module reads them once through `GET /api/module/v1/handover/{table}`. |
+| Before the handover | The rows were written by a daemon version without the module. The module reads them once, page by page in `rowid` order, through `GET /api/module/v1/handover/{table}`. |
 | After the handover | `module_handover` has a row for the table. The core does not read, run, show or back up these rows. It deletes an agent's rows when the agent is removed with `remove` or `purge` (they are marked `Legacy` in `store.AgentTables`) and keeps them with `keep`. An agent restore hands an archive's rows of these tables to the module as `legacy_tables`. |
 
 The tables and their rows stay in `tariboyd.db`.

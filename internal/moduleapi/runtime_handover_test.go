@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
@@ -149,8 +150,8 @@ func TestHandoverRoutes(t *testing.T) {
 	}
 	rr = call(a, "GET", path, tok, "")
 	resp, raw := decodeHandover(t, rr.Body.Bytes())
-	if rr.Code != http.StatusOK || !resp.Done || raw != `{"rows":[],"done":true}` {
-		t.Fatalf("after done = %d %s, want {\"rows\":[],\"done\":true}", rr.Code, raw)
+	if rr.Code != http.StatusOK || !resp.Done || raw != `{"rows":[],"done":true,"next":0,"more":false}` {
+		t.Fatalf("after done = %d %s, want no rows and done", rr.Code, raw)
 	}
 
 	// A table outside the token's legacy tables, outside the core's list for
@@ -191,7 +192,66 @@ func TestHandoverEmptyTableIsAnEmptyArray(t *testing.T) {
 	tok, _ := reg.Mint(id)
 	rr := call(a, "GET", "/api/module/v1/handover/scripts", tok, "")
 	_, raw := decodeHandover(t, rr.Body.Bytes())
-	if raw != `{"rows":[],"done":false}` {
+	if raw != `{"rows":[],"done":false,"next":0,"more":false}` {
 		t.Fatalf("result = %s", raw)
+	}
+}
+
+// The handover route pages by rowid: after and limit select the page, next
+// and more tell where the next one starts and whether it exists.
+func TestHandoverRoutePages(t *testing.T) {
+	t.Parallel()
+	a, reg := handoverAPI(t)
+	id := module()
+	id.LegacyTables = []string{"script_result_outbox"}
+	tok, _ := reg.Mint(id)
+	const path = "/api/module/v1/handover/script_result_outbox"
+
+	rr := call(a, "GET", path+"?limit=1", tok, "")
+	first, _ := decodeHandover(t, rr.Body.Bytes())
+	if rr.Code != http.StatusOK || len(first.Rows) != 1 || first.Rows[0]["idempotency_key"] != "z" || !first.More || first.Next == 0 {
+		t.Fatalf("first page = %d %+v, want row z and more", rr.Code, first)
+	}
+	rr = call(a, "GET", path+"?limit=1&after="+strconv.FormatInt(first.Next, 10), tok, "")
+	second, _ := decodeHandover(t, rr.Body.Bytes())
+	if rr.Code != http.StatusOK || len(second.Rows) != 1 || second.Rows[0]["idempotency_key"] != "a" || second.More || second.Next <= first.Next {
+		t.Fatalf("second page = %d %+v, want row a and no more", rr.Code, second)
+	}
+	rr = call(a, "GET", path, tok, "")
+	all, _ := decodeHandover(t, rr.Body.Bytes())
+	if len(all.Rows) != 2 || all.More || all.Next != second.Next {
+		t.Fatalf("default page = %+v, want both rows", all)
+	}
+	for _, q := range []string{"?limit=0", "?limit=5001", "?limit=x", "?after=-1", "?after=x"} {
+		if rr := call(a, "GET", path+q, tok, ""); rr.Code != http.StatusBadRequest || errCode(t, rr) != "bad_request" {
+			t.Errorf("%s: %d %s, want 400 bad_request", q, rr.Code, rr.Body)
+		}
+	}
+	if rr := call(a, "GET", path+"?limit=5000", tok, ""); rr.Code != http.StatusOK {
+		t.Errorf("limit=5000: %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestOpenAPIDocumentsHandoverQuery(t *testing.T) {
+	t.Parallel()
+	raw, _ := json.Marshal(OpenAPI())
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct{ Name, In string } `json:"parameters"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range doc.Paths["/api/module/v1/handover/{table}"]["get"].Parameters {
+		if p.In == "query" {
+			got[p.Name] = true
+		}
+	}
+	for _, n := range []string{"after", "limit"} {
+		if !got[n] {
+			t.Errorf("query parameter %s is not documented", n)
+		}
 	}
 }
