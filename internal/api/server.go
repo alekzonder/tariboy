@@ -41,6 +41,7 @@ type Server struct {
 	listeners       []net.Listener // every bound listener, closed by Shutdown
 	events          events.Source
 	plugins         http.Handler
+	module          http.Handler
 	support         SupportBundleSource
 	tasks           tasks.EventSource
 	taskActor       func() tasks.Actor
@@ -79,6 +80,11 @@ func (s *Server) SetEventSource(src events.Source) { s.events = src }
 // SetPluginAPI installs the plugin-facing route POST /api/plugin/mail, called
 // by plugins with their plugin-token over the daemon unix socket.
 func (s *Server) SetPluginAPI(h http.Handler) { s.plugins = h }
+
+// SetModuleAPI installs the module API, mounted at /api/module/v1/ for every
+// method. It is reachable over the daemon unix socket with a module token; the
+// path prefix is reserved for it whether or not it is installed.
+func (s *Server) SetModuleAPI(h http.Handler) { s.module = h }
 
 // SetAccessLog installs the logger that receives one line per API request
 // (tariboyd.access.log). Without it, requests are not logged one by one.
@@ -149,6 +155,7 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"POST /api/team-imports", s.serveTeamImportPreview, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},
 		{"GET /api/tasks/ws", s.serveTasks, s.tasks != nil},
+		{"/api/module/v1/", func(w http.ResponseWriter, r *http.Request) { s.module.ServeHTTP(w, r) }, s.module != nil},
 		{"POST /api/plugin/mail", func(w http.ResponseWriter, r *http.Request) { s.plugins.ServeHTTP(w, r) }, s.plugins != nil},
 		{"GET /api/daemon/support-bundle", s.serveSupportBundle, s.support != nil},
 		{"GET /api/help.json", func(w http.ResponseWriter, r *http.Request) { WriteOK(w, s.reg.Tree()) }, true},
