@@ -28,6 +28,11 @@ func (m *Module) followEvents(ctx context.Context, core modkit.Core, st *Store, 
 	return modkit.FollowEvents(ctx, core, eventTypes, load, handle, save, onExpired)
 }
 
+// restoredKey is the meta key holding the time of the last agent.import of
+// agent. Restored rows keep the archive's created_at, so a removal event older
+// than the restore, read after it, must not delete them.
+func restoredKey(agent string) string { return "restored:" + agent }
+
 // eventTypes are the event types the module reads.
 var eventTypes = []string{modproto.EventAgentRemoved}
 
@@ -114,7 +119,29 @@ func (m *Module) onEvent(st *Store, sup *Supervisor, e modproto.Event) error {
 		m.cfg.Log.Warn("agent.removed event without an agent or a time ignored", "seq", e.Seq, "agent", name, "ts", e.TS)
 		return nil
 	}
+	restored, err := restoredAfter(st, name, at)
+	if err != nil {
+		return err
+	}
+	if restored {
+		m.cfg.Log.Info("agent.removed event older than a restore of the agent skipped", "seq", e.Seq, "agent", name, "ts", e.TS)
+		return nil
+	}
 	return removeAgentRows(st, sup, name, at)
+}
+
+// restoredAfter reports whether the agent was restored (agent.import) at or
+// after at: the removal the event describes happened before the restore.
+func restoredAfter(st *Store, agent string, at time.Time) (bool, error) {
+	value, ok, err := st.Meta(restoredKey(agent))
+	if err != nil || !ok {
+		return false, err
+	}
+	restoredAt, err := parseStoredTime(value)
+	if err != nil {
+		return false, fmt.Errorf("meta %s: %w", restoredKey(agent), err)
+	}
+	return !at.After(restoredAt), nil
 }
 
 // onExpired runs when the event cursor is older than the kept log: removal
@@ -181,6 +208,10 @@ func (s *Store) deleteAgentRows(agent string, upTo time.Time) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM scripts WHERE agent=? AND `+inScope, agent, cutoff, cutoff); err != nil {
+		return err
+	}
+	// A removal applied after a restore ends what the restore record protects.
+	if _, err := tx.Exec(`DELETE FROM meta WHERE key=?`, restoredKey(agent)); err != nil {
 		return err
 	}
 	return tx.Commit()

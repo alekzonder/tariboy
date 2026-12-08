@@ -2,13 +2,18 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 )
 
 func TestBackupRestoreCommands(t *testing.T) {
@@ -66,6 +71,88 @@ func TestBackupIncludeSecretsWarns(t *testing.T) {
 	}
 	if data, err := json.Marshal(res2); err != nil || strings.Contains(string(data), `"warning"`) {
 		t.Fatalf("did not expect a warning without --include-secrets, got %+v", res2)
+	}
+}
+
+// fakeModuleData is the daemon's module data access over fixed answers.
+type fakeModuleData struct {
+	exportErr error
+	sections  map[string]json.RawMessage
+	available map[string]bool
+	imported  []string
+	agentData []store.ModuleData
+}
+
+func (f *fakeModuleData) Export(string) (map[string]json.RawMessage, error) {
+	return f.sections, f.exportErr
+}
+func (f *fakeModuleData) Available(m string) bool { return f.available[m] }
+func (f *fakeModuleData) Import(m string, _ modproto.ImportRequest) error {
+	f.imported = append(f.imported, m)
+	return nil
+}
+func (f *fakeModuleData) AgentData() []store.ModuleData { return f.agentData }
+
+// TestBackupFailsForAnUnavailableModule: the module's error reaches the
+// caller with its code, and no partial archive is left behind.
+func TestBackupFailsForAnUnavailableModule(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	as.Create(agent.Agent{Name: "bot", ImageRef: "img:1"})
+	c.Modules = &fakeModuleData{exportErr: api.UserError{Code: "module_unavailable", Status: 409,
+		Msg: "module scripts keeps data of agents but is not running; enable it or remove it"}}
+	out := filepath.Join(t.TempDir(), "bot.tar.gz")
+	_, err := h(t, "backup")(c, registry.Params{"target": "bot", "output": out})
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "module_unavailable" || ue.Status != 409 || !strings.Contains(ue.Msg, "module scripts") {
+		t.Fatalf("backup = %#v, want module_unavailable naming the module", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial archive left behind: %v", err)
+	}
+}
+
+// TestRestoreReportsSkippedModules: a module section whose module is not
+// available is skipped and named in skipped_modules; an available one is
+// imported.
+func TestRestoreReportsSkippedModules(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	as.Create(agent.Agent{Name: "bot", ImageRef: "img:1"})
+	mods := &fakeModuleData{sections: map[string]json.RawMessage{"scripts": json.RawMessage(`{"x":1}`), "notes": json.RawMessage(`{}`)},
+		available: map[string]bool{"scripts": true}}
+	c.Modules = mods
+	out := filepath.Join(t.TempDir(), "bot.tar.gz")
+	if _, err := h(t, "backup")(c, registry.Params{"target": "bot", "output": out}); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := h(t, "restore")(c, registry.Params{"file": out, "name": "clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rr.(RestoreResult).SkippedModules; !slices.Equal(got, []string{"notes"}) {
+		t.Fatalf("skipped_modules = %v", got)
+	}
+	if !slices.Equal(mods.imported, []string{"scripts"}) {
+		t.Fatalf("imported = %v", mods.imported)
+	}
+}
+
+// TestAgentRmReportsModuleData: the removal report names the agent_data of
+// the modules the daemon passes, after the core names.
+func TestAgentRmReportsModuleData(t *testing.T) {
+	t.Parallel()
+	c, _, _ := ctxWithStore(t)
+	runAgent(t, c, "smoke", "basic:latest")
+	modules := []store.ModuleData{{Module: "scripts", Names: []string{"scripts", "script runs"}}}
+	c.Modules = &fakeModuleData{agentData: modules}
+	out, err := h(t, "agent.rm")(c, registry.Params{"name": "smoke"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, kept := store.RemovalReport(store.RemoveModeRemove, modules)
+	if res := out.(AgentRemoveResult); !slices.Equal(res.Deleted, deleted) || !slices.Equal(res.Kept, kept) {
+		t.Fatalf("report = %v / %v, want %v / %v", res.Deleted, res.Kept, deleted, kept)
 	}
 }
 

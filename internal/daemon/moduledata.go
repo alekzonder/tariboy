@@ -1,0 +1,139 @@
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/maintenance"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
+)
+
+// moduleHost is the part of the plugin host the module data hooks use.
+type moduleHost interface {
+	Modules() []plugins.ModuleInfo
+	Hook(module, name string, in, out any, timeout time.Duration) error
+	ModulesOff() bool
+}
+
+// moduleData gives backup, restore, the removal report and the nightly
+// backup the per-agent data of protocol 2 modules, through their hooks
+// agent.export, agent.import and data.snapshot and their manifests'
+// agent_data.
+type moduleData struct {
+	host moduleHost
+}
+
+var (
+	_ registry.ModuleData           = (*moduleData)(nil)
+	_ maintenance.ModuleSnapshotter = (*moduleData)(nil)
+)
+
+func newModuleData(host moduleHost) *moduleData { return &moduleData{host: host} }
+
+// modules lists the installed modules by name.
+func (d *moduleData) modules() []plugins.ModuleInfo {
+	list := d.host.Modules()
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return list
+}
+
+// Export calls agent.export of every module that declares it. A module that
+// declares it but cannot answer (disabled, not running, modules off) fails
+// the backup: its data exists and nobody can export it.
+func (d *moduleData) Export(agent string) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	for _, m := range d.modules() {
+		if !m.Manifest.HasHook(modproto.HookAgentExport) {
+			continue
+		}
+		if !m.Enabled || !m.Running {
+			return nil, d.unavailable(m)
+		}
+		var resp modproto.ExportResponse
+		err := d.host.Hook(m.Name, modproto.HookAgentExport, modproto.ExportRequest{Agent: agent}, &resp, modproto.AgentDataHookTimeout)
+		if errors.Is(err, plugins.ErrNotRunning) {
+			m.Running = false
+			return nil, d.unavailable(m)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("module %s: %s: %w", m.Name, modproto.HookAgentExport, err)
+		}
+		if len(resp.Data) > 0 && string(resp.Data) != "null" {
+			out[m.Name] = resp.Data
+		}
+	}
+	return out, nil
+}
+
+// unavailable is the error of a backup that needs a module that cannot
+// answer.
+func (d *moduleData) unavailable(m plugins.ModuleInfo) error {
+	state := "not running"
+	switch {
+	case !m.Enabled:
+		state = "disabled"
+	case d.host.ModulesOff():
+		state = "not started (the daemon runs with --modules=off)"
+	}
+	return api.UserError{Code: "module_unavailable", Status: 409, Msg: fmt.Sprintf(
+		"module %s keeps data of agents but is %s, so the backup cannot include it; "+
+			"start it (tariboy plugin enable %s) or remove it (tariboy plugin rm %s), then back up again",
+		m.Name, state, m.Name, m.Name)}
+}
+
+// Available reports whether module is installed, enabled, running and
+// declares agent.import.
+func (d *moduleData) Available(module string) bool {
+	for _, m := range d.host.Modules() {
+		if m.Name == module {
+			return m.Enabled && m.Running && m.Manifest.HasHook(modproto.HookAgentImport)
+		}
+	}
+	return false
+}
+
+// Import calls agent.import of module.
+func (d *moduleData) Import(module string, req modproto.ImportRequest) error {
+	return d.host.Hook(module, modproto.HookAgentImport, req, nil, modproto.AgentDataHookTimeout)
+}
+
+// AgentData lists the agent_data of the installed and enabled modules, by
+// module name.
+func (d *moduleData) AgentData() []store.ModuleData {
+	var out []store.ModuleData
+	for _, m := range d.modules() {
+		if !m.Enabled || len(m.Manifest.AgentData) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(m.Manifest.AgentData))
+		for _, data := range m.Manifest.AgentData {
+			names = append(names, data.Name)
+		}
+		out = append(out, store.ModuleData{Module: m.Name, Names: names})
+	}
+	return out
+}
+
+// SnapshotModules lists the enabled modules that declare data.snapshot; one
+// that is not running fails its snapshot, which maintenance logs.
+func (d *moduleData) SnapshotModules() []string {
+	var out []string
+	for _, m := range d.modules() {
+		if m.Enabled && m.Manifest.HasHook(modproto.HookDataSnapshot) {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}
+
+// Snapshot calls data.snapshot of module with dir.
+func (d *moduleData) Snapshot(module, dir string) error {
+	return d.host.Hook(module, modproto.HookDataSnapshot, modproto.SnapshotRequest{Dir: dir}, nil, modproto.SnapshotHookTimeout)
+}

@@ -132,6 +132,21 @@ an agent backup. `KeepOnRemove` marks the agent history: `iterations` and
 `ai_requests`. Agent backup and restore use the rows with a backup position.
 Iteration retention deletes the tables in `store.IterationTables`.
 
+An agent backup also holds the data that protocol 2 modules keep for the
+agent: the archive's `meta.json` gets a `modules` section with each module's
+`agent.export` answer. A module that declares `agent.export` but is disabled,
+not running or held off by `--modules=off` fails the backup with
+`module_unavailable`, which names the module; enable it or remove it, then back
+up again. A restore writes the core rows in one transaction, unpacks the
+files, and then calls `agent.import` of each module in the section. A table
+marked `Legacy` in `store.AgentTables` belongs to a module: the core neither
+backs it up nor restores it, and the rows of such a table in an old archive go
+to the module that `store.LegacyModuleTables` names, as `legacy_tables`. A
+module that is not installed, enabled and running here is skipped, and the
+restore answer names it in `skipped_modules`. A failed module import fails
+the restore after the agent itself was restored; the error says so and names
+the module.
+
 `store.RemoveMode` selects what `Manager.Remove` deletes:
 
 | Mode | Caller | Rows | Agent directory |
@@ -145,7 +160,10 @@ Iteration retention deletes the tables in `store.IterationTables`.
 the agent by value, and no mode deletes them. The `mail` row deletes only the
 letters to the agent, so the letters that the agent sent stay with their
 recipients. `store.RemovalReport` builds the `deleted` and `kept` lists of the
-`agent rm` answer from the same registry.
+`agent rm` answer from the same registry, then adds the `agent_data` names of
+the installed and enabled modules, in module-name order: deleted by `remove`
+and `purge`, kept by `keep`. A module deletes its rows on the `agent.removed`
+event.
 
 A `purge` remove also works without an agent row. It then deletes what an
 earlier `remove` kept: the registry rows and the agent directory. A valid
@@ -350,7 +368,12 @@ A run, scheduled or manual, is serialized and always starts with a backup:
 while the daemon keeps serving and writing, to
 `<base-dir>/backups/db/tariboyd-<UTC time>.db`, and only the newest configured
 number of those exact names are kept; other files in the directory are never
-rotated. **If the backup fails, nothing is deleted.** The run then prunes agent
+rotated. **If the backup fails, nothing is deleted.** After the copy, each
+enabled module that declares `data.snapshot` writes its own copy into
+`<base-dir>/backups/db/modules/<module>-<UTC time>/`, with the time of the
+core copy; the newest configured number of these directories is kept per
+module. A module that fails or is not running is a warning in the daemon log;
+the run goes on. The run then prunes agent
 iterations (see [Iteration retention](#iteration-retention)) and removes data
 older than the retention period, each category in its own transaction. Mail
 uses the mail history period instead when it is shorter, and is deleted even

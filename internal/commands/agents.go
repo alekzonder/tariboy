@@ -846,7 +846,11 @@ func agentRm() registry.Command {
 			if err := c.Control.Remove(p.String("name"), p.Bool("force"), mode); err != nil {
 				return nil, api.UserError{Code: "rm_failed", Msg: err.Error()}
 			}
-			deleted, kept := store.RemovalReport(mode)
+			var modules []store.ModuleData
+			if c.Modules != nil {
+				modules = c.Modules.AgentData()
+			}
+			deleted, kept := store.RemovalReport(mode, modules)
 			return AgentRemoveResult{Removed: p.String("name"), Purged: mode == store.RemoveModePurge,
 				Mode: AgentRemoveMode(mode), Deleted: deleted, Kept: kept}, nil
 		},

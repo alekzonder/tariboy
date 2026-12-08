@@ -106,6 +106,9 @@ type Service struct {
 	// retention policies after the backup and returns how many it pruned.
 	// Nil skips the step.
 	PruneIterations func() (int64, error)
+	// Modules writes the modules' snapshots after the database backup; nil
+	// means no modules.
+	Modules ModuleSnapshotter
 
 	st        *store.Store
 	backupDir string
@@ -191,9 +194,11 @@ func (s *Service) runLocked(res *Result) error {
 		return err
 	}
 	res.SizeAfter = res.SizeBefore
-	if res.Backup, err = s.backup(set.KeepBackups); err != nil {
+	stamp := s.now().UTC().Format(backupStamp)
+	if res.Backup, err = s.backup(set.KeepBackups, stamp); err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}
+	s.snapshotModules(set.KeepBackups, stamp)
 	var errs []error
 	if s.PruneIterations != nil {
 		n, err := s.PruneIterations()
@@ -236,15 +241,15 @@ func (s *Service) size() (int64, error) {
 }
 
 // backup writes a consistent copy with VACUUM INTO while the daemon keeps
-// running, then keeps only the newest keep backups.
-func (s *Service) backup(keep int) (string, error) {
+// running, named by stamp, then keeps only the newest keep backups.
+func (s *Service) backup(keep int, stamp string) (string, error) {
 	if err := os.MkdirAll(s.backupDir, 0o700); err != nil {
 		return "", err
 	}
 	if err := os.Chmod(s.backupDir, 0o700); err != nil {
 		return "", err
 	}
-	name := "tariboyd-" + s.now().UTC().Format(backupStamp) + ".db"
+	name := "tariboyd-" + stamp + ".db"
 	final := filepath.Join(s.backupDir, name)
 	tmp := final + ".partial"
 	// Leftovers of interrupted runs are never valid backups.

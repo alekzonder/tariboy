@@ -1,6 +1,9 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"sort"
+)
 
 // RemoveMode selects what agent removal deletes.
 type RemoveMode string
@@ -54,10 +57,42 @@ func DeleteRemovableAgentRows(tx *sql.Tx, name string) (map[string]int64, error)
 	return deleted, nil
 }
 
+// ModuleData is the per-agent data a module declares in its manifest
+// (agent_data): the module name and the names of its data, in manifest order.
+type ModuleData struct {
+	Module string
+	Names  []string
+}
+
 // RemovalReport lists what a removal in mode deletes and what it keeps:
-// agent tables, cascade tables and paths in the agent directory. It reads
-// AgentTables, so a new registry table appears in the report.
-func RemovalReport(mode RemoveMode) (deleted, kept []string) {
+// agent tables, cascade tables and paths in the agent directory, then the
+// agent_data names of modules, in module-name order. Remove and purge delete
+// module data (a module removes its rows on the agent.removed event); keep
+// keeps it. It reads AgentTables, so a new registry table appears in the
+// report.
+func RemovalReport(mode RemoveMode, modules []ModuleData) (deleted, kept []string) {
+	deleted, kept = coreRemovalReport(mode)
+	names := moduleDataNames(modules)
+	if mode == RemoveModeKeep {
+		return deleted, append(kept, names...)
+	}
+	return append(deleted, names...), kept
+}
+
+// moduleDataNames flattens the modules' data names, in module-name order and
+// each module's names in manifest order.
+func moduleDataNames(modules []ModuleData) []string {
+	sorted := append([]ModuleData(nil), modules...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Module < sorted[j].Module })
+	var names []string
+	for _, m := range sorted {
+		names = append(names, m.Names...)
+	}
+	return names
+}
+
+// coreRemovalReport is RemovalReport for the core's own data.
+func coreRemovalReport(mode RemoveMode) (deleted, kept []string) {
 	if mode == RemoveModeKeep {
 		kept = []string{"agents (enabled=false)"}
 		for _, at := range AgentTables {

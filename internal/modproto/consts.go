@@ -50,8 +50,17 @@ const (
 	HookModuleStop = "module.stop"
 )
 
-// HookTimeout is how long the daemon waits for a hook to answer.
+// HookTimeout is how long the daemon waits for a hook to answer; it bounds
+// module.stop. The data hooks have their own, longer limits below.
 const HookTimeout = 5 * time.Second
+
+// AgentDataHookTimeout is how long the daemon waits for agent.export and
+// agent.import: a backup or restore of one agent.
+const AgentDataHookTimeout = 60 * time.Second
+
+// SnapshotHookTimeout is how long the daemon waits for data.snapshot: a copy
+// of the module's whole database during the nightly backup.
+const SnapshotHookTimeout = 5 * time.Minute
 
 // StopGrace is how long the daemon waits for a module process to exit after
 // SIGTERM before it sends SIGKILL.

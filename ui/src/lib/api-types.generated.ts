@@ -4645,6 +4645,7 @@ export interface components {
     RestoreResult: {
       agent: string;
       schema_version: number;
+      skipped_modules?: string[];
       source_agent: string;
     };
     RetentionPolicy: {

@@ -62,7 +62,7 @@ func TestAgentRmModesAndReport(t *testing.T) {
 			t.Fatalf("%v: mode = %q, want %q", tc.params, fc.removeMode, tc.mode)
 		}
 		res := out.(AgentRemoveResult)
-		deleted, kept := store.RemovalReport(tc.mode)
+		deleted, kept := store.RemovalReport(tc.mode, nil)
 		if res.Removed != "smoke" || res.Mode != AgentRemoveMode(tc.mode) || res.Purged != (tc.mode == store.RemoveModePurge) ||
 			!slices.Equal(res.Deleted, deleted) || !slices.Equal(res.Kept, kept) {
 			t.Fatalf("%v: result = %+v", tc.params, res)
