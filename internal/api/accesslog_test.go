@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -59,5 +60,46 @@ func testAccessLogSplitsRequestsFromApplicationLog(t *testing.T) {
 	}
 	if !strings.Contains(app.String(), "level=WARN") || !strings.Contains(app.String(), "path=/api/slow") {
 		t.Fatalf("application log misses the slow request:\n%s", app.String())
+	}
+}
+
+// A long poll (a request with a positive wait_s, such as the module events
+// poll) may take its requested wait without being a slow request; a long poll
+// that overruns its wait, and a request without one, still are.
+func TestAccessLogAllowsLongPollItsWait(t *testing.T) {
+	synctest.Test(t, testAccessLogAllowsLongPollItsWait)
+}
+
+func testAccessLogAllowsLongPollItsWait(t *testing.T) {
+	old := slowRequest
+	slowRequest = 20 * time.Millisecond
+	defer func() { slowRequest = old }()
+
+	var app bytes.Buffer
+	srv := NewServer(registry.New(), &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(&app, nil))})
+	h := srv.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d, _ := time.ParseDuration(r.URL.Query().Get("sleep"))
+		// Advances the synctest bubble's fake clock; no real wait.
+		time.Sleep(d)
+	}))
+	for _, target := range []string{
+		"/api/poll-waited?wait_s=2&sleep=2s",
+		"/api/poll-early?wait_s=25&sleep=1s",
+		"/api/poll-overrun?wait_s=1&sleep=2s",
+		"/api/no-wait?wait_s=0&sleep=30ms",
+		"/api/bad-wait?wait_s=x&sleep=30ms",
+	} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", target, nil))
+	}
+
+	for _, path := range []string{"/api/poll-waited", "/api/poll-early"} {
+		if strings.Contains(app.String(), "path="+path+" ") {
+			t.Errorf("application log has the long poll %s that ended within its wait:\n%s", path, app.String())
+		}
+	}
+	for _, path := range []string{"/api/poll-overrun", "/api/no-wait", "/api/bad-wait"} {
+		if !strings.Contains(app.String(), "path="+path+" ") {
+			t.Errorf("application log misses the slow request %s:\n%s", path, app.String())
+		}
 	}
 }

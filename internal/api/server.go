@@ -751,7 +751,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		// WebSocket and SSE requests stay open by design, so their duration is
 		// not a slow request.
 		longLived := r.Header.Get("Upgrade") != "" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
-		if sw.status >= 500 || (!longLived && time.Duration(dur)*time.Millisecond >= slowRequest) {
+		if sw.status >= 500 || (!longLived && time.Duration(dur)*time.Millisecond >= slowRequest+longPollWait(r)) {
 			s.cctx.Log.Warn("slow or failed http request", "method", r.Method, "path", r.URL.Path,
 				"status", sw.status, "dur_ms", dur)
 		}
@@ -761,6 +761,17 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 // slowRequest is the duration from which a request also goes to the
 // application log. A variable so tests can lower it.
 var slowRequest = 500 * time.Millisecond
+
+// longPollWait is the wait a long poll asked for in its wait_s query (the
+// module events poll), which the request may spend without being slow; zero
+// for any other request.
+func longPollWait(r *http.Request) time.Duration {
+	seconds, err := strconv.Atoi(r.URL.Query().Get("wait_s"))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
 
 func (s *Server) openapi() map[string]any {
 	paths := map[string]any{}
