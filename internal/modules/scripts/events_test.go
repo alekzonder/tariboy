@@ -293,6 +293,99 @@ func TestStartFailsWhenTheImportFails(t *testing.T) {
 	}
 }
 
+// pendingWorkdir makes a module database with a pending one-shot run of
+// worker created before removalTime: the supervisor would start it at once.
+func pendingWorkdir(t *testing.T) string {
+	t.Helper()
+	workdir := t.TempDir()
+	clock := &testClock{}
+	clock.set(beforeRemoval)
+	st, err := OpenStore(filepath.Join(workdir, "scripts.db"), clock.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.CreateOnce("worker", CreateOnce{Name: "due", Description: "d", Command: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	return workdir
+}
+
+// TestStartAppliesPendingRemovalsBeforeAnyRun: a removal the module missed
+// while it was down is applied before the supervisor starts, so the run of
+// the removed agent never starts.
+func TestStartAppliesPendingRemovalsBeforeAnyRun(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.addAgent("worker", t.TempDir(), t.TempDir())
+	core.addEvent(removalEvent(5, "worker", "remove", removalTime))
+	m, done := startModule(t, core, pendingWorkdir(t))
+	select {
+	case <-m.Ready():
+	case err := <-done:
+		t.Fatalf("Start returned %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("module not ready")
+	}
+	_, _ = m.with(func(s *state) (any, error) {
+		if got := agentRowCounts(t, s.st, "worker"); got != [3]int{} {
+			t.Errorf("worker rows when ready = %v", got)
+		}
+		if cursor, _, _ := s.st.Meta(eventsCursorKey); cursor != "5" {
+			t.Errorf("cursor = %q", cursor)
+		}
+		return nil, nil
+	})
+	if n := core.countCalls("Runtime worker"); n != 0 {
+		t.Fatalf("the removed agent's run asked for a runtime %d times", n)
+	}
+}
+
+// TestStartFailsWhenTheEventLogCannotBeRead: no supervisor before the
+// catch-up; an unreachable core fails Start like a failed import.
+func TestStartFailsWhenTheEventLogCannotBeRead(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.eventsErr = []error{unreachableErr(t)}
+	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
+	if err := m.Start(context.Background(), modkit.Env{Workdir: pendingWorkdir(t), Core: core}); err == nil {
+		t.Fatal("Start served without catching up on the event log")
+	}
+	select {
+	case <-m.Ready():
+		t.Fatal("ready after a failed catch-up")
+	default:
+	}
+	if n := core.countCalls("Runtime worker"); n != 0 {
+		t.Fatalf("a run started: %d runtime requests", n)
+	}
+}
+
+// TestStartAfterTheStopHookStartsNoSupervisor: module.stop came before Start
+// brought the supervisor up; Start returns cleanly without starting it.
+func TestStartAfterTheStopHookStartsNoSupervisor(t *testing.T) {
+	t.Parallel()
+	core := newFakeCore()
+	core.addAgent("worker", t.TempDir(), t.TempDir())
+	m := New(Config{Version: "0.116.0", Self: "/x", Log: discardLog()})
+	if status, env := callHook(t, m.Handler(), modproto.HookModuleStop, modproto.StopRequest{Reason: modproto.StopReasonStop}); status != 200 {
+		t.Fatalf("stop = %d %+v", status, env.Error)
+	}
+	done := make(chan error, 1)
+	go func() { done <- m.Start(context.Background(), modkit.Env{Workdir: pendingWorkdir(t), Core: core}) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Start = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start kept running after the stop hook")
+	}
+	if n := core.countCalls("Runtime worker"); n != 0 {
+		t.Fatalf("a run started: %d runtime requests", n)
+	}
+}
+
 func jsonUnmarshal(raw []byte, v any) error {
 	if len(raw) == 0 {
 		return errors.New("empty")

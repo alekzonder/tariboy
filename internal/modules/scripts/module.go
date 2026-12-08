@@ -72,29 +72,30 @@ type Module struct {
 	*modkit.Module
 	cfg Config
 
-	// mu guards cur: handlers hold it for reading while they use the state,
-	// so Start's shutdown waits for them before it closes the store.
+	// mu guards cur and reason: handlers hold it for reading while they use
+	// the state, so Start's shutdown waits for them before it closes the
+	// store.
 	mu    sync.RWMutex
 	cur   *state
 	ready chan struct{}
 	once  sync.Once
-
 	// reason is the reason of the module.stop hook, empty until it came.
-	reasonMu sync.Mutex
-	reason   string
+	reason string
 }
 
+// setStopReason records the reason of the module.stop hook; the first one
+// stands.
 func (m *Module) setStopReason(reason string) {
-	m.reasonMu.Lock()
-	defer m.reasonMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.reason == "" {
 		m.reason = reason
 	}
 }
 
 func (m *Module) stopReason() string {
-	m.reasonMu.Lock()
-	defer m.reasonMu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.reason
 }
 
@@ -159,14 +160,17 @@ func manifest(version string) modproto.Manifest {
 // imported and the supervisor runs.
 func (m *Module) Ready() <-chan struct{} { return m.ready }
 
-// serve makes the handlers use s.
-func (m *Module) serve(s *state) {
+// serve makes the handlers use s and returns the reason of a module.stop
+// hook that came before, which then found no state to stop.
+func (m *Module) serve(s *state) string {
 	m.mu.Lock()
 	m.cur = s
+	reason := m.reason
 	m.mu.Unlock()
 	if s != nil {
 		m.once.Do(func() { close(m.ready) })
 	}
+	return reason
 }
 
 // errNotReady is the answer of a handler before Start serves or after it
@@ -188,10 +192,14 @@ func (m *Module) with(f func(s *state) (any, error)) (any, error) {
 const eventsCursorKey = "events:cursor"
 
 // Start opens the module database in env.Workdir, takes the legacy rows over,
-// starts the supervisor, the result publisher and the event loop, and serves
-// until ctx ends. Then it stops them and closes the store last. An error of
-// the import ends Start before anything is served: an empty list or a reused
-// id would follow from serving without the legacy rows.
+// catches up on the event log, starts the supervisor, the result publisher
+// and the event loop, and serves until ctx ends. Then it stops them and
+// closes the store last. An error of the import or of the catch-up ends Start
+// before anything is served or run: an empty list or a reused id would follow
+// from serving without the legacy rows, and a schedule of an agent removed
+// while the module was down could fire for a new agent of the same name. A
+// module.stop hook that came before the supervisor started makes Start
+// return without starting it.
 func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	self, err := m.self()
 	if err != nil {
@@ -209,6 +217,12 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	defer cancel()
 	pub := NewPublisher(st, env.Core, m.cfg.Clock, m.cfg.Log)
 	sup := NewSupervisor(SupervisorConfig{Store: st, Core: env.Core, Self: self, Clock: m.cfg.Clock, Log: m.cfg.Log, OnResult: pub.Wake})
+	if err := m.drainEvents(ctx, env.Core, st, sup); err != nil {
+		return err
+	}
+	if m.stopReason() != "" {
+		return nil
+	}
 	if err := sup.Start(runCtx); err != nil {
 		return err
 	}
@@ -223,7 +237,10 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 		defer wg.Done()
 		events <- m.followEvents(runCtx, env.Core, st, sup)
 	}()
-	m.serve(&state{core: env.Core, ctl: sup, st: st, sup: sup})
+	if reason := m.serve(&state{core: env.Core, ctl: sup, st: st, sup: sup}); reason != "" {
+		// The hook came while the supervisor started and found nothing.
+		sup.Stop(reason)
+	}
 	var result error
 	select {
 	case <-ctx.Done():
