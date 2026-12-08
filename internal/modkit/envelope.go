@@ -59,7 +59,11 @@ func WriteError(w http.ResponseWriter, err error) {
 	case errors.As(err, &mp) && mp != nil:
 		me = *mp
 	default:
-		slog.Error("module handler failed", "err", err)
+		if pe := (*panicError)(nil); errors.As(err, &pe) {
+			slog.Error("module handler failed", "err", err, "stack", string(pe.stack))
+		} else {
+			slog.Error("module handler failed", "err", err)
+		}
 		me = Error{Status: http.StatusInternalServerError, Code: "internal", Msg: "internal error"}
 	}
 	if me.Status == 0 {

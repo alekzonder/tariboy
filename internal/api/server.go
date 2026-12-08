@@ -2,6 +2,7 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -645,6 +646,8 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request) {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	// wrote is set once WriteHeader ran.
+	wrote bool
 }
 
 // Unwrap exposes the underlying ResponseWriter so http.ResponseController (used
@@ -653,8 +656,21 @@ type statusWriter struct {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) WriteHeader(code int) {
-	w.status = code
+	w.status, w.wrote = code, true
 	w.ResponseWriter.WriteHeader(code)
+}
+
+// Hijack hands the connection over, through http.ResponseController, to a
+// handler that switches protocols. httputil.ReverseProxy, which proxies a
+// module's stream route, hijacks without calling WriteHeader and writes the
+// module's 101 Switching Protocols itself, so a hijack before any header is
+// recorded as 101, the status the client gets.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, brw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil && !w.wrote {
+		w.status = http.StatusSwitchingProtocols
+	}
+	return conn, brw, err
 }
 
 // Flush forwards to the underlying writer so the SSE handler, which runs inside
