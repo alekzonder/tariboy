@@ -1,18 +1,10 @@
 package registry
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
-	"strings"
 
-	"github.com/invopop/jsonschema"
-)
-
-const (
-	jsonSchemaDefsRef = "#/$defs/"
-	openAPIRef        = "#/components/schemas/"
+	"github.com/alekzonder/tariboy/internal/apischema"
 )
 
 // WithResult declares the named struct T, or a slice of one, as c's result
@@ -29,10 +21,7 @@ func WithResult[T any](c Command) Command {
 	if array {
 		t = t.Elem()
 	}
-	name, schemas, err := resultSchemas(t)
-	if err != nil {
-		panic(fmt.Sprintf("%s result: %v", c.Path, err))
-	}
+	result, schemas := reflectResult(c.Path, t)
 	if c.Schemas == nil {
 		c.Schemas = map[string]map[string]any{}
 	}
@@ -42,63 +31,20 @@ func WithResult[T any](c Command) Command {
 		}
 		c.Schemas[component] = schema
 	}
-	c.ResultSchema = map[string]any{"$ref": openAPIRef + name}
+	c.ResultSchema = result
 	if array {
 		c.ResultSchema = map[string]any{"type": "array", "items": c.ResultSchema}
 	}
 	return c
 }
 
-func resultSchemas(t reflect.Type) (string, map[string]map[string]any, error) {
-	if t.Kind() != reflect.Struct || t.Name() == "" {
-		return "", nil, fmt.Errorf("%s is not a named struct", t)
-	}
-	if err := checkPointerFields(t, map[reflect.Type]bool{}); err != nil {
-		return "", nil, err
-	}
-	data, err := json.Marshal((&jsonschema.Reflector{}).ReflectFromType(t))
-	if err != nil {
-		return "", nil, err
-	}
-	// Rewrite JSON Schema references to OpenAPI component references before
-	// decoding; a property literally containing the prefix is not expected.
-	data = []byte(strings.ReplaceAll(string(data), `"`+jsonSchemaDefsRef, `"`+openAPIRef))
-	var root struct {
-		Ref  string                    `json:"$ref"`
-		Defs map[string]map[string]any `json:"$defs"`
-	}
-	if err := json.Unmarshal(data, &root); err != nil {
-		return "", nil, err
-	}
-	name := strings.TrimPrefix(root.Ref, openAPIRef)
-	if _, ok := root.Defs[name]; !ok {
-		return "", nil, fmt.Errorf("%s produced no component schema", t)
-	}
-	return name, root.Defs, nil
-}
-
-// checkPointerFields enforces the response rule that a pointer field is
-// optional: the reflector would otherwise mark a nil-able field required.
-func checkPointerFields(t reflect.Type, seen map[reflect.Type]bool) error {
-	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
-		t = t.Elem()
-	}
-	if t.Kind() != reflect.Struct || seen[t] {
-		return nil
-	}
-	seen[t] = true
-	for f := range t.Fields() {
-		tag := strings.Split(f.Tag.Get("json"), ",")
-		if tag[0] == "-" || (!f.IsExported() && !f.Anonymous) {
-			continue
+// reflectResult runs apischema.ResultSchemas and adds the command path to the
+// message of its panic.
+func reflectResult(path string, t reflect.Type) (result map[string]any, schemas map[string]map[string]any) {
+	defer func() {
+		if r := recover(); r != nil {
+			panic(fmt.Sprintf("%s result: %v", path, r))
 		}
-		embedded := f.Anonymous && tag[0] == ""
-		if f.Type.Kind() == reflect.Pointer && !embedded && !slices.Contains(tag[1:], "omitempty") {
-			return fmt.Errorf("%s.%s: pointer field needs omitempty", t.Name(), f.Name)
-		}
-		if err := checkPointerFields(f.Type, seen); err != nil {
-			return err
-		}
-	}
-	return nil
+	}()
+	return apischema.ResultSchemas(t)
 }
