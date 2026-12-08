@@ -706,6 +706,24 @@ nothing starts. A core module whose capability an operator-installed plugin
 already declares is skipped with `capability_conflict` in the daemon log. A
 core module that requires another core module is installed once that one is.
 
+**Running a rebuilt core module of the same version.** A developer who
+rebuilds a core module, for example `tariboy-module-scripts`, without
+changing the version gets `already exists with different bytes` at the next
+start, and the old build keeps running. To run the new build on an isolated
+development daemon (never on the live one):
+
+1. Stop the daemon.
+2. Delete the version directory `<base-dir>/plugins/<name>/<version>/`, and
+   nothing else. The module's data in `<base-dir>/plugins/<name>/workdir/`
+   and its logs in `<base-dir>/plugins/<name>/logs/` stay.
+3. Start the daemon. With the version directory gone, the bundled install no
+   longer finds an installed copy to compare with: it installs the new files
+   under the same version and starts the module once, with its data as it
+   was. A disabled module gets the new files and stays disabled.
+
+A release does not need this: it changes the version, and the new version is
+installed beside the old one.
+
 ### Leftover processes from an earlier daemon
 
 A daemon that was killed leaves its plugin and module processes running,

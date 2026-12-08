@@ -575,6 +575,16 @@ modules](/docs/architecture/modules). The core modules live under
   daemon tests in `internal/daemon` (`scripts_module_test.go`,
   `script_handoff_test.go`) run the real module binary against an isolated
   daemon.
+- **Rebuilt module, same version.** An installed version directory never
+  changes, so a daemon started beside a rebuilt `tariboy-module-<name>` of
+  an unchanged version logs `already exists with different bytes` and keeps
+  starting the installed copy. On an isolated development daemon (never the
+  live one), stop the daemon, delete only
+  `<base-dir>/plugins/<name>/<version>/`, and start it again: it installs
+  and starts the new files. The module's data in
+  `<base-dir>/plugins/<name>/workdir/` and its logs stay. A release changes
+  the version instead. See
+  [Core modules at daemon start](/docs/architecture/modules#core-modules-at-daemon-start).
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
   `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
