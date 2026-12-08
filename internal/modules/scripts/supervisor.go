@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +82,10 @@ type Supervisor struct {
 
 	// bg counts the process reapers and kill timers.
 	bg sync.WaitGroup
+
+	// beforeLogRootOpen runs between the check of a scripts directory and
+	// its open; a test hook, nil in production.
+	beforeLogRootOpen func()
 }
 
 // scriptProc is one run the supervisor watches: started by this process or
@@ -130,8 +135,8 @@ func (s *Supervisor) Wake() {
 // runs; Stop ends it. Cancelling ctx without Stop ends the loop like a
 // handoff: the runs keep going for the next process to adopt.
 func (s *Supervisor) Start(ctx context.Context) error {
-	if s.cfg.Store == nil {
-		return errNoStore
+	if err := s.checkRunning(); err != nil {
+		return err
 	}
 	adopted, err := s.adoptRunningScripts()
 	if err != nil {
@@ -166,7 +171,10 @@ func (s *Supervisor) loop(ctx context.Context, done chan struct{}) {
 		s.watchScripts()
 		select {
 		case <-ctx.Done():
+			// Without Stop (an empty reason) nothing executes rows from now
+			// on either, so the changing operations refuse as after Stop.
 			s.mu.Lock()
+			s.stopping = true
 			reason := s.reason
 			s.mu.Unlock()
 			s.stopScripts(reason)
@@ -184,16 +192,17 @@ func (s *Supervisor) loop(ctx context.Context, done chan struct{}) {
 // operations that would change runs return ErrStopping. Stop is idempotent.
 func (s *Supervisor) Stop(reason string) {
 	s.mu.Lock()
-	if s.stopping {
-		s.mu.Unlock()
-		return
+	first := !s.stopping
+	if first {
+		s.stopping, s.reason = true, reason
 	}
-	s.stopping, s.reason = true, reason
 	cancel, done := s.cancel, s.done
 	s.mu.Unlock()
 	if cancel == nil {
 		return
 	}
+	// A later call, or one after the Start context ended, only waits for the
+	// loop; the first reason stands.
 	cancel()
 	<-done
 }
@@ -406,20 +415,29 @@ const (
 	runtimeRetry
 	// runtimeFailed fails the run.
 	runtimeFailed
+	// runtimeLaunchFailed fails the run with the cause in its log, under the
+	// agent directory the core named.
+	runtimeLaunchFailed
 )
 
 // agentRuntime asks the core how to run command as the agent. An error answer
-// of the core fails the run, as a secrets error did in the daemon; any other
-// failure (an unreachable core, a stopping supervisor) leaves it pending.
+// of the core about the agent fails the run, as a secrets error did in the
+// daemon; launch_failed also names the agent directory, so the cause goes
+// into the run's log. The core's own 503 and any other failure (an
+// unreachable core, a stopping supervisor) leave the run pending.
 func (s *Supervisor) agentRuntime(ctx context.Context, r Run, command string) (modproto.RuntimeResponse, runtimeOutcome, error) {
 	rt, err := s.cfg.Core.Runtime(ctx, r.Agent, modproto.RuntimeRequest{Argv: []string{"sh", "-c", command}, ToolsSocket: true})
 	if err == nil {
 		return rt, runtimeOK, nil
 	}
 	var ce *modkit.CoreError
-	if errors.As(err, &ce) {
+	if errors.As(err, &ce) && ce.Status != http.StatusServiceUnavailable {
 		// A script that starts without its secrets runs with the wrong
 		// environment, so it must not start at all.
+		if dir, _ := ce.Details["agent_dir"].(string); ce.Code == modproto.CodeLaunchFailed && dir != "" {
+			rt.AgentDir = dir
+			return rt, runtimeLaunchFailed, errors.New(ce.Msg)
+		}
 		return rt, runtimeFailed, fmt.Errorf("load agent runtime: %w", err)
 	}
 	if !modkit.IsUnreachable(err) && ctx.Err() == nil {
@@ -452,6 +470,9 @@ func (s *Supervisor) startScript(ctx context.Context, r Run) {
 		return
 	case runtimeFailed:
 		s.failStart(key, r, err)
+		return
+	case runtimeLaunchFailed:
+		s.failLaunch(key, r, rt.AgentDir, err)
 		return
 	}
 	if rt.AgentDir == "" || len(rt.Argv) == 0 {
@@ -492,6 +513,45 @@ func (s *Supervisor) failStart(key string, r Run, cause error) {
 		return
 	}
 	s.finishScript(key, r, -1, cause, "")
+}
+
+// failLaunch claims a run whose launch the core could not build, writes the
+// cause into its log under agentDir and fails it, as the daemon did when the
+// secrets of the agent could not be loaded.
+func (s *Supervisor) failLaunch(key string, r Run, agentDir string, cause error) {
+	logPath, err := filepath.Abs(filepath.Join(agentDir, "scripts", r.ID+".log"))
+	if err != nil {
+		s.failStart(key, r, cause)
+		return
+	}
+	claimed, err := s.cfg.Store.ClaimRun(r.Agent, r.ID, modkit.FormatTime(s.cfg.Clock()), logPath)
+	if err != nil {
+		s.finishScript(key, r, -1, err, logPath)
+		return
+	}
+	if !claimed {
+		s.forget(key)
+		return
+	}
+	writeScriptStartFailure(s.cfg.Log, logPath, cause)
+	s.finishScript(key, r, -1, cause, logPath)
+}
+
+// writeScriptStartFailure puts a start failure into the run's log file, so the
+// operator who opens the log of a run that never started sees why. The file is
+// created exclusively, like the real log, and a failure to write it is logged.
+func writeScriptStartFailure(log *slog.Logger, logPath string, cause error) {
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		logCleanup(log, "create script log directory", err, "path", logPath)
+		return
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		logCleanup(log, "create script log", err, "path", logPath)
+		return
+	}
+	_, werr := fmt.Fprintf(f, "error: %v\n", cause)
+	logCleanup(log, "write script log", errors.Join(werr, f.Close()), "path", logPath)
 }
 
 func (s *Supervisor) forget(key string) {
