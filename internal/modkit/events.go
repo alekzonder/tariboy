@@ -31,7 +31,10 @@ var (
 // a doubling backoff (500 ms to 10 s). When the core answers cursor_expired,
 // FollowEvents calls onExpired, then resumes from the first event the log still
 // keeps (first_seq - 1, saved before reading on); onExpired may therefore run
-// again after a failure and must be idempotent. An error of load is returned.
+// again after a failure. Because delivery is at-least-once, handle and
+// onExpired must be idempotent. A handle or save error that never clears
+// blocks the follower on that event: it is retried forever, with the backoff.
+// An error of load is returned.
 func FollowEvents(ctx context.Context, core Core, types []string,
 	load func() (int64, error), handle func(modproto.Event) error,
 	save func(int64) error, onExpired func() error) error {
@@ -73,9 +76,10 @@ func (f *follower) step(ctx context.Context, cursor int64) (int64, error) {
 	started := time.Now()
 	events, err := f.core.Events(ctx, cursor, f.types, followWait)
 	if IsCursorExpired(err) {
-		return f.recover(ctx, cursor)
-	}
-	if err != nil {
+		if cursor, events, err = f.recover(ctx, cursor); err != nil {
+			return cursor, err
+		}
+	} else if err != nil {
 		return cursor, err
 	}
 	for _, e := range events {
@@ -95,31 +99,29 @@ func (f *follower) step(ctx context.Context, cursor int64) (int64, error) {
 	return cursor, nil
 }
 
-// recover runs onExpired and finds where to resume: the cursor 0 when the log
-// still answers it, else first_seq - 1 of the next cursor_expired answer.
-func (f *follower) recover(ctx context.Context, cursor int64) (int64, error) {
+// recover runs onExpired and finds where to resume. When the log still answers
+// cursor 0, the events of that probe are returned to be handled; otherwise the
+// next cursor_expired answer gives first_seq, and the cursor first_seq - 1 is
+// saved and returned with no events.
+func (f *follower) recover(ctx context.Context, cursor int64) (int64, []modproto.Event, error) {
 	if err := f.onExpired(); err != nil {
-		return cursor, err
+		return cursor, nil, err
 	}
-	_, err := f.core.Events(ctx, 0, f.types, 0)
+	events, err := f.core.Events(ctx, 0, f.types, 0)
 	if err == nil {
-		return f.moveTo(0, cursor)
+		return 0, events, nil
 	}
 	var ce *CoreError
 	if IsCursorExpired(err) && errors.As(err, &ce) && ce.FirstSeq > 0 {
-		return f.moveTo(ce.FirstSeq-1, cursor)
+		if err := f.save(ce.FirstSeq - 1); err != nil {
+			return cursor, nil, err
+		}
+		return ce.FirstSeq - 1, nil, nil
 	}
 	if IsCursorExpired(err) {
-		return cursor, errors.New("modkit: cursor_expired answer has no first_seq")
+		return cursor, nil, errors.New("modkit: cursor_expired answer has no first_seq")
 	}
-	return cursor, err
-}
-
-func (f *follower) moveTo(next, cursor int64) (int64, error) {
-	if err := f.save(next); err != nil {
-		return cursor, err
-	}
-	return next, nil
+	return cursor, nil, err
 }
 
 // sleep waits for d or the end of ctx.

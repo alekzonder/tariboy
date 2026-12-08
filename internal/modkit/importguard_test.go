@@ -26,7 +26,6 @@ var allowedInternal = map[string]bool{
 // allowedThirdParty are the modules of go.mod a module may import.
 var allowedThirdParty = []string{
 	"modernc.org/sqlite",
-	"github.com/invopop/jsonschema",
 }
 
 // checkImports returns the forbidden imports of the non-test Go files below
@@ -96,6 +95,9 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "internal/store":         false,
 		modulePath + "internal/plugins":       false,
 		modulePath + "internal/api":           false,
+		modulePath + "internal/loop":          false,
+		modulePath + "internal/daemon":        false,
+		modulePath + "internal/commands":      false,
 		modulePath + "internal/registry":      false,
 		"modernc.org/sqlite":                  true,
 		"github.com/spf13/cobra":              false,

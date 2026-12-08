@@ -275,11 +275,8 @@ func TestFollowEventsExpiredAfterEmptiedLog(t *testing.T) {
 		t.Fatalf("cursor = %d, want 4", cur.get())
 	}
 	stop()
-	// modevents.Log.query reads MIN(seq) and sqlite_sequence in two statements,
-	// so an event appended to an emptied log at that moment can answer a
-	// second, spurious cursor_expired; onExpired is idempotent, so allow it.
-	if len(expired) < 1 {
-		t.Fatalf("onExpired ran %d times, want at least 1", len(expired))
+	if len(expired) != 1 {
+		t.Fatalf("onExpired ran %d times, want 1", len(expired))
 	}
 }
 
