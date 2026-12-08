@@ -14,9 +14,11 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
 // runOperator calls the operator HTTP route of a command, taken from the
@@ -301,10 +303,18 @@ func insertSharedHelp(tree map[string]any, path []string, flags map[string]bool,
 	}
 }
 
+// taskOperatorRegistry is the registry of the operator commands ttasks runs:
+// the commands of the tasks module under queue, events, principals and
+// activity, without the "tasks." prefix. Only their definitions are used: a
+// command is sent to its HTTP route, never run in process.
 func taskOperatorRegistry() (*registry.Registry, error) {
 	reg := registry.New()
 	groups := map[string]bool{}
-	for _, command := range commands.TaskOperatorCommands() {
+	commands, err := gateway.CommandsOf(tasksmodule.Name, tasksmodule.Commands(version.Version))
+	if err != nil {
+		return nil, err
+	}
+	for _, command := range commands {
 		command.Path = strings.TrimPrefix(command.Path, "tasks.")
 		if !operatorRoots[strings.Split(command.Path, ".")[0]] {
 			continue

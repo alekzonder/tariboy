@@ -70,6 +70,38 @@ func TestRegistryCommandsConvertsManifest(t *testing.T) {
 	}
 }
 
+// CommandsOf converts a bare command list as RegistryCommands converts the
+// commands of a manifest.
+func TestCommandsOfConvertsABareCommandList(t *testing.T) {
+	t.Parallel()
+	m := testManifest("mod")
+	m.API.Commands[1].HTTP.MaxBodyBytes = 16
+	want, _, err := RegistryCommands(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := CommandsOf("mod", m.API.Commands)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("commands = %d, want %d", len(got), len(want))
+	}
+	for i := range got {
+		g, w := got[i], want[i]
+		g.Handler, w.Handler = nil, nil
+		if !reflect.DeepEqual(g, w) {
+			t.Fatalf("command %d = %+v, want %+v", i, g, w)
+		}
+	}
+	if got[1].HTTP.MaxBodyBytes != 16 || got[0].Module != "mod" {
+		t.Fatalf("converted = %+v %+v", got[0], got[1].HTTP)
+	}
+	if _, err := CommandsOf("mod", []modproto.Command{{Path: "x", Args: []modproto.Arg{{Name: "x", Type: "float"}}}}); err == nil {
+		t.Fatal("unknown argument type accepted")
+	}
+}
+
 func TestRegistryCommandsRejectsUnknownArgType(t *testing.T) {
 	t.Parallel()
 	m := testManifest("mod")
