@@ -150,10 +150,16 @@ func ParseManifest(b []byte) (Manifest, error) {
 
 // Validate is the security gate for what the daemon will spawn.
 func (m Manifest) Validate() error {
+	return m.validate(true)
+}
+
+// validate is Validate; needExec false leaves out only the check that exec
+// is set, for an embedded module, which the daemon serves in its own process.
+func (m Manifest) validate(needExec bool) error {
 	if err := m.validateIdentity(); err != nil {
 		return err
 	}
-	if m.Exec == "" {
+	if needExec && m.Exec == "" {
 		return fmt.Errorf("plugin %s has no exec", m.Name)
 	}
 	if err := m.validateContributions(); err != nil {

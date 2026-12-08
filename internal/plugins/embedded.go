@@ -1,0 +1,282 @@
+package plugins
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// EmbeddedEnv is what the daemon serves an embedded module with.
+type EmbeddedEnv struct{ Name, Socket, Workdir, DaemonSocket, Token string }
+
+// embeddedModule is one module the daemon serves in its own process: a
+// protocol 2 manifest with a real socket and a real module token, but no
+// executable, no store record and no package on disk. The fields are under
+// Host.embeddedMu.
+type embeddedModule struct {
+	manifest Manifest
+	token    string
+	running  bool
+	// stopped is set by StopEmbedded: the token is revoked and the module
+	// cannot serve again until AddEmbedded registers it anew.
+	stopped bool
+}
+
+// ErrEmbedded answers a lifecycle command on an embedded module.
+func ErrEmbedded(name string) error {
+	return api.UserError{Code: "module_embedded", Status: http.StatusConflict,
+		Msg: fmt.Sprintf("module %s is part of the daemon in this version", name)}
+}
+
+// AddEmbedded registers a module the daemon serves in its own process. It
+// validates m as a core module's manifest, creates <plugins>/<name>/ and its
+// workdir with mode 0700, and mints the module token. The module is not
+// running yet.
+//
+// A life of a stored plugin of the same name is stopped first, a leftover
+// process that provably belongs to that plugin is evicted from the socket and
+// a stale socket file is removed, so the daemon can listen on it.
+func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
+	if err := checkEmbeddedManifest(m); err != nil {
+		return EmbeddedEnv{}, err
+	}
+	name := m.Name
+	if h.isStopping() {
+		return EmbeddedEnv{}, ErrHostStopping
+	}
+	e := &embeddedModule{manifest: m}
+	h.embeddedMu.Lock()
+	if prev := h.embedded[name]; prev != nil && !prev.stopped {
+		h.embeddedMu.Unlock()
+		return EmbeddedEnv{}, fmt.Errorf("embedded module %s is already registered", name)
+	}
+	h.embedded[name] = e
+	h.embeddedMu.Unlock()
+
+	env, err := h.prepareEmbedded(e)
+	if err != nil {
+		h.embeddedMu.Lock()
+		if h.embedded[name] == e {
+			delete(h.embedded, name)
+		}
+		h.embeddedMu.Unlock()
+		return EmbeddedEnv{}, err
+	}
+	return env, nil
+}
+
+// checkEmbeddedManifest validates m as the manifest of a core module that has
+// no executable.
+func checkEmbeddedManifest(m Manifest) error {
+	if err := m.validate(false); err != nil {
+		return err
+	}
+	if !m.IsModule() {
+		return fmt.Errorf("embedded module %s declares protocol_version %d, want %d", m.Name, m.ProtocolVersion, modproto.ProtocolV2)
+	}
+	return CheckPermissions(m, true)
+}
+
+// prepareEmbedded makes the directories and the socket path of e ready and
+// mints its token.
+func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
+	name := e.manifest.Name
+	sock := h.SocketPath(name)
+	h.stopWait(name, modproto.StopReasonStop)
+	for _, d := range []string{h.dir(name), h.workdir(name)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return EmbeddedEnv{}, err
+		}
+		// A leftover directory of an operator plugin may be wider.
+		if err := os.Chmod(d, 0o700); err != nil {
+			return EmbeddedEnv{}, err
+		}
+	}
+	h.evictLeftover(name, sock)
+	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return EmbeddedEnv{}, err
+	}
+	tok, err := h.cfg.Tokens.Mint(moduleIdentity(e.manifest, true))
+	if err != nil {
+		return EmbeddedEnv{}, err
+	}
+	h.embeddedMu.Lock()
+	stopped := e.stopped // StopAll ran meanwhile
+	if !stopped {
+		e.token = tok
+	}
+	h.embeddedMu.Unlock()
+	if stopped {
+		h.cfg.Tokens.Revoke(tok)
+		return EmbeddedEnv{}, ErrHostStopping
+	}
+	return EmbeddedEnv{Name: name, Socket: sock, Workdir: h.workdir(name), DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
+}
+
+// ServeEmbedded marks the module running and activates it
+// (OnModuleState(m, true)). An activation error is returned and the module
+// stays not running.
+func (h *Host) ServeEmbedded(name string) error {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	h.embeddedMu.Lock()
+	e := h.embedded[name]
+	switch {
+	case e == nil:
+		h.embeddedMu.Unlock()
+		return fmt.Errorf("%w: embedded module %q", ErrNotFound, name)
+	case e.stopped:
+		h.embeddedMu.Unlock()
+		return fmt.Errorf("embedded module %s is stopped", name)
+	case e.running:
+		h.embeddedMu.Unlock()
+		return nil
+	}
+	// Running before the activation, so the activated routes find the socket.
+	e.running = true
+	m := e.manifest
+	h.embeddedMu.Unlock()
+	if h.cfg.OnModuleState == nil {
+		return nil
+	}
+	if err := h.cfg.OnModuleState(m, true); err != nil {
+		h.embeddedMu.Lock()
+		e.running = false
+		h.embeddedMu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// StopEmbedded withdraws the module (OnModuleState(m, false)), revokes its
+// token and marks it stopped. An unknown name is a no-op.
+func (h *Host) StopEmbedded(name string) {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	h.embeddedMu.Lock()
+	e := h.embedded[name]
+	if e == nil || e.stopped {
+		h.embeddedMu.Unlock()
+		return
+	}
+	running, m := e.running, e.manifest
+	h.embeddedMu.Unlock()
+	if running && h.cfg.OnModuleState != nil {
+		if err := h.cfg.OnModuleState(m, false); err != nil {
+			h.cfg.Log.Warn("module withdraw failed", "plugin", name, "err", err)
+		}
+	}
+	h.embeddedMu.Lock()
+	tok := e.token
+	e.token, e.running, e.stopped = "", false, true
+	h.embeddedMu.Unlock()
+	if tok != "" {
+		h.cfg.Tokens.Revoke(tok)
+	}
+}
+
+// stopEmbeddedAll stops every embedded module: at daemon stop no module token
+// outlives the host.
+func (h *Host) stopEmbeddedAll() {
+	h.embeddedMu.Lock()
+	names := make([]string, 0, len(h.embedded))
+	for name := range h.embedded {
+		names = append(names, name)
+	}
+	h.embeddedMu.Unlock()
+	for _, name := range names {
+		h.StopEmbedded(name)
+	}
+}
+
+// isStopping reports whether StopAll has begun.
+func (h *Host) isStopping() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stopping
+}
+
+// embeddedState returns the manifest of the embedded module name and whether
+// it is running; ok is false when name is not embedded.
+func (h *Host) embeddedState(name string) (m Manifest, running, ok bool) {
+	h.embeddedMu.Lock()
+	defer h.embeddedMu.Unlock()
+	e := h.embedded[name]
+	if e == nil {
+		return Manifest{}, false, false
+	}
+	return e.manifest, e.running, true
+}
+
+// isEmbedded reports whether name is an embedded module.
+func (h *Host) isEmbedded(name string) bool {
+	_, _, ok := h.embeddedState(name)
+	return ok
+}
+
+// refuseEmbedded is ErrEmbedded(name) for an embedded module, else nil.
+func (h *Host) refuseEmbedded(name string) error {
+	if h.isEmbedded(name) {
+		return ErrEmbedded(name)
+	}
+	return nil
+}
+
+// embeddedSnapshot is one embedded module as the listing entry points see it.
+type embeddedSnapshot struct {
+	manifest Manifest
+	running  bool
+}
+
+// embeddedModules returns the embedded modules sorted by name.
+func (h *Host) embeddedModules() []embeddedSnapshot {
+	h.embeddedMu.Lock()
+	out := make([]embeddedSnapshot, 0, len(h.embedded))
+	for _, e := range h.embedded {
+		out = append(out, embeddedSnapshot{manifest: e.manifest, running: e.running})
+	}
+	h.embeddedMu.Unlock()
+	slices.SortFunc(out, func(a, b embeddedSnapshot) int { return strings.Compare(a.manifest.Name, b.manifest.Name) })
+	return out
+}
+
+func embeddedStateName(running bool) string {
+	if running {
+		return "running"
+	}
+	return "stopped"
+}
+
+// embeddedTypes is the types of an embedded manifest, never nil.
+func embeddedTypes(m Manifest) []string {
+	if m.Types == nil {
+		return []string{}
+	}
+	return m.Types
+}
+
+// embeddedListEntry is the List entry of an embedded module.
+func embeddedListEntry(s embeddedSnapshot) map[string]any {
+	return map[string]any{
+		"name": s.manifest.Name, "version": s.manifest.Version, "types": embeddedTypes(s.manifest),
+		"enabled": true, "state": embeddedStateName(s.running), "health": json.RawMessage("{}"),
+	}
+}
+
+// inspectEmbedded is the Inspect view of an embedded module.
+func (h *Host) inspectEmbedded(m Manifest, running bool) map[string]any {
+	return map[string]any{
+		"name": m.Name, "version": m.Version, "types": embeddedTypes(m),
+		"protocol_version": modproto.ProtocolV2, "exec": "", "source_path": "",
+		"mail": m.Mail, "enabled": true, "state": embeddedStateName(running),
+		"installed_at": "", "socket": h.SocketPath(m.Name),
+		"bundled": true, "permissions": m.Permissions, "capabilities": m.Capabilities,
+	}
+}

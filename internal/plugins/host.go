@@ -154,6 +154,12 @@ type Host struct {
 	// by module name, so a late running=false of an older life is dropped.
 	moduleMu sync.Mutex
 	serving  map[string]*runningPlugin
+
+	// embeddedMu guards embedded: the modules the daemon serves in its own
+	// process, by name (see AddEmbedded). Taken after moduleMu, never held
+	// across OnModuleState.
+	embeddedMu sync.Mutex
+	embedded   map[string]*embeddedModule
 }
 
 type Contribution struct {
@@ -221,6 +227,7 @@ func NewHost(cfg HostConfig) *Host {
 		wakes:      map[string]chan struct{}{},
 		bundled:    map[string]BundledModule{},
 		serving:    map[string]*runningPlugin{},
+		embedded:   map[string]*embeddedModule{},
 	}
 }
 
@@ -248,6 +255,12 @@ var ErrNotRunning = errors.New("plugin not running")
 func (h *Host) socketIfRunning(name string) (string, error) {
 	if err := checkName(name); err != nil {
 		return "", err
+	}
+	if _, running, ok := h.embeddedState(name); ok {
+		if !running {
+			return "", ErrNotRunning
+		}
+		return h.SocketPath(name), nil
 	}
 	h.mu.Lock()
 	rp := h.running[name]
@@ -294,7 +307,8 @@ func (h *Host) Contributions() ([]Contribution, error) {
 	}
 	out := []Contribution{}
 	for _, rec := range recs {
-		if !rec.Enabled {
+		// A record shadowed by an embedded module never runs.
+		if !rec.Enabled || h.isEmbedded(rec.Name) {
 			continue
 		}
 		active, ok, err := h.cfg.Store.ActiveVersion(rec.Name)
@@ -360,6 +374,10 @@ func (h *Host) StartAll(ctx context.Context) error {
 	}
 	for _, rec := range recs {
 		if !rec.Enabled {
+			continue
+		}
+		if h.isEmbedded(rec.Name) {
+			h.cfg.Log.Warn("plugin not started: an embedded module of the daemon has its name", "plugin", rec.Name)
 			continue
 		}
 		if err := h.Start(rec); err != nil {
@@ -454,6 +472,9 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 // runtime errors (those become health state); it only fails on setup errors.
 func (h *Host) Start(rec Record) error {
 	name := rec.Name
+	if err := h.refuseEmbedded(name); err != nil {
+		return err
+	}
 	if h.cfg.ModulesOff {
 		return ErrModulesOff
 	}
@@ -774,6 +795,9 @@ func (h *Host) onState(name, state string, health map[string]any) {
 // Stop cancels the supervisor and removes it from the registry. The per-life
 // token is revoked by the supervisor's RevokeToken seam on the exit path.
 func (h *Host) Stop(name string) error {
+	if err := h.refuseEmbedded(name); err != nil {
+		return err
+	}
 	h.stop(name, modproto.StopReasonStop)
 	return nil
 }
@@ -861,6 +885,9 @@ func (h *Host) Restart(name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
+	if err := h.refuseEmbedded(name); err != nil {
+		return err
+	}
 	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
@@ -890,7 +917,8 @@ func (h *Host) Restart(name string) error {
 }
 
 // StopAll gracefully stops every plugin and waits, so nothing touches the
-// store after the daemon closes it.
+// store after the daemon closes it. It stops the embedded modules last
+// (StopEmbedded), so no module token outlives the host.
 // It first refuses new work and cancels the root, so a pending rollback restart
 // or watch push exits instead of starting anything; Start returns
 // ErrHostStopping from then on.
@@ -908,6 +936,7 @@ func (h *Host) StopAll() {
 		h.stop(n, "")
 	}
 	h.wg.Wait()
+	h.stopEmbeddedAll()
 }
 
 // Install validates+copies a plugin dir into PluginsDir, records it, and starts it.
@@ -941,6 +970,9 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	}
 	m, err := LoadManifest(sourcePath)
 	if err != nil {
+		return nil, err
+	}
+	if err := h.refuseEmbedded(m.Name); err != nil {
 		return nil, err
 	}
 	if err := h.checkInstall(m, opts.bundled); err != nil {
@@ -1198,6 +1230,9 @@ func (h *Host) Remove(name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
+	if err := h.refuseEmbedded(name); err != nil {
+		return err
+	}
 	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
@@ -1215,6 +1250,8 @@ func (h *Host) Remove(name string) error {
 	return os.RemoveAll(h.dir(name))
 }
 
+// List lists the plugins by name: the stored records and the embedded
+// modules. A record of an embedded module's name is not listed.
 func (h *Host) List() ([]map[string]any, error) {
 	recs, err := h.cfg.Store.List()
 	if err != nil {
@@ -1222,30 +1259,48 @@ func (h *Host) List() ([]map[string]any, error) {
 	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
-		state, health := r.State, r.Health
-		h.mu.Lock()
-		if rp := h.running[r.Name]; rp != nil {
-			rp.mu.Lock()
-			if rp.state != "" {
-				state = rp.state
-			}
-			if hb, err := json.Marshal(rp.health); err == nil {
-				health = string(hb)
-			}
-			rp.mu.Unlock()
+		if h.isEmbedded(r.Name) {
+			continue
 		}
-		h.mu.Unlock()
-		out = append(out, map[string]any{
-			"name": r.Name, "version": r.Version, "types": r.Types,
-			"enabled": r.Enabled, "state": state, "health": json.RawMessage(health),
-		})
+		out = append(out, h.recordEntry(r))
 	}
+	for _, e := range h.embeddedModules() {
+		out = append(out, embeddedListEntry(e))
+	}
+	slices.SortStableFunc(out, func(a, b map[string]any) int {
+		return strings.Compare(a["name"].(string), b["name"].(string))
+	})
 	return out, nil
+}
+
+// recordEntry is the List entry of a stored record, with the live state and
+// health of its running life.
+func (h *Host) recordEntry(r Record) map[string]any {
+	state, health := r.State, r.Health
+	h.mu.Lock()
+	if rp := h.running[r.Name]; rp != nil {
+		rp.mu.Lock()
+		if rp.state != "" {
+			state = rp.state
+		}
+		if hb, err := json.Marshal(rp.health); err == nil {
+			health = string(hb)
+		}
+		rp.mu.Unlock()
+	}
+	h.mu.Unlock()
+	return map[string]any{
+		"name": r.Name, "version": r.Version, "types": r.Types,
+		"enabled": r.Enabled, "state": state, "health": json.RawMessage(health),
+	}
 }
 
 func (h *Host) Inspect(name string) (map[string]any, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
+	}
+	if m, running, ok := h.embeddedState(name); ok {
+		return h.inspectEmbedded(m, running), nil
 	}
 	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
@@ -1276,6 +1331,9 @@ func (h *Host) Inspect(name string) (map[string]any, error) {
 
 func (h *Host) Logs(name string, tail int) ([]string, error) {
 	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	if err := h.refuseEmbedded(name); err != nil {
 		return nil, err
 	}
 	if tail <= 0 {
@@ -1314,9 +1372,16 @@ func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 	if err != nil {
 		return Manifest{}, Identity{}, err
 	}
-	return m, Identity{Name: rec.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
+	identity := moduleIdentity(m, rec.Bundled)
+	identity.Name = rec.Name
+	return m, identity, nil
+}
+
+// moduleIdentity is the token identity of the protocol 2 module m.
+func moduleIdentity(m Manifest, bundled bool) Identity {
+	return Identity{Name: m.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
 		Permissions: m.Permissions, Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
-		Events: m.Events, LegacyTables: m.LegacyTables, Bundled: rec.Bundled}, nil
+		Events: m.Events, LegacyTables: m.LegacyTables, Bundled: bundled}
 }
 
 // identityFor builds the token identity of a plugin (see lifeManifest).

@@ -1,0 +1,385 @@
+package plugins
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// embeddedManifest is the manifest of the embedded module demo: a core
+// module with a permission, a capability, a hook and an agent program.
+func embeddedManifest() Manifest {
+	return Manifest{
+		Name: "demo", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2,
+		Permissions:  []string{modproto.PermMailSend},
+		Capabilities: []string{"demo"},
+		Hooks:        []string{modproto.HookAgentExport},
+		AgentBins:    []modproto.AgentBin{{Name: "tdemo", Exec: "bin/tdemo"}},
+	}
+}
+
+// serveHooks serves a hook endpoint on sock until the test ends: it answers
+// every hook with its name.
+func serveHooks(t *testing.T, sock string) {
+	t.Helper()
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hooks/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"hook": strings.TrimPrefix(r.URL.Path, "/hooks/")}})
+	})
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+}
+
+// addEmbedded registers the demo module and fails the test on an error.
+func addEmbedded(t *testing.T, h *Host) EmbeddedEnv {
+	t.Helper()
+	env, err := h.AddEmbedded(embeddedManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
+	t.Parallel()
+	calls := &stateCalls{}
+	h := moduleHost(t, calls.wire)
+	env := addEmbedded(t, h)
+	if env.Name != "demo" || env.Socket != h.SocketPath("demo") || env.DaemonSocket != "/tmp/d.sock" {
+		t.Fatalf("env = %+v", env)
+	}
+	if fi, err := os.Stat(env.Workdir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("workdir %s: %v %v", env.Workdir, fi, err)
+	}
+	m := embeddedManifest()
+	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true}
+	if got, ok := h.cfg.Tokens.Resolve(env.Token); !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("token identity = %+v %v, want %+v", got, ok, want)
+	}
+	if _, ok := h.RunningSocket("demo"); ok {
+		t.Fatal("running before ServeEmbedded")
+	}
+	if err := h.Hook("demo", modproto.HookAgentExport, nil, nil, 0); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("Hook before serve = %v, want ErrNotRunning", err)
+	}
+
+	serveHooks(t, env.Socket)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true"}) {
+		t.Fatalf("calls = %v", got)
+	}
+	if sock, ok := h.RunningSocket("demo"); !ok || sock != env.Socket {
+		t.Fatalf("RunningSocket = %q %v", sock, ok)
+	}
+	var out struct {
+		Hook string `json:"hook"`
+	}
+	if err := h.Hook("demo", modproto.HookAgentExport, modproto.ExportRequest{Agent: "bob"}, &out, 0); err != nil || out.Hook != modproto.HookAgentExport {
+		t.Fatalf("Hook = %+v %v", out, err)
+	}
+
+	h.StopEmbedded("demo")
+	h.StopEmbedded("demo")    // a second stop changes nothing
+	h.StopEmbedded("unknown") // an unknown name is a no-op
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true", "state demo false"}) {
+		t.Fatalf("calls = %v", got)
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); ok {
+		t.Fatal("token still resolves after StopEmbedded")
+	}
+	if _, ok := h.RunningSocket("demo"); ok {
+		t.Fatal("running after StopEmbedded")
+	}
+	if err := h.ServeEmbedded("demo"); err == nil {
+		t.Fatal("ServeEmbedded after StopEmbedded succeeded")
+	}
+	if err := h.ServeEmbedded("ghost"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ServeEmbedded of an unknown name = %v, want ErrNotFound", err)
+	}
+}
+
+func TestEmbeddedModuleActivationErrorIsReturned(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("route conflict")
+	calls := &stateCalls{refuse: refused}
+	h := moduleHost(t, calls.wire)
+	addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); !errors.Is(err, refused) {
+		t.Fatalf("ServeEmbedded = %v, want %v", err, refused)
+	}
+	if _, ok := h.RunningSocket("demo"); ok {
+		t.Fatal("refused module is running")
+	}
+	list, err := h.List()
+	if err != nil || len(list) != 1 || list[0]["state"] != "stopped" {
+		t.Fatalf("List = %v %v", list, err)
+	}
+}
+
+func TestEmbeddedModuleIsListedAndInspected(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	env := addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := h.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantList := []map[string]any{{
+		"name": "demo", "version": "1.0.0", "types": []string{}, "enabled": true,
+		"state": "running", "health": json.RawMessage("{}"),
+	}}
+	if !reflect.DeepEqual(list, wantList) {
+		t.Fatalf("List = %#v, want %#v", list, wantList)
+	}
+	view, err := h.Inspect("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := embeddedManifest()
+	for key, want := range map[string]any{
+		"name": "demo", "version": "1.0.0", "protocol_version": modproto.ProtocolV2, "exec": "",
+		"source_path": "", "installed_at": "", "socket": env.Socket, "bundled": true, "enabled": true,
+		"state": "running", "permissions": m.Permissions, "capabilities": m.Capabilities,
+	} {
+		if !reflect.DeepEqual(view[key], want) {
+			t.Fatalf("Inspect[%s] = %#v, want %#v", key, view[key], want)
+		}
+	}
+	mods := h.Modules()
+	if len(mods) != 1 || mods[0].Name != "demo" || !mods[0].Enabled || !mods[0].Bundled || !mods[0].Running ||
+		!mods[0].Manifest.HasHook(modproto.HookAgentExport) {
+		t.Fatalf("Modules = %+v", mods)
+	}
+	if progs := h.AgentPrograms(); len(progs) != 0 {
+		t.Fatalf("AgentPrograms = %v, want none", progs)
+	}
+	h.StopEmbedded("demo")
+	if mods := h.Modules(); len(mods) != 1 || mods[0].Running {
+		t.Fatalf("Modules after stop = %+v", mods)
+	}
+}
+
+func TestEmbeddedModuleRefusesLifecycleCommands(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	env := addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	src := writeModuleSource(t, `{"name":"demo","version":"2.0.0","protocol_version":2,"exec":"run.sh"}`)
+	for name, call := range map[string]func() error{
+		"disable": func() error { _, err := h.Disable("demo"); return err },
+		"enable":  func() error { _, err := h.Enable("demo"); return err },
+		"remove":  func() error { return h.Remove("demo") },
+		"restart": func() error { return h.Restart("demo") },
+		"stop":    func() error { return h.Stop("demo") },
+		"logs":    func() error { _, err := h.Logs("demo", 10); return err },
+		"install": func() error { _, err := h.Install(src); return err },
+	} {
+		ue := wantUserError(t, call(), "module_embedded", http.StatusConflict)
+		if ue.Msg != "module demo is part of the daemon in this version" {
+			t.Fatalf("%s: message %q", name, ue.Msg)
+		}
+	}
+	if _, ok := h.RunningSocket("demo"); !ok {
+		t.Fatal("a refused command stopped the module")
+	}
+	if _, err := os.Stat(env.Workdir); err != nil {
+		t.Fatalf("a refused command removed the files: %v", err)
+	}
+	if _, ok, _ := h.cfg.Store.Get("demo"); ok {
+		t.Fatal("a refused install recorded the module")
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); !ok {
+		t.Fatal("a refused command revoked the token")
+	}
+}
+
+func TestEmbeddedModuleShadowsARecordOfTheSameName(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	h := moduleHost(t, func(c *HostConfig) {
+		c.Runner = nameRunner{}
+		c.Log = slog.New(slog.NewTextHandler(logs, nil))
+	})
+	// An operator plugin of the same name, installed and running before the
+	// embedded module is added.
+	if _, err := h.Install(writeInstallSource(t, "demo", "0.1.0")); err != nil {
+		t.Fatal(err)
+	}
+	if !isRunning(h, "demo") {
+		t.Fatal("operator plugin did not start")
+	}
+	addEmbedded(t, h)
+	if isRunning(h, "demo") {
+		t.Fatal("AddEmbedded left the operator plugin of the same name running")
+	}
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.StartAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if isRunning(h, "demo") {
+		t.Fatal("StartAll started the record of the embedded module")
+	}
+	if n := strings.Count(logs.String(), "plugin=demo"); n < 1 || !strings.Contains(logs.String(), "embedded") {
+		t.Fatalf("StartAll logged no warning naming demo: %s", logs.String())
+	}
+	if err := h.Start(Record{Name: "demo", Version: "0.1.0", ProtocolVersion: 1, Exec: "run.sh", Enabled: true}); err == nil {
+		t.Fatal("Start of the record succeeded")
+	}
+	list, err := h.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0]["name"] != "demo" || list[0]["version"] != "1.0.0" || list[0]["state"] != "running" {
+		t.Fatalf("List = %v, want only the embedded demo", list)
+	}
+}
+
+func TestEmbeddedModuleReservesItsNameAndCapabilities(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, func(c *HostConfig) { c.Runner = nameRunner{} })
+	addEmbedded(t, h)
+	wantUserError(t, h.checkNameFree("demo"), "name_reserved", http.StatusConflict)
+	op := Manifest{Name: "demo", Version: "2.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh"}
+	wantUserError(t, h.checkInstall(op, false), "name_reserved", http.StatusConflict)
+
+	_, err := h.Install(writeModuleSource(t, `{"name":"other","version":"1.0.0","protocol_version":2,"exec":"run.sh","capabilities":["demo"]}`))
+	ue := wantUserError(t, err, "capability_conflict", http.StatusConflict)
+	if !strings.Contains(ue.Msg, "plugin demo already provides") {
+		t.Fatalf("message %q does not name the embedded module", ue.Msg)
+	}
+	// A module that requires the embedded module finds it installed.
+	if _, err := h.Install(writeModuleSource(t, `{"name":"needs","version":"1.0.0","protocol_version":2,"exec":"run.sh","requires":{"modules":{"demo":""}}}`)); err != nil {
+		t.Fatalf("requires.modules of the embedded module: %v", err)
+	}
+}
+
+func TestEmbeddedModuleRunsWithModulesOff(t *testing.T) {
+	t.Parallel()
+	calls := &stateCalls{}
+	h := moduleHost(t, func(c *HostConfig) {
+		c.ModulesOff = true
+		calls.wire(c)
+	})
+	env := addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if sock, ok := h.RunningSocket("demo"); !ok || sock != env.Socket {
+		t.Fatalf("RunningSocket = %q %v", sock, ok)
+	}
+	if mods := h.Modules(); len(mods) != 1 || !mods[0].Running {
+		t.Fatalf("Modules = %+v", mods)
+	}
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true"}) {
+		t.Fatalf("calls = %v", got)
+	}
+}
+
+func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	v1 := Manifest{Name: "old", Version: "1.0.0", ProtocolVersion: ProtocolVersion, Types: []string{"tool"}}
+	bad := embeddedManifest()
+	bad.Name = "../demo"
+	unknown := embeddedManifest()
+	unknown.Name = "unknown"
+	unknown.Permissions = []string{"root"}
+	coreSender := embeddedManifest()
+	coreSender.Name = "sender"
+	coreSender.Mail.Senders = []string{"system:tasks"}
+	for name, m := range map[string]Manifest{"protocol 1": v1, "bad name": bad, "unknown permission": unknown, "core sender": coreSender} {
+		if _, err := h.AddEmbedded(m); err == nil {
+			t.Fatalf("%s: AddEmbedded accepted %+v", name, m)
+		}
+	}
+	env := addEmbedded(t, h)
+	if _, err := h.AddEmbedded(embeddedManifest()); err == nil {
+		t.Fatal("second AddEmbedded of demo succeeded")
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); !ok {
+		t.Fatal("a refused second AddEmbedded revoked the first token")
+	}
+}
+
+// AddEmbedded takes over a leftover directory and socket file of the name.
+func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	if err := os.MkdirAll(h.workdir("demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.SocketPath("demo"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := addEmbedded(t, h)
+	if fi, err := os.Stat(env.Workdir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("workdir %v %v", fi, err)
+	}
+	if _, err := os.Stat(env.Socket); !os.IsNotExist(err) {
+		t.Fatalf("stale socket file left: %v", err)
+	}
+	serveHooks(t, env.Socket)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// StopAll at daemon stop withdraws the embedded module and revokes its token.
+func TestStopAllStopsEmbeddedModules(t *testing.T) {
+	t.Parallel()
+	calls := &stateCalls{}
+	h := moduleHost(t, calls.wire)
+	env := addEmbedded(t, h)
+	if err := h.ServeEmbedded("demo"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { // a reader during the stop, for the race detector
+		defer wg.Done()
+		for range 100 {
+			h.RunningSocket("demo")
+			_, _ = h.List()
+		}
+	}()
+	h.StopAll()
+	wg.Wait()
+	if got := calls.get(); !slices.Equal(got, []string{"state demo true", "state demo false"}) {
+		t.Fatalf("calls = %v", got)
+	}
+	if _, ok := h.cfg.Tokens.Resolve(env.Token); ok {
+		t.Fatal("token resolves after StopAll")
+	}
+	h.StopEmbedded("demo") // the daemon's own stop after StopAll changes nothing
+	if got := calls.get(); len(got) != 2 {
+		t.Fatalf("calls = %v", got)
+	}
+	if _, err := h.AddEmbedded(Manifest{Name: "late", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2}); !errors.Is(err, ErrHostStopping) {
+		t.Fatalf("AddEmbedded after StopAll = %v, want ErrHostStopping", err)
+	}
+}

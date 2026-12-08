@@ -32,6 +32,9 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
+	if err := h.refuseEmbedded(name); err != nil {
+		return nil, err
+	}
 	if _, ok, err := h.cfg.Store.Get(name); err != nil {
 		return nil, err
 	} else if !ok {
@@ -54,6 +57,9 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 // the plugin's Inspect view.
 func (h *Host) Enable(name string) (map[string]any, error) {
 	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	if err := h.refuseEmbedded(name); err != nil {
 		return nil, err
 	}
 	rec, ok, err := h.cfg.Store.Get(name)
@@ -177,12 +183,15 @@ func (h *Host) checkInstall(m Manifest, bundled bool) error {
 }
 
 // checkNameFree rejects an operator install that would take the name of a
-// module shipped with tariboy: a registered bundled source, a bundled record
-// or a tombstone of a removed bundled module.
+// module shipped with tariboy: an embedded module, a registered bundled
+// source, a bundled record or a tombstone of a removed bundled module.
 func (h *Host) checkNameFree(name string) error {
 	reserved := func() error {
 		return api.UserError{Code: "name_reserved", Status: http.StatusConflict,
 			Msg: fmt.Sprintf("plugin name %s is reserved for a module shipped with tariboy", name)}
+	}
+	if h.isEmbedded(name) {
+		return reserved()
 	}
 	if _, ok := h.bundledSource(name); ok {
 		return reserved()
@@ -221,22 +230,38 @@ func (h *Host) checkCapabilities(m Manifest) error {
 			}
 		}
 	}
-	recs, err := h.cfg.Store.List()
+	providers, err := h.capabilityProviders()
 	if err != nil {
 		return err
 	}
-	for _, rec := range recs {
-		if rec.Name == m.Name {
+	for _, owner := range slices.Sorted(maps.Keys(providers)) {
+		if owner == m.Name {
 			continue
 		}
-		_, theirs := h.moduleDeclarations(rec)
 		for _, c := range m.Capabilities {
-			if slices.Contains(theirs, c) {
-				return conflict("module %s declares capability %q, which plugin %s already provides", m.Name, c, rec.Name)
+			if slices.Contains(providers[owner], c) {
+				return conflict("module %s declares capability %q, which plugin %s already provides", m.Name, c, owner)
 			}
 		}
 	}
 	return nil
+}
+
+// capabilityProviders returns the capabilities each installed plugin and
+// each embedded module declares, by name.
+func (h *Host) capabilityProviders() (map[string][]string, error) {
+	recs, err := h.cfg.Store.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, rec := range recs {
+		_, out[rec.Name] = h.moduleDeclarations(rec)
+	}
+	for _, e := range h.embeddedModules() {
+		out[e.manifest.Name] = e.manifest.Capabilities
+	}
+	return out, nil
 }
 
 // checkRequires rejects a manifest whose requires.core floor is above the
@@ -256,7 +281,7 @@ func (h *Host) checkRequires(m Manifest) error {
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !ok && !h.isEmbedded(name) {
 			missing = append(missing, "module "+name)
 		}
 	}
