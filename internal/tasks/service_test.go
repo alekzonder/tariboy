@@ -16,8 +16,12 @@ func newTestService(t *testing.T) *Service {
 		return time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	})
 	withMailRoom(svc)
+	withLedger(t, svc)
 	return svc
 }
+
+// ledgerOf is the sumLedger newTestService set on svc.
+func ledgerOf(svc *Service) *sumLedger { return svc.ledger.(*sumLedger) }
 
 func TestNormalizePullRequest(t *testing.T) {
 	t.Parallel()

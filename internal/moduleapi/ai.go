@@ -15,8 +15,9 @@ import (
 const (
 	// maxAILimits bounds the set of PUT ai/limits.
 	maxAILimits = 10000
-	// maxAILimitsBody bounds the body of PUT ai/limits: room for one limit
-	// of 100 000 values of 128 bytes.
+	// maxAILimitsBody bounds the body of PUT ai/limits and of POST
+	// ai/usage/sum: room for one limit, or one set, of 100 000 values of 128
+	// bytes. Tasks sums the same subtree key sets it registers as limits.
 	maxAILimitsBody = 16 << 20
 	// maxAIUsageSets bounds the sets of POST ai/usage/sum.
 	maxAIUsageSets = 1000
@@ -92,7 +93,7 @@ func (a *API) postAIUsageSum(w http.ResponseWriter, r *http.Request, id plugins.
 		return
 	}
 	var body modproto.AIUsageSumRequest
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
+	if !api.DecodeJSONBody(w, r, maxAILimitsBody, &body) {
 		return
 	}
 	if msg := checkUsageSets(body.Sets); msg != "" {

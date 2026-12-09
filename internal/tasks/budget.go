@@ -14,7 +14,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // PauseBudgetExhausted is the pause reason of a workflow task whose budget,
@@ -58,66 +61,175 @@ func validBudget(v float64) error {
 	return nil
 }
 
-// subtreeSpend sums the cost of every AI request of the task, its
-// descendants, and their old keys.
-func subtreeSpend(ctx context.Context, q queryer, taskID int64) (float64, error) {
-	var spent float64
-	err := q.QueryRowContext(ctx, `
-		WITH RECURSIVE sub(id) AS (
-			SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
-		SELECT COALESCE(SUM(r.cost_usd), 0) FROM ai_requests r WHERE r.task_id IN (
-			SELECT t.task_key FROM tasks t JOIN sub ON sub.id = t.id
-			UNION SELECT a.old_key FROM task_key_aliases a JOIN sub ON sub.id = a.task_id)`, taskID).Scan(&spent)
-	return math.Round(spent*1e6) / 1e6, err
+// budgetLevel is a task and the AI spending of its subtree: Values are the
+// keys and old keys of the subtree (the values of its limit), SpentUSD what
+// they spent, rounded to 6 decimals, once spendOf filled it.
+type budgetLevel struct {
+	ID        int64
+	Key       string
+	BudgetUSD float64
+	Values    []string
+	SpentUSD  float64
 }
 
-// exhaustedBudget returns the nearest task, from the task of key up to its
-// root, whose limit its subtree spent.
-func exhaustedBudget(ctx context.Context, q queryer, key string) (BudgetBlock, bool, error) {
+// upFromKeyCTE is up(id, depth): the task whose key or old key is the
+// argument (given twice) and its ancestors, the task at depth 0.
+const upFromKeyCTE = `up(id, depth) AS (
+		SELECT id, 0 FROM tasks
+		WHERE task_key = ? OR id = (SELECT task_id FROM task_key_aliases WHERE old_key = ?)
+		UNION ALL SELECT t.parent_id, up.depth + 1 FROM tasks t JOIN up ON t.id = up.id
+		WHERE t.parent_id IS NOT NULL)`
+
+// budgetChainQuery reads the tasks with a limit from the task of a key up
+// to its root, nearest first, each with the values of its subtree.
+var budgetChainQuery = subtreeValuesQuery(upFromKeyCTE + `,
+	roots(id, depth) AS (SELECT up.id, up.depth FROM up JOIN tasks t ON t.id = up.id WHERE t.budget_usd > 0)`)
+
+// subtreeQuery reads the task of an id with the values of its subtree.
+var subtreeQuery = subtreeValuesQuery(`roots(id, depth) AS (SELECT id, 0 FROM tasks WHERE id = ?)`)
+
+// chainLimitsQuery reads the tasks with a limit from the task of a key up to
+// its root, nearest first, without values: what a transaction re-reads.
+const chainLimitsQuery = `WITH RECURSIVE ` + upFromKeyCTE + `
+	SELECT t.id, t.task_key, t.budget_usd FROM up JOIN tasks t ON t.id = up.id
+	WHERE t.budget_usd > 0 ORDER BY up.depth`
+
+// budgetChain returns the tasks with a limit from the task of key (or an
+// old key) up to its root, nearest first, each with its key, limit and
+// values, read on the reader connection; none for an unknown key. SpentUSD
+// is not filled: spendOf does that.
+func (s *core) budgetChain(ctx context.Context, key string) ([]budgetLevel, error) {
 	key = NormalizeKey(key)
-	rows, err := q.QueryContext(ctx, `
-		WITH RECURSIVE up(id, depth) AS (
-			SELECT id, 0 FROM tasks
-			WHERE task_key = ? OR id = (SELECT task_id FROM task_key_aliases WHERE old_key = ?)
-			UNION ALL SELECT t.parent_id, up.depth + 1 FROM tasks t JOIN up ON t.id = up.id
-			WHERE t.parent_id IS NOT NULL)
-		SELECT t.id, t.task_key, t.budget_usd FROM up JOIN tasks t ON t.id = up.id
-		WHERE t.budget_usd > 0 ORDER BY up.depth`, key, key)
+	return subtreeLevels(ctx, s.reader(), budgetChainQuery, key, key)
+}
+
+// spendOf fills SpentUSD of levels with what the core's ledger sums for
+// their values: one AIUsageSum call for up to maxUsageSets levels, none for
+// no levels. It must not run while a transaction is open: the module API
+// handler needs the write connection. An error is the error of the call.
+func (s *core) spendOf(ctx context.Context, levels []budgetLevel) error {
+	if len(levels) == 0 {
+		return nil
+	}
+	sets := make([]modproto.AIUsageSet, len(levels))
+	for i, l := range levels {
+		sets[i] = modproto.AIUsageSet{ID: strconv.FormatInt(l.ID, 10), Values: l.Values}
+	}
+	sums, err := sumUsageSets(ctx, s.ledgerOrNone(), sets, maxUsageSets)
+	if err != nil {
+		return err
+	}
+	for i := range levels {
+		levels[i].SpentUSD = sums[sets[i].ID]
+	}
+	return nil
+}
+
+// maxUsageSets is the most sets POST ai/usage/sum takes in one request.
+const maxUsageSets = 1000
+
+// sumUsageSets sums sets over the task_id label with ledger, in calls of at
+// most chunk sets, and returns the sum of each set by its id. An error is the
+// error of the call that failed, as it is.
+func sumUsageSets(ctx context.Context, ledger Ledger, sets []modproto.AIUsageSet, chunk int) (map[string]float64, error) {
+	out := make(map[string]float64, len(sets))
+	for len(sets) > 0 {
+		n := min(chunk, len(sets))
+		callCtx, cancel := MailContext(ctx)
+		sums, err := ledger.AIUsageSum(callCtx, budgetLimitLabel, sets[:n])
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		for id, sum := range sums {
+			out[id] = sum
+		}
+		sets = sets[n:]
+	}
+	return out, nil
+}
+
+// exhaustedBudget returns the first of levels, nearest first, with a limit
+// its subtree spent: SpentUSD >= BudgetUSD.
+func exhaustedBudget(levels []budgetLevel) (BudgetBlock, bool) {
+	for _, l := range levels {
+		if l.BudgetUSD > 0 && l.SpentUSD >= l.BudgetUSD {
+			return BudgetBlock{Key: l.Key, BudgetUSD: l.BudgetUSD, SpentUSD: l.SpentUSD}, true
+		}
+	}
+	return BudgetBlock{}, false
+}
+
+// exhaustedBudgetTx decides in tx whether a limit from the task of key up to
+// its root is spent, with read, the chain budgetChain and spendOf read
+// before tx opened. It re-reads the chain's tasks and limits in tx; a level
+// is matched to read by task id and decided with the current limit and key
+// and the spending read. A level read did not cover (a budget set, or the
+// task moved under another budget, in between) is not exhausted in this
+// attempt: the next refusal or resume reads it.
+func exhaustedBudgetTx(ctx context.Context, tx *sql.Tx, key string, read []budgetLevel) (BudgetBlock, bool, error) {
+	if len(read) == 0 {
+		return BudgetBlock{}, false, nil
+	}
+	key = NormalizeKey(key)
+	rows, err := tx.QueryContext(ctx, chainLimitsQuery, key, key)
 	if err != nil {
 		return BudgetBlock{}, false, err
 	}
-	type limited struct {
-		id    int64
-		block BudgetBlock
+	defer rows.Close()
+	spent := make(map[int64]float64, len(read))
+	for _, l := range read {
+		spent[l.ID] = l.SpentUSD
 	}
-	var limits []limited
+	var current []budgetLevel
 	for rows.Next() {
-		var l limited
-		if err := rows.Scan(&l.id, &l.block.Key, &l.block.BudgetUSD); err != nil {
-			rows.Close()
+		var l budgetLevel
+		if err := rows.Scan(&l.ID, &l.Key, &l.BudgetUSD); err != nil {
 			return BudgetBlock{}, false, err
 		}
-		limits = append(limits, l)
+		var covered bool
+		if l.SpentUSD, covered = spent[l.ID]; covered {
+			current = append(current, l)
+		}
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return BudgetBlock{}, false, err
 	}
-	for _, l := range limits {
-		if l.block.SpentUSD, err = subtreeSpend(ctx, q, l.id); err != nil {
-			return BudgetBlock{}, false, err
-		}
-		if l.block.SpentUSD >= l.block.BudgetUSD {
-			return l.block, true, nil
-		}
-	}
-	return BudgetBlock{}, false, nil
+	block, over := exhaustedBudget(current)
+	return block, over, nil
 }
 
-// ExhaustedBudget is the task budget check the proxy ran before it checked
-// the core's limits; the parity test of those limits runs it.
-func (s *core) ExhaustedBudget(ctx context.Context, key string) (BudgetBlock, bool, error) {
-	return exhaustedBudget(ctx, s.reader(), key)
+// budgetRead is the chain of limits above a task with its spending, read
+// before a transaction, or the error of that read.
+type budgetRead struct {
+	levels []budgetLevel
+	err    error
+}
+
+// readBudget reads the chain of limits above the task of key and its
+// spending: one AIUsageSum call, none when no task on the way has a limit.
+func (s *core) readBudget(ctx context.Context, key string) budgetRead {
+	levels, err := s.budgetChain(ctx, key)
+	if err == nil {
+		err = s.spendOf(ctx, levels)
+	}
+	return budgetRead{levels: levels, err: err}
+}
+
+// subtreeBudget returns the task of id with its values and what they spent:
+// one AIUsageSum call.
+func (s *core) subtreeBudget(ctx context.Context, id int64) (budgetLevel, error) {
+	levels, err := subtreeLevels(ctx, s.reader(), subtreeQuery, id)
+	if err == nil && len(levels) != 1 {
+		err = taskNotFound("")
+	}
+	if err == nil {
+		err = s.spendOf(ctx, levels)
+	}
+	if err != nil {
+		return budgetLevel{}, err
+	}
+	return levels[0], nil
 }
 
 // TaskBudget returns the limit and the spending of a task the actor can read.
@@ -135,12 +247,35 @@ func (s *TaskService) TaskBudget(ctx context.Context, actor Actor, key string) (
 	} else if access == "" {
 		return TaskBudget{}, taskNotFound(key)
 	}
-	spent, err := subtreeSpend(ctx, q, task.ID)
+	level, err := s.subtreeBudget(ctx, task.ID)
 	if err != nil {
 		return TaskBudget{}, err
 	}
-	return TaskBudget{Key: task.Key, BudgetUSD: task.BudgetUSD, SpentUSD: spent,
-		Exhausted: task.BudgetUSD > 0 && spent >= task.BudgetUSD}, nil
+	return TaskBudget{Key: task.Key, BudgetUSD: task.BudgetUSD, SpentUSD: level.SpentUSD,
+		Exhausted: task.BudgetUSD > 0 && level.SpentUSD >= task.BudgetUSD}, nil
+}
+
+// budgetUpdateSpend reads, before UpdateTask opens its transaction, what the
+// subtree of the task of key spent, when in sets a limit above 0 that the
+// transaction will accept from actor; otherwise it reads nothing and returns
+// nil. A task it cannot find is left to the transaction to report.
+func (s *TaskService) budgetUpdateSpend(ctx context.Context, actor Actor, key string, in UpdateTaskInput) (*budgetLevel, error) {
+	if in.BudgetUSD == nil || !actor.IsCustomer || validBudget(*in.BudgetUSD) != nil || *in.BudgetUSD == 0 {
+		return nil, nil
+	}
+	task, err := taskByKey(ctx, s.reader(), strings.TrimSpace(key))
+	var taskErr *Error
+	if errors.As(err, &taskErr) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	level, err := s.subtreeBudget(ctx, task.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &level, nil
 }
 
 // guardBudgetInput refuses a budget change by anyone but the customer, an
@@ -161,17 +296,18 @@ func guardBudgetInput(actor Actor, task Task, in UpdateTaskInput) error {
 	return nil
 }
 
-// liftBudgetBlocksTx runs after the customer changed the limit of task: when
-// the limit is gone or above the spending, it lifts the blocks that name task
-// in its subtree. The caller saves task itself; a block with other text stays.
+// liftBudgetBlocksTx runs after an update of task whose limit was previous:
+// when the customer changed the limit and it is gone or above the spending,
+// it lifts the blocks that name task in its subtree. The caller saves task
+// itself; a block with other text stays. read is the spending of task's
+// subtree read before the transaction (budgetUpdateSpend); without a read of
+// this task a limit above 0 lifts nothing.
 // shortcut: a block written under a key the task had before a requeue is not
 // lifted by the new key; the customer clears it with --manual-block-reason "".
-func liftBudgetBlocksTx(ctx context.Context, tx *sql.Tx, task *Task, actor Actor, now string) error {
-	if task.BudgetUSD > 0 {
-		spent, err := subtreeSpend(ctx, tx, task.ID)
-		if err != nil || spent >= task.BudgetUSD {
-			return err
-		}
+func liftBudgetBlocksTx(ctx context.Context, tx *sql.Tx, task *Task, previous float64, actor Actor, now string, read *budgetLevel) error {
+	if task.BudgetUSD == previous ||
+		task.BudgetUSD > 0 && (read == nil || read.ID != task.ID || read.SpentUSD >= task.BudgetUSD) {
+		return nil
 	}
 	prefix := budgetBlockPrefix(task.Key)
 	if strings.HasPrefix(task.ManualBlockReason, prefix) {
@@ -218,26 +354,30 @@ func liftBudgetBlocksTx(ctx context.Context, tx *sql.Tx, task *Task, actor Actor
 // HandleBudgetExhausted reacts to a request the proxy refused for the task
 // key (the value of an ai.limit.exhausted event of a task limit): a workflow task is paused, a flexible one is blocked and its customer
 // told. A task already paused, blocked, closed, or no longer over a limit is
-// left as it is.
+// left as it is. The spending is read before the transaction opens (one
+// AIUsageSum call, none when the task is unknown, left as it is, or has no
+// limit above it); a ledger that cannot be reached fails it with the error
+// of the call, and nothing is written.
 func (s *WorkflowEngine) HandleBudgetExhausted(ctx context.Context, key string) error {
+	target, skip, err := budgetTarget(ctx, s.reader(), key)
+	if err != nil || skip {
+		return err
+	}
+	key = target.Key
+	read := s.readBudget(ctx, key)
+	if read.err != nil || len(read.levels) == 0 {
+		return read.err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	task, err := taskByKey(ctx, tx, key)
-	var taskErr *Error
-	if errors.As(err, &taskErr) && taskErr.Status == http.StatusNotFound {
-		return nil
-	}
-	if err != nil {
+	task, skip, err := budgetTarget(ctx, tx, key)
+	if err != nil || skip {
 		return err
 	}
-	if task.Status == StatusDone || task.Status == StatusCancelled || task.WorkflowPausedReason != "" ||
-		(task.WorkflowDigest == "" && task.ManualBlockReason != "") {
-		return nil
-	}
-	block, over, err := exhaustedBudget(ctx, tx, task.Key)
+	block, over, err := exhaustedBudgetTx(ctx, tx, task.Key, read.levels)
 	if err != nil || !over {
 		return err
 	}
@@ -258,6 +398,23 @@ func (s *WorkflowEngine) HandleBudgetExhausted(ctx context.Context, key string) 
 	}
 	s.signal()
 	return nil
+}
+
+// budgetTarget reads the task of key a refusal names and reports whether
+// the refusal leaves it as it is: unknown, closed, paused, or a flexible
+// task already blocked.
+func budgetTarget(ctx context.Context, q queryer, key string) (Task, bool, error) {
+	task, err := taskByKey(ctx, q, key)
+	var taskErr *Error
+	if errors.As(err, &taskErr) && taskErr.Status == http.StatusNotFound {
+		return Task{}, true, nil
+	}
+	if err != nil {
+		return Task{}, false, err
+	}
+	skip := task.Status == StatusDone || task.Status == StatusCancelled || task.WorkflowPausedReason != "" ||
+		(task.WorkflowDigest == "" && task.ManualBlockReason != "")
+	return task, skip, nil
 }
 
 // blockForBudgetTx blocks a flexible task and tells its customer in a comment.

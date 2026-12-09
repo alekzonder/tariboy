@@ -57,7 +57,11 @@ request with a `task_id`, with the value as the lease carries it. The check
 reads the database through the read pool on each request: of the limits that
 hold the value, from the one with the fewest values, the first whose values
 spent, rounded to 6 decimals, the limit or more refuses the request. The index
-`idx_ai_requests_task_cost` (migration `0079`) serves the sums.
+`idx_ai_requests_task_cost` (migration `0079`) serves the sums. The module
+reads the spending of a budget the same way, with `POST ai/usage/sum` over the
+same values: for `GET /api/tasks/{key}/budget`, a changed limit, a resume and
+its reaction to a refusal. If the core cannot be reached, these commands fail
+and change nothing.
 
 The proxy then answers 429 with the limit's message,
 `budget exceeded: task KEY`, in the Connect format for Cursor, and records

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/ailimits"
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -25,13 +27,20 @@ type budgetVerdict struct {
 // just below and above the limits, the core's limits the module registered
 // refuse exactly where the task budget check refused, with the same limit
 // and spending. It is the net under the switch of the proxy from the task
-// budget check to the core's limits.
+// budget check to the core's limits. The task budget check is the old one in
+// SQL on ai_requests (tasks.OldExhaustedBudget, kept as a test oracle); the
+// service, which now reads the spending through the module API, must decide
+// as it did too.
 func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	db := st.DB
 	ctx := context.Background()
 	svc := tasks.NewService(db, "customer", time.Now)
+	// The service reads the spending through the real module API.
+	core := moduleapitest.NewCore(t, st, mail.New(st, time.Now, intentDirectory{}), moduleapitest.TasksIdentity())
+	svc.SetMailroom(core)
+	svc.SetLedger(core)
 	customer := tasks.CustomerActor("customer")
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {
 		t.Fatal(err)
@@ -141,9 +150,18 @@ func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 
 	over := 0
 	for _, key := range keys {
-		block, blocked, err := svc.ExhaustedBudget(ctx, key)
+		block, blocked, err := tasks.OldExhaustedBudget(ctx, svc, key)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// The service, reading its spending through the module API, decides
+		// as the old check did.
+		now, nowBlocked, err := tasks.CheckBudget(ctx, svc, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now != block || nowBlocked != blocked {
+			t.Errorf("%s: the service decides %+v %v; the old check decided %+v %v", key, now, nowBlocked, block, blocked)
 		}
 		hit, found, err := store.Check("task_id", key)
 		if err != nil {

@@ -1,0 +1,103 @@
+package tasks
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/ailimits"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	basestore "github.com/alekzonder/tariboy/internal/store"
+)
+
+// sumLedger is the Ledger of the in-package tests: it answers AIUsageSum
+// with the core's sum (ailimits.Store.Sum) over the test's store, and
+// refuses what POST ai/usage/sum refuses. A call that arrives while the
+// service holds the single write connection (an open transaction) fails the
+// test: the handler of the module API would need the same connection. With
+// down set every call fails as a core that is not listening. during runs once
+// inside the next sum call, after the probe, before the sum.
+type sumLedger struct {
+	t      testing.TB
+	db     *sql.DB
+	sums   *ailimits.Store
+	mu     sync.Mutex
+	calls  int
+	sets   []int
+	down   bool
+	during func()
+}
+
+// withLedger sets a sumLedger on svc over its store.
+func withLedger(t testing.TB, svc *Service) *sumLedger {
+	l := &sumLedger{t: t, db: svc.db, sums: ailimits.New(&basestore.Store{DB: svc.db})}
+	svc.SetLedger(l)
+	return l
+}
+
+func (l *sumLedger) SetAILimits(context.Context, []modproto.AILimit) (int, error) { return 0, nil }
+
+func (l *sumLedger) AIUsageByLabel(context.Context, modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	return nil, errors.New("the in-package ledger does not read usage rows")
+}
+
+func (l *sumLedger) AIUsageSum(ctx context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error) {
+	l.mu.Lock()
+	l.calls++
+	l.sets = append(l.sets, len(sets))
+	down, during := l.down, l.during
+	l.during = nil
+	l.mu.Unlock()
+	if down {
+		return nil, coreDown{}
+	}
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var one int
+	if err := l.db.QueryRowContext(probe, `SELECT 1`).Scan(&one); err != nil {
+		l.t.Errorf("AIUsageSum was called while the database was held: %v", err)
+		return nil, err
+	}
+	if len(sets) > 1000 {
+		return nil, answerError("at most 1000 sets")
+	}
+	if during != nil {
+		during()
+	}
+	out := make(map[string]float64, len(sets))
+	for _, set := range sets {
+		if _, ok := out[set.ID]; ok || set.ID == "" {
+			return nil, answerError(fmt.Sprintf("set id %q is repeated or empty", set.ID))
+		}
+		sum, err := l.sums.Sum(label, set.Values)
+		if err != nil {
+			return nil, err
+		}
+		out[set.ID] = sum
+	}
+	return out, nil
+}
+
+// callCount is the number of AIUsageSum calls so far.
+func (l *sumLedger) callCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
+}
+
+func (l *sumLedger) setDown(down bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.down = down
+}
+
+// onNextSum makes f run inside the next AIUsageSum call.
+func (l *sumLedger) onNextSum(f func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.during = f
+}

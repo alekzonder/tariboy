@@ -3,8 +3,12 @@ package tasks
 import (
 	"context"
 	"math"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // spend records one AI request of cost on the task key, as the proxy does.
@@ -78,11 +82,19 @@ func TestExhaustedBudget(t *testing.T) {
 	t.Parallel()
 	svc, parent, child := budgetTree(t)
 	ctx := context.Background()
+	// The decision through the ledger is the old SQL check's, key by key.
 	check := func(key string) (BudgetBlock, bool) {
 		t.Helper()
-		block, ok, err := svc.ExhaustedBudget(ctx, key)
+		block, ok, err := checkBudget(ctx, svc, key)
 		if err != nil {
 			t.Fatal(err)
+		}
+		oldBlock, oldOK, err := oracleExhaustedBudget(ctx, svc.db, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if block != oldBlock || ok != oldOK {
+			t.Fatalf("%s: decided %#v %v; the old check decided %#v %v", key, block, ok, oldBlock, oldOK)
 		}
 		return block, ok
 	}
@@ -213,8 +225,199 @@ func TestBudgetExhaustedPausesAWorkflowTask(t *testing.T) {
 		!strings.Contains(err.Error(), "spent $1.00 of $1.00") {
 		t.Fatalf("resume over the limit: %v", err)
 	}
+	l := ledgerOf(svc)
 	setBudget(t, svc, task.Key, 2)
-	if resumed, err := svc.ResumeWorkflow(ctx, actor, task.Key, ResumeContinue); err != nil || resumed.WorkflowPausedReason != "" {
-		t.Fatalf("resume = %#v, %v", resumed, err)
+	l.setDown(true)
+	if _, err := svc.ResumeWorkflow(ctx, actor, task.Key, ResumeContinue); !MailUnreachable(err) {
+		t.Fatalf("resume with the ledger down = %v; want the unreachable core", err)
+	}
+	if still := storedTask(t, svc, task.Key); still.WorkflowPausedReason != PauseBudgetExhausted {
+		t.Fatalf("the failed resume wrote %#v", still)
+	}
+	l.setDown(false)
+	if n := l.callsOf(func() {
+		if resumed, err := svc.ResumeWorkflow(ctx, actor, task.Key, ResumeContinue); err != nil || resumed.WorkflowPausedReason != "" {
+			t.Fatalf("resume = %#v, %v", resumed, err)
+		}
+	}); n != 1 {
+		t.Fatalf("a resume under a budget made %d sum calls; want 1", n)
+	}
+	// A resume of a task with no budget above it reads no spending.
+	setBudget(t, svc, task.Key, 0)
+	pause(t, svc, task.Key, "stalled", "")
+	if n := l.callsOf(func() {
+		if _, err := svc.ResumeWorkflow(ctx, actor, task.Key, ResumeContinue); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("a resume with no budget made %d sum calls; want 0", n)
+	}
+}
+
+// callsOf runs f and returns how many AIUsageSum calls it made.
+func (l *sumLedger) callsOf(f func()) int {
+	before := l.callCount()
+	f()
+	return l.callCount() - before
+}
+
+// TestBudgetCommandsReadSpendingThroughTheLedger: a budget command reads the
+// spending with one AIUsageSum call, never while it holds the database (the
+// ledger fails the test then), and a command that needs no spending makes
+// none.
+func TestBudgetCommandsReadSpendingThroughTheLedger(t *testing.T) {
+	t.Parallel()
+	svc, parent, child := budgetTree(t)
+	ctx := context.Background()
+	l := ledgerOf(svc)
+	if n := l.callsOf(func() { setBudget(t, svc, parent.Key, 5) }); n != 1 {
+		t.Fatalf("a budget change made %d sum calls; want 1", n)
+	}
+	if n := l.callsOf(func() { setBudget(t, svc, parent.Key, 0) }); n != 0 {
+		t.Fatalf("a budget removal made %d sum calls; want 0", n)
+	}
+	setBudget(t, svc, parent.Key, 5)
+	title := "renamed"
+	if n := l.callsOf(func() {
+		current := storedTask(t, svc, child.Key)
+		if _, err := svc.UpdateTask(ctx, operatorOf(svc), child.Key, UpdateTaskInput{Title: &title, Revision: current.Revision}); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("an update without a budget made %d sum calls; want 0", n)
+	}
+	spend(t, svc, child.Key, 2)
+	if n := l.callsOf(func() {
+		status, err := svc.TaskBudget(ctx, operatorOf(svc), child.Key)
+		if err != nil || status.SpentUSD != 2 || status.BudgetUSD != 0 || status.Exhausted {
+			t.Fatalf("budget = %#v, %v", status, err)
+		}
+	}); n != 1 {
+		t.Fatalf("tasks.budget made %d sum calls; want 1", n)
+	}
+	spend(t, svc, parent.Key, 4)
+	if n := l.callsOf(func() {
+		if err := svc.HandleBudgetExhausted(ctx, child.Key); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 1 {
+		t.Fatalf("a handled refusal made %d sum calls; want 1", n)
+	}
+	if blocked := storedTask(t, svc, child.Key); blocked.ManualBlockReason != "budget exhausted: task "+parent.Key+" spent $6.00 of $5.00" {
+		t.Fatalf("blocked = %q", blocked.ManualBlockReason)
+	}
+	free, err := svc.CreateTask(ctx, operatorOf(svc), CreateTaskInput{Queue: "TASK", Title: "no budget"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := l.callsOf(func() {
+		if err := svc.HandleBudgetExhausted(ctx, free.Key); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("a refusal of a task with no budget above it made %d sum calls; want 0", n)
+	}
+}
+
+// TestUnreachableLedgerFailsBudgetCommands: a ledger that cannot be reached
+// fails tasks.budget, a budget change and a handled refusal with the error
+// of the call, and nothing is written; an update without a budget goes on.
+func TestUnreachableLedgerFailsBudgetCommands(t *testing.T) {
+	t.Parallel()
+	svc, parent, child := budgetTree(t)
+	ctx := context.Background()
+	setBudget(t, svc, parent.Key, 1)
+	spend(t, svc, child.Key, 2)
+	l := ledgerOf(svc)
+	l.setDown(true)
+	if _, err := svc.TaskBudget(ctx, operatorOf(svc), child.Key); !MailUnreachable(err) {
+		t.Fatalf("tasks.budget = %v; want the unreachable core", err)
+	}
+	before := storedTask(t, svc, parent.Key)
+	more := 10.0
+	if _, err := svc.UpdateTask(ctx, operatorOf(svc), parent.Key, UpdateTaskInput{BudgetUSD: &more, Revision: before.Revision}); !MailUnreachable(err) {
+		t.Fatalf("a budget change = %v; want the unreachable core", err)
+	}
+	if after := storedTask(t, svc, parent.Key); after.BudgetUSD != 1 || after.Revision != before.Revision {
+		t.Fatalf("the failed budget change wrote %#v", after)
+	}
+	if err := svc.HandleBudgetExhausted(ctx, child.Key); !MailUnreachable(err) {
+		t.Fatalf("a handled refusal = %v; want the unreachable core", err)
+	}
+	if after := storedTask(t, svc, child.Key); after.ManualBlockReason != "" || after.Revision != child.Revision {
+		t.Fatalf("the failed refusal wrote %#v", after)
+	}
+	title := "renamed"
+	if _, err := svc.UpdateTask(ctx, operatorOf(svc), parent.Key, UpdateTaskInput{Title: &title, Revision: before.Revision}); err != nil {
+		t.Fatalf("an update without a budget = %v", err)
+	}
+}
+
+// TestBudgetDecisionUsesTheSpendingReadBefore: a limit set between the read
+// of the spending and the transaction is not covered by the read, so this
+// refusal treats it as not exhausted; the next refusal reads it and blocks.
+// A covered limit lowered in between is decided with the spending read.
+func TestBudgetDecisionUsesTheSpendingReadBefore(t *testing.T) {
+	t.Parallel()
+	svc, parent, child := budgetTree(t)
+	ctx := context.Background()
+	setBudget(t, svc, parent.Key, 10)
+	spend(t, svc, child.Key, 3)
+	l := ledgerOf(svc)
+	l.onNextSum(func() {
+		if _, err := svc.db.Exec(`UPDATE tasks SET budget_usd = 1 WHERE id = ?`, child.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := svc.HandleBudgetExhausted(ctx, child.Key); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTask(t, svc, child.Key); got.ManualBlockReason != "" {
+		t.Fatalf("a limit the read did not cover blocked the task: %q", got.ManualBlockReason)
+	}
+	if err := svc.HandleBudgetExhausted(ctx, child.Key); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTask(t, svc, child.Key); got.ManualBlockReason != "budget exhausted: task "+child.Key+" spent $3.00 of $1.00" {
+		t.Fatalf("the next refusal = %q", got.ManualBlockReason)
+	}
+	sibling, err := svc.CreateTask(ctx, operatorOf(svc), CreateTaskInput{ParentKey: parent.Key, Title: "sibling"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.onNextSum(func() {
+		if _, err := svc.db.Exec(`UPDATE tasks SET budget_usd = 2 WHERE id = ?`, parent.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := svc.HandleBudgetExhausted(ctx, sibling.Key); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTask(t, svc, sibling.Key); got.ManualBlockReason != "budget exhausted: task "+parent.Key+" spent $3.00 of $2.00" {
+		t.Fatalf("a lowered limit = %q", got.ManualBlockReason)
+	}
+}
+
+// TestSumUsageSetsSplitsRequests: more sets than one request carries are
+// sent in several calls, and the sums of all of them are returned.
+func TestSumUsageSetsSplitsRequests(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	spend(t, svc, "TASK-a", 1)
+	spend(t, svc, "TASK-b", 2)
+	var sets []modproto.AIUsageSet
+	for i := range 5 {
+		sets = append(sets, modproto.AIUsageSet{ID: strconv.Itoa(i), Values: []string{"TASK-a", "TASK-b"}[:i%3]})
+	}
+	got, err := sumUsageSets(context.Background(), ledgerOf(svc), sets, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"0": 0, "1": 1, "2": 3, "3": 0, "4": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sums = %v; want %v", got, want)
+	}
+	if l := ledgerOf(svc); !reflect.DeepEqual(l.sets, []int{2, 2, 1}) {
+		t.Fatalf("calls carried %v sets; want [2 2 1]", l.sets)
 	}
 }

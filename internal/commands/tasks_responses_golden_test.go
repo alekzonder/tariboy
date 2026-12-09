@@ -46,6 +46,7 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 		t.Fatal(err)
 	}
 	svc := withPosition(tasks.NewService(c.Store.DB, "customer", func() time.Time { return tasksGoldenClock }))
+	svc.SetLedger(storeLedger{st: c.Store})
 	c.Tasks = claimingStub{&workflowStub{TaskControl: svc}}
 	return c, svc
 }

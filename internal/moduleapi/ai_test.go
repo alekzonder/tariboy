@@ -129,6 +129,33 @@ func TestAILimitsBodyBound(t *testing.T) {
 	}
 }
 
+// TestAIUsageSumBodyBound checks that a set as large as the largest limit
+// (100 000 values of 128 bytes, the subtree of a budget Tasks registers)
+// fits the body bound of POST ai/usage/sum and a body over 16 MiB is refused.
+func TestAIUsageSumBodyBound(t *testing.T) {
+	t.Parallel()
+	_, core := aiCore(t, modproto.PermAIUsage)
+	values := make([]string, 100000)
+	for i := range values {
+		values[i] = fmt.Sprintf("%0128d", i)
+	}
+	if sums, err := core.AIUsageSum(context.Background(), "task_id", []modproto.AIUsageSet{{ID: "big", Values: values}}); err != nil || sums["big"] != 0 {
+		t.Fatalf("the largest set = %v, %v", sums, err)
+	}
+
+	reg := plugins.NewTokenRegistry(nil)
+	a := moduleapi.New(moduleapi.Config{Tokens: reg, AI: refusingAI{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	tok, _ := reg.Mint(aiIdentity(modproto.PermAIUsage))
+	body := `{"label":"task_id","sets":[{"id":"x","values":["` + strings.Repeat("v", 16<<20) + `"]}]}`
+	req := httptest.NewRequest("POST", "/api/module/v1/ai/usage/sum", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rr := httptest.NewRecorder()
+	a.ServeHTTP(rr, req)
+	if rr.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rr.Body.String(), `"too_large"`) {
+		t.Fatalf("a body over 16 MiB = %d %s", rr.Code, rr.Body)
+	}
+}
+
 // refusingAI fails every call; the routes that reach it fail the test.
 type refusingAI struct{}
 

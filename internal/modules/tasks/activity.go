@@ -16,6 +16,10 @@ import (
 // maxActivityTasks bounds one response; totals still cover every task.
 const maxActivityTasks = 500
 
+// usageLabel is the lease label of the AI proxy that names the task of a
+// request: tasks.activity reads the usage per value of it.
+const usageLabel = "task_id"
+
 // TaskActivityRow is the work done on one task in the window.
 type TaskActivityRow struct {
 	Key             string   `json:"key"`
@@ -106,16 +110,20 @@ func (m *Module) taskActivityHandler(ctx context.Context, actor tasks.Actor, r m
 	}
 	agentName := p.String("agent")
 
-	var usage []Usage
-	if m.cfg.Usage != nil {
-		if usage, err = m.cfg.Usage(agentName, since, until); err != nil {
+	// The bounds are stored-format time strings, as the usage filter of the
+	// core takes them; "" is an open bound.
+	var usage []modproto.AIUsageRow
+	if m.cfg.Ledger != nil {
+		usage, err = m.cfg.Ledger.AIUsageByLabel(ctx, modproto.AIUsageQuery{
+			Label: usageLabel, Agent: agentName, Since: since, Until: until})
+		if err != nil {
 			return nil, err
 		}
 	}
 	keys := []string{}
 	for _, u := range usage {
-		if !slices.Contains(keys, u.TaskKey) {
-			keys = append(keys, u.TaskKey)
+		if !slices.Contains(keys, u.Value) {
+			keys = append(keys, u.Value)
 		}
 	}
 	activity, err := m.cfg.Control.TaskActivity(ctx, actor,
@@ -169,10 +177,10 @@ func taskActivityRows(activity []tasks.TaskActivity) ([]*TaskActivityRow, map[st
 
 // mergeTaskUsage adds the AI usage to the task rows and returns each agent's
 // usage on those tasks.
-func mergeTaskUsage(byKey map[string]*TaskActivityRow, usage []Usage) map[string]*TaskActivityAgent {
+func mergeTaskUsage(byKey map[string]*TaskActivityRow, usage []modproto.AIUsageRow) map[string]*TaskActivityAgent {
 	perAgent := map[string]*TaskActivityAgent{}
 	for _, u := range usage {
-		row := byKey[u.TaskKey]
+		row := byKey[u.Value]
 		if row == nil {
 			continue // deleted or not visible
 		}
