@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func imageSHA(body string) string {
@@ -32,28 +32,6 @@ func runtimeTemplate(t *testing.T, name string) image.PromptTemplate {
 	template := image.PromptTemplate{SchemaVersion: 2, Entries: []image.TemplateEntry{{Kind: "runtime", Runtime: name}}}
 	template.SHA256 = promptTemplateSHA(t, template)
 	return template
-}
-
-func TestFormatRuntimeGoalPreservesLiteralTaskText(t *testing.T) {
-	t.Parallel()
-	got := FormatRuntimeGoal(tasks.Task{
-		Key: "TARI-43", Title: "Render goal", Priority: tasks.PriorityP1,
-		Status: tasks.StatusInProgress, Description: "line one\nline two",
-	})
-	want := "# Agent Goal\n\nA selected task is active work: complete it through its Native Task workflow. If it is `wait_customer`, wait for the customer answer recorded on the task before resuming. After recording a Pull request, set the task status to Wait customer and monitor it; do not merge it yourself.\n\nkey: TARI-43\ntitle: Render goal\npriority: P1\nstatus: in_progress\ndescription: line one\nline two"
-	if got != want {
-		t.Fatalf("goal = %q, want %q", got, want)
-	}
-}
-
-func TestFormatRuntimeGoalExplainsCustomerAndPRHandoffs(t *testing.T) {
-	t.Parallel()
-	got := FormatRuntimeGoal(tasks.Task{Key: "TARI-43", Status: tasks.StatusWaitCustomer})
-	for _, want := range []string{"wait for the customer answer", "Pull request", "Wait customer"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("goal missing %q: %s", want, got)
-		}
-	}
 }
 
 func TestRenderPromptTemplatePreservesOtherLayersOrder(t *testing.T) {
@@ -79,7 +57,7 @@ func TestRenderPromptTemplatePreservesOtherLayersOrder(t *testing.T) {
 	}
 	got, err := RenderPromptTemplate(template, dir, RuntimePromptValues{
 		Identity: "ID", Messages: "", Context: "CTX\n",
-		Workdir: workdir, OneShot: "RUN", Mode: IterationModeRequest,
+		Workdir: workdir, OneShot: "RUN", Mode: modproto.ModeRequest,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +77,7 @@ func TestRenderPromptTemplateEmptyStillIncludesTaskProcessingOrder(t *testing.T)
 	t.Parallel()
 	template := image.PromptTemplate{SchemaVersion: 2}
 	template.SHA256 = promptTemplateSHA(t, template)
-	got, err := RenderPromptTemplate(template, t.TempDir(), RuntimePromptValues{Mode: IterationModeRequest})
+	got, err := RenderPromptTemplate(template, t.TempDir(), RuntimePromptValues{Mode: modproto.ModeRequest})
 	if err != nil || !strings.HasPrefix(got, "# Task Processing Order\n") {
 		t.Fatalf("prompt = %q, %v", got, err)
 	}
@@ -122,7 +100,7 @@ func TestRenderPromptTemplateNamesOwningSkillForRuntimeData(t *testing.T) {
 		t.Run(tt.runtime, func(t *testing.T) {
 			template := image.PromptTemplate{SchemaVersion: 2, Entries: []image.TemplateEntry{{Kind: "runtime", Runtime: tt.runtime}}}
 			template.SHA256 = promptTemplateSHA(t, template)
-			tt.value.Mode = IterationModeRequest
+			tt.value.Mode = modproto.ModeRequest
 			got, err := RenderPromptTemplate(template, t.TempDir(), tt.value)
 			if err != nil {
 				t.Fatal(err)
@@ -148,7 +126,7 @@ func TestRenderPromptTemplateRejectsUnsafeLayerPath(t *testing.T) {
 	t.Parallel()
 	template := image.PromptTemplate{SchemaVersion: 2, Entries: []image.TemplateEntry{{Kind: "file", ArchivePath: "../secret", SHA256: strings.Repeat("0", 64)}}}
 	template.SHA256 = promptTemplateSHA(t, template)
-	if _, err := RenderPromptTemplate(template, t.TempDir(), RuntimePromptValues{Mode: IterationModeRequest}); err == nil {
+	if _, err := RenderPromptTemplate(template, t.TempDir(), RuntimePromptValues{Mode: modproto.ModeRequest}); err == nil {
 		t.Fatal("unsafe layer accepted")
 	}
 }

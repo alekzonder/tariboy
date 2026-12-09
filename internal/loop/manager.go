@@ -26,6 +26,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -131,20 +132,17 @@ type ManagerConfig struct {
 	// with, just before IterationCompleted, so a workflow task this iteration
 	// paused is not woken again. An error is logged and changes nothing else.
 	RecordIterationEnd func(context.Context, tasks.IterationEnd) error
-	// CloseStaleTaskLetters closes the agent's task notices that are not its
-	// work now, before a wake counts open letters and before a prompt renders
-	// them. An error is logged and the letters stay open.
-	CloseStaleTaskLetters func(ctx context.Context, agent string) (int, error)
+	// PrepareIteration is passed to RunnerConfig.PrepareIteration: the hook
+	// iteration.prepare (plugins.Host.PrepareIteration).
+	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
+	// TidyMail asks mail.tidy (plugins.Host.TidyMail) to close the agent's
+	// letters that are no work of it now, before a wake counts open letters.
+	// handled is false when no module provides the hook. An error is logged
+	// and the letters are counted as they are.
+	TidyMail func(ctx context.Context, agent string) (bool, error)
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
-	PromptHint  func(mail.Letter) string
-	CurrentGoal func(string, time.Time) (tasks.Task, bool, error)
-	// GoalCandidate reads a task an agent's letters are about and reports
-	// whether the agent may work it as a Goal now.
-	GoalCandidate func(agent, key string, now time.Time) (tasks.Task, bool, error)
-	// WorkflowGoals supplies the workflow data for the Goal block of a workflow
-	// task; nil renders the flexible text with a notice.
-	WorkflowGoals   WorkflowGoalSource
+	PromptHint      func(mail.Letter) string
 	SetGoal         func(agent, key string, activate func() (func(), error)) error
 	ExternalPlugins plugincaps.ExternalResolver
 	Tasks           registry.TaskControl
@@ -415,8 +413,7 @@ func (m *Manager) runnerFor(ag agent.Agent) IterationRunner {
 		ImgStore: m.cfg.ImgStore, Store: m.cfg.Store, Spawner: m.cfg.Spawner, Clock: m.cfg.Clock,
 		DoneGrace: m.cfg.DoneGrace, Logger: m.cfg.Log, Mail: m.cfg.Mail, Proxy: m.cfg.Proxy, AuditFor: m.cfg.AuditFor,
 		RecordCursorUsage: m.cfg.RecordCursorUsage, CodexApproval: m.cfg.CodexApproval,
-		CurrentGoal: m.cfg.CurrentGoal, GoalCandidate: m.cfg.GoalCandidate, WorkflowGoals: m.cfg.WorkflowGoals, Tasks: m.cfg.Tasks,
-		GoalRead: m.noteIterationGoal, CloseStaleTaskLetters: m.cfg.CloseStaleTaskLetters,
+		PrepareIteration: m.cfg.PrepareIteration, GoalRead: m.noteIterationGoal,
 		PromptHint:   m.cfg.PromptHint,
 		WakeMessages: func(agent string) { m.WakeAgents([]string{agent}, WakeMessage) },
 		HookCommands: m.noteHookCommands,
@@ -986,11 +983,7 @@ func (m *Manager) start(ag agent.Agent) error {
 	engine.usageFlush = m.cfg.UsageFlush
 	if m.cfg.Mail != nil {
 		engine.SetMessagePeek(func() (bool, error) {
-			if m.cfg.CloseStaleTaskLetters != nil {
-				if _, err := m.cfg.CloseStaleTaskLetters(context.Background(), agName); err != nil {
-					logStaleClose(m.cfg.Log, agName, err)
-				}
-			}
+			m.tidyMail(agName)
 			n, err := m.cfg.Mail.OpenCount(agName)
 			return n > 0, err
 		})

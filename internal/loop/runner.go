@@ -27,9 +27,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/harness"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // PromptParts are the ordered sections of an iteration prompt (spec §5.3).
@@ -42,14 +42,16 @@ type PromptParts struct {
 	AwaitingReplies string
 	UserPrompt      string
 	OneShot         string
-	Goal            string
-	Mode            IterationMode
+	Mode            string // the mode's name
+	ModeText        string // slot "mode"
+	Goal            string // slot "goal"; "" means the core's default
 	Tail            string
 }
 
 func AssemblePrompt(p PromptParts) (string, error) {
 	header := fmt.Sprintf("# You are agent %s\ncwd: %s", p.Agent, p.Cwd)
-	work, err := FormatTaskProcessingOrder(RuntimePromptValues{OneShot: p.OneShot, Messages: p.Messages, AwaitingReplies: p.AwaitingReplies, Goal: p.Goal, Mode: p.Mode})
+	work, err := FormatTaskProcessingOrder(RuntimePromptValues{OneShot: p.OneShot, Messages: p.Messages,
+		AwaitingReplies: p.AwaitingReplies, Mode: p.Mode, ModeText: p.ModeText, Goal: p.Goal})
 	if err != nil {
 		return "", err
 	}
@@ -440,28 +442,24 @@ type RunnerConfig struct {
 	Logger       *slog.Logger
 	Mail         *mail.Mail
 	Proxy        ProxyBinder
-	CurrentGoal  func(string, time.Time) (tasks.Task, bool, error)
-	// GoalCandidate reads a task the agent's letters are about and reports
-	// whether the agent may work it as a Goal now; nil treats none as one.
-	GoalCandidate func(agent, key string, now time.Time) (tasks.Task, bool, error)
+	// PrepareIteration asks iteration.prepare (plugins.Host.PrepareIteration)
+	// what an iteration works on: its focus, which letters it renders, the
+	// labels of its AI lease and the mode and Goal texts of its prompt.
+	// handled false (no provider) or a nil function makes a request
+	// iteration with the core's texts, every letter and no labels; an error
+	// fails the preparation.
+	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
 	// WakeMessages, if set, asks for another message iteration of agent: a
 	// done iteration left letters of other tasks for the next one.
 	WakeMessages func(agent string)
-	// WorkflowGoals supplies the workflow data for the Goal block of a workflow
-	// task; nil renders the flexible text with a notice.
-	WorkflowGoals WorkflowGoalSource
-	Tasks         nativeTaskReader
-	// GoalRead, if set, hears the Goal key an iteration's prompt was assembled
-	// with ("" for none) and when it was read; the manager reports it when the
-	// iteration ends.
+	// GoalRead, if set, hears the focus key of an iteration whose
+	// preparation a module answered ("" for none) and the moment of the
+	// preparation; the manager reports it when the iteration ends.
 	GoalRead func(agent, iterationID, key string, at time.Time)
 	// HookCommands, if set, hears the instant mail hook commands an
 	// iteration's harness runs (nil without hooks); the stall probe does not
 	// count those hook shells as agent commands.
 	HookCommands func(agent, iterationID string, commands []string)
-	// CloseStaleTaskLetters, if set, closes the agent's task notices that are
-	// not its work now before the prompt renders its letters.
-	CloseStaleTaskLetters func(ctx context.Context, agent string) (int, error)
 	// PromptHint, if set, gives the hint line the prompt writes under a
 	// letter (mail.PromptHint); nil writes none.
 	PromptHint func(mail.Letter) string
@@ -564,7 +562,15 @@ func (r *ShimRunner) ReapOrphanBlock(ag agent.Agent) bool {
 	return killed
 }
 
-type ShimRunner struct{ cfg RunnerConfig }
+type ShimRunner struct {
+	cfg RunnerConfig
+	// openLetters reads the open letters iteration.prepare gets; nil uses
+	// cfg.Mail.OpenLetters. A test seam.
+	openLetters func(agent string) ([]mail.OpenLetter, error)
+	// prepareTimeout bounds the call of iteration.prepare; zero means
+	// modproto.IterationPrepareTimeout. A test seam.
+	prepareTimeout time.Duration
+}
 
 func NewShimRunner(cfg RunnerConfig) *ShimRunner {
 	if cfg.PollInterval <= 0 {
@@ -858,8 +864,8 @@ type preparedRun struct {
 	// letterIDs are the letters rendered into the prompt; the notices among
 	// them close when the iteration finishes successfully.
 	letterIDs []string
-	// taskKey is the iteration task; lettersByTask reports that only its
-	// letters were rendered.
+	// taskKey is the iteration's focus key; lettersByTask reports that only
+	// its letters were rendered.
 	taskKey       string
 	lettersByTask bool
 }
@@ -892,30 +898,30 @@ type prepareInputs struct {
 	// 2026-07-22-terminals-simple-ui §1.3).
 	bare          bool
 	schemaVersion int
-	// currentGoal is the Goal block of the iteration: the agent's Goal, or the
-	// task of its letters when the agent may work that task as a Goal.
-	currentGoal    tasks.Task
-	hasCurrentGoal bool
-	// taskKey is the one task the iteration works ("" for none); its letters
-	// are the only ones rendered when lettersByTask is set.
-	taskKey       string
-	lettersByTask bool
-	// letterTaskOnly marks a taskKey from the letters that is no Goal of the
-	// agent: a request iteration about that task.
-	letterTaskOnly bool
-	activated      activatedImage
+	// focus is what the iteration works on, as iteration.prepare answered:
+	// a key only the module interprets ("" for none) and the mode. Without
+	// an answer it is a request iteration without a key.
+	focus modproto.IterationFocus
+	// lettersByFocus renders only the letters whose data.task_key is
+	// focus.Key; otherwise every letter is rendered.
+	lettersByFocus bool
+	// labels are the labels of the iteration's AI lease.
+	labels modproto.IterationLabels
+	// slots are the prompt texts of the answer by slot name.
+	slots     map[string]string
+	activated activatedImage
 }
 
 // prepareSteps runs the prepare steps in order. Once a proxy token is minted
 // prepare owns it until the successful return hands it to Run, so every later
 // failure revokes it exactly once through the deferred revoke below.
 func (r *ShimRunner) prepareSteps(ctx context.Context, ag agent.Agent, l agentdir.Layout, iterationID, oneShot string) (preparedRun, error) {
-	in, err := r.readPrepareInputs(ag, iterationID)
+	in, err := r.readPrepareInputs(ctx, ag, iterationID)
 	if err != nil {
 		return preparedRun{}, err
 	}
 	in.activated, _ = ctx.Value(activatedImageContextKey{}).(activatedImage)
-	letterIDs, err := r.writePrompt(ctx, ag, l, iterationID, oneShot, in)
+	letterIDs, err := r.writePrompt(ag, l, iterationID, oneShot, in)
 	if err != nil {
 		return preparedRun{}, err
 	}
@@ -924,7 +930,7 @@ func (r *ShimRunner) prepareSteps(ctx context.Context, ag agent.Agent, l agentdi
 		return preparedRun{}, err
 	}
 
-	proxyURL, proxyToken, err := r.mintProxyToken(ctx, ag, iterationID, in)
+	proxyURL, proxyToken, err := r.mintProxyToken(ag, iterationID, in)
 	revoke := proxyToken != ""
 	defer func() {
 		if revoke {
@@ -943,14 +949,15 @@ func (r *ShimRunner) prepareSteps(ctx context.Context, ag agent.Agent, l agentdi
 	// for the rest of the iteration instead.
 	revoke = false
 	prep.letterIDs = letterIDs
-	prep.taskKey, prep.lettersByTask = in.taskKey, in.lettersByTask
+	prep.taskKey, prep.lettersByTask = in.focus.Key, in.lettersByFocus
 	return prep, nil
 }
 
 // readPrepareInputs verifies the trusted iteration image identity against the
-// active agent and reads the agent's current Goal.
-func (r *ShimRunner) readPrepareInputs(ag agent.Agent, iterationID string) (prepareInputs, error) {
-	in := prepareInputs{bare: ag.ImageRef == image.BareRef.String(), schemaVersion: 1}
+// active agent and asks iteration.prepare what the iteration works on.
+func (r *ShimRunner) readPrepareInputs(ctx context.Context, ag agent.Agent, iterationID string) (prepareInputs, error) {
+	in := prepareInputs{bare: ag.ImageRef == image.BareRef.String(), schemaVersion: 1,
+		focus: modproto.IterationFocus{Mode: modproto.ModeRequest}}
 	iteration, err := r.cfg.Store.GetIteration(ag.Name, iterationID)
 	if err != nil {
 		return in, fmt.Errorf("read trusted iteration image identity: %w", err)
@@ -968,19 +975,8 @@ func (r *ShimRunner) readPrepareInputs(ag agent.Agent, iterationID string) (prep
 	if in.bare {
 		return in, nil
 	}
-	var goalAt time.Time
-	if r.cfg.CurrentGoal != nil || r.cfg.GoalCandidate != nil {
-		goalAt = r.cfg.Clock().UTC()
-	}
-	if r.cfg.CurrentGoal != nil {
-		in.currentGoal, in.hasCurrentGoal, err = r.cfg.CurrentGoal(ag.Name, goalAt)
-		if err != nil {
-			return in, fmt.Errorf("read current agent goal: %w", err)
-		}
-	}
-	r.chooseTask(ag, &in, goalAt)
-	if r.cfg.CurrentGoal != nil && r.cfg.GoalRead != nil {
-		r.cfg.GoalRead(ag.Name, iterationID, in.taskKey, goalAt)
+	if err := r.askPrepare(ctx, ag.Name, iterationID, &in); err != nil {
+		return in, fmt.Errorf("prepare iteration: %w", err)
 	}
 	return in, nil
 }
@@ -988,12 +984,12 @@ func (r *ShimRunner) readPrepareInputs(ag agent.Agent, iterationID string) (prep
 // writePrompt assembles and writes the prompt, records the iteration_prepared
 // audit event, stores the prompt path on the iteration row, and returns the
 // ids of the letters it rendered.
-func (r *ShimRunner) writePrompt(ctx context.Context, ag agent.Agent, l agentdir.Layout, iterationID, oneShot string, in prepareInputs) ([]string, error) {
+func (r *ShimRunner) writePrompt(ag agent.Agent, l agentdir.Layout, iterationID, oneShot string, in prepareInputs) ([]string, error) {
 	prompt := ""
 	var batch []mail.Letter
 	if !in.bare {
 		var err error
-		prompt, batch, err = r.assemblePrompt(ctx, ag, l, iterationID, oneShot, in)
+		prompt, batch, err = r.assemblePrompt(ag, l, iterationID, oneShot, in)
 		if err != nil {
 			return nil, err
 		}
@@ -1029,9 +1025,11 @@ func (r *ShimRunner) writePrompt(ctx context.Context, ag agent.Agent, l agentdir
 	return letterIDs, nil
 }
 
-// pendingMessages renders the agent's open letters about the iteration task
-// (mailbox design §3), which counts one attempt on each, and reads its
-// requests awaiting a reply.
+// pendingMessages renders the agent's open letters (mailbox design §3), only
+// those about the focus key when the answer chose them by it, which counts
+// one attempt on each, and reads its requests awaiting a reply. The letters
+// are selected here, at render time, so a letter about the focus that
+// arrived after the answer is rendered too.
 func (r *ShimRunner) pendingMessages(ag agent.Agent, iterationID string, in prepareInputs) (batch, awaiting []mail.Letter) {
 	if r.cfg.Mail == nil {
 		return nil, nil
@@ -1041,9 +1039,9 @@ func (r *ShimRunner) pendingMessages(ag agent.Agent, iterationID string, in prep
 		n = 10
 	}
 	render := func() ([]mail.Letter, error) { return r.cfg.Mail.RenderIteration(ag.Name, iterationID, n) }
-	if in.lettersByTask {
+	if in.lettersByFocus {
 		render = func() ([]mail.Letter, error) {
-			return r.cfg.Mail.RenderIterationTask(ag.Name, iterationID, in.taskKey, n)
+			return r.cfg.Mail.RenderIterationTask(ag.Name, iterationID, in.focus.Key, n)
 		}
 	}
 	if letters, err := render(); err != nil {
@@ -1061,21 +1059,14 @@ func (r *ShimRunner) pendingMessages(ag agent.Agent, iterationID string, in prep
 
 // assemblePrompt renders the prompt of a non-bare image from its schema-v2
 // template or its schema-v1 PROMPT.md, and returns the rendered message batch.
-func (r *ShimRunner) assemblePrompt(ctx context.Context, ag agent.Agent, l agentdir.Layout, iterationID, oneShot string, in prepareInputs) (string, []mail.Letter, error) {
+func (r *ShimRunner) assemblePrompt(ag agent.Agent, l agentdir.Layout, iterationID, oneShot string, in prepareInputs) (string, []mail.Letter, error) {
 	contextText := ""
 	if data, err := os.ReadFile(l.ContextPath()); err == nil {
 		contextText = string(data)
 	}
 	batch, awaiting := r.pendingMessages(ag, iterationID, in)
 
-	goal := ""
-	switch {
-	case in.hasCurrentGoal:
-		goal = RuntimeGoal(ctx, r.cfg.WorkflowGoals, in.currentGoal, ag.Name, r.cfg.Logger)
-	case in.letterTaskOnly:
-		goal = letterTaskGoal(in.taskKey)
-	}
-	mode := IterationModeFor(in.currentGoal, in.hasCurrentGoal)
+	mode, modeText, goal := in.focus.Mode, in.slots[modproto.SlotMode], in.slots[modproto.SlotGoal]
 	if in.schemaVersion == 2 {
 		template, err := ReadPromptTemplate(l.ImageDir(), in.iteration.PromptTemplateSHA256)
 		if err != nil {
@@ -1087,10 +1078,9 @@ func (r *ShimRunner) assemblePrompt(ctx context.Context, ag agent.Agent, l agent
 		}
 		prompt, err := RenderPromptTemplate(template, l.ImageDir(), RuntimePromptValues{
 			Identity: FormatRuntimeIdentity(ag.Name, ag.ImageRef, in.iteration.ImageVersion, ag.ImageDigest, agentCwd(ag, l), iterationID),
-			Goal:     goal,
-			Mode:     mode,
-			Workdir:  workdir,
-			Context:  contextText, Messages: FormatMessages(batch, r.cfg.PromptHint), AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()), UserPrompt: ag.UserPrompt, OneShot: oneShot,
+			Mode:     mode, ModeText: modeText, Goal: goal,
+			Workdir: workdir,
+			Context: contextText, Messages: FormatMessages(batch, r.cfg.PromptHint), AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()), UserPrompt: ag.UserPrompt, OneShot: oneShot,
 		})
 		if err != nil {
 			return "", nil, err
@@ -1110,7 +1100,7 @@ func (r *ShimRunner) assemblePrompt(ctx context.Context, ag agent.Agent, l agent
 		Agent: ag.Name, Cwd: agentCwd(ag, l), ImagePrompt: string(imagePrompt),
 		Context: contextText, Messages: FormatMessages(batch, r.cfg.PromptHint),
 		AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()),
-		UserPrompt:      ag.UserPrompt, OneShot: oneShot, Goal: goal, Mode: mode, Tail: string(tail),
+		UserPrompt:      ag.UserPrompt, OneShot: oneShot, Mode: mode, ModeText: modeText, Goal: goal, Tail: string(tail),
 	})
 	if err != nil {
 		return "", nil, err
@@ -1149,45 +1139,20 @@ func (r *ShimRunner) resolveHarness(ag agent.Agent, l agentdir.Layout, in prepar
 }
 
 // mintProxyToken mints a per-iteration proxy token (spec §9) and stamps the
-// current Goal's attribution onto it. Once a token is minted it is returned
-// even alongside an error, so the caller can revoke it; a mint failure
-// returns no token.
+// labels iteration.prepare gave onto it. Once a token is minted it is
+// returned even alongside an error, so the caller can revoke it; a mint
+// failure returns no token.
 //
 // Fail-closed: when a proxy is configured the harness MUST route through it.
 // If we cannot obtain a token or the proxy URL is unavailable, running the
 // iteration would let the harness reach the real upstream API directly with
 // the operator's key — so we abort instead. The abort surfaces as an error
 // which the engine records as a failed (harness_error) iteration.
-func (r *ShimRunner) mintProxyToken(ctx context.Context, ag agent.Agent, iterationID string, in prepareInputs) (proxyURL, token string, err error) {
+func (r *ShimRunner) mintProxyToken(ag agent.Agent, iterationID string, in prepareInputs) (proxyURL, token string, err error) {
 	if r.cfg.Proxy == nil {
 		return "", "", nil
 	}
-	taskID, epicID := "", ""
-	if in.hasCurrentGoal {
-		taskID, epicID = in.currentGoal.Key, in.currentGoal.Key
-		if in.currentGoal.ParentKey != "" {
-			attribution, aErr := resolveNativeTaskAttribution(ctx, r.cfg.Tasks, ag.Name, in.currentGoal.Key)
-			if aErr != nil {
-				return "", "", fmt.Errorf("resolve current agent goal attribution: %w", aErr)
-			}
-			attribution.warnPartial(r.cfg.Logger, ag.Name)
-			taskID, epicID = attribution.TaskID, attribution.EpicID
-		}
-	} else if in.letterTaskOnly {
-		// The agent knows the key from its letter; the root key is shown to it
-		// only by the usual EpicVisible rule, never here.
-		attribution, aErr := resolveLetterTaskAttribution(ctx, r.cfg.Tasks, ag.Name, in.taskKey)
-		switch {
-		case errors.Is(aErr, errLetterTaskUnreadable):
-			r.cfg.Logger.Warn("letter task attribution unavailable, iteration runs unattributed",
-				"agent", ag.Name, "task", in.taskKey, "err", aErr)
-		case aErr != nil:
-			return "", "", fmt.Errorf("resolve letter task attribution: %w", aErr)
-		default:
-			attribution.warnPartial(r.cfg.Logger, ag.Name)
-			taskID, epicID = attribution.TaskID, attribution.EpicID
-		}
-	}
+	taskID, epicID := in.labels.TaskID, in.labels.EpicID
 	name, tag := imageNameTag(ag.ImageRef)
 	tok, mErr := r.cfg.Proxy.MintToken(ag.Name, iterationID, name, tag, ag.ImageDigest)
 	if mErr != nil {

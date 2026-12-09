@@ -114,10 +114,9 @@ func promptGet() registry.Command {
 			}
 			var prompt string
 			layers := promptLayers(man.Layers)
-			goal := ""
-			mode := loop.IterationModeRequest
+			texts := previewTexts{mode: modproto.ModeRequest}
 			if a.ImageRef != image.BareRef.String() {
-				if goal, mode, err = previewGoal(p.Ctx, c, a.Name); err != nil {
+				if texts, err = previewGoal(p.Ctx, c, a.Name); err != nil {
 					return nil, err
 				}
 			}
@@ -133,7 +132,7 @@ func promptGet() registry.Command {
 					return nil, err
 				}
 				prompt, err = loop.RenderPromptTemplate(template, l.ImageDir(), loop.RuntimePromptValues{
-					Identity: loop.FormatRuntimeIdentity(a.Name, a.ImageRef, man.ImageVersion, a.ImageDigest, cwd, ""), Goal: goal, Mode: mode, Context: string(contextText),
+					Identity: loop.FormatRuntimeIdentity(a.Name, a.ImageRef, man.ImageVersion, a.ImageDigest, cwd, ""), Mode: texts.mode, ModeText: texts.modeText, Goal: texts.goal, Context: string(contextText),
 					Messages: "[runtime: messages]", UserPrompt: a.UserPrompt, OneShot: "[runtime: one-shot]",
 				})
 				if err != nil {
@@ -146,7 +145,7 @@ func promptGet() registry.Command {
 					return nil, api.UserError{Code: "not_provisioned", Msg: err.Error()}
 				}
 				tail, _ := os.ReadFile(filepath.Join(l.ImageDir(), "PROMPT_TAIL.md"))
-				prompt, err = loop.AssemblePrompt(loop.PromptParts{Agent: a.Name, Cwd: cwd, ImagePrompt: string(imagePrompt), Context: string(contextText), UserPrompt: a.UserPrompt, Goal: goal, Mode: mode, Messages: "[runtime: messages]", OneShot: "[runtime: one-shot]", Tail: string(tail)})
+				prompt, err = loop.AssemblePrompt(loop.PromptParts{Agent: a.Name, Cwd: cwd, ImagePrompt: string(imagePrompt), Context: string(contextText), UserPrompt: a.UserPrompt, Mode: texts.mode, ModeText: texts.modeText, Goal: texts.goal, Messages: "[runtime: messages]", OneShot: "[runtime: one-shot]", Tail: string(tail)})
 				if err != nil {
 					return nil, err
 				}
@@ -182,22 +181,29 @@ func readManifest(path string) (image.Manifest, error) {
 	return man, nil
 }
 
+// previewTexts are the mode line and Goal texts of a preview: the mode's
+// name, slot "mode" and slot "goal"; empty texts are the core's defaults.
+type previewTexts struct {
+	mode, modeText, goal string
+}
+
 // previewGoal asks iteration.prepare for a dry run of the agent's next
-// iteration: the Goal text and the mode it would get, with nothing written.
+// iteration: the mode and the Goal text it would get, with nothing written.
 // Without a provider of the hook the iteration is a request iteration with
-// no Goal.
-func previewGoal(ctx context.Context, c *registry.Ctx, agent string) (string, loop.IterationMode, error) {
+// the core's texts.
+func previewGoal(ctx context.Context, c *registry.Ctx, agent string) (previewTexts, error) {
+	request := previewTexts{mode: modproto.ModeRequest}
 	if c.PrepareIteration == nil {
-		return "", loop.IterationModeRequest, nil
+		return request, nil
 	}
 	resp, handled, err := c.PrepareIteration(ctx, modproto.IterationPrepareRequest{
 		Agent: agent, At: time.Now().UTC(), DryRun: true,
 	})
 	if err != nil {
-		return "", "", err
+		return previewTexts{}, err
 	}
 	if !handled {
-		return "", loop.IterationModeRequest, nil
+		return request, nil
 	}
-	return resp.Slots[modproto.SlotGoal], loop.IterationMode(resp.Focus.Mode), nil
+	return previewTexts{mode: resp.Focus.Mode, modeText: resp.Slots[modproto.SlotMode], goal: resp.Slots[modproto.SlotGoal]}, nil
 }

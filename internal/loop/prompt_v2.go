@@ -11,7 +11,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func ReadPromptTemplate(imageDir, trustedSHA string) (image.PromptTemplate, error) {
@@ -34,14 +33,15 @@ func ReadPromptTemplate(imageDir, trustedSHA string) (image.PromptTemplate, erro
 
 type RuntimePromptValues struct {
 	Identity        string
-	Goal            string
 	Workdir         string
 	Context         string
 	Messages        string
 	AwaitingReplies string
 	UserPrompt      string
 	OneShot         string
-	Mode            IterationMode
+	Mode            string // the mode's name
+	ModeText        string // slot "mode"
+	Goal            string // slot "goal"; "" means the core's default
 }
 
 func FormatRuntimeIdentity(agentName, imageRef, imageVersion, imageDigest, cwd, iterationID string) string {
@@ -56,19 +56,12 @@ func FormatRuntimeIdentity(agentName, imageRef, imageVersion, imageDigest, cwd, 
 	return strings.Join(lines, "\n")
 }
 
-func FormatRuntimeGoal(task tasks.Task) string {
-	return fmt.Sprintf("# Agent Goal\n\nA selected task is active work: complete it through its Native Task workflow. If it is `wait_customer`, wait for the customer answer recorded on the task before resuming. After recording a Pull request, set the task status to Wait customer and monitor it; do not merge it yourself.\n\nkey: %s\ntitle: %s\npriority: %s\nstatus: %s\ndescription: %s",
-		task.Key, task.Title, task.Priority, task.Status, task.Description)
-}
-
-func FormatRuntimeGoalGuidance() string {
-	return "# Agent Goal\n\nUse the Native Task workflow for selected work. If a task is `wait_customer`, wait for the customer answer recorded on the task before resuming. After recording a Pull request, set the task status to Wait customer and monitor it; do not merge it yourself."
-}
-
 // FormatTaskProcessingOrder is platform-owned, independent of image placeholders.
 // Only generated headings are removed or nested; input text stays literal.
+// The mode line and the Goal section are the texts of iteration.prepare
+// (Mode, ModeText, Goal), written as they are.
 func FormatTaskProcessingOrder(values RuntimePromptValues) (string, error) {
-	mode, err := formatIterationMode(values.Mode)
+	mode, err := formatIterationMode(values.Mode, values.ModeText)
 	if err != nil {
 		return "", err
 	}
@@ -83,9 +76,9 @@ func FormatTaskProcessingOrder(values RuntimePromptValues) (string, error) {
 	if values.AwaitingReplies != "" {
 		messages += "\n\n### Awaiting replies\n" + strings.TrimPrefix(values.AwaitingReplies, "# Awaiting replies\n")
 	}
-	goal := strings.TrimPrefix(values.Goal, "# Agent Goal\n\n")
+	goal := values.Goal
 	if strings.TrimSpace(goal) == "" {
-		goal = "No goal selected for this iteration.\n\n" + strings.TrimPrefix(FormatRuntimeGoalGuidance(), "# Agent Goal\n\n")
+		goal = noGoalText
 	}
 	return "# Task Processing Order\n\n" +
 		"Process the following inputs in order: one-shot, then messages, then goal.\n" +

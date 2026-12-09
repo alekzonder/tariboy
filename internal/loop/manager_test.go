@@ -34,6 +34,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
@@ -41,25 +42,24 @@ import (
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-func TestManagerPassesCurrentGoalToRunner(t *testing.T) {
+func TestManagerPassesPrepareIterationToRunner(t *testing.T) {
 	t.Parallel()
-	want := tasks.Task{Key: "TARI-43"}
+	want := modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Key: "TARI-43", Mode: "flexible"}}
 	m := &Manager{cfg: ManagerConfig{
-		CurrentGoal: func(agentName string, _ time.Time) (tasks.Task, bool, error) {
-			if agentName != "alice" {
-				t.Fatalf("agent = %q", agentName)
+		PrepareIteration: func(_ context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+			if req.Agent != "alice" {
+				t.Fatalf("agent = %q", req.Agent)
 			}
 			return want, true, nil
 		},
 	}}
 	runner := m.runnerFor(agent.Agent{}).(*ShimRunner)
-	got, ok, err := runner.cfg.CurrentGoal("alice", time.Time{})
-	if err != nil || !ok || !reflect.DeepEqual(got, want) {
-		t.Fatalf("CurrentGoal = %#v, %v, %v", got, ok, err)
+	got, handled, err := runner.cfg.PrepareIteration(context.Background(), modproto.IterationPrepareRequest{Agent: "alice"})
+	if err != nil || !handled || !reflect.DeepEqual(got, want) {
+		t.Fatalf("PrepareIteration = %#v, %v, %v", got, handled, err)
 	}
 }
 
@@ -2176,9 +2176,9 @@ func TestReattachWakesEventOnlyAgentWithPending(t *testing.T) {
 	m.Shutdown()
 }
 
-// TestStaleTaskLettersStartNoIteration: the peek closes task letters that are
-// not the agent's work now before it counts open letters, so an agent whose
-// only letter is such a notice is not woken.
+// TestStaleTaskLettersStartNoIteration: the peek asks mail.tidy before it
+// counts open letters, so an agent whose only letter is a notice the module
+// closes is not woken.
 func TestStaleTaskLettersStartNoIteration(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
@@ -2199,13 +2199,13 @@ func TestStaleTaskLettersStartNoIteration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	m.cfg.CloseStaleTaskLetters = func(_ context.Context, name string) (int, error) {
+	m.cfg.TidyMail = func(_ context.Context, name string) (bool, error) {
 		calls.Add(1)
 		if name != "smoke" {
 			t.Errorf("hook agent = %q", name)
 		}
 		_, err := ml.Close("agent:smoke", sent[0].ID, "task-not-assigned-work")
-		return 1, err
+		return true, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -2214,7 +2214,7 @@ func TestStaleTaskLettersStartNoIteration(t *testing.T) {
 	}
 	testutil.WaitFor(2*time.Second, func() bool { return calls.Load() > 0 })
 	if calls.Load() == 0 {
-		t.Fatal("the peek never closed stale task letters")
+		t.Fatal("the peek never asked mail.tidy")
 	}
 	time.Sleep(200 * time.Millisecond)
 	if n := iterationCount(t, as, "smoke"); n != 0 {

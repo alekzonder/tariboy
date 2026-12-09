@@ -4,11 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"go.opentelemetry.io/otel"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // urlOnlyBinder hides fakeBinder's ProxyBaseURLForToken so prepare falls back
@@ -27,9 +26,11 @@ func TestPrepareRevokesMintedTokenExactlyOnceOnFailure(t *testing.T) {
 			name: "goal attribution not persisted",
 			setup: func(t *testing.T, r *ShimRunner, binder *fakeBinder) {
 				binder.failUpdate = true
-				r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) {
-					return tasks.Task{Key: "SUPER-1"}, true, nil
-				}
+				calls := 0
+				r.cfg.PrepareIteration = answerWith(modproto.IterationPrepareResponse{
+					Focus:  modproto.IterationFocus{Key: "SUPER-1", Mode: "flexible"},
+					Labels: modproto.IterationLabels{TaskID: "SUPER-1", EpicID: "SUPER-1"},
+				}, &calls)
 			},
 		},
 		{

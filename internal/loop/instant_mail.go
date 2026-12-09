@@ -10,7 +10,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // maxInstantBodyRunes caps the body of a letter in the instant block, in
@@ -147,10 +146,10 @@ func formatInstantLetter(b *strings.Builder, l mail.Letter) {
 			fmt.Fprintf(b, "\n  data: %s", string(j))
 		}
 	}
-	body, cut := tasks.CutRunes(l.Body, maxInstantBodyRunes)
+	body, cut := cutRunes(l.Body, maxInstantBodyRunes)
 	if cut {
 		body += "\n(cut; full text: tmail show " + l.ID + ")"
 	}
-	fence := tasks.FenceFor(body, 3)
+	fence := fenceFor(body, 3)
 	fmt.Fprintf(b, "\n  body:\n%s\n%s\n%s\n", fence, strings.TrimRight(body, "\n"), fence)
 }

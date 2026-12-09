@@ -178,7 +178,8 @@ func TestPromptPreviewHookErrorIsTheCommandsError(t *testing.T) {
 }
 
 // Without a provider of the hook, or without the hook at all, the preview
-// renders a request iteration with no Goal.
+// renders a request iteration with the core's texts: its request mode text
+// and a Goal section without the Tasks guidance.
 func TestPromptPreviewWithoutAProviderRendersRequest(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -190,24 +191,29 @@ func TestPromptPreviewWithoutAProviderRendersRequest(t *testing.T) {
 		}},
 		{"no hook", nil},
 	} {
-		c, as, _ := ctxWithStore(t)
-		if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
-			t.Fatal(err)
-		}
-		provisionPromptImage(t, c, "dev", 2)
-		c.PrepareIteration = tt.hook
-		res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
-		if err != nil {
-			t.Fatalf("%s: %v", tt.name, err)
-		}
-		prompt := res.(AgentPromptPreview).Prompt
-		for _, want := range []string{"Iteration mode: `request`.", "No goal selected for this iteration."} {
-			if !strings.Contains(prompt, want) {
-				t.Fatalf("%s: missing %q in %s", tt.name, want, prompt)
+		for _, schema := range []int{1, 2} {
+			c, as, _ := ctxWithStore(t)
+			if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if strings.Contains(prompt, "IGNORED") {
-			t.Fatalf("%s: an unhandled answer was rendered: %s", tt.name, prompt)
+			provisionPromptImage(t, c, "dev", schema)
+			c.PrepareIteration = tt.hook
+			res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
+			if err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+			prompt := res.(AgentPromptPreview).Prompt
+			for _, want := range []string{
+				"\n\nIteration mode: `request`. No goal task is selected: work from the one-shot instruction or the messages.\n\n",
+				"\n\n## Goal\n\nNo goal selected for this iteration.\n",
+			} {
+				if !strings.Contains(prompt, want) {
+					t.Fatalf("%s, schema %d: missing %q in %s", tt.name, schema, want, prompt)
+				}
+			}
+			if strings.Contains(prompt, "IGNORED") || strings.Contains(prompt, "Native Task") {
+				t.Fatalf("%s, schema %d: an unhandled answer or Tasks guidance was rendered: %s", tt.name, schema, prompt)
+			}
 		}
 	}
 }
