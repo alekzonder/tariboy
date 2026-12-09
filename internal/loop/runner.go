@@ -77,8 +77,10 @@ Notices: read them; they close when this iteration finishes.`
 // FormatMessages renders the open letters of an iteration into the prompt's
 // Messages section (mailbox design §3): requests first, then notices, each
 // with its id, sender, kind and attempts, followed by the standing
-// instruction. The body is indented so its text cannot open a heading.
-func FormatMessages(letters []mail.Letter) string {
+// instruction. The body is indented so its text cannot open a heading. hint,
+// if set, gives the hint line a letter's kind declares (mail.PromptHint); it
+// is written above the body.
+func FormatMessages(letters []mail.Letter, hint func(mail.Letter) string) string {
 	if len(letters) == 0 {
 		return ""
 	}
@@ -101,7 +103,7 @@ func FormatMessages(letters []mail.Letter) string {
 		}
 		fmt.Fprintf(&b, "\n### %s\n", group.title)
 		for _, l := range group.letters {
-			formatLetter(&b, l)
+			formatLetter(&b, l, hint)
 		}
 		b.WriteString("\n")
 	}
@@ -110,7 +112,7 @@ func FormatMessages(letters []mail.Letter) string {
 	return b.String()
 }
 
-func formatLetter(b *strings.Builder, l mail.Letter) {
+func formatLetter(b *strings.Builder, l mail.Letter, hint func(mail.Letter) string) {
 	fmt.Fprintf(b, "\n- id %s  from %s  kind %s  attempts %d", l.ID, l.From, l.Kind, l.Attempts)
 	fmt.Fprintf(b, "\n  subject: %s", mail.OneLine(l.Subject))
 	if l.InReplyTo != "" {
@@ -124,8 +126,10 @@ func formatLetter(b *strings.Builder, l mail.Letter) {
 			fmt.Fprintf(b, "\n  data: %s", string(j))
 		}
 	}
-	if key, _ := l.Data["task_key"].(string); l.Kind == mail.KindTaskQuestion && key != "" {
-		fmt.Fprintf(b, "\n  answer: ttasks comment %s \"<answer>\"", key)
+	if hint != nil {
+		if h := hint(l); h != "" {
+			b.WriteString("\n  " + h)
+		}
 	}
 	for _, line := range strings.Split(l.Body, "\n") {
 		b.WriteString("\n  " + line)
@@ -458,6 +462,9 @@ type RunnerConfig struct {
 	// CloseStaleTaskLetters, if set, closes the agent's task notices that are
 	// not its work now before the prompt renders its letters.
 	CloseStaleTaskLetters func(ctx context.Context, agent string) (int, error)
+	// PromptHint, if set, gives the hint line the prompt writes under a
+	// letter (mail.PromptHint); nil writes none.
+	PromptHint func(mail.Letter) string
 	// HasTmuxSession reports whether an interactive agent's tmux session is already
 	// alive. Injectable so tests avoid a real tmux. Defaults to tmuxHasSession.
 	HasTmuxSession func(session string) bool
@@ -1083,7 +1090,7 @@ func (r *ShimRunner) assemblePrompt(ctx context.Context, ag agent.Agent, l agent
 			Goal:     goal,
 			Mode:     mode,
 			Workdir:  workdir,
-			Context:  contextText, Messages: FormatMessages(batch), AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()), UserPrompt: ag.UserPrompt, OneShot: oneShot,
+			Context:  contextText, Messages: FormatMessages(batch, r.cfg.PromptHint), AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()), UserPrompt: ag.UserPrompt, OneShot: oneShot,
 		})
 		if err != nil {
 			return "", nil, err
@@ -1101,7 +1108,7 @@ func (r *ShimRunner) assemblePrompt(ctx context.Context, ag agent.Agent, l agent
 	}
 	prompt, err := AssemblePrompt(PromptParts{
 		Agent: ag.Name, Cwd: agentCwd(ag, l), ImagePrompt: string(imagePrompt),
-		Context: contextText, Messages: FormatMessages(batch),
+		Context: contextText, Messages: FormatMessages(batch, r.cfg.PromptHint),
 		AwaitingReplies: FormatAwaitingReplies(awaiting, r.cfg.Clock()),
 		UserPrompt:      ag.UserPrompt, OneShot: oneShot, Goal: goal, Mode: mode, Tail: string(tail),
 	})

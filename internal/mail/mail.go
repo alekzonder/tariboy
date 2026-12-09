@@ -226,6 +226,7 @@ type Mail struct {
 	audit      func(agent, kind, dataJSON string)
 	deadlines  Deadlines
 	instant    InstantRuntime
+	kindRules  KindRules
 }
 
 // New returns the mailbox over st. clock defaults to time.Now.

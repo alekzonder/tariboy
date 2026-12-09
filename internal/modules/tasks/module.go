@@ -168,7 +168,29 @@ func manifest(version string) modproto.Manifest {
 		Requires:     modproto.Requires{Modules: map[string]string{}},
 		Permissions:  []string{},
 		Capabilities: []string{capability},
+		Mail:         modproto.MailV2{Kinds: mailKinds()},
 		API:          modproto.API{Groups: groups(), RawRoutes: rawRoutes(), AgentRoutes: agentRoutes()},
+	}
+}
+
+// mailKinds are the letter kinds the module owns. The core refuses a reply to
+// a task question, whose answer belongs on the task, and shows the agent the
+// command that answers it.
+func mailKinds() []modproto.MailKind {
+	return []modproto.MailKind{
+		{
+			Kind: "task.question",
+			Reply: &modproto.MailReplyRule{Refuse: &modproto.MailRefusal{
+				Code:    "answer_on_task",
+				Message: `letter {letter.id} is a task question; answer it on the task: ttasks comment {data.task_key} "<answer>"`,
+			}},
+			PromptHint: `answer: ttasks comment {data.task_key} "<answer>"`,
+		},
+		{Kind: "task.answered"},
+		{Kind: "task.assigned"},
+		{Kind: "task.triage"},
+		{Kind: "task.goal"},
+		{Kind: "task.budget_exhausted"},
 	}
 }
 

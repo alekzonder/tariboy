@@ -220,18 +220,18 @@ func TestAssemblePromptMessagesOrder(t *testing.T) {
 
 func TestFormatMessages(t *testing.T) {
 	t.Parallel()
-	out := FormatMessages([]mail.Letter{
+	letters := []mail.Letter{
 		{ID: "m-2", From: "agent:alice", Kind: "message", Subject: "fyi", Body: "notice body", Attempts: 1, Data: map[string]any{}},
 		{ID: "m-1", From: "user:customer", Kind: "message", Subject: "Re: TARI-42", Body: "line one\n# not a heading",
 			NeedsReply: true, InReplyTo: "m-0", Deadline: "2026-10-26T11:00:00Z", Attempts: 2, Data: map[string]any{"task_key": "TARI-42"}},
 		{ID: "m-3", From: "agent:bob", Kind: "task.question", Subject: "Question on DEV-7", Body: "which db?",
 			NeedsReply: true, Attempts: 1, Data: map[string]any{"task_key": "DEV-7"}},
-	})
+	}
+	out := FormatMessages(letters, taskPromptHint(t))
 	for _, want := range []string{
 		"# Messages\n",
 		"- id m-1  from user:customer  kind message  attempts 2\n  subject: Re: TARI-42\n  in_reply_to: m-0\n  deadline: 2026-10-26T11:00:00Z\n  data: {\"task_key\":\"TARI-42\"}\n  line one\n  # not a heading",
-		"- id m-3  from agent:bob  kind task.question  attempts 1",
-		`answer: ttasks comment DEV-7 "<answer>"`,
+		"- id m-3  from agent:bob  kind task.question  attempts 1\n  subject: Question on DEV-7\n  data: {\"task_key\":\"DEV-7\"}\n  answer: ttasks comment DEV-7 \"<answer>\"\n  which db?",
 		"- id m-2  from agent:alice  kind message  attempts 1\n  subject: fyi\n  notice body",
 		mailInstruction,
 	} {
@@ -246,12 +246,19 @@ func TestFormatMessages(t *testing.T) {
 	if strings.Contains(out, "id m-2  from agent:alice  kind message  attempts 1\n  subject: fyi\n  data:") {
 		t.Fatalf("an empty data object is rendered:\n%s", out)
 	}
+	if strings.Count(out, "\n  answer: ") != 1 {
+		t.Fatalf("a hint is written for a letter whose kind has none:\n%s", out)
+	}
+	// Without a hint function no hint is written.
+	if bare := FormatMessages(letters, nil); strings.Contains(bare, "answer: ttasks") {
+		t.Fatalf("a hint is written without a hint function:\n%s", bare)
+	}
 }
 
 func TestFormatLetterSingleLineSubject(t *testing.T) {
 	t.Parallel()
 	out := FormatMessages([]mail.Letter{{ID: "m-1", From: "agent:alice", Kind: "message",
-		Subject: "hi\r\n# Injected heading\n\tend", Body: "body", Attempts: 1, Data: map[string]any{}}})
+		Subject: "hi\r\n# Injected heading\n\tend", Body: "body", Attempts: 1, Data: map[string]any{}}}, nil)
 	if !strings.Contains(out, "\n  subject: hi # Injected heading end\n  body") {
 		t.Fatalf("subject is not one line:\n%s", out)
 	}
@@ -262,7 +269,7 @@ func TestFormatLetterSingleLineSubject(t *testing.T) {
 
 func TestFormatMessagesEmpty(t *testing.T) {
 	t.Parallel()
-	if got := FormatMessages(nil); got != "" {
+	if got := FormatMessages(nil, nil); got != "" {
 		t.Fatalf("empty batch should render nothing, got %q", got)
 	}
 }

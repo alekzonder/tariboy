@@ -372,7 +372,7 @@ func (h *Host) inspectEmbedded(m Manifest, running bool) map[string]any {
 	return map[string]any{
 		"name": m.Name, "version": m.Version, "types": []string{},
 		"protocol_version": modproto.ProtocolV2, "exec": "", "source_path": "",
-		"mail": m.Mail, "enabled": true, "state": embeddedStateName(running),
+		"mail": inspectMail(m.Mail), "enabled": true, "state": embeddedStateName(running),
 		"installed_at": "", "socket": h.embeddedSocketPath(m.Name),
 		"bundled": true, "permissions": m.Permissions, "capabilities": m.Capabilities,
 	}
