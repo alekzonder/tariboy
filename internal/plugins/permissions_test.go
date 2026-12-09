@@ -41,6 +41,36 @@ func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) 
 	}
 }
 
+// iteration.finished carries the focus key, so only a shipped module hears it;
+// agent.changed carries only a reason and is open to any module.
+func TestCheckPermissionsIterationEventsOfShippedModulesOnly(t *testing.T) {
+	t.Parallel()
+	module := func(event string) Manifest {
+		m := specModule(t)
+		// The spec module declares fields of shipped modules; only its events matter here.
+		m.Mail.Senders, m.Mail.LegacyKeyPrefixes, m.LegacyTables, m.AgentBins = nil, nil, nil, nil
+		m.Permissions = []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermEventsRead}
+		m.Events = []string{event}
+		if err := m.Validate(); err != nil {
+			t.Fatalf("manifest with %s invalid: %v", event, err)
+		}
+		return m
+	}
+	finished := module(modproto.EventIterationFinished)
+	err := CheckPermissions(finished, false)
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden ||
+		!strings.Contains(ue.Msg, "event "+modproto.EventIterationFinished) {
+		t.Fatalf("external iteration.finished: error = %#v, want permission_denied 403 naming the event", err)
+	}
+	if err := CheckPermissions(finished, true); err != nil {
+		t.Fatalf("bundled iteration.finished rejected: %v", err)
+	}
+	if err := CheckPermissions(module(modproto.EventAgentChanged), false); err != nil {
+		t.Fatalf("external agent.changed rejected: %v", err)
+	}
+}
+
 func TestCheckPermissionsMailPermissionsOfCoreModulesOnly(t *testing.T) {
 	t.Parallel()
 	for _, perm := range []string{modproto.PermMailSendAs, modproto.PermMailRead} {

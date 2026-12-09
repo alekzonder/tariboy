@@ -75,6 +75,29 @@ type IterationPrepareResponse struct {
 	Slots map[string]string `json:"slots,omitempty"`
 }
 
+// IterationFinished is the data of an iteration.finished event; the event's
+// agent field names the agent.
+type IterationFinished struct {
+	Iteration string `json:"iteration"`
+	// FocusKey is "" when the iteration had no focus or the core lost it in
+	// a restart.
+	FocusKey string `json:"focus_key"`
+	// PreparedAt is the moment sent as At to iteration.prepare, RFC 3339 with
+	// nanoseconds in UTC; empty when the iteration was not prepared.
+	PreparedAt string `json:"prepared_at,omitempty"`
+	// FinishedAt is the row's ended_at, in the stored time format.
+	FinishedAt string `json:"finished_at"`
+	// Status is the row's terminal status.
+	Status string `json:"status"`
+}
+
+// AgentChanged is the data of an agent.changed event.
+type AgentChanged struct {
+	// Reason is one of ChangedStart, ChangedStop, ChangedConfig,
+	// ChangedRestart and ChangedImage.
+	Reason string `json:"reason"`
+}
+
 // MailTidyRequest is the body of mail.tidy.
 type MailTidyRequest struct {
 	Agent string `json:"agent"`

@@ -117,6 +117,23 @@ const (
 	// because a module's spending limit is exhausted. A module declares it
 	// only with the permission ai.limits.
 	EventAILimitExhausted = "ai.limit.exhausted"
+	// EventIterationFinished is written in the transaction that ends an
+	// iteration; its data is IterationFinished. It carries the focus key, so
+	// only a module shipped with tariboy may declare it.
+	EventIterationFinished = "iteration.finished"
+	// EventAgentChanged is written after an operation that may change what an
+	// agent works on: start, stop, a loop configuration change, a restart or
+	// an image change. Its data is AgentChanged.
+	EventAgentChanged = "agent.changed"
+)
+
+// Reasons carried by AgentChanged.
+const (
+	ChangedStart   = "start"
+	ChangedStop    = "stop"
+	ChangedConfig  = "config"
+	ChangedRestart = "restart"
+	ChangedImage   = "image"
 )
 
 // Error codes of the module API and of the gateway.
