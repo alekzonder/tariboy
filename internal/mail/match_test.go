@@ -160,6 +160,75 @@ func TestCloseMatchingEqualsCloseTaskQuestions(t *testing.T) {
 	}
 }
 
+// TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions records a
+// deliberate difference, not an equality: CloseTaskQuestionsTx with no askers
+// closes nothing, while CloseMatching with an empty Author has no author
+// filter and closes every open question to the recipient about the task. A
+// caller that means "the questions of these askers" and has none must not
+// call CloseMatching.
+func TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions(t *testing.T) {
+	t.Parallel()
+	viaMatch, viaTx := questionFixture(t), questionFixture(t)
+	tx, err := viaTx.st.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, err := mail.CloseTaskQuestionsTx(tx, "user:customer", "OPS-1", nil, "task-comment:9", closeAt)
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if none != 0 {
+		t.Fatalf("CloseTaskQuestionsTx without askers closed %d; want 0", none)
+	}
+	match := mail.Match{Kinds: []string{mail.KindTaskQuestion}, To: "user:customer", Data: map[string]string{"task_key": "OPS-1"}}
+	open, err := viaMatch.m.ListMatching(mail.Match{Kinds: match.Kinds, To: match.To, Data: match.Data, OpenOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// alice and carol, data.from empty, three sent as system:tasks.
+	if len(open) != 6 {
+		t.Fatalf("open questions = %d; want 6", len(open))
+	}
+	n, err := fixedMail(viaMatch).CloseMatching(match, "task-comment:9")
+	if err != nil || n != len(open) {
+		t.Fatalf("CloseMatching without Author closed %d, %v; want every open question (%d)", n, err, len(open))
+	}
+}
+
+// An empty string in Author is refused, so [""] is never read as "no authors".
+func TestMatchRefusesAnEmptyAuthor(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	q := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: mail.KindTaskQuestion,
+		Body: "?", NeedsReply: true, Data: aboutTask("OPS-1")})
+	for _, author := range [][]string{{""}, {"agent:alice", ""}} {
+		match := mail.Match{Kinds: []string{mail.KindTaskQuestion}, To: "user:customer", Author: author}
+		if _, err := fixedMail(f).CloseMatching(match, "x"); mail.ErrorCode(err) != "invalid_argument" {
+			t.Errorf("CloseMatching author %q: err = %v; want invalid_argument", author, err)
+		}
+		if _, err := f.m.ListMatching(match); mail.ErrorCode(err) != "invalid_argument" {
+			t.Errorf("ListMatching author %q: err = %v; want invalid_argument", author, err)
+		}
+	}
+	if got := f.show(t, "user:customer", q.ID); !got.Open() {
+		t.Fatalf("a refused call closed the question: %+v", got)
+	}
+}
+
+func TestValidDataKey(t *testing.T) {
+	t.Parallel()
+	for key, want := range map[string]bool{"task_key": true, "a": true, "a1_b": true, "": false, "Run": false,
+		"1a": false, "_a": false, "a-b": false, "a.b": false, "a') OR 1=1 --": false} {
+		if got := mail.ValidDataKey(key); got != want {
+			t.Errorf("ValidDataKey(%q) = %v; want %v", key, got, want)
+		}
+	}
+}
+
 // noticeFixture sends task notices of three kinds about two tasks to two
 // recipients, plus a closed, a dead and an undecodable one; it returns the
 // fixture and the created_at of a letter in the middle.

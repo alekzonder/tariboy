@@ -174,9 +174,12 @@ type MailCloseRequest struct {
 	// each must hold.
 	Data map[string]string `json:"data,omitempty"`
 	// Author are the principals the letters speak for: data.from when it is
-	// a non-empty string, else the sender.
+	// a non-empty string, else the sender. An empty list means no author
+	// filter: a caller that means "letters of these authors" and has no
+	// authors must not make the call. An empty entry is refused.
 	Author []string `json:"author,omitempty"`
-	// CreatedBefore keeps the letters created at or before this RFC 3339 time.
+	// CreatedBefore keeps the letters created at or before this RFC 3339
+	// time; the zero time (year 1) is refused.
 	CreatedBefore string `json:"created_before,omitempty"`
 	// Note is the close note, at most 200 bytes.
 	Note string `json:"note"`
