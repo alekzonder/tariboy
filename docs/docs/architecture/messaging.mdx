@@ -41,8 +41,9 @@ the letter row. Answering never deletes a letter.
 | `user:<login>` | the customer | must be the customer login; read in the Desktop or with `tariboy mail` |
 | `plugin:<name>` | a plugin | must be installed, enabled and declare `mail.receive` (type `mail-sink`), because only such a plugin has a drainer; the plugin host delivers the letter to the plugin's `/deliver` |
 | `system:<component>` | a daemon component | always accepted; stored closed, because nothing reads a system inbox |
-| `queue:<prefix>` | a task queue | must exist; stored closed; exists for [queue triggers](#queue-triggers) |
+| `queue:<prefix>` | a task queue: an address the tasks module registered | must be registered; stored closed; delivered to the tasks module for [queue triggers](#queue-triggers) |
 | `group:<name>` | an alias | expands to every group member except the sender |
+| `<scheme>:<name>` | an address of a module that declares the scheme, such as `queue` | must be registered by that module; stored closed; delivered to the module's `/deliver` (see [Letters to a module address](/docs/architecture/modules#letters-to-a-module-address)) |
 
 Any other recipient is refused with `unknown_recipient`, and a group whose only
 member is the sender with `empty_group`. A sender must be an existing agent,
@@ -78,7 +79,11 @@ letter whose sender no longer exists (a deleted agent, an uninstalled or
 disabled plugin) is stored closed, like a letter to `system:*`, and still
 closes the original, so the recipient can finish the request. A reply to a
 `task.question` letter is refused with `answer_on_task`: the answer belongs on
-the task, and the tasks service closes the letter.
+the task, and the tasks service closes the letter. The rule is not core code:
+the tasks module declares it for the kind it owns in its manifest
+(`mail.kinds`), with the code, the message and the `answer:` line of the
+prompt, and the core applies it to every reply. See
+[Letter kinds](/docs/architecture/modules#letter-kinds).
 
 ## When a letter closes
 
@@ -90,7 +95,7 @@ leaves it empty and records a `close_note`.
 | `agent:*` | the agent replies | it was rendered into an iteration that finished successfully (`close_note = read`) |
 | `user:*` | the customer replies or archives it | the customer archives it; opening it or `tariboy mail read` only marks it read |
 | `plugin:*` | the plugin's `/deliver` accepts it (`delivered`) | the same |
-| `system:*`, `queue:*` | at once: stored closed | at once |
+| `system:*`, a module address such as `queue:*` | at once: stored closed | at once |
 | any, `task.question` | the question is answered on the task (`task-comment:<id>`), a workflow outcome resolves it (`task-outcome:<status>`), or the customer dismisses it (`task-wait-dismissed`) | — |
 
 An operator can archive any letter without a reply (`tariboy mail close`,
@@ -125,7 +130,7 @@ stays open and is rendered again next iteration, like a request.
 
 Maintenance purges closed letters older than the more recent of the retention
 period and `chat_retention_days` (the field kept its name), and never a letter
-to a queue that the workflow ingress has not consumed yet.
+to a module address, such as a queue, that the module has not received yet.
 
 ## Wake path
 
@@ -208,11 +213,14 @@ the states, the hook command, the block format and the harness table.
 ## Producers
 
 Every producer writes through the one `Send` operation, so the Inbox and Sent
-views never miss a letter.
+views never miss a letter. The producers of Native Tasks, the task
+notifications and the Goal letters, are part of the embedded tasks module:
+they send through the module API (`POST mail/send`), which calls the same
+operation.
 
 | Producer | Sender → recipient | Kind | Request or notice |
 | --- | --- | --- | --- |
-| Native Tasks notifications | the principal that caused it (the asker, the assigner, `system:workflow`; `system:tasks` when that principal can no longer send) → the agent or the customer | `task.assigned`, `task.question`, `task.answered`, `task.triage` | `task.question` is a request closed by the answer on the task; the others are notices |
+| Native Tasks notifications | the principal that caused it (the asker, the assigner, `system:workflow`; `system:tasks` when the core answers `unknown_sender` because that principal no longer exists) → the agent or the customer | `task.assigned`, `task.question`, `task.answered`, `task.triage` | `task.question` is a request closed by the answer on the task; the others are notices |
 | Goal reconciler | `system:goal` → the agent | `task.goal` | request: the reply is the agent's report on its Goal |
 | Script results | `system:scripts` → the owning agent | `script.result` | request |
 | Schedules | `system:schedule` → the schedule's recipient (default the owning agent) | `schedule.fire` unless the template names another | request unless the template sets `notice` |
@@ -299,7 +307,11 @@ when its recipient is the task's assignee. Neither rule closes a
 `task.question`. One check reads at most 500 open notices, the oldest, and
 the 500 newest too when more are open; the rest wait for a later check. At
 startup the daemon resumes the agents' loops before the module API listens,
-so until the core first answers, a check waits up to 5 seconds for it.
+so until the core first answers, a check waits up to 5 seconds for it. The
+check reads the notices through the module API (`GET mail/letters`), decides
+them on the task tables and closes them with one `POST mail/close` by id; a
+check that cannot reach the core closes nothing and is logged at debug
+level, and the next peek checks again.
 
 ## Groups
 
@@ -313,13 +325,38 @@ unchanged.
 ## Queue triggers
 
 A plugin that wants a workflow event to create a task sends a letter to
-`queue:<prefix>`. That letter is stored closed and exists for ingress. A
-trigger of queue `<prefix>` fires for a letter whose recipient is
+`queue:<prefix>`. Each task queue is an address of the tasks module: the
+module registers every queue when its notification worker starts, and a new
+queue right after the command that created it commits. The daemon reports
+ready only after the start-up registration ended (at most 10 seconds), so a
+letter to an existing queue sent after ready is accepted. A letter to a queue
+whose registration failed is `unknown_recipient` until the worker's next pass
+registers it again.
+
+The letter is stored closed, and the core [delivers it to the
+module](/docs/architecture/modules#letters-to-a-module-address) at
+`POST /deliver`, in the commit order of `mail.seq`, past the module's cursor.
+A trigger of queue `<prefix>` fires for a letter whose recipient is
 `queue:<prefix>`, whose sender matches the trigger's `pattern` (a principal
 glob such as `plugin:*` or `plugin:telegram`), and whose
 `data.correlation_key` equals the trigger's correlation key when one is set.
-The ingress reads the monotonic `mail.seq`. A letter to an agent never trips a
-trigger. See [Task workflows](/docs/task-workflows#queue-triggers).
+A letter to an agent never trips a trigger.
+
+- A letter that matches no trigger, or a queue without triggers, is answered
+  as delivered and creates nothing.
+- A letter whose trigger fails to apply (an unsupported action, a task that
+  cannot be created, a database error) is answered with an error and offered
+  again. Like the earlier ingress, it blocks the queue letters after it until
+  it applies.
+- A new trigger starts after the letters already written: it stores the mail
+  position (`GET mail/position`) that the command reads just before its
+  transaction. A letter committed while the trigger is being created may or
+  may not fire it.
+- While the tasks module is down, its queue letters wait and are delivered
+  in order once it runs again; after the embedded module's server stopped,
+  that is after a daemon restart.
+
+See [Task workflows](/docs/task-workflows#queue-triggers).
 
 ## Plugins
 

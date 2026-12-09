@@ -1890,8 +1890,9 @@ queue, and open its **Pools** tab.
 A queue trigger creates a task in its queue for each matching letter to the
 queue. A plugin that wants a workflow event to create a task sends a
 [letter](/docs/architecture/messaging#queue-triggers) to `queue:<prefix>`, for
-example `queue:DEV`. Such a letter is stored closed, because nothing reads a
-queue's inbox; it exists for ingress. In a bound queue the created task follows
+example `queue:DEV`. Each queue is a mail address of the tasks module, so such
+a letter is stored closed, because nothing reads a queue's inbox, and the core
+delivers it to the module, which applies the triggers. In a bound queue the created task follows
 the queue's workflow like any other new task; otherwise it is a flexible task.
 
 A trigger of queue `<prefix>` fires for a letter whose recipient is
@@ -1929,9 +1930,12 @@ curl -H 'Content-Type: application/json' -X POST \
 
 A token-protected listener also requires its normal `Authorization: Bearer ...`
 header. Letters are matched in the order the daemon committed them (`mail.seq`),
-using a persisted cursor, so a restart can replay a letter without creating a
-second task. A new trigger matches only letters committed after it was created.
-Maintenance never purges a letter to a queue that ingress has not consumed.
+past a persisted delivery cursor, so a restart can deliver a letter again
+without creating a second task. A letter whose trigger fails to apply is
+offered again and holds the queue letters after it. A new trigger matches only
+letters committed after the mail position it read just before its transaction;
+a letter committed while the trigger is being created may or may not fire it.
+Maintenance never purges a letter to a queue that the module has not received.
 
 The routes keep their `workflow-triggers` path for compatibility.
 

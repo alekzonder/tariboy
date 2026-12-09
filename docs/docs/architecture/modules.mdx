@@ -169,10 +169,12 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
-| `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:`. Needs `mail.send`. Core modules only. |
+| `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:` or `-` (the tasks module keeps `task-goal:` and the outbox key `tn-<hex>`). Needs `mail.send`. Core modules only. |
+| `mail.kinds` | The letter kinds the module owns: a list of `{kind, reply, prompt_hint}`. See [Letter kinds](#letter-kinds). `mail.close` and `mail.read` need at least one kind. |
+| `mail.address_schemes` | Recipient schemes the module owns, such as `queue`: a letter to `<scheme>:<name>` goes to the module once it has registered that address. Each matches `^[a-z][a-z0-9-]*$`, appears once, and is not a scheme the core resolves itself (`agent`, `group`, `plugin`, `system`, `user`; `mail.CoreAddressSchemes`). Needs `mail.addresses`. See [Letters to a module address](#letters-to-a-module-address). |
 | `mail.send` | Optional; needs the `mail.send` permission. |
 | `api.commands` | Operator commands. See [Commands](#commands). |
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
@@ -188,6 +190,44 @@ shortened.
 Route paths may not contain a `..` segment. The other protocol 1 fields
 (`commands`, `operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
 protocol 1 meaning.
+
+`tariboy plugin inspect` shows only the `send` and `receive` flags of the
+`mail` section; the senders, key prefixes, kinds and address schemes are in
+the manifest.
+
+### Letter kinds
+
+An entry of `mail.kinds` declares a letter kind the module sends and owns:
+
+| Field | Meaning and rules |
+| --- | --- |
+| `kind` | Two or more dot-separated lower-case words, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, for example `task.question`. Listed once, and not a kind the core sends itself (`budget.warn`, `schedule.fire`; `plugins.CoreMailKinds`). |
+| `reply.refuse` | Optional `{code, message}`. The core refuses a reply to a letter of this kind with `409 <code>` and the message; the agent tool, `tmail reply` and the operator mail API all answer it. `code` matches `^[a-z][a-z0-9_]*$`; `message` is not empty. `reply` without `refuse` is rejected. |
+| `prompt_hint` | Optional line the iteration prompt shows under a letter of this kind, after its `data:` line. One line, no line break. |
+
+The refusal message and the prompt hint are at most 500 bytes each and may
+use two placeholders: `{letter.id}`, the id of the letter, and
+`{data.<name>}`, the string value of the top-level field `<name>` of the
+letter's `data` (`<name>` matches `^[a-z][a-z0-9_]*$`). Any other `{...}`
+is a validation error. A `{data.<name>}` that is absent or not a string
+renders empty in a refusal; a prompt hint with an empty value is left out.
+The core keeps the rules of the enabled modules in memory and rebuilds them
+when the set of modules changes; an embedded module's rule wins over an
+installed module that declares the same kind.
+
+The rule of the tasks module is the one the mailbox has always applied to a
+task question:
+
+```jsonc
+{
+  "kind": "task.question",
+  "reply": {"refuse": {
+    "code": "answer_on_task",
+    "message": "letter {letter.id} is a task question; answer it on the task: ttasks comment {data.task_key} \"<answer>\""
+  }},
+  "prompt_hint": "answer: ttasks comment {data.task_key} \"<answer>\""
+}
+```
 
 ### Commands
 
@@ -212,11 +252,12 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the field |
+| An external module declares `agents.runtime`, `mail.send_as`, `mail.read`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the permission or the field |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
+| A mail kind or an address scheme that another installed module or an embedded module already declares | `409 capability_conflict`, `module X declares mail kind "k", which plugin Y already declares` (the same for an address scheme) |
 | `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
 
 Any other install failure, a validation error included, is
@@ -280,7 +321,9 @@ A module must also serve:
 | `POST /hooks/<name>` | Each declared hook |
 
 A protocol 2 module that also declares `mail.receive` gets its letters at
-`POST /deliver`, as a protocol 1 plugin does.
+`POST /deliver`, as a protocol 1 plugin does. A module that declares
+`mail.address_schemes` gets the letters to its addresses at the same route;
+see [Letters to a module address](#letters-to-a-module-address).
 
 ### Activation
 
@@ -344,10 +387,16 @@ How it differs from a module process:
   token and marks it not running: `tariboy plugin ls` shows it as `stopped`.
   Its routes stay in the gateway, so the operator task routes and an agent's
   `/tools/tasks/` calls answer `503 module_unavailable` until the daemon is
-  restarted. It is not restarted on its own: restart the daemon.
+  restarted. Because its token is revoked, the task workers' module API
+  calls are refused too: task notifications back off and retry, no new Goal
+  letter is sent, and letters to the task queues are accepted and wait for
+  delivery. It is not restarted on its own: restart the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
   directly, not through the module API, and gets the AI usage of
-  `tasks.activity` from the daemon.
+  `tasks.activity` from the daemon. The mail of Tasks is the exception: the
+  task service and its workers send, read and close letters and register the
+  queue addresses through the module API, with the module's token, over the
+  daemon socket.
 - A stale socket file that a crashed daemon left at the module's socket path
   is removed by the module's server once it holds the module lock
   (`module.lock` in its working directory), never before: a daemon that
@@ -411,11 +460,46 @@ off and while the daemon is down. Every task command is `cli_hidden` and is
 left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
 client in operator mode, which builds its commands from the same code.
 
+Its manifest declares the mail of Tasks:
+
+- the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read` and
+  `mail.addresses`;
+- the senders `system:budget`, `system:goal`, `system:tasks` and
+  `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
+  keeps the sender and the idempotency key it had before;
+- the kinds `task.question`, `task.answered`, `task.assigned`, `task.triage`,
+  `task.goal` and `task.budget_exhausted`, with the reply rule and the prompt
+  hint of `task.question` (see [Letter kinds](#letter-kinds));
+- the address scheme `queue`.
+
+So Tasks owns its mail end to end, and the core's mail code names no task
+table:
+
+- The notification worker sends each task notification with `mail/send`, as
+  the principal that caused it (`mail.send_as`). Only when the core answers
+  `400 unknown_sender`, because that principal no longer exists, does it send
+  again as `system:tasks`. A core it cannot reach is not an attempt; any other
+  refusal backs off.
+- The Goal reconciler sends `task.goal` with `mail/send` and reads open and
+  sent Goal letters with `mail/letters`.
+- Letters close with `mail/close`. A close that belongs to a task write is
+  written in the same transaction to `task_mail_close_outbox` and run after
+  the commit; the iteration-end close and the stale-notice close are direct
+  calls. See [When a letter closes](/docs/architecture/messaging#task-notifications).
+- Each task queue is the address `queue:<prefix>`. Tasks registers every
+  queue when its worker starts and a new queue right after its commit; the
+  daemon reports ready only after that start-up registration ended, or after
+  10 seconds. The letters arrive at the module's `POST /deliver`, where a
+  queue trigger may create a task.
+
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
-workflow script worker and the other task workers, the task letters, the AI
-usage and budget of tasks, Goal and the task blocks of the iteration prompt,
-and workflow images. These move to the module in later versions.
+workflow script worker and the other task workers, the AI usage and budget of
+tasks, Goal and the task blocks of the iteration prompt, and workflow images.
+These move to the module in later versions. The core reads no task table for
+mail; the one exception is the migration that registered the queues of an
+existing installation as addresses, which read `task_queues` and the old
+ingress cursor once.
 
 ## Gateway
 
@@ -543,6 +627,12 @@ the process ends.
 | Method and path | Permission | Request | Result |
 | --- | --- | --- | --- |
 | `POST mail/send` | `mail.send` | `{from, to, subject, text, kind, data, notice, instant, idempotency_key}` | `{letters}` |
+| `POST mail/close` | `mail.close` | `{ids, kinds, to, data, author, created_before, note}` | `{closed}` |
+| `GET mail/letters` | `mail.read` | Query `to`, `kinds`, `state`, `idempotency_key`, `order`, `limit` | `{letters}` |
+| `PUT mail/addresses` | `mail.addresses` | `{addresses}` | `{addresses}`, the number the module holds |
+| `POST mail/addresses` | `mail.addresses` | `{address}` | `{addresses}` |
+| `DELETE mail/addresses/{address}` | `mail.addresses` | — | `{addresses}` |
+| `GET mail/position` | `mail.addresses` | — | `{seq}` |
 | `GET agents` | `agents.read` | — | `[{name, enabled, group, image}]` |
 | `GET agents/{name}` | `agents.read` | — | `{name, enabled, group, image}` |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
@@ -552,15 +642,73 @@ the process ends.
 
 Paths are relative to `/api/module/v1/`.
 
-**`POST mail/send`.** `from` defaults to `plugin:<name>`; any other value must
-be in `mail.senders`, else `403 forbidden`. The letter is a request unless
-`notice` is true. An `idempotency_key` longer than 256 bytes is
+**`POST mail/send`.** `from` defaults to `plugin:<name>`. Any other value
+must be in `mail.senders`, or, for a module that holds `mail.send_as`, an
+`agent:<name>` or `user:<login>` with a non-empty name; else the answer is
+`403 forbidden`, `module <name> may not send as <from>`. Whether that
+principal exists is the mail service's check (`400 unknown_sender`). The tasks
+module sends a notification as the principal that caused it this way. The
+letter is a request unless `notice` is true. An `idempotency_key` longer than 256 bytes is
 `400 bad_idempotency_key`. A key is stored as `plugin:<name>:<key>`, except a
 key that starts with one of the module's `mail.legacy_key_prefixes`, which is
 stored unchanged. A repeated key returns the first letter. When the
 recipient's inbox is full, the letter is stored dead and the answer is
 `409 inbox_full` with the letter under `error.details.letter`. Recipient and
 other mail errors have the codes of the operator mail API.
+
+A letter in an answer of `mail/send`, `mail/letters` and `error.details.letter`
+is the whole letter of the operator mail API (`id`, `seq`, `from`, `to`,
+`subject`, `body`, `kind`, `data`, `needs_reply`, `created_at`, `answered_at`,
+`close_note`, `dead_at`, `dead_reason` and the rest). `modproto.Letter` is the
+part a module reads; it ignores the other fields.
+
+**`POST mail/close`.** Closes the open letters (not closed, not dead) that the
+request selects: it sets `answered_at`, and `close_note` to `note`, and
+answers how many it closed. A repeated call closes nothing more. The fields
+combine with AND:
+
+| Field | Selects |
+| --- | --- |
+| `ids` | These letter ids |
+| `kinds` | These kinds. Every kind must be one of the module's `mail.kinds`, else `403 forbidden` naming the kind. Empty means all of them |
+| `to` | The recipient |
+| `data` | String values of top-level `data` fields; each key matches `^[a-z][a-z0-9_]*$` |
+| `author` | The asker: `data.from` when it is set, else the sender. Empty means no author filter |
+| `created_before` | An RFC 3339 time; the letter was created at or before it |
+| `note` | Required, at most 200 bytes |
+
+Neither `ids` nor `kinds` is `400 invalid_argument`, and so is a missing or
+long note, a bad data key, an empty string in `author`, and a
+`created_before` that does not parse or is the zero time (both would widen
+the close). The close is always limited to the module's kinds, also when it
+names letters by id, so a module cannot close a letter of another kind. A
+module that declares no kind is `403 forbidden`.
+
+**`GET mail/letters`.** Reads the letters of the module's kinds to one
+recipient. `to` and `kinds` (comma-separated) are required
+(`400 invalid_argument`), and a kind the module does not declare is
+`403 forbidden`. `state` is `open` (default) or `any`; `order` is `oldest`
+(default) or `newest`; `limit` is 1 to 500, default 100 (another value is
+`400 bad_request`). `idempotency_key` selects the letter sent with that key,
+mapped as on `mail/send`; longer than 256 bytes is `400 bad_idempotency_key`.
+There is no cursor: the stale-notice check of Tasks reads the oldest page and,
+when that page is full, the newest page.
+
+**`PUT mail/addresses`, `POST mail/addresses`, `DELETE mail/addresses/{address}`.**
+`PUT` replaces the module's addresses with the set, at most 10 000 (the body
+may be 4 MiB); `POST` adds one, and a repeat is a no-op; `DELETE` removes one
+the module holds and changes nothing otherwise. An address is
+`<scheme>:<name>` with a scheme of the module's `mail.address_schemes` and a
+name matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, else
+`400 invalid_argument`. An address another module holds is
+`409 address_taken`, and a `PUT` with one changes nothing. Each answers how
+many addresses the module holds after the call. See [Letters to a module
+address](#letters-to-a-module-address).
+
+**`GET mail/position`.** The highest letter `seq` the core has written, `0`
+when it has written none. A module reads it before it starts something that
+must not see the letters already written; the tasks module stores it in a new
+queue trigger.
 
 **`GET agents`, `GET agents/{name}`.** A narrow, read-only projection: name,
 whether the agent is enabled, its group, and its image ref. An unknown agent is
@@ -600,11 +748,62 @@ The daemon does not serve this document; the hooks are described on this
 page. The version in the path changes only for an incompatible change; a new
 route or an optional field keeps `v1`.
 
+## Letters to a module address
+
+A module that declares an address scheme, such as `queue`, owns the
+recipients `<scheme>:<name>` that it registers through the module API. The
+core then accepts a letter to such an address from any sender and stores it
+closed, as a letter to `system:*`: it counts against no inbox and wakes no
+agent, and the sender's Sent view shows it. A letter to an address that no
+module registered is `400 unknown_recipient`.
+
+- **Registration.** The addresses and the owner of each are in the core table
+  `mail_addresses`. A module registers them with `PUT mail/addresses` (the
+  whole set, for example at start), `POST mail/addresses` and
+  `DELETE mail/addresses/{address}`. They outlive the module process: a
+  module that restarts or is disabled keeps them.
+- **Cursor.** The core keeps one cursor per module in `mail_address_cursors`:
+  the highest letter `seq` the module has received. The first address of a
+  module creates it at the current position, so the module never gets a
+  letter written before it had an address.
+- **Delivery and order.** While the module runs, one delivery goroutine of
+  the core reads the letters to the module's addresses past its cursor, up to
+  50 at a time, in `seq` order, and posts each to the module's `POST /deliver`
+  with the body `{"letter": {...}}`, the whole letter, within 10 seconds. A
+  `2xx` answer moves the cursor past the letter. `seq` is the commit order of
+  the letters, so the module gets them in the order they were written.
+- **Retry.** Any other answer, or no answer, stops the batch: the same letter
+  is offered again after the next letter to a module address or within 5
+  seconds. A letter that keeps failing blocks the letters after it; it is
+  never dead-lettered for failed deliveries and its `attempts` do not change.
+  Delivery is at least once, so `/deliver` must be idempotent: a letter can
+  arrive again after a daemon restart between the answer and the cursor
+  update.
+- **Stopped module.** While the module is not running (crashed, restarting,
+  `plugin disable`, or an embedded module whose server stopped), its letters
+  are accepted and wait; it gets them in order when it runs again.
+- **Removed address.** When a module removes an address, or a `PUT` drops it,
+  the letters to it that the module has not received are marked dead with
+  reason `address_removed` in the same transaction.
+- **Removed module.** `plugin rm` deletes the module's addresses and its
+  cursor and marks the letters it has not received dead with reason
+  `module_removed`. A later letter to such an address is
+  `unknown_recipient`.
+- **Retention.** Maintenance does not purge a letter that a module has not
+  received yet.
+
+The tasks module registers `queue:<prefix>` for every task queue; see
+[Queue triggers](/docs/architecture/messaging#queue-triggers).
+
 ## Permissions
 
 | Permission | Grants |
 | --- | --- |
 | `mail.send` | Sending letters from `plugin:<name>` and, for a core module, from the names in `mail.senders` |
+| `mail.send_as` | Sending as any `agent:<name>` or `user:<login>`, with `mail.send`. Core modules only |
+| `mail.close` | Closing open letters of the module's own `mail.kinds` |
+| `mail.read` | Reading letters of the module's own `mail.kinds` to one recipient. Core modules only |
+| `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, read-only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `events.read` | The event log, limited to the types in `events` |
@@ -1002,16 +1201,19 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   (disabled, removed or modules off) and `503` while it crashed or restarts.
 - Agent scripts are a module process. The task operator routes, the task event
   stream and the task tool route are served by the embedded module `tasks`;
-  the rest of Native Tasks (its tables, workers, letters, AI usage and budgets),
-  Goal, workflows and workflow images, and the loop's use of tasks are core
-  code. Assessments, metrics, Stores, Compose and onboarding are part of the
+  the rest of Native Tasks (its tables, workers, AI usage and budgets), Goal,
+  workflows and workflow images, and the loop's use of tasks are core code;
+  the task letters go through the module API. Assessments, metrics, Stores, Compose and onboarding are part of the
   core, and Telegram is a protocol 1 plugin.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`, send as a `system:<component>` sender, or ship
-  agent programs (`agent_bins`).
+  cannot hold `agents.runtime`, `mail.send_as` or `mail.read`, send as a
+  `system:<component>` sender, or ship agent programs (`agent_bins`).
+- The delivery cursor is kept per module, not per address. An upgrade that
+  drops an address scheme does not remove the module's addresses of that
+  scheme; only `plugin rm` and the module's own address calls do.
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
 - `internal/modkit` is not a public SDK.

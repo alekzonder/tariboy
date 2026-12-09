@@ -204,7 +204,8 @@ listener, or receives a non-loopback HTTP address. A shim refresh failure is
 logged for its agent without preventing unrelated agents from starting.
 
 In steady state it runs the schedule publisher, the task notification outbox
-publisher, the per-agent goal reconciler, the queue-trigger ingress reconciler,
+publisher, the per-agent goal reconciler, the delivery of letters to module
+addresses such as task queues,
 the workflow script worker, AI ingestion, the daily pricing
 catalog worker, budget cache refresh, nightly database
 maintenance (backup, iteration pruning, cleanup, compaction; see
@@ -400,7 +401,7 @@ flowchart LR
 | Harness timeout or error | The shim records a terminal outcome; loop policy may restart or stop future work. Open letters render again. | Review result, shim logs, audit, and agent loop policy. |
 | Plugin or module failure | The host health-checks and restarts enabled plugins and modules; open letters to a plugin are delivered again. While a module is down, its routes answer `503 module_unavailable` and the rest of the daemon works. | Inspect `tariboy plugin ls` and `tariboy plugin logs NAME`; never place upstream AI credentials in plugin configuration. |
 | Model-price refresh failure | The proxy keeps the last valid runtime generation, or built-in fallbacks when none has loaded. The next daily check retries. | Inspect `pricing_catalog_error` daemon logs/events; fields are bounded to source, generation time, model count, and a stable error class. |
-| Missed notification or daemon crash | The durable outbox and the ingress reconciler replay pending intent; task state remains in SQLite. | Inspect task event history; the publisher retries on its own. |
+| Missed notification or daemon crash | The durable notification and close outboxes and the address delivery cursor replay pending intent; task state remains in SQLite. | Inspect task event history; the publisher retries on its own. |
 | Budget denial | Proxy rejects/reports before provider access and records usage/audit evidence. | Inspect usage, budgets, and the sensitive per-iteration transcript. |
 
 Structured daemon logs, per-agent audit JSONL, iteration results, task

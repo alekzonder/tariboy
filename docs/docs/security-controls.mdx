@@ -268,7 +268,8 @@ limit what it gets from the core and what reaches it.
 - **Embedded module.** The [embedded module](/docs/architecture/modules#embedded-modules)
   `tasks` runs inside the daemon process, so it has the daemon's own access.
   It still gets its own module token, minted at daemon start with the
-  permissions of its manifest (none) and revoked at daemon stop, and the
+  permissions of its manifest (the five mail permissions below) and revoked
+  at daemon stop, or when its server stops on its own, and the
   gateway reaches it only over its socket
   `<runtime-dir>/modules/tasks.sock` (mode `0600`, in a `0700` directory of
   the daemon; the runtime directory is the socket directory, since the base
@@ -277,7 +278,8 @@ limit what it gets from the core and what reaches it.
   stream route like any other: the core accepts the query token and checks
   the `Origin` before the module sees the request.
 - **Permissions.** Each module API route needs one permission from the
-  manifest (`mail.send`, `agents.read`, `agents.runtime`, `events.read`), and
+  manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
+  `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`), and
   the event log returns only the event types the manifest declares. A missing
   permission is `403 forbidden`. `tariboy plugin inspect` shows a module's
   permissions and capabilities.
@@ -294,6 +296,24 @@ limit what it gets from the core and what reaches it.
   sender the core sends as itself (`plugins.CoreMailSenders`, such as
   `system:schedule` or `system:proxy`). Any other module sends as
   `plugin:<name>`.
+- **Mail as another principal and mail reading.** `mail.send_as` lets a
+  module send as any agent or as the customer, so a letter it writes reads as
+  theirs in every inbox and Sent view; `mail.read` lets it read letters to any
+  agent or the customer. Only a core module may hold either; an operator
+  install that declares one is `403 permission_denied` naming the permission.
+  The tasks module holds both: it sends a task notification as the principal
+  that caused it, and reads an agent's open task notices and Goal letters.
+- **Own letter kinds.** A module closes (`mail.close`) and reads
+  (`mail.read`) only letters of the kinds its manifest declares in
+  `mail.kinds`; a call that names another kind is `403 forbidden`, and a close
+  by letter id is still limited to those kinds. Both permissions need at
+  least one kind. A kind the core sends itself (`budget.warn`,
+  `schedule.fire`) cannot be declared, and two modules cannot declare the same
+  kind or address scheme (`409 capability_conflict`).
+- **Module addresses.** `mail.addresses` lets a module register addresses
+  only of its own `mail.address_schemes`, never a scheme the core resolves
+  (`agent`, `group`, `plugin`, `system`, `user`). A letter to such an address
+  is stored closed and reaches the module only at its own socket.
 - **Agent programs.** The links of `agent_bins` live in `<runtime-dir>/bin`,
   which comes before the rest of `PATH` for agents and for the daemon, so a
   program there would take the place of `git`, `bash` or any other program of
