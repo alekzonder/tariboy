@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"bufio"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -66,6 +69,18 @@ func (eh *embeddedHarness) agent(method, path string) *httptest.ResponseRecorder
 	return rr
 }
 
+// hijackProbe is a response recorder that offers http.Hijacker and records
+// whether a handler took the connection.
+type hijackProbe struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (h *hijackProbe) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h.hijacked = true
+	return nil, nil, errors.New("hijack refused by the test")
+}
+
 // serveModule answers every request on sock with an empty result until the
 // test ends.
 func serveModule(t *testing.T, sock string) {
@@ -91,6 +106,7 @@ func TestEmbeddedModuleMarkedDownAnswersUnavailable(t *testing.T) {
 	eh := newEmbeddedHarness(t)
 	m := testManifest("demo")
 	m.Exec = ""
+	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/demo/ws", Stream: true})
 	env, err := eh.host.AddEmbedded(m)
 	must(t, err)
 	serveModule(t, env.Socket)
@@ -115,6 +131,17 @@ func TestEmbeddedModuleMarkedDownAnswersUnavailable(t *testing.T) {
 		if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), `"code":"module_unavailable"`) {
 			t.Errorf("%s route after MarkEmbeddedDown = %d %s, want 503 module_unavailable", r.name, rr.Code, rr.Body)
 		}
+	}
+	probe := &hijackProbe{ResponseRecorder: httptest.NewRecorder()}
+	upgrade := httptest.NewRequest("GET", "/api/demo/ws", nil)
+	upgrade.Header.Set("Connection", "Upgrade")
+	upgrade.Header.Set("Upgrade", "websocket")
+	eh.h.ServeHTTP(probe, upgrade)
+	if probe.Code != http.StatusServiceUnavailable || !strings.Contains(probe.Body.String(), `"code":"module_unavailable"`) {
+		t.Errorf("stream route after MarkEmbeddedDown = %d %s, want 503 module_unavailable", probe.Code, probe.Body)
+	}
+	if probe.hijacked {
+		t.Error("the stream route took the connection of an upgrade to a module that is down")
 	}
 	list, err := eh.host.List()
 	if err != nil || len(list) != 1 || list[0]["name"] != "demo" || list[0]["state"] != "stopped" {
