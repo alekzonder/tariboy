@@ -49,7 +49,9 @@ func TestTasksManifestMailKinds(t *testing.T) {
 // Its queues are addresses of the scheme queue it registers
 // (mail.addresses). It registers the task budgets as AI limits of the core
 // (ai.limits), reads the AI usage of its tasks (ai.usage), and reads the
-// event ai.limit.exhausted of a refused request (events.read).
+// event ai.limit.exhausted of a refused request, the end of each iteration
+// (iteration.finished) and the changes of agents (agent.changed)
+// (events.read).
 func TestTasksManifestMailPermissions(t *testing.T) {
 	t.Parallel()
 	m := Manifest("0.200.0")
@@ -58,7 +60,7 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}
-	if want := []string{modproto.EventAILimitExhausted}; !reflect.DeepEqual(m.Events, want) {
+	if want := []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged}; !reflect.DeepEqual(m.Events, want) {
 		t.Fatalf("events = %v, want %v", m.Events, want)
 	}
 	if !reflect.DeepEqual(m.Mail.AddressSchemes, []string{"queue"}) {

@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/taskgoal"
@@ -21,7 +22,15 @@ import (
 
 // goalLoop is an engine wired to real mail, the Goal reconciler and the
 // iteration end of the tasks service on one isolated database, as the daemon
-// wires them, with a shared fake clock and fake timers.
+// wires them, with a shared fake clock and fake timers. The end of an
+// iteration reaches Tasks as the daemon's does: the terminal write commits an
+// iteration.finished event, which the tasks module's reader applies in the
+// background, and the message peek asks mail.tidy, which applies the pending
+// events before the open letters are counted.
+//
+// These cases stay in package loop, beside a daemon test of the same path
+// (internal/daemon/tasks_iteration_end_test.go): they need the engine's fake
+// retry timers, which the daemon cannot inject.
 type goalLoop struct {
 	t       *testing.T
 	st      *store.Store
@@ -129,28 +138,31 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	taskService.SetMailroom(core)
 	g.engine = NewEngine(ag, g.as, &letterRunner{g: g, outcomes: outcomes}, slog.New(slog.NewTextHandler(io.Discard, nil)), g.clock)
 	g.engine.newTimer = g.timers.newTimer
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// Every iteration works T-1: its terminal write carries the focus.
+	g.engine.SetIterationEnd(func(string, string) agent.IterationEnd {
+		return agent.IterationEnd{FocusKey: "T-1", PreparedAt: g.clock()}
+	})
+	events := &tasksmodule.IterationEvents{Core: core, Cursor: taskService, End: taskService.RecordIterationEnd,
+		Completed: g.goal.IterationCompleted, Log: discard}
+	tidy := &tasksmodule.Preparer{Goals: taskgoal.NewStore(g.st), Tasks: taskService, Drain: events.Drain, Log: discard}
 	g.engine.SetMessagePeek(func() (bool, error) {
+		if _, err := tidy.Tidy(context.Background(), modproto.MailTidyRequest{Agent: "smoke"}); err != nil {
+			t.Error(err)
+		}
 		n, err := g.mail.OpenCount("smoke")
 		return n > 0, err
 	})
-	// The Manager's report of a terminal iteration: the iteration end, then
-	// the Goal wake.
-	g.engine.SetIterationCompleted(func(name, id string) {
-		it, err := g.as.GetIteration(name, id)
-		if err != nil {
-			t.Error(err)
-		}
-		end := tasks.IterationEnd{Agent: name, IterationID: id, GoalTaskKey: "T-1", StartedAt: g.clock(), FinishedAt: g.clock(),
-			HarnessError: it.Status == agent.IterationHarnessError}
-		if err := taskService.RecordIterationEnd(context.Background(), end); err != nil {
-			t.Error(err)
-		}
-		g.goal.IterationCompleted(name, id)
-	})
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { g.engine.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	done := make(chan struct{}, 2)
+	go func() { g.engine.Run(ctx); done <- struct{}{} }()
+	go func() {
+		if err := events.Run(ctx); err != nil {
+			t.Error(err)
+		}
+		done <- struct{}{}
+	}()
+	t.Cleanup(func() { cancel(); <-done; <-done })
 	return g
 }
 
@@ -212,8 +224,8 @@ func TestGoalRedeliveryAfterHarnessErrorBob(t *testing.T) {
 	if its[0].Status != agent.IterationHarnessError || its[0].Trigger != "message" {
 		t.Fatalf("first iteration = %#v", its[0])
 	}
-	// The completion hook runs after the iteration row is final: it ends by
-	// arming the redelivery timer.
+	// The reader applies the end after the iteration row is final: the Goal
+	// reconcile of the end arms the redelivery timer.
 	var due []time.Duration
 	if !testutil.WaitFor(2*time.Second, func() bool {
 		g.mu.Lock()

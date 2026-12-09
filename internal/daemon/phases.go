@@ -32,6 +32,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/modevents"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -72,6 +73,8 @@ type process struct {
 	onTasksModule func(plugins.EmbeddedEnv)
 	// beforeLimitsSync is Options.beforeLimitsSync, a test-only seam.
 	beforeLimitsSync func(context.Context)
+	// beforeDrain is Options.beforeDrain, a test-only seam.
+	beforeDrain func(context.Context) error
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -171,7 +174,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		}
 	}
 	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule,
-		beforeLimitsSync: o.beforeLimitsSync}, nil
+		beforeLimitsSync: o.beforeLimitsSync, beforeDrain: o.beforeDrain}, nil
 }
 
 // daemonExeDir is the directory of the daemon executable, where it finds
@@ -296,12 +299,18 @@ type taskParts struct {
 	// its token.
 	mailroom *lateCore
 	// dispatch wakes the workflow dispatcher.
-	dispatch               *workflowIngressSignal
+	dispatch *workflowIngressSignal
+	// goalSignal and goalIterationCompleted wake the Goal reconciler, then
+	// the workflow dispatcher: on a task change (the task service), on an
+	// agent change and after an iteration's end (iterationEvents).
 	goalSignal             func()
 	goalIterationCompleted func(string, string)
-	images                 *image.Store
-	workflowImages         *workflowimage.Registry
-	globalEnv              func() ([]string, error)
+	// iterationEvents is the tasks module's reader of iteration.finished and
+	// agent.changed; startTasksModule builds it, startWorkers runs it.
+	iterationEvents *tasksmodule.IterationEvents
+	images          *image.Store
+	workflowImages  *workflowimage.Registry
+	globalEnv       func() ([]string, error)
 }
 
 // limitsWithHook runs a test-only hook before each sync of the budget limits.
@@ -697,17 +706,14 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 			return v
 		},
-		RecordCursorUsage:  recordCursorUsage(ctx, proc, c, px),
-		Tasks:              tk.service,
-		ExternalPlugins:    plugins.ResolveEnabledInstalledMetadata(p.PluginsDir(), pl.store),
-		Spawner:            o.Spawner,
-		OnIterationClose:   onIterationClose,
-		GoalSignal:         tk.goalSignal,
-		IterationCompleted: tk.goalIterationCompleted,
-		RecordIterationEnd: tk.service.RecordIterationEnd,
-		PrepareIteration:   pl.host.PrepareIteration,
-		TidyMail:           pl.host.TidyMail,
-		PromptHint:         c.mail.PromptHint,
+		RecordCursorUsage: recordCursorUsage(ctx, proc, c, px),
+		Tasks:             tk.service,
+		ExternalPlugins:   plugins.ResolveEnabledInstalledMetadata(p.PluginsDir(), pl.store),
+		Spawner:           o.Spawner,
+		OnIterationClose:  onIterationClose,
+		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.onPrepare),
+		TidyMail:          pl.host.TidyMail,
+		PromptHint:        c.mail.PromptHint,
 		SetGoal: func(agent, key string, activate func() (func(), error)) error {
 			_, err := tk.goalStore.Set(agent, key, time.Now().UTC(), activate)
 			return err
@@ -937,6 +943,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	wg.Go(func() { px.ingester.Run(gctx) })
 	wg.Go(func() { tk.publisher.Run(gctx) })
 	wg.Go(func() { followBudgetEvents(gctx, o, tk, log) })
+	wg.Go(func() { followIterationEvents(gctx, o, tk, log) })
 	wg.Go(func() { tk.goal.Run(gctx) })
 	wg.Go(func() {
 		runWorkflowDispatcher(gctx, tk.service, tk.dispatch.C(), workflowDispatchInterval, log)

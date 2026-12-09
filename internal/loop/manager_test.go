@@ -363,19 +363,6 @@ func testSkillsDir(t *testing.T) string {
 	return root
 }
 
-func TestRefreshLoopConfigSignalsGoalReconciler(t *testing.T) {
-	t.Parallel()
-	m, _, _, _ := newManager(t, &fakeRunner{})
-	calls := 0
-	m.cfg.GoalSignal = func() { calls++ }
-
-	m.RefreshLoopConfig("worker")
-
-	if calls != 1 {
-		t.Fatalf("goal signals = %d, want 1", calls)
-	}
-}
-
 // changedReasons returns the reasons of the agent.changed events of name in
 // order.
 func changedReasons(t *testing.T, s *store.Store, name string) []string {
@@ -404,7 +391,7 @@ func changedReasons(t *testing.T, s *store.Store, name string) []string {
 	return out
 }
 
-// Each operation that signals the Goal reconciler writes agent.changed with
+// Each operation that wakes the Goal reconciler writes agent.changed with
 // its reason; a restart stops first, so it writes stop, then restart.
 func TestLifecycleOperationsWriteAgentChanged(t *testing.T) {
 	t.Parallel()
@@ -414,8 +401,6 @@ func TestLifecycleOperationsWriteAgentChanged(t *testing.T) {
 	}
 	// An adopting iteration keeps Start and Restart from launching a loop.
 	m.runtimes.adopting["worker"] = agentdir.LiveIteration{Agent: "worker", ID: "iter-7"}
-	signals := 0
-	m.cfg.GoalSignal = func() { signals++ }
 	steps := []struct {
 		name string
 		run  func() error
@@ -436,10 +421,6 @@ func TestLifecycleOperationsWriteAgentChanged(t *testing.T) {
 			t.Fatalf("after %s: agent.changed reasons = %v, want %v", step.name, got, want)
 		}
 	}
-	// The direct signal stays until the module reads the event.
-	if signals != len(want) {
-		t.Fatalf("goal signals = %d, want %d", signals, len(want))
-	}
 }
 
 // A failed event write is logged and the operation goes on.
@@ -455,52 +436,79 @@ func TestAgentChangedWriteFailureDoesNotFailTheOperation(t *testing.T) {
 		WHEN NEW.type = 'agent.changed' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
-	signals := 0
-	m.cfg.GoalSignal = func() { signals++ }
 	m.RefreshLoopConfig("worker")
-	if signals != 1 || !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "agent.changed") {
-		t.Fatalf("signals = %d log = %q; want the signal and a warning", signals, buf.String())
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "agent.changed") {
+		t.Fatalf("log = %q; want a warning", buf.String())
 	}
 }
 
-func TestStartSignalsGoalReconcilerWhileIterationIsAdopting(t *testing.T) {
+func TestStartWritesAgentChangedWhileIterationIsAdopting(t *testing.T) {
 	t.Parallel()
-	m, as, _, _ := newManager(t, &fakeRunner{})
+	m, as, _, s := newManager(t, &fakeRunner{})
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
 	m.runtimes.adopting["worker"] = agentdir.LiveIteration{Agent: "worker", ID: "iter-7"}
-	calls := 0
-	m.cfg.GoalSignal = func() { calls++ }
 
 	if err := m.Start("worker"); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 {
-		t.Fatalf("goal signals = %d, want 1", calls)
+	if got := changedReasons(t, s, "worker"); !slices.Equal(got, []string{"start"}) {
+		t.Fatalf("agent.changed reasons = %v, want [start]", got)
 	}
 }
 
-func TestRestartSignalsGoalReconcilerAfterReenableDuringAdoption(t *testing.T) {
+// recordEnabledAtChanged makes the database note, for each agent.changed
+// event of an agent, its reason and whether the agent was enabled when the
+// event was written; enabledAtChanged reads the notes in order.
+func recordEnabledAtChanged(t *testing.T, s *store.Store) {
+	t.Helper()
+	for _, q := range []string{
+		`CREATE TABLE changed_seen (reason TEXT, enabled INTEGER)`,
+		`CREATE TRIGGER note_changed AFTER INSERT ON module_events WHEN NEW.type = 'agent.changed'
+			BEGIN INSERT INTO changed_seen SELECT json_extract(NEW.data, '$.reason'), enabled FROM agents WHERE name = NEW.agent; END`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func enabledAtChanged(t *testing.T, s *store.Store) []string {
+	t.Helper()
+	rows, err := s.DB.Query(`SELECT reason || ':' || enabled FROM changed_seen ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestRestartWritesAgentChangedAfterReenableDuringAdoption(t *testing.T) {
 	t.Parallel()
-	m, as, _, _ := newManager(t, &fakeRunner{})
+	m, as, _, s := newManager(t, &fakeRunner{})
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	m.runtimes.adopting["worker"] = agentdir.LiveIteration{Agent: "worker", ID: "iter-7"}
-	var enabled []bool
-	m.cfg.GoalSignal = func() {
-		ag, err := as.Get("worker")
-		if err == nil {
-			enabled = append(enabled, ag.Enabled)
-		}
-	}
+	recordEnabledAtChanged(t, s)
 
 	if err := m.Restart("worker"); err != nil {
 		t.Fatal(err)
 	}
-	if len(enabled) != 2 || enabled[0] || !enabled[1] {
-		t.Fatalf("enabled states at goal signals = %v, want [false true]", enabled)
+	if got := enabledAtChanged(t, s); !slices.Equal(got, []string{"stop:0", "restart:1"}) {
+		t.Fatalf("enabled states at agent.changed = %v, want [stop:0 restart:1]", got)
 	}
 }
 
@@ -1118,7 +1126,7 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	}
 	var releaseOnce sync.Once
 	releaseRunner := func() { releaseOnce.Do(func() { close(r.release) }) }
-	m, as, agentsDir, _ := newManager(t, r)
+	m, as, agentsDir, s := newManager(t, r)
 	var finishEvents, closes atomic.Int32
 	m.cfg.Emit = func(event events.Event) {
 		if event.Type == "iteration" && event.Data["phase"] == "finish" {
@@ -1128,15 +1136,6 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	recorder := &captureRecorder{}
 	m.cfg.AuditFor = func(string) Recorder { return recorder }
 	m.cfg.OnIterationClose = func(string, string) { closes.Add(1) }
-	completed := make(chan string, 2)
-	m.cfg.IterationCompleted = func(agentName, iterationID string) {
-		it, err := as.GetIteration(agentName, iterationID)
-		if err != nil {
-			completed <- "lookup error: " + err.Error()
-			return
-		}
-		completed <- agentName + "/" + iterationID + "/" + string(it.Status)
-	}
 	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}, OnTimeout: "stop"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1170,21 +1169,16 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	if err := m.Kill("smoke"); err != nil {
 		t.Fatalf("recover stale kill: %v", err)
 	}
-	select {
-	case got := <-completed:
-		if want := "smoke/" + id + "/harness_error"; got != want {
-			t.Fatalf("completion = %q, want %q", got, want)
-		}
-	default:
-		t.Fatal("stale-kill terminal commit did not signal goal completion")
+	// The terminal commit writes its iteration.finished event in the same
+	// transaction: the report of the completion.
+	if got := finishedStatuses(t, s, id); got != "harness_error" {
+		t.Fatalf("iteration.finished of the stale-kill commit = %q, want one harness_error", got)
 	}
 	if err := m.Kill("smoke"); err != nil {
 		t.Fatalf("repeated stale kill: %v", err)
 	}
-	select {
-	case got := <-completed:
-		t.Fatalf("repeated stale kill emitted duplicate completion %q", got)
-	default:
+	if got := finishedStatuses(t, s, id); got != "harness_error" {
+		t.Fatalf("repeated stale kill: iteration.finished = %q, want one", got)
 	}
 	// Both Kill calls above have observed the recovery path; let the cancelled
 	// iteration finish unwinding so the polls below can see it close.
@@ -1220,10 +1214,8 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	if err := m.Kill("smoke"); err == nil || !strings.Contains(err.Error(), "has no running iteration") {
 		t.Fatalf("Kill after recovered iteration unwound = %v, want no-running-iteration error", err)
 	}
-	select {
-	case got := <-completed:
-		t.Fatalf("recovered iteration unwind emitted duplicate completion %q", got)
-	default:
+	if got := finishedStatuses(t, s, id); got != "harness_error" {
+		t.Fatalf("recovered iteration unwind: iteration.finished = %q, want one", got)
 	}
 	finishedAudits := 0
 	for _, event := range recorder.snapshot() {
@@ -1262,10 +1254,8 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	// The engine launches this next iteration only after every defer from the
 	// recovered one has run, making this an exact (non-timing-based) duplicate
 	// check for the stale-kill/unwind handoff.
-	select {
-	case got := <-completed:
-		t.Fatalf("recovered iteration emitted duplicate completion before next launch: %q", got)
-	default:
+	if got := finishedStatuses(t, s, id); got != "harness_error" {
+		t.Fatalf("recovered iteration before next launch: iteration.finished = %q, want one", got)
 	}
 	it, err = as.GetIteration("smoke", id)
 	if err != nil {
@@ -1616,9 +1606,9 @@ func TestRecordAdoptedPreservesPersistedTimeoutAndHardWatchdogReason(t *testing.
 	}
 }
 
-func TestRecordAdoptedSignalsGoalCompletionAfterFinalStatus(t *testing.T) {
+func TestRecordAdoptedReportsTheCompletionWithTheFinalStatus(t *testing.T) {
 	t.Parallel()
-	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+	m, as, agentsDir, s := newManager(t, &fakeRunner{})
 	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub"}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -1627,14 +1617,6 @@ func TestRecordAdoptedSignalsGoalCompletionAfterFinalStatus(t *testing.T) {
 	if err := as.CreateIteration(agent.Iteration{ID: id, Agent: ag.Name, Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	var got string
-	m.cfg.IterationCompleted = func(agentName, iterationID string) {
-		it, err := as.GetIteration(agentName, iterationID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = agentName + "/" + iterationID + "/" + string(it.Status)
-	}
 	l := agentdir.New(agentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
 	if err := l.EnsureIteration(id); err != nil {
 		t.Fatal(err)
@@ -1642,8 +1624,8 @@ func TestRecordAdoptedSignalsGoalCompletionAfterFinalStatus(t *testing.T) {
 
 	m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: id}, shim.IterationResult{ExitCode: 0})
 
-	if got != "smoke/smoke-adopted-goal/no_i_am_done" {
-		t.Fatalf("completion = %q", got)
+	if got := finishedStatuses(t, s, id); got != "no_i_am_done" {
+		t.Fatalf("iteration.finished = %q, want one no_i_am_done", got)
 	}
 }
 
@@ -2956,22 +2938,13 @@ func TestReprovisionKeepsDataAndSwapsImage(t *testing.T) {
 	if _, err := os.Stat(l.ImageDir()); !os.IsNotExist(err) {
 		t.Fatalf("preserve remove kept the image tree (err=%v)", err)
 	}
-	var goalStates []string
-	m.cfg.GoalSignal = func() {
-		ag, err := as.Get(name)
-		if err == nil {
-			goalStates = append(goalStates, fmt.Sprintf("enabled=%v", ag.Enabled))
-		}
-	}
+	recordEnabledAtChanged(t, s)
 
 	if err := m.Reprovision(name, "basic2:latest"); err != nil {
 		t.Fatalf("reprovision: %v", err)
 	}
-	if len(goalStates) != 1 || goalStates[0] != "enabled=true" {
-		t.Fatalf("states at reprovision goal signals = %v, want [enabled=true]", goalStates)
-	}
-	if got := changedReasons(t, s, name); !slices.Equal(got, []string{"image"}) {
-		t.Fatalf("agent.changed reasons = %v, want [image]", got)
+	if got := enabledAtChanged(t, s); !slices.Equal(got, []string{"image:1"}) {
+		t.Fatalf("agent.changed at reprovision = %v, want [image:1]", got)
 	}
 	// Tree re-unpacked, shims rewritten.
 	if _, err := os.Stat(filepath.Join(l.ImageDir(), "prompt", "template.json")); err != nil {

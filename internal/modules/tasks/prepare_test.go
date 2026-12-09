@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -510,9 +511,14 @@ func TestPrepareDryRunWritesNothing(t *testing.T) {
 	goals := &countingGoals{GoalSource: e.goals}
 	p := e.preparer()
 	p.Goals = goals
+	drains := 0
+	p.Drain = func(context.Context) error { drains++; return nil }
 	dry, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: prepareAgent, At: prepareAt, DryRun: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if drains != 0 {
+		t.Fatalf("drains = %d; a dry run reads no event", drains)
 	}
 	if dry.Focus != (modproto.IterationFocus{Key: "FLEX-next", Mode: "flexible"}) || dry.LettersByFocus || dry.Labels != (modproto.IterationLabels{}) {
 		t.Fatalf("dry answer = %+v; want FLEX-next, no letters by focus, no labels", dry)
@@ -589,4 +595,131 @@ type failingTidy struct{ *tasks.Service }
 
 func (failingTidy) CloseStaleTaskLetters(context.Context, string) (int, error) {
 	return 0, errors.New("tidy failed")
+}
+
+// callOrder records the calls of a preparation or a tidy, in order.
+type callOrder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (o *callOrder) add(call string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.calls = append(o.calls, call)
+}
+
+func (o *callOrder) list() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return strings.Join(o.calls, ",")
+}
+
+// orderedGoals records the Goal reconcile (Current).
+type orderedGoals struct {
+	GoalSource
+	o *callOrder
+}
+
+func (g orderedGoals) Current(agent string, now time.Time) (tasks.Task, bool, error) {
+	g.o.add("current")
+	return g.GoalSource.Current(agent, now)
+}
+
+// orderedTasks records the close of the stale letters of mail.tidy.
+type orderedTasks struct {
+	*tasks.Service
+	o *callOrder
+}
+
+func (s orderedTasks) CloseStaleTaskLetters(ctx context.Context, agent string) (int, error) {
+	s.o.add("close stale")
+	return s.Service.CloseStaleTaskLetters(ctx, agent)
+}
+
+// drainCases are the answers of Drain and the log line each gives.
+var drainCases = []struct {
+	name    string
+	err     error
+	wantLog string
+}{
+	{"drained", nil, ""},
+	{"unreachable", fmt.Errorf("read the events: %w", modkit.ErrCoreNotReady), "level=DEBUG msg=\"drain iteration events\""},
+	{"refused", errors.New("core answered 500"), "level=WARN msg=\"drain iteration events\""},
+}
+
+// orderedPreparer is the env's Preparer with the calls recorded and a Drain
+// that answers err.
+func orderedPreparer(e *prepareEnv, o *callOrder, err error) *Preparer {
+	p := e.preparer()
+	p.Goals = orderedGoals{GoalSource: e.goals, o: o}
+	p.Tasks = orderedTasks{Service: e.svc, o: o}
+	p.Drain = func(context.Context) error {
+		o.add("drain")
+		return err
+	}
+	return p
+}
+
+// assertDrainLog checks the log holds the drain's line once, or none.
+func assertDrainLog(t *testing.T, logs, want string) {
+	t.Helper()
+	if want == "" {
+		if strings.Contains(logs, "drain iteration events") {
+			t.Fatalf("logs = %s; want no drain line", logs)
+		}
+		return
+	}
+	if strings.Count(logs, "drain iteration events") != 1 || !strings.Contains(logs, want) {
+		t.Fatalf("logs = %s; want %s once", logs, want)
+	}
+}
+
+// mail.tidy applies the pending iteration events before it closes the stale
+// letters, so the end of the previous iteration is applied when the core
+// reads the letters next. A failed drain is logged (Debug when the core is
+// unreachable) and the answer is the same.
+func TestTidyDrainsTheIterationEventsFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range drainCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newPrepareEnv(t)
+			stale := staleLetterOf(t, e)
+			o := &callOrder{}
+			resp, err := orderedPreparer(e, o, tc.err).Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent})
+			if err != nil || resp.Closed != 1 || e.open(t, stale) {
+				t.Fatalf("tidy = %+v, %v; want 1 closed", resp, err)
+			}
+			if got := o.list(); got != "drain,close stale" {
+				t.Fatalf("calls = %s; want the drain before the close", got)
+			}
+			assertDrainLog(t, e.logs.String(), tc.wantLog)
+		})
+	}
+}
+
+// iteration.prepare applies the pending iteration events before the Goal
+// reconcile. A failed drain is logged and the answer is the one without it.
+func TestPrepareDrainsTheIterationEventsBeforeTheGoal(t *testing.T) {
+	t.Parallel()
+	base := newPrepareEnv(t)
+	flexibleGoal(t, base)
+	want := base.prepare(t, request())
+	for _, tc := range drainCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newPrepareEnv(t)
+			flexibleGoal(t, e)
+			o := &callOrder{}
+			resp, err := orderedPreparer(e, o, tc.err).Prepare(context.Background(), request())
+			if err != nil || !reflect.DeepEqual(resp, want) {
+				t.Fatalf("prepare = %+v, %v; want %+v", resp, err, want)
+			}
+			if got := o.list(); got != "drain,current" {
+				t.Fatalf("calls = %s; want the drain before the Goal reconcile", got)
+			}
+			assertDrainLog(t, e.logs.String(), tc.wantLog)
+		})
+	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/loop"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/pricingcatalog"
 	"github.com/alekzonder/tariboy/internal/schedule"
@@ -103,6 +104,17 @@ type Options struct {
 	// beforeLimitsSync, a test-only seam, runs before each sync of the
 	// task budget limits by the notification worker, with its context.
 	beforeLimitsSync func(context.Context)
+	// beforeIterationEvents, a test-only seam, runs before the background
+	// reader of the iteration events starts, with its context: a test holds
+	// the reader there, so only a drain applies the events.
+	beforeIterationEvents func(context.Context)
+	// beforeDrain, a test-only seam, runs before each drain of the
+	// iteration events by mail.tidy or iteration.prepare; an error is the
+	// drain's, which then does not run.
+	beforeDrain func(context.Context) error
+	// onPrepare, a test-only seam, gets each iteration.prepare request the
+	// loop sends and its answer.
+	onPrepare func(modproto.IterationPrepareRequest, modproto.IterationPrepareResponse, bool, error)
 }
 
 // workflowIngressSignal is a level-triggered, coalescing wakeup of the

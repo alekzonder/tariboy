@@ -203,12 +203,13 @@ func manifest(version string) modproto.Manifest {
 		// the core Tasks registers (ai.limits), Tasks reads the AI usage of
 		// its tasks (ai.usage), and it reads the event of a request the AI
 		// proxy refused for a spent limit (events.read), to pause or block
-		// the task.
+		// the task, and the events of an iteration's end and of an agent's
+		// change, to record the end and wake the Goal reconciler.
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 		},
-		Events:       []string{modproto.EventAILimitExhausted},
+		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged},
 		Capabilities: []string{capability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
