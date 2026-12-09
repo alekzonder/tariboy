@@ -120,6 +120,96 @@ type MailSendRequest struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// Letter is the part of a letter a module reads. Its JSON names are those of
+// mail.Letter; the daemon answers the whole letter and a module decodes this
+// part of it.
+type Letter struct {
+	// ID is the letter id.
+	ID string `json:"id"`
+	// Seq is the sequence number of the letter.
+	Seq int64 `json:"seq"`
+	// From is the sender.
+	From string `json:"from"`
+	// To is the recipient.
+	To string `json:"to"`
+	// Subject is the letter subject.
+	Subject string `json:"subject"`
+	// Body is the letter text.
+	Body string `json:"body"`
+	// Kind is the letter kind.
+	Kind string `json:"kind"`
+	// Data is the structured payload of the letter.
+	Data map[string]any `json:"data"`
+	// NeedsReply marks a request; false is a notice.
+	NeedsReply bool `json:"needs_reply"`
+	// CreatedAt is the time the letter was written.
+	CreatedAt string `json:"created_at"`
+	// AnsweredAt is the time the letter was closed, empty while it is open.
+	AnsweredAt string `json:"answered_at"`
+	// CloseNote is the note of a letter closed without a reply.
+	CloseNote string `json:"close_note"`
+	// DeadAt is the time the letter was stored dead, empty otherwise.
+	DeadAt string `json:"dead_at"`
+	// DeadReason is why the letter is dead.
+	DeadReason string `json:"dead_reason"`
+}
+
+// MailSendResponse is the answer of POST mail/send.
+type MailSendResponse struct {
+	// Letters are the letters written, one per recipient.
+	Letters []Letter `json:"letters"`
+}
+
+// MailCloseRequest is the body of POST mail/close. It closes the open letters
+// of the module's kinds that every set field selects; IDs or Kinds is required.
+type MailCloseRequest struct {
+	// IDs are letter ids.
+	IDs []string `json:"ids,omitempty"`
+	// Kinds are letter kinds, each one of the module's mail.kinds; empty
+	// means all of them.
+	Kinds []string `json:"kinds,omitempty"`
+	// To is the recipient.
+	To string `json:"to,omitempty"`
+	// Data are top-level data keys (^[a-z][a-z0-9_]*$) and the string value
+	// each must hold.
+	Data map[string]string `json:"data,omitempty"`
+	// Author are the principals the letters speak for: data.from when it is
+	// a non-empty string, else the sender.
+	Author []string `json:"author,omitempty"`
+	// CreatedBefore keeps the letters created at or before this RFC 3339 time.
+	CreatedBefore string `json:"created_before,omitempty"`
+	// Note is the close note, at most 200 bytes.
+	Note string `json:"note"`
+}
+
+// MailCloseResponse is the answer of POST mail/close.
+type MailCloseResponse struct {
+	// Closed is how many letters the call closed.
+	Closed int `json:"closed"`
+}
+
+// MailLettersQuery is the query of GET mail/letters.
+type MailLettersQuery struct {
+	// To is the recipient; required.
+	To string
+	// Kinds are letter kinds, each one of the module's mail.kinds; required.
+	Kinds []string
+	// State is "open" (the default) or "any".
+	State string
+	// IdempotencyKey is the key the module sent the letter with.
+	IdempotencyKey string
+	// Newest orders newest first; the default is oldest first.
+	Newest bool
+	// Limit is the most letters to return, 1 to 500; zero means 100.
+	Limit int
+}
+
+// MailLettersResponse is the answer of GET mail/letters.
+type MailLettersResponse struct {
+	// Letters are the letters selected, in the requested order.
+	Letters []Letter `json:"letters"`
+}
+
 // AgentView is the narrow agent projection of the module API.
 type AgentView struct {
 	// Name is the agent name.

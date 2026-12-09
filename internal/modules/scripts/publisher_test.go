@@ -18,7 +18,7 @@ func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard,
 // unreachableErr is a real transport failure of the module API client.
 func unreachableErr(t *testing.T) error {
 	t.Helper()
-	err := modkit.NewClient(filepath.Join(t.TempDir(), "missing.sock"), "token").SendMail(context.Background(), modproto.MailSendRequest{})
+	_, err := modkit.NewClient(filepath.Join(t.TempDir(), "missing.sock"), "token").SendMail(context.Background(), modproto.MailSendRequest{})
 	if !modkit.IsUnreachable(err) {
 		t.Fatalf("err = %v, want an unreachable core", err)
 	}

@@ -214,7 +214,7 @@ func (f *fakeCore) HandoverDone(_ context.Context, table string) error {
 	return nil
 }
 
-func (f *fakeCore) SendMail(_ context.Context, req modproto.MailSendRequest) error {
+func (f *fakeCore) SendMail(_ context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("SendMail")
@@ -222,9 +222,19 @@ func (f *fakeCore) SendMail(_ context.Context, req modproto.MailSendRequest) err
 	if len(f.mailErr) > 0 {
 		err := f.mailErr[0]
 		f.mailErr = f.mailErr[1:]
-		return err
+		return modproto.MailSendResponse{}, err
 	}
-	return nil
+	return modproto.MailSendResponse{Letters: []modproto.Letter{{From: req.From, To: req.To, Subject: req.Subject,
+		Body: req.Text, Kind: req.Kind, Data: req.Data, NeedsReply: !req.Notice}}}, nil
+}
+
+// CloseMail and Letters are not used by the scripts module.
+func (f *fakeCore) CloseMail(context.Context, modproto.MailCloseRequest) (int, error) {
+	return 0, errors.New("fakeCore: CloseMail is not used")
+}
+
+func (f *fakeCore) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	return nil, errors.New("fakeCore: Letters is not used")
 }
 
 func (f *fakeCore) Agents(context.Context) ([]modproto.AgentView, error) {

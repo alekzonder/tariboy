@@ -1,0 +1,98 @@
+package moduleapi
+
+import (
+	"net/http"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+)
+
+// maxNoteBytes bounds the close note of mail/close.
+const maxNoteBytes = 200
+
+// dataKey is the form of a data key of mail/close.
+var dataKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// closeMail is POST mail/close: it closes the open letters of the module's
+// kinds the request selects and answers how many. The statement always
+// carries the module's kinds, so ids cannot reach a letter of another kind.
+// A repeated call closes nothing more.
+func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+	if a.cfg.Mail == nil {
+		unavailable(w, "mail")
+		return
+	}
+	var body modproto.MailCloseRequest
+	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
+		return
+	}
+	match, ok := closeMatch(w, id, body)
+	if !ok {
+		return
+	}
+	n, err := a.cfg.Mail.CloseMatching(match, body.Note)
+	if err != nil {
+		api.WriteError(w, a.cfg.Log, "module "+id.Name+" mail close", err)
+		return
+	}
+	api.WriteOK(w, modproto.MailCloseResponse{Closed: n})
+}
+
+// closeMatch validates a close request and turns it into a mail.Match; a bad
+// request is answered here.
+func closeMatch(w http.ResponseWriter, id plugins.Identity, body modproto.MailCloseRequest) (mail.Match, bool) {
+	if len(body.IDs) == 0 && len(body.Kinds) == 0 {
+		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "ids or kinds is required")
+		return mail.Match{}, false
+	}
+	if body.Note == "" || len(body.Note) > maxNoteBytes {
+		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "note is required and at most 200 bytes")
+		return mail.Match{}, false
+	}
+	for k := range body.Data {
+		if !dataKey.MatchString(k) {
+			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "data key "+k+" must match "+dataKey.String())
+			return mail.Match{}, false
+		}
+	}
+	match := mail.Match{IDs: body.IDs, To: body.To, Data: body.Data, Author: body.Author}
+	if body.CreatedBefore != "" {
+		at, err := time.Parse(time.RFC3339Nano, body.CreatedBefore)
+		if err != nil {
+			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "created_before must be an RFC 3339 time")
+			return mail.Match{}, false
+		}
+		match.CreatedBefore = at
+	}
+	kinds, ok := ownKinds(w, id, body.Kinds)
+	if !ok {
+		return mail.Match{}, false
+	}
+	match.Kinds = kinds
+	return match, true
+}
+
+// ownKinds checks that every kind is one of the module's mail.kinds; empty
+// kinds mean all of them. A foreign kind, or a module that declares none, is
+// answered 403 forbidden.
+func ownKinds(w http.ResponseWriter, id plugins.Identity, kinds []string) ([]string, bool) {
+	for _, k := range kinds {
+		if !slices.Contains(id.Kinds, k) {
+			api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare mail kind "+k)
+			return nil, false
+		}
+	}
+	if len(kinds) > 0 {
+		return kinds, true
+	}
+	if len(id.Kinds) == 0 {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" declares no mail kinds")
+		return nil, false
+	}
+	return id.Kinds, true
+}
