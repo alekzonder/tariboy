@@ -26,11 +26,22 @@ const SenderTasks = "system:tasks"
 // answered on the task. Every other notification is a notice.
 const kindTaskQuestion = "task.question"
 
+// Closer runs the close intents Tasks wrote: tasks.TaskService.
+type Closer interface {
+	FlushMailCloses(ctx context.Context) (int, error)
+}
+
 type Publisher struct {
-	db    *sql.DB
-	mail  tasks.Mailroom
-	clock func() time.Time
-	log   *slog.Logger
+	db     *sql.DB
+	mail   tasks.Mailroom
+	clock  func() time.Time
+	log    *slog.Logger
+	closer Closer
+	// wake makes Run pass at once; a buffer of one keeps Signal from
+	// blocking and folds signals that arrive during a pass into one.
+	wake chan struct{}
+	// tick is the period of the passes Run makes without a signal.
+	tick time.Duration
 }
 
 func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.Logger) *Publisher {
@@ -40,7 +51,19 @@ func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Publisher{db: db, mail: mailroom, clock: clock, log: log}
+	return &Publisher{db: db, mail: mailroom, clock: clock, log: log, wake: make(chan struct{}, 1), tick: time.Second}
+}
+
+// SetCloser sets what runs the close intents of Tasks after the sends of
+// each pass.
+func (p *Publisher) SetCloser(c Closer) { p.closer = c }
+
+// Signal wakes Run without waiting for the tick. It never blocks.
+func (p *Publisher) Signal() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
 }
 
 type outboxRow struct {
@@ -53,11 +76,26 @@ type outboxRow struct {
 	attempt int
 }
 
-// Flush sends the due outbox rows in order. The rows are read and the
-// iterator closed before the first send: the core writes the letter on the
-// one write connection. A core that cannot be reached ends the pass without
-// counting an attempt; the next tick repeats it.
+// Flush is one pass: it sends the due notifications, then runs the due close
+// intents, in this order and in this goroutine. A question an answer marked
+// sent while this pass was sending it is a letter by the time the close
+// intent of that answer runs, so the intent closes it.
 func (p *Publisher) Flush(ctx context.Context) error {
+	err := p.flushNotifications(ctx)
+	if ctx.Err() != nil || p.closer == nil {
+		return err
+	}
+	if _, closeErr := p.closer.FlushMailCloses(ctx); closeErr != nil {
+		err = errors.Join(err, closeErr)
+	}
+	return err
+}
+
+// flushNotifications sends the due outbox rows in order. The rows are read
+// and the iterator closed before the first send: the core writes the letter
+// on the one write connection. A core that cannot be reached ends the sends
+// without counting an attempt; the next pass repeats them.
+func (p *Publisher) flushNotifications(ctx context.Context) error {
 	now := p.clock().UTC()
 	pending, err := p.due(ctx, now)
 	if err != nil {
@@ -251,18 +289,24 @@ func notificationSubject(kind, key string) string {
 	return kind + " " + key
 }
 
+// Run makes a pass at once, then on every tick and every Signal until ctx
+// ends.
 func (p *Publisher) Run(ctx context.Context) {
 	tidy.Log(p.log, "task notification flush failed", p.Flush(ctx))
-	ticker := time.NewTicker(time.Second)
+	ticker := time.NewTicker(p.tick)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := p.Flush(ctx); err != nil {
-				p.log.Warn("task notification outbox flush failed", "err", err)
-			}
+		case <-p.wake:
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err := p.Flush(ctx); err != nil {
+			p.log.Warn("task notification outbox flush failed", "err", err)
 		}
 	}
 }

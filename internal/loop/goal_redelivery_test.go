@@ -112,8 +112,9 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 		}
 	}
 	g.mail = mail.New(g.st, g.clock, agentStoreDirectory{g.as})
+	core := moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity())
 	g.goal = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: g.st, Mail: wakingSender{Mailroom: moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity()), g: g},
+		Store: g.st, Mail: wakingSender{Mailroom: core, g: g},
 		Clock: g.clock,
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AfterFunc: func(d time.Duration, _ func()) taskgoal.Stopper {
@@ -124,6 +125,8 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 		},
 	})
 	taskService := tasks.NewService(g.st.DB, "customer", g.clock)
+	// The iteration end closes the Goal letter through the module API.
+	taskService.SetMailroom(core)
 	g.engine = NewEngine(ag, g.as, &letterRunner{g: g, outcomes: outcomes}, slog.New(slog.NewTextHandler(io.Discard, nil)), g.clock)
 	g.engine.newTimer = g.timers.newTimer
 	g.engine.SetMessagePeek(func() (bool, error) {

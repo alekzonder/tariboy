@@ -23,11 +23,9 @@ import (
 // sixth is marked dead with reason attempts instead.
 const maxAttempts = 5
 
-// Letter kinds the mail package itself treats specially.
-const (
-	KindMessage      = "message"
-	KindTaskQuestion = "task.question"
-)
+// KindMessage is the kind of a plain letter, which the mail package itself
+// treats specially.
+const KindMessage = "message"
 
 // Dead reasons.
 const (

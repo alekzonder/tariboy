@@ -46,19 +46,15 @@ func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 	// The outbox already sent the first question: a letter, and its row is
 	// published.
 	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	letters, err := m.Send(mail.Letter{From: "agent:requester", To: "user:customer", Kind: mail.KindTaskQuestion,
-		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": sent.Key}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.DB.Exec(`UPDATE task_notification_outbox SET published_at = ?
-		WHERE message_type = 'task.question' AND json_extract(data, '$.task_key') = ?`, "2026-07-31T12:00:00Z", sent.Key); err != nil {
-		t.Fatal(err)
-	}
+	svc.SetMailroom(&mailRoom{m: m})
+	letters := deliverQuestions(t, st.DB, m, sent.Key, "")
 	answer, err := svc.AddComment(ctx, customer, sent.Key, AddCommentInput{Body: "Approved"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The answer closes the letter through an intent the notification
+	// worker runs after the commit.
+	flushCloses(t, svc)
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -494,17 +490,11 @@ func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	letters, err := m.Send(mail.Letter{From: "system:tasks", To: "user:customer", Kind: mail.KindTaskQuestion,
-		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": task.Key, "from": "agent:requester"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.DB.Exec(`UPDATE task_notification_outbox SET published_at = ?
-		WHERE message_type = 'task.question'`, "2026-07-31T12:00:00Z"); err != nil {
-		t.Fatal(err)
-	}
+	svc.SetMailroom(&mailRoom{m: m})
+	// The outbox sends the question as system:tasks; data.from keeps the asker.
+	letters := deliverQuestions(t, st.DB, m, task.Key, "system:tasks")
 	// An unrelated question to the same recipient from another asker stays open.
-	other, err := m.Send(mail.Letter{From: "system:tasks", To: "user:customer", Kind: mail.KindTaskQuestion,
+	other, err := m.Send(mail.Letter{From: "system:tasks", To: "user:customer", Kind: "task.question",
 		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": task.Key, "from": "agent:someone"}})
 	if err != nil {
 		t.Fatal(err)
@@ -513,6 +503,9 @@ func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The answer closes the letter through an intent the notification
+	// worker runs after the commit.
+	flushCloses(t, svc)
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)

@@ -101,6 +101,7 @@ var timeColumns = map[string][]string{
 	"task_idempotency":             {"created_at"},
 	"task_key_aliases":             {"created_at"},
 	"task_legacy_keys_migrated":    {"migrated_at"},
+	"task_mail_close_outbox":       {"created_at", "next_attempt_at"},
 	"task_notification_outbox":     {"next_attempt_at", "published_at"},
 	"task_queue_secrets":           {"updated_at"},
 	"task_queue_source_items":      {"created_at"},

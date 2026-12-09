@@ -2,10 +2,8 @@ package mail
 
 import (
 	"database/sql"
-	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/store"
 )
@@ -318,53 +316,5 @@ func (m *Mail) ClearInbox(agent string) (int, error) {
 	n, _ := res.RowsAffected()
 	name := strings.TrimPrefix(principal, "agent:")
 	m.emit(written{audits: []auditEvent{{agent: name, kind: "mail_cleared", data: map[string]any{"deleted": n}}}})
-	return int(n), nil
-}
-
-// CloseTaskQuestionsTx closes, inside the caller's transaction, the open
-// task.question letters to recipient about taskKey asked by one of askers,
-// with note as close note, and returns how many it closed. Native Tasks calls
-// it when the questions those askers asked recipient are answered on the task.
-// The asker is data.from, or the sender when data has none: the outbox sends
-// a question as system:tasks when its asker can no longer send.
-func CloseTaskQuestionsTx(tx *sql.Tx, recipient, taskKey string, askers []string, note string, now time.Time) (int, error) {
-	if len(askers) == 0 {
-		return 0, nil
-	}
-	args := []any{store.FormatTime(now), note, recipient, KindTaskQuestion, taskKey}
-	for _, asker := range askers {
-		args = append(args, asker)
-	}
-	res, err := tx.Exec(`UPDATE mail SET answered_at = ?, close_note = ?
-		WHERE recipient = ? AND kind = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.task_key') END = ?
-		AND COALESCE(NULLIF(CASE WHEN json_valid(data) THEN json_extract(data, '$.from') END, ''), sender)
-		IN (`+inPlaceholders(len(askers))+`) AND `+openSQL, args...)
-	if err != nil {
-		return 0, fmt.Errorf("close task questions of %s: %w", taskKey, err)
-	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
-}
-
-// CloseTaskNoticesTx closes, inside the caller's transaction, the open
-// letters of kinds to recipient about taskKey created at or before
-// createdBefore, with note as close note, and returns how many it closed.
-// Native Tasks calls it when an iteration that worked the task already saw
-// what those letters announce.
-func CloseTaskNoticesTx(tx *sql.Tx, recipient, taskKey string, kinds []string, createdBefore time.Time, note string, now time.Time) (int, error) {
-	if len(kinds) == 0 {
-		return 0, nil
-	}
-	args := []any{store.FormatTime(now), note, recipient, taskKey, store.FormatTime(createdBefore)}
-	for _, kind := range kinds {
-		args = append(args, kind)
-	}
-	res, err := tx.Exec(`UPDATE mail SET answered_at = ?, close_note = ?
-		WHERE recipient = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.task_key') END = ?
-		AND created_at <= ? AND kind IN (`+inPlaceholders(len(kinds))+`) AND `+openSQL, args...)
-	if err != nil {
-		return 0, fmt.Errorf("close task notices of %s: %w", taskKey, err)
-	}
-	n, _ := res.RowsAffected()
 	return int(n), nil
 }

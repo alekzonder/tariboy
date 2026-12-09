@@ -106,11 +106,10 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 		f.insertWait(t, "agent:a.b"),
 	}
 	m := mail.New(f.st, func() time.Time { return orphanStart }, questionDirectory{})
-	letters, err := m.Send(mail.Letter{From: "agent:asker", To: "agent:worker", Kind: mail.KindTaskQuestion,
-		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": f.task.Key}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The old daemon that opened the wait on agent:worker also sent asker's
+	// question to it.
+	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
+	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
 	n, _ := f.run(t)
 	if n != 3 {
 		t.Fatalf("closed = %d; want 3", n)
@@ -121,6 +120,11 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 			t.Fatalf("wait %d = %+v; want resolved at start without a comment", id, row)
 		}
 	}
+	// The cleanup at startup leaves the close to the notification worker of
+	// the daemon it starts.
+	daemon := NewService(f.st.DB, "customer", func() time.Time { return orphanStart })
+	daemon.SetMailroom(&mailRoom{m: m})
+	flushCloses(t, daemon)
 	got, _, err := m.Show("agent:worker", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // notifyDirectory is the mail directory of the tests: every agent exists
@@ -46,13 +48,19 @@ type recordingRoom struct {
 	mu    sync.Mutex
 	sends []modproto.MailSendRequest
 	fail  bool
+	// beforeSend, when set, runs once before the next send is passed on.
+	beforeSend func()
 }
 
 func (r *recordingRoom) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	r.mu.Lock()
 	r.sends = append(r.sends, req)
-	fail := r.fail
+	fail, before := r.fail, r.beforeSend
+	r.beforeSend = nil
 	r.mu.Unlock()
+	if before != nil {
+		before()
+	}
 	if fail {
 		return modproto.MailSendResponse{}, errors.New("mail unavailable")
 	}
@@ -224,7 +232,7 @@ func oldNotificationLetter(id, channel, typ, text string, data map[string]any) m
 	return mail.Letter{
 		IdempotencyKey: id, From: from, To: channel, Kind: typ,
 		Subject: notificationSubject(typ, key), Body: text, Data: data,
-		NeedsReply: typ == mail.KindTaskQuestion,
+		NeedsReply: typ == kindTaskQuestion,
 	}
 }
 
@@ -632,5 +640,121 @@ func TestPublisherUndeclaredSystemSenderBacksOff(t *testing.T) {
 	if attempts != 1 || next <= at || published != "" || !strings.Contains(lastError, "may not send as system:tariboyd") {
 		t.Fatalf("row = attempts %d, next %q, published %q, last_error %q; want one failed attempt backed off",
 			attempts, next, published, lastError)
+	}
+}
+
+// The state after an answer that raced a send: the pass had read the
+// question row, the answer marked the row sent and wrote its close intents,
+// and the pass sends the question anyway. One pass sends, then closes, so it
+// leaves the letter stored and closed.
+func TestPassSendsBeforeItCloses(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	f.svc.SetMailroom(f.room)
+	f.pub.SetCloser(f.svc)
+	ctx := context.Background()
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "NOTE", Name: "Notify"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "NOTE", Title: "t", Assignee: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.flush(t) // the assignment
+	if _, err := f.svc.AddComment(ctx, tasks.AgentActor("worker"), task.Key, tasks.AddCommentInput{Body: "@user:customer ?"}); err != nil {
+		t.Fatal(err)
+	}
+	var answer tasks.CommentResult
+	f.room.mu.Lock()
+	f.room.beforeSend = func() {
+		var err error
+		if answer, err = f.svc.AddComment(ctx, customer, task.Key, tasks.AddCommentInput{Body: "yes"}); err != nil {
+			t.Error(err)
+		}
+	}
+	f.room.mu.Unlock()
+	f.flush(t)
+	var id, published, lastError string
+	if err := f.st.DB.QueryRow(`SELECT notification_id, published_at, last_error FROM task_notification_outbox
+		WHERE message_type = 'task.question'`).Scan(&id, &published, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if published == "" || lastError != "answered before delivery" {
+		t.Fatalf("question row = published %q, last_error %q; want it marked by the answer", published, lastError)
+	}
+	var letterID string
+	if err := f.st.DB.QueryRow(`SELECT id FROM mail WHERE idempotency_key = ?`, id).Scan(&letterID); err != nil {
+		t.Fatalf("the question in flight was not sent: %v", err)
+	}
+	got, _, err := f.mail.Show("user:customer", letterID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Open() || got.CloseNote != fmt.Sprintf("task-comment:%d", answer.Comment.ID) {
+		t.Fatalf("question letter after one pass = %+v; want closed by the answer", got)
+	}
+	var intents int
+	if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM task_mail_close_outbox`).Scan(&intents); err != nil || intents != 0 {
+		t.Fatalf("intents left = %d, %v; want none", intents, err)
+	}
+}
+
+// countingCloser counts the passes of a publisher: each pass runs the close
+// intents once.
+type countingCloser struct {
+	Closer
+	mu     sync.Mutex
+	passes int
+}
+
+func (c *countingCloser) FlushMailCloses(ctx context.Context) (int, error) {
+	c.mu.Lock()
+	c.passes++
+	c.mu.Unlock()
+	return c.Closer.FlushMailCloses(ctx)
+}
+
+func (c *countingCloser) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.passes
+}
+
+// Signal makes Run pass at once; the tick here never comes during the test.
+func TestSignalRunsAPassAtOnce(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	f.svc.SetMailroom(f.room)
+	closer := &countingCloser{Closer: f.svc}
+	f.pub.SetCloser(closer)
+	f.pub.tick = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.pub.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	if !testutil.WaitFor(5*time.Second, func() bool { return closer.count() == 1 }) {
+		t.Fatal("Run made no first pass")
+	}
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "NOTE", Name: "Notify"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "NOTE", Title: "t", Assignee: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedLetters(t, f.st); len(got) != 0 {
+		t.Fatalf("letters before the signal = %+v", got)
+	}
+	f.pub.Signal()
+	f.pub.Signal() // never blocks
+	if !testutil.WaitFor(5*time.Second, func() bool { return len(storedLetters(t, f.st)) == 1 }) {
+		t.Fatalf("no pass after Signal: passes %d", closer.count())
 	}
 }

@@ -31,11 +31,8 @@ func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	letters, err := m.Send(mail.Letter{From: "agent:worker", To: "user:customer", Kind: mail.KindTaskQuestion,
-		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": task.Key}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc.SetMailroom(&mailRoom{m: m})
+	letters := deliverQuestions(t, st.DB, m, task.Key, "")
 	detail := assertTaskStatus(t, svc, task.Key, StatusWaitCustomer)
 	if _, err := svc.CompleteTask(ctx, customer, task.Key, CompleteInput{Revision: detail.Task.Revision}); err != nil {
 		t.Fatal(err)
@@ -57,6 +54,7 @@ func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 	if detail := assertTaskStatus(t, svc, task.Key, StatusDone); len(detail.WaitingFor) != 0 {
 		t.Fatalf("waits after dismiss = %#v; want none", detail.WaitingFor)
 	}
+	flushCloses(t, svc)
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)

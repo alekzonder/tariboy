@@ -56,6 +56,8 @@ type core struct {
 	clock            func() time.Time
 	hub              *Hub
 	goalSignal       func()
+	outboxSignal     func()
+	mail             Mailroom
 	workflowResolver WorkflowResolver
 	runBaseDir       string
 	globalEnv        func() ([]string, error)
@@ -110,12 +112,24 @@ func (s *core) logger() *slog.Logger {
 	return s.log
 }
 
+// signal runs after a commit that changed tasks; the task transactions that
+// write a notification or a close intent end with it, so it also wakes the
+// notification worker.
 func (s *core) signal() {
 	if s.hub != nil {
 		s.hub.Nudge()
 	}
 	if s.goalSignal != nil {
 		s.goalSignal()
+	}
+	s.signalOutbox()
+}
+
+// signalOutbox wakes the notification worker after a commit that wrote a
+// notification or a close intent.
+func (s *core) signalOutbox() {
+	if s.outboxSignal != nil {
+		s.outboxSignal()
 	}
 }
 

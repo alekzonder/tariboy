@@ -2098,8 +2098,9 @@ question shows an answer form under its body (`MailboxTaskAnswer`). The form
 has the controls of the task comment form: the **Rich text** / **Markdown**
 switch, the editor and **Send files**. It has no **Ask** choice.
 **Send answer** posts the text as the customer's comment on the task in
-`data.task_key`. The comment resolves the customer's wait, and the daemon
-closes the letter with `task-comment:<id>` in the same write. The form keeps
+`data.task_key`. The comment resolves the customer's wait, and right after
+the comment is stored the daemon closes the letter with `task-comment:<id>`
+(see [Task notifications](/docs/architecture/messaging#task-notifications)). The form keeps
 one idempotency key for a draft until the comment is posted. A failure keeps
 the text and the key, so a retry does not post the comment twice. After the
 comment is posted, the mailbox refetches, the task queries refetch, and the

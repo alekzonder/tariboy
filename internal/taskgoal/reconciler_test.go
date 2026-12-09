@@ -260,21 +260,14 @@ func TestReconcilerDeliversAgainAfterProcessedCooldown(t *testing.T) {
 func TestReconcilerDeliversAgainAfterIterationEndClosedTheGoal(t *testing.T) {
 	now := goalNow
 	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
+	core := goalCore(t, base, messageBus)
+	r := NewReconciler(ReconcilerConfig{Store: base, Mail: core, Clock: func() time.Time { return now }})
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
 	onlyGoalMessage(t, messageBus, "worker")
-	tx, err := base.DB.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := mail.CloseTaskNoticesTx(tx, "agent:worker", "T-1", []string{"task.goal"}, now, "iteration-end:iter-8", now); err != nil || n != 1 {
-		_ = tx.Rollback()
+	if n, err := core.CloseMail(context.Background(), iterationEndClose("iter-8", now)); err != nil || n != 1 {
 		t.Fatalf("closed = %d, %v", n, err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
 	r.IterationCompleted("worker", "iter-8")
@@ -561,4 +554,11 @@ func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	if len(timers.armed) != 1 || timers.armed[0] != time.Second {
 		t.Fatalf("armed timers = %v, want one pass in a second", timers.armed)
 	}
+}
+
+// iterationEndClose is the close of the Goal letters the end of iteration id,
+// finished at end, makes through the module API (tasks.RecordIterationEnd).
+func iterationEndClose(id string, end time.Time) modproto.MailCloseRequest {
+	return modproto.MailCloseRequest{Kinds: []string{KindGoal}, To: "agent:worker", Data: map[string]string{"task_key": "T-1"},
+		CreatedBefore: end.UTC().Format(time.RFC3339Nano), Note: "iteration-end:" + id}
 }
