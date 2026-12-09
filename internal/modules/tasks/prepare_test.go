@@ -780,6 +780,69 @@ func TestADrainPastItsDeadlineIsLoggedAndTheAnswerGoesOn(t *testing.T) {
 	}
 }
 
+// A drain that is itself the applier and is held in the Goal reconcile of an
+// end (Completed) past its deadline does not hold mail.tidy or
+// iteration.prepare: they answer as without the drain and log one Warn; the
+// end is applied in the background once Completed returns.
+func TestADrainHeldInCompletedDoesNotHoldTheAnswer(t *testing.T) {
+	t.Parallel()
+	base := newPrepareEnv(t)
+	flexibleGoal(t, base)
+	want := base.prepare(t, request())
+	for _, name := range []string{"tidy", "prepare"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newPrepareEnv(t)
+			core := &scriptedEvents{}
+			core.add(finished("dev-2", "it-1", "", "completed"))
+			cursor := newMemCursor()
+			r := &iterationRecorder{}
+			reader, _ := r.reader(core, cursor)
+			_, release := holdCompleted(r, reader)
+			defer close(release)
+			p := e.preparer()
+			p.Drain, p.drainTimeout = reader.Drain, 30*time.Millisecond
+			var stale mail.Letter
+			if name == "tidy" {
+				stale = staleLetterOf(t, e)
+			} else {
+				flexibleGoal(t, e)
+			}
+			answered := make(chan error, 1)
+			go func() {
+				if name == "tidy" {
+					resp, err := p.Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent})
+					if err == nil && resp.Closed != 1 {
+						err = fmt.Errorf("tidy = %+v; want 1 closed", resp)
+					}
+					answered <- err
+					return
+				}
+				resp, err := p.Prepare(context.Background(), request())
+				if err == nil && !reflect.DeepEqual(resp, want) {
+					err = fmt.Errorf("prepare = %+v; want %+v", resp, want)
+				}
+				answered <- err
+			}()
+			select {
+			case err := <-answered:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s waited for the held Goal reconcile", name)
+			}
+			if name == "tidy" && e.open(t, stale) {
+				t.Fatal("the stale letter is still open")
+			}
+			assertDrainLog(t, e.logs.String(), "level=WARN msg=\"drain iteration events\"")
+			if seq, _ := cursor.state(); seq != 0 {
+				t.Fatalf("cursor = %d; want the held end not applied yet", seq)
+			}
+		})
+	}
+}
+
 // Each drain gets its own deadline, drainTimeout by default, inside the
 // request's.
 func TestADrainHasItsOwnDeadline(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -646,6 +647,88 @@ func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `level=DEBUG msg="drain iteration events"`) || strings.Contains(logs.String(), "level=WARN") {
 		t.Fatalf("logs = %s; want the failed drain at Debug", logs.String())
+	}
+}
+
+// Review F1: agent b's end is applied by the drain of agent a's
+// iteration.prepare, and the Goal reconcile of that end (Completed) is held.
+// The drain returns at its deadline and a's iteration starts instead of
+// failing at the preparation's limit; once the reconcile is released, b's end
+// is applied once and the cursor moves past it. The background reader is
+// held, and every drain is refused until the core calls iteration.prepare
+// for a, so the mail.tidy drains before it (whose own limit would end a held
+// drain) apply nothing.
+func TestAPreparationDoesNotWaitForTheGoalReconcileOfAnotherEnd(t *testing.T) {
+	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+	var refuse atomic.Bool
+	refuse.Store(true)
+	refused := func(context.Context) error {
+		if refuse.Load() {
+			return modkit.ErrCoreNotReady
+		}
+		return nil
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var completed []string
+	var enterOnce, releaseOnce sync.Once
+	held := func(agent, iterationID string) {
+		mu.Lock()
+		completed = append(completed, agent+" "+iterationID)
+		mu.Unlock()
+		if agent == "b" {
+			enterOnce.Do(func() { close(entered) })
+			<-release
+		}
+	}
+	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone}}}
+	allow := func(req modproto.IterationPrepareRequest) {
+		if req.Agent == "a" {
+			refuse.Store(false)
+		}
+	}
+	d := startEndDaemon(t, newEndBase(t), sp, Options{beforeIterationEvents: holdReader, beforeDrain: refused,
+		beforePrepare: allow, beforeIterationCompleted: held})
+	// Registered after the daemon's stop, so it runs first: the held
+	// application ends before the reader's Run waits for it.
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	d.worker(t, "a")
+	d.worker(t, "b")
+	if _, err := d.cl.Call("POST", "/api/agents/b/exec", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	ended := sp.iteration(t, 0)
+	d.awaitEnd(t, ended)
+	if _, err := d.cl.Call("POST", "/api/agents/a/exec", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("no drain applied the end of %s", ended)
+	}
+	started := sp.iteration(t, 1)
+	if call := d.prepared(t, started); call.req.Agent != "a" {
+		t.Fatalf("iteration %s is of %q; want a's", started, call.req.Agent)
+	}
+	if status := d.value(t, `SELECT status FROM iterations WHERE id = ?`, started); status != "running" {
+		t.Fatalf("a's iteration %s is %q while the reconcile is held; want running", started, status)
+	}
+	saved := `SELECT CASE WHEN c.seq >= e.seq THEN 'saved' ELSE 'behind' END FROM task_event_cursor c, module_events e
+		WHERE c.name = 'iteration' AND e.type = ? AND json_extract(e.data, '$.iteration') = ?`
+	if got := d.value(t, saved, modproto.EventIterationFinished, ended); got == "saved" {
+		t.Fatalf("the cursor is past the end of %s while its reconcile is held", ended)
+	}
+	releaseOnce.Do(func() { close(release) })
+	if !testutil.WaitFor(20*time.Second, func() bool {
+		return d.value(t, saved, modproto.EventIterationFinished, ended) == "saved"
+	}) {
+		t.Fatalf("the end of %s was not saved after the release", ended)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := slices.Index(completed, "b "+ended); n < 0 || slices.Contains(completed[n+1:], "b "+ended) {
+		t.Fatalf("Completed calls = %q; want the end of %s once", completed, ended)
 	}
 }
 

@@ -28,6 +28,7 @@ import (
 // stopped first.
 func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *taskParts, pl *pluginParts) (stop func(), err error) {
 	events := newIterationEvents(tk, proc.log)
+	events.Completed = heldCompleted(events.Completed, proc.beforeIterationCompleted)
 	// An agent's Goal selection in the middle of an iteration (POST
 	// /tools/goal/set) sets the iteration's focus through the module's core
 	// client, bound below before the module serves.
@@ -138,8 +139,10 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 // the dispatcher. Completed reconciles inline but never calls the module
 // back: the Goal letter it sends reaches the core, and the core's wake of
 // the engine is a signal, so a drain of the next preparation waits for it
-// instead of running inside it, and gives up at its own deadline
-// (tasksmodule.Preparer) when the reconcile is slow.
+// instead of running inside it. When the reconcile is slow, the drain returns
+// at its own deadline (tasksmodule.Preparer) and the application goes on in
+// the background under the reader's lifetime, the context of Run; Run, which
+// the "workers" step waits for, waits for it before it returns.
 func newIterationEvents(tk *taskParts, log *slog.Logger) *tasksmodule.IterationEvents {
 	return &tasksmodule.IterationEvents{
 		Cursor:    tk.service,
@@ -180,17 +183,36 @@ func guardedDrain(drain, before func(context.Context) error) func(context.Contex
 	}
 }
 
-// observedPrepare is prepare, with observe called after each call when it is
-// set (Options.onPrepare).
+// heldCompleted is completed, after before when it is set
+// (Options.beforeIterationCompleted).
+func heldCompleted(completed, before func(agent, iterationID string)) func(agent, iterationID string) {
+	if before == nil {
+		return completed
+	}
+	return func(agent, iterationID string) {
+		before(agent, iterationID)
+		completed(agent, iterationID)
+	}
+}
+
+// observedPrepare is prepare, with before called before each call and
+// observe after it when they are set (Options.beforePrepare,
+// Options.onPrepare).
 func observedPrepare(prepare func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error),
+	before func(modproto.IterationPrepareRequest),
 	observe func(modproto.IterationPrepareRequest, modproto.IterationPrepareResponse, bool, error),
 ) func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
-	if observe == nil {
+	if before == nil && observe == nil {
 		return prepare
 	}
 	return func(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		if before != nil {
+			before(req)
+		}
 		resp, handled, err := prepare(ctx, req)
-		observe(req, resp, handled, err)
+		if observe != nil {
+			observe(req, resp, handled, err)
+		}
 		return resp, handled, err
 	}
 }

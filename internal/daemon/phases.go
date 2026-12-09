@@ -75,6 +75,9 @@ type process struct {
 	beforeLimitsSync func(context.Context)
 	// beforeDrain is Options.beforeDrain, a test-only seam.
 	beforeDrain func(context.Context) error
+	// beforeIterationCompleted is Options.beforeIterationCompleted, a
+	// test-only seam.
+	beforeIterationCompleted func(agent, iterationID string)
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -174,7 +177,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		}
 	}
 	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule,
-		beforeLimitsSync: o.beforeLimitsSync, beforeDrain: o.beforeDrain}, nil
+		beforeLimitsSync: o.beforeLimitsSync, beforeDrain: o.beforeDrain, beforeIterationCompleted: o.beforeIterationCompleted}, nil
 }
 
 // daemonExeDir is the directory of the daemon executable, where it finds
@@ -710,7 +713,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		ExternalPlugins:   plugins.ResolveEnabledInstalledMetadata(p.PluginsDir(), pl.store),
 		Spawner:           o.Spawner,
 		OnIterationClose:  onIterationClose,
-		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.onPrepare),
+		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.beforePrepare, o.onPrepare),
 		TidyMail:          pl.host.TidyMail,
 		PromptHint:        c.mail.PromptHint,
 		AuditFor:          func(a string) loop.Recorder { return c.audit.For(a) },

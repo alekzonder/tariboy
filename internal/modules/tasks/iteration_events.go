@@ -39,9 +39,19 @@ type EventCursor interface {
 // Run follows the log in the background; Drain applies what is pending now.
 // Both share one cursor under one lock held across every application, so an
 // event is applied once by this reader and in sequence order, whichever of
-// them reads it. Each waits for the lock only while its context lasts. The saved cursor only moves forward. An event whose save
-// failed is applied again by the next reader after a restart; recording the
-// same end twice counts one idle iteration (tasks.RecordIterationEnd).
+// them reads it. Each waits for the lock only while its context lasts.
+//
+// A drain's context bounds only its wait: once it holds the lock, the
+// application runs in a goroutine that owns the lock, under the reader's
+// lifetime (the context Run was started with; context.Background() before
+// Run starts), and a drain whose context ends first returns while the
+// application goes on. At most one application runs at a time; Run, before
+// it returns, waits for the one in flight.
+//
+// The saved cursor only moves forward. An event whose save failed, or whose
+// End saw the reader's lifetime end, is applied again by the next reader
+// after a restart; recording the same end twice counts one idle iteration
+// (tasks.RecordIterationEnd).
 type IterationEvents struct {
 	Core   modkit.Core
 	Cursor EventCursor
@@ -61,7 +71,10 @@ type IterationEvents struct {
 	// end with its context. lockOnce makes it.
 	lock     chan struct{}
 	lockOnce sync.Once
-	loaded   bool
+	// life is the context Run was started with; nil before Run starts.
+	lifeMu sync.Mutex
+	life   context.Context
+	loaded bool
 	// applied is the last event applied; saved the last one stored.
 	applied, saved int64
 }
@@ -70,12 +83,57 @@ type IterationEvents struct {
 // empty read. It returns the error of a read; an error of End is logged.
 // An expired cursor is returned as the read's error: Run resyncs it. When ctx
 // ends before the lock is free, Drain returns an error wrapping ctx.Err() and
-// has applied nothing; when it ends inside End, the event is not saved and
-// the next reader applies it again.
+// has applied nothing.
+//
+// Once Drain holds the lock, the application runs in a goroutine under the
+// reader's lifetime, not under ctx: when ctx ends first, Drain returns an
+// error wrapping ctx.Err() and the application goes on, each event once and
+// in order, the cursor saved after each; it logs an error it meets then. When
+// the lifetime ends inside End, the event is not saved and the next reader
+// applies it again.
 func (p *IterationEvents) Drain(ctx context.Context) error {
 	if err := p.acquire(ctx); err != nil {
 		return err
 	}
+	life := p.lifetime()
+	// mu orders the hand-off: the result goes to a Drain still waiting, or
+	// to the log once it has left. done is buffered, so the goroutine never
+	// waits for a reader.
+	var mu sync.Mutex
+	left := false
+	done := make(chan error, 1)
+	go func() {
+		err := p.drainHeld(life)
+		mu.Lock()
+		defer mu.Unlock()
+		if !left {
+			done <- err
+			return
+		}
+		if err != nil && life.Err() == nil {
+			p.logger().Warn("apply iteration events", "err", err)
+		}
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	select {
+	case err := <-done:
+		return err
+	default:
+	}
+	left = true
+	return fmt.Errorf("apply the iteration events; they go on in the background: %w", ctx.Err())
+}
+
+// drainHeld is the body of Drain under the lock it took: it reads with no
+// wait and applies until an empty read, then frees the lock, also when it
+// panics.
+func (p *IterationEvents) drainHeld(ctx context.Context) error {
 	defer p.release()
 	if err := p.loadLocked(); err != nil {
 		return err
@@ -96,9 +154,28 @@ func (p *IterationEvents) Drain(ctx context.Context) error {
 	}
 }
 
+// lifetime is the context a drain's application runs under: the one Run was
+// started with, or context.Background() before Run starts.
+func (p *IterationEvents) lifetime() context.Context {
+	p.lifeMu.Lock()
+	defer p.lifeMu.Unlock()
+	if p.life == nil {
+		return context.Background()
+	}
+	return p.life
+}
+
 // Run follows the log until ctx ends. It returns only an error of loading
-// the cursor.
+// the cursor. ctx is the reader's lifetime: the applications of later drains
+// run under it. Before it returns, Run waits for the application in flight,
+// so a caller that waits for Run knows no application touches the store
+// afterwards but one a later drain starts, which ends at once on the ended
+// lifetime.
 func (p *IterationEvents) Run(ctx context.Context) error {
+	p.lifeMu.Lock()
+	p.life = ctx
+	p.lifeMu.Unlock()
+	defer p.waitIdle()
 	load := func() (int64, error) {
 		if err := p.acquire(ctx); err != nil {
 			return 0, err
@@ -151,6 +228,13 @@ func (p *IterationEvents) acquire(ctx context.Context) error {
 
 // release frees the lock acquire took.
 func (p *IterationEvents) release() { <-p.lock }
+
+// waitIdle waits until no application holds the lock.
+func (p *IterationEvents) waitIdle() {
+	if err := p.acquire(context.Background()); err == nil {
+		p.release()
+	}
+}
 
 // loadLocked reads the saved cursor once.
 func (p *IterationEvents) loadLocked() error {

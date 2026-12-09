@@ -1049,8 +1049,13 @@ func (s *Store) MarkIterationTimeoutTriggered(agentName, id, expectedDeadline, a
 // UpdateIteration updates the mutable result fields of an iteration. It does
 // not touch done_flag, which is owned exclusively by SetIterationDone, nor
 // prompt_path, which is owned exclusively by SetIterationPromptPath. Passing
-// an Iteration with those fields unset (as engine.go does) must never clobber
-// values written by those setters.
+// an Iteration with those fields unset must never clobber values written by
+// those setters.
+//
+// Tests only: no production code calls it. It writes no event, so a terminal
+// status written here reaches no reader of iteration.finished; production
+// ends an iteration through FinalizeRunningIteration, or creates it terminal
+// with CreateIteration, which write the event in the same transaction.
 func (s *Store) UpdateIteration(it Iteration) error {
 	res, err := s.db.Exec(`UPDATE iterations SET status=?, ended_at=?, exit_code=?,
 		cpu_ms=?, mem_peak_kb=? WHERE id=?`,

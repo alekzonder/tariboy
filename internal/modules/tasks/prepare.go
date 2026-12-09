@@ -64,8 +64,9 @@ type Preparer struct {
 // drainTimeout bounds each drain of a mail.tidy or a preparation: half of
 // the mail.tidy limit. The reader applies one event at a time under its
 // lock, and the Goal reconcile of an end may hold it for a while; past this
-// deadline the answer goes on without the drain, and the events it did not
-// apply are applied by the next reader.
+// deadline the answer goes on without the drain. What the drain started to
+// apply goes on in the background (IterationEvents.Drain), and the next
+// drains wait for it within their own deadline.
 const drainTimeout = 5 * time.Second
 
 // prepared is what a preparation decided: the Goal, the focus key, whether
