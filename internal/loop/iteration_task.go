@@ -2,11 +2,13 @@ package loop
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 // maxPrepareLetters bounds the open letters iteration.prepare gets: the
@@ -15,23 +17,10 @@ import (
 // letters in render order are the ones an iteration renders.
 const maxPrepareLetters = 500
 
-// onlyMailUnreachable reports whether err is an unreachable core and nothing
-// else: every error a join holds, at any depth, is unreachable.
-func onlyMailUnreachable(err error) bool {
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		errs := joined.Unwrap()
-		for _, e := range errs {
-			if !onlyMailUnreachable(e) {
-				return false
-			}
-		}
-		return len(errs) > 0
-	}
-	return tasks.MailUnreachable(err)
-}
-
-// askPrepare asks iteration.prepare what the iteration works on and stores
-// the answer in in. Without a hook or a provider in keeps the request
+// askPrepare asks mail.tidy, then iteration.prepare what the iteration works
+// on, and stores the answer in in. The tidy comes before the open letters are
+// read: the module applies the end of the agent's previous iteration there,
+// so a letter that end closed is not sent and one its Goal reconcile sent is. Without a hook or a provider in keeps the request
 // iteration readPrepareInputs set. The call is bounded by prepareTimeout,
 // by default the same limit the host applies to the hook: the loop keeps its
 // own bound so it does not depend on the host's.
@@ -40,6 +29,7 @@ func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID stri
 		return nil
 	}
 	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC()}
+	tidyMail(ctx, r.cfg.TidyMail, r.cfg.Logger, agentName)
 	req.Letters, req.LettersKnown = r.prepareLetters(agentName)
 	timeout := r.prepareTimeout
 	if timeout <= 0 {
@@ -64,6 +54,22 @@ func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID stri
 		r.cfg.GoalRead(agentName, iterationID, in.focus.Key, req.At)
 	}
 	return nil
+}
+
+// tidyMail asks mail.tidy to close the agent's letters that are no work of
+// it now. A failure is logged and the caller goes on: at Debug when the
+// provider is not running, which is reported elsewhere, at Warn otherwise.
+func tidyMail(ctx context.Context, tidy func(context.Context, string) (bool, error), log *slog.Logger, agentName string) {
+	if tidy == nil {
+		return
+	}
+	if _, err := tidy(ctx, agentName); err != nil {
+		level := slog.LevelWarn
+		if errors.Is(err, plugins.ErrNotRunning) {
+			level = slog.LevelDebug
+		}
+		log.Log(context.Background(), level, "tidy mail", "agent", agentName, "err", err)
+	}
 }
 
 // prepareLetters is the open letters of agent for iteration.prepare in render

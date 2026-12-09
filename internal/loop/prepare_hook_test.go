@@ -594,6 +594,70 @@ func TestPrepareHookErrorFailsTheIterationBeforeThePrompt(t *testing.T) {
 	}
 }
 
+// The preparation asks mail.tidy once before it reads the open letters for
+// iteration.prepare: a letter the tidy closed is not in the request, and one
+// it sent is (the module applies the previous iteration's end there).
+func TestPrepareHookTidiesTheMailBeforeTheLettersAreRead(t *testing.T) {
+	t.Parallel()
+	f := newHookFixture(t, 1)
+	closed := f.send(mail.Letter{Body: "closed by the tidy", Data: aboutTask("DEV-1")})
+	var sent mail.Letter
+	var asked []string
+	f.r.cfg.TidyMail = func(_ context.Context, agentName string) (bool, error) {
+		asked = append(asked, agentName)
+		if _, err := f.mail.Close("agent:alice", closed.ID, "iteration-end:alice-0"); err != nil {
+			t.Error(err)
+		}
+		sent = f.send(mail.Letter{Body: "sent by the tidy", Data: aboutTask("DEV-2")})
+		return true, nil
+	}
+	f.prepared()
+	if strings.Join(asked, ",") != "alice" {
+		t.Fatalf("tidy asked = %v; want alice once", asked)
+	}
+	req := f.requests()[0]
+	if len(req.Letters) != 1 || req.Letters[0].ID != sent.ID {
+		t.Fatalf("letters = %+v; want only %s, the letter the tidy sent", req.Letters, sent.ID)
+	}
+}
+
+// A failed mail.tidy of the preparation is logged as the peek's is (Warn;
+// Debug for a module that is not running) and the preparation goes on. A
+// bare image asks nothing.
+func TestPrepareHookTidyMailFailures(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		err     error
+		wantLog string
+	}{
+		{"refused", errors.New("core answered 403"), "level=WARN msg=\"tidy mail\""},
+		{"not running", fmt.Errorf("module tasks hook mail.tidy: %w", plugins.ErrNotRunning), "level=DEBUG msg=\"tidy mail\""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newHookFixture(t, 1)
+			f.r.cfg.TidyMail = func(context.Context, string) (bool, error) { return true, tt.err }
+			f.prepared()
+			if n := len(f.requests()); n != 1 {
+				t.Fatalf("requests = %d; the preparation goes on after a failed tidy", n)
+			}
+			logs := f.logs.String()
+			if strings.Count(logs, "msg=\"tidy mail\"") != 1 || !strings.Contains(logs, tt.wantLog) || !strings.Contains(logs, "agent=alice") {
+				t.Fatalf("logs = %s; want %s once", logs, tt.wantLog)
+			}
+		})
+	}
+	f := newHookFixture(t, 1)
+	f.ag.ImageRef = image.BareRef.String()
+	tidies := 0
+	f.r.cfg.TidyMail = func(context.Context, string) (bool, error) { tidies++; return true, nil }
+	f.prepared()
+	if tidies != 0 {
+		t.Fatalf("tidies = %d; a bare image asks no hook", tidies)
+	}
+}
+
 // The peek's mail.tidy: an error is logged at Warn and the count goes on; a
 // provider that is not running is logged at Debug (it is reported
 // elsewhere); no provider, or no hook, is silent.

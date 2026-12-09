@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
@@ -180,8 +181,9 @@ func TestRecoverStaleKillCASLossPreservesSuccessorSocket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	completed := 0
-	m.cfg.IterationCompleted = func(string, string) { completed++ }
+	// The memory holds the focus of the iteration; only the writer whose
+	// terminal write committed (here the engine) makes it forget it.
+	m.noteIterationGoal(li.Agent, li.ID, "K", time.Now())
 
 	if err := m.recoverStaleKill(li.Agent, li.ID, &runtime{}, l, errors.New("shim unreachable")); err != nil {
 		t.Fatal(err)
@@ -193,8 +195,8 @@ func TestRecoverStaleKillCASLossPreservesSuccessorSocket(t *testing.T) {
 	if string(got) != successor {
 		t.Fatalf("successor shim socket = %q, want %q", got, successor)
 	}
-	if completed != 0 {
-		t.Fatalf("stale-kill CAS loser emitted %d completions, want 0", completed)
+	if key, ok := m.iterationTask(li.Agent, li.ID); !ok || key != "K" {
+		t.Fatalf("stale-kill CAS loser made the memory forget the iteration (%q, %v)", key, ok)
 	}
 }
 

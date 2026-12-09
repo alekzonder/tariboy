@@ -41,14 +41,21 @@ type PrepareTasks interface {
 // Goal read, the task choice from the open letters, the lease labels and the
 // slot texts.
 //
-// The only writes of a preparation are the reconcile Goals.Current commits
-// and the close of stale letters through the core, made after that commit;
-// a dry run writes nothing and calls no core.
+// Before it answers mail.tidy or a preparation, it applies the iteration
+// events pending in the core's log (Drain), so the end of the agent's
+// previous iteration is applied before the core reads its letters.
+//
+// The only writes of a preparation are the applied events, the reconcile
+// Goals.Current commits and the close of stale letters through the core,
+// made after that commit; a dry run writes nothing and calls no core.
 type Preparer struct {
 	Goals    GoalSource
 	Tasks    PrepareTasks
 	Workflow InstructionFiles // the workflow image store; may be nil
-	Log      *slog.Logger     // nil means slog.Default()
+	// Drain applies the pending iteration events (IterationEvents.Drain);
+	// nil drains nothing.
+	Drain func(context.Context) error
+	Log   *slog.Logger // nil means slog.Default()
 }
 
 // prepared is what a preparation decided: the Goal, the focus key, whether
@@ -64,6 +71,9 @@ type prepared struct {
 
 // Prepare answers iteration.prepare for req.Agent.
 func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, error) {
+	if !req.DryRun {
+		p.drain(ctx)
+	}
 	in, err := p.readGoal(req)
 	if err != nil {
 		return modproto.IterationPrepareResponse{}, err
@@ -87,12 +97,13 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 	}, nil
 }
 
-// Tidy answers mail.tidy: it closes the agent's stale task notices and
-// reports how many it closed. A failed close is logged as the stale close of
-// a preparation is (logStaleClose). A core it cannot reach (at startup,
-// before the module API serves) answers nothing closed; another error is the
-// answer.
+// Tidy answers mail.tidy: it applies the pending iteration events, then
+// closes the agent's stale task notices and reports how many it closed. A
+// failed close is logged as the stale close of a preparation is
+// (logStaleClose). A core it cannot reach (at startup, before the module API
+// serves) answers nothing closed; another error is the answer.
 func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
+	p.drain(ctx)
 	n, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent)
 	if err != nil {
 		p.logStaleClose(req.Agent, err)
@@ -102,6 +113,22 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 		return modproto.MailTidyResponse{}, err
 	}
 	return modproto.MailTidyResponse{Closed: n}, nil
+}
+
+// drain applies the pending iteration events. A failed read is logged and
+// the answer goes on without it: at Debug when the core is unreachable (at
+// startup, before the module API serves), at Warn otherwise.
+func (p *Preparer) drain(ctx context.Context) {
+	if p.Drain == nil {
+		return
+	}
+	if err := p.Drain(ctx); err != nil {
+		level := slog.LevelWarn
+		if tasks.MailUnreachable(err) {
+			level = slog.LevelDebug
+		}
+		p.log().Log(context.Background(), level, "drain iteration events", "err", err)
+	}
 }
 
 func (p *Preparer) log() *slog.Logger {

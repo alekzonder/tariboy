@@ -1,7 +1,6 @@
 package loop
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,131 +20,42 @@ import (
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-func TestManagerReportsTheIterationEndBeforeTheGoalWake(t *testing.T) {
+// The runner the manager builds asks mail.tidy, through the manager's own
+// hook, before it reads the letters of a preparation.
+func TestManagerPassesTidyMailToItsRunners(t *testing.T) {
 	t.Parallel()
-	start := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
-	finish := start.Add(5 * time.Minute)
-	var calls []string
-	var ends []tasks.IterationEnd
-	m := NewManager(ManagerConfig{
-		Clock: func() time.Time { return finish },
-		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		RecordIterationEnd: func(_ context.Context, end tasks.IterationEnd) error {
-			calls = append(calls, "end")
-			ends = append(ends, end)
-			return errors.New("logged, not fatal")
-		},
-		IterationCompleted: func(string, string) { calls = append(calls, "completed") },
-	})
+	var asked []string
+	m := NewManager(ManagerConfig{TidyMail: func(_ context.Context, agentName string) (bool, error) {
+		asked = append(asked, agentName)
+		return true, nil
+	}})
 	runner := m.runnerFor(agent.Agent{}).(*ShimRunner)
-	runner.cfg.GoalRead("alice", "alice-1", "DEV-1", start)
-
-	m.iterationCompleted("alice", "alice-1")
-	want := tasks.IterationEnd{Agent: "alice", IterationID: "alice-1", GoalTaskKey: "DEV-1", StartedAt: start, FinishedAt: finish}
-	if strings.Join(calls, ",") != "end,completed" || len(ends) != 1 || ends[0] != want {
-		t.Fatalf("calls = %v ends = %#v; want the end %#v before the goal wake", calls, ends, want)
+	if runner.cfg.TidyMail == nil {
+		t.Fatal("the runner has no TidyMail")
 	}
-	// The Goal is reported once: another completion of the same iteration, or
-	// of an iteration the runner did not prepare, ran with no known Goal.
-	m.iterationCompleted("alice", "alice-1")
-	runner.cfg.GoalRead("alice", "alice-2", "DEV-1", start)
-	m.iterationCompleted("alice", "alice-3")
-	if len(ends) != 3 || ends[1].GoalTaskKey != "" || ends[2].GoalTaskKey != "" || ends[2].IterationID != "alice-3" {
-		t.Fatalf("ends = %#v", ends)
+	if _, err := runner.cfg.TidyMail(context.Background(), "alice"); err != nil || strings.Join(asked, ",") != "alice" {
+		t.Fatalf("tidy = %v, asked %v; want the manager's hook", err, asked)
 	}
 }
 
-func TestManagerReportsAHarnessErrorAsAHarnessErrorEnd(t *testing.T) {
+// After the terminal write of an iteration committed, the focus memory
+// forgets it; an entry of another iteration of the agent stays.
+func TestIterationFinishedForgetsTheFocusOfThatIteration(t *testing.T) {
 	t.Parallel()
-	start := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
-	var ends []tasks.IterationEnd
-	completed := 0
-	m := NewManager(ManagerConfig{
-		Clock: func() time.Time { return start.Add(time.Minute) },
-		RecordIterationEnd: func(_ context.Context, end tasks.IterationEnd) error {
-			ends = append(ends, end)
-			return nil
-		},
-		IterationCompleted: func(string, string) { completed++ },
-	})
-	st := &stubIterationStore{it: agent.Iteration{ID: "alice-1", Agent: "alice", Status: "harness_error"}}
-	m.cfg.iterationStore = st
-	m.noteIterationGoal("alice", "alice-1", "DEV-1", start)
-	m.iterationCompleted("alice", "alice-1")
-	// The end closes the Goal letter the harness never handled, so it does not
-	// block the next Goal delivery; it is not an idle iteration.
-	if len(ends) != 1 || !ends[0].HarnessError || ends[0].GoalTaskKey != "DEV-1" || completed != 1 {
-		t.Fatalf("ends = %#v completed %d; want one harness-error end", ends, completed)
+	m := NewManager(ManagerConfig{})
+	m.noteIterationGoal("alice", "alice-2", "DEV-1", time.Now())
+	m.iterationFinished("alice", "alice-1")
+	if key, ok := m.iterationTask("alice", "alice-2"); !ok || key != "DEV-1" {
+		t.Fatalf("memory = %q, %v; the end of another iteration removed it", key, ok)
 	}
-	st.it = agent.Iteration{ID: "alice-2", Agent: "alice", Status: "done"}
-	m.noteIterationGoal("alice", "alice-2", "DEV-1", start)
-	m.iterationCompleted("alice", "alice-2")
-	if len(ends) != 2 || ends[1].IterationID != "alice-2" || ends[1].HarnessError {
-		t.Fatalf("ends = %#v", ends)
+	m.iterationFinished("alice", "alice-2")
+	if _, ok := m.iterationTask("alice", "alice-2"); ok {
+		t.Fatal("the memory still holds a finished iteration")
 	}
 }
-
-func TestManagerReportsAGoalSelectedDuringTheIteration(t *testing.T) {
-	t.Parallel()
-	start := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
-	var ends []tasks.IterationEnd
-	m := NewManager(ManagerConfig{
-		Clock: func() time.Time { return start.Add(time.Minute) },
-		RecordIterationEnd: func(_ context.Context, end tasks.IterationEnd) error {
-			ends = append(ends, end)
-			return nil
-		},
-	})
-	m.noteIterationGoal("alice", "alice-1", "", start)
-	m.noteSelectedGoal("alice", "alice-1", "DEV-2")
-	// A Goal already attached is not replaced.
-	m.noteSelectedGoal("alice", "alice-1", "DEV-3")
-	m.iterationCompleted("alice", "alice-1")
-	if len(ends) != 1 || ends[0].GoalTaskKey != "DEV-2" || !ends[0].StartedAt.Equal(start) {
-		t.Fatalf("ends = %#v", ends)
-	}
-}
-
-// An iteration end whose close could not reach the core is logged at Debug;
-// any other error, even beside an unreachable core, at Warn.
-func TestManagerLogsAnUnreachableCoreAtIterationEndAtDebug(t *testing.T) {
-	t.Parallel()
-	unreachable := fmt.Errorf("close the notices of iteration alice-1: %w", unreachableErr{})
-	for _, tc := range []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"unreachable", errors.Join(unreachable), "level=DEBUG"},
-		{"refused", errors.New("core answered 403"), "level=WARN"},
-		{"unreachable and a real error", errors.Join(unreachable, errors.New("database is locked")), "level=WARN"},
-	} {
-		var buf bytes.Buffer
-		m := NewManager(ManagerConfig{
-			Clock: time.Now,
-			Log:   slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
-			RecordIterationEnd: func(context.Context, tasks.IterationEnd) error {
-				return tc.err
-			},
-		})
-		m.noteIterationGoal("alice", "alice-1", "DEV-1", time.Now())
-		m.recordIterationEnd("alice", "alice-1")
-		if !strings.Contains(buf.String(), "record iteration end") || !strings.Contains(buf.String(), tc.want) {
-			t.Errorf("%s: log = %q; want %s", tc.name, buf.String(), tc.want)
-		}
-	}
-}
-
-// unreachableErr is an error of a core that is not listening, as the module
-// SDK reports it.
-type unreachableErr struct{}
-
-func (unreachableErr) Error() string         { return "core unreachable" }
-func (unreachableErr) CoreUnreachable() bool { return true }
 
 // finishedEvent is one iteration.finished event as the log holds it.
 type finishedEvent struct {
@@ -178,6 +87,19 @@ func finishedEvents(t *testing.T, s *store.Store) []finishedEvent {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// finishedStatuses is the statuses of the iteration.finished events of
+// iteration id, joined by commas: one terminal write gives one status.
+func finishedStatuses(t *testing.T, s *store.Store, id string) string {
+	t.Helper()
+	var out []string
+	for _, e := range finishedEvents(t, s) {
+		if e.data.Iteration == id {
+			out = append(out, e.data.Status)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // awaitFinishedEvent waits for the iteration.finished event of iteration id.
@@ -239,19 +161,12 @@ func (r *focusRunner) first() string {
 }
 
 // runFocused runs one manual iteration of a new agent through the manager and
-// returns its iteration.finished event, its row and the recorded Goal reports.
-func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration, []tasks.IterationEnd) {
+// returns its iteration.finished event and its row. Once the terminal write
+// committed, the focus memory forgot the iteration.
+func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration) {
 	t.Helper()
 	m, as, _, s := newManager(t, r)
 	r.m = m
-	var mu sync.Mutex
-	var ends []tasks.IterationEnd
-	m.cfg.RecordIterationEnd = func(_ context.Context, end tasks.IterationEnd) error {
-		mu.Lock()
-		ends = append(ends, end)
-		mu.Unlock()
-		return nil
-	}
 	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -264,54 +179,42 @@ func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration, [
 		t.Fatal("the iteration did not reach the runner")
 	}
 	ev := awaitFinishedEvent(t, s, id)
-	if !testutil.WaitFor(5*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(ends) > 0 }) {
-		t.Fatal("the iteration end was not recorded")
+	if !testutil.WaitFor(5*time.Second, func() bool { _, ok := m.iterationTask("smoke", id); return !ok }) {
+		t.Fatalf("the focus memory still holds %s after its end", id)
 	}
 	it, err := as.GetIteration("smoke", id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	return ev, it, slices.Clone(ends)
+	return ev, it
 }
 
 func TestIterationFinishedEventCarriesTheFocus(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 10, 0, 0, 123456789, time.UTC)
-	ev, it, ends := runFocused(t, &focusRunner{key: "K", at: at, outcome: Outcome{Status: "done", DoneFlag: true}})
+	ev, it := runFocused(t, &focusRunner{key: "K", at: at, outcome: Outcome{Status: "done", DoneFlag: true}})
 	want := modproto.IterationFinished{Iteration: it.ID, FocusKey: "K", PreparedAt: "2026-12-09T10:00:00.123456789Z",
 		FinishedAt: it.EndedAt, Status: "done"}
 	if ev.agent != "smoke" || ev.data != want {
 		t.Fatalf("event = %+v, want agent smoke and %+v", ev, want)
-	}
-	// The direct report stays until the module reads the event.
-	if len(ends) != 1 || ends[0].GoalTaskKey != "K" || !ends[0].StartedAt.Equal(at) {
-		t.Fatalf("recorded ends = %+v", ends)
 	}
 }
 
 func TestIterationFinishedEventCarriesAGoalSelectedMidIteration(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	ev, _, ends := runFocused(t, &focusRunner{at: at, selected: "DEV-2", outcome: Outcome{Status: "done", DoneFlag: true}})
+	ev, _ := runFocused(t, &focusRunner{at: at, selected: "DEV-2", outcome: Outcome{Status: "done", DoneFlag: true}})
 	if ev.data.FocusKey != "DEV-2" || ev.data.Status != "done" {
 		t.Fatalf("event = %+v, want the selected focus DEV-2", ev)
-	}
-	if len(ends) != 1 || ends[0].GoalTaskKey != "DEV-2" {
-		t.Fatalf("recorded ends = %+v", ends)
 	}
 }
 
 func TestIterationFinishedEventOfARunnerError(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	ev, it, ends := runFocused(t, &focusRunner{key: "K", at: at, err: errors.New("harness did not start")})
+	ev, it := runFocused(t, &focusRunner{key: "K", at: at, err: errors.New("harness did not start")})
 	if ev.data.FocusKey != "K" || ev.data.Status != "harness_error" || ev.data.FinishedAt != it.EndedAt {
 		t.Fatalf("event = %+v, row %+v; want harness_error with the focus K", ev, it)
-	}
-	if len(ends) != 1 || !ends[0].HarnessError || ends[0].GoalTaskKey != "K" {
-		t.Fatalf("recorded ends = %+v", ends)
 	}
 }
 
@@ -339,7 +242,8 @@ func TestIterationFinishedEventOfAManualCollision(t *testing.T) {
 
 // The manager's own terminal writes (an adopted iteration's result, a shim
 // that vanished, the stale-shim kill) carry the focus the memory holds for
-// that iteration id, or none.
+// that iteration id, or none; after the commit the memory forgot that
+// iteration and kept an entry of another.
 func TestIterationFinishedEventOfAManagerFinalization(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
@@ -379,6 +283,12 @@ func TestIterationFinishedEventOfAManagerFinalization(t *testing.T) {
 				if len(ev) != 1 || ev[0].agent != "smoke" || ev[0].data.Iteration != want.Iteration ||
 					ev[0].data.FocusKey != want.FocusKey || ev[0].data.PreparedAt != want.PreparedAt {
 					t.Fatalf("events = %+v, want one with %+v", ev, want)
+				}
+				if _, ok := m.iterationTask("smoke", "it-1"); ok {
+					t.Fatal("the memory still holds it-1 after its terminal write")
+				}
+				if key, ok := m.iterationTask("smoke", "it-0"); !remembered && (!ok || key != "OLD") {
+					t.Fatalf("memory of it-0 = %q, %v; the end of it-1 removed it", key, ok)
 				}
 			})
 		}

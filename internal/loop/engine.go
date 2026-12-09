@@ -206,8 +206,9 @@ func (e *Engine) recordAudit(typ, source, iterationID string, data map[string]an
 // retry errors from it.
 func (e *Engine) SetOnIterationClose(fn func(agent, iterationID string)) { e.onClose = fn }
 
-// SetIterationCompleted installs the durable continuation hook used after a
-// terminal iteration row is finalized. Nil disables it.
+// SetIterationCompleted installs the hook run once after the terminal write
+// of an iteration row committed (Manager.iterationFinished: the focus memory
+// forgets the iteration). Nil disables it.
 func (e *Engine) SetIterationCompleted(fn func(agent, iterationID string)) {
 	e.iterationCompleted = fn
 }

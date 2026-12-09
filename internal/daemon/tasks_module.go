@@ -27,17 +27,21 @@ import (
 // and waits for it. An error is a daemon start error; what was started is
 // stopped first.
 func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *taskParts, pl *pluginParts) (stop func(), err error) {
+	events := newIterationEvents(tk, proc.log)
 	m := tasksmodule.New(tasksmodule.Config{
 		Version: version.Version,
 		Control: tk.service,
 		Letters: tk.service,
 		Events:  tk.hub,
 		Ledger:  tk.mailroom,
-		// The hooks of an iteration's start: the loop asks iteration.prepare
-		// before each iteration and mail.tidy before each message peek, and
-		// the prompt preview asks iteration.prepare with dry_run.
-		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store, Log: proc.log},
-		Log:     proc.log,
+		// The hooks of an iteration's start: the loop asks mail.tidy before
+		// each message peek and before the letters of a preparation are
+		// read, then iteration.prepare; the prompt preview asks
+		// iteration.prepare with dry_run. Both apply the pending iteration
+		// events first (a dry run does not).
+		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store,
+			Drain: guardedDrain(events.Drain, proc.beforeDrain), Log: proc.log},
+		Log: proc.log,
 	})
 	manifest, err := plugins.ManifestOf(m.FullManifest())
 	if err != nil {
@@ -50,7 +54,12 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// The notification publisher and the Goal reconciler send as the module,
 	// and the task service registers its budgets, from now on; until the
 	// module API listens, their calls find it unreachable and are repeated.
-	tk.mailroom.bind(modkit.NewClient(env.DaemonSocket, env.Token))
+	core := modkit.NewClient(env.DaemonSocket, env.Token)
+	tk.mailroom.bind(core)
+	// The iteration events are read through the same client; nothing drains
+	// before the module serves, and startWorkers runs the reader later.
+	events.Core = core
+	tk.iterationEvents = events
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -112,6 +121,70 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 	svc := &budgetEventHandler{Service: tk.service, hook: o.budgetEventHook, log: log}
 	if err := tasksmodule.FollowBudgetEvents(ctx, core, svc, log); err != nil {
 		log.Error("task budget events not followed", "err", err)
+	}
+}
+
+// newIterationEvents is the tasks module's reader of the events
+// iteration.finished and agent.changed, without its core client
+// (startTasksModule sets it): the end of an iteration is recorded, then the
+// Goal of the agent is reconciled and the workflow dispatcher woken; a change
+// of an agent, or a cursor the log moved past, wakes the Goal reconciler and
+// the dispatcher. Completed reconciles inline but never calls the module
+// back: the Goal letter it sends reaches the core, and the core's wake of
+// the engine is a signal, so a drain of the next preparation waits for it
+// instead of running inside it.
+func newIterationEvents(tk *taskParts, log *slog.Logger) *tasksmodule.IterationEvents {
+	return &tasksmodule.IterationEvents{
+		Cursor:    tk.service,
+		End:       tk.service.RecordIterationEnd,
+		Completed: tk.goalIterationCompleted,
+		Changed:   tk.goalSignal,
+		Resync:    tk.goalSignal,
+		Log:       log,
+	}
+}
+
+// followIterationEvents runs the reader of the iteration events
+// (newIterationEvents) until ctx ends. It reads through the module's core
+// client; until the module API listens, the reader retries.
+func followIterationEvents(ctx context.Context, o Options, tk *taskParts, log *slog.Logger) {
+	if tk.iterationEvents == nil {
+		log.Error("iteration events not followed: the tasks module did not start")
+		return
+	}
+	if o.beforeIterationEvents != nil {
+		o.beforeIterationEvents(ctx)
+	}
+	if err := tk.iterationEvents.Run(ctx); err != nil {
+		log.Error("iteration events not followed", "err", err)
+	}
+}
+
+// guardedDrain is drain, after before when it is set (Options.beforeDrain).
+func guardedDrain(drain, before func(context.Context) error) func(context.Context) error {
+	if before == nil {
+		return drain
+	}
+	return func(ctx context.Context) error {
+		if err := before(ctx); err != nil {
+			return err
+		}
+		return drain(ctx)
+	}
+}
+
+// observedPrepare is prepare, with observe called after each call when it is
+// set (Options.onPrepare).
+func observedPrepare(prepare func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error),
+	observe func(modproto.IterationPrepareRequest, modproto.IterationPrepareResponse, bool, error),
+) func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+	if observe == nil {
+		return prepare
+	}
+	return func(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		resp, handled, err := prepare(ctx, req)
+		observe(req, resp, handled, err)
+		return resp, handled, err
 	}
 }
 

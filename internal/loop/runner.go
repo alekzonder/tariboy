@@ -449,12 +449,19 @@ type RunnerConfig struct {
 	// iteration with the core's texts, every letter and no labels; an error
 	// fails the preparation.
 	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
+	// TidyMail asks mail.tidy (plugins.Host.TidyMail) to close the agent's
+	// letters that are no work of it now, before the open letters are read
+	// for iteration.prepare: the module applies the end of the agent's
+	// previous iteration there. An error is logged and the letters are read
+	// as they are; nil asks nothing.
+	TidyMail func(ctx context.Context, agent string) (bool, error)
 	// WakeMessages, if set, asks for another message iteration of agent: a
 	// done iteration left letters of other tasks for the next one.
 	WakeMessages func(agent string)
 	// GoalRead, if set, hears the focus key of an iteration whose
 	// preparation a module answered ("" for none) and the moment of the
-	// preparation; the manager reports it when the iteration ends.
+	// preparation; the iteration's terminal write puts it in its
+	// iteration.finished event.
 	GoalRead func(agent, iterationID, key string, at time.Time)
 	// HookCommands, if set, hears the instant mail hook commands an
 	// iteration's harness runs (nil without hooks); the stall probe does not

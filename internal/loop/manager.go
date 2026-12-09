@@ -35,7 +35,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 )
 
@@ -124,14 +123,6 @@ type ManagerConfig struct {
 	// final status is persisted. The daemon wires this to gzip the AI-proxy
 	// transcript (spec §9/§12) without loop importing aiproxy directly.
 	OnIterationClose func(agent, iterationID string)
-	// GoalSignal coalesces agent configuration changes into a goal scan.
-	GoalSignal func()
-	// IterationCompleted requests the next goal wake after terminal persistence.
-	IterationCompleted func(agent, iterationID string)
-	// RecordIterationEnd reports each terminal iteration with the Goal it ran
-	// with, just before IterationCompleted, so a workflow task this iteration
-	// paused is not woken again. An error is logged and changes nothing else.
-	RecordIterationEnd func(context.Context, tasks.IterationEnd) error
 	// PrepareIteration is passed to RunnerConfig.PrepareIteration: the hook
 	// iteration.prepare (plugins.Host.PrepareIteration).
 	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
@@ -184,8 +175,9 @@ type Manager struct {
 	runtimes *agentRuntimes
 	rng      *rand.Rand
 	// goals holds, per agent, the Goal its latest prepared iteration runs
-	// with, until that iteration is reported finished. It is memory only: an
-	// iteration adopted after a daemon restart reports no Goal.
+	// with, until the terminal write of that iteration, whose
+	// iteration.finished event carries it, committed. It is memory only: an
+	// iteration adopted after a daemon restart ends without a Goal.
 	goalsMu sync.Mutex
 	goals   map[string]iterationGoal
 	// stall holds the per-agent hook commands and stall probe cache.
@@ -278,12 +270,6 @@ func NewManager(cfg ManagerConfig) *Manager {
 	return m
 }
 
-func (m *Manager) signalGoals() {
-	if m.cfg.GoalSignal != nil {
-		m.cfg.GoalSignal()
-	}
-}
-
 // noteIterationGoal records the Goal an iteration of agentName runs with, read
 // at readAt when its prompt was assembled; key is "" when it has none.
 func (m *Manager) noteIterationGoal(agentName, iterationID, key string, readAt time.Time) {
@@ -320,7 +306,7 @@ func (m *Manager) noteSelectedGoal(agentName, iterationID, key string) {
 
 // iterationEnd is the focus the memory holds for iteration of agentName and
 // when it was prepared, for the terminal write's iteration.finished event. It
-// leaves the entry in place: recordIterationEnd removes it after the commit.
+// leaves the entry in place: iterationFinished removes it after the commit.
 // An iteration the memory does not hold (adopted after a daemon restart) ends
 // without a focus.
 func (m *Manager) iterationEnd(agentName, iterationID string) agent.IterationEnd {
@@ -333,68 +319,26 @@ func (m *Manager) iterationEnd(agentName, iterationID string) agent.IterationEnd
 	return agent.IterationEnd{FocusKey: goal.key, PreparedAt: goal.readAt}
 }
 
-// agentChanged writes agent.changed for name with the reason, then signals
-// the Goal reconciler. A failed write is logged and changes nothing else: the
-// reconciler's ticker catches up.
+// agentChanged writes agent.changed for name with the reason: the tasks
+// module wakes the Goal reconciler on it. A failed write is logged and
+// changes nothing else: the reconciler's ticker catches up.
 func (m *Manager) agentChanged(name, reason string) {
 	if m.cfg.Store != nil {
 		if err := m.cfg.Store.AppendChanged(name, reason); err != nil {
 			m.logger().Warn("write agent.changed", "agent", name, "reason", reason, "err", err)
 		}
 	}
-	m.signalGoals()
 }
 
-// recordIterationEnd reports a terminal iteration with the Goal it ran with.
-func (m *Manager) recordIterationEnd(agentName, iterationID string) {
+// iterationFinished runs after the terminal write of iteration of agentName
+// committed: the focus memory forgets the iteration, whose iteration.finished
+// event carries its focus from now on. The memory keeps an entry of another
+// iteration.
+func (m *Manager) iterationFinished(agentName, iterationID string) {
 	m.goalsMu.Lock()
-	goal, ok := m.goals[agentName]
-	if ok && goal.iterationID == iterationID {
+	defer m.goalsMu.Unlock()
+	if goal, ok := m.goals[agentName]; ok && goal.iterationID == iterationID {
 		delete(m.goals, agentName)
-	} else {
-		goal = iterationGoal{}
-	}
-	m.goalsMu.Unlock()
-	if m.cfg.RecordIterationEnd == nil {
-		return
-	}
-	end := tasks.IterationEnd{Agent: agentName, IterationID: iterationID, GoalTaskKey: goal.key,
-		StartedAt: goal.readAt, FinishedAt: m.cfg.Clock().UTC()}
-	// A harness that could not be launched or died before producing output
-	// did no work and left none undone: it is not an idle iteration, but its
-	// Goal letter is closed so the Goal reconciler can send it again.
-	end.HarnessError = goal.key != "" && m.iterationStatus(agentName, iterationID) == agent.IterationHarnessError
-	if err := m.cfg.RecordIterationEnd(context.Background(), end); err != nil && m.cfg.Log != nil {
-		// A close that could not reach the core is left to its intent,
-		// which the tasks worker runs once the core serves: not a warning.
-		level := slog.LevelWarn
-		if onlyMailUnreachable(err) {
-			level = slog.LevelDebug
-		}
-		m.cfg.Log.Log(context.Background(), level, "record iteration end",
-			"agent", agentName, "id", iterationID, "goal", goal.key, "err", err)
-	}
-}
-
-// iterationStatus returns the recorded status of an iteration, or "" when it
-// cannot be read.
-func (m *Manager) iterationStatus(agentName, iterationID string) agent.IterationStatus {
-	if m.cfg.iterationStore == nil && m.cfg.Store == nil {
-		return ""
-	}
-	it, err := m.iterations().GetIteration(agentName, iterationID)
-	if err != nil {
-		return ""
-	}
-	return it.Status
-}
-
-// iterationCompleted is the single report of a terminal iteration: the
-// workflow hears of it first, then the Goal reconciler decides the next wake.
-func (m *Manager) iterationCompleted(agentName, iterationID string) {
-	m.recordIterationEnd(agentName, iterationID)
-	if m.cfg.IterationCompleted != nil {
-		m.cfg.IterationCompleted(agentName, iterationID)
 	}
 }
 
@@ -440,7 +384,7 @@ func (m *Manager) runnerFor(ag agent.Agent) IterationRunner {
 		ImgStore: m.cfg.ImgStore, Store: m.cfg.Store, Spawner: m.cfg.Spawner, Clock: m.cfg.Clock,
 		DoneGrace: m.cfg.DoneGrace, Logger: m.cfg.Log, Mail: m.cfg.Mail, Proxy: m.cfg.Proxy, AuditFor: m.cfg.AuditFor,
 		RecordCursorUsage: m.cfg.RecordCursorUsage, CodexApproval: m.cfg.CodexApproval,
-		PrepareIteration: m.cfg.PrepareIteration, GoalRead: m.noteIterationGoal,
+		PrepareIteration: m.cfg.PrepareIteration, TidyMail: m.cfg.TidyMail, GoalRead: m.noteIterationGoal,
 		PromptHint:   m.cfg.PromptHint,
 		WakeMessages: func(agent string) { m.WakeAgents([]string{agent}, WakeMessage) },
 		HookCommands: m.noteHookCommands,
@@ -773,7 +717,7 @@ func (m *Manager) recordAdopted(l agentdir.Layout, li agentdir.LiveIteration, re
 	if m.cfg.Proxy != nil {
 		m.cfg.Proxy.RevokeIteration(li.ID)
 	}
-	m.iterationCompleted(li.Agent, li.ID)
+	m.iterationFinished(li.Agent, li.ID)
 	m.cfg.Log.Info("adopted live iteration", "agent", li.Agent, "id", li.ID, "status", status)
 }
 
@@ -798,7 +742,7 @@ func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIterati
 		m.cfg.Proxy.RevokeIteration(li.ID)
 	}
 	if committed {
-		m.iterationCompleted(li.Agent, li.ID)
+		m.iterationFinished(li.Agent, li.ID)
 	}
 	m.cfg.Log.Warn("adopted iteration abandoned: shim not responding", "agent", li.Agent, "id", li.ID)
 }
@@ -1031,7 +975,7 @@ func (m *Manager) start(ag agent.Agent) error {
 			m.cfg.OnIterationClose(agentName, iterationID)
 		}
 	})
-	engine.SetIterationCompleted(m.iterationCompleted)
+	engine.SetIterationCompleted(m.iterationFinished)
 	engine.SetIterationEnd(m.iterationEnd)
 
 	// Bind the per-agent tools socket SYNCHRONOUSLY before launching the loop.
@@ -1080,20 +1024,10 @@ func (m *Manager) peekMessages(agentName string) (bool, error) {
 }
 
 // tidyMail asks mail.tidy to close the agent's letters that are no work of
-// it now, before the peek counts them. A failure is logged and the letters
-// are counted as they are: at Debug when the provider is not running, which
-// is reported elsewhere, at Warn otherwise.
+// it now, before the peek counts them; a failure is logged (tidyMail) and
+// the letters are counted as they are.
 func (m *Manager) tidyMail(agentName string) {
-	if m.cfg.TidyMail == nil {
-		return
-	}
-	if _, err := m.cfg.TidyMail(context.Background(), agentName); err != nil {
-		level := slog.LevelWarn
-		if errors.Is(err, plugins.ErrNotRunning) {
-			level = slog.LevelDebug
-		}
-		m.cfg.Log.Log(context.Background(), level, "tidy mail", "agent", agentName, "err", err)
-	}
+	tidyMail(context.Background(), m.cfg.TidyMail, m.cfg.Log, agentName)
 }
 
 // Start is the master enable: it turns the whole agent on. It records
@@ -1275,7 +1209,7 @@ func (m *Manager) recoverStaleKill(name, id string, rt *runtime, l agentdir.Layo
 		logCleanup(m.cfg.Log, "remove shim.sock after terminal status", os.Remove(l.ShimSock()), "agent", name, "id", id)
 	}
 	if committed {
-		m.iterationCompleted(name, id)
+		m.iterationFinished(name, id)
 	}
 	m.runtimes.markStaleKill(name, id, rt)
 	m.cfg.Log.Warn("kill recovered unreachable shim", "agent", name, "id", id, "err", rpcErr)
