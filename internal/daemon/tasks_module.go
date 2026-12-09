@@ -33,8 +33,9 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		Letters: tk.service,
 		Events:  tk.hub,
 		Ledger:  tk.mailroom,
-		// The hooks of an iteration's start; the loop does not call them
-		// yet.
+		// The hooks of an iteration's start: the loop asks iteration.prepare
+		// before each iteration and mail.tidy before each message peek, and
+		// the prompt preview asks iteration.prepare with dry_run.
 		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store, Log: proc.log},
 		Log:     proc.log,
 	})

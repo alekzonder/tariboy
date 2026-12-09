@@ -761,6 +761,12 @@ client and `tariboy tasks` build their operator commands from
   statements against `ailimits.Check`) and `BenchmarkTaskBudgetCommand`
   (`TaskBudget` of the 200-key task through the module API against the old
   direct sum): `go test ./internal/tasks -run '^$' -bench BenchmarkTaskBudget`.
+  `BenchmarkIterationPrepare` in `internal/modules/tasks/prepare_bench_test.go`
+  compares `Preparer.Prepare` in process with the same request of ten open
+  letters through `plugins.Host.PrepareIteration` and the module socket; the
+  hook adds about 0.9 ms to a Goal without a workflow (1.37 ms to 2.27 ms) and
+  2 ms to a workflow Goal (4.28 ms to 6.33 ms), medians of five runs of 2 s:
+  `go test ./internal/modules/tasks -run '^$' -bench BenchmarkIterationPrepare -benchtime=2s -count=5`.
 
 ### tbox
 

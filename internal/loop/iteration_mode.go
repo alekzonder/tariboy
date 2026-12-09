@@ -2,6 +2,8 @@ package loop
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -16,6 +18,28 @@ const noGoalText = "No goal selected for this iteration."
 // that forgets the mode fails instead of telling the agent a wrong one.
 var ErrIterationModeNotSet = errors.New("iteration mode is not set")
 
+// ErrIterationModeInvalid rejects a mode name that is not a short lower-case
+// name (modeName): the core writes the name into the prompt, so a name the
+// module got wrong fails the preparation instead of reaching the agent.
+var ErrIterationModeInvalid = errors.New("iteration mode name is invalid")
+
+// modeName is the form of a mode name.
+var modeName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// CheckIterationMode checks the mode name of an answer of iteration.prepare:
+// ErrIterationModeNotSet for an empty name, ErrIterationModeInvalid with the
+// name quoted for a name that is not of the form modeName. A well-formed name
+// the core does not know is accepted.
+func CheckIterationMode(mode string) error {
+	switch {
+	case mode == "":
+		return ErrIterationModeNotSet
+	case !modeName.MatchString(mode):
+		return fmt.Errorf("%w: %q does not match %s", ErrIterationModeInvalid, mode, modeName)
+	}
+	return nil
+}
+
 // formatIterationMode is the mode line of the prompt: the mode's name and
 // its text. The mode is a name the module of iteration.prepare gives, with
 // the text the prompt writes after it. The core knows one mode, the request
@@ -23,8 +47,8 @@ var ErrIterationModeNotSet = errors.New("iteration mode is not set")
 // mode without a text gets the core's own text. Any other name is written as
 // the module names it.
 func formatIterationMode(mode, text string) (string, error) {
-	if mode == "" {
-		return "", ErrIterationModeNotSet
+	if err := CheckIterationMode(mode); err != nil {
+		return "", err
 	}
 	if text == "" && mode == modproto.ModeRequest {
 		text = requestModeText

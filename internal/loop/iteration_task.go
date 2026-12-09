@@ -54,8 +54,8 @@ func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID stri
 	if !handled {
 		return nil
 	}
-	if resp.Focus.Mode == "" {
-		return ErrIterationModeNotSet
+	if err := CheckIterationMode(resp.Focus.Mode); err != nil {
+		return err
 	}
 	in.focus, in.labels, in.slots = resp.Focus, resp.Labels, resp.Slots
 	// Letters the core could not read are all rendered, whatever the answer.

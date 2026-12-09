@@ -209,7 +209,9 @@ follows:
 
 A mode name the core does not know is written with the module's text. An
 answer with an empty mode fails the preparation with
-`iteration mode is not set`.
+`iteration mode is not set`; a mode name that does not match
+`^[a-z][a-z0-9_-]{0,31}$` fails it with `iteration mode name is invalid`,
+quoting the name.
 
 When the hook fails (the module answers an error, does not answer within the
 limit, or its process is not running), the preparation fails before the
@@ -219,7 +221,12 @@ that names the hook and the module, for example
 `prepare iteration: module tasks hook iteration.prepare: module hook iteration.prepare returned 500: internal: read current agent goal: ...`,
 or `... context deadline exceeded` after the limit, or `... plugin not running`.
 While the agent has open letters, the message wake starts the next attempt
-with its backoff (30 seconds, doubled up to 10 minutes). The same applies to a
+with its backoff (30 seconds, doubled up to 10 minutes). The daemon does not
+restart the server of the embedded `tasks` module: if that server ends on its
+own, the daemon logs `embedded module server stopped` and marks the module
+down, the module stays the provider of the hook, and the preparation of every
+agent that is not on a `bare` image fails with `plugin not running` until the
+daemon restarts. The same applies to a
 failure of the lease labels, a parent cycle or an error of the walk to the
 root: the preparation now fails before the prompt is written, and the end of
 the iteration is recorded with an empty Goal key, as for any failed Goal read,

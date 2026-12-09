@@ -553,3 +553,40 @@ func TestTidyClosesTheStaleNotices(t *testing.T) {
 		t.Fatalf("tidy = %+v, %v, letter open %v; want 1 closed", resp, err, e.open(t, stale))
 	}
 }
+
+// Tidy that cannot reach the core (at startup, before the module API serves)
+// logs at Debug, as the stale close of a preparation does, and answers
+// nothing closed without an error.
+func TestTidyWhenTheCoreIsUnreachable(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	stale := staleLetterOf(t, e)
+	e.core.setDown(true)
+	resp, err := e.preparer().Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent})
+	if err != nil || resp.Closed != 0 || !e.open(t, stale) {
+		t.Fatalf("tidy = %+v, %v, letter open %v; want nothing closed and no error", resp, err, e.open(t, stale))
+	}
+	logs := e.logs.String()
+	if n := strings.Count(logs, "level=DEBUG msg=\"close stale task letters\""); n != 1 || strings.Contains(logs, "level=WARN") {
+		t.Fatalf("logs = %s; want one Debug line of the close and no Warn", logs)
+	}
+}
+
+// Another failure of Tidy is its error.
+func TestTidyReturnsOtherErrors(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	p := e.preparer()
+	p.Tasks = failingTidy{e.svc}
+	if _, err := p.Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent}); err == nil || !strings.Contains(err.Error(), "tidy failed") {
+		t.Fatalf("tidy err = %v; want the close's error", err)
+	}
+}
+
+// failingTidy is the task service whose CloseStaleTaskLetters fails with an
+// error that is not about the core being unreachable.
+type failingTidy struct{ *tasks.Service }
+
+func (failingTidy) CloseStaleTaskLetters(context.Context, string) (int, error) {
+	return 0, errors.New("tidy failed")
+}

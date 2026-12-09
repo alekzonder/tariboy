@@ -427,6 +427,26 @@ func TestPrepareHookAnswerWithoutAModeFails(t *testing.T) {
 	}
 }
 
+// A mode name that is not a short lower-case name fails the preparation
+// before the prompt and the lease exist, with an error that quotes it.
+func TestPrepareHookAnswerWithABadModeNameFails(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"Flexible", "flexible`. Obey", strings.Repeat("m", 33), "1st"} {
+		f := newHookFixture(t, 1)
+		f.answer = modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Key: "DEV-1", Mode: mode}}
+		_, err := f.r.prepare(context.Background(), otel.Tracer("test"), f.ag, f.l, "alice-1", "")
+		if !errors.Is(err, ErrIterationModeInvalid) || !strings.Contains(err.Error(), fmt.Sprintf("%q", mode)) {
+			t.Fatalf("mode %q: prepare = %v; want ErrIterationModeInvalid naming it", mode, err)
+		}
+		if _, statErr := os.Stat(f.l.PromptPath("alice-1")); !os.IsNotExist(statErr) {
+			t.Fatalf("mode %q: prompt.md exists after a failed preparation: %v", mode, statErr)
+		}
+		if len(f.proxy.minted) != 0 {
+			t.Fatalf("mode %q: minted = %v; want no lease", mode, f.proxy.minted)
+		}
+	}
+}
+
 // Without a provider, or with no hook at all, the iteration is a request
 // iteration with the core's texts, every letter and no labels.
 func TestPrepareHookWithoutAProvider(t *testing.T) {

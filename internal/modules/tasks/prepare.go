@@ -88,10 +88,17 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 }
 
 // Tidy answers mail.tidy: it closes the agent's stale task notices and
-// reports how many it closed.
+// reports how many it closed. A failed close is logged as the stale close of
+// a preparation is (logStaleClose). A core it cannot reach (at startup,
+// before the module API serves) answers nothing closed; another error is the
+// answer.
 func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
 	n, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent)
 	if err != nil {
+		p.logStaleClose(req.Agent, err)
+		if tasks.MailUnreachable(err) {
+			return modproto.MailTidyResponse{}, nil
+		}
 		return modproto.MailTidyResponse{}, err
 	}
 	return modproto.MailTidyResponse{Closed: n}, nil
