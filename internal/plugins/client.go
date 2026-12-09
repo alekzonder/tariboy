@@ -129,8 +129,8 @@ func (c *Client) doJSON(req *http.Request) (map[string]any, error) {
 // error text.
 const maxHookErrorBody = 4 << 10
 
-// maxHookAnswer bounds the answer of a hook the core reads: 16 MiB, the bound
-// the module API puts on a request body. A larger answer is an error.
+// maxHookAnswer bounds the answer of a hook the core reads: a fixed 16 MiB,
+// far above any answer a hook gives today. A larger answer is an error.
 const maxHookAnswer = 16 << 20
 
 // Hook POSTs in as JSON to the module's /hooks/<name>. The answer is the API

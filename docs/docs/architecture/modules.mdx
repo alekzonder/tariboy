@@ -1044,8 +1044,7 @@ The answer:
 | `slots` | Prompt texts by slot: `mode`, the text after the mode name in the mode line, and `goal`, the text of the Goal section. |
 
 The core bounds the answer it trusts. It reads at most 16 MiB of a hook's
-answer, the bound the module API puts on a request body; a larger answer is
-an error of the hook. The mode name must match `^[a-z][a-z0-9_-]{0,31}$`: an
+answer; a larger answer is an error of the hook. The mode name must match `^[a-z][a-z0-9_-]{0,31}$`: an
 empty name fails the preparation with `iteration mode is not set`, and a name
 of another form fails it with `iteration mode name is invalid` quoting the
 name. The prompt preview applies the same check. A well-formed name the core
