@@ -377,7 +377,8 @@ version; reinstall the plugin under another name`, with the plugin's name.
 Its data and its package, its `workdir/` included, are not changed, and its
 operator commands are not routed. The daemon does create the embedded
 module's `embedded/` directory inside `<base-dir>/plugins/<name>/`, and the
-record still goes through the host's usual preparation at start: the
+record still goes through the host's usual preparation at start, unless
+modules are off: the
 migration of a legacy package layout and the `disabled` marker. To keep using that plugin, install it again
 under another name.
 

@@ -117,6 +117,8 @@ func holdCall(sock string) (<-chan heldCall, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A failing run ends in an error instead of waiting for the go test timeout.
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	head := "POST /tools/tasks/mine HTTP/1.1\r\nHost: unix\r\nContent-Type: application/json\r\n" +
 		"Content-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n"
 	if _, err := io.WriteString(conn, head); err != nil {
@@ -136,6 +138,7 @@ func holdCall(sock string) (<-chan heldCall, error) {
 			out <- heldCall{err: fmt.Errorf("the tools socket never stopped accepting connections")}
 			return
 		}
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second)) // for the write and finalResponse
 		if _, err := io.WriteString(conn, "{}"); err != nil {
 			out <- heldCall{err: err}
 			return
@@ -180,14 +183,19 @@ func TestGracefulStopKeepsAgentTaskCallsAnswered(t *testing.T) {
 
 	traffic := &stopTraffic{}
 	hookErrs := make(chan error, 32)
-	var held <-chan heldCall
+	var (
+		mu    sync.Mutex // guards held and steps: the hook may still run when the stop timed out
+		held  <-chan heldCall
+		steps []string
+	)
 	loopDone := make(chan struct{})
 	var stopLoop sync.Once
 	endLoop := func() { stopLoop.Do(func() { close(loopDone) }) }
 	t.Cleanup(endLoop)
-	var steps []string
 	hook := func(name string) {
+		mu.Lock()
 		steps = append(steps, name)
+		mu.Unlock()
 		traffic.step.Store(&name)
 		if !traffic.started.Load() {
 			return // the daemon stops before the test set up its traffic
@@ -198,10 +206,13 @@ func TestGracefulStopKeepsAgentTaskCallsAnswered(t *testing.T) {
 				hookErrs <- fmt.Errorf("no task tool call ended before step %s", name)
 			}
 			traffic.phase.Store(callClosing)
-			var err error
-			if held, err = holdCall(traffic.sock); err != nil {
+			h, err := holdCall(traffic.sock)
+			if err != nil {
 				hookErrs <- fmt.Errorf("hold a call: %w", err)
 			}
+			mu.Lock()
+			held = h
+			mu.Unlock()
 		default:
 			if traffic.phase.Load() == callClosing {
 				endLoop() // the tools socket is closed
@@ -247,18 +258,27 @@ func TestGracefulStopKeepsAgentTaskCallsAnswered(t *testing.T) {
 	if !traffic.waitCall() {
 		t.Fatal("no task tool call ended before the stop")
 	}
-	d.stop()
+	d.stop() // reports "daemon did not shut down" after 30 s
 	endLoop()
+	if t.Failed() {
+		t.Fatal("the daemon did not stop; the steps and the held call are not read")
+	}
 	<-loopEnded
 	close(hookErrs)
 	for err := range hookErrs {
 		t.Error(err)
 	}
-	checkStopTraffic(t, traffic.calls, want, steps)
-	if held == nil {
-		t.Fatalf("no call was held at the manager step; steps %v", steps)
+	traffic.mu.Lock()
+	calls := slices.Clone(traffic.calls)
+	traffic.mu.Unlock()
+	mu.Lock()
+	gotSteps, gotHeld := slices.Clone(steps), held
+	mu.Unlock()
+	checkStopTraffic(t, calls, want, gotSteps)
+	if gotHeld == nil {
+		t.Fatalf("no call was held at the manager step; steps %v", gotSteps)
 	}
-	h := <-held
+	h := <-gotHeld
 	if h.err != nil || h.code != http.StatusOK || !strings.Contains(h.body, want) {
 		t.Fatalf("held call = %d %s (%v), want 200 with %s", h.code, h.body, h.err, want)
 	}
