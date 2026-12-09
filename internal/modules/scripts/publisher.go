@@ -16,6 +16,10 @@ import (
 // SenderScripts is the sender of every script result letter.
 const SenderScripts = "system:scripts"
 
+// KindResult is the kind of every script result letter; the manifest
+// declares it.
+const KindResult = "script.result"
+
 // publishBatch is how many due results one flush sends at most.
 const publishBatch = 100
 
@@ -69,7 +73,7 @@ func (p *Publisher) Flush(ctx context.Context) error {
 			From:           SenderScripts,
 			To:             "agent:" + row.Agent,
 			Subject:        resultSubject(data),
-			Kind:           "script.result",
+			Kind:           KindResult,
 			Text:           resultText(data),
 			Data:           data,
 		})
