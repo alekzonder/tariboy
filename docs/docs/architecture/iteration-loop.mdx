@@ -127,8 +127,9 @@ chooses it when the daemon asks the hook `iteration.prepare` (see
 [The iteration focus](#the-iteration-focus)), and the daemon keeps it as the
 iteration's focus. The prompt letters, the Goal block and the AI proxy
 attribution all use this task. The task of a letter is the `task_key` value in
-its `data` when that value is a string. A letter without a string `task_key`
-is about no task.
+its `data` as SQLite's `json_extract` reads it, which the daemon computes and
+sends to the module as the letter's focus key. A letter without `task_key`, or
+whose `data` is not valid JSON, is about no task.
 
 Before the prompt is assembled, the module selects the iteration task in this
 order:
@@ -182,7 +183,7 @@ The daemon prepares an iteration in this order: it checks the iteration's
 image identity, asks `iteration.prepare`, writes the prompt, resolves the
 harness, and mints the AI lease. To ask the hook, the runner reads the agent's
 open letters in render order and sends at most the first 500 of them, each
-with its `id`, `kind`, `from` and `data`; when more are open, it logs
+with its `id`, `kind`, `from`, focus key and `data`; when more are open, it logs
 `open letters cut for iteration.prepare` at debug level. The module reads the
 Goal (the reconcile commits its result), closes the stale notices among the
 letters, chooses the iteration task, resolves the lease labels, and builds two
@@ -193,10 +194,10 @@ The daemon keeps the answer in memory for the iteration and uses it as
 follows:
 
 - **Letters.** With `letters_by_focus`, the prompt shows only the open letters
-  whose `data.task_key` equals the focus key; the daemon selects them by key
-  when it renders, so a letter about that task that arrived after the request
-  is shown too, and a letter about another task stays open. Without it, every
-  open letter is shown.
+  whose task is the focus key; the daemon selects them by key when it renders,
+  so a letter about that task that arrived after the request is shown too, and
+  a letter about another task stays open. Without it, every open letter is
+  shown.
 - **Lease labels.** `task_id` and `epic_id` go onto the iteration's AI lease.
 - **Slots.** `FormatTaskProcessingOrder` places the slot `mode` after the mode
   name in the mode line and the slot `goal` under `## Goal`. The daemon writes

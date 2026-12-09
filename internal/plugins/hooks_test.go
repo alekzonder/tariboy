@@ -185,7 +185,7 @@ func TestPrepareIterationHookRoundTrip(t *testing.T) {
 		{"iteration", modproto.IterationPrepareRequest{
 			Agent: "bob", Iteration: "it-7", At: at, LettersKnown: true,
 			Letters: []modproto.IterationLetter{
-				{ID: "l1", Kind: "task.question", From: "alice", Data: map[string]any{"task_key": "T-1", "n": 2.0, "urgent": true}},
+				{ID: "l1", Kind: "task.question", From: "alice", FocusKey: "T-1", Data: map[string]any{"task_key": "T-1", "n": 2.0, "urgent": true}},
 				{ID: "l2", From: "user:customer"},
 			},
 		}, modproto.IterationPrepareResponse{

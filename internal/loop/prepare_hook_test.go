@@ -27,6 +27,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -77,6 +78,7 @@ type hookFixture struct {
 	ag    agent.Agent
 	l     agentdir.Layout
 	as    *agent.Store
+	st    *store.Store
 	mail  *mail.Mail
 	proxy *fakeBinder
 	logs  *lockedBuffer
@@ -101,7 +103,7 @@ func newHookFixture(t *testing.T, schema int) *hookFixture {
 	agentsDir := filepath.Join(base, "agents")
 	s := storetest.OpenAt(t, filepath.Join(base, "x.db"))
 	f := &hookFixture{
-		t: t, as: agent.NewStore(s), mail: newTestMail(s, "alice", "bob"),
+		t: t, as: agent.NewStore(s), st: s, mail: newTestMail(s, "alice", "bob"),
 		proxy: &fakeBinder{base: "http://127.0.0.1:5555"}, logs: &lockedBuffer{},
 		now:     time.Date(2026, 12, 9, 10, 30, 0, 0, time.UTC),
 		handled: true,
@@ -243,7 +245,7 @@ func assertModeText(t *testing.T, prompt, line string) {
 }
 
 // The request names the agent, the iteration and the runner's clock, and
-// lists the open letters in render order.
+// lists the open letters in render order, each with its focus key.
 func TestPrepareHookRequestCarriesTheIterationAndItsLetters(t *testing.T) {
 	t.Parallel()
 	f := newHookFixture(t, 1)
@@ -261,9 +263,9 @@ func TestPrepareHookRequestCarriesTheIterationAndItsLetters(t *testing.T) {
 		t.Fatalf("request = %+v", req)
 	}
 	want := []modproto.IterationLetter{
-		{ID: request.ID, Kind: "message", From: "user:customer", Data: aboutTask("DEV-2")},
+		{ID: request.ID, Kind: "message", From: "user:customer", FocusKey: "DEV-2", Data: aboutTask("DEV-2")},
 		{ID: plain.ID, Kind: "message", From: "user:customer", Data: map[string]any{}},
-		{ID: notice.ID, Kind: "task.assigned", From: "system:tasks", Data: aboutTask("DEV-1")},
+		{ID: notice.ID, Kind: "task.assigned", From: "system:tasks", FocusKey: "DEV-1", Data: aboutTask("DEV-1")},
 	}
 	if fmt.Sprint(req.Letters) != fmt.Sprint(want) {
 		t.Fatalf("letters = %+v; want %+v", req.Letters, want)

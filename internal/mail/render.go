@@ -59,17 +59,21 @@ func (m *Mail) OpenTaskKeys(agent string) ([]string, error) {
 }
 
 // OpenLetter is one open letter as OpenLetters reads it: the fields a module
-// chooses an iteration's work by. Data is nil when the stored data is not
-// valid JSON.
+// needs to choose an iteration's task. FocusKey is the key the core compares
+// with an iteration's focus when it selects that iteration's letters
+// (letterTaskSQL): "" for a letter about no task. Data is nil when the stored
+// data is not valid JSON.
 type OpenLetter struct {
 	ID, Kind, From string
+	FocusKey       string
 	Data           map[string]any
 }
 
 // OpenLetters is the open letters to agent in render order, the rows
-// OpenTaskKeys reads. It changes nothing.
+// OpenTaskKeys reads, each with the key OpenTaskKeys gives it. It changes
+// nothing.
 func (m *Mail) OpenLetters(agent string) ([]OpenLetter, error) {
-	rows, err := m.db.Query(`SELECT id, kind, sender, data FROM mail WHERE recipient = ? AND `+openSQL+`
+	rows, err := m.db.Query(`SELECT id, kind, sender, `+letterTaskSQL+`, data FROM mail WHERE recipient = ? AND `+openSQL+`
 		ORDER BY needs_reply DESC, created_at, seq`, agentPrincipal(agent))
 	if err != nil {
 		return nil, err
@@ -79,7 +83,7 @@ func (m *Mail) OpenLetters(agent string) ([]OpenLetter, error) {
 	for rows.Next() {
 		var l OpenLetter
 		var data string
-		if err := rows.Scan(&l.ID, &l.Kind, &l.From, &data); err != nil {
+		if err := rows.Scan(&l.ID, &l.Kind, &l.From, &l.FocusKey, &data); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal([]byte(data), &l.Data) != nil {

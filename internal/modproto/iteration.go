@@ -40,10 +40,15 @@ type IterationPrepareRequest struct {
 
 // IterationLetter is one open letter of the agent in IterationPrepareRequest.
 type IterationLetter struct {
-	ID   string         `json:"id"`
-	Kind string         `json:"kind,omitempty"`
-	From string         `json:"from"`
-	Data map[string]any `json:"data,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind,omitempty"`
+	From string `json:"from"`
+	// FocusKey is the key the core compares with the focus when it selects
+	// the letters of an iteration (today: the letter's data.task_key, as
+	// SQLite's json_extract gives it as text); empty for a letter about
+	// none.
+	FocusKey string         `json:"focus_key,omitempty"`
+	Data     map[string]any `json:"data,omitempty"`
 }
 
 // IterationFocus is what an iteration works on: a key only the module
