@@ -181,6 +181,25 @@ func (m *Mail) MarkDelivered(module string, seq int64) error {
 	return err
 }
 
+// AddressOwners lists, sorted, the modules that hold an address or a
+// delivery cursor. The rows are read in full before it returns.
+func (m *Mail) AddressOwners() ([]string, error) {
+	rows, err := m.db.Query(`SELECT module FROM mail_addresses UNION SELECT module FROM mail_address_cursors ORDER BY module`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var module string
+		if err := rows.Scan(&module); err != nil {
+			return nil, err
+		}
+		out = append(out, module)
+	}
+	return out, rows.Err()
+}
+
 // RemoveModule deletes the module's addresses and cursor and marks its
 // undelivered letters dead with reason DeadModuleRemoved.
 func (m *Mail) RemoveModule(module string) (dead int, err error) {

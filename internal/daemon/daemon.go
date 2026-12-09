@@ -207,6 +207,8 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	stack.push("tasks-module", stopTasks)
+	// The embedded modules are added and no installed module serves yet.
+	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
 	return serve(ctx, o, proc, c, px, pl, mg, tk.publisher.QueueAddressesSynced(), &stack)

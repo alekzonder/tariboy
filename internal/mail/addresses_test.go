@@ -202,6 +202,31 @@ func TestAddressRemoveModule(t *testing.T) {
 	}
 }
 
+// TestAddressOwners lists, sorted and once each, the modules that hold an
+// address or a cursor: a module that removed its last address keeps its
+// cursor and is listed.
+func TestAddressOwners(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	// The migrations give the tasks module its queue addresses.
+	if got, err := f.m.AddressOwners(); err != nil || !reflect.DeepEqual(got, []string{"tasks"}) {
+		t.Fatalf("owners of a new store = %v, %v; want [tasks]", got, err)
+	}
+	if err := f.m.SetAddresses("tickets", []string{"ticket:a", "ticket:b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.SetAddresses("emptied", []string{"empty:a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.RemoveAddress("emptied", "empty:a"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.m.AddressOwners()
+	if err != nil || !reflect.DeepEqual(got, []string{"emptied", "tasks", "tickets"}) {
+		t.Fatalf("owners = %v, %v; want [emptied tasks tickets]", got, err)
+	}
+}
+
 // TestAddressRemovedKillsItsUndeliveredLetters: a letter accepted for an
 // address and not delivered yet is marked dead with reason
 // DeadAddressRemoved when the module removes the address, by RemoveAddress

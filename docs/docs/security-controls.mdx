@@ -309,7 +309,11 @@ limit what it gets from the core and what reaches it.
   by letter id is still limited to those kinds. Both permissions need at
   least one kind. A kind the core sends itself (`budget.warn`,
   `schedule.fire`) cannot be declared, and two modules cannot declare the same
-  kind or address scheme (`409 capability_conflict`).
+  kind or address scheme (`409 capability_conflict`). A module or a protocol 1
+  plugin sends only letters of a kind it declared, of a kind nobody declares,
+  or without a kind: a letter of a kind another module or the core owns is
+  `403 forbidden`, so no module can forge, for example, a task question or a
+  budget warning.
 - **Module addresses.** `mail.addresses` lets a module register addresses
   only of its own `mail.address_schemes`, never a scheme the core resolves
   (`agent`, `group`, `plugin`, `system`, `user`). A letter to such an address

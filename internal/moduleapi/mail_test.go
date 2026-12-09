@@ -354,3 +354,46 @@ func TestMailRoutesUnavailableWithoutMail(t *testing.T) {
 		}
 	}
 }
+
+// kindOwners is a KindOwner over a fixed table: task.question belongs to
+// tasks, budget.warn to the core.
+func kindOwners(kind string) (string, bool) {
+	owner, ok := map[string]string{"task.question": "tasks", "budget.warn": "core"}[kind]
+	return owner, ok
+}
+
+// TestMailSendRefusesAKindOfAnotherModule: a module may send a letter of a
+// kind it declares, of a kind nobody declares, or without a kind; a kind
+// another module or the core owns answers 403 and nothing is sent.
+func TestMailSendRefusesAKindOfAnotherModule(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	rec := &recorder{}
+	a := New(Config{Tokens: reg, Mail: rec, KindOwner: kindOwners, Log: quiet()})
+	notes := plugins.Identity{Name: "notes", Protocol: 2, Permissions: []string{modproto.PermMailSend}, Send: true}
+	notesTok, _ := reg.Mint(notes)
+	tasks := notes
+	tasks.Name = "tasks"
+	tasksTok, _ := reg.Mint(tasks)
+	for kind, owner := range map[string]string{"task.question": "tasks", "budget.warn": "the core"} {
+		body, _ := json.Marshal(modproto.MailSendRequest{To: "agent:alice", Text: "x", Kind: kind})
+		rr := call(a, "POST", "/api/module/v1/mail/send", notesTok, string(body))
+		wantErr(t, "notes sends "+kind, rr, 403, "forbidden")
+		want := "module notes may not send letters of kind " + kind + ": it belongs to " + owner
+		if !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("notes sends %s: %s; want %q", kind, rr.Body, want)
+		}
+	}
+	if len(rec.letters) != 0 {
+		t.Fatalf("refused letters were sent: %v", rec.letters)
+	}
+	for _, c := range []struct{ tok, kind string }{{tasksTok, "task.question"}, {notesTok, "notes.memo"}, {notesTok, ""}} {
+		body, _ := json.Marshal(modproto.MailSendRequest{To: "agent:alice", Text: "x", Kind: c.kind})
+		if rr := call(a, "POST", "/api/module/v1/mail/send", c.tok, string(body)); rr.Code != 200 {
+			t.Errorf("send of kind %q = %d %s; want 200", c.kind, rr.Code, rr.Body)
+		}
+	}
+	if len(rec.letters) != 3 {
+		t.Fatalf("accepted letters = %v; want 3", rec.letters)
+	}
+}

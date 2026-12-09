@@ -31,7 +31,7 @@ func newAPI(t *testing.T) (*API, *mail.Mail, *TokenRegistry) {
 	s := storetest.Open(t)
 	m := mail.New(s, func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }, capDirectory{})
 	reg := NewTokenRegistry(nil)
-	a := NewAPI(reg, m, slog.New(slog.NewTextHandler(io.Discard, nil)), func(string, string, string) {})
+	a := NewAPI(reg, m, slog.New(slog.NewTextHandler(io.Discard, nil)), func(string, string, string) {}, nil)
 	return a, m, reg
 }
 
@@ -138,5 +138,36 @@ func TestPluginMailInstantOnlyFromTelegram(t *testing.T) {
 	rr := postMail(a, telegram, `{"to":"agent:alice","text":"x","instant":true}`)
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"instant":true`) {
 		t.Fatalf("telegram instant = %d %s", rr.Code, rr.Body)
+	}
+}
+
+// TestPluginMailRefusesAKindOfAnotherModule: a protocol 1 plugin may send a
+// letter of its own kind, of a kind nobody declares, or without a kind; a
+// kind a module or the core owns answers 403 and nothing is sent.
+func TestPluginMailRefusesAKindOfAnotherModule(t *testing.T) {
+	t.Parallel()
+	s := storetest.Open(t)
+	m := mail.New(s, func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }, capDirectory{})
+	reg := NewTokenRegistry(nil)
+	owners := func(kind string) (string, bool) {
+		owner, ok := map[string]string{"task.question": "tasks", "budget.warn": "core", "echo.note": "echo"}[kind]
+		return owner, ok
+	}
+	a := NewAPI(reg, m, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, owners)
+	tok, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	for kind, owner := range map[string]string{"task.question": "tasks", "budget.warn": "the core"} {
+		rr := postMail(a, tok, `{"to":"user:customer","text":"x","kind":"`+kind+`"}`)
+		want := "plugin echo may not send letters of kind " + kind + ": it belongs to " + owner
+		if rr.Code != 403 || !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("echo sends %s = %d %s; want 403 %q", kind, rr.Code, rr.Body, want)
+		}
+	}
+	for _, kind := range []string{"echo.note", "message", ""} {
+		if rr := postMail(a, tok, `{"to":"user:customer","text":"x","kind":"`+kind+`"}`); rr.Code != 200 {
+			t.Errorf("echo sends kind %q = %d %s; want 200", kind, rr.Code, rr.Body)
+		}
+	}
+	if letters, _, _ := m.List(mail.BoxInbox, "user:customer", 10, ""); len(letters) != 3 {
+		t.Fatalf("inbox = %+v; want the 3 accepted letters", letters)
 	}
 }

@@ -54,6 +54,10 @@ type Config struct {
 	Runtime   RuntimeFunc
 	Events    EventReader
 	Handover  Handover
+	// KindOwner names the owner of a letter kind (plugins.Host.MailKindOwner):
+	// mail/send refuses a kind another module or the core owns. Nil lets
+	// every kind pass.
+	KindOwner func(kind string) (string, bool)
 	Log       *slog.Logger
 }
 

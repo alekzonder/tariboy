@@ -56,6 +56,7 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Runtime:   runtime,
 		Events:    mods.events,
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
+		KindOwner: pl.host.MailKindOwner,
 		Log:       log,
 	})
 }
@@ -70,6 +71,41 @@ func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) {
 	}
 	if dead > 0 {
 		log.Warn("module removed: undelivered letters marked dead", "plugin", name, "letters", dead)
+	}
+}
+
+// moduleOwnedData is one kind of data the core keeps per module, tagged with
+// the module's name: owners lists the modules that hold some, remove drops
+// one module's.
+type moduleOwnedData struct {
+	what   string
+	owners func() ([]string, error)
+	remove func(module string)
+}
+
+// moduleOwnedDataOf is every kind of per-module data the core keeps: the
+// mail addresses and delivery cursors.
+func moduleOwnedDataOf(c *coreParts, log *slog.Logger) []moduleOwnedData {
+	return []moduleOwnedData{
+		{what: "mail addresses", owners: c.mail.AddressOwners, remove: func(name string) { removeModuleMail(c.mail, name, log) }},
+	}
+}
+
+// sweepOwnerlessModuleData drops, at daemon start, the data of each module
+// that has neither an installed record nor an embedded registration: what a
+// removal left behind when one of its steps failed. It runs after the
+// embedded modules are added and before any installed module starts, with
+// modules off too: a disabled or not-started module keeps its data.
+func sweepOwnerlessModuleData(host *plugins.Host, data []moduleOwnedData, log *slog.Logger) {
+	for _, d := range data {
+		owners, err := d.owners()
+		if err != nil {
+			log.Error("ownerless module data not swept", "data", d.what, "err", err)
+			continue
+		}
+		if gone := host.SweepOwnerless(owners, d.remove); len(gone) > 0 {
+			log.Warn("data of modules that are gone dropped", "data", d.what, "modules", gone)
+		}
 	}
 }
 
