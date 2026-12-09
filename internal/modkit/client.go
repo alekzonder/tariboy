@@ -57,6 +57,16 @@ type Core interface {
 	Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error)
 	// HandoverDone marks a legacy table as taken over.
 	HandoverDone(ctx context.Context, table string) error
+	// SetMailAddresses replaces the module's mail addresses with addresses
+	// (<scheme>:<name> of its mail.address_schemes, at most 10 000).
+	SetMailAddresses(ctx context.Context, addresses []string) error
+	// AddMailAddress adds one mail address; a repeat is a no-op.
+	AddMailAddress(ctx context.Context, address string) error
+	// RemoveMailAddress removes one mail address of the module; an address
+	// it does not hold is a no-op.
+	RemoveMailAddress(ctx context.Context, address string) error
+	// MailPosition returns the highest letter seq the core has written.
+	MailPosition(ctx context.Context) (int64, error)
 }
 
 // CoreError is an answer of the daemon with a non-2xx status.
@@ -302,4 +312,29 @@ func (c *Client) Handover(ctx context.Context, table string, after int64, limit 
 // HandoverDone implements Core.
 func (c *Client) HandoverDone(ctx context.Context, table string) error {
 	return c.do(ctx, callTimeout, http.MethodPost, "handover/"+url.PathEscape(table)+"/done", nil, nil)
+}
+
+// SetMailAddresses implements Core.
+func (c *Client) SetMailAddresses(ctx context.Context, addresses []string) error {
+	if addresses == nil {
+		addresses = []string{}
+	}
+	return c.do(ctx, callTimeout, http.MethodPut, "mail/addresses", modproto.MailAddressesRequest{Addresses: addresses}, nil)
+}
+
+// AddMailAddress implements Core.
+func (c *Client) AddMailAddress(ctx context.Context, address string) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "mail/addresses", modproto.MailAddressRequest{Address: address}, nil)
+}
+
+// RemoveMailAddress implements Core.
+func (c *Client) RemoveMailAddress(ctx context.Context, address string) error {
+	return c.do(ctx, callTimeout, http.MethodDelete, "mail/addresses/"+url.PathEscape(address), nil, nil)
+}
+
+// MailPosition implements Core.
+func (c *Client) MailPosition(ctx context.Context) (int64, error) {
+	var out modproto.MailPositionResponse
+	err := c.do(ctx, callTimeout, http.MethodGet, "mail/position", nil, &out)
+	return out.Seq, err
 }

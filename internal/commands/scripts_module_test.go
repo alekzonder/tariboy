@@ -152,6 +152,23 @@ func (c *scriptsCore) Letters(context.Context, modproto.MailLettersQuery) ([]mod
 	return nil, errors.New("scriptsCore: Letters is not used")
 }
 
+// The mail address calls are not used by the scripts module.
+func (c *scriptsCore) SetMailAddresses(context.Context, []string) error {
+	return errors.New("scriptsCore: SetMailAddresses is not used")
+}
+
+func (c *scriptsCore) AddMailAddress(context.Context, string) error {
+	return errors.New("scriptsCore: AddMailAddress is not used")
+}
+
+func (c *scriptsCore) RemoveMailAddress(context.Context, string) error {
+	return errors.New("scriptsCore: RemoveMailAddress is not used")
+}
+
+func (c *scriptsCore) MailPosition(context.Context) (int64, error) {
+	return 0, errors.New("scriptsCore: MailPosition is not used")
+}
+
 func (c *scriptsCore) Agents(context.Context) ([]modproto.AgentView, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

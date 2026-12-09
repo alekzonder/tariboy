@@ -317,12 +317,16 @@ func TestModuleOpenAPISnapshot(t *testing.T) {
 func TestEveryRouteHasPermission(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{
-		"POST mail/send":    modproto.PermMailSend,
-		"POST mail/close":   modproto.PermMailClose,
-		"GET mail/letters":  modproto.PermMailRead,
-		"GET agents":        modproto.PermAgentsRead,
-		"GET events":        modproto.PermEventsRead,
-		"GET agents/{name}": modproto.PermAgentsRead,
+		"POST mail/send":                  modproto.PermMailSend,
+		"POST mail/close":                 modproto.PermMailClose,
+		"GET mail/letters":                modproto.PermMailRead,
+		"PUT mail/addresses":              modproto.PermMailAddresses,
+		"POST mail/addresses":             modproto.PermMailAddresses,
+		"DELETE mail/addresses/{address}": modproto.PermMailAddresses,
+		"GET mail/position":               modproto.PermMailAddresses,
+		"GET agents":                      modproto.PermAgentsRead,
+		"GET events":                      modproto.PermEventsRead,
+		"GET agents/{name}":               modproto.PermAgentsRead,
 	}
 	for _, rt := range routes {
 		if perm, ok := want[rt.method+" "+rt.path]; ok {

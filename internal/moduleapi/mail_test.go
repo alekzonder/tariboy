@@ -38,7 +38,7 @@ func newMailFixture(t *testing.T) *mailFixture {
 		return now
 	}, capDirectory{})
 	reg := plugins.NewTokenRegistry(nil)
-	return &mailFixture{api: New(Config{Tokens: reg, Mail: m, Log: quiet()}), mail: m, reg: reg}
+	return &mailFixture{api: New(Config{Tokens: reg, Mail: m, Addresses: m, Log: quiet()}), mail: m, reg: reg}
 }
 
 func (f *mailFixture) token(t *testing.T, id plugins.Identity) string {

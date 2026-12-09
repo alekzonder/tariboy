@@ -45,13 +45,16 @@ type EventReader interface {
 // Config holds the dependencies of the API. A nil dependency makes the
 // routes that need it answer 503 unavailable.
 type Config struct {
-	Tokens   *plugins.TokenRegistry
-	Mail     Sender
-	Agents   AgentReader
-	Runtime  RuntimeFunc
-	Events   EventReader
-	Handover Handover
-	Log      *slog.Logger
+	Tokens *plugins.TokenRegistry
+	Mail   Sender
+	// Addresses serves the mail/addresses and mail/position routes; the
+	// daemon fills it with the mail service, as Mail.
+	Addresses Addresses
+	Agents    AgentReader
+	Runtime   RuntimeFunc
+	Events    EventReader
+	Handover  Handover
+	Log       *slog.Logger
 }
 
 // API serves /api/module/v1/.
@@ -134,6 +137,18 @@ var routes = []route{
 	{method: http.MethodGet, path: "mail/letters", permission: modproto.PermMailRead,
 		summary: "Read letters of the module's kinds", operation: "mail.letters",
 		handler: (*API).readLetters, query: lettersQuery, result: MailLettersResponse{}},
+	{method: http.MethodPut, path: "mail/addresses", permission: modproto.PermMailAddresses,
+		summary: "Replace the module's mail addresses", operation: "mail.addresses.set",
+		handler: (*API).putAddresses, request: modproto.MailAddressesRequest{}, result: modproto.MailAddressesResponse{}},
+	{method: http.MethodPost, path: "mail/addresses", permission: modproto.PermMailAddresses,
+		summary: "Add a mail address of the module", operation: "mail.addresses.add",
+		handler: (*API).postAddress, request: modproto.MailAddressRequest{}, result: modproto.MailAddressesResponse{}},
+	{method: http.MethodDelete, path: "mail/addresses/{address}", permission: modproto.PermMailAddresses,
+		summary: "Remove a mail address of the module", operation: "mail.addresses.remove",
+		handler: (*API).deleteAddress, result: modproto.MailAddressesResponse{}},
+	{method: http.MethodGet, path: "mail/position", permission: modproto.PermMailAddresses,
+		summary: "Read the highest letter sequence number", operation: "mail.position",
+		handler: (*API).getPosition, result: modproto.MailPositionResponse{}},
 	{method: http.MethodGet, path: "agents", permission: modproto.PermAgentsRead,
 		summary: "List agents", operation: "agents.list",
 		handler: (*API).listAgents, result: modproto.AgentView{}, list: true},

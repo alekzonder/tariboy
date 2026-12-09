@@ -543,6 +543,10 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		OnModuleState:  pl.moduleState,
 		LinkAgentBin:   pl.bins.link,
 		UnlinkAgentBin: pl.bins.unlink,
+		// The letters to module addresses are delivered from mail; a removed
+		// module's addresses go, and what it had not received is dead.
+		AddressMail:     c.mail,
+		OnModuleRemoved: func(name string) { removeModuleMail(c.mail, name, log) },
 	})
 	// No module serves yet: keep only the links of the modules that start.
 	pl.bins.sweep(pl.host.AgentPrograms())
@@ -707,6 +711,10 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			Data: map[string]any{"id": h.ID, "from": h.From, "to": h.To, "kind": h.Kind}})
 		if strings.HasPrefix(h.To, "queue:") && tk.service.WorkflowIngressEnabled() {
 			tk.ingress.Signal()
+		}
+		// A letter to a module address wakes the delivery to its module.
+		if moduleAddress(h.To) {
+			pl.host.WakeAddressDelivery()
 		}
 	})
 

@@ -83,6 +83,7 @@ var timeColumns = map[string][]string{
 	"image_source_snapshots":       {"created_at"},
 	"iterations":                   {"started_at", "ended_at", "timeout_deadline", "hard_timeout_deadline", "timeout_triggered_at", "last_ai_request_at"},
 	"mail":                         {"created_at", "deadline", "read_at", "answered_at", "dead_at", "instant_at"},
+	"mail_addresses":               {"created_at"},
 	"module_events":                {"ts"},
 	"module_handover":              {"done_at"},
 	"operations":                   {"created_at", "finished_at"},

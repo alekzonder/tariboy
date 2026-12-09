@@ -124,6 +124,16 @@ type HostConfig struct {
 	// HookTimeout bounds the module.stop hook; zero means
 	// modproto.HookTimeout. A test seam.
 	HookTimeout time.Duration
+	// AddressMail is the mail service the letters to module addresses are
+	// delivered from (see WakeAddressDelivery); nil delivers none.
+	AddressMail AddressMail
+	// AddressAfter is the address delivery's fallback timer (default
+	// time.After). A test seam.
+	AddressAfter func(time.Duration) <-chan time.Time
+	// OnModuleRemoved is told that Remove deleted the record of name. It is
+	// not called on Disable, on an upgrade or on a failed install's
+	// rollback. The daemon drops the module's mail addresses there.
+	OnModuleRemoved func(name string)
 }
 
 // Host is the registry of running plugins: it starts a Supervisor per enabled
@@ -167,6 +177,11 @@ type Host struct {
 	embeddedMu sync.Mutex
 	embedded   map[string]*embeddedModule
 
+	// addressMu guards addressWakes: the wake signal of every running
+	// address delivery goroutine. See WakeAddressDelivery.
+	addressMu    sync.Mutex
+	addressWakes map[chan struct{}]struct{}
+
 	// mailKinds is the snapshot of the kind rules MailKindRule answers from,
 	// rebuilt by rebuildMailKinds whenever the module set changes. Lock-free.
 	mailKinds mailKinds
@@ -199,6 +214,9 @@ type runningPlugin struct {
 	// the agent programs it linked. Under Host.moduleMu.
 	manifest Manifest
 	links    []string
+	// delivering is set once the address delivery of this run started; it
+	// runs until ctx ends, across the lives of the run. Under Host.moduleMu.
+	delivering bool
 }
 
 // setStopReason records why this life is being stopped.
@@ -224,6 +242,9 @@ func NewHost(cfg HostConfig) *Host {
 	if cfg.SinkAfter == nil {
 		cfg.SinkAfter = time.After
 	}
+	if cfg.AddressAfter == nil {
+		cfg.AddressAfter = time.After
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -238,6 +259,8 @@ func NewHost(cfg HostConfig) *Host {
 		bundled:    map[string]BundledModule{},
 		serving:    map[string]*runningPlugin{},
 		embedded:   map[string]*embeddedModule{},
+
+		addressWakes: map[chan struct{}]struct{}{},
 	}
 	// The modules installed before a daemon restart answer for their kinds
 	// from the start, with modules on or off.
@@ -711,6 +734,14 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 			h.unlinkAgentBins(m.Name, without(prev.links, rp.links))
 		}
 		h.serving[m.Name] = rp
+		// The letters to the module's addresses go to it while the run lasts;
+		// a later life of the same run is woken to deliver what waited.
+		if !rp.delivering {
+			rp.delivering = true
+			h.startAddressDelivery(rp.ctx, m)
+		} else {
+			h.WakeAddressDelivery()
+		}
 		return nil
 	}
 	if prev == rp && h.withdrawn(rp) {
@@ -1248,8 +1279,9 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 	}()
 }
 
-// Remove stops the plugin, deletes the row and files. Removing a bundled
-// plugin writes its tombstone, so EnsureBundled does not install it again.
+// Remove stops the plugin, deletes the row and files, and tells
+// OnModuleRemoved once the row is gone. Removing a bundled plugin writes its
+// tombstone, so EnsureBundled does not install it again.
 func (h *Host) Remove(name string) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -1271,6 +1303,9 @@ func (h *Host) Remove(name string) error {
 	}
 	if err := h.cfg.Store.Delete(name); err != nil {
 		return err
+	}
+	if h.cfg.OnModuleRemoved != nil {
+		h.cfg.OnModuleRemoved(name)
 	}
 	return os.RemoveAll(h.dir(name))
 }

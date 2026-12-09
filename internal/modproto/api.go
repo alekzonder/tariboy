@@ -213,6 +213,40 @@ type MailLettersResponse struct {
 	Letters []Letter `json:"letters"`
 }
 
+// MailAddressesRequest is the body of PUT mail/addresses: the whole set of
+// the module's addresses, which replaces the set it holds.
+type MailAddressesRequest struct {
+	// Addresses are <scheme>:<name> with a scheme of the module's
+	// mail.address_schemes; at most 10 000.
+	Addresses []string `json:"addresses"`
+}
+
+// MailAddressRequest is the body of POST mail/addresses: one address to add.
+type MailAddressRequest struct {
+	// Address is <scheme>:<name> with a scheme of the module's
+	// mail.address_schemes.
+	Address string `json:"address"`
+}
+
+// MailAddressesResponse is the answer of the mail/addresses routes.
+type MailAddressesResponse struct {
+	// Addresses is how many addresses the module holds after the call.
+	Addresses int `json:"addresses"`
+}
+
+// MailPositionResponse is the answer of GET mail/position.
+type MailPositionResponse struct {
+	// Seq is the highest letter sequence number written, 0 when none.
+	Seq int64 `json:"seq"`
+}
+
+// DeliverRequest is the body of the module's POST /deliver: one letter to an
+// address the module registered.
+type DeliverRequest struct {
+	// Letter is the letter delivered.
+	Letter Letter `json:"letter"`
+}
+
 // AgentView is the narrow agent projection of the module API.
 type AgentView struct {
 	// Name is the agent name.

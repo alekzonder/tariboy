@@ -32,7 +32,7 @@ func NewCore(t *testing.T, st *store.Store, m *mail.Mail, id plugins.Identity) m
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Events: modevents.New(st),
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
