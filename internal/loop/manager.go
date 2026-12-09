@@ -342,6 +342,77 @@ func (m *Manager) iterationFinished(agentName, iterationID string) {
 	}
 }
 
+// focusProxy is the part of the AI proxy that labels an iteration's leases
+// (aiproxy.Proxy).
+type focusProxy interface {
+	SetTaskIfEmpty(key, taskID, epicID string) (int, bool)
+	UpdateTask(key, taskID, epicID string) int
+}
+
+// runningFocusProxy is the proxy that labels the leases of iteration when it
+// is the agent's running iteration as the manager knows it; false otherwise
+// or without such a proxy.
+func (m *Manager) runningFocusProxy(agentName, iterationID string) (focusProxy, bool) {
+	if agentName == "" || iterationID == "" || m.currentIterationID(agentName) != iterationID {
+		return nil, false
+	}
+	proxy, ok := m.cfg.Proxy.(focusProxy)
+	return proxy, ok
+}
+
+// SetIterationFocus sets the focus of iteration, the running iteration of
+// agentName: the labels taskID and epicID on its AI lease when the lease has
+// none, then, when exactly one live lease matched, key as its focus key when
+// the focus memory holds the iteration without one. It returns the live
+// leases the labels call matched (0 for a lease labelled with another task)
+// and what it set. Another iteration, or one without a live lease, changes
+// nothing.
+func (m *Manager) SetIterationFocus(agentName, iterationID, key, taskID, epicID string) (int, modproto.IterationFocusParts) {
+	var set modproto.IterationFocusParts
+	proxy, ok := m.runningFocusProxy(agentName, iterationID)
+	if !ok || taskID == "" {
+		return 0, set
+	}
+	leases, changed := proxy.SetTaskIfEmpty(iterationID, taskID, epicID)
+	set.Labels = changed
+	if leases != 1 || key == "" {
+		return leases, set
+	}
+	m.goalsMu.Lock()
+	defer m.goalsMu.Unlock()
+	if goal, ok := m.goals[agentName]; ok && goal.iterationID == iterationID && goal.key == "" {
+		goal.key = key
+		m.goals[agentName] = goal
+		set.Key = true
+	}
+	return leases, set
+}
+
+// ClearIterationFocus takes back the parts of the focus of iteration, the
+// running iteration of agentName: Labels empties the labels of its live
+// leases, Key empties its focus key. It returns what it cleared; another
+// iteration clears nothing.
+func (m *Manager) ClearIterationFocus(agentName, iterationID string, parts modproto.IterationFocusParts) modproto.IterationFocusParts {
+	var cleared modproto.IterationFocusParts
+	proxy, ok := m.runningFocusProxy(agentName, iterationID)
+	if !ok {
+		return cleared
+	}
+	if parts.Labels {
+		cleared.Labels = proxy.UpdateTask(iterationID, "", "") > 0
+	}
+	if parts.Key {
+		m.goalsMu.Lock()
+		defer m.goalsMu.Unlock()
+		if goal, ok := m.goals[agentName]; ok && goal.iterationID == iterationID && goal.key != "" {
+			goal.key = ""
+			m.goals[agentName] = goal
+			cleared.Key = true
+		}
+	}
+	return cleared
+}
+
 // reapOrphanSessions kills any agent-named tmux session that has no live
 // iteration to adopt and no running-status iteration in the store. A tmux session
 // only ever exists for an interactive incarnation, so a session with no live

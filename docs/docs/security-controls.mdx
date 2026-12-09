@@ -336,6 +336,13 @@ limit what it gets from the core and what reaches it.
   sender, focus key and `data` of every open letter of the agent (up to 500),
   whatever letter kinds its `mail.read` permission names. A failed
   preparation mints no lease and writes no prompt.
+- **Iteration focus.** `iteration.focus` lets a module set the `task_id` and
+  `epic_id` labels of an agent's running iteration's AI lease, which relabels
+  the AI spending of the rest of that iteration and decides which task
+  budget the AI proxy checks it against, and the iteration's focus key. The
+  route acts only on the running iteration and sets each part only when it
+  is empty. Only a module shipped with tariboy may hold it; an operator
+  install that declares it is `403 permission_denied` naming the permission.
 - **Iteration end event.** The event `iteration.finished` carries the focus
   key of every agent's iterations, which names the task each one worked on.
   Only a module shipped with tariboy may declare it; an operator install that

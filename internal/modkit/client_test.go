@@ -429,3 +429,26 @@ func TestSetAILimitsReturnsZeroWithAnError(t *testing.T) {
 		t.Fatalf("SetAILimits = %d, %v; want 0 with an error", changed, err)
 	}
 }
+
+// SetIterationFocus posts the request to iterations/focus and decodes the
+// answer.
+func TestClientSetIterationFocus(t *testing.T) {
+	t.Parallel()
+	got := make(chan string, 1)
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- r.Method + " " + r.URL.Path + " " + string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"leases":1,"set":{"key":false,"labels":true}}}`)
+	}))
+	req := modproto.IterationFocusRequest{Agent: "alice", Iteration: "alice-1", Key: "DEV-2",
+		Labels: modproto.IterationLabels{TaskID: "DEV-2", EpicID: "DEV-1"}}
+	res, err := NewClient(sock, "t").SetIterationFocus(context.Background(), req)
+	if err != nil || res != (modproto.IterationFocusResponse{Leases: 1, Set: modproto.IterationFocusParts{Labels: true}}) {
+		t.Fatalf("SetIterationFocus = %+v, %v", res, err)
+	}
+	want := `POST /api/module/v1/iterations/focus {"agent":"alice","iteration":"alice-1","key":"DEV-2","labels":{"task_id":"DEV-2","epic_id":"DEV-1"}}`
+	if q := <-got; q != want {
+		t.Fatalf("request = %s; want %s", q, want)
+	}
+}

@@ -25,7 +25,7 @@ func TestModuleAPIServesTheDaemonsAILimitsAndUsage(t *testing.T) {
 	st := storetest.Open(t)
 	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
 	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
-	h := newModuleAPI(c, pl, &moduleParts{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := newModuleAPI(c, pl, &moduleParts{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAILimits, modproto.PermAIUsage}})
 	if err != nil {
@@ -66,5 +66,42 @@ func TestModuleAPIServesTheDaemonsAILimitsAndUsage(t *testing.T) {
 	}
 	if body := serve("POST", "/api/module/v1/ai/usage/sum", `{"label":"task_id","sets":[{"id":"a","values":["T-1"]}]}`); !strings.Contains(body, `"cost_usd":0.5`) {
 		t.Fatalf("sum = %s", body)
+	}
+}
+
+// focusRecorder is a moduleapi.Focus that records the agent of each set.
+type focusRecorder struct{ agents []string }
+
+func (f *focusRecorder) SetIterationFocus(agent, _, _, _, _ string) (int, modproto.IterationFocusParts) {
+	f.agents = append(f.agents, agent)
+	return 1, modproto.IterationFocusParts{Labels: true}
+}
+
+func (f *focusRecorder) ClearIterationFocus(string, string, modproto.IterationFocusParts) modproto.IterationFocusParts {
+	return modproto.IterationFocusParts{}
+}
+
+// TestModuleAPIServesTheIterationFocusOfTheManager: the module API the daemon
+// builds answers POST iterations/focus with the focus it is given (the loop
+// manager in the daemon).
+func TestModuleAPIServesTheIterationFocusOfTheManager(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
+	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
+	focus := &focusRecorder{}
+	h := newModuleAPI(c, pl, &moduleParts{}, nil, focus, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
+		Permissions: []string{modproto.PermIterationFocus}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/module/v1/iterations/focus",
+		strings.NewReader(`{"agent":"alice","iteration":"alice-1","labels":{"task_id":"DEV-2"}}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"leases":1`) || len(focus.agents) != 1 || focus.agents[0] != "alice" {
+		t.Fatalf("iterations/focus = %d %s; focus calls %v", rr.Code, rr.Body, focus.agents)
 	}
 }

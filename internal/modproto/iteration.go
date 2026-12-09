@@ -91,6 +91,38 @@ type IterationFinished struct {
 	Status string `json:"status"`
 }
 
+// IterationFocusRequest sets, or with Clear takes back, the focus of an
+// agent's running iteration. Without Clear it sets the lease labels when the
+// lease has none and the focus key when the iteration has none.
+type IterationFocusRequest struct {
+	Agent     string `json:"agent"`
+	Iteration string `json:"iteration"`
+	// Key is the focus key to set; empty sets none.
+	Key string `json:"key,omitempty"`
+	// Labels are the lease labels to set; a set needs Labels.TaskID.
+	Labels IterationLabels `json:"labels"`
+	// Clear, when present, takes back the parts it names instead of a set;
+	// Key and Labels are then ignored.
+	Clear *IterationFocusParts `json:"clear,omitempty"`
+}
+
+// IterationFocusParts names the two parts of an iteration's focus: its focus
+// key and the labels of its AI lease.
+type IterationFocusParts struct {
+	Key    bool `json:"key"`
+	Labels bool `json:"labels"`
+}
+
+// IterationFocusResponse is the answer of POST iterations/focus.
+type IterationFocusResponse struct {
+	// Leases is the number of live leases of the iteration the call matched;
+	// 0 when the iteration is not the agent's running one, has no live
+	// lease, or (on a set) its lease carries other labels. A clear answers 0.
+	Leases int `json:"leases"`
+	// Set is what this call set, or with Clear what it cleared.
+	Set IterationFocusParts `json:"set"`
+}
+
 // AgentChanged is the data of an agent.changed event.
 type AgentChanged struct {
 	// Reason is one of ChangedStart, ChangedStop, ChangedConfig,

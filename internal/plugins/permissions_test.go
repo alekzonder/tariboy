@@ -95,3 +95,25 @@ func TestCheckPermissionsMailPermissionsOfCoreModulesOnly(t *testing.T) {
 		t.Errorf("mail.close, mail.addresses, mail.kinds and mail.address_schemes of an external module rejected: %v", err)
 	}
 }
+
+// iteration.focus relabels an iteration's AI spending: a manifest may declare
+// it, but only a shipped module may hold it.
+func TestCheckPermissionsIterationFocusOfShippedModulesOnly(t *testing.T) {
+	t.Parallel()
+	m := mailKindsModule()
+	// Only the permission matters here: drop the fields of shipped modules.
+	m.Mail.Senders = nil
+	m.Permissions = []string{modproto.PermMailSend, modproto.PermMailClose, modproto.PermIterationFocus}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("manifest with iteration.focus invalid: %v", err)
+	}
+	err := CheckPermissions(m, false)
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden ||
+		!strings.Contains(ue.Msg, "permission "+modproto.PermIterationFocus) {
+		t.Fatalf("external iteration.focus: error = %#v, want permission_denied 403 naming the permission", err)
+	}
+	if err := CheckPermissions(m, true); err != nil {
+		t.Fatalf("bundled iteration.focus rejected: %v", err)
+	}
+}

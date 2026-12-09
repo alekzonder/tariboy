@@ -32,8 +32,8 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime, mail.send_as, mail.read, ai.limits and
-// ai.usage permissions, the iteration.prepare and mail.tidy hooks, the event
+// core may use: the agents.runtime, mail.send_as, mail.read, ai.limits,
+// ai.usage and iteration.focus permissions, the iteration.prepare and mail.tidy hooks, the event
 // iteration.finished (it carries the focus key of an iteration),
 // mail.senders, mail.legacy_key_prefixes, legacy_tables and agent_bins. Any manifest, bundled or not, is refused when it declares a
 // sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
@@ -65,6 +65,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermAILimits)
 	case m.HasPermission(modproto.PermAIUsage):
 		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
+	case m.HasPermission(modproto.PermIterationFocus):
+		return permissionDenied(m.Name, "permission "+modproto.PermIterationFocus)
 	case m.HasHook(modproto.HookIterationPrepare):
 		return permissionDenied(m.Name, "hook "+modproto.HookIterationPrepare)
 	case m.HasHook(modproto.HookMailTidy):

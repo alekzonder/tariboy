@@ -60,8 +60,11 @@ type Config struct {
 	KindOwner func(kind string) (string, bool)
 	// AI serves the ai/limits and ai/usage routes; the daemon fills it with
 	// the AI limits store and the AI proxy's request log.
-	AI  AI
-	Log *slog.Logger
+	AI AI
+	// Focus serves the iterations/focus route; the daemon fills it with the
+	// loop manager.
+	Focus Focus
+	Log   *slog.Logger
 }
 
 // API serves /api/module/v1/.
@@ -184,6 +187,9 @@ var routes = []route{
 	{method: http.MethodGet, path: "ai/usage/by-label", permission: modproto.PermAIUsage,
 		summary: "Read the AI work per label value and agent", operation: "ai.usage.by_label",
 		handler: (*API).getAIUsageByLabel, query: aiUsageQuery, result: modproto.AIUsageByLabelResponse{}},
+	{method: http.MethodPost, path: "iterations/focus", permission: modproto.PermIterationFocus,
+		summary: "Set or take back the focus of an agent's running iteration", operation: "iterations.focus",
+		handler: (*API).postIterationFocus, request: modproto.IterationFocusRequest{}, result: modproto.IterationFocusResponse{}},
 	// The handover routes need no permission: the token's legacy tables and
 	// the core's list of tables per module decide.
 	{method: http.MethodGet, path: "handover/{table}",

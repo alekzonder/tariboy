@@ -170,7 +170,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`. See [Permissions](#permissions). |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:` or `-` (the tasks module keeps `task-goal:` and the outbox key `tn-<hex>`). Needs `mail.send`. Core modules only. |
@@ -265,7 +265,7 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `mail.send_as`, `mail.read`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the permission or the field |
+| An external module declares `agents.runtime`, `mail.send_as`, `mail.read`, `iteration.focus`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the permission or the field |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -724,6 +724,7 @@ the process ends.
 | `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
 | `GET ai/usage/by-label` | `ai.usage` | Query `label` (only `task_id`), `agent`, `since`, `until` | `{rows}` of `{value, agent, iterations, requests, tokens, cost_usd, first_ts, last_ts}` |
+| `POST iterations/focus` | `iteration.focus` | `{agent, iteration, key, labels: {task_id, epic_id}, clear: {key, labels}}` | `{leases, set: {key, labels}}` |
 | `GET handover/{table}` | — | Query `after`, `limit` | `{rows, done, next, more}` |
 | `POST handover/{table}/done` | — | — | `{rows: [], done: true, next: 0, more: false}` |
 
@@ -856,6 +857,26 @@ one agent; `since` and `until` are stored times (UTC, nine fractional digits)
 bounding the request time as `[since, until)`, and an empty bound is open.
 `tasks.activity` reads it.
 
+**`POST iterations/focus`.** Sets the focus of an agent's running
+iteration: the `task_id` and `epic_id` labels of its AI lease, which the AI
+proxy records on every request of the iteration, and its focus key, which
+selects the instant letters and goes into the iteration's
+`iteration.finished` event. It acts only on `iteration` when that is the
+agent's running iteration as the core knows it. The two parts are set
+separately, each only when it is empty: the labels when the lease carries
+none (a lease that already carries the same labels keeps them), then the
+key, only when exactly one live lease matched and the iteration has no key.
+`leases` is the number of live leases the labels call matched: 0 when the
+iteration is another one or has no live lease, or when its lease carries
+other labels, and then nothing is set. `set` tells what this call set. With
+`clear`, the call takes back the parts it names instead (`labels` empties
+the lease labels, `key` the focus key), ignores `key` and `labels`, and
+answers what it cleared with `leases` 0. An empty `agent` or `iteration`, or
+a set without `labels.task_id`, is `400 bad_request`. The focus key lives in
+the daemon's memory, as the one `iteration.prepare` answers; an iteration
+adopted after a daemon restart has none, and a set then changes only the
+labels.
+
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
 ### The module API contract
@@ -936,6 +957,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `events.read` | The event log, limited to the types in `events` |
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
 | `ai.usage` | Reading the AI spending per label value. Core modules only |
+| `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
 
 The core checks the permission on every module API call and shows a module's
 permissions and capabilities in `tariboy plugin inspect` and
