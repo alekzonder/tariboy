@@ -29,6 +29,53 @@ func TestOpenTaskKeysFollowRenderOrderWithoutSideEffects(t *testing.T) {
 	}
 }
 
+// OpenLetters reads the rows OpenTaskKeys reads, in the same order: the keys
+// it yields through data.task_key are OpenTaskKeys. A letter whose data is
+// not valid JSON has nil Data; reading changes nothing.
+func TestOpenLettersMatchOpenTaskKeys(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	notice := f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:alice", Kind: "task.assigned", Body: "n", Data: aboutTask("DEV-1")})
+	plain := f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:alice", Body: "plain", Data: map[string]any{"note": "x"}})
+	bare := f.sendOne(t, mail.Letter{From: "agent:bob", To: "agent:alice", Body: "no data"})
+	request := f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:alice", Body: "r", NeedsReply: true, Data: aboutTask("DEV-2")})
+	broken := f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:alice", Body: "broken", Data: aboutTask("DEV-3")})
+	f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:bob", Body: "not alice's", Data: aboutTask("DEV-9")})
+	if _, err := f.st.DB.Exec(`UPDATE mail SET data = '{not json' WHERE id = ?`, broken.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	letters, err := f.m.OpenLetters("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := f.m.OpenTaskKeys("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range letters {
+		key, _ := l.Data["task_key"].(string)
+		got = append(got, key)
+	}
+	if !reflect.DeepEqual(got, keys) {
+		t.Fatalf("OpenLetters keys = %v; OpenTaskKeys = %v", got, keys)
+	}
+	want := []mail.OpenLetter{
+		{ID: request.ID, Kind: "message", From: "user:customer", Data: aboutTask("DEV-2")},
+		{ID: notice.ID, Kind: "task.assigned", From: "user:customer", Data: aboutTask("DEV-1")},
+		{ID: plain.ID, Kind: "message", From: "user:customer", Data: map[string]any{"note": "x"}},
+		{ID: bare.ID, Kind: "message", From: "agent:bob", Data: map[string]any{}},
+		{ID: broken.ID, Kind: "message", From: "user:customer"},
+	}
+	if !reflect.DeepEqual(letters, want) {
+		t.Fatalf("letters = %#v\nwant %#v", letters, want)
+	}
+	if got := f.show(t, "agent:alice", notice.ID); got.Attempts != 0 || !got.Open() {
+		t.Fatalf("reading the letters touched one: %+v", got)
+	}
+}
+
 func TestRenderIterationTaskRendersOnlyThatTask(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
