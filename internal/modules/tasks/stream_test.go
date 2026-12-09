@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,14 +244,22 @@ func TestStreamRefusesAPrincipalThatIsNotTheCustomer(t *testing.T) {
 	}
 }
 
+// The module declares the stream, the task tool route and the Goal selection
+// route, with the capabilities tasks and goal and the permission
+// iteration.focus the Goal selection needs.
 func TestManifestDeclaresTheStreamAndTheAgentRoute(t *testing.T) {
 	t.Parallel()
-	api := Manifest("0.200.0").API
+	m := Manifest("0.200.0")
+	api := m.API
 	raw, _ := json.Marshal(map[string]any{"raw_routes": api.RawRoutes, "agent_routes": api.AgentRoutes})
-	want := `{"agent_routes":[{"method":"POST","path":"/tools/tasks/{action}","capability":"tasks"}],` +
+	want := `{"agent_routes":[{"method":"POST","path":"/tools/tasks/{action}","capability":"tasks"},` +
+		`{"method":"POST","path":"/tools/goal/set","capability":"goal"}],` +
 		`"raw_routes":[{"method":"GET","path":"/api/tasks/ws","stream":true}]}`
 	if string(raw) != want {
 		t.Fatalf("routes = %s", raw)
+	}
+	if !slices.Equal(m.Capabilities, []string{"tasks", "goal"}) || !slices.Contains(m.Permissions, modproto.PermIterationFocus) {
+		t.Fatalf("capabilities %v, permissions %v", m.Capabilities, m.Permissions)
 	}
 	// The parsed manifest passes the daemon's checks with the routes.
 	parsedManifest(t)

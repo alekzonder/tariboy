@@ -132,6 +132,26 @@ func TestServeAgentAbsentModule(t *testing.T) {
 	}
 }
 
+// The goal capability is the tasks module's: while no module serves it,
+// POST /tools/goal/set is 503 module_unavailable naming the tasks module for
+// an agent with the capability, and 404 plugin_disabled for one without.
+func TestServeAgentGoalSetWithoutTheTasksModule(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	r := httptest.NewRequest("POST", "/tools/goal/set", strings.NewReader(`{"key":"T-1"}`))
+	rr, ok := serveAgent(hs, "bob", "bob-1", hasOnly("goal"), r)
+	if !ok || rr.Code != 503 || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable ||
+		!strings.Contains(rr.Body.String(), "capability goal is provided by module tasks, which is not installed or not running") {
+		t.Fatalf("ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+	rr, ok = serveAgent(hs, "bob", "bob-1", hasOnly("tasks"), httptest.NewRequest("POST", "/tools/goal/set", nil))
+	want := httptest.NewRecorder()
+	agentapi.WritePluginDisabled(want, "goal")
+	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
+		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
+	}
+}
+
 // While the module that owns a capability prefix is active, a path or method
 // under the prefix that no declared route matches is the tools socket's 404
 // not_found, not 503: the module is there, the route is not.

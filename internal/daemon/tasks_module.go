@@ -28,6 +28,10 @@ import (
 // stopped first.
 func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *taskParts, pl *pluginParts) (stop func(), err error) {
 	events := newIterationEvents(tk, proc.log)
+	// An agent's Goal selection in the middle of an iteration (POST
+	// /tools/goal/set) sets the iteration's focus through the module's core
+	// client, bound below before the module serves.
+	goalSet := &tasksmodule.GoalSetter{Tasks: tk.service, Goals: tk.goalStore, Log: proc.log}
 	m := tasksmodule.New(tasksmodule.Config{
 		Version: version.Version,
 		Control: tk.service,
@@ -41,7 +45,8 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		// events first (a dry run does not).
 		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store,
 			Drain: guardedDrain(events.Drain, proc.beforeDrain), Log: proc.log},
-		Log: proc.log,
+		GoalSet: goalSet,
+		Log:     proc.log,
 	})
 	manifest, err := plugins.ManifestOf(m.FullManifest())
 	if err != nil {
@@ -60,6 +65,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// before the module serves, and startWorkers runs the reader later.
 	events.Core = core
 	tk.iterationEvents = events
+	goalSet.Focus = core.SetIterationFocus
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))

@@ -16,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -122,10 +123,12 @@ func awaitFinishedEvent(t *testing.T, s *store.Store, id string) finishedEvent {
 
 // focusRunner is a runner whose first iteration is prepared with a focus: it
 // reports the focus as the shim runner's GoalRead does, lets the agent select
-// a Goal mid-iteration, then ends with the outcome or the error. Later
-// iterations wait for their context.
+// a Goal mid-iteration (the tasks module's POST iterations/focus on a live
+// lease of tokens), then ends with the outcome or the error. Later iterations
+// wait for their context.
 type focusRunner struct {
 	m          *Manager
+	tokens     *aiproxy.TokenRegistry
 	key        string
 	at         time.Time
 	selected   string
@@ -146,7 +149,12 @@ func (r *focusRunner) Run(ctx context.Context, ag agent.Agent, _, id, _ string) 
 	}
 	r.m.noteIterationGoal(ag.Name, id, r.key, r.at)
 	if r.selected != "" {
-		r.m.noteSelectedGoal(ag.Name, id, r.selected)
+		if _, err := r.tokens.Mint(aiproxy.Attribution{Agent: ag.Name, Iteration: id}); err != nil {
+			return Outcome{}, err
+		}
+		if leases, set := r.m.SetIterationFocus(ag.Name, id, r.selected, r.selected, r.selected); leases != 1 || !set.Key {
+			return Outcome{}, fmt.Errorf("iteration focus = %d %+v", leases, set)
+		}
 	}
 	return r.outcome, r.err
 }
@@ -167,6 +175,10 @@ func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration) {
 	t.Helper()
 	m, as, _, s := newManager(t, r)
 	r.m = m
+	if r.selected != "" {
+		r.tokens = aiproxy.NewTokenRegistry(nil)
+		m.cfg.Proxy = aiproxy.New(aiproxy.Config{Tokens: r.tokens})
+	}
 	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}

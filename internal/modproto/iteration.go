@@ -100,7 +100,7 @@ type IterationFocusRequest struct {
 	// Key is the focus key to set; empty sets none.
 	Key string `json:"key,omitempty"`
 	// Labels are the lease labels to set; a set needs Labels.TaskID.
-	Labels IterationLabels `json:"labels"`
+	Labels IterationLabels `json:"labels,omitempty"`
 	// Clear, when present, takes back the parts it names instead of a set;
 	// Key and Labels are then ignored.
 	Clear *IterationFocusParts `json:"clear,omitempty"`

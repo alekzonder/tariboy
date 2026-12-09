@@ -707,19 +707,14 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			return v
 		},
 		RecordCursorUsage: recordCursorUsage(ctx, proc, c, px),
-		Tasks:             tk.service,
 		ExternalPlugins:   plugins.ResolveEnabledInstalledMetadata(p.PluginsDir(), pl.store),
 		Spawner:           o.Spawner,
 		OnIterationClose:  onIterationClose,
 		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.onPrepare),
 		TidyMail:          pl.host.TidyMail,
 		PromptHint:        c.mail.PromptHint,
-		SetGoal: func(agent, key string, activate func() (func(), error)) error {
-			_, err := tk.goalStore.Set(agent, key, time.Now().UTC(), activate)
-			return err
-		},
-		AuditFor: func(a string) loop.Recorder { return c.audit.For(a) },
-		Metrics:  c.metrics,
+		AuditFor:          func(a string) loop.Recorder { return c.audit.For(a) },
+		Metrics:           c.metrics,
 		// UsageLookup adapts aiStore.IterationUsage (which returns an error) into
 		// the error-less accessor the loop expects: swallow the error and return
 		// zeros so a lookup failure never propagates into an iteration.

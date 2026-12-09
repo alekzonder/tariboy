@@ -1,7 +1,6 @@
 package loop
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 
@@ -27,9 +26,9 @@ type agentStatusSource interface {
 	emitState(agent string)
 }
 
-// goalRecorder hears a Goal the agent selected during its iteration.
+// goalRecorder knows the task of an iteration: the focus key the preparation
+// gave it, or the Goal the agent selected during it (POST iterations/focus).
 type goalRecorder interface {
-	noteSelectedGoal(agent, iterationID, key string)
 	// iterationTask is the task iteration works ("" for none); ok is false
 	// when the iteration is not known.
 	iterationTask(agent, iterationID string) (key string, ok bool)
@@ -92,8 +91,7 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	return d
 }
 
-// lifecycleDeps wires identity, iteration, status, Goal, Tasks and loop
-// control.
+// lifecycleDeps wires identity, iteration, status and loop control.
 func (f toolsFacade) lifecycleDeps(d *agentapi.Deps) {
 	d.CurrentPlugins = func() []string {
 		current, err := f.cfg.Store.Get(f.agent)
@@ -119,7 +117,6 @@ func (f toolsFacade) lifecycleDeps(d *agentapi.Deps) {
 	}
 	d.Status = f.statusSnapshot
 	d.SetStatus = f.setStatus
-	d.SetGoal = f.setGoal
 	d.LoopControl = func(action string) (map[string]any, error) {
 		updated, err := f.loop.toolsLoopControl(f.agent, action)
 		if err != nil {
@@ -158,25 +155,6 @@ func (f toolsFacade) setStatus(message string) (map[string]any, error) {
 		}
 	}
 	return map[string]any{"message": message, "updated": updated}, nil
-}
-
-func (f toolsFacade) setGoal(key string) (map[string]any, error) {
-	iteration := f.iterations.currentIterationID(f.agent)
-	if iteration == "" {
-		return nil, api.UserError{Status: http.StatusConflict, Code: "no_iteration",
-			Msg: "no iteration is currently running"}
-	}
-	proxy, ok := f.cfg.Proxy.(taskAttributionProxy)
-	if !ok {
-		return nil, errGoalUnavailable
-	}
-	result, err := setGoal(context.Background(), f.cfg.Log, f.cfg.Tasks, f.cfg.SetGoal, proxy, iteration, f.agent, key)
-	if err == nil {
-		if taskID, _ := result["task_id"].(string); taskID != "" {
-			f.goals.noteSelectedGoal(f.agent, iteration, taskID)
-		}
-	}
-	return result, err
 }
 
 // mailDeps wires the agent's mailbox: every action runs as this agent.

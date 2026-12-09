@@ -13,8 +13,8 @@ import (
 )
 
 // The lease labels of an iteration: the Goal's or the letter task's own key
-// and the root of its task tree. The rule moved from the loop in this change;
-// the loop keeps its own walk only for the labels of /tools/goal/set. A
+// and the root of its task tree, for the preparation of an iteration and for
+// a Goal selected in the middle of one (POST /tools/goal/set, GoalSetter). A
 // missing reader is answered with a modkit.Error of the status, code and
 // message the loop's api.UserError had.
 
