@@ -613,7 +613,8 @@ modules](/docs/architecture/modules). The core modules live under
 #### The tasks module
 
 The 58 task operator commands, the task event stream `GET /api/tasks/ws` and
-the agent tool route `POST /tools/tasks/{action}` are defined in
+the agent tool routes `POST /tools/tasks/{action}` and `POST /tools/goal/set`
+are defined in
 `internal/modules/tasks` and served by the embedded module `tasks` through the
 gateway; see [Embedded modules](/docs/architecture/modules#embedded-modules).
 The daemon starts it in `internal/daemon/tasks_module.go`, and the `ttasks`
@@ -722,6 +723,26 @@ client and `tariboy tasks` build their operator commands from
   tested with a fake hook in `internal/loop/prepare_hook_test.go`, and
   `internal/daemon/tasks_prepare_test.go` runs one iteration through a daemon
   with the embedded module.
+- **The end of an iteration.** `tasksmodule.IterationEvents`
+  (`internal/modules/tasks/iteration_events.go`) applies the events
+  `iteration.finished` and `agent.changed` under one cursor, `iteration`:
+  `Run` follows the log, and `Drain`, which `Preparer` calls inside
+  `mail.tidy` and `iteration.prepare` with its own 5-second deadline, applies
+  what is pending. The daemon wires its callbacks (`End`, `Completed`,
+  `Changed`, `Resync`) in `newIterationEvents` in
+  `internal/daemon/tasks_module.go`. `Completed` runs the Goal reconcile inline
+  under the reader's lock: it must never call the module back, or a drain
+  would wait for itself until its deadline. The reader's tests are in
+  `iteration_events_test.go`, the daemon's in
+  `internal/daemon/tasks_iteration_end_test.go`. The loop calls no Tasks
+  code.
+- **The Goal selection route.** `tasksmodule.GoalSetter`
+  (`internal/modules/tasks/goal_set.go`) serves `POST /tools/goal/set`. Its
+  answers are pinned by `internal/daemon/tasks_goal_set_test.go` against the
+  golden files in `internal/daemon/testdata/goalset/`, recorded from the
+  daemon's handler before the route moved; rewrite them only for an intended
+  change of an answer, with
+  `go test ./internal/daemon -run TestGoalSetGolden -update-goalset-golden`.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
@@ -739,7 +760,8 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 23 family imports, 18 core imports and 39 SQL crossings.
+  The lists hold 23 family imports, 17 core imports and 39 SQL crossings;
+  `internal/loop` imports no package of the Tasks family.
 - **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
   the service in process with the same read through the gateway and the
   module socket, for the operator route and for the agent tool route:
@@ -764,9 +786,19 @@ client and `tariboy tasks` build their operator commands from
   `BenchmarkIterationPrepare` in `internal/modules/tasks/prepare_bench_test.go`
   compares `Preparer.Prepare` in process with the same request of ten open
   letters through `plugins.Host.PrepareIteration` and the module socket; the
-  hook adds about 0.9 ms to a Goal without a workflow (1.37 ms to 2.27 ms) and
-  2 ms to a workflow Goal (4.28 ms to 6.33 ms), medians of five runs of 2 s:
-  `go test ./internal/modules/tasks -run '^$' -bench BenchmarkIterationPrepare -benchtime=2s -count=5`.
+  hook adds about 0.9 ms to a Goal without a workflow (1.38 ms to 2.30 ms) and
+  2.2 ms to a workflow Goal (4.47 ms to 6.63 ms). Its `start` case is what the
+  start of an iteration costs now: `mail.tidy` and `iteration.prepare` through
+  the hooks, each with a drain of the iteration events that finds none, read
+  through the real module API. It costs 5.70 ms for a Goal without a workflow
+  and 9.62 ms for a workflow Goal, 3.4 ms and 3.0 ms more than the one hook
+  call before. `BenchmarkIterationEnd` in
+  `internal/modules/tasks/iteration_events_bench_test.go` compares the end of
+  an iteration recorded by direct calls, as the loop made them before
+  (`RecordIterationEnd` and the Goal reconcile, 6.91 ms), with the same end
+  applied from one pending `iteration.finished` through
+  `IterationEvents.Drain` (9.37 ms). Medians of five runs of 2 s:
+  `go test ./internal/modules/tasks -run '^$' -bench 'BenchmarkIteration(Prepare|End)' -benchtime=2s -count=5`.
 
 ### tbox
 

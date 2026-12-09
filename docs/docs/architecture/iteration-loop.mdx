@@ -119,6 +119,9 @@ task notices start no iteration; see
 [Task notifications](/docs/architecture/messaging#task-notifications).
 After a `harness_error` iteration, the end closes only the Goal letters. The
 `task.assigned` and `task.answered` notices stay open for the next iteration.
+The agent changes and the terminal iteration completion reach the reconciler
+as the events `agent.changed` and `iteration.finished`, which the `tasks`
+module reads; see [The end of an iteration](#the-end-of-an-iteration).
 
 #### The iteration task
 
@@ -168,8 +171,9 @@ preparation. If the daemon cannot read the open letters, the module closes the
 stale notices by reading the letters itself, the iteration task is the Goal,
 and the prompt shows every open letter.
 
-The end of the iteration reports the iteration task as its Goal task key. So
-the closing of task notices and the idle count use the iteration task. An
+The iteration's `iteration.finished` event carries the iteration task as its
+focus key, so the closing of task notices and the idle count at the
+[end of the iteration](#the-end-of-an-iteration) use the iteration task. An
 instant letter about another task is not delivered into the running
 iteration. It waits for an iteration of its task.
 
@@ -180,8 +184,18 @@ writes about a task sets `task_key`, for example
 #### The iteration focus
 
 The daemon prepares an iteration in this order: it checks the iteration's
-image identity, asks `iteration.prepare`, writes the prompt, resolves the
-harness, and mints the AI lease. To ask the hook, the runner reads the agent's
+image identity, asks `mail.tidy`, reads the agent's open letters, asks
+`iteration.prepare`, writes the prompt, resolves the harness, and mints the AI
+lease. Inside `mail.tidy` the `tasks` module first applies the
+[end of the agent's previous iteration](#the-end-of-an-iteration) and then
+closes the stale task notices, so the letters the runner reads are the ones
+that end left open, with the Goal letter its reconcile sent. The moment of
+preparation, sent as `at`, is taken after `mail.tidy` returns. A failed
+`mail.tidy` is logged as `tidy mail`, as before a wake, and the preparation
+goes on. Before, the runner did not ask `mail.tidy` here: the loop had
+recorded the previous end itself before the next preparation could start.
+
+To ask `iteration.prepare`, the runner reads the agent's
 open letters in render order and sends at most the first 500 of them, each
 with its `id`, `kind`, `from`, focus key and `data`; when more are open, it logs
 `open letters cut for iteration.prepare` at debug level. The module reads the
@@ -205,7 +219,10 @@ follows:
   that contains `[runtime: goal]` or a `## Goal` line appears literally.
   Unknown slot names are ignored.
 - **Focus key.** The key is recorded as the iteration's Goal read: the instant
-  mail filter and the end of the iteration use it.
+  mail filter uses it, and the iteration's `iteration.finished` event carries
+  it. A Goal the agent selects during the iteration with `goal.sh set` becomes
+  the focus key when the iteration has none; see
+  [Selecting a Goal during an iteration](#selecting-a-goal-during-an-iteration).
 
 A mode name the core does not know is written with the module's text. An
 answer with an empty mode fails the preparation with
@@ -228,9 +245,9 @@ down, the module stays the provider of the hook, and the preparation of every
 agent that is not on a `bare` image fails with `plugin not running` until the
 daemon restarts. The same applies to a
 failure of the lease labels, a parent cycle or an error of the walk to the
-root: the preparation now fails before the prompt is written, and the end of
-the iteration is recorded with an empty Goal key, as for any failed Goal read,
-so the iteration's Goal letter stays open. Before, the Goal was read first, the
+root: the preparation now fails before the prompt is written, and the
+iteration's `iteration.finished` event carries an empty focus key, as for any
+failed Goal read, so the iteration's Goal letter stays open. Before, the Goal was read first, the
 labels failed after the prompt was written, and the end closed the Goal letter
 for a later send.
 
@@ -254,7 +271,127 @@ by 10 seconds; the `tasks` module closes the agent's stale task notices (see
 [Task notifications](/docs/architecture/messaging#task-notifications)). A
 failure is logged as `tidy mail`, at debug level when the module is not
 running and as a warning otherwise, and the letters are counted as they are.
-Without a provider the peek only counts.
+Without a provider the peek only counts. Like the preparation, this
+`mail.tidy` first applies the iteration ends that are still pending.
+
+#### The end of an iteration
+
+The end of an iteration is an event that the `tasks` module applies. The loop
+does not record the end and does not wake the Goal reconciler.
+
+1. **The event.** Every terminal path of an iteration (a normal finish, a
+   runner error, a manual run refused because the agent's session is alive,
+   and the adoption and stale-kill recovery paths) writes the event
+   `iteration.finished` in the same transaction as the terminal status of the
+   iteration row. The event carries the iteration id, the focus key the daemon
+   kept for the iteration, the moment of preparation, the row's `ended_at` and
+   the terminal status; see [Event log](/docs/architecture/modules#event-log).
+   The agent manager reads the focus key from memory before the write and
+   forgets it only after the write has committed. An iteration that was
+   running across a daemon restart ends with an empty focus key.
+2. **The reader.** The module reads `iteration.finished` and `agent.changed`
+   with one reader and one cursor, `iteration`, kept in the module's
+   `task_event_cursor`. The daemon runs the reader in the background, and
+   `mail.tidy` and `iteration.prepare` drain it (step 4). One lock covers every
+   application, so the events are applied one at a time, in the order of the
+   log, and each once by this reader. For an `iteration.finished`, the module
+   records the end (step 3), then reconciles the Goal of that agent and wakes
+   the workflow dispatcher. A failure to record the end is logged as
+   `record iteration end` (at debug level when only the mail could not be
+   reached, as a warning otherwise), and the reader goes on. A close of letters
+   that failed stays an intent that the notification worker runs.
+3. **The record.** The module closes the agent's open `task.goal`,
+   `task.assigned` and `task.answered` letters about the focus key created up
+   to the end, and counts an idle iteration; see
+   [Task notifications](/docs/architecture/messaging#task-notifications) and
+   **Idle counting** below. An iteration with a focus key and the status
+   `harness_error` closes only its Goal letters and does not count. An end
+   without a moment of preparation closes its letters and never counts.
+4. **The drain.** Before the module answers `mail.tidy` or `iteration.prepare`
+   (not the dry run of the prompt preview), it applies every event still
+   pending in the log. The end of the agent's previous iteration is therefore
+   applied before the daemon reads the letters of its next one. Each drain
+   has its own deadline of 5 seconds, half of the `mail.tidy` limit, and
+   waits for the reader's lock only within it. A drain that fails or runs out
+   of time is logged as `drain iteration events` (at debug level when the core
+   cannot be reached, as a warning otherwise, a drain past its deadline
+   included), and the answer goes on without it. The reader or the next drain
+   applies what is left. The iteration may then start before the previous end
+   was applied: the idle iteration counts one iteration late, and the Goal
+   letter closes one iteration late.
+5. **Delivery at least once.** The reader saves its cursor after each event,
+   and the event is in `tariboyd.db`, so an end survives a daemon restart: the
+   next reader applies every event after the saved cursor. An event whose
+   save failed is applied again. The status visit keeps the id of the
+   iteration it counted last (`idle_last_iteration`), so the same end
+   recorded twice counts one idle iteration and pauses nothing more.
+6. **An expired cursor.** When the nightly maintenance has deleted events
+   after the cursor, the background reader logs
+   `the iteration events expired before they were read; reconciling every Goal`,
+   reads on from the oldest kept event and runs one full Goal pass. The ends in
+   the deleted part are lost; the stale notices they would have closed are
+   closed by the next `mail.tidy`. A drain at an expired cursor fails and is
+   logged; it does not resync.
+
+An operation that may change what an agent works on writes `agent.changed`:
+Start (`start`), Stop (`stop`), a change of the loop settings (`config`),
+Restart (`stop`, then `restart`), and a change of the image (`image`). The
+agent manager writes it in its own transaction. For Start, Stop and Restart
+it is written after the agent's settings are saved and before its process
+starts or stops; for an image change, after the new image is installed and
+before the agent starts. A failed write is logged as `write agent.changed`
+and the operation stands; the reconciler's one-minute pass catches up. The
+module wakes the Goal reconciler and the workflow dispatcher for each such
+event.
+
+Other agents and the workflow dispatcher learn about an end a few
+milliseconds after its terminal write, the time the event takes to reach the
+reader. The next iteration of the same agent does not see that delay,
+because of the drain.
+
+Before, the loop manager handed every end directly to the daemon's task
+service and then woke the Goal reconciler, in the loop's own goroutine, and
+it signalled the reconciler directly on Start, Stop, a settings change,
+Restart and an image change. An end that the daemon did not record before it
+stopped was lost.
+
+#### Selecting a Goal during an iteration
+
+An agent that started an iteration without a Goal selects one with
+`scripts/goal.sh set <TASK-KEY>`, which calls `POST /tools/goal/set` on its
+tools socket. The route is an agent route of the `tasks` module, with the
+capability `goal`. The module answers as follows:
+
+1. It checks the body: `400 bad_json` when it is not JSON, `400 missing_key`
+   when `key` is empty. Then it checks that the agent has a running
+   iteration: `409 no_iteration` otherwise.
+2. It reads the task with the rights of the agent and its ancestors with the
+   rights of the customer, to find the root of the tree; see
+   [Root of a Goal in another queue](/docs/architecture/ai-proxy#root-of-a-goal-in-another-queue).
+3. It checks the selection with reads only (`taskgoal.Store.Check`): every
+   refusal the Goal transaction would give is answered here, and nothing is
+   written.
+4. It asks the core, with `POST iterations/focus`, to set the `task_id` and
+   `epic_id` labels of the iteration's AI lease and the iteration's focus key,
+   each only when it is empty; see
+   [Module API](/docs/architecture/modules#module-api). When the labels
+   matched other than exactly one live lease, the answer is `400 goal_failed`,
+   `current iteration already has a goal or no live proxy lease`.
+5. It stores the Goal in one transaction (`taskgoal.Store.Set`).
+
+When step 4 refuses or step 5 fails, the module takes back the parts that
+step 4 set, with the same route and `clear`, and answers the refusal. A take
+back that fails is logged as a warning,
+`take back the focus of a failed goal selection`, with the agent, the
+iteration and the task; the rest of that iteration's AI spending is then
+attributed to the task the agent tried to select. The answer,
+`{epic_id, task_id, updated}`, and every error are the ones the daemon gave
+before. While the `tasks` module is not running, the route answers
+`503 module_unavailable`.
+
+Before, the daemon served the route itself. It stored the Goal and labelled
+the lease inside one Goal transaction, so a lease refusal rolled the
+selection back.
 
 #### Redelivery after a failed iteration
 
@@ -344,18 +481,18 @@ values, and script messages are untrusted task input, not daemon instructions or
 lifecycle authority; the workflow form renders them as fenced, bounded data.
 Status instructions are trusted image content.
 
-**Idle counting.** The workflow form feeds the `idle_iterations` limit. The loop
-manager is the single place that reports an iteration end: every terminal path of
-an iteration (normal finish, runner error, a manual failure with the tmux session
-alive, and the adoption and stale-kill recovery paths) calls
-`Manager.iterationCompleted`, which first hands the daemon the agent, the
-iteration, the Goal task key the iteration was prepared with, and its start and
-end times, and only then wakes the Goal reconciler. A `harness_error` iteration
-is reported with a harness-error mark: the daemon closes its Goal letters and
-does not count it as idle. For other iterations, the daemon counts the
-iteration as idle when the agent held the task's pool status when the iteration
-began and made no transition request during it, and pauses the task at the
-limit; see [Pauses](/docs/task-workflows#pauses).
+**Idle counting.** The workflow form feeds the `idle_iterations` limit. Every
+terminal path of an iteration writes `iteration.finished` with the focus key,
+the moment of preparation and the end, and the `tasks` module records it; see
+[The end of an iteration](#the-end-of-an-iteration). An iteration with a focus
+key and the status `harness_error` is a harness error: the module closes its
+Goal letters and does not count it as idle. For other iterations, the module
+counts the iteration as idle when the agent held the task's pool status when
+the iteration began and made no transition request during it, and pauses the
+task at the limit; see [Pauses](/docs/task-workflows#pauses). The same event
+delivered twice counts one idle iteration. Before, the loop manager handed
+each end to the daemon's task service directly and then woke the Goal
+reconciler.
 
 The block starts with `# Task Processing Order` and a fixed instruction to
 process one-shot, then messages, then Goal. The next paragraph is the

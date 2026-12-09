@@ -17,11 +17,18 @@ unattributed.
 
 When an iteration begins without a Goal, the agent can create or claim a task
 with the separate `tasks` capability, then set it as the current Goal. The
-daemon accepts only an active task assigned to that agent, persists the
-selection, resolves its top-level root, and updates the live proxy lease. Usage
-already recorded before `set` remains unattributed; only later requests receive
-the task and root keys. The command is idempotent for the same key and rejects
-replacement with a different Goal.
+command calls `POST /tools/goal/set`, which the embedded `tasks` module serves
+for the capability `goal`. The module accepts only an active task assigned to
+that agent and resolves its top-level root. It then has the core set the live
+proxy lease's labels and the iteration's focus key, each only when empty, and
+then persists the selection. When the selection is refused after the lease was
+set, the module takes the labels and the key back. Usage already recorded
+before `set` remains unattributed; only later requests receive the task and
+root keys. The command is idempotent for the same key and rejects replacement
+with a different Goal. While the `tasks` module is not running, the command
+fails with `503 module_unavailable`. See
+[Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration).
+Before, the daemon served the route itself.
 
 Package the Goal skill and render the runtime value explicitly:
 

@@ -308,6 +308,25 @@ before the daemon counts an agent's letters is logged as `tidy mail`, a
 warning, or a debug record when the module is not running; the letters are
 counted as they are.
 
+The end of each iteration reaches Tasks as the event `iteration.finished`,
+written with the iteration's terminal status. The tasks module applies it:
+it closes the agent's notices about the iteration task, counts an idle
+iteration of a workflow task, reconciles the agent's Goal and wakes the
+workflow dispatcher. It applies the pending ends before it answers
+`mail.tidy` and `iteration.prepare`, so the next iteration of an agent starts
+after its previous end was applied; a drain that fails or takes longer than 5
+seconds is logged as `drain iteration events` and the iteration starts
+anyway. An end delivered twice counts one idle iteration, and an end the
+daemon wrote before it stopped is applied after it starts again. Start, Stop,
+Restart, a change of the loop settings and a change of the image write
+`agent.changed`, which wakes the Goal reconciler. An agent's
+`scripts/goal.sh set` is served by the tasks module too. See
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)
+and
+[Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration).
+Before, the agent loop called the task service at the end of each iteration
+and served the Goal selection itself.
+
 The prompt preview (`tariboy prompt get AGENT`, `GET /api/agents/{name}/prompt`)
 asks the module for a dry run: it shows the Goal the next iteration gets and
 writes nothing, so the agent's stored Goal, the mail and the task tables do not

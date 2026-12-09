@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -17,11 +18,15 @@ import (
 )
 
 // BenchmarkIterationPrepare measures what asking the module for an
-// iteration's focus costs: Preparer.Prepare called in process (direct), and
-// the same request through plugins.Host.PrepareIteration, the module's unix
-// socket and modkit's hook handler, as the daemon wires the loop (hook). The
-// request carries ten open letters; flexible is a Goal without a workflow,
-// workflow a Goal that follows one.
+// iteration's focus costs: Preparer.Prepare called in process (direct); the
+// same request through plugins.Host.PrepareIteration, the module's unix
+// socket and modkit's hook handler, as the daemon wired the loop before the
+// end of an iteration became an event (hook); and what the start of an
+// iteration costs now (start): plugins.Host.TidyMail, then the same
+// iteration.prepare, each with a drain of the iteration events that finds
+// none, read through the real module API. The request carries ten open
+// letters; flexible is a Goal without a workflow, workflow a Goal that
+// follows one.
 func BenchmarkIterationPrepare(b *testing.B) {
 	for _, mode := range []struct {
 		name string
@@ -36,7 +41,7 @@ func BenchmarkIterationPrepare(b *testing.B) {
 		}},
 	} {
 		b.Run("direct/"+mode.name, func(b *testing.B) {
-			p, req := benchPrepare(b, mode.goal)
+			p, req, _ := benchPrepare(b, mode.goal)
 			ctx := context.Background()
 			b.ReportAllocs()
 			for b.Loop() {
@@ -46,7 +51,7 @@ func BenchmarkIterationPrepare(b *testing.B) {
 			}
 		})
 		b.Run("hook/"+mode.name, func(b *testing.B) {
-			p, req := benchPrepare(b, mode.goal)
+			p, req, _ := benchPrepare(b, mode.goal)
 			host := benchHookHost(b, p)
 			ctx := context.Background()
 			b.ReportAllocs()
@@ -56,13 +61,43 @@ func BenchmarkIterationPrepare(b *testing.B) {
 				}
 			}
 		})
+		b.Run("start/"+mode.name, func(b *testing.B) {
+			p, req, e := benchPrepare(b, mode.goal)
+			p.Drain = benchEmptyDrain(b, e)
+			host := benchHookHost(b, p)
+			ctx := context.Background()
+			b.ReportAllocs()
+			for b.Loop() {
+				if handled, err := host.TidyMail(ctx, req.Agent); err != nil || !handled {
+					b.Fatalf("mail.tidy: handled %v, %v", handled, err)
+				}
+				if _, handled, err := host.PrepareIteration(ctx, req); err != nil || !handled {
+					b.Fatalf("iteration.prepare: handled %v, %v", handled, err)
+				}
+			}
+		})
 	}
 }
 
+// benchEmptyDrain is the Drain of an iteration reader over the real module
+// API on e's store, with the tasks module's identity, after one drain that
+// loaded its cursor: the log holds no iteration event, so each later drain is
+// one read of the log that finds none.
+func benchEmptyDrain(b *testing.B, e *prepareEnv) func(context.Context) error {
+	b.Helper()
+	core := moduleapitest.NewCore(b, e.st, e.mail, moduleapitest.TasksIdentity())
+	reader := &IterationEvents{Core: core, Cursor: e.svc, End: e.svc.RecordIterationEnd,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := reader.Drain(context.Background()); err != nil {
+		b.Fatalf("drain: %v", err)
+	}
+	return reader.Drain
+}
+
 // benchPrepare is a Preparer over a fresh env whose agent has the Goal goal
-// makes, and a request with ten open letters: five about the Goal, five
-// about no task.
-func benchPrepare(b *testing.B, goal func(*testing.B, *prepareEnv) string) (*Preparer, modproto.IterationPrepareRequest) {
+// makes, a request with ten open letters: five about the Goal, five about no
+// task, and the env.
+func benchPrepare(b *testing.B, goal func(*testing.B, *prepareEnv) string) (*Preparer, modproto.IterationPrepareRequest, *prepareEnv) {
 	b.Helper()
 	e := newPrepareEnv(b)
 	key := goal(b, e)
@@ -76,7 +111,7 @@ func benchPrepare(b *testing.B, goal func(*testing.B, *prepareEnv) string) (*Pre
 	if err != nil || resp.Focus.Key != key {
 		b.Fatalf("prepare = %+v, %v; want the focus %s", resp.Focus, err, key)
 	}
-	return p, req
+	return p, req, e
 }
 
 // benchHookHost serves the module with p on a real unix socket as the

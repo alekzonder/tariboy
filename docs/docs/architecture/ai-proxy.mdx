@@ -176,8 +176,10 @@ iteration task, with no Goal and only letters without `task_key`, remains
 unattributed.
 
 An agent that creates or claims work after its iteration starts may use
-`scripts/goal.sh set <TASK-KEY>`. The daemon validates and persists that Goal,
-resolves its top-level root, and updates the live lease. Only later requests use
+`scripts/goal.sh set <TASK-KEY>`. The `tasks` module validates that Goal,
+resolves its top-level root, has the core update the live lease
+(`POST iterations/focus`), and persists the Goal; see
+[Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration). Only later requests use
 the new attribution; already recorded requests remain unchanged. A tagged live
 lease rejects a different Goal.
 

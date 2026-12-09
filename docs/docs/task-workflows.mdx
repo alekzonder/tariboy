@@ -1461,7 +1461,7 @@ daemon pauses a task for exactly five reasons, the `reason` of the pause.
 
 | Reason | When it fires |
 | --- | --- |
-| `idle_iterations` | The holder finished `idle_iterations` idle iterations in a row with the task as its Goal. The loop reports the end of every iteration to the daemon; see below for what counts. A request resets the count to zero. |
+| `idle_iterations` | The holder finished `idle_iterations` idle iterations in a row with the task as its Goal. The end of every iteration is the event `iteration.finished`, which the tasks module applies; the same event applied twice counts once. See below for what counts. A request resets the count to zero. |
 | `rejected_requests` | A check rejected `rejected_requests` requests in the visit. Every rejection counts; a failed request in between does not reset the count. The detail is the last script message. |
 | `script_failures` | Checks or watches failed `script_failures` times in a row in the visit, including a check interrupted by a daemon restart, an undeclared outcome, or an invalid artifact. The detail is the failure message and the log path. |
 | `holder_unavailable` | The holder of a pool status cannot work (it is disabled, its loop is off, it is halted, it left the pool, or it was deleted) and has been unable for `unavailable_grace`. The daemon notes when it first saw the holder unavailable and checks after every dispatch pass (on each task change and every minute). The mark clears when the holder can work again or the task is dispatched anew. |
