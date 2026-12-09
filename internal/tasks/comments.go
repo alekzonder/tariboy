@@ -30,6 +30,7 @@ func (s *TaskService) AddComment(ctx context.Context, actor Actor, key string, i
 	if body == "" {
 		return CommentResult{}, newError(http.StatusBadRequest, "missing_comment", "comment body is required")
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CommentResult{}, err
@@ -108,6 +109,7 @@ func (s *TaskService) AddComment(ctx context.Context, actor Actor, key string, i
 	if err := tx.Commit(); err != nil {
 		return CommentResult{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	return response, nil
 }

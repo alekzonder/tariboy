@@ -54,7 +54,7 @@ func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 	if detail := assertTaskStatus(t, svc, task.Key, StatusDone); len(detail.WaitingFor) != 0 {
 		t.Fatalf("waits after dismiss = %#v; want none", detail.WaitingFor)
 	}
-	flushCloses(t, svc)
+	// The dismiss closes the letter right after its commit.
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)

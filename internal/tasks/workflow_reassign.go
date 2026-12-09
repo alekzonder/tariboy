@@ -25,6 +25,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	if name == "" {
 		return Task{}, newError(http.StatusBadRequest, "invalid_agent", "reassign needs the name of an agent")
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -84,6 +85,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	reassigned.Access = "write"
 	return reassigned, nil

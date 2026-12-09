@@ -320,6 +320,7 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	if done.FinishedAt.IsZero() {
 		return invalidCompletion("source run", id)
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -399,6 +400,7 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.runEagerCloses(ctx, eager)
 	if created > 0 {
 		s.signal()
 	}

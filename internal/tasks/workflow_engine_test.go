@@ -721,7 +721,9 @@ func TestUpdateTaskAcceptsUnchangedWorkflowStatusAndAssignee(t *testing.T) {
 
 // Leaving a pool status closes the holder's questions to the customer, and
 // leaving a customer status by an outcome closes the workflow's question
-// letter; each close is an intent the notification worker runs after it sends.
+// letter; each close is an intent. A command runs the intent that names
+// letters right after its commit; one written outside a command (enter here)
+// waits for the notification worker, which runs it after it sends.
 // The approval question the transaction that leaves develop enqueues is a new
 // notification: the close of develop does not name it, so it stays open until
 // approval is answered.
@@ -757,9 +759,13 @@ func TestOutcomeClosesTheQuestionLettersAfterFlush(t *testing.T) {
 	if !f.open(workflow) {
 		t.Fatalf("the approval question was closed by the close of develop: %q", note(workflow.ID))
 	}
-	enter(t, svc, task.Key, "merge", "approved")
-	if n := flushCloses(t, svc); n != 1 {
-		t.Fatalf("flush ran %d; want the close of approval", n)
+	// The outcome command closes the letter right after its commit, with no
+	// pass of the worker.
+	if _, err := svc.Advance(context.Background(), CustomerActor("customer"), task.Key, AdvanceInput{Outcome: "approved"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, svc, `SELECT COUNT(*) FROM task_mail_close_outbox`); n != 0 {
+		t.Fatalf("close intents after the outcome = %d; want none", n)
 	}
 	if f.open(workflow) || note(workflow.ID) != "task-outcome:approval" {
 		t.Fatalf("approval question open %v, note %q; want closed with task-outcome:approval", f.open(workflow), note(workflow.ID))

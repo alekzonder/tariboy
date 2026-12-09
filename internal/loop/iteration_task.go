@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -9,6 +10,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
+
+// logStaleClose logs a failure of CloseStaleTaskLetters: at Debug when the
+// core is not listening (at startup, before the module API serves), which
+// the next call repeats; at Warn otherwise.
+func logStaleClose(log *slog.Logger, agentName string, err error) {
+	level := slog.LevelWarn
+	if tasks.MailUnreachable(err) {
+		level = slog.LevelDebug
+	}
+	log.Log(context.Background(), level, "close stale task letters", "agent", agentName, "err", err)
+}
 
 // chooseIterationTask picks the one task an iteration works from the agent's
 // Goal and the tasks of its open letters, in render order ("" is a letter
@@ -34,7 +46,7 @@ func (r *ShimRunner) chooseTask(ag agent.Agent, in *prepareInputs, at time.Time)
 	}
 	if r.cfg.CloseStaleTaskLetters != nil {
 		if _, err := r.cfg.CloseStaleTaskLetters(context.Background(), ag.Name); err != nil {
-			r.cfg.Logger.Warn("close stale task letters", "agent", ag.Name, "err", err)
+			logStaleClose(r.cfg.Logger, ag.Name, err)
 		}
 	}
 	keys, err := r.cfg.Mail.OpenTaskKeys(ag.Name)

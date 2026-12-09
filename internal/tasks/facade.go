@@ -50,14 +50,18 @@ type Admin struct{ *core }
 // core is what every service shares: the database, the clock, the signals,
 // and a reference to each service for the calls that cross them.
 type core struct {
-	db               *sql.DB
-	read             *sql.DB
-	customer         string
-	clock            func() time.Time
-	hub              *Hub
-	goalSignal       func()
-	outboxSignal     func()
-	mail             Mailroom
+	db           *sql.DB
+	read         *sql.DB
+	customer     string
+	clock        func() time.Time
+	hub          *Hub
+	goalSignal   func()
+	outboxSignal func()
+	mail         Mailroom
+	// mailAnswered is set by the first Mailroom read that succeeds; until
+	// then a read that finds the core unreachable waits for it (mailStartWait).
+	mailAnswered     atomic.Bool
+	mailStartWait    time.Duration
 	workflowResolver WorkflowResolver
 	runBaseDir       string
 	globalEnv        func() ([]string, error)
@@ -73,7 +77,8 @@ func NewService(db *sql.DB, customer string, clock func() time.Time) *Service {
 	if clock == nil {
 		clock = time.Now
 	}
-	c := &core{db: db, customer: strings.TrimPrefix(strings.TrimSpace(customer), "user:"), clock: clock}
+	c := &core{db: db, customer: strings.TrimPrefix(strings.TrimSpace(customer), "user:"), clock: clock,
+		mailStartWait: mailStartWait}
 	c.taskSvc, c.engine, c.runs, c.admin = &TaskService{c}, &WorkflowEngine{core: c}, &RunService{c}, &Admin{c}
 	s := &Service{core: c, TaskService: c.taskSvc, WorkflowEngine: c.engine, RunService: c.runs, Admin: c.admin}
 	s.refreshWorkflowIngressEnabled(context.Background())

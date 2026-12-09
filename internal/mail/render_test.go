@@ -247,6 +247,8 @@ func TestAwaitingListsUnansweredRequestsWithDeadline(t *testing.T) {
 	}
 }
 
+// pageAll pages box of as with limit until next_before is empty and returns
+// every letter id in page order.
 func pageAll(t *testing.T, m *mail.Mail, box, as string, limit int) []string {
 	t.Helper()
 	var out []string

@@ -38,6 +38,7 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	if _, err := NormalizePullRequest(in.PullRequest); err != nil {
 		return Task{}, err
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -62,6 +63,7 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	return task, nil
 }

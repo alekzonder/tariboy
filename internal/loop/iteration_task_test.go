@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -279,3 +280,23 @@ func TestToolsInstantHoldsALetterOfAnotherTask(t *testing.T) {
 		t.Fatalf("take = %+v; want only the DEV-1 letter", got)
 	}
 }
+
+// An unreachable core is logged at Debug, a refusal at Warn.
+func TestLogStaleCloseLevels(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logStaleClose(log, "dev-1", fmt.Errorf("close stale task letters of dev-1: %w", unreachableErr{}))
+	logStaleClose(log, "dev-1", errors.New("core answered 403"))
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "level=DEBUG") || !strings.Contains(lines[1], "level=WARN") {
+		t.Fatalf("log = %q; want a DEBUG line, then a WARN line", buf.String())
+	}
+}
+
+// unreachableErr is an error of a core that is not listening, as the module
+// SDK reports it.
+type unreachableErr struct{}
+
+func (unreachableErr) Error() string         { return "core unreachable" }
+func (unreachableErr) CoreUnreachable() bool { return true }

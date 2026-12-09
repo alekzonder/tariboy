@@ -26,6 +26,7 @@ func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, 
 	if queue == "" {
 		return Task{}, newError(http.StatusBadRequest, "missing_queue", "target queue is required")
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -61,6 +62,7 @@ func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, 
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	stored.Access = "write"
 	return stored, nil

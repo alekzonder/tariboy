@@ -88,25 +88,43 @@ func (e *CoreError) Error() string {
 	return fmt.Sprintf("core answered %d %s: %s", e.Status, e.Code, e.Msg)
 }
 
+// CoreMessage is the message of the answer, for a caller that reads it by
+// behaviour (tasks.Mailroom) instead of by this type.
+func (e *CoreError) CoreMessage() string { return e.Msg }
+
 // transportError is a failure to reach the daemon or to read its answer.
 type transportError struct{ err error }
 
 func (e *transportError) Error() string { return "core unreachable: " + e.err.Error() }
 func (e *transportError) Unwrap() error { return e.err }
 
+// CoreUnreachable reports that the call never reached the core, unless it
+// ended because the caller cancelled it.
+func (e *transportError) CoreUnreachable() bool { return !errors.Is(e.err, context.Canceled) }
+
+// notReadyError is the type of ErrCoreNotReady.
+type notReadyError struct{}
+
+func (notReadyError) Error() string { return "core is not ready" }
+
+// CoreUnreachable reports that the call never reached the core.
+func (notReadyError) CoreUnreachable() bool { return true }
+
 // ErrCoreNotReady is returned by a Core that has no connection yet.
 // IsUnreachable reports true for it.
-var ErrCoreNotReady = errors.New("core is not ready")
+var ErrCoreNotReady error = notReadyError{}
+
+// unreachable is what an error that may not have reached the core reports;
+// tasks.MailUnreachable asks the same method.
+type unreachable interface{ CoreUnreachable() bool }
 
 // IsUnreachable reports whether err is a dial or transport failure, or
 // ErrCoreNotReady, as opposed to an HTTP answer of the daemon (a *CoreError,
-// even a 500) or the end of the caller's context.
+// even a 500) or the end of the caller's context. It asks the error's
+// CoreUnreachable method.
 func IsUnreachable(err error) bool {
-	if errors.Is(err, ErrCoreNotReady) {
-		return true
-	}
-	var te *transportError
-	return errors.As(err, &te) && !errors.Is(err, context.Canceled)
+	var u unreachable
+	return errors.As(err, &u) && u.CoreUnreachable() && !errors.Is(err, context.Canceled)
 }
 
 // IsCursorExpired reports whether err is the daemon's 410 cursor_expired.

@@ -2,11 +2,14 @@ package tasks
 
 import (
 	"context"
+	"fmt"
+	"reflect"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -247,7 +250,7 @@ func TestCloseStaleTaskLettersCallsNothingWithoutStaleLetters(t *testing.T) {
 		t.Fatalf("closed = %d, %v, close calls %d; want 0, nil, 0", n, err, room.closes)
 	}
 	svc.SetMailroom(nil)
-	if _, err := svc.CloseStaleTaskLetters(context.Background(), "dev-1"); !modkit.IsUnreachable(err) {
+	if _, err := svc.CloseStaleTaskLetters(context.Background(), "dev-1"); !MailUnreachable(err) {
 		t.Fatalf("err = %v; want an unreachable core", err)
 	}
 }
@@ -264,8 +267,14 @@ func TestIterationEndCloseFallsBackToAnIntent(t *testing.T) {
 	goal := f.send(2, "task.goal", task.Key)
 	later := f.send(6, "task.goal", task.Key)
 	room.fail = true
+	before := visitCounters(t, svc, task)[0]
 	if err := svc.RecordIterationEnd(context.Background(), iterationBetween("dev-1", task.Key, 0, 5)); err == nil {
 		t.Fatal("RecordIterationEnd hid the failed close")
+	}
+	// The failed close does not stop the stall accounting: the idle
+	// iteration still counts.
+	if got := visitCounters(t, svc, task)[0]; got != before+1 {
+		t.Fatalf("idle iterations after a failed close = %d; want %d", got, before+1)
 	}
 	if !f.open(goal) || !f.open(assigned) {
 		t.Fatal("a letter was closed by a failed call")
@@ -285,5 +294,130 @@ func TestIterationEndCloseFallsBackToAnIntent(t *testing.T) {
 	}
 	if !f.open(later) {
 		t.Fatal("a Goal letter created after the iteration was closed")
+	}
+}
+
+// lettersRoom answers Letters with letters and records the close calls.
+type lettersRoom struct {
+	mu      sync.Mutex
+	letters func(call int, q modproto.MailLettersQuery) ([]modproto.Letter, error)
+	reads   int
+	closes  []modproto.MailCloseRequest
+}
+
+func (r *lettersRoom) SendMail(context.Context, modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	return modproto.MailSendResponse{}, fmt.Errorf("no send")
+}
+
+func (r *lettersRoom) CloseMail(_ context.Context, req modproto.MailCloseRequest) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closes = append(r.closes, req)
+	return len(req.IDs), nil
+}
+
+func (r *lettersRoom) Letters(_ context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	r.mu.Lock()
+	r.reads++
+	call := r.reads
+	r.mu.Unlock()
+	return r.letters(call, q)
+}
+
+func (r *lettersRoom) readCalls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads
+}
+
+// The daemon reattaches the loops before the module API listens: until the
+// core first answers, a read that finds it unreachable is tried again, for up
+// to mailStartWait; once it has answered, a read is never tried again, and a
+// refusal is never tried again either.
+func TestCloseStaleTaskLettersWaitsForTheCoreOnlyAtStart(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := requestFixture(t)
+	svc.mailStartWait = 2 * time.Second
+	down := 3
+	room := &lettersRoom{letters: func(call int, _ modproto.MailLettersQuery) ([]modproto.Letter, error) {
+		if call <= down {
+			return nil, errNoMailroom
+		}
+		return nil, nil
+	}}
+	svc.SetMailroom(room)
+	if _, err := svc.CloseStaleTaskLetters(context.Background(), "dev-1"); err != nil {
+		t.Fatalf("a core that starts listening within the wait: %v", err)
+	}
+	if got := room.readCalls(); got != down+1 {
+		t.Fatalf("reads = %d; want %d", got, down+1)
+	}
+	// It has answered once: an unreachable core now fails the first read.
+	down = 1 << 30
+	before := room.readCalls()
+	if _, err := svc.CloseStaleTaskLetters(context.Background(), "dev-1"); !MailUnreachable(err) {
+		t.Fatalf("err = %v; want unreachable", err)
+	}
+	if got := room.readCalls() - before; got != 1 {
+		t.Fatalf("reads after the core answered once = %d; want 1", got)
+	}
+
+	// A core that never answers is waited for at most mailStartWait.
+	fresh, _, _ := requestFixture(t)
+	fresh.mailStartWait = 300 * time.Millisecond
+	never := &lettersRoom{letters: func(int, modproto.MailLettersQuery) ([]modproto.Letter, error) { return nil, errNoMailroom }}
+	fresh.SetMailroom(never)
+	if _, err := fresh.CloseStaleTaskLetters(context.Background(), "dev-1"); !MailUnreachable(err) {
+		t.Fatalf("err = %v; want unreachable after the wait", err)
+	}
+	if got := never.readCalls(); got < 2 || got > 4 {
+		t.Fatalf("reads within a 300ms wait = %d; want 2 to 4", got)
+	}
+	// A refusal of the core is no reason to wait.
+	refused, _, _ := requestFixture(t)
+	refusing := &lettersRoom{letters: func(int, modproto.MailLettersQuery) ([]modproto.Letter, error) { return nil, answerError("no") }}
+	refused.SetMailroom(refusing)
+	if _, err := refused.CloseStaleTaskLetters(context.Background(), "dev-1"); err == nil || MailUnreachable(err) {
+		t.Fatalf("err = %v; want the refusal", err)
+	}
+	if got := refusing.readCalls(); got != 1 {
+		t.Fatalf("reads of a refusing core = %d; want 1", got)
+	}
+}
+
+// A full oldest page is followed by the newest page: a stale notice among
+// the newest is closed although more than one page of notices is open.
+func TestCloseStaleTaskLettersReadsTheNewestPageToo(t *testing.T) {
+	t.Parallel()
+	svc, actor, task := requestFixture(t)
+	elsewhere, err := svc.CreateTask(context.Background(), actor, CreateTaskInput{Queue: "TASK", Title: "other", Assignee: "agent:dev-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := func(id, key string) modproto.Letter {
+		return modproto.Letter{ID: id, To: "agent:dev-1", Kind: "task.goal", Data: map[string]any{"task_key": key}}
+	}
+	var queries []modproto.MailLettersQuery
+	room := &lettersRoom{letters: func(_ int, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+		queries = append(queries, q)
+		if !q.Newest {
+			page := make([]modproto.Letter, 0, staleLettersLimit)
+			for i := range staleLettersLimit {
+				page = append(page, notice(fmt.Sprintf("old-%d", i), task.Key))
+			}
+			return page, nil
+		}
+		return []modproto.Letter{notice("old-499", task.Key), notice("new-1", elsewhere.Key)}, nil
+	}}
+	svc.SetMailroom(room)
+	n, err := svc.CloseStaleTaskLetters(context.Background(), "dev-1")
+	if err != nil || n != 1 {
+		t.Fatalf("closed = %d, %v; want 1", n, err)
+	}
+	if len(queries) != 2 || queries[0].Newest || !queries[1].Newest || queries[1].Limit != staleLettersLimit {
+		t.Fatalf("queries = %+v; want the oldest page, then the newest", queries)
+	}
+	if len(room.closes) != 1 || !reflect.DeepEqual(room.closes[0].IDs, []string{"new-1"}) {
+		t.Fatalf("closes = %+v; want new-1", room.closes)
 	}
 }

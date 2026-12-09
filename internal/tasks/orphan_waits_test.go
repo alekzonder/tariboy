@@ -80,7 +80,7 @@ func (f orphanFixture) run(t *testing.T) (int, string) {
 	t.Helper()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.svc.customer, func() time.Time { return orphanStart }, log)
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, f.svc.customer, func() time.Time { return orphanStart }, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,11 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 	// question to it.
 	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
 	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
-	n, _ := f.run(t)
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, &mailRoom{m: m}, f.svc.customer,
+		func() time.Time { return orphanStart }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if n != 3 {
 		t.Fatalf("closed = %d; want 3", n)
 	}
@@ -120,11 +124,36 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 			t.Fatalf("wait %d = %+v; want resolved at start without a comment", id, row)
 		}
 	}
-	// The cleanup at startup leaves the close to the notification worker of
-	// the daemon it starts.
+	// With a Mailroom the cleanup closes the letter right after its commit.
+	got, _, err := m.Show("agent:worker", letters[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Open() || got.CloseNote != "task-wait-cleanup:principal_not_found" {
+		t.Fatalf("question letter = %+v; want closed by cleanup", got)
+	}
+}
+
+// The daemon runs the cleanup before the module API listens, with no
+// Mailroom: the notification worker closes the letter on its first pass.
+func TestCloseOrphanWaitsWithoutAMailroomLeavesTheCloseToTheWorker(t *testing.T) {
+	t.Parallel()
+	f := newOrphanFixture(t, "customer")
+	f.insertWait(t, "agent:worker")
+	m := mail.New(f.st, func() time.Time { return orphanStart }, questionDirectory{})
+	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
+	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
+	if n, _ := f.run(t); n != 1 {
+		t.Fatalf("closed = %d; want 1", n)
+	}
+	if got, _, _ := m.Show("agent:worker", letters[0].ID); !got.Open() {
+		t.Fatalf("question letter = %+v; want open until the worker runs", got)
+	}
 	daemon := NewService(f.st.DB, "customer", func() time.Time { return orphanStart })
 	daemon.SetMailroom(&mailRoom{m: m})
-	flushCloses(t, daemon)
+	if n := flushCloses(t, daemon); n != 1 {
+		t.Fatalf("flush ran %d; want 1", n)
+	}
 	got, _, err := m.Show("agent:worker", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +239,7 @@ func TestCloseOrphanWaitsIsIdempotent(t *testing.T) {
 	before := f.wait(t, id)
 	var buf bytes.Buffer
 	later := func() time.Time { return orphanStart.Add(time.Hour) }
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, "customer", later, slog.New(slog.NewTextHandler(&buf, nil)))
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, "customer", later, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +259,7 @@ func TestCloseOrphanWaitsKeepsUserWaitsWithoutCustomerLogin(t *testing.T) {
 	otherWait := f.insertWait(t, "user:bob")
 	agentWait := f.insertWait(t, "agent:worker")
 	var buf bytes.Buffer
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, " ", func() time.Time { return orphanStart },
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, " ", func() time.Time { return orphanStart },
 		slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)

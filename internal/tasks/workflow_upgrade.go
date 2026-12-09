@@ -23,6 +23,7 @@ func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, 
 	if err != nil {
 		return Task{}, err
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -81,6 +82,7 @@ func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, 
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	upgraded.Access = "write"
 	return upgraded, nil

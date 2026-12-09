@@ -71,8 +71,9 @@ var staleNoticeKinds = []string{"task.goal", "task.assigned", "task.answered"}
 // The close is a call to the core made before the transaction, so the Goal
 // reconciler, which runs next, sees the Goal letter closed. When the call
 // fails, the transaction keeps the same close as an intent for the
-// notification worker and the error is returned.
-func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd, key string) error {
+// notification worker, and the call's error is returned as closeErr; err is
+// a failure to record the intent or the rest of the transaction.
+func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd, key string) (closeErr, err error) {
 	recipient := "agent:" + strings.TrimSpace(end.Agent)
 	kinds := staleNoticeKinds
 	if end.HarnessError {
@@ -94,17 +95,20 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 		_, callErr = s.mailroom().CloseMail(callCtx, req)
 		cancel()
 	}
+	if callErr != nil {
+		closeErr = fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
+	}
 	if callErr == nil && end.HarnessError {
-		return nil
+		return nil, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return errors.Join(callErr, err)
+		return closeErr, err
 	}
 	defer tx.Rollback()
 	if callErr != nil {
 		if err := enqueueMailCloseTx(ctx, tx, req, s.now()); err != nil {
-			return errors.Join(callErr, err)
+			return closeErr, err
 		}
 	}
 	if !end.HarnessError {
@@ -114,22 +118,30 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 			AND json_extract(data, '$.task_key') = ?
 			AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
 			store.FormatTime(s.clock()), recipient, key, store.FormatTime(end.FinishedAt)); err != nil {
-			return errors.Join(callErr, err)
+			return closeErr, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.Join(callErr, err)
+		return closeErr, err
 	}
 	if callErr != nil {
 		s.signalOutbox()
-		return fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
 	}
-	return nil
+	return closeErr, nil
 }
 
-// staleLettersLimit bounds the open notices CloseStaleTaskLetters reads in
-// one call.
+// staleLettersLimit is the largest page of letters the core returns
+// (modproto.MailLettersQuery.Limit).
 const staleLettersLimit = 500
+
+// mailStartWait bounds how long a read of letters waits, until the core
+// first answers, for a core that does not listen yet: the daemon reattaches
+// the agents' loops before its socket serves the module API. mailStartPoll
+// is the pause between tries.
+const (
+	mailStartWait = 5 * time.Second
+	mailStartPoll = 100 * time.Millisecond
+)
 
 // staleNoticeSQL selects, from the candidate notices (id, kind, task key) of
 // recipient (the last two arguments), those about tasks that are not the
@@ -153,15 +165,19 @@ const staleNoticeSQL = `
 // task.answered closes only for the assignee: an agent that asked on a task it
 // does not work, such as its customer, still needs the answer. The letters
 // are read from the core, decided on the task tables, and closed with one
-// call; no database handle is held across a call.
+// call; no database handle is held across a call. An error for which
+// MailUnreachable is true means the core is not listening.
+//
+// The core returns at most staleLettersLimit letters a read and has no
+// cursor, and an agent's open inbox cap (messages_max_queue) has no upper
+// bound. When the oldest page is full, the newest page is read too, so at
+// most twice staleLettersLimit notices are decided in one call; notices
+// between the two pages wait for a later call, which reads again once the
+// closed ones have left the open inbox.
 func (s *Service) CloseStaleTaskLetters(ctx context.Context, agentName string) (int, error) {
 	recipient := "agent:" + strings.TrimSpace(agentName)
 	room := s.mailroom()
-	readCtx, cancel := MailContext(ctx)
-	letters, err := room.Letters(readCtx, modproto.MailLettersQuery{
-		To: recipient, Kinds: staleNoticeKinds, State: "open", Limit: staleLettersLimit,
-	})
-	cancel()
+	letters, err := s.openNotices(ctx, room, recipient)
 	if err != nil {
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
@@ -179,6 +195,55 @@ func (s *Service) CloseStaleTaskLetters(ctx context.Context, agentName string) (
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
 	return n, nil
+}
+
+// openNotices reads recipient's open notices: the oldest page and, when it is
+// full, the newest page too.
+func (s *Service) openNotices(ctx context.Context, room Mailroom, recipient string) ([]modproto.Letter, error) {
+	q := modproto.MailLettersQuery{To: recipient, Kinds: staleNoticeKinds, State: "open", Limit: staleLettersLimit}
+	letters, err := s.readLetters(ctx, room, q)
+	if err != nil || len(letters) < staleLettersLimit {
+		return letters, err
+	}
+	q.Newest = true
+	newest, err := s.readLetters(ctx, room, q)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(letters))
+	for _, l := range letters {
+		seen[l.ID] = true
+	}
+	for _, l := range newest {
+		if !seen[l.ID] {
+			letters = append(letters, l)
+		}
+	}
+	return letters, nil
+}
+
+// readLetters reads letters through room. Until a read first succeeds, a
+// read that finds the core unreachable is tried again for up to
+// mailStartWait; after that, or with no Mailroom set, it is not.
+func (s *Service) readLetters(ctx context.Context, room Mailroom, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	deadline := time.Now().Add(s.mailStartWait)
+	for {
+		callCtx, cancel := MailContext(ctx)
+		letters, err := room.Letters(callCtx, q)
+		cancel()
+		if err == nil {
+			s.mailAnswered.Store(true)
+			return letters, nil
+		}
+		if s.mail == nil || s.mailAnswered.Load() || !MailUnreachable(err) || time.Now().Add(mailStartPoll).After(deadline) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(mailStartPoll):
+		}
+	}
 }
 
 // staleLetterIDs returns the ids of the letters to recipient staleNoticeSQL
@@ -228,10 +293,23 @@ func (s *WorkflowEngine) RecordIterationEnd(ctx context.Context, end IterationEn
 	if key == "" || strings.TrimSpace(end.Agent) == "" {
 		return nil
 	}
-	if err := s.closeIterationNoticesTx(ctx, end, key); err != nil || end.HarnessError {
-		// A harness that did no work left none undone: not an idle iteration.
-		return err
+	// A failed close of the notices is left to its intent: the iteration
+	// still counts, and the close error is returned with the result.
+	closeErr, err := s.closeIterationNoticesTx(ctx, end, key)
+	if err != nil {
+		return errors.Join(closeErr, err)
 	}
+	if end.HarnessError {
+		// A harness that did no work left none undone: not an idle iteration.
+		return closeErr
+	}
+	return errors.Join(closeErr, s.countIdleIteration(ctx, end, key))
+}
+
+// countIdleIteration counts an iteration that ended without a transition
+// request on the visit of the task key it worked, and pauses the task at the
+// limit.
+func (s *WorkflowEngine) countIdleIteration(ctx context.Context, end IterationEnd, key string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

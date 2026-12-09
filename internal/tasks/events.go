@@ -176,11 +176,15 @@ func closeDeliveredQuestionsTx(ctx context.Context, tx *sql.Tx, task Task, recip
 		return err
 	}
 	for chunk := range slices.Chunk(ids, closeQuestionIDsPerIntent) {
-		if err := enqueueMailCloseTx(ctx, tx, modproto.MailCloseRequest{
+		id, err := insertMailCloseTx(ctx, tx, modproto.MailCloseRequest{
 			IDs: chunk, Kinds: []string{kindTaskQuestion}, To: recipient, Note: note,
-		}, now); err != nil {
+		}, now)
+		if err != nil {
 			return err
 		}
+		// A by-id close needs no send before it: the command runs it right
+		// after its commit (runEagerCloses).
+		noteEagerClose(ctx, id)
 	}
 	return nil
 }

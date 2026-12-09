@@ -251,10 +251,14 @@ customer alike. The asker is matched by `data.from`, so a question the outbox
 sent as `system:tasks` closes too. Tasks does not close letters inside its
 own transaction: the transaction that resolves the wait records the close in
 `task_mail_close_outbox`, naming the question letters already sent by id and a
-question still being sent by its `notification_id`, and the notification
-worker runs it through the module API (`POST mail/close`) right after the
-commit, after it sends the due notifications. A question asked later on the
-task is a new letter and stays open. A failed close is retried with backoff. A notification whose recipient no longer
+question still being sent by its `notification_id`. The command that
+answered runs the close of the letters named by id through the module API
+(`POST mail/close`) right after its commit, before it returns, so the letter
+is closed when the answer returns. The notification worker runs the rest in
+its next pass, after it sends the due notifications, and also any close the
+command could not run; the command itself never fails because of a close. A
+question asked later on the task is a new letter and stays open. A failed
+close is retried with backoff. A notification whose recipient no longer
 exists is marked failed in the outbox with `last_error` and is not retried. A workflow outcome that resolves the customer's open wait
 closes its question letters with `task-outcome:<status>`. When the customer
 dismisses a question without an answer (`tasks.waits.dismiss`), its letters
@@ -284,14 +288,18 @@ task `T` ends, the tasks service closes the agent's open `task.goal`,
 the iteration, with `close_note = iteration-end:<iteration>`, and marks such
 notifications not sent yet as sent. This close is a module API call made
 before the Goal reconciler runs; when it fails, the notification worker
-retries it. The Goal reconciler then sends a fresh
+retries it, and the iteration still counts toward the idle limit of its
+workflow status. The Goal reconciler then sends a fresh
 `task.goal` only when `T` still needs the agent. Before a wake counts open
 letters and before a prompt renders them, the daemon also closes those three
 kinds when their task is `done` or `cancelled`, is assigned to another
 principal, is paused, or is in a workflow status that no pool owns, with
 `close_note = task-not-assigned-work`; a `task.answered` closes this way only
 when its recipient is the task's assignee. Neither rule closes a
-`task.question`.
+`task.question`. One check reads at most 500 open notices, the oldest, and
+the 500 newest too when more are open; the rest wait for a later check. At
+startup the daemon resumes the agents' loops before the module API listens,
+so until the core first answers, a check waits up to 5 seconds for it.
 
 ## Groups
 

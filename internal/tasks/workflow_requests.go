@@ -59,6 +59,7 @@ func (s *WorkflowEngine) advance(ctx context.Context, actor Actor, key string, i
 		return TransitionRequest{}, newError(http.StatusBadRequest, "invalid_message",
 			"a transition message is limited to 4 KiB")
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return TransitionRequest{}, err
@@ -135,6 +136,7 @@ func (s *WorkflowEngine) advance(ctx context.Context, actor Actor, key string, i
 		if err := tx.Commit(); err != nil {
 			return TransitionRequest{}, err
 		}
+		s.runEagerCloses(ctx, eager)
 		s.signal()
 		return request, nil
 	}
@@ -148,6 +150,7 @@ func (s *WorkflowEngine) advance(ctx context.Context, actor Actor, key string, i
 	if err := tx.Commit(); err != nil {
 		return TransitionRequest{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	return request, nil
 }
@@ -348,6 +351,7 @@ func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to,
 		return Task{}, err
 	}
 	to, reason = strings.TrimSpace(to), strings.TrimSpace(reason)
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -390,6 +394,7 @@ func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to,
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	moved.Access = "write"
 	return moved, nil
@@ -439,6 +444,7 @@ func (s *WorkflowEngine) CancelWorkflowTask(ctx context.Context, actor Actor, ke
 	if err := requireWorkflowOperator(actor); err != nil {
 		return Task{}, err
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -461,6 +467,7 @@ func (s *WorkflowEngine) CancelWorkflowTask(ctx context.Context, actor Actor, ke
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	cancelled.Access = "write"
 	return cancelled, nil
