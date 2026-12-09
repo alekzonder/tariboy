@@ -328,9 +328,14 @@ limit what it gets from the core and what reaches it.
   second module that declares it is `409 capability_conflict`. The embedded
   tasks module provides both. Its answer sets the labels of the iteration's
   AI lease and the Goal and mode texts of the prompt; the core writes those
-  texts literally, never as a template, and a task's title and description
-  stay fenced, bounded data inside them. A failed preparation mints no lease
-  and writes no prompt.
+  texts literally, never as a template. In the Goal block of a task that
+  follows a workflow, the task's title is one line in a code span and its
+  description is fenced data cut to 4000 characters; the Goal block of a
+  flexible task (no workflow) writes the title and the description as they
+  are, uncut. The provider of `iteration.prepare` receives the id, kind,
+  sender, focus key and `data` of every open letter of the agent (up to 500),
+  whatever letter kinds its `mail.read` permission names. A failed
+  preparation mints no lease and writes no prompt.
 - **Own letter kinds.** A module closes (`mail.close`) and reads
   (`mail.read`) only letters of the kinds its manifest declares in
   `mail.kinds`; a call that names another kind is `403 forbidden`, and a close

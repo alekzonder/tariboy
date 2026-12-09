@@ -308,9 +308,8 @@ func TestPrepareLabelsTheGoalWithItsRoot(t *testing.T) {
 	}
 }
 
-// TestRunAttributesGoalBehindHiddenParentToItsRealRoot (runner_test.go): a
-// Goal whose parent sits in a queue the agent cannot see is labelled with the
-// real root of the tree.
+// A Goal whose parent sits in a queue the agent cannot see is labelled with
+// the real root of the tree.
 func TestPrepareLabelsAGoalBehindAHiddenParentWithItsRealRoot(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)
@@ -372,9 +371,8 @@ func labelPreparer(reader *attributionTaskReader, goal tasks.Task, hasGoal bool,
 		Log: slog.New(slog.NewTextHandler(logs, nil))}
 }
 
-// TestRunStartsWhenAnAncestorIsUnreadable (runner_test.go): an ancestor the
-// daemon cannot read makes the last read ancestor the root and logs a
-// warning; the preparation answers.
+// An ancestor the module cannot read makes the last read ancestor the root
+// and logs a warning; the preparation answers.
 func TestPrepareLabelsAPartialWalkWithTheLastReadAncestor(t *testing.T) {
 	t.Parallel()
 	logs := &syncBuffer{}
@@ -418,9 +416,8 @@ func TestPrepareFailsOnAParentCycle(t *testing.T) {
 	}
 }
 
-// TestRunAttributesALetterTaskThatIsNoGoal (iteration_task_test.go): a letter
-// task the agent cannot take as a Goal makes a request iteration about it,
-// labelled with the task and its root, read as the customer.
+// A letter task the agent cannot take as a Goal makes a request iteration
+// about it, labelled with the task and its root, read as the customer.
 func TestPrepareLabelsALetterTaskThatIsNoGoal(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)
@@ -441,8 +438,7 @@ func TestPrepareLabelsALetterTaskThatIsNoGoal(t *testing.T) {
 	}
 }
 
-// TestRunWithoutAReadableLetterTaskRunsUnattributed (iteration_task_test.go):
-// a letter task the daemon cannot read leaves the iteration without labels,
+// A letter task the module cannot read leaves the iteration without labels,
 // logs why, and does not fail.
 func TestPrepareLeavesAnUnreadableLetterTaskUnlabelled(t *testing.T) {
 	t.Parallel()

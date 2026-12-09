@@ -205,5 +205,8 @@ func previewGoal(ctx context.Context, c *registry.Ctx, agent string) (previewTex
 	if !handled {
 		return request, nil
 	}
+	if err := loop.CheckIterationMode(resp.Focus.Mode); err != nil {
+		return previewTexts{}, err
+	}
 	return previewTexts{mode: resp.Focus.Mode, modeText: resp.Slots[modproto.SlotMode], goal: resp.Slots[modproto.SlotGoal]}, nil
 }

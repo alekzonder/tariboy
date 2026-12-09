@@ -1313,8 +1313,8 @@ as its message.
 ## The Goal block
 
 An agent works on its selected Goal task. For a task that follows a workflow the
-daemon replaces the flexible-task guidance with a block that states the current
-status, its instructions, and the exact way out. The operator prompt preview
+`tasks` module builds, in place of the flexible-task guidance, a block that
+states the current status, its instructions, and the exact way out. The operator prompt preview
 (`tariboy prompt get AGENT`, `GET /api/agents/{name}/prompt`) renders the same
 block as a real iteration, so what you read there is what the agent is given. In
 an image with a v2 prompt template it appears under `## Goal` in Task Processing
