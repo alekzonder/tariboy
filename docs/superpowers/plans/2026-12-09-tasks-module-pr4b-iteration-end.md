@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go, SQLite (one write connection), `internal/agent`, `internal/loop`, `internal/modevents`, `internal/modproto`, `internal/modkit`, `internal/moduleapi`, `internal/plugins`, `internal/gateway`, `internal/agentapi`, `internal/imagecontract`, `internal/modules/tasks`, `internal/taskgoal`, `internal/tasks`, `internal/daemon`.
 
-**Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — sections «Ограничения», «Что меняется в поведении», «Итерация и промпт (PR 4a и 4b)», «Кому доступны новые права и хуки», «Решения плана PR 4» (items 23–26, 29) and «Решения плана PR 4b» (items 50–63). Item 56 (the order of the Goal selection) is the customer's to confirm; Task 5 is written for the order it recommends.
+**Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — sections «Ограничения», «Что меняется в поведении», «Итерация и промпт (PR 4a и 4b)», «Кому доступны новые права и хуки», «Решения плана PR 4» (items 23–26, 29) and «Решения плана PR 4b» (items 50–63). Item 56 (the order of the Goal selection) was confirmed by the customer; Task 5 implements it.
 
 ## Global Constraints
 
@@ -250,7 +250,7 @@ func (c *Client) SetIterationFocus(ctx context.Context, req modproto.IterationFo
 
 ### Task 5: `/tools/goal/set` is a route of the module
 
-Written for design item 56 as recommended: check by read, then `iterations/focus`, then the Goal transaction, undo on its failure.
+The order of design item 56: check by read, then `iterations/focus`, then the Goal transaction, undo on its failure.
 
 **Files:**
 - Create: `internal/modules/tasks/goal_set.go`, `internal/modules/tasks/goal_set_test.go`, `internal/daemon/tasks_goal_set_test.go`, `internal/daemon/testdata/goalset/*.golden`
