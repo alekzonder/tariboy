@@ -214,6 +214,9 @@ type coreParts struct {
 	// limits are the AI spending limits modules register; the module API
 	// writes them and the AI proxy checks them on the same instance.
 	limits *ailimits.Store
+	// events is the module event log: the module API reads it, the AI proxy
+	// and the agent store write to it and wake its readers.
+	events *modevents.Log
 }
 
 // openStore opens the store, telemetry, the mailbox and the AI limits.
@@ -272,7 +275,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	return &coreParts{
 		st: st, metrics: metrics, agents: as, mail: mailbox, hub: hub, audit: auditReg,
 		rec: rec, customerLogin: customerLogin, assessments: assessment.New(st.DB, time.Now),
-		limits: ailimits.New(st),
+		limits: ailimits.New(st), events: modevents.New(st),
 	}, nil
 }
 
@@ -392,6 +395,8 @@ type proxyParts struct {
 	aiStore  *aiproxy.Store
 	ingester *aiproxy.Ingester
 	budget   *aiproxy.BudgetCache
+	// limitEvents writes the ai.limit.exhausted events of the refusals.
+	limitEvents *aiproxy.LimitEvents
 }
 
 // buildProxy loads pricing and the router and builds the AI proxy (spec §9).
@@ -400,7 +405,7 @@ type proxyParts struct {
 // Pricing and the router are read once here from the "proxy" daemon-config
 // key and env. A runtime `daemon config set proxy '<json>'` is therefore
 // picked up on the next daemon start, not hot-reloaded.
-func buildProxy(ctx context.Context, o Options, proc *process, c *coreParts, taskService *tasks.Service) (*proxyParts, error) {
+func buildProxy(ctx context.Context, o Options, proc *process, c *coreParts) (*proxyParts, error) {
 	log, p, st := proc.log, proc.paths, c.st
 	if err := aiproxy.SeedDefaults(st); err != nil {
 		return nil, fmt.Errorf("seed pricing: %w", err)
@@ -474,15 +479,19 @@ func buildProxy(ctx context.Context, o Options, proc *process, c *coreParts, tas
 			c.rec.Record(agent, "budget_warn", fmt.Sprintf(`{"scope":%q,"spent_usd":%g}`, d.Scope, d.SpentUSD))
 		},
 		Audit: c.rec.Record,
+		// The limits modules register (the task budgets of Tasks) refuse a
+		// request of a spent limit; each refusal becomes an event the module
+		// follows (the tasks module pauses or blocks the task).
+		Limits: c.limits,
 	}
-	if taskService != nil {
-		hooks := newTaskBudgetHooks(taskService, log)
-		cfg.TaskBudget, cfg.TaskBudgetExhausted = hooks.check, hooks.exhausted
-	}
+	limitEvents := aiproxy.NewLimitEvents(aiproxy.LimitEventsConfig{
+		DB: st.DB, Notify: c.events.Notify, Window: o.limitEventWindow, Log: log,
+	})
+	cfg.LimitExhausted = limitEvents.Exhausted
 	proxy := aiproxy.New(cfg)
 	return &proxyParts{
 		proxy: proxy, tokens: proxyTokens, catalog: pricingCatalog,
-		aiStore: aiStore, ingester: ingester, budget: budgetCache,
+		aiStore: aiStore, ingester: ingester, budget: budgetCache, limitEvents: limitEvents,
 	}, nil
 }
 
@@ -906,6 +915,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	wg.Go(func() { px.catalog.Run(gctx) })
 	wg.Go(func() { px.ingester.Run(gctx) })
 	wg.Go(func() { tk.publisher.Run(gctx) })
+	wg.Go(func() { followBudgetEvents(gctx, o, tk, log) })
 	wg.Go(func() { tk.goal.Run(gctx) })
 	wg.Go(func() {
 		runWorkflowDispatcher(gctx, tk.service, tk.dispatch.C(), workflowDispatchInterval, log)

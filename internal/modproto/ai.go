@@ -19,6 +19,26 @@ type AILimit struct {
 	Scope string `json:"scope"`
 }
 
+// AILimitExhausted is the data of the event ai.limit.exhausted: the AI proxy
+// refused a request of the event's agent because the limit of a module is
+// spent. The proxy writes at most one event for each module, limit and value
+// in 10 seconds.
+type AILimitExhausted struct {
+	// Module is the module that registered the limit.
+	Module string `json:"module"`
+	// Limit is the ID of the limit in the module.
+	Limit string `json:"limit"`
+	// Label is the lease label the proxy checked: "task_id".
+	Label string `json:"label"`
+	// Value is the label value of the refused request, as the lease
+	// carries it.
+	Value string `json:"value"`
+	// LimitUSD is the limit in USD.
+	LimitUSD float64 `json:"limit_usd"`
+	// SpentUSD is what the limit's values spent, rounded to 6 decimals.
+	SpentUSD float64 `json:"spent_usd"`
+}
+
 // AILimitsRequest is the body of PUT ai/limits: the whole set of the module's
 // limits, which replaces the set it holds. An empty or missing list removes
 // every limit of the module.

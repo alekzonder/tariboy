@@ -37,15 +37,14 @@ type moduleParts struct {
 	events *modevents.Log
 }
 
-// buildModules builds the gateway and the event log, and wires the event log
-// to the agent store. taken reports the routes the API server serves outside
+// buildModules builds the gateway, hands on the core's event log (the AI
+// proxy writes to it too), and wires the event log to the agent store. taken reports the routes the API server serves outside
 // the registry.
 func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
 	gw := gateway.New(reg, gateway.NewSocketBackend(pl.host.RunningSocket), operator, proc.log, taken)
 	gw.AgentRouteTaken = agentapi.CoreRouteTaken
-	events := modevents.New(c.st)
-	c.agents.SetEventHook(events.Notify)
-	return &moduleParts{gateway: gw, events: events}
+	c.agents.SetEventHook(c.events.Notify)
+	return &moduleParts{gateway: gw, events: c.events}
 }
 
 // newModuleAPI builds the module API over the daemon's parts.

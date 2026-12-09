@@ -1,9 +1,11 @@
 package tasks
 
 // Task budgets: a customer's USD limit on the AI spending of a task and its
-// subtree. The AI proxy refuses a request of a task under an exhausted limit
-// and calls HandleBudgetExhausted, which pauses a workflow task or blocks a
-// flexible one.
+// subtree. Each budget is a spending limit of the core (budget_limits.go);
+// the AI proxy refuses a request of a task under an exhausted limit and
+// writes the event ai.limit.exhausted, and the tasks module's follower calls
+// HandleBudgetExhausted, which pauses a workflow task or blocks a flexible
+// one.
 
 import (
 	"context"
@@ -112,7 +114,8 @@ func exhaustedBudget(ctx context.Context, q queryer, key string) (BudgetBlock, b
 	return BudgetBlock{}, false, nil
 }
 
-// ExhaustedBudget is the proxy's check for a request of the task key.
+// ExhaustedBudget is the task budget check the proxy ran before it checked
+// the core's limits; the parity test of those limits runs it.
 func (s *core) ExhaustedBudget(ctx context.Context, key string) (BudgetBlock, bool, error) {
 	return exhaustedBudget(ctx, s.reader(), key)
 }
@@ -213,7 +216,7 @@ func liftBudgetBlocksTx(ctx context.Context, tx *sql.Tx, task *Task, actor Actor
 }
 
 // HandleBudgetExhausted reacts to a request the proxy refused for the task
-// key: a workflow task is paused, a flexible one is blocked and its customer
+// key (the value of an ai.limit.exhausted event of a task limit): a workflow task is paused, a flexible one is blocked and its customer
 // told. A task already paused, blocked, closed, or no longer over a limit is
 // left as it is.
 func (s *WorkflowEngine) HandleBudgetExhausted(ctx context.Context, key string) error {

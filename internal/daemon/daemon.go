@@ -91,6 +91,15 @@ type Options struct {
 	// onTasksModule, a test-only seam, gets the environment the embedded tasks
 	// module is served with, once it serves.
 	onTasksModule func(plugins.EmbeddedEnv)
+	// onProxy, a test-only seam, gets the AI proxy once it is built.
+	onProxy func(*aiproxy.Proxy)
+	// limitEventWindow, a test-only seam, replaces the throttle window of
+	// the ai.limit.exhausted events (aiproxy.LimitEventWindow) when set.
+	limitEventWindow time.Duration
+	// budgetEventHook, a test-only seam, runs before the tasks module
+	// handles an ai.limit.exhausted event of its limit; its error is the
+	// handler's.
+	budgetEventHook func(key string) error
 }
 
 // workflowIngressSignal is a level-triggered, coalescing wakeup of the
@@ -188,9 +197,16 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	px, err := buildProxy(ctx, o, proc, c, tk.service)
+	px, err := buildProxy(ctx, o, proc, c)
 	if err != nil {
 		return err
+	}
+	// The events of the proxy's refusals are written off the request path;
+	// this step, which runs after the proxy has stopped, waits for them
+	// before the store closes.
+	stack.push("ai-limit-events", px.limitEvents.Close)
+	if o.onProxy != nil {
+		o.onProxy(px.proxy)
 	}
 	if err := listenProxy(proc, c, px, &stack); err != nil {
 		return err
