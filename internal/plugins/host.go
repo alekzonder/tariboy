@@ -166,6 +166,10 @@ type Host struct {
 	// across OnModuleState.
 	embeddedMu sync.Mutex
 	embedded   map[string]*embeddedModule
+
+	// mailKinds is the snapshot of the kind rules MailKindRule answers from,
+	// rebuilt by rebuildMailKinds whenever the module set changes. Lock-free.
+	mailKinds mailKinds
 }
 
 type Contribution struct {
@@ -224,7 +228,7 @@ func NewHost(cfg HostConfig) *Host {
 		cfg.Log = slog.Default()
 	}
 	rootCtx, rootCancel := context.WithCancel(context.Background())
-	return &Host{
+	h := &Host{
 		cfg:        cfg,
 		rootCtx:    rootCtx,
 		rootCancel: rootCancel,
@@ -235,6 +239,10 @@ func NewHost(cfg HostConfig) *Host {
 		serving:    map[string]*runningPlugin{},
 		embedded:   map[string]*embeddedModule{},
 	}
+	// The modules installed before a daemon restart answer for their kinds
+	// from the start, with modules on or off.
+	h.rebuildMailKinds()
+	return h
 }
 
 // track registers one background goroutine on h.wg and returns the root
@@ -991,6 +999,9 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err := h.checkInstall(m, opts.bundled); err != nil {
 		return nil, err
 	}
+	// From here the record may change, or be rolled back: the kind rules
+	// follow whatever the install leaves.
+	defer h.rebuildMailKinds()
 	dest := h.versionDir(m.Name, m.Version)
 	if err := placeVersion(sourcePath, dest, m); err != nil {
 		return nil, err
@@ -1252,6 +1263,7 @@ func (h *Host) Remove(name string) error {
 	}
 	// Wait for the process: Remove deletes the files it runs from.
 	h.stopWait(name, modproto.StopReasonDisable)
+	defer h.rebuildMailKinds()
 	if ok && rec.Bundled {
 		if err := h.cfg.Store.AddTombstone(name); err != nil {
 			return err
