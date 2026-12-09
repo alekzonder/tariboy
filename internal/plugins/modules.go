@@ -91,14 +91,19 @@ func (h *Host) RunningSocket(name string) (string, bool) {
 // bounds the call; zero means modproto.HookTimeout. A module that is not
 // running gives ErrNotRunning.
 func (h *Host) Hook(module, name string, in, out any, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = modproto.HookTimeout
+	}
+	return h.hookContext(context.Background(), module, name, in, out, timeout)
+}
+
+// hookContext is Hook bounded by both ctx and timeout.
+func (h *Host) hookContext(ctx context.Context, module, name string, in, out any, timeout time.Duration) error {
 	sock, err := h.socketIfRunning(module) // ErrInvalidName or ErrNotRunning
 	if err != nil {
 		return err
 	}
-	if timeout <= 0 {
-		timeout = modproto.HookTimeout
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return NewClient(sock).Hook(ctx, name, in, out)
 }

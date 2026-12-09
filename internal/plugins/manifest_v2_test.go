@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -393,5 +395,37 @@ func TestManifestOfKeepsMailKindsAndSchemes(t *testing.T) {
 	id := moduleIdentity(m, false)
 	if !reflect.DeepEqual(id.Kinds, []string{"task.question", "task.budget_exhausted"}) || !reflect.DeepEqual(id.AddressSchemes, []string{"tickets"}) {
 		t.Fatalf("identity kinds %v schemes %v", id.Kinds, id.AddressSchemes)
+	}
+}
+
+// A bundled manifest may declare the hooks iteration.prepare and mail.tidy.
+func TestManifestBundledDeclaresIterationHooks(t *testing.T) {
+	t.Parallel()
+	m := Manifest{Name: "tasks", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh",
+		Hooks: []string{modproto.HookIterationPrepare, modproto.HookMailTidy}}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("manifest with the iteration hooks rejected: %v", err)
+	}
+	if err := CheckPermissions(m, true); err != nil {
+		t.Fatalf("bundled manifest with the iteration hooks refused: %v", err)
+	}
+}
+
+// An external module that declares iteration.prepare or mail.tidy is refused
+// at install with 403 permission_denied naming the hook: only a module
+// shipped with tariboy may decide what an iteration works on.
+func TestManifestExternalIterationHooksRefused(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	for _, hook := range []string{modproto.HookIterationPrepare, modproto.HookMailTidy} {
+		src := writeModuleSource(t, fmt.Sprintf(`{"name":"ext","version":"1.0.0","protocol_version":2,"exec":"run.sh","hooks":[%q]}`, hook))
+		_, err := h.Install(src)
+		ue := wantUserError(t, err, "permission_denied", http.StatusForbidden)
+		if !strings.Contains(ue.Msg, "hook "+hook) {
+			t.Errorf("%s: message %q does not name the hook", hook, ue.Msg)
+		}
+	}
+	if mods := h.Modules(); len(mods) != 0 {
+		t.Fatalf("Modules after the refused installs = %+v", mods)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -141,5 +142,33 @@ func TestPayloadJSONTags(t *testing.T) {
 	data, _ = json.Marshal(modproto.MailSendRequest{IdempotencyKey: "k"})
 	if !strings.Contains(string(data), `"idempotency_key":"k"`) {
 		t.Errorf("%s", data)
+	}
+}
+
+// The iteration hook payloads keep their wire names.
+func TestIterationHookWireNames(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		v    any
+		want string
+	}{
+		{modproto.IterationPrepareRequest{Agent: "bob", Iteration: "it-1", At: at, DryRun: true, LettersKnown: true,
+			Letters: []modproto.IterationLetter{{ID: "l1", Kind: "task.question", From: "alice", Data: map[string]any{"task_key": "T-1"}}}},
+			`{"agent":"bob","iteration":"it-1","at":"2026-12-09T10:00:00Z","dry_run":true,"letters":[{"id":"l1","kind":"task.question","from":"alice","data":{"task_key":"T-1"}}],"letters_known":true}`},
+		{modproto.IterationPrepareRequest{Agent: "bob", At: at},
+			`{"agent":"bob","at":"2026-12-09T10:00:00Z","letters_known":false}`},
+		{modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Key: "T-1", Mode: "task"}, LettersByFocus: true,
+			Labels: modproto.IterationLabels{TaskID: "17", EpicID: "3"}, Slots: map[string]string{modproto.SlotGoal: "g", modproto.SlotMode: "m"}},
+			`{"focus":{"key":"T-1","mode":"task"},"letters_by_focus":true,"labels":{"task_id":"17","epic_id":"3"},"slots":{"goal":"g","mode":"m"}}`},
+		{modproto.IterationPrepareResponse{},
+			`{"focus":{"key":"","mode":""},"letters_by_focus":false,"labels":{}}`},
+		{modproto.MailTidyRequest{Agent: "bob"}, `{"agent":"bob"}`},
+		{modproto.MailTidyResponse{Closed: 2}, `{"closed":2}`},
+	} {
+		raw, err := json.Marshal(tc.v)
+		if err != nil || string(raw) != tc.want {
+			t.Errorf("%T = %s %v, want %s", tc.v, raw, err, tc.want)
+		}
 	}
 }

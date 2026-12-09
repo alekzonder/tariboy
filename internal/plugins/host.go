@@ -124,6 +124,9 @@ type HostConfig struct {
 	// HookTimeout bounds the module.stop hook; zero means
 	// modproto.HookTimeout. A test seam.
 	HookTimeout time.Duration
+	// hookLimits replaces the time limit of iteration.prepare and mail.tidy,
+	// by hook name. A test seam of this package.
+	hookLimits map[string]time.Duration
 	// AddressMail is the mail service the letters to module addresses are
 	// delivered from (see WakeAddressDelivery); nil delivers none.
 	AddressMail AddressMail
@@ -183,7 +186,8 @@ type Host struct {
 	addressWakes map[chan struct{}]struct{}
 
 	// mailKinds is the snapshot of the kind rules MailKindRule answers from,
-	// rebuilt by rebuildMailKinds whenever the module set changes. Lock-free.
+	// and of the hook providers HookProvider answers from, rebuilt by
+	// rebuildMailKinds whenever the module set changes. Lock-free.
 	mailKinds mailKinds
 }
 

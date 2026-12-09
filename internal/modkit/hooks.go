@@ -1,0 +1,36 @@
+package modkit
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// IterationPrepareHook serves iteration.prepare with f. A body that does not
+// decode is answered 400 bad_request.
+func IterationPrepareHook(f func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, error)) HookFunc {
+	return typedHook(f)
+}
+
+// MailTidyHook serves mail.tidy with f. A body that does not decode is
+// answered 400 bad_request.
+func MailTidyHook(f func(context.Context, modproto.MailTidyRequest) (modproto.MailTidyResponse, error)) HookFunc {
+	return typedHook(f)
+}
+
+// typedHook decodes the hook body into Req and calls f.
+func typedHook[Req, Resp any](f func(context.Context, Req) (Resp, error)) HookFunc {
+	return func(ctx context.Context, body json.RawMessage) (any, error) {
+		var req Req
+		if err := json.Unmarshal(body, &req); err != nil {
+			return nil, Error{Status: http.StatusBadRequest, Code: "bad_request", Msg: "invalid hook body: " + err.Error()}
+		}
+		resp, err := f(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return resp, nil
+	}
+}
