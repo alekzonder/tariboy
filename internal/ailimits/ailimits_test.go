@@ -274,7 +274,7 @@ func TestRemoveModuleLeavesOtherModules(t *testing.T) {
 // share an id.
 func TestValidateRefusesOutOfBounds(t *testing.T) {
 	t.Parallel()
-	many := make([]string, maxValues+1)
+	many := make([]string, MaxValues+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("v%d", i)
 	}
@@ -323,14 +323,14 @@ func TestValidateRefusesOutOfBounds(t *testing.T) {
 	if n := count(t, st, `SELECT COUNT(*) FROM ai_limits`); n != 0 {
 		t.Fatalf("%d limits stored by refused Replace calls", n)
 	}
-	edge := limit(strings.Repeat("a", 64), 1e-6, many[:maxValues]...)
+	edge := limit(strings.Repeat("a", 64), 1e-6, many[:MaxValues]...)
 	edge.Values[0] = strings.Repeat("v", 128)
 	edge.Message, edge.Scope = strings.Repeat("m", 200), strings.Repeat("s", 100)
 	if err := Validate(edge); err != nil {
 		t.Fatalf("limit at every upper bound refused: %v", err)
 	}
-	if maxValues != 100000 {
-		t.Fatalf("maxValues = %d; want 100000", maxValues)
+	if MaxValues != 100000 {
+		t.Fatalf("MaxValues = %d; want 100000", MaxValues)
 	}
 }
 

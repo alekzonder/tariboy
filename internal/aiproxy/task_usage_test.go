@@ -1,8 +1,11 @@
 package aiproxy
 
 import (
+	"reflect"
 	"testing"
 	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func TestTaskUsageGroupsTaggedRequestsByTaskAndAgentInWindow(t *testing.T) {
@@ -44,5 +47,45 @@ func TestTaskUsageGroupsTaggedRequestsByTaskAndAgentInWindow(t *testing.T) {
 	rows, err = s.TaskUsage(f)
 	if err != nil || len(rows) != 1 || rows[0].Agent != "bob" {
 		t.Fatalf("agent filter = %+v, %v", rows, err)
+	}
+}
+
+// TestTaskUsageRowsCarryEveryColumnOfTaskUsage: every field of TaskUsageRow
+// has its counterpart in modproto.AIUsageRow (TaskKey is Value) with the same
+// value, so a column added to TaskUsage without the module API row fails.
+func TestTaskUsageRowsCarryEveryColumnOfTaskUsage(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	base := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
+	must(t, s.InsertBatch([]AIRequest{
+		iterReq(taskReq("r1", "alice", 0.10, base, "T1", ""), "it-1"),
+		iterReq(taskReq("r2", "alice", 0.20, base.Add(time.Minute), "T1", ""), "it-2"),
+		iterReq(taskReq("r3", "bob", 0.40, base.Add(2*time.Minute), "T2", ""), "it-3"),
+	}))
+	q := modproto.AIUsageQuery{Label: "task_id", Since: base.Format(time.RFC3339Nano)}
+	got, err := s.TaskUsageRows(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := s.TaskUsage(UsageFilter{Since: q.Since})
+	if err != nil || len(want) != 2 || len(got) != len(want) {
+		t.Fatalf("rows = %+v; TaskUsage = %+v, %v", got, want, err)
+	}
+	for i := range want {
+		w, g := reflect.ValueOf(want[i]), reflect.ValueOf(got[i])
+		for f := range w.NumField() {
+			name := w.Type().Field(f).Name
+			if name == "TaskKey" {
+				name = "Value"
+			}
+			gf := g.FieldByName(name)
+			if !gf.IsValid() || gf.Interface() != w.Field(f).Interface() {
+				t.Errorf("row %d: %s = %v; TaskUsage has %v", i, name, gf, w.Field(f))
+			}
+		}
+	}
+	none, err := s.TaskUsageRows(modproto.AIUsageQuery{Label: "task_id", Agent: "nobody"})
+	if err != nil || none == nil || len(none) != 0 {
+		t.Fatalf("no rows = %#v, %v; want an empty slice", none, err)
 	}
 }

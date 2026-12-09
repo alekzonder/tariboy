@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -464,6 +465,22 @@ type TaskUsageRow struct {
 // Untagged requests have no task to report on and are left out.
 func (s *Store) TaskUsage(f UsageFilter) ([]TaskUsageRow, error) {
 	return taskUsage(s.db, f)
+}
+
+// TaskUsageRows is TaskUsage in the rows of the module API (GET
+// ai/usage/by-label): Value is the task key. Agent, Since and Until of q
+// filter as in UsageFilter; the caller checks q.Label, which is task_id.
+func (s *Store) TaskUsageRows(q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	rows, err := s.TaskUsage(UsageFilter{Agent: q.Agent, Since: q.Since, Until: q.Until})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]modproto.AIUsageRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, modproto.AIUsageRow{Value: r.TaskKey, Agent: r.Agent, Iterations: r.Iterations,
+			Requests: r.Requests, Tokens: r.Tokens, CostUSD: r.CostUSD, FirstTS: r.FirstTS, LastTS: r.LastTS})
+	}
+	return out, nil
 }
 
 func taskUsage(q rowQueryer, f UsageFilter) ([]TaskUsageRow, error) {
