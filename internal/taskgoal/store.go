@@ -143,6 +143,23 @@ func (s *Store) Current(agent string, now time.Time) (tasks.Task, bool, error) {
 	return task, goal.TaskKey != "", nil
 }
 
+// Preview is Current without the commit: the Goal the next reconcile would
+// leave, with nothing written. The reconcile runs in a transaction that is
+// always rolled back.
+func (s *Store) Preview(agent string, now time.Time) (tasks.Task, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return tasks.Task{}, false, err
+	}
+	defer tx.Rollback()
+
+	goal, task, err := reconcileAgent(tx, agent, now)
+	if err != nil {
+		return tasks.Task{}, false, err
+	}
+	return task, goal.TaskKey != "", nil
+}
+
 // Candidate reads the task key for agent and reports whether the agent may
 // work it as a Goal now, by the rules of Set. It changes nothing: the sticky
 // Goal stays as it is.

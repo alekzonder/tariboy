@@ -181,20 +181,57 @@ func (s *Service) CloseStaleTaskLetters(ctx context.Context, agentName string) (
 	if err != nil {
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
-	ids, err := s.staleLetterIDs(ctx, recipient, letters)
+	candidates := make([]StaleCandidate, 0, len(letters))
+	for _, l := range letters {
+		// A letter whose data has no string task_key is about no task.
+		if key, ok := l.Data["task_key"].(string); ok {
+			candidates = append(candidates, StaleCandidate{ID: l.ID, Kind: l.Kind, TaskKey: key})
+		}
+	}
+	ids, err := s.staleLetterIDs(ctx, recipient, candidates)
 	if err != nil {
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	closeCtx, cancel := MailContext(ctx)
-	n, err := room.CloseMail(closeCtx, modproto.MailCloseRequest{IDs: ids, Note: "task-not-assigned-work"})
-	cancel()
+	n, err := closeStaleLetters(ctx, room, ids)
 	if err != nil {
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
 	return n, nil
+}
+
+// StaleCandidate is a letter of an agent a caller already has, as
+// CloseStaleAmong decides it: its id, kind and data.task_key.
+type StaleCandidate struct{ ID, Kind, TaskKey string }
+
+// CloseStaleAmong applies the stale-notice rule of CloseStaleTaskLetters to
+// letters the caller already has and closes the stale ones with one call to
+// the core. It returns the ids it closed; when the close fails it returns no
+// ids and the error, for which MailUnreachable is true when the core is not
+// listening. The task tables are read before the call; no database handle is
+// held across it.
+func (s *Service) CloseStaleAmong(ctx context.Context, agent string, letters []StaleCandidate) ([]string, error) {
+	recipient := "agent:" + strings.TrimSpace(agent)
+	ids, err := s.staleLetterIDs(ctx, recipient, letters)
+	if err != nil {
+		return nil, fmt.Errorf("close stale task letters of %s: %w", agent, err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := closeStaleLetters(ctx, s.mailroom(), ids); err != nil {
+		return nil, fmt.Errorf("close stale task letters of %s: %w", agent, err)
+	}
+	return ids, nil
+}
+
+// closeStaleLetters closes the stale notices ids with one call to the core.
+func closeStaleLetters(ctx context.Context, room Mailroom, ids []string) (int, error) {
+	closeCtx, cancel := MailContext(ctx)
+	defer cancel()
+	return room.CloseMail(closeCtx, modproto.MailCloseRequest{IDs: ids, Note: "task-not-assigned-work"})
 }
 
 // openNotices reads recipient's open notices: the oldest page and, when it is
@@ -247,17 +284,16 @@ func (s *Service) readLetters(ctx context.Context, room Mailroom, q modproto.Mai
 }
 
 // staleLetterIDs returns the ids of the letters to recipient staleNoticeSQL
-// chooses. A letter whose data has no string task_key is about no task.
-func (s *Service) staleLetterIDs(ctx context.Context, recipient string, letters []modproto.Letter) ([]string, error) {
+// chooses. A letter of a kind outside staleNoticeKinds is never chosen.
+func (s *Service) staleLetterIDs(ctx context.Context, recipient string, letters []StaleCandidate) ([]string, error) {
 	values := make([]string, 0, len(letters))
 	args := make([]any, 0, 3*len(letters)+2)
 	for _, l := range letters {
-		key, ok := l.Data["task_key"].(string)
-		if !ok || !slices.Contains(staleNoticeKinds, l.Kind) {
+		if !slices.Contains(staleNoticeKinds, l.Kind) {
 			continue
 		}
 		values = append(values, "(?, ?, ?)")
-		args = append(args, l.ID, l.Kind, key)
+		args = append(args, l.ID, l.Kind, l.TaskKey)
 	}
 	if len(values) == 0 {
 		return nil, nil

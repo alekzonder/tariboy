@@ -1,0 +1,23 @@
+# Task Processing Order
+
+Process the following inputs in order: one-shot, then messages, then goal.
+If an input is absent, continue to the next section; do not run commands merely to look for that absent input.
+
+Iteration mode: `request`. No goal task is selected: work from the one-shot instruction or the messages.
+
+## One-shot
+
+Check the build of the release branch.
+
+## Messages
+
+- [letter-1] from user:customer: please look at the release
+
+### Awaiting replies
+- [letter-0] to agent:dev-2: which branch?
+
+## Goal
+
+No goal selected for this iteration. Letters of this iteration are about task `FLEX-ask`.
+
+Use the Native Task workflow for selected work. If a task is `wait_customer`, wait for the customer answer recorded on the task before resuming. After recording a Pull request, set the task status to Wait customer and monitor it; do not merge it yourself.

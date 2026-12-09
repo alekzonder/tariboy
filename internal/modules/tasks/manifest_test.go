@@ -1,10 +1,21 @@
 package tasksmodule
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // parsedManifest reads the module's manifest the way an installation reads
@@ -65,5 +76,83 @@ func TestManifestGroupsKeepTheDaemonSummaries(t *testing.T) {
 	}
 	if n := len(Commands("0.200.0")); n != 58 {
 		t.Errorf("commands = %d, want 58", n)
+	}
+}
+
+// With a Preparer the module declares iteration.prepare and mail.tidy, and
+// the host takes the manifest as that of an embedded module; without one it
+// declares no hook.
+func TestManifestDeclaresTheIterationHooksWithAPreparer(t *testing.T) {
+	t.Parallel()
+	if hooks := Manifest("0.200.0").Hooks; len(hooks) != 0 {
+		t.Fatalf("hooks without a Preparer = %v; want none", hooks)
+	}
+	m, err := plugins.ManifestOf(New(Config{Version: "0.200.0", Prepare: &Preparer{}}).FullManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{modproto.HookIterationPrepare, modproto.HookMailTidy}; !slices.Equal(m.Hooks, want) {
+		t.Fatalf("hooks = %v; want %v", m.Hooks, want)
+	}
+	checked := m
+	checked.Exec = "embedded-placeholder"
+	if err := checked.Validate(); err != nil {
+		t.Fatalf("manifest rejected: %v", err)
+	}
+	host := plugins.NewHost(plugins.HostConfig{
+		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: plugins.NewTokenRegistry(nil),
+		PluginsDir:        filepath.Join(testutil.ShortDir(t), "plugins"),
+		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
+		DaemonSocket:      "/tmp/d.sock", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if _, err := host.AddEmbedded(m); err != nil {
+		t.Fatalf("embedded manifest with the hooks refused: %v", err)
+	}
+	t.Cleanup(func() { host.StopEmbedded(Name) })
+}
+
+// hookCall posts body to the hook name of h and returns the status and the
+// decoded envelope.
+func hookCall(t *testing.T, h http.Handler, name string, body any) (int, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/hooks/"+name, bytes.NewReader(raw)))
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%s: %v in %s", name, err, rec.Body)
+	}
+	return rec.Code, out
+}
+
+// The module serves both hooks with its Preparer; an error of a preparation
+// is answered with the loop's wording as its message.
+func TestModuleServesTheIterationHooks(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	stale := staleLetterOf(t, e)
+	h := New(Config{Version: "0.200.0", Prepare: e.preparer()}).Handler()
+
+	code, out := hookCall(t, h, modproto.HookIterationPrepare, request())
+	result, _ := out["result"].(map[string]any)
+	focus, _ := result["focus"].(map[string]any)
+	if code != http.StatusOK || focus["key"] != "FLEX-goal" || focus["mode"] != "flexible" {
+		t.Fatalf("iteration.prepare = %d %v", code, out)
+	}
+	ghost := request()
+	ghost.Agent = "ghost"
+	code, out = hookCall(t, h, modproto.HookIterationPrepare, ghost)
+	errBody, _ := out["error"].(map[string]any)
+	if msg, _ := errBody["message"].(string); code != http.StatusInternalServerError || msg != "read current agent goal: "+sql.ErrNoRows.Error() {
+		t.Fatalf("iteration.prepare of an unknown agent = %d %v", code, out)
+	}
+
+	code, out = hookCall(t, h, modproto.HookMailTidy, modproto.MailTidyRequest{Agent: prepareAgent})
+	result, _ = out["result"].(map[string]any)
+	if code != http.StatusOK || result["closed"] != float64(1) || e.open(t, stale) {
+		t.Fatalf("mail.tidy = %d %v; want the stale letter closed", code, out)
 	}
 }

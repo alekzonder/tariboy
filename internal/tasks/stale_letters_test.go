@@ -2,8 +2,10 @@ package tasks
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -425,5 +427,205 @@ func TestCloseStaleTaskLettersReadsTheNewestPageToo(t *testing.T) {
 	}
 	if len(room.closes) != 1 || !reflect.DeepEqual(room.closes[0].IDs, []string{"new-1"}) {
 		t.Fatalf("closes = %+v; want new-1", room.closes)
+	}
+}
+
+// candidatesOf is what a caller of CloseStaleAmong passes for letters it
+// already has: the id, the kind and the task key of each.
+func candidatesOf(letters ...mail.Letter) []StaleCandidate {
+	out := make([]StaleCandidate, 0, len(letters))
+	for _, l := range letters {
+		key, _ := l.Data["task_key"].(string)
+		out = append(out, StaleCandidate{ID: l.ID, Kind: l.Kind, TaskKey: key})
+	}
+	return out
+}
+
+// closeNote is the close note of letter id.
+func closeNote(t *testing.T, svc *Service, id string) string {
+	t.Helper()
+	var note string
+	if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&note); err != nil {
+		t.Fatal(err)
+	}
+	return note
+}
+
+// CloseStaleAmong applies the rule of CloseStaleTaskLetters to the letters it
+// is given: the cases of
+// TestCloseStaleTaskLettersClosesNoticesForWorkThatIsNotTheAgents.
+func TestCloseStaleAmongClosesNoticesForWorkThatIsNotTheAgents(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		setup       func(t *testing.T, svc *Service, task Task)
+		stale       bool
+		keepsAnswer bool
+	}{
+		{"a pool status the agent holds", func(*testing.T, *Service, Task) {}, false, false},
+		{"a customer status", func(t *testing.T, svc *Service, task Task) { enter(t, svc, task.Key, "approval", "ask") }, true, false},
+		{"a script status", func(t *testing.T, svc *Service, task Task) {
+			if _, err := svc.db.Exec(`UPDATE tasks SET workflow_owner_kind = 'script' WHERE id = ?`, task.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, true, false},
+		{"a paused task", func(t *testing.T, svc *Service, task Task) { pause(t, svc, task.Key, PauseScriptFailures, "") }, true, false},
+		{"another assignee", func(t *testing.T, svc *Service, task Task) {
+			if _, err := svc.ReassignWorkflow(context.Background(), CustomerActor("customer"), task.Key, "dev-2"); err != nil {
+				t.Fatal(err)
+			}
+		}, true, true},
+		{"done", func(t *testing.T, svc *Service, task Task) { forceStatus(t, svc, task, StatusDone) }, true, false},
+		{"cancelled", func(t *testing.T, svc *Service, task Task) { forceStatus(t, svc, task, StatusCancelled) }, true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc, _, task := requestFixture(t)
+			f := newStaleMail(t, svc)
+			notices := []mail.Letter{f.send(1, "task.assigned", task.Key), f.send(1, "task.goal", task.Key),
+				f.send(1, "task.answered", task.Key)}
+			question := f.send(1, "task.question", task.Key)
+			unknown := f.send(1, "task.assigned", "DEV-999")
+			tc.setup(t, svc, task)
+
+			letters := append(slices.Clone(notices), question, unknown)
+			ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(letters...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			for _, l := range notices {
+				if tc.stale && !(tc.keepsAnswer && l.Kind == "task.answered") {
+					want = append(want, l.ID)
+				}
+			}
+			slices.Sort(ids)
+			slices.Sort(want)
+			if !slices.Equal(ids, want) {
+				t.Fatalf("closed = %v; want %v", ids, want)
+			}
+			for _, l := range notices {
+				if closed := slices.Contains(want, l.ID); f.open(l) == closed {
+					t.Fatalf("%s open = %v; closed %v", l.Kind, f.open(l), closed)
+				}
+			}
+			for _, id := range want {
+				if note := closeNote(t, svc, id); note != "task-not-assigned-work" {
+					t.Fatalf("close note of %s = %q", id, note)
+				}
+			}
+			if !f.open(question) || !f.open(unknown) {
+				t.Fatal("a question or a letter about an unknown task was closed")
+			}
+		})
+	}
+}
+
+// A letter about the old key of a task is decided by the task the alias
+// names; an answer to an agent that does not work the task stays open.
+func TestCloseStaleAmongFollowsAnAliasAndKeepsAnAnswerForAnotherAssignee(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	if _, err := svc.db.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-1', ?, '')`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	f := newStaleMail(t, svc)
+	viaAlias := f.send(1, "task.assigned", "OLD-1")
+	if ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(viaAlias)); err != nil || len(ids) != 0 {
+		t.Fatalf("closed = %v, %v while the agent holds the task; want none", ids, err)
+	}
+	if _, err := svc.ReassignWorkflow(context.Background(), CustomerActor("customer"), task.Key, "dev-2"); err != nil {
+		t.Fatal(err)
+	}
+	answered := f.send(1, "task.answered", task.Key)
+	ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(viaAlias, answered))
+	if err != nil || !slices.Equal(ids, []string{viaAlias.ID}) {
+		t.Fatalf("closed = %v, %v; want only %s", ids, err, viaAlias.ID)
+	}
+	if !f.open(answered) || f.open(viaAlias) {
+		t.Fatalf("answered open %v, alias open %v; want true, false", f.open(answered), f.open(viaAlias))
+	}
+	if note := closeNote(t, svc, viaAlias.ID); note != "task-not-assigned-work" {
+		t.Fatalf("close note = %q", note)
+	}
+}
+
+// A letter of a kind outside the stale notices is never closed, whatever its
+// task; without a stale letter no close call is made.
+func TestCloseStaleAmongKeepsOtherKindsAndCallsNothingWithoutStaleLetters(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	room := withMailRoom(svc)
+	f := newStaleMail(t, svc)
+	others := []mail.Letter{f.send(1, "task.question", task.Key), f.send(1, "task.triage", task.Key)}
+	forceStatus(t, svc, task, StatusDone)
+	candidates := append(candidatesOf(others...), StaleCandidate{ID: "plain", Kind: "", TaskKey: task.Key})
+	ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidates)
+	if err != nil || len(ids) != 0 || room.closes != 0 {
+		t.Fatalf("closed = %v, %v, close calls %d; want none", ids, err, room.closes)
+	}
+	for _, l := range others {
+		if !f.open(l) {
+			t.Fatalf("a %q letter was closed", l.Kind)
+		}
+	}
+}
+
+// A close that fails returns no ids and the error: a refusal of the core is
+// not an unreachable core, a core that does not listen is.
+func TestCloseStaleAmongReturnsNoIDsWhenTheCloseFails(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	room := withMailRoom(svc)
+	f := newStaleMail(t, svc)
+	notice := f.send(1, "task.assigned", task.Key)
+	forceStatus(t, svc, task, StatusDone)
+
+	room.fail = true
+	ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(notice))
+	if err == nil || ids != nil || MailUnreachable(err) {
+		t.Fatalf("closed = %v, %v; want no ids and a refusal", ids, err)
+	}
+	svc.SetMailroom(nil)
+	ids, err = svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(notice))
+	if ids != nil || !MailUnreachable(err) {
+		t.Fatalf("closed = %v, %v; want no ids and an unreachable core", ids, err)
+	}
+	if !f.open(notice) {
+		t.Fatal("the notice was closed")
+	}
+}
+
+// heldRoom is a mailRoom whose close fails the test when it arrives while the
+// service holds the single write connection: the handler of the module API
+// would need the same connection (the probe of sumLedger).
+type heldRoom struct {
+	*mailRoom
+	t  testing.TB
+	db *sql.DB
+}
+
+func (r heldRoom) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var one int
+	if err := r.db.QueryRowContext(probe, `SELECT 1`).Scan(&one); err != nil {
+		r.t.Errorf("CloseMail was called while the database was held: %v", err)
+		return 0, err
+	}
+	return r.mailRoom.CloseMail(ctx, req)
+}
+
+func TestCloseStaleAmongHoldsNoConnectionDuringTheCall(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	svc.SetMailroom(heldRoom{mailRoom: newMailRoom(&basestore.Store{DB: svc.db}, svc.clock), t: t, db: svc.db})
+	f := newStaleMail(t, svc)
+	notice := f.send(1, "task.goal", task.Key)
+	forceStatus(t, svc, task, StatusDone)
+	ids, err := svc.CloseStaleAmong(context.Background(), "dev-1", candidatesOf(notice))
+	if err != nil || !slices.Equal(ids, []string{notice.ID}) {
+		t.Fatalf("closed = %v, %v; want %s", ids, err, notice.ID)
 	}
 }

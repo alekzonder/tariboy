@@ -33,6 +33,9 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		Letters: tk.service,
 		Events:  tk.hub,
 		Ledger:  tk.mailroom,
+		// The hooks of an iteration's start; the loop does not call them
+		// yet.
+		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store, Log: proc.log},
 		Log:     proc.log,
 	})
 	manifest, err := plugins.ManifestOf(m.FullManifest())
