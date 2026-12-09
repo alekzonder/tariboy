@@ -84,7 +84,8 @@ producer retry return the existing letter.
 
 A letter id is `m-<yyyymmddThhmmssZ>-<seq>`, where `seq` is the row's
 `INTEGER PRIMARY KEY AUTOINCREMENT`, zero-padded to six digits. `seq` is also
-the monotonic ingress number that queue triggers read. The migration dropped
+the commit order in which the core delivers letters to module addresses, such
+as task queues. The migration dropped
 the channel bus and chat tables without moving their rows: mail started empty.
 
 ## Schema migrations
@@ -198,6 +199,8 @@ the bookkeeping of the module platform, added by migration `0081_modules.sql`:
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
+| `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Migration `0084` registered the existing task queues as `queue:<prefix>` of the module `tasks`. |
+| `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` delivered to its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
 
 The enabled state of a plugin or module stays in `plugins.enabled`; the file
 `<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
@@ -438,8 +441,8 @@ when retention is `0`:
   exceeds the retention period. `tariboy daemon reindex` can restore deleted
   rows from retained transcripts; the next run deletes them again.
 - **Mail** — closed letters: answered, archived, read or dead. Open letters,
-  and letters to a queue that queue-trigger ingress has not consumed yet, are
-  never deleted. The cutoff is the more recent of the retention period and
+  and letters to a module address (such as a task queue) that the module has
+  not received yet, are never deleted. The cutoff is the more recent of the retention period and
   `chat_retention_days` (any value `>= 0`; `0` leaves mail to the retention
   period), which covers every mailbox at once. Old mail therefore ends at that
   cutoff and stays only in the database backups.
@@ -582,9 +585,13 @@ from the durable outbox with a stable idempotency key. The WebSocket is only a d
 optimization: `task_events.sequence` is the resume authority and HTTP queries
 remain authoritative. See [Native Tasks](/docs/tasks).
 
-Queues also own agent pools and queue triggers, and the daemon keeps a
-persisted mail-ingress cursor over `mail.seq` that startup reconciles so a trigger never creates
-a task twice. The earlier task workflow engine tables were dropped by migration
+Queues also own agent pools and queue triggers. Each queue is the mail address
+`queue:<prefix>` of the tasks module; the core delivers its letters in
+`mail.seq` order past a persisted cursor (`mail_address_cursors`), and a
+trigger applies a letter idempotently, so a letter delivered again after a
+restart never creates a task twice. Closes of task letters that a task
+transaction decides are written to `task_mail_close_outbox` in that
+transaction and run through the module API after the commit. The earlier task workflow engine tables were dropped by migration
 `0054`; tasks that had been managed became ordinary tasks and keep a
 `workflow.removed` event that records what they ran on. The unused
 `tasks.workflow_version_id` and `workflow_revision` columns and the empty

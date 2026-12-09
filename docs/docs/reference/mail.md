@@ -70,7 +70,9 @@ instead of archiving them.
 
 - `--to` takes a comma list of `agent:<name>`, `user:<login>`,
   `plugin:<name>`, `system:<component>`, `queue:<prefix>` and `group:<name>`.
-  A group expands to every member except the sender.
+  A group expands to every member except the sender. `queue:<prefix>` is an
+  address of the tasks module, as is any `<scheme>:<name>` that a module
+  registered.
 - `--deadline` is a Go duration such as `5m` or an RFC 3339 time. When an
   agent's request is still open at that time, the agent receives a
   `deadline` notice from `system:schedule` with `data.request_id`. A reply or
@@ -187,7 +189,8 @@ Notices: read them; they close when this iteration finishes.
 
 A letter shows `deadline:` and `data:` lines only when they are set. A
 `task.question` letter carries one more line,
-`answer: ttasks comment <task-key> "<answer>"`. The subject of a task letter
+`answer: ttasks comment <task-key> "<answer>"`: the prompt hint that the tasks
+module declares for that kind in its manifest. The subject of a task letter
 has the task key and title, for example `Question on DEV-1: Ship the release`.
 The body of a `task.question` or `task.answered` letter has the full text of
 the comment after its first line. With no open letters the
@@ -509,11 +512,11 @@ schedule running.
 
 | Code | When |
 | --- | --- |
-| `unknown_recipient` | A recipient is not an existing agent, the customer, an enabled plugin that declares `mail.receive`, a `system:*` principal, an existing queue or an existing group |
+| `unknown_recipient` | A recipient is not an existing agent, the customer, an enabled plugin that declares `mail.receive`, a `system:*` principal, an address a module registered (such as an existing queue) or an existing group |
 | `unknown_sender` | `--as` names a principal that cannot send |
 | `empty_group` | The group has no member other than the sender |
 | `forbidden` | Reply, close, read or requeue by a principal that is not the recipient; show by one that is neither sender nor recipient |
-| `answer_on_task` | A reply to a `task.question`; the message names the `ttasks comment` command |
+| `answer_on_task` | A reply to a `task.question`; the message names the `ttasks comment` command. The code and the message are the reply rule of the kind in the tasks module's manifest |
 | `queue_limit` | A requeue while the agent's inbox is at its cap (HTTP 409); close letters first |
 | `inbox_full` | `POST /api/plugin/mail` to an agent whose inbox is at its cap; the letter is stored dead |
 | `instant_not_allowed` | An instant letter from a sender that may not set the flag (HTTP 403). The message is `instant delivery is not allowed from this sender` |
@@ -521,6 +524,7 @@ schedule running.
 | `bad_mail_instant_senders` | A value of `mail_instant_senders` is not an existing `agent:<name>` |
 | `not_found` | No letter has that id |
 | `invalid_argument` | A missing recipient, a reply without text, a bad deadline, a requeue of a letter that is not dead |
+| `address_taken` | Module API only: a module registers an address that another module holds (HTTP 409) |
 
 ## Debugging an agent through its mail
 
@@ -548,7 +552,9 @@ tariboy mail archive --as system:goal      # Goal reports; letters to system:* a
   dead-lettered with reason `attempts`.
 - **A `task.question` letter does not close.** It closes only when the
   question is answered on its task or a workflow outcome resolves it; `tmail reply` refuses it with
-  `answer_on_task`.
+  `answer_on_task`. Tasks closes it through the module API; a close that
+  failed waits in `task_mail_close_outbox` until the notification worker runs
+  it, and each failed attempt of the worker records `last_error` there.
 - **A send fails with `unknown_recipient`.** Check the principal prefix and
   name; a channel name such as `agent:worker:inbox` is not a principal.
 - **An old image fails with `unknown route`.** Its `scripts/messages.sh`

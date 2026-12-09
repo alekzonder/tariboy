@@ -246,8 +246,9 @@ in any status. Only the customer can call it; another caller gets `forbidden`
 (HTTP 403). In one transaction it:
 
 - closes each open wait on the customer, with no resolving comment;
-- closes the matching `task.question` letters with
-  `close_note = task-wait-dismissed`;
+- records the close of the matching `task.question` letters with
+  `close_note = task-wait-dismissed`, which runs right after the commit (see
+  [Task notifications](/docs/architecture/messaging#task-notifications));
 - moves a flexible task from `wait_customer` to `in_progress` when no question
   to the customer stays open, as an answer does. A workflow task gets the
   state an answer gives it. A done or cancelled task keeps its status;

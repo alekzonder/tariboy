@@ -638,6 +638,40 @@ client and `tariboy tasks` build their operator commands from
   `withTaskUsage(st)` supplies the AI usage of `tasks.activity`, and
   `taskCaller` calls a command by its path. The daemon tests in
   `internal/daemon/tasks_module_test.go` run the module on its real socket.
+- **The mail of Tasks in tests.** Tasks reaches the core's mail only through
+  the `tasks.Mailroom` interface (send, close, read, the queue addresses and
+  the mail position), which `modkit.Core` satisfies. The test harness
+  `internal/moduleapi/moduleapitest` serves the real module API handlers with
+  a real store and mail service on a unix socket under `testutil.ShortDir`:
+  `moduleapitest.NewCore(t, st, mail, moduleapitest.TasksIdentity())` returns
+  a `modkit.Core` with a token of the tasks module's identity, which
+  `TestTasksIdentityMatchesManifest` keeps equal to the manifest. Use it
+  wherever the module API path matters; it imports `internal/tasks`
+  indirectly, so tests of `internal/tasks` that use it are in the external
+  package `tasks_test`. `internal/tasks` does not import `internal/modkit`
+  either: it tells an unreachable core and a core answer apart through two
+  small error interfaces in `internal/tasks/mailroom.go` (`CoreUnreachable`,
+  `CoreMessage`) that the `modkit` errors implement, so the task domain does
+  not depend on the SDK.
+- **Close intents.** A task transaction never calls the core: the core writes
+  letters on the one write connection. A close of letters that belongs to a
+  task write is an intent row in `task_mail_close_outbox`, written in the same
+  transaction (`enqueueMailCloseTx`). A close that names letters by id runs
+  right after the commit, in the command (`withEagerCloses`,
+  `runEagerCloses`); any other close, and a by-id close that failed there, is
+  run by the notification worker. A close is idempotent, so running a row
+  twice is harmless. The iteration-end and stale-notice closes are direct
+  calls made outside any transaction. A new close of a question names the
+  letters exactly, by id from `task_notification_outbox.published_message` or
+  by `data.notification_id` for a question not sent yet, never by task and
+  author: a pass sends before it closes, so an unbounded match would also
+  close a question asked later in the same transaction.
+- **Pass order.** One pass of the notification worker (`Publisher.Flush`)
+  repairs the queue addresses when a registration failed, sends the due
+  notifications, then runs the due close intents, in this order and in one
+  goroutine. Keep it: a question that an answer marked sent while the pass
+  was sending it is a letter by the time the close intent of that answer
+  runs.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
@@ -662,7 +696,14 @@ client and `tariboy tasks` build their operator commands from
   gateway paths start at the handler of the operator API server or of the
   agent tools server: the client's socket hop into the daemon is not in the
   number, no access log is written and the socket authentication is not
-  exercised.
+  exercised. Two benchmarks measure the mail of Tasks against what it did in
+  process before: `BenchmarkNotificationSend` in
+  `internal/tasknotify/bench_test.go` (one outbox row to a stored letter,
+  through `mail.Send` and through the module API) and
+  `BenchmarkCloseStaleTaskLetters` in
+  `internal/tasks/stale_close_bench_test.go` (the stale-notice check of an
+  agent with an empty inbox, which every message peek of the loop runs,
+  against the one SQL statement it ran before).
 
 ### tbox
 
