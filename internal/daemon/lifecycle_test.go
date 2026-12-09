@@ -169,8 +169,8 @@ func TestRunReturnsAListenerFailureDuringTheReadyWait(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "api listener broke") {
 		t.Fatalf("Run = %v, want the api serve error", err)
 	}
-	if took >= queueAddressesReadyWait/2 {
-		t.Fatalf("Run returned the listener error after %s; want it before the ready wait (%s) ends", took, queueAddressesReadyWait)
+	if took >= taskRegistrationsWait/2 {
+		t.Fatalf("Run returned the listener error after %s; want it before the ready wait (%s) ends", took, taskRegistrationsWait)
 	}
 	if ready {
 		t.Fatal("Run reported ready although a listener failed")

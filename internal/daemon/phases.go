@@ -70,6 +70,8 @@ type process struct {
 	modulesOff bool
 	// onTasksModule is Options.onTasksModule, a test-only seam.
 	onTasksModule func(plugins.EmbeddedEnv)
+	// beforeLimitsSync is Options.beforeLimitsSync, a test-only seam.
+	beforeLimitsSync func(context.Context)
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -168,7 +170,8 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			return nil, err
 		}
 	}
-	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule}, nil
+	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule,
+		beforeLimitsSync: o.beforeLimitsSync}, nil
 }
 
 // daemonExeDir is the directory of the daemon executable, where it finds
@@ -301,6 +304,25 @@ type taskParts struct {
 	globalEnv              func() ([]string, error)
 }
 
+// limitsWithHook runs a test-only hook before each sync of the budget limits.
+type limitsWithHook struct {
+	tasknotify.Limits
+	hook func(context.Context)
+}
+
+func (l limitsWithHook) SyncBudgetLimits(ctx context.Context) error {
+	l.hook(ctx)
+	return l.Limits.SyncBudgetLimits(ctx)
+}
+
+// hookedLimits is limits, with hook run before each sync when it is set.
+func hookedLimits(limits tasknotify.Limits, hook func(context.Context)) tasknotify.Limits {
+	if hook == nil {
+		return limits
+	}
+	return limitsWithHook{Limits: limits, hook: hook}
+}
+
 // buildTasks builds the Tasks service, seeds the default queue and the bare
 // image, and reconciles workflow images.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
@@ -337,7 +359,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// publisher sends the set when it starts, after the queue addresses (the
 	// ready report waits for both), and on each pass after a change marked it.
 	taskService.SetLedger(mailroom)
-	publisher.SetLimits(taskService)
+	publisher.SetLimits(hookedLimits(taskService, proc.beforeLimitsSync))
 	taskService.SetOutboxSignal(publisher.Signal)
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
 		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
@@ -963,15 +985,17 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 }
 
-// queueAddressesReadyWait bounds how long serve holds the ready report for
-// the registration of the task queues: the notification worker registers
-// them through the module API as soon as the listeners serve.
-const queueAddressesReadyWait = 10 * time.Second
+// taskRegistrationsWait bounds how long serve holds the AI proxy and the
+// ready report for the start-up sync of the tasks module: the notification
+// worker registers the task queues as mail addresses and then the task
+// budgets as AI limits through the module API as soon as the listeners
+// serve.
+const taskRegistrationsWait = 10 * time.Second
 
-// waitQueueAddresses waits until synced is closed, ctx ends, wait passes or a
-// listener fails; the timeout is logged, and the error of a listener, which
-// the registration needs, is returned at once.
-func waitQueueAddresses(ctx context.Context, synced <-chan struct{}, errc <-chan error, wait time.Duration, log *slog.Logger) error {
+// waitTaskRegistrations waits until synced is closed, ctx ends, wait passes
+// or a listener fails; the timeout is logged, and the error of a listener,
+// which the registration needs, is returned at once.
+func waitTaskRegistrations(ctx context.Context, synced <-chan struct{}, errc <-chan error, wait time.Duration, log *slog.Logger) error {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
@@ -980,7 +1004,8 @@ func waitQueueAddresses(ctx context.Context, synced <-chan struct{}, errc <-chan
 	case err := <-errc:
 		return err
 	case <-timer.C:
-		log.Warn("task queue addresses not registered yet; reporting ready", "waited", wait)
+		log.Warn("task queue addresses and budget limits not registered yet; serving the AI proxy and reporting ready",
+			"waited", wait)
 	}
 	return nil
 }
@@ -998,12 +1023,13 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 
 // serve binds the API listeners, then serves them and the AI proxy until ctx
 // ends or a server fails. On both paths every server is shut down and its
-// goroutine awaited before the workers, the manager and the store stop. It
-// reports ready once the listeners serve and the task queues are registered
-// as mail addresses and the task budgets as AI limits (queuesSynced), so a
-// letter to a queue is accepted and a budget is a limit of the core from
-// then on; a registration that has not ended within queueAddressesReadyWait
-// does not hold the report longer.
+// goroutine awaited before the workers, the manager and the store stop. Once
+// the listeners serve, it waits until the task queues are registered as mail
+// addresses and the task budgets as AI limits (queuesSynced); only then does
+// the AI proxy serve and serve report ready, so a letter to a queue is
+// accepted and a budget is a limit of the core from the first agent request
+// on. A registration that has not ended within taskRegistrationsWait does
+// not hold either longer.
 func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts,
 	queuesSynced <-chan struct{}, stack *shutdownStack) error {
 	log, p := proc.log, proc.paths
@@ -1085,17 +1111,24 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 			}
 		})
 	}
-	// Per-iteration proxy tokens are minted and revoked by the runner; the
-	// daemon only owns the listener's lifecycle. A proxy failure is logged, as
-	// agents keep the rest of the daemon.
-	start(&proxyServe, "ai-proxy", px.proxy.Serve, func(err error) { log.Error("ai proxy serve", "err", err) })
 	start(&apiServe, "api", serveAPI, func(err error) { errc <- err })
 	if serveWeb != nil {
 		start(&apiServe, "web", serveWeb, func(err error) { errc <- fmt.Errorf("http listener serve: %w", err) })
 		log.Info("http api listening", "addr", o.HTTPAddr)
 	}
-	if err := waitQueueAddresses(ctx, queuesSynced, errc, queueAddressesReadyWait, log); err != nil {
+	if err := waitTaskRegistrations(ctx, queuesSynced, errc, taskRegistrationsWait, log); err != nil {
 		return err
+	}
+	// The proxy serves only now: its listener has been bound since
+	// listenProxy, so the requests of iterations adopted after a restart wait
+	// in its backlog until the task budgets are limits of the core, instead
+	// of being served unchecked. A stop during the wait leaves it unserved;
+	// the step ai-proxy-listener closes the listener. Per-iteration proxy
+	// tokens are minted and revoked by the runner; the daemon only owns the
+	// listener's lifecycle. A proxy failure is logged, as agents keep the
+	// rest of the daemon.
+	if ctx.Err() == nil {
+		start(&proxyServe, "ai-proxy", px.proxy.Serve, func(err error) { log.Error("ai proxy serve", "err", err) })
 	}
 	if o.Ready != nil {
 		o.Ready()

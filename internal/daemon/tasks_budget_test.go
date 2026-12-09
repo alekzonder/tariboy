@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -361,6 +363,21 @@ func TestUpgradeKeepsARefusal(t *testing.T) {
 	t.Parallel()
 	base := newBudgetBase(t)
 	db := paths.New(base).DB()
+	seedSpentTree(t, db)
+	if n := countRows(t, db, `SELECT COUNT(*) FROM ai_limits`); n != 0 {
+		t.Fatalf("limits before the start = %d; want none", n)
+	}
+	d := startBudgetDaemon(t, base, Options{})
+	d.mustRefuse(t, "UP-kid", "UP-root")
+	want := blockedText("UP-root", 2.25, 2)
+	d.waitTask(t, "UP-kid", "blocked", func(got tasks.Task) bool { return got.ManualBlockReason == want })
+}
+
+// seedSpentTree writes into the database at db, as the previous daemon
+// would, the tree UP-root (budget $2) over UP-kid, which spent $2.25, and no
+// limits.
+func seedSpentTree(t *testing.T, db string) {
+	t.Helper()
 	withStore(t, db, func(st *store.Store) {
 		for _, stmt := range []string{
 			`INSERT INTO task_queues(prefix, name, created_at, updated_at)
@@ -379,11 +396,166 @@ func TestUpgradeKeepsARefusal(t *testing.T) {
 			}
 		}
 	})
-	if n := countRows(t, db, `SELECT COUNT(*) FROM ai_limits`); n != 0 {
-		t.Fatalf("limits before the start = %d; want none", n)
+}
+
+// proxyAnswer is the status and the body of an answer of the proxy, or the
+// error of the request.
+type proxyAnswer struct {
+	code int
+	body string
+	err  error
+}
+
+// postProxy sends one AI request under tok to the proxy's listener at
+// baseURL, with no HTTP proxy of the environment, and returns its answer.
+func postProxy(baseURL, tok string) proxyAnswer {
+	client := &http.Client{Transport: &http.Transport{}}
+	resp, err := client.Post(baseURL+"/_tariboy/"+tok+"/v1/messages", "application/json",
+		strings.NewReader(`{"model":"claude-x"}`))
+	if err != nil {
+		return proxyAnswer{err: err}
 	}
-	d := startBudgetDaemon(t, base, Options{})
-	d.mustRefuse(t, "UP-kid", "UP-root")
-	want := blockedText("UP-root", 2.25, 2)
-	d.waitTask(t, "UP-kid", "blocked", func(got tasks.Task) bool { return got.ManualBlockReason == want })
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	return proxyAnswer{code: resp.StatusCode, body: strings.TrimSpace(string(raw)), err: err}
+}
+
+// heldSyncDaemon is a daemon whose tasks worker is held at its first sync of
+// the budget limits until release is closed.
+type heldSyncDaemon struct {
+	proxy   *aiproxy.Proxy
+	release chan struct{}
+	cancel  context.CancelFunc
+	done    chan error
+	steps   *shutdownRecorder
+}
+
+// startHeldSyncDaemon starts the daemon on base and returns once its tasks
+// worker began the first sync of the limits, which it holds.
+func startHeldSyncDaemon(t *testing.T, base string) *heldSyncDaemon {
+	t.Helper()
+	held := make(chan struct{})
+	d := &heldSyncDaemon{release: make(chan struct{}), done: make(chan error, 1), steps: &shutdownRecorder{}}
+	var first sync.Once
+	var px atomic.Pointer[aiproxy.Proxy]
+	opts := daemonTestOptions(Options{BaseDir: base, Listen: "unix", LogLevel: "error", Ready: func() {},
+		onProxy: func(p *aiproxy.Proxy) { px.Store(p) }, onShutdownStep: d.steps.observe,
+		beforeLimitsSync: func(ctx context.Context) {
+			first.Do(func() {
+				close(held)
+				select {
+				case <-d.release:
+				case <-ctx.Done():
+				}
+			})
+		}})
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	go func() { d.done <- Run(ctx, opts) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-d.done:
+		case <-time.After(30 * time.Second):
+			t.Error("daemon did not shut down")
+		}
+	})
+	select {
+	case <-held:
+	case err := <-d.done:
+		t.Fatalf("Run returned before the first sync of the limits: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the tasks worker never began the first sync of the limits")
+	}
+	d.proxy = px.Load()
+	return d
+}
+
+// post sends one AI request of agent dev under a lease whose task_id is key
+// to the proxy's listener, in the background.
+func (d *heldSyncDaemon) post(t *testing.T, key string) <-chan proxyAnswer {
+	t.Helper()
+	tok, err := d.proxy.Mint(aiproxy.Attribution{Agent: "dev", Iteration: "dev-1", TaskID: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan proxyAnswer, 1)
+	go func() { answer <- postProxy(d.proxy.BaseURL(), tok) }()
+	return answer
+}
+
+// mustNotAnswerYet requires that answer stays empty for a while: well inside
+// the ready wait (taskRegistrationsWait), so a proxy that serves only after
+// the first sync of the limits cannot answer.
+func mustNotAnswerYet(t *testing.T, answer <-chan proxyAnswer) {
+	t.Helper()
+	select {
+	case got := <-answer:
+		t.Fatalf("the proxy answered %d %q (err %v) before the first sync of the limits", got.code, got.body, got.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// TestProxyServesAfterTheFirstLimitsSync: after a restart the proxy's
+// listener is bound, and running iterations send requests, before the tasks
+// worker has registered the budgets. A request under a task whose budget is
+// spent that arrives then gets no answer until the first sync of the limits
+// ended, and is then refused, never served.
+func TestProxyServesAfterTheFirstLimitsSync(t *testing.T) {
+	t.Parallel()
+	base := newBudgetBase(t)
+	seedSpentTree(t, paths.New(base).DB())
+	d := startHeldSyncDaemon(t, base)
+	answer := d.post(t, "UP-kid")
+	mustNotAnswerYet(t, answer)
+	close(d.release)
+	select {
+	case got := <-answer:
+		if got.err != nil || got.code != http.StatusTooManyRequests || got.body != refusalBody("UP-root") {
+			t.Fatalf("answer = %d %q (err %v); want 429 %s", got.code, got.body, got.err, refusalBody("UP-root"))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the proxy never answered after the first sync of the limits")
+	}
+}
+
+// TestStopDuringTheFirstLimitsSync: a daemon stopped while its proxy waits
+// for the first sync of the limits returns without error, never serves the
+// waiting request, and closes the proxy's listener in its stop.
+func TestStopDuringTheFirstLimitsSync(t *testing.T) {
+	t.Parallel()
+	base := newBudgetBase(t)
+	seedSpentTree(t, paths.New(base).DB())
+	d := startHeldSyncDaemon(t, base)
+	addr := d.proxy.Addr()
+	answer := d.post(t, "UP-kid")
+	mustNotAnswerYet(t, answer)
+	d.cancel()
+	select {
+	case err := <-d.done:
+		if err != nil {
+			t.Fatalf("Run = %v; want a clean stop", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("daemon did not stop during the first sync of the limits")
+	}
+	select {
+	case got := <-answer:
+		if got.err == nil {
+			t.Fatalf("the waiting request was answered %d %q; want it dropped", got.code, got.body)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the waiting request was neither answered nor dropped after the stop")
+	}
+	if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+		_ = c.Close()
+		t.Fatalf("the proxy listener %s still accepts after the stop", addr)
+	}
+	steps := d.steps.get()
+	for _, step := range []string{"ai-proxy", "ai-proxy-listener"} {
+		if !slices.Contains(steps, step) {
+			t.Errorf("shutdown steps = %v; want %s", steps, step)
+		}
+	}
+	d.done <- nil // for the cleanup, which waits on done again
 }
