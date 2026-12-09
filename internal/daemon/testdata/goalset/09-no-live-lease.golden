@@ -1,0 +1,6 @@
+request: {"key":"<leaseless-task>"}
+status: 400 Bad Request
+body: {"error":{"code":"goal_failed","message":"current iteration already has a goal or no live proxy lease"},"ok":false}
+stored goal: "<leaseless-task>"
+lease: no live lease
+focus key: ""

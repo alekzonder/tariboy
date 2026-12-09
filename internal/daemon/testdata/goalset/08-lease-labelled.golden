@@ -1,0 +1,6 @@
+request: {"key":"<labelled-task>"}
+status: 400 Bad Request
+body: {"error":{"code":"goal_failed","message":"current iteration already has a goal or no live proxy lease"},"ok":false}
+stored goal: "<labelled-task>"
+lease: task_id="LETTER-1" epic_id="LETTER-1"
+focus key: ""

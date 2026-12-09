@@ -1,0 +1,6 @@
+request: {"key":"<leaf>"}
+status: 200 OK
+body: {"ok":true,"result":{"epic_id":"","task_id":"<leaf>","updated":1}}
+stored goal: "<leaf>"
+lease: task_id="<leaf>" epic_id="<hidden-root>"
+focus key: "<leaf>"
