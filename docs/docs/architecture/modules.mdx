@@ -399,11 +399,13 @@ How it differs from a module process:
   logs the error `embedded module server stopped`, revokes the module's
   token and marks it not running: `tariboy plugin ls` shows it as `stopped`.
   Its routes stay in the gateway, so the operator task routes and an agent's
-  `/tools/tasks/` calls answer `503 module_unavailable` until the daemon is
-  restarted. Because its token is revoked, the task workers' module API
+  `/tools/tasks/` and `/tools/goal/set` calls answer
+  `503 module_unavailable` until the daemon is restarted. Because its token is revoked, the task workers' module API
   calls are refused too: task notifications back off and retry, no new Goal
   letter is sent, and letters to the task queues are accepted and wait for
-  delivery. The task budgets stay registered as AI limits and the AI proxy
+  delivery. The iteration events are not read either: the ends of iterations
+  wait in the event log, and the module applies them after the restart. The
+  task budgets stay registered as AI limits and the AI proxy
   goes on refusing under them, but no budget change reaches the core and no
   refused task is paused or blocked. It is not restarted on its own: restart
   the daemon.
@@ -467,8 +469,15 @@ The embedded module `tasks` serves:
   route](#raw-routes-and-agent-routes);
 - the agent tool route `POST /tools/tasks/{action}`, with the capability
   `tasks`;
+- the agent tool route `POST /tools/goal/set`, with the capability `goal`: an
+  agent's Goal selection during an iteration (see
+  [Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration));
 - the hooks `iteration.prepare` and `mail.tidy` (see
   [The iteration hooks of Tasks](#the-iteration-hooks-of-tasks)).
+
+It also reads the events `iteration.finished` and `agent.changed`: it records
+the end of every iteration and wakes the Goal reconciler (see
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)).
 
 Their paths, arguments, results and errors are the ones described in
 [Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
@@ -481,8 +490,10 @@ client in operator mode, which builds its commands from the same code.
 Its manifest declares the mail and the AI spending of Tasks:
 
 - the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
-  `mail.addresses`, `ai.limits`, `ai.usage` and `events.read`, and the event
-  type `ai.limit.exhausted`;
+  `mail.addresses`, `ai.limits`, `ai.usage`, `events.read` and
+  `iteration.focus`, and the event types `ai.limit.exhausted`,
+  `iteration.finished` and `agent.changed`;
+- the capabilities `tasks` and `goal`;
 - the senders `system:budget`, `system:goal`, `system:tasks` and
   `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
   keeps the sender and the idempotency key it had before;
@@ -552,11 +563,19 @@ either:
   the proxy refused a request of the task; see
   [The event of a refusal](/docs/architecture/ai-proxy#the-event-of-a-refusal).
 
+The end of an iteration and the changes of an agent reach Tasks as the events
+`iteration.finished` and `agent.changed`, which the module's reader applies,
+and an agent's Goal selection during an iteration is the module's route
+`POST /tools/goal/set`, which sets the iteration's focus with
+`POST iterations/focus`; the agent loop calls no Tasks code. Before, the loop
+recorded the end of an iteration and selected a Goal by calling the task
+service and the Goal store itself.
+
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
 workflow script worker and the other task workers, the budget rules of tasks,
-the Goal reconciler and the Goal bookkeeping at the end of an iteration, and
-workflow images. These move to the module in later versions. The core reads
+the Goal reconciler and the Goal store, and workflow images. These move to the
+module in later versions. The core reads
 no task table for mail or AI spending; the one exception is the migration that registered the queues
 of an existing installation as addresses, which read `task_queues` and the
 old ingress cursor once.
@@ -566,7 +585,8 @@ old ingress cursor once.
 The module declares `iteration.prepare` and `mail.tidy`, and is their only
 provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
 
-- `iteration.prepare` reads the agent's Goal through the Goal store (in a dry
+- `iteration.prepare` applies the pending iteration events (not in a dry
+  run), reads the agent's Goal through the Goal store (in a dry
   run, the reconcile without a commit), closes the stale notices among the
   letters it was sent, chooses the iteration task, resolves the lease labels
   by the walk to the task's root, and builds the two slots. The texts of the
@@ -576,8 +596,13 @@ provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
   only the text of the request mode and the Goal section of an iteration
   without a provider. The module commits the Goal reconcile before it calls
   the core to close letters.
-- `mail.tidy` closes the agent's stale task notices and answers how many it
-  closed.
+- `mail.tidy` applies the pending iteration events, closes the agent's stale
+  task notices and answers how many it closed.
+
+Each application of the pending events (the drain) has its own deadline of 5
+seconds; a drain that fails or runs out of time is logged as
+`drain iteration events` and the answer goes on. See
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
 
 A preparation that fails is answered `500 internal` with the error's own text,
 for example `read current agent goal: sql: no rows in result set`, so the
@@ -678,8 +703,9 @@ plugin list and proxies the request with the agent identity headers.
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
-and their path prefixes, `scripts` → `/tools/script/` and
-`tasks` → `/tools/tasks/`. A request under such a
+and their path prefixes, `scripts` → `/tools/script/`,
+`tasks` → `/tools/tasks/` and `goal` → `/tools/goal/`; the capability `goal`
+is provided by the module `tasks`. A request under such a
 prefix that no route of an active module matches answers
 `404 plugin_disabled` when the agent lacks the capability. Otherwise, while
 the module that declares the capability is active, it is an unknown route of
@@ -972,15 +998,18 @@ event in the same transaction as the change it describes, so an event is never
 lost and never appears without its change. The exceptions are
 `ai.limit.exhausted`: a refusal changes nothing, and the AI proxy writes the
 event in its own transaction off the request path; and `agent.changed`, which
-the agent manager writes in its own transaction after the operation, so a
-failed write is logged and the operation still stands.
+the agent manager writes in its own transaction, so a failed write is logged
+and the operation still stands. For Start, Stop and Restart it is written
+after the agent's settings are saved and before the agent's process starts or
+stops; for a loop settings change, before the agent's engine is woken; for an
+image change, after the new image is installed and before the agent starts.
 
 | Type | When | `data` |
 | --- | --- | --- |
 | `agent.created` | An agent is created | `{"name"}` |
 | `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
 | `agent.changed` | An operation may have changed what the agent works on: it was started or stopped, its loop settings changed, it was restarted, or its image changed | `{"reason"}`, where `reason` is `start`, `stop`, `config`, `restart` or `image`. A restart writes `stop`, then `restart` |
-| `iteration.finished` | An iteration of the event's `agent` ended: its row got a terminal status | `{"iteration", "focus_key", "prepared_at", "finished_at", "status"}`: the iteration id; the focus key the iteration ran with, empty when it had none or the daemon restarted while it ran; when it was prepared, as sent in `at` to `iteration.prepare` (RFC 3339 with nanoseconds, UTC; absent when it was not prepared); the row's `ended_at`; and its terminal status. A manual run refused because the agent's session is alive writes one with the status `failed` and no focus |
+| `iteration.finished` | An iteration of the event's `agent` ended: its row got a terminal status | `{"iteration", "focus_key", "prepared_at", "finished_at", "status"}`: the iteration id; the focus key the iteration ran with, empty when it had none or the daemon restarted while it ran; when it was prepared, as sent in `at` to `iteration.prepare` (RFC 3339 with nanoseconds in UTC, trailing zeros of the fraction trimmed; absent when the iteration was not prepared); the row's `ended_at` as stored (UTC, nine fractional digits); and its terminal status. Both times parse as RFC 3339 with nanoseconds. A manual run refused because the agent's session is alive writes one with the status `failed` and no focus |
 | `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`: the module and the id of the limit, its label, the label value of the refused request, the limit and what its values spent. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
 
 `iteration.finished` carries the focus key of every agent's iterations, so
@@ -1422,12 +1451,13 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   routes, which answer `404` on a host where the module is not active
   (disabled, removed or modules off) and `503` while it crashed or restarts.
 - Agent scripts are a module process. The task operator routes, the task event
-  stream and the task tool route are served by the embedded module `tasks`;
-  the rest of Native Tasks (its tables, workers and budget rules), the Goal
-  reconciler, workflows and workflow images, and the loop's Goal bookkeeping
-  at the end of an iteration are core code; the iteration's focus, lease
-  labels and Goal text come from the module through `iteration.prepare`, and
-  the task letters go through the module API. Assessments, metrics, Stores,
+  stream, the task tool route and the Goal selection route are served by the
+  embedded module `tasks`, which also records the end of each iteration from
+  the event `iteration.finished`; the rest of Native Tasks (its tables,
+  workers and budget rules), the Goal reconciler, workflows and workflow
+  images are core code; the iteration's focus, lease labels and Goal text come
+  from the module through `iteration.prepare`, and the task letters go through
+  the module API. Assessments, metrics, Stores,
   Compose and onboarding are part of the core, and Telegram is a protocol 1
   plugin.
 - The module API has the routes, permissions, hooks and event types listed on

@@ -240,7 +240,9 @@ principal is stored but arms nothing.
 ### Goal delivery
 
 The per-agent Goal reconciler sends `task.goal` with the selected task key and
-the `selected` or `iteration_completed` reason. Its idempotency key includes
+the `selected` or `iteration_completed` reason. The `iteration_completed` pass
+runs when the tasks module applies the event `iteration.finished` of the
+agent's iteration, right after it records the end. Its idempotency key includes
 the agent, task key, task revision and terminal iteration identity, so recovery
 and repeated scans do not duplicate a generation. An open Goal letter
 suppresses another one; a dead one does not, and a positive per-agent cooldown
@@ -291,14 +293,20 @@ workflow's comment. The `task.assigned` and `task.triage` bodies are one line
 with the key and the title.
 
 Stale task notices never wake an agent. When an iteration with the iteration
-task `T` ends, the tasks service closes the agent's open `task.goal`,
-`task.assigned` and `task.answered` letters about `T` created up to the end of
-the iteration, with `close_note = iteration-end:<iteration>`, and marks such
-notifications not sent yet as sent. This close is a module API call made
-before the Goal reconciler runs; when it fails, the notification worker
-retries it, and the iteration still counts toward the idle limit of its
-workflow status. The Goal reconciler then sends a fresh
-`task.goal` only when `T` still needs the agent. Before a wake counts open
+task `T` ends, the core writes the event `iteration.finished` with the focus
+key `T`, and the tasks module, when it applies the event, closes the agent's
+open `task.goal`, `task.assigned` and `task.answered` letters about `T`
+created up to the end of the iteration, with
+`close_note = iteration-end:<iteration>`, and marks such notifications not
+sent yet as sent. The module applies the event in the background, and also
+before it answers the next `mail.tidy` or `iteration.prepare`, unless that
+drain fails or runs out of its 5 seconds; see
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
+This close is a module API call made before the Goal reconciler runs; when it
+fails, the notification worker retries it, and the iteration still counts
+toward the idle limit of its workflow status. The Goal reconciler then sends a
+fresh `task.goal` only when `T` still needs the agent. Before, the loop
+recorded the end of the iteration itself, right after its terminal write. Before a wake counts open
 letters and before a prompt renders them, the daemon also closes those three
 kinds when their task is `done` or `cancelled`, is assigned to another
 principal, is paused, or is in a workflow status that no pool owns, with
