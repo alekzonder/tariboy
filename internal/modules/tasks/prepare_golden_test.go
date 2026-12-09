@@ -256,7 +256,7 @@ func TestPrepareChoosesTheIterationTask(t *testing.T) {
 			}
 			req := request()
 			for i, key := range tt.keys {
-				l := modproto.IterationLetter{ID: "letter-" + string(rune('a'+i)), From: "user:customer"}
+				l := modproto.IterationLetter{ID: "letter-" + string(rune('a'+i)), From: "user:customer", FocusKey: key}
 				if key != "" {
 					l.Data = map[string]any{"task_key": key}
 				}
@@ -267,6 +267,26 @@ func TestPrepareChoosesTheIterationTask(t *testing.T) {
 				t.Fatalf("focus = %+v, letters by focus %v; want %q, true", resp.Focus, resp.LettersByFocus, tt.want)
 			}
 		})
+	}
+}
+
+// The choice reads the focus key the core sent, not data.task_key: a letter
+// whose data.task_key is the number 12 has the focus key "12" and is a letter
+// about another task, as a string key would be. With or without a Goal the
+// iteration is a request iteration about "12".
+func TestPrepareChoosesByTheCoresFocusKey(t *testing.T) {
+	t.Parallel()
+	for _, hasGoal := range []bool{true, false} {
+		e := newPrepareEnv(t)
+		if hasGoal {
+			flexibleGoal(t, e)
+		}
+		req := request()
+		req.Letters = []modproto.IterationLetter{{ID: "letter-a", From: "user:customer", FocusKey: "12", Data: map[string]any{"task_key": 12.0}}}
+		resp := e.prepare(t, req)
+		if resp.Focus != (modproto.IterationFocus{Key: "12", Mode: modproto.ModeRequest}) || !resp.LettersByFocus {
+			t.Fatalf("goal %v: focus = %+v, letters by focus %v; want a request iteration about 12", hasGoal, resp.Focus, resp.LettersByFocus)
+		}
 	}
 }
 
@@ -391,7 +411,7 @@ func TestPrepareFailsOnAParentCycle(t *testing.T) {
 	}
 	p = labelPreparer(&attributionTaskReader{tasks: cycle}, tasks.Task{}, false, &syncBuffer{})
 	req := request()
-	req.Letters = []modproto.IterationLetter{{ID: "l-1", Kind: "task.assigned", Data: map[string]any{"task_key": "DEV-1"}}}
+	req.Letters = []modproto.IterationLetter{{ID: "l-1", Kind: "task.assigned", FocusKey: "DEV-1", Data: map[string]any{"task_key": "DEV-1"}}}
 	_, err = p.Prepare(context.Background(), req)
 	if err == nil || !strings.HasPrefix(err.Error(), "resolve letter task attribution: ") || !strings.Contains(err.Error(), "parent cycle") {
 		t.Fatalf("letter err = %v; want the parent cycle with the loop's wording", err)

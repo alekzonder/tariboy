@@ -155,14 +155,15 @@ func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepare
 }
 
 // letterKeys closes the stale notices among letters through the core and
-// returns the task key of every other letter, in order ("" for a letter
-// about no task). When the close fails, every letter stays.
+// returns the focus key of every other letter, in order ("" for a letter
+// about no task). The key is the one the core computed: the core selects an
+// iteration's letters by it, so the choice and the selection agree whatever
+// data.task_key holds. When the close fails, every letter stays.
 func (p *Preparer) letterKeys(ctx context.Context, agent string, letters []modproto.IterationLetter) []string {
 	candidates := make([]tasks.StaleCandidate, 0, len(letters))
 	for _, l := range letters {
-		// A letter whose data has no string task_key is about no task.
-		if key, ok := l.Data["task_key"].(string); ok {
-			candidates = append(candidates, tasks.StaleCandidate{ID: l.ID, Kind: l.Kind, TaskKey: key})
+		if l.FocusKey != "" {
+			candidates = append(candidates, tasks.StaleCandidate{ID: l.ID, Kind: l.Kind, TaskKey: l.FocusKey})
 		}
 	}
 	closed, err := p.Tasks.CloseStaleAmong(ctx, agent, candidates)
@@ -174,8 +175,7 @@ func (p *Preparer) letterKeys(ctx context.Context, agent string, letters []modpr
 		if slices.Contains(closed, l.ID) {
 			continue
 		}
-		key, _ := l.Data["task_key"].(string)
-		keys = append(keys, key)
+		keys = append(keys, l.FocusKey)
 	}
 	return keys
 }

@@ -94,7 +94,7 @@ func (r *ShimRunner) prepareLetters(agentName string) ([]modproto.IterationLette
 }
 
 func iterationLetter(l mail.OpenLetter) modproto.IterationLetter {
-	return modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, Data: l.Data}
+	return modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, FocusKey: l.FocusKey, Data: l.Data}
 }
 
 // wakeForOtherTasks asks for the next message iteration when a done iteration

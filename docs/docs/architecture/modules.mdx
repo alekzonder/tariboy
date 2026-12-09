@@ -1031,7 +1031,7 @@ The request of `iteration.prepare`:
 | `iteration` | The id of the iteration; absent in a dry run. |
 | `at` | The moment of preparation (RFC 3339). |
 | `dry_run` | `true` for the prompt preview: no iteration and no letters, and the module changes nothing. |
-| `letters` | The agent's open letters in render order: `id`, `kind`, `from`, `data`. |
+| `letters` | The agent's open letters in render order, at most 500: `id`, `kind`, `from`, `focus_key`, `data`. `focus_key` is the key the core compares with the focus when it selects the letters of the iteration: the letter's `data.task_key` as SQLite's `json_extract` gives it as text (`12` for the number 12), absent for a letter about no task. A module chooses the focus from `focus_key`, not from `data`, so its choice and the core's selection agree. |
 | `letters_known` | `false` when the core could not read the letters, and in a dry run. |
 
 The answer:
@@ -1039,7 +1039,7 @@ The answer:
 | Field | Meaning |
 | --- | --- |
 | `focus` | `{"key", "mode"}`: what the iteration works on. Only the module interprets the key; the mode of an iteration without a focus is `request`. |
-| `letters_by_focus` | `true`: the prompt shows only the letters whose `data.task_key` equals `focus.key` (an empty key selects the letters about no task). `false`: it shows all. |
+| `letters_by_focus` | `true`: the prompt shows only the letters whose focus key equals `focus.key` (an empty key selects the letters about no task). `false`: it shows all. |
 | `labels` | `{"task_id", "epic_id"}`, the labels of the iteration's AI lease. |
 | `slots` | Prompt texts by slot: `mode`, the text after the mode name in the mode line, and `goal`, the text of the Goal section. |
 

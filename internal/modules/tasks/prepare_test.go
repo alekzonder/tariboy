@@ -332,11 +332,13 @@ func (e *prepareEnv) open(t *testing.T, l mail.Letter) bool {
 }
 
 // request is the iteration.prepare request of dev-1 with letters as its
-// open letters, in that order.
+// open letters, in that order. The letters of these tests carry a string
+// data.task_key or none, so it is their focus key.
 func request(letters ...mail.Letter) modproto.IterationPrepareRequest {
 	req := modproto.IterationPrepareRequest{Agent: prepareAgent, Iteration: "it-1", At: prepareAt, LettersKnown: true}
 	for _, l := range letters {
-		req.Letters = append(req.Letters, modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, Data: l.Data})
+		key, _ := l.Data["task_key"].(string)
+		req.Letters = append(req.Letters, modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, FocusKey: key, Data: l.Data})
 	}
 	return req
 }

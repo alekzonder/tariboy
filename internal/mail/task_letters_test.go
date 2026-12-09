@@ -29,9 +29,9 @@ func TestOpenTaskKeysFollowRenderOrderWithoutSideEffects(t *testing.T) {
 	}
 }
 
-// OpenLetters reads the rows OpenTaskKeys reads, in the same order: the keys
-// it yields through data.task_key are OpenTaskKeys. A letter whose data is
-// not valid JSON has nil Data; reading changes nothing.
+// OpenLetters reads the rows OpenTaskKeys reads, in the same order: their
+// focus keys are OpenTaskKeys. A letter whose data is not valid JSON has nil
+// Data; reading changes nothing.
 func TestOpenLettersMatchOpenTaskKeys(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -53,17 +53,12 @@ func TestOpenLettersMatchOpenTaskKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, l := range letters {
-		key, _ := l.Data["task_key"].(string)
-		got = append(got, key)
-	}
-	if !reflect.DeepEqual(got, keys) {
+	if got := focusKeys(letters); !reflect.DeepEqual(got, keys) {
 		t.Fatalf("OpenLetters keys = %v; OpenTaskKeys = %v", got, keys)
 	}
 	want := []mail.OpenLetter{
-		{ID: request.ID, Kind: "message", From: "user:customer", Data: aboutTask("DEV-2")},
-		{ID: notice.ID, Kind: "task.assigned", From: "user:customer", Data: aboutTask("DEV-1")},
+		{ID: request.ID, Kind: "message", From: "user:customer", FocusKey: "DEV-2", Data: aboutTask("DEV-2")},
+		{ID: notice.ID, Kind: "task.assigned", From: "user:customer", FocusKey: "DEV-1", Data: aboutTask("DEV-1")},
 		{ID: plain.ID, Kind: "message", From: "user:customer", Data: map[string]any{"note": "x"}},
 		{ID: bare.ID, Kind: "message", From: "agent:bob", Data: map[string]any{}},
 		{ID: broken.ID, Kind: "message", From: "user:customer"},
@@ -73,6 +68,49 @@ func TestOpenLettersMatchOpenTaskKeys(t *testing.T) {
 	}
 	if got := f.show(t, "agent:alice", notice.ID); got.Attempts != 0 || !got.Open() {
 		t.Fatalf("reading the letters touched one: %+v", got)
+	}
+}
+
+func focusKeys(letters []mail.OpenLetter) []string {
+	keys := []string{}
+	for _, l := range letters {
+		keys = append(keys, l.FocusKey)
+	}
+	return keys
+}
+
+// The focus key of a letter is the key OpenTaskKeys gives it, whatever the
+// JSON type of data.task_key: a string, a number, a boolean, an object, no
+// key, or data that is not valid JSON.
+func TestOpenLettersFocusKeyIsOpenTaskKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, data := range []map[string]any{
+		aboutTask("DEV-1"),
+		{"task_key": 12},
+		{"task_key": true},
+		{"task_key": map[string]any{"k": "DEV-2"}},
+		{"note": "no key"},
+		aboutTask("DEV-3"),
+	} {
+		f.sendOne(t, mail.Letter{From: "user:customer", To: "agent:alice", Body: "b", Data: data})
+	}
+	if _, err := f.st.DB.Exec(`UPDATE mail SET data = '{not json' WHERE body = 'b' AND data LIKE '%DEV-3%'`); err != nil {
+		t.Fatal(err)
+	}
+	letters, err := f.m.OpenLetters("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := f.m.OpenTaskKeys("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := focusKeys(letters); !reflect.DeepEqual(got, keys) {
+		t.Fatalf("focus keys = %q; OpenTaskKeys = %q", got, keys)
+	}
+	if want := []string{"DEV-1", "12", "1", `{"k":"DEV-2"}`, "", ""}; !reflect.DeepEqual(keys, want) {
+		t.Fatalf("OpenTaskKeys = %q; want %q", keys, want)
 	}
 }
 
