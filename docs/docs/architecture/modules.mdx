@@ -486,12 +486,13 @@ table:
 - Letters close with `mail/close`. A close that belongs to a task write is
   written in the same transaction to `task_mail_close_outbox` and run after
   the commit; the iteration-end close and the stale-notice close are direct
-  calls. See [When a letter closes](/docs/architecture/messaging#task-notifications).
+  calls. See [Task notifications](/docs/architecture/messaging#task-notifications).
 - Each task queue is the address `queue:<prefix>`. Tasks registers every
   queue when its worker starts and a new queue right after its commit; the
   daemon reports ready only after that start-up registration ended, or after
-  10 seconds. The letters arrive at the module's `POST /deliver`, where a
-  queue trigger may create a task.
+  10 seconds, and a listener that fails meanwhile ends the start at once. The
+  letters arrive at the module's `POST /deliver`, where a queue trigger may
+  create a task.
 
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
@@ -670,7 +671,7 @@ combine with AND:
 
 | Field | Selects |
 | --- | --- |
-| `ids` | These letter ids |
+| `ids` | These letter ids, at most 1000 |
 | `kinds` | These kinds. Every kind must be one of the module's `mail.kinds`, else `403 forbidden` naming the kind. Empty means all of them |
 | `to` | The recipient |
 | `data` | String values of top-level `data` fields; each key matches `^[a-z][a-z0-9_]*$` |
@@ -681,9 +682,11 @@ combine with AND:
 Neither `ids` nor `kinds` is `400 invalid_argument`, and so is a missing or
 long note, a bad data key, an empty string in `author`, and a
 `created_before` that does not parse or is the zero time (both would widen
-the close). The close is always limited to the module's kinds, also when it
-names letters by id, so a module cannot close a letter of another kind. A
-module that declares no kind is `403 forbidden`.
+the close), and more than 1000 `ids`. The close is always limited to the
+module's kinds, also when it names letters by id, so a module cannot close a
+letter of another kind. A module that declares no kind is `403 forbidden`.
+A close changes only the letter: it emits nothing, neither a mail hint to the
+recipient nor an audit event.
 
 **`GET mail/letters`.** Reads the letters of the module's kinds to one
 recipient. `to` and `kinds` (comma-separated) are required
@@ -697,13 +700,14 @@ when that page is full, the newest page.
 
 **`PUT mail/addresses`, `POST mail/addresses`, `DELETE mail/addresses/{address}`.**
 `PUT` replaces the module's addresses with the set, at most 10 000 (the body
-may be 4 MiB); `POST` adds one, and a repeat is a no-op; `DELETE` removes one
-the module holds and changes nothing otherwise. An address is
-`<scheme>:<name>` with a scheme of the module's `mail.address_schemes` and a
-name matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, else
-`400 invalid_argument`. An address another module holds is
-`409 address_taken`, and a `PUT` with one changes nothing. Each answers how
-many addresses the module holds after the call. See [Letters to a module
+may be 4 MiB); `POST` adds one, and a repeat is a no-op. In `PUT` and `POST`
+an address is `<scheme>:<name>` with a scheme of the module's
+`mail.address_schemes` and a name matching
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, else `400 invalid_argument`; an address
+another module holds is `409 address_taken`, and a `PUT` with one changes
+nothing. `DELETE` validates nothing: it removes the address when the module
+holds it and does nothing otherwise. Each answers how many addresses the
+module holds after the call. See [Letters to a module
 address](#letters-to-a-module-address).
 
 **`GET mail/position`.** The highest letter `seq` the core has written, `0`
@@ -1204,8 +1208,9 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   stream and the task tool route are served by the embedded module `tasks`;
   the rest of Native Tasks (its tables, workers, AI usage and budgets), Goal,
   workflows and workflow images, and the loop's use of tasks are core code;
-  the task letters go through the module API. Assessments, metrics, Stores, Compose and onboarding are part of the
-  core, and Telegram is a protocol 1 plugin.
+  the task letters go through the module API. Assessments, metrics, Stores,
+  Compose and onboarding are part of the core, and Telegram is a protocol 1
+  plugin.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
@@ -1214,7 +1219,13 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   `system:<component>` sender, or ship agent programs (`agent_bins`).
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
-  scheme; only `plugin rm` and the module's own address calls do.
+  scheme; only `plugin rm` and the module's own address calls do. When
+  `plugin rm` has deleted the module's record but dropping its addresses
+  fails (the daemon logs `module removed: mail addresses not dropped`), the
+  addresses stay registered with no module behind them, and letters to them
+  are still accepted and wait undelivered. A module of that name installed
+  again holds those addresses and receives the letters; removing it again
+  drops them.
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
 - `internal/modkit` is not a public SDK.
