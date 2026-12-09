@@ -945,17 +945,21 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 // them through the module API as soon as the listeners serve.
 const queueAddressesReadyWait = 10 * time.Second
 
-// waitQueueAddresses waits until synced is closed, ctx ends or wait passes;
-// the last is logged.
-func waitQueueAddresses(ctx context.Context, synced <-chan struct{}, wait time.Duration, log *slog.Logger) {
+// waitQueueAddresses waits until synced is closed, ctx ends, wait passes or a
+// listener fails; the timeout is logged, and the error of a listener, which
+// the registration needs, is returned at once.
+func waitQueueAddresses(ctx context.Context, synced <-chan struct{}, errc <-chan error, wait time.Duration, log *slog.Logger) error {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-synced:
 	case <-ctx.Done():
+	case err := <-errc:
+		return err
 	case <-timer.C:
 		log.Warn("task queue addresses not registered yet; reporting ready", "waited", wait)
 	}
+	return nil
 }
 
 // stopAPIServers shuts the API servers down within timeout. It ends the
@@ -1066,7 +1070,9 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 		start(&apiServe, "web", serveWeb, func(err error) { errc <- fmt.Errorf("http listener serve: %w", err) })
 		log.Info("http api listening", "addr", o.HTTPAddr)
 	}
-	waitQueueAddresses(ctx, queuesSynced, queueAddressesReadyWait, log)
+	if err := waitQueueAddresses(ctx, queuesSynced, errc, queueAddressesReadyWait, log); err != nil {
+		return err
+	}
 	if o.Ready != nil {
 		o.Ready()
 	}

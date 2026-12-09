@@ -142,6 +142,36 @@ func TestRunWebBindFailureShutsDownUnixServer(t *testing.T) {
 	}
 }
 
+// A listener that fails while the ready report waits for the registration of
+// the task queues ends Run at once: that registration cannot finish without
+// the listener, and the wait must not hold the error back.
+func TestRunReturnsAListenerFailureDuringTheReadyWait(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	storetest.Seed(t, paths.New(base).DB())
+	ready := false
+	opts := daemonTestOptions(Options{BaseDir: base, Listen: "unix", LogLevel: "error",
+		Ready: func() { ready = true },
+		serveHook: func(name string, serve func() error) func() error {
+			if name != "api" {
+				return serve
+			}
+			return func() error { return errors.New("api listener broke") }
+		}})
+	started := time.Now()
+	err := Run(context.Background(), opts)
+	took := time.Since(started)
+	if err == nil || !strings.Contains(err.Error(), "api listener broke") {
+		t.Fatalf("Run = %v, want the api serve error", err)
+	}
+	if took >= queueAddressesReadyWait/2 {
+		t.Fatalf("Run returned the listener error after %s; want it before the ready wait (%s) ends", took, queueAddressesReadyWait)
+	}
+	if ready {
+		t.Fatal("Run reported ready although a listener failed")
+	}
+}
+
 // ServeWeb failing after the unix listener already serves takes the same path:
 // Run returns the error after every server stopped and before the store closed.
 func TestRunWebServeFailureAfterReadyShutsDownUnixServer(t *testing.T) {

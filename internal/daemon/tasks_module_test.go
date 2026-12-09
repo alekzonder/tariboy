@@ -151,6 +151,34 @@ func TestDaemonServesTasksWithModulesOff(t *testing.T) {
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 }
 
+// TestTaskMailWorksWithModulesOff: with modules off the embedded tasks
+// module still sends its mail and receives the letters to its queues through
+// the module API: a task notification arrives in the assignee's inbox, and a
+// letter to a queue with a trigger becomes a task.
+func TestTaskMailWorksWithModulesOff(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{Modules: "off"})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	d.createAgent(t, "worker", "context")
+	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "IN", "name": "Inbound"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Call("POST", "/api/tasks", map[string]any{"queue": "IN", "title": "first", "assignee": "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.WaitFor(10*time.Second, func() bool { return len(assignedLetters(t, d.p.DB())) == 1 }) {
+		t.Fatalf("task.assigned letters = %+v; want one in the worker's inbox", assignedLetters(t, d.p.DB()))
+	}
+	if _, err := d.cl.Call("POST", "/api/task-queues/IN/workflow-triggers",
+		map[string]any{"pattern": "user:*", "action": "create_task"}); err != nil {
+		t.Fatal(err)
+	}
+	d.sendToQueue(t, "IN", "inbound incident")
+	if !testutil.WaitFor(10*time.Second, func() bool { return tasksTitled(t, d.p.DB(), "IN", "inbound incident") == 1 }) {
+		t.Fatal("the queue letter made no task with modules off")
+	}
+}
+
 // TestReplyToATaskQuestionFollowsTheTasksManifest replies to a task.question
 // through the operator API: the mail service refuses it with the rule the
 // embedded tasks module's manifest declares.
