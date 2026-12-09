@@ -111,7 +111,7 @@ func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.
 		if got != want {
 			t.Errorf("limit %s: its values %v add up to %v; the old subtree sum is %v", l.ID, l.Values, got, want)
 		}
-		level, err := svc.subtreeBudget(context.Background(), id)
+		level, err := svc.subtreeBudget(context.Background(), id, "")
 		if err != nil {
 			t.Fatal(err)
 		}

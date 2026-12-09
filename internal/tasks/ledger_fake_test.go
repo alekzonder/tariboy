@@ -19,8 +19,9 @@ import (
 // refuses what POST ai/usage/sum refuses. A call that arrives while the
 // service holds the single write connection (an open transaction) fails the
 // test: the handler of the module API would need the same connection. With
-// down set every call fails as a core that is not listening. during runs once
-// inside the next sum call, after the probe, before the sum.
+// down set every call fails as a core that is not listening; with omit set
+// the answer leaves out the first set's sum. during runs once inside the
+// next sum call, after the probe, before the sum.
 type sumLedger struct {
 	t      testing.TB
 	db     *sql.DB
@@ -29,6 +30,7 @@ type sumLedger struct {
 	calls  int
 	sets   []int
 	down   bool
+	omit   bool
 	during func()
 }
 
@@ -49,7 +51,7 @@ func (l *sumLedger) AIUsageSum(ctx context.Context, label string, sets []modprot
 	l.mu.Lock()
 	l.calls++
 	l.sets = append(l.sets, len(sets))
-	down, during := l.down, l.during
+	down, omit, during := l.down, l.omit, l.during
 	l.during = nil
 	l.mu.Unlock()
 	if down {
@@ -79,6 +81,9 @@ func (l *sumLedger) AIUsageSum(ctx context.Context, label string, sets []modprot
 		}
 		out[set.ID] = sum
 	}
+	if omit && len(sets) > 0 {
+		delete(out, sets[0].ID)
+	}
 	return out, nil
 }
 
@@ -93,6 +98,13 @@ func (l *sumLedger) setDown(down bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.down = down
+}
+
+// setOmit makes every answer leave out the sum of its first set.
+func (l *sumLedger) setOmit(omit bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.omit = omit
 }
 
 // onNextSum makes f run inside the next AIUsageSum call.

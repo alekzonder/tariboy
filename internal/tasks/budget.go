@@ -130,7 +130,9 @@ const maxUsageSets = 1000
 
 // sumUsageSets sums sets over the task_id label with ledger, in calls of at
 // most chunk sets, and returns the sum of each set by its id. An error is the
-// error of the call that failed, as it is.
+// error of the call that failed, as it is, or an ordinary error when an
+// answer lacks the sum of a set it was sent: reading such a set as $0 would
+// under-read the spending.
 func sumUsageSets(ctx context.Context, ledger Ledger, sets []modproto.AIUsageSet, chunk int) (map[string]float64, error) {
 	out := make(map[string]float64, len(sets))
 	for len(sets) > 0 {
@@ -141,8 +143,12 @@ func sumUsageSets(ctx context.Context, ledger Ledger, sets []modproto.AIUsageSet
 		if err != nil {
 			return nil, err
 		}
-		for id, sum := range sums {
-			out[id] = sum
+		for _, set := range sets[:n] {
+			sum, ok := sums[set.ID]
+			if !ok {
+				return nil, fmt.Errorf("the core answered no AI usage sum for set %s", set.ID)
+			}
+			out[set.ID] = sum
 		}
 		sets = sets[n:]
 	}
@@ -217,11 +223,12 @@ func (s *core) readBudget(ctx context.Context, key string) budgetRead {
 }
 
 // subtreeBudget returns the task of id with its values and what they spent:
-// one AIUsageSum call.
-func (s *core) subtreeBudget(ctx context.Context, id int64) (budgetLevel, error) {
+// one AIUsageSum call. key is the key the caller asked for, which a task gone
+// since the caller read it is reported under.
+func (s *core) subtreeBudget(ctx context.Context, id int64, key string) (budgetLevel, error) {
 	levels, err := subtreeLevels(ctx, s.reader(), subtreeQuery, id)
 	if err == nil && len(levels) != 1 {
-		err = taskNotFound("")
+		err = taskNotFound(key)
 	}
 	if err == nil {
 		err = s.spendOf(ctx, levels)
@@ -247,7 +254,7 @@ func (s *TaskService) TaskBudget(ctx context.Context, actor Actor, key string) (
 	} else if access == "" {
 		return TaskBudget{}, taskNotFound(key)
 	}
-	level, err := s.subtreeBudget(ctx, task.ID)
+	level, err := s.subtreeBudget(ctx, task.ID, task.Key)
 	if err != nil {
 		return TaskBudget{}, err
 	}
@@ -257,8 +264,10 @@ func (s *TaskService) TaskBudget(ctx context.Context, actor Actor, key string) (
 
 // budgetUpdateSpend reads, before UpdateTask opens its transaction, what the
 // subtree of the task of key spent, when in sets a limit above 0 that the
-// transaction will accept from actor; otherwise it reads nothing and returns
-// nil. A task it cannot find is left to the transaction to report.
+// transaction will accept from actor and that differs from the task's
+// current limit; otherwise it reads nothing and returns nil. An unchanged
+// limit lifts no block, so its spending is not needed. A task it cannot find
+// is left to the transaction to report.
 func (s *TaskService) budgetUpdateSpend(ctx context.Context, actor Actor, key string, in UpdateTaskInput) (*budgetLevel, error) {
 	if in.BudgetUSD == nil || !actor.IsCustomer || validBudget(*in.BudgetUSD) != nil || *in.BudgetUSD == 0 {
 		return nil, nil
@@ -271,7 +280,10 @@ func (s *TaskService) budgetUpdateSpend(ctx context.Context, actor Actor, key st
 	if err != nil {
 		return nil, err
 	}
-	level, err := s.subtreeBudget(ctx, task.ID)
+	if task.BudgetUSD == *in.BudgetUSD {
+		return nil, nil
+	}
+	level, err := s.subtreeBudget(ctx, task.ID, task.Key)
 	if err != nil {
 		return nil, err
 	}

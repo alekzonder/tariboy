@@ -372,8 +372,10 @@ func (c *Client) SetAILimits(ctx context.Context, limits []modproto.AILimit) (in
 		limits = []modproto.AILimit{}
 	}
 	var out modproto.AILimitsResponse
-	err := c.do(ctx, callTimeout, http.MethodPut, "ai/limits", modproto.AILimitsRequest{Limits: limits}, &out)
-	return out.Changed, err
+	if err := c.do(ctx, callTimeout, http.MethodPut, "ai/limits", modproto.AILimitsRequest{Limits: limits}, &out); err != nil {
+		return 0, err
+	}
+	return out.Changed, nil
 }
 
 // AIUsageSum implements Core.

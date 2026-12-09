@@ -407,3 +407,25 @@ func TestClientCloseAndLetters(t *testing.T) {
 		t.Fatalf("lists = %+v; want %+v", f.sender.lists, wantLists)
 	}
 }
+
+// TestSetAILimitsReturnsZeroWithAnError: an answer of PUT ai/limits that
+// cannot be read returns 0 changed together with the error, not the part
+// of the answer that was read.
+func TestSetAILimitsReturnsZeroWithAnError(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"result":{"changed":3,"limits":"many"}}`)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	changed, err := NewClient(sock, "tok").SetAILimits(context.Background(), nil)
+	if err == nil || changed != 0 {
+		t.Fatalf("SetAILimits = %d, %v; want 0 with an error", changed, err)
+	}
+}

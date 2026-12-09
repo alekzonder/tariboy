@@ -533,15 +533,18 @@ either:
   again by the next pass; a set the core refused is sent again no sooner than
   a minute later; and the module sends its set at least once an hour even
   when nothing marked it. The worker registers the set at start, after the
-  queue addresses, and the daemon reports ready only after both ended (or
-  after the 10 seconds above). The limits are kept in `tariboyd.db`, so the
-  proxy checks the last registered set across a restart until the first
-  sync. See [When the limits lag the
-  tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+  queue addresses. The AI proxy starts serving, and the daemon reports
+  ready, only after both ended or after the 10 seconds above, whichever
+  comes first; the proxy's listener is bound before, so the requests of
+  iterations running across a restart wait for it. The limits are kept in
+  `tariboyd.db`: a first sync that takes longer than those 10 seconds leaves
+  the proxy checking the last registered set until it ends. See
+  [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
 - Tasks reads the spending of a budget with `POST ai/usage/sum` over the same
   values, before it opens a transaction, and the AI usage of
   `tasks.activity` with `GET ai/usage/by-label`. A command that needs the
-  spending fails with nothing written when the core cannot be reached.
+  spending fails with nothing written when the core cannot be reached, or
+  when its answer lacks the sum of a set it was sent.
 - Its follower of the event `ai.limit.exhausted` (cursor `budget` in
   `task_event_cursor`) pauses a workflow task or blocks a flexible one when
   the proxy refused a request of the task; see

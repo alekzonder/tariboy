@@ -34,7 +34,7 @@
 2. **The customer raises a spent limit.** Expected: the next request of the task is served as soon as the pass after the commit replaced the limits; the blocks that name the task are lifted in the same command as today. Tests in Tasks 4 and 6.
 3. **A task unblocked by hand while still over its limit.** Today each refused request calls `HandleBudgetExhausted` again, so the task is blocked again. Expected: the same, within the event throttle (10 s). Test in Task 5.
 4. **The lease label and the limit values must be the same strings.** The proxy matches the lease's `task_id` against the values exactly; the old check normalised the key first. Expected: every key the loop puts on a lease (`internal/loop/task_attribution.go`) is a current key or an alias as stored, so it is in the values of each limit above it. A test in Task 5 runs the old check and the new one on the same tree with keys, aliases and a requeued task and compares the answers.
-5. **Upgrade of an installation with budgets.** Expected: after the first start the limits exist before the first agent request is served (the sync runs in the worker's start-up step that the ready gate already waits for), and a task over its limit is refused exactly as before the upgrade. Test in Task 5.
+5. **Upgrade of an installation with budgets.** Expected: after the first start the limits exist before the first agent request is served, up to the 10 s bound of the ready wait (the sync runs in the worker's start-up step that the ready gate already waits for, and the AI proxy starts serving only after that wait; its listener is bound before, so requests wait in its backlog), and a task over its limit is refused exactly as before the upgrade. Test in Task 5.
 
 ## File Structure
 

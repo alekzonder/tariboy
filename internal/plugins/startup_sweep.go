@@ -11,6 +11,16 @@ package plugins
 //
 // remove runs with no host lock held. A store that cannot be listed removes
 // nothing: the sweep is repeated at the next start.
+//
+// The sweep runs before the bundled modules are installed (EnsureBundled in
+// the daemon's runtime start), so a bundled module that has no record yet is
+// ownerless here. No bundled module holds such data today. A module that
+// stops being embedded and ships as a bundled process instead (the tasks
+// module is meant to) would lose its mail addresses, its queue letters and
+// its AI limits on its first start, unless the sweep moves after the bundled
+// install or exempts the bundled names. Exempting the bundled names as they
+// are would also keep the data of a bundled module the operator removed,
+// whose tombstone is not a record.
 func (h *Host) SweepOwnerless(owners []string, remove func(module string)) []string {
 	if len(owners) == 0 || h.cfg.Store == nil {
 		return nil
