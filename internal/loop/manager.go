@@ -340,7 +340,14 @@ func (m *Manager) recordIterationEnd(agentName, iterationID string) {
 	// Goal letter is closed so the Goal reconciler can send it again.
 	end.HarnessError = goal.key != "" && m.iterationStatus(agentName, iterationID) == agent.IterationHarnessError
 	if err := m.cfg.RecordIterationEnd(context.Background(), end); err != nil && m.cfg.Log != nil {
-		m.cfg.Log.Warn("record iteration end", "agent", agentName, "id", iterationID, "goal", goal.key, "err", err)
+		// A close that could not reach the core is left to its intent,
+		// which the tasks worker runs once the core serves: not a warning.
+		level := slog.LevelWarn
+		if onlyMailUnreachable(err) {
+			level = slog.LevelDebug
+		}
+		m.cfg.Log.Log(context.Background(), level, "record iteration end",
+			"agent", agentName, "id", iterationID, "goal", goal.key, "err", err)
 	}
 }
 

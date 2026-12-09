@@ -1,8 +1,10 @@
 package loop
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -95,5 +97,35 @@ func TestManagerReportsAGoalSelectedDuringTheIteration(t *testing.T) {
 	m.iterationCompleted("alice", "alice-1")
 	if len(ends) != 1 || ends[0].GoalTaskKey != "DEV-2" || !ends[0].StartedAt.Equal(start) {
 		t.Fatalf("ends = %#v", ends)
+	}
+}
+
+// An iteration end whose close could not reach the core is logged at Debug;
+// any other error, even beside an unreachable core, at Warn.
+func TestManagerLogsAnUnreachableCoreAtIterationEndAtDebug(t *testing.T) {
+	t.Parallel()
+	unreachable := fmt.Errorf("close the notices of iteration alice-1: %w", unreachableErr{})
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"unreachable", errors.Join(unreachable), "level=DEBUG"},
+		{"refused", errors.New("core answered 403"), "level=WARN"},
+		{"unreachable and a real error", errors.Join(unreachable, errors.New("database is locked")), "level=WARN"},
+	} {
+		var buf bytes.Buffer
+		m := NewManager(ManagerConfig{
+			Clock: time.Now,
+			Log:   slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			RecordIterationEnd: func(context.Context, tasks.IterationEnd) error {
+				return tc.err
+			},
+		})
+		m.noteIterationGoal("alice", "alice-1", "DEV-1", time.Now())
+		m.recordIterationEnd("alice", "alice-1")
+		if !strings.Contains(buf.String(), "record iteration end") || !strings.Contains(buf.String(), tc.want) {
+			t.Errorf("%s: log = %q; want %s", tc.name, buf.String(), tc.want)
+		}
 	}
 }

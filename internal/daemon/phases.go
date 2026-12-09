@@ -328,6 +328,9 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
 		Audit: func(a string) taskgoal.Recorder { return c.audit.For(a) },
 	})
+	// An intent the publisher ran may have closed a Goal letter an iteration
+	// end could not: the next Goal letter does not wait for the tick.
+	publisher.SetAfterCloses(goalReconciler.Signal)
 	// A task change, an agent change, and a finished iteration wake both the
 	// goal reconciler and the workflow dispatcher.
 	workflowDispatch := newWorkflowIngressSignal()
