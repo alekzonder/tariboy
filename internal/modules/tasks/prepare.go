@@ -36,10 +36,10 @@ type PrepareTasks interface {
 
 // Preparer answers iteration.prepare: what an iteration of an agent works
 // on, the labels of its AI lease and the Goal and mode texts of its prompt;
-// and mail.tidy: the close of the agent's stale task notices. It makes the
-// decisions the loop made before an iteration (internal/loop: runner.go
-// readPrepareInputs, iteration_task.go chooseTask, runner.go
-// assemblePrompt and mintProxyToken), in the same order.
+// and mail.tidy: the close of the agent's stale task notices. It makes, in
+// the same order, the decisions that moved from the loop in this change: the
+// Goal read, the task choice from the open letters, the lease labels and the
+// slot texts.
 //
 // The only writes of a preparation are the reconcile Goals.Current commits
 // and the close of stale letters through the core, made after that commit;
@@ -123,15 +123,15 @@ func (p *Preparer) readGoal(req modproto.IterationPrepareRequest) (prepared, err
 	return in, nil
 }
 
-// chooseTask sets the focus from the agent's open letters, as the loop's
-// chooseTask did: a task the agent may work as a Goal is shown as one;
-// another task makes a request iteration about that task. Stale notices are
-// closed first and do not count. When the core could not read the letters,
-// the Goal stays and every letter is rendered.
+// chooseTask sets the focus from the agent's open letters: a task the agent
+// may work as a Goal is shown as one; another task makes a request iteration
+// about that task. Stale notices are closed first and do not count. When the
+// core could not read the letters, the Goal stays and every letter is
+// rendered.
 func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepareRequest, in *prepared) {
 	if !req.LettersKnown {
-		// The loop closed the stale notices before it read the letters,
-		// whether the read then failed or not.
+		// The stale notices are closed whether or not the core could read
+		// the letters, so the module reads them itself here.
 		if _, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent); err != nil {
 			p.logStaleClose(req.Agent, err)
 		}

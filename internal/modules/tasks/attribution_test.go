@@ -1,7 +1,7 @@
 package tasksmodule
 
-// The tests of internal/loop/task_attribution_test.go that do not concern
-// setGoal, ported with the code they test.
+// The tests of the lease labels; they moved from the loop with the code
+// they test in this change.
 
 import (
 	"context"

@@ -12,12 +12,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-// The lease labels of an iteration: copies of resolveNativeTaskAttribution,
-// resolveLetterTaskAttribution and walkTaskRoot (internal/loop/
-// task_attribution.go), kept until the loop takes the labels from the
-// module's answer and its originals are deleted. The loop answered a missing
-// reader with an api.UserError; the module answers it with a modkit.Error of
-// the same status, code and message.
+// The lease labels of an iteration: the Goal's or the letter task's own key
+// and the root of its task tree. The rule moved from the loop in this change;
+// the loop keeps its own walk only for the labels of /tools/goal/set. A
+// missing reader is answered with a modkit.Error of the status, code and
+// message the loop's api.UserError had.
 
 type nativeTaskReader interface {
 	GetTask(context.Context, tasks.Actor, string) (tasks.TaskDetail, error)

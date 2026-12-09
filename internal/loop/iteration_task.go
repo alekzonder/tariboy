@@ -2,13 +2,10 @@ package loop
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -35,8 +32,9 @@ func onlyMailUnreachable(err error) bool {
 
 // askPrepare asks iteration.prepare what the iteration works on and stores
 // the answer in in. Without a hook or a provider in keeps the request
-// iteration readPrepareInputs set. The call is bounded by prepareTimeout as
-// well as by the host, so no hook keeps the iteration waiting longer.
+// iteration readPrepareInputs set. The call is bounded by prepareTimeout,
+// by default the same limit the host applies to the hook: the loop keeps its
+// own bound so it does not depend on the host's.
 func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID string, in *prepareInputs) error {
 	if r.cfg.PrepareIteration == nil {
 		return nil
@@ -97,23 +95,6 @@ func (r *ShimRunner) prepareLetters(agentName string) ([]modproto.IterationLette
 
 func iterationLetter(l mail.OpenLetter) modproto.IterationLetter {
 	return modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, Data: l.Data}
-}
-
-// tidyMail asks mail.tidy to close the agent's letters that are no work of
-// it now, before the peek counts them. A failure is logged and the letters
-// are counted as they are: at Debug when the provider is not running, which
-// is reported elsewhere, at Warn otherwise.
-func (m *Manager) tidyMail(agentName string) {
-	if m.cfg.TidyMail == nil {
-		return
-	}
-	if _, err := m.cfg.TidyMail(context.Background(), agentName); err != nil {
-		level := slog.LevelWarn
-		if errors.Is(err, plugins.ErrNotRunning) {
-			level = slog.LevelDebug
-		}
-		m.cfg.Log.Log(context.Background(), level, "tidy mail", "agent", agentName, "err", err)
-	}
 }
 
 // wakeForOtherTasks asks for the next message iteration when a done iteration

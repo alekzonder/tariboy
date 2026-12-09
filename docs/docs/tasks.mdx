@@ -294,6 +294,25 @@ request URL does not affect Goal selection or release. The goal is daemon-owned
 and read-only to the agent; see [Agents and the iteration
 loop](/docs/architecture/iteration-loop).
 
+Before each iteration the daemon asks the tasks module, through the hook
+`iteration.prepare`, which task the iteration works on, the labels of its AI
+lease, and the Goal and mode texts of its prompt; see
+[The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus).
+When the module fails to answer, the iteration does not start: the daemon log
+gets an `Error` record `iteration runner failed` with the agent, the
+iteration and an error that begins
+`prepare iteration: module tasks hook iteration.prepare:`, and the iteration
+ends as `harness_error`. While the agent has open letters, the next attempt
+follows with the message-wake backoff. A failed close of stale task notices
+before the daemon counts an agent's letters is logged as `tidy mail`, a
+warning, or a debug record when the module is not running; the letters are
+counted as they are.
+
+The prompt preview (`tariboy prompt get AGENT`, `GET /api/agents/{name}/prompt`)
+asks the module for a dry run: it shows the Goal the next iteration gets and
+writes nothing, so the agent's stored Goal, the mail and the task tables do not
+change. Before, opening the preview stored the result of the Goal reconcile.
+
 Assignment, question, answer, and queue-triage events enter a transactional
 outbox and are sent as [letters](/docs/architecture/messaging) from the
 principal that caused them: the asker, the assigner, or `system:workflow`. An
