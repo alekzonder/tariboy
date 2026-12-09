@@ -36,50 +36,71 @@ const LimitsResyncInterval = time.Hour
 // over: the key of the task a request was made for.
 const budgetLimitLabel = "task_id"
 
-// budgetLimitsQuery reads, in one statement and so from one snapshot, each
-// task with a budget and every value of its limit: the keys of the task and
-// of its descendants and their old keys, as stored and without duplicates.
-// It covers the inner SELECT of subtreeSpend for every budgeted task at once.
-const budgetLimitsQuery = `
-	WITH RECURSIVE sub(root, id) AS (
-		SELECT id, id FROM tasks WHERE budget_usd > 0
+// subtreeValuesQuery reads, in one statement and so from one snapshot, each
+// task of the CTE roots(id, depth) that rootsCTE defines, and every value
+// of its subtree: the keys of the task and of its descendants and their old
+// keys, as stored and without duplicates; ordered by depth, task and value.
+// The limits Tasks registers (BudgetLimits) and the spending it sums
+// (budgetChain, subtreeBudget) take their values from it, so they cannot
+// disagree about what a subtree is.
+func subtreeValuesQuery(rootsCTE string) string {
+	return `
+	WITH RECURSIVE ` + rootsCTE + `,
+	sub(root, id) AS (
+		SELECT id, id FROM roots
 		UNION ALL SELECT sub.root, t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
 	SELECT r.id, r.task_key, r.budget_usd, v.value FROM (
 		SELECT sub.root AS root, t.task_key AS value FROM sub JOIN tasks t ON t.id = sub.id
 		UNION SELECT sub.root, a.old_key FROM sub JOIN task_key_aliases a ON a.task_id = sub.id) v
-	JOIN tasks r ON r.id = v.root
-	ORDER BY r.id, v.value`
+	JOIN tasks r ON r.id = v.root JOIN roots o ON o.id = r.id
+	ORDER BY o.depth, r.id, v.value`
+}
+
+// budgetLimitsQuery reads each task with a budget and every value of its
+// limit.
+var budgetLimitsQuery = subtreeValuesQuery(`roots(id, depth) AS (SELECT id, 0 FROM tasks WHERE budget_usd > 0)`)
+
+// subtreeLevels runs a subtreeValuesQuery and returns one level per root,
+// in the query's order, with its values and no spending.
+func subtreeLevels(ctx context.Context, q queryer, query string, args ...any) ([]budgetLevel, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var levels []budgetLevel
+	for rows.Next() {
+		var l budgetLevel
+		var value string
+		if err := rows.Scan(&l.ID, &l.Key, &l.BudgetUSD, &value); err != nil {
+			return nil, err
+		}
+		if len(levels) == 0 || levels[len(levels)-1].ID != l.ID {
+			levels = append(levels, l)
+		}
+		last := &levels[len(levels)-1]
+		last.Values = append(last.Values, value)
+	}
+	return levels, rows.Err()
+}
 
 // BudgetLimits returns the limit of every task with budget_usd > 0: over the
 // keys and old keys of its subtree, at its budget. A closed task keeps its
 // limit; a task with budget 0 has none. It reads with one query and holds
 // no transaction afterwards.
 func (s *Service) BudgetLimits(ctx context.Context) ([]modproto.AILimit, error) {
-	rows, err := s.reader().QueryContext(ctx, budgetLimitsQuery)
+	levels, err := subtreeLevels(ctx, s.reader(), budgetLimitsQuery)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	limits := []modproto.AILimit{}
-	var last int64
-	for rows.Next() {
-		var id int64
-		var key, value string
-		var budget float64
-		if err := rows.Scan(&id, &key, &budget, &value); err != nil {
-			return nil, err
-		}
-		if len(limits) == 0 || id != last {
-			limits = append(limits, modproto.AILimit{
-				ID: "task:" + strconv.FormatInt(id, 10), Label: budgetLimitLabel, LimitUSD: budget,
-				Message: "budget exceeded: task " + key, Scope: "task:" + key,
-			})
-			last = id
-		}
-		l := &limits[len(limits)-1]
-		l.Values = append(l.Values, value)
+	limits := make([]modproto.AILimit, 0, len(levels))
+	for _, l := range levels {
+		limits = append(limits, modproto.AILimit{
+			ID: "task:" + strconv.FormatInt(l.ID, 10), Label: budgetLimitLabel, Values: l.Values,
+			LimitUSD: l.BudgetUSD, Message: "budget exceeded: task " + l.Key, Scope: "task:" + l.Key,
+		})
 	}
-	return limits, rows.Err()
+	return limits, nil
 }
 
 // SyncBudgetLimits replaces the module's limits when the set is marked

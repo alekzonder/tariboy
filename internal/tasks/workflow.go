@@ -93,6 +93,12 @@ func (s *TaskService) UpdateTask(ctx context.Context, actor Actor, key string, i
 	if err := validateActor(actor); err != nil {
 		return Task{}, err
 	}
+	// A new limit is compared with the spending of the subtree, read through
+	// the core before the transaction opens: the core needs the connection.
+	spent, err := s.budgetUpdateSpend(ctx, actor, key, in)
+	if err != nil {
+		return Task{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -122,10 +128,8 @@ func (s *TaskService) UpdateTask(ctx context.Context, actor Actor, key string, i
 		return Task{}, err
 	}
 	now := s.now()
-	if task.BudgetUSD != previousBudget {
-		if err := liftBudgetBlocksTx(ctx, tx, &task, actor, now); err != nil {
-			return Task{}, err
-		}
+	if err := liftBudgetBlocksTx(ctx, tx, &task, previousBudget, actor, now, spent); err != nil {
+		return Task{}, err
 	}
 	task.Revision++
 	task.UpdatedAt = now

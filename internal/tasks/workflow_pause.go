@@ -170,6 +170,9 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 			"a pause is resolved with --decision continue or --decision release")
 	}
 	ctx, eager := withEagerCloses(ctx)
+	// The spending under the limits above the task is read through the core
+	// before the transaction opens: the core needs the connection.
+	budget := s.readBudget(ctx, key)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -179,7 +182,7 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 	if err != nil {
 		return Task{}, err
 	}
-	status, pool, err := resumeDecisionStatusTx(ctx, tx, task, manifest, decision)
+	status, pool, err := resumeDecisionStatusTx(ctx, tx, task, manifest, decision, budget)
 	if err != nil {
 		return Task{}, err
 	}
@@ -253,13 +256,18 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 }
 
 // resumeDecisionStatusTx is resumeDecisionStatus that also refuses a resume
-// while a task budget of the task or a parent is spent.
-func resumeDecisionStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workflowimage.Manifest, decision string) (workflowfile.Status, bool, error) {
+// while a task budget of the task or a parent is spent, decided with budget,
+// the spending read before the transaction; the error of that read fails
+// the resume.
+func resumeDecisionStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workflowimage.Manifest, decision string, budget budgetRead) (workflowfile.Status, bool, error) {
 	status, pool, err := resumeDecisionStatus(task, manifest, decision)
 	if err != nil {
 		return status, pool, err
 	}
-	block, over, err := exhaustedBudget(ctx, tx, task.Key)
+	if budget.err != nil {
+		return status, pool, budget.err
+	}
+	block, over, err := exhaustedBudgetTx(ctx, tx, task.Key, budget.levels)
 	if err == nil && over {
 		err = newError(http.StatusConflict, "budget_exhausted",
 			block.text()+"; raise or remove the limit of task "+block.Key+" before you resume")

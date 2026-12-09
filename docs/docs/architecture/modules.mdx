@@ -405,11 +405,11 @@ How it differs from a module process:
   letter is sent, and letters to the task queues are accepted and wait for
   delivery. It is not restarted on its own: restart the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
-  directly, not through the module API, and gets the AI usage of
-  `tasks.activity` from the daemon. The mail of Tasks is the exception: the
-  task service and its workers send, read and close letters and register the
-  queue addresses through the module API, with the module's token, over the
-  daemon socket.
+  directly, not through the module API. Mail and AI spending are the
+  exceptions: the task service and its workers send, read and close letters,
+  register the queue addresses and the task budgets, and read the AI
+  spending of the budgets and the AI usage of `tasks.activity` through the
+  module API, with the module's token, over the daemon socket.
 - A stale socket file that a crashed daemon left at the module's socket path
   is removed by the module's server once it holds the module lock
   (`module.lock` in its working directory), never before: a daemon that
@@ -630,7 +630,7 @@ operator API.
 | No token, or a token that is not live | `401 unauthorized` |
 | The token belongs to a protocol 1 plugin, or the manifest lacks the route's permission | `403 forbidden` |
 | Unknown route or method | `404 not_found` |
-| Body larger than 1 MiB (16 MiB for `PUT ai/limits`, 4 MiB for `PUT mail/addresses`) | `413 too_large` |
+| Body larger than 1 MiB (16 MiB for `PUT ai/limits` and `POST ai/usage/sum`, 4 MiB for `PUT mail/addresses`) | `413 too_large` |
 | Body that is not valid JSON | `400 bad_json` |
 
 A token is valid only for one life of the module process. It is revoked when

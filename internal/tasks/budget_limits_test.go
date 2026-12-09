@@ -80,9 +80,11 @@ func allSpendKeys(t *testing.T, svc *Service) []string {
 
 // checkLimitsMatchSubtreeSpend records one AI request of a distinct power of
 // two on every key and old key of the store, then checks that each limit's
-// values add up to exactly what subtreeSpend sums for its task: a value the
-// old check counts and the limit lacks, or one it has and the old check does
-// not count, changes the sum.
+// values add up to exactly what the old SQL check (oracleSubtreeSpend) sums
+// for its task: a value the old check counts and the limit lacks, or one it
+// has and the old check does not count, changes the sum. The spending the
+// service reads through the ledger (subtreeBudget) has the same values and
+// the same sum.
 func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.AILimit) {
 	t.Helper()
 	if _, err := svc.db.Exec(`DELETE FROM ai_requests`); err != nil {
@@ -98,7 +100,7 @@ func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.
 		if err := svc.db.QueryRow(`SELECT id FROM tasks WHERE 'task:' || id = ?`, l.ID).Scan(&id); err != nil {
 			t.Fatalf("limit %s names no task: %v", l.ID, err)
 		}
-		want, err := subtreeSpend(context.Background(), svc.db, id)
+		want, err := oracleSubtreeSpend(context.Background(), svc.db, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +109,15 @@ func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.
 			got += cost[v]
 		}
 		if got != want {
-			t.Errorf("limit %s: its values %v add up to %v; subtreeSpend sums %v", l.ID, l.Values, got, want)
+			t.Errorf("limit %s: its values %v add up to %v; the old subtree sum is %v", l.ID, l.Values, got, want)
+		}
+		level, err := svc.subtreeBudget(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if level.SpentUSD != want || !slices.Equal(level.Values, l.Values) {
+			t.Errorf("limit %s: the spending read through the ledger is %v over %v; want %v over the limit's values",
+				l.ID, level.SpentUSD, level.Values, want)
 		}
 	}
 }

@@ -1,6 +1,9 @@
 package tasks
 
-import "database/sql"
+import (
+	"context"
+	"database/sql"
+)
 
 // The external tests in this directory (package tasks_test) import taskgoal,
 // which imports tasks; these hooks give them the internal fixtures.
@@ -17,3 +20,14 @@ var SetAgent = setAgent
 
 // AgentGoalTaskKey is agentGoalTaskKey: the agent's current Goal task key.
 var AgentGoalTaskKey = agentGoalTaskKey
+
+// OldExhaustedBudget is the task budget check in SQL on ai_requests that
+// Tasks ran before it read the spending through the module API
+// (oracleExhaustedBudget), over the service's database.
+func OldExhaustedBudget(ctx context.Context, s *Service, key string) (BudgetBlock, bool, error) {
+	return oracleExhaustedBudget(ctx, s.db, key)
+}
+
+// CheckBudget is the decision the service makes now for key, its spending
+// read through its ledger (checkBudget).
+var CheckBudget = checkBudget

@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -125,31 +127,58 @@ func TestCommandsReadNumbersAfterTheJSONHop(t *testing.T) {
 	}
 }
 
-// TestActivityPassesStoredTimeBoundsToUsage checks that Usage receives the
-// stored-format strings the core handed the AI usage filter: an absent bound
-// is "" and the zero instant is a bound, not an open one.
+// usageLedger is a Ledger whose AIUsageByLabel answers rows (or err) and
+// records the query; its other calls are not used by tasks.activity.
+type usageLedger struct {
+	tasks.Ledger
+	rows  []modproto.AIUsageRow
+	err   error
+	query modproto.AIUsageQuery
+	calls int
+}
+
+func (l *usageLedger) AIUsageByLabel(_ context.Context, q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	l.calls++
+	l.query = q
+	return l.rows, l.err
+}
+
+// TestActivityPassesStoredTimeBoundsToUsage checks that the usage query
+// carries the stored-format strings the core hands the AI usage filter: an
+// absent bound is "" and the zero instant is a bound, not an open one.
 func TestActivityPassesStoredTimeBoundsToUsage(t *testing.T) {
 	t.Parallel()
-	var gotSince, gotUntil string
-	h := New(Config{Version: "0.200.0", Control: newService(t),
-		Usage: func(_, s, u string) ([]Usage, error) { gotSince, gotUntil = s, u; return nil, nil }}).Handler()
+	ledger := &usageLedger{}
+	h := New(Config{Version: "0.200.0", Control: newService(t), Ledger: ledger}).Handler()
 
 	mustCall(t, h, "tasks.activity", map[string]any{})
-	if gotSince != "" || gotUntil != "" {
-		t.Fatalf("absent bounds reached Usage as %q %q, want empty", gotSince, gotUntil)
+	if ledger.query != (modproto.AIUsageQuery{Label: "task_id"}) {
+		t.Fatalf("absent bounds reached the usage query as %+v, want empty bounds", ledger.query)
 	}
 	mustCall(t, h, "tasks.activity", map[string]any{"until": "0001-01-01T00:00:00Z"})
 	want := store.FormatTime(time.Time{})
-	if want == "" || gotUntil != want || gotSince != "" {
-		t.Fatalf("zero until reached Usage as since %q until %q, want until %q", gotSince, gotUntil, want)
+	if want == "" || ledger.query != (modproto.AIUsageQuery{Label: "task_id", Until: want}) {
+		t.Fatalf("zero until reached the usage query as %+v, want until %q", ledger.query, want)
+	}
+}
+
+// TestActivityFailsWithAnUnreachableLedger: tasks.activity reads its usage
+// once through the ledger; when the call fails, the command fails.
+func TestActivityFailsWithAnUnreachableLedger(t *testing.T) {
+	t.Parallel()
+	ledger := &usageLedger{err: modkit.ErrCoreNotReady}
+	h := New(Config{Version: "0.200.0", Control: newService(t), Ledger: ledger}).Handler()
+	if code, out := call(t, h, "user:customer", "tasks.activity", map[string]any{}); code != http.StatusInternalServerError {
+		t.Fatalf("activity with the core unreachable = %d %v", code, out)
+	}
+	if ledger.calls != 1 {
+		t.Fatalf("usage calls = %d; want 1", ledger.calls)
 	}
 }
 
 func TestActivityMergesUsageRows(t *testing.T) {
 	t.Parallel()
 	svc := newService(t)
-	var gotAgent string
-	var gotSince, gotUntil string
 	cfg := Config{Version: "0.200.0", Control: svc}
 	h := New(cfg).Handler()
 	mustCall(t, h, "tasks.queue.create", map[string]any{"prefix": "ACT", "name": "Activity"})
@@ -166,11 +195,9 @@ func TestActivityMergesUsageRows(t *testing.T) {
 		t.Fatalf("report without usage = %v", report)
 	}
 
-	cfg.Usage = func(agent, s, u string) ([]Usage, error) {
-		gotAgent, gotSince, gotUntil = agent, s, u
-		return []Usage{{TaskKey: key, Agent: "alice", Iterations: 2, Requests: 3, Tokens: 40, CostUSD: 0.25,
-			FirstTS: "2026-01-01T00:00:00.000000000Z", LastTS: "2026-01-01T00:01:00.000000000Z"}}, nil
-	}
+	ledger := &usageLedger{rows: []modproto.AIUsageRow{{Value: key, Agent: "alice", Iterations: 2, Requests: 3, Tokens: 40, CostUSD: 0.25,
+		FirstTS: "2026-01-01T00:00:00.000000000Z", LastTS: "2026-01-01T00:01:00.000000000Z"}}}
+	cfg.Ledger = ledger
 	h = New(cfg).Handler()
 	report = mustCall(t, h, "tasks.activity", params)
 	rows, _ = report["tasks"].([]any)
@@ -188,8 +215,8 @@ func TestActivityMergesUsageRows(t *testing.T) {
 	if len(agents) != 1 || agents[0].(map[string]any)["agent"] != "alice" || agents[0].(map[string]any)["requests"] != float64(3) {
 		t.Fatalf("agents = %v", report["agents"])
 	}
-	if gotAgent != "" || gotSince != store.FormatTime(since) || gotUntil != store.FormatTime(until) {
-		t.Fatalf("usage asked for %q %v %v", gotAgent, gotSince, gotUntil)
+	if want := (modproto.AIUsageQuery{Label: "task_id", Since: store.FormatTime(since), Until: store.FormatTime(until)}); ledger.query != want {
+		t.Fatalf("usage asked for %+v; want %+v", ledger.query, want)
 	}
 	if report["since"] != since.Format("2006-01-02T15:04:05.000000000Z") {
 		t.Fatalf("since = %v", report["since"])

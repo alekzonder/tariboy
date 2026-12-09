@@ -80,7 +80,6 @@
     "internal/taskgoal/store.go : agents",
     "internal/tasks/admin.go : agents",
     "internal/tasks/admin.go : groups",
-    "internal/tasks/budget.go : ai_requests",
     "internal/tasks/comments.go : agents",
     "internal/tasks/keys.go : agents",
     "internal/tasks/repo.go : agents",

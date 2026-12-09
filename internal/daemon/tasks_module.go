@@ -7,12 +7,10 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -34,7 +32,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		Control: tk.service,
 		Letters: tk.service,
 		Events:  tk.hub,
-		Usage:   taskUsage(c.st),
+		Ledger:  tk.mailroom,
 		Log:     proc.log,
 	})
 	manifest, err := plugins.ManifestOf(m.FullManifest())
@@ -241,25 +239,6 @@ func (c *lateCore) AIUsageByLabel(ctx context.Context, q modproto.AIUsageQuery) 
 		return nil, err
 	}
 	return core.AIUsageByLabel(ctx, q)
-}
-
-// taskUsage reads the AI usage per task and agent for tasks.activity from the
-// proxy's request log, with the stored-time bounds the module passes on.
-func taskUsage(st *store.Store) func(agent, since, until string) ([]tasksmodule.Usage, error) {
-	return func(agent, since, until string) ([]tasksmodule.Usage, error) {
-		rows, err := aiproxy.NewStore(st, nil).TaskUsage(aiproxy.UsageFilter{Agent: agent, Since: since, Until: until})
-		if err != nil {
-			return nil, err
-		}
-		out := make([]tasksmodule.Usage, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, tasksmodule.Usage{
-				TaskKey: r.TaskKey, Agent: r.Agent, Iterations: r.Iterations, Requests: r.Requests,
-				Tokens: r.Tokens, CostUSD: r.CostUSD, FirstTS: r.FirstTS, LastTS: r.LastTS,
-			})
-		}
-		return out, nil
-	}
 }
 
 // embeddedMarker is the part of the plugin host the watcher of an embedded

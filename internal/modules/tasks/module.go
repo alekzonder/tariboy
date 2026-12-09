@@ -98,20 +98,6 @@ type QueueLetters interface {
 	DeliverQueueLetter(context.Context, modproto.Letter) error
 }
 
-// Usage is one row of AI usage per task and agent, read by tasks.activity.
-// The daemon supplies it until the AI seam (PR 3). FirstTS and LastTS are
-// stored times (UTC, nine fractional digits).
-type Usage struct {
-	TaskKey    string
-	Agent      string
-	Iterations int
-	Requests   int
-	Tokens     int
-	CostUSD    float64
-	FirstTS    string
-	LastTS     string
-}
-
 // Config configures the module.
 type Config struct {
 	// Version is the module version.
@@ -127,11 +113,11 @@ type Config struct {
 	// Events is the task event source of the event stream. Nil makes the
 	// stream answer 503 module_unavailable.
 	Events tasks.EventSource
-	// Usage returns the AI usage per task and agent of agent ("" for every
-	// agent) in [since, until). The bounds are stored-format time strings,
-	// as the usage filter of the core takes them; "" is an open bound. Nil
-	// means no usage rows.
-	Usage func(agent, since, until string) ([]Usage, error)
+	// Ledger is the AI accounting of the core (the module API, ai.usage):
+	// tasks.activity reads the AI usage per task and agent through its
+	// AIUsageByLabel, and fails with the error of the call. Nil means no
+	// usage rows.
+	Ledger tasks.Ledger
 	// Log receives the errors that have no public answer; nil means
 	// slog.Default().
 	Log *slog.Logger

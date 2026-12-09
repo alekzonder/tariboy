@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,13 +14,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
@@ -48,29 +52,40 @@ func tasksManifest(t *testing.T) plugins.Manifest {
 
 // tasksServerConfig is what a tasksServer option sets.
 type tasksServerConfig struct {
-	usage func(agent, since, until string) ([]tasksmodule.Usage, error)
+	ledger tasks.Ledger
 }
 
 // tasksServerOption configures tasksServer.
 type tasksServerOption func(*tasksServerConfig)
 
 // withTaskUsage reads the AI usage of tasks.activity from the proxy request
-// log of st, as the daemon does.
+// log of st, as the module API serves it to the daemon's module.
 func withTaskUsage(st *store.Store) tasksServerOption {
-	return func(c *tasksServerConfig) {
-		c.usage = func(agent, since, until string) ([]tasksmodule.Usage, error) {
-			rows, err := aiproxy.NewStore(st, nil).TaskUsage(aiproxy.UsageFilter{Agent: agent, Since: since, Until: until})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]tasksmodule.Usage, 0, len(rows))
-			for _, r := range rows {
-				out = append(out, tasksmodule.Usage{TaskKey: r.TaskKey, Agent: r.Agent, Iterations: r.Iterations,
-					Requests: r.Requests, Tokens: r.Tokens, CostUSD: r.CostUSD, FirstTS: r.FirstTS, LastTS: r.LastTS})
-			}
-			return out, nil
+	return func(c *tasksServerConfig) { c.ledger = storeLedger{st: st} }
+}
+
+// storeLedger is the Ledger of the task services and the module these tests
+// serve without a module API: it answers the usage calls from the stores
+// the module API reads (ailimits for the sums, the proxy request log for the
+// rows), and registers no limits.
+type storeLedger struct{ st *store.Store }
+
+func (storeLedger) SetAILimits(context.Context, []modproto.AILimit) (int, error) { return 0, nil }
+
+func (l storeLedger) AIUsageSum(_ context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error) {
+	out := make(map[string]float64, len(sets))
+	for _, set := range sets {
+		sum, err := ailimits.New(l.st).Sum(label, set.Values)
+		if err != nil {
+			return nil, err
 		}
+		out[set.ID] = sum
 	}
+	return out, nil
+}
+
+func (l storeLedger) AIUsageByLabel(_ context.Context, q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	return aiproxy.NewStore(l.st, nil).TaskUsageRows(q)
 }
 
 // tasksServer is the API server of BuildRegistry with the tasks module over
@@ -83,7 +98,7 @@ func tasksServer(t *testing.T, control tasksmodule.Control, opts ...tasksServerO
 		opt(&cfg)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: control, Usage: cfg.usage, Log: log})
+	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: control, Ledger: cfg.ledger, Log: log})
 	reg := BuildRegistry()
 	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
 		return m.Handler(), name == tasksmodule.Name
