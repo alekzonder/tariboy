@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,27 +131,25 @@ func TestTaskCurrentRouteIsRemoved(t *testing.T) {
 	}
 }
 
-func TestGoalSetIsCapabilityGated(t *testing.T) {
-	called := ""
+// POST /tools/goal/set is a route of the tasks module: the core serves no
+// handler of its own and hands the request to the module routes, with its
+// capability check.
+func TestGoalSetIsAModuleRoute(t *testing.T) {
+	var got string
+	var hasGoal bool
 	server := NewServer(Deps{
 		Plugins: []string{"goal"},
-		SetGoal: func(key string) (map[string]any, error) {
-			called = key
-			return map[string]any{"task_id": key, "epic_id": "T-1"}, nil
+		ModuleRoute: func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
+			got, hasGoal = r.Method+" "+r.URL.Path, has("goal")
+			_, _ = io.WriteString(w, `{"ok":true,"result":{"module":true}}`)
+			return true
 		},
 	})
 	rr := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/tools/goal/set", bytes.NewBufferString(`{"key":"T-2"}`)))
 	ok, result := decode(t, rr.Body.Bytes())
-	if rr.Code != http.StatusOK || !ok || called != "T-2" || result["epic_id"] != "T-1" {
-		t.Fatalf("enabled response=%d %v called=%q", rr.Code, result, called)
-	}
-
-	server.d.Plugins = nil
-	rr = httptest.NewRecorder()
-	server.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/tools/goal/set", bytes.NewBufferString(`{"key":"T-2"}`)))
-	if rr.Code != http.StatusNotFound || called != "T-2" {
-		t.Fatalf("disabled response=%d called=%q", rr.Code, called)
+	if rr.Code != http.StatusOK || !ok || result["module"] != true || got != "POST /tools/goal/set" || !hasGoal {
+		t.Fatalf("response=%d %v; module route got %q (has goal %v)", rr.Code, result, got, hasGoal)
 	}
 }
 

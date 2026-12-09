@@ -54,14 +54,43 @@ func goalError(format string, args ...any) error {
 
 func NewStore(s *basestore.Store) *Store { return &Store{db: s.DB} }
 
-// Set selects an active task assigned to agent as its sticky Goal.
-func (s *Store) Set(agent, key string, now time.Time, activate func() (func(), error)) (tasks.Task, error) {
+// Check validates the selection Set would make and writes nothing: it
+// answers every refusal of Set, in the same order and with the same error.
+func (s *Store) Check(agent, key string, now time.Time) (tasks.Task, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	defer tx.Rollback()
+	return checkGoal(tx, agent, key, now)
+}
+
+// Set selects an active task assigned to agent as its sticky Goal. It calls
+// nothing outside the database while its transaction is open.
+func (s *Store) Set(agent, key string, now time.Time) (tasks.Task, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return tasks.Task{}, err
 	}
 	defer tx.Rollback()
 
+	task, err := checkGoal(tx, agent, key, now)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	if _, err := tx.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name=?`, task.Key, agent); err != nil {
+		return tasks.Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return tasks.Task{}, err
+	}
+	return task, nil
+}
+
+// checkGoal reads in tx whether agent may select key as its Goal and answers
+// why not: the Goal is disabled, the task is not assigned to agent, it is not
+// an active goal, or another Goal is set. The same Goal again passes.
+func checkGoal(tx *sql.Tx, agent, key string, now time.Time) (tasks.Task, error) {
 	var enabled bool
 	var timeoutS int
 	var current string
@@ -88,20 +117,6 @@ func (s *Store) Set(agent, key string, now time.Time, activate func() (func(), e
 	}
 	if current != "" && current != task.Key {
 		return tasks.Task{}, goalError("goal is already set to %s", current)
-	}
-	changed := current == ""
-	if _, err := tx.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name=?`, task.Key, agent); err != nil {
-		return tasks.Task{}, err
-	}
-	undo, err := activate()
-	if err != nil {
-		return tasks.Task{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		if changed && undo != nil {
-			undo()
-		}
-		return tasks.Task{}, err
 	}
 	return task, nil
 }

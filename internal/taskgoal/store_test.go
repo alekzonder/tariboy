@@ -2,6 +2,7 @@ package taskgoal
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -19,14 +20,14 @@ func TestSetSelectsOnlyActiveAssignedGoal(t *testing.T) {
 	seedTask(t, s, "T-2", "agent:other", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-3", "agent:worker", "P2", "done", "2026-09-01T00:00:00Z")
 
-	task, err := s.Set("worker", "T-1", goalNow, func() (func(), error) { return nil, nil })
+	task, err := s.Set("worker", "T-1", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Set active assigned goal: task=%#v err=%v", task, err)
 	}
 	assertStoredGoal(t, s, "T-1")
 
 	for _, key := range []string{"T-2", "T-3", "T-404"} {
-		if _, err := s.Set("worker", key, goalNow, func() (func(), error) { return nil, nil }); err == nil {
+		if _, err := s.Set("worker", key, goalNow); err == nil {
 			t.Errorf("Set(%s) succeeded, want error", key)
 		}
 		assertStoredGoal(t, s, "T-1")
@@ -58,7 +59,7 @@ func TestSetDoesNotReplaceExistingGoal(t *testing.T) {
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	assertSet := func(key string) error {
-		_, err := s.Set("worker", key, goalNow, func() (func(), error) { return nil, nil })
+		_, err := s.Set("worker", key, goalNow)
 		return err
 	}
 	if err := assertSet("T-1"); err != nil {
@@ -73,15 +74,89 @@ func TestSetDoesNotReplaceExistingGoal(t *testing.T) {
 	assertStoredGoal(t, s, "T-1")
 }
 
-func TestSetRollsBackWhenLeaseActivationFails(t *testing.T) {
+// TestCheckRefusesWhatSetRefuses: Check answers every refusal of Set, in the
+// same order and with the same error, and writes nothing; a selection Set
+// would make passes Check and is stored only by Set.
+func TestCheckRefusesWhatSetRefuses(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, key string
+		setup     string // SQL run before the selection
+		code, msg string
+	}{
+		{name: "disabled", key: "T-1", setup: `UPDATE agents SET goal_enabled=0 WHERE name='worker'`,
+			code: "goal_failed", msg: "goal is disabled"},
+		// Disabled is answered before an unknown task.
+		{name: "disabled before not found", key: "T-404", setup: `UPDATE agents SET goal_enabled=0 WHERE name='worker'`,
+			code: "goal_failed", msg: "goal is disabled"},
+		{name: "not found", key: " T-404 ", code: "not_found", msg: `task "T-404" not found`},
+		{name: "assigned to another agent", key: "T-2", code: "not_found", msg: `task "T-2" not found`},
+		{name: "not active", key: "T-3", code: "goal_failed", msg: "task T-3 is not an active goal"},
+		{name: "another goal set", key: "T-4", setup: `UPDATE agents SET current_goal_task_key='T-1' WHERE name='worker'`,
+			code: "goal_failed", msg: "goal is already set to T-1"},
+		// An inactive task is answered before another Goal.
+		{name: "not active before another goal", key: "T-3", setup: `UPDATE agents SET current_goal_task_key='T-1' WHERE name='worker'`,
+			code: "goal_failed", msg: "task T-3 is not an active goal"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := goalStore(t, goalNow)
+			seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
+			seedTask(t, s, "T-2", "agent:other", "P2", "open", "2026-09-01T00:00:00Z")
+			seedTask(t, s, "T-3", "agent:worker", "P2", "done", "2026-09-01T00:00:00Z")
+			seedTask(t, s, "T-4", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
+			if tc.setup != "" {
+				execGoalSQL(t, s, tc.setup)
+			}
+			before := storedGoal(t, s)
+			_, checkErr := s.Check("worker", tc.key, goalNow)
+			assertGoalError(t, "Check", checkErr, tc.code, tc.msg)
+			assertStoredGoal(t, s, before)
+			_, setErr := s.Set("worker", tc.key, goalNow)
+			assertGoalError(t, "Set", setErr, tc.code, tc.msg)
+			assertStoredGoal(t, s, before)
+		})
+	}
+}
+
+// TestCheckWritesNothing: a selection Set would make passes Check, which
+// returns the task and leaves the stored Goal as it was; Set then stores it.
+func TestCheckWritesNothing(t *testing.T) {
+	t.Parallel()
 	s := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
-	if _, err := s.Set("worker", "T-1", goalNow, func() (func(), error) {
-		return nil, context.Canceled
-	}); err == nil {
-		t.Fatal("Set succeeded")
+	task, err := s.Check("worker", " T-1 ", goalNow)
+	if err != nil || task.Key != "T-1" {
+		t.Fatalf("Check = %#v, %v; want T-1", task, err)
 	}
 	assertStoredGoal(t, s, "")
+	if task, err := s.Set("worker", "T-1", goalNow); err != nil || task.Key != "T-1" {
+		t.Fatalf("Set = %#v, %v; want T-1", task, err)
+	}
+	assertStoredGoal(t, s, "T-1")
+	// The same Goal again passes both.
+	if _, err := s.Check("worker", "T-1", goalNow); err != nil {
+		t.Fatalf("Check of the same Goal: %v", err)
+	}
+	assertStoredGoal(t, s, "T-1")
+}
+
+func assertGoalError(t *testing.T, op string, err error, code, msg string) {
+	t.Helper()
+	var te *tasks.Error
+	if !errors.As(err, &te) || te.Code != code || te.Msg != msg {
+		t.Fatalf("%s error = %v; want %s %q", op, err, code, msg)
+	}
+}
+
+func storedGoal(t *testing.T, s *Store) string {
+	t.Helper()
+	var key string
+	if err := s.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name='worker'`).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	return key
 }
 
 func TestReconcileAgentPreemptsStickyGoalForHigherPriority(t *testing.T) {
@@ -505,7 +580,7 @@ func TestSetSelectsWorkflowTaskByStoredCategory(t *testing.T) {
 	execGoalSQL(t, s, `INSERT INTO task_workflow_images(digest,name,version,manifest,built_at) VALUES ('d1','flow','1.0.0','{}','now')`)
 	execGoalSQL(t, s, `UPDATE tasks SET workflow_digest='d1', workflow_status='build' WHERE task_key='T-1'`)
 
-	task, err := s.Set("worker", "T-1", goalNow, func() (func(), error) { return nil, nil })
+	task, err := s.Set("worker", "T-1", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Set workflow task: task=%#v err=%v", task, err)
 	}

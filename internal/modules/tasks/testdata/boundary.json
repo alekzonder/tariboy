@@ -39,7 +39,6 @@
     "internal/daemon -> internal/tasks",
     "internal/daemon -> internal/workflowimage",
     "internal/daemon -> internal/workflowrun",
-    "internal/loop -> internal/tasks",
     "internal/maintenance -> internal/tasks",
     "internal/registry -> internal/tasks",
     "internal/stores -> internal/workflowfile"

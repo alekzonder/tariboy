@@ -92,10 +92,11 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, limit int64, v any) 
 	return false
 }
 
-// routes serves the event stream and the agent tool route.
+// routes serves the event stream and the agent tool routes.
 func (m *Module) routes(mux *http.ServeMux) {
 	mux.HandleFunc(http.MethodGet+" "+streamRoute, m.serveStream)
 	mux.HandleFunc(http.MethodPost+" "+toolRoute, m.serveTool)
+	mux.HandleFunc(http.MethodPost+" "+goalRoute, m.serveGoalSet)
 }
 
 // rawRoutes and agentRoutes are the routes of the manifest.
@@ -104,5 +105,8 @@ func rawRoutes() []modproto.Route {
 }
 
 func agentRoutes() []modproto.AgentRoute {
-	return []modproto.AgentRoute{{Method: http.MethodPost, Path: toolRoute, Capability: capability}}
+	return []modproto.AgentRoute{
+		{Method: http.MethodPost, Path: toolRoute, Capability: capability},
+		{Method: http.MethodPost, Path: goalRoute, Capability: goalCapability},
+	}
 }

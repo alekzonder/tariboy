@@ -321,8 +321,7 @@
         },
         "required": [
           "agent",
-          "iteration",
-          "labels"
+          "iteration"
         ],
         "type": "object"
       },

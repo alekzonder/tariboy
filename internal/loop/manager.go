@@ -134,9 +134,7 @@ type ManagerConfig struct {
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
 	PromptHint      func(mail.Letter) string
-	SetGoal         func(agent, key string, activate func() (func(), error)) error
 	ExternalPlugins plugincaps.ExternalResolver
-	Tasks           registry.TaskControl
 	// iterationStore overrides Store for terminal-status finalization only
 	// (finalizeIteration). Unexported on purpose: it is a test seam for
 	// injecting an UpdateIteration failure, not daemon configuration. Unset
@@ -291,17 +289,6 @@ func (m *Manager) iterationTask(agentName, iterationID string) (string, bool) {
 		return "", false
 	}
 	return goal.key, true
-}
-
-// noteSelectedGoal records a Goal the agent selected during an iteration that
-// started without one.
-func (m *Manager) noteSelectedGoal(agentName, iterationID, key string) {
-	m.goalsMu.Lock()
-	defer m.goalsMu.Unlock()
-	if goal, ok := m.goals[agentName]; ok && goal.iterationID == iterationID && goal.key == "" {
-		goal.key = key
-		m.goals[agentName] = goal
-	}
 }
 
 // iterationEnd is the focus the memory holds for iteration of agentName and

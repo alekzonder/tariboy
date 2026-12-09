@@ -91,7 +91,8 @@ func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, 
 	default:
 		api.WriteError(w, g.log, capability, api.UserError{
 			Code: modproto.CodeModuleUnavailable, Status: http.StatusServiceUnavailable,
-			Msg: fmt.Sprintf("capability %s is provided by module %s, which is not installed or not running", capability, capability),
+			Msg: fmt.Sprintf("capability %s is provided by module %s, which is not installed or not running",
+				capability, imagecontract.ModuleOfCapability(capability)),
 		})
 	}
 }

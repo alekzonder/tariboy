@@ -72,6 +72,7 @@ func TasksIdentity() plugins.Identity {
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
+			modproto.PermIterationFocus,
 		},
 		AddressSchemes:    []string{"queue"},
 		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},

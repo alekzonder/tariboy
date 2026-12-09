@@ -38,9 +38,6 @@ type Deps struct {
 	// SetStatus records the agent-authored status message and returns the saved
 	// {message, updated}. Gated by the `status` plugin. Nil yields unavailable.
 	SetStatus func(message string) (map[string]any, error)
-	// SetGoal selects an assigned active Native Task and updates the current
-	// iteration's live AI-proxy attribution. Nil yields unavailable.
-	SetGoal func(key string) (map[string]any, error)
 
 	// MailAction runs one /tools/mail/<action> call as this agent. Nil yields
 	// unavailable.
@@ -201,13 +198,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /tools/status/set", s.gated("status", s.statusSet))
 
 	// Schedule surface (OPTIONAL plugin: gated). The /tools/script/ routes
-	// belong to the scripts module and the /tools/tasks/ routes to the tasks
-	// module (imagecontract.ModuleCapabilityRoutes).
+	// belong to the scripts module, and the /tools/tasks/ and /tools/goal/
+	// routes to the tasks module (imagecontract.ModuleCapabilityRoutes).
 	mux.HandleFunc("POST /tools/schedule/add", s.gated("schedule", s.scheduleAdd))
 	mux.HandleFunc("GET /tools/schedule/ls", s.gated("schedule", s.scheduleLs))
 	mux.HandleFunc("POST /tools/schedule/cancel", s.gated("schedule", s.scheduleCancel))
 	mux.HandleFunc("POST /tools/image/build", s.gated("image-creator", s.imageBuild))
-	mux.HandleFunc("POST /tools/goal/set", s.gated("goal", s.goalSet))
 	mux.HandleFunc("POST /tools/assessment/add", s.gated("assessments", s.assessmentAdd))
 	mux.HandleFunc("GET /tools/assessment/ls", s.assessmentLs)
 	mux.HandleFunc("GET /tools/assessment/show/{id}", s.assessmentShow)
@@ -216,30 +212,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tools/group/status/{member}", s.groupStatus)
 	mux.HandleFunc("GET /tools/group/observe/{member}", s.groupObserve)
 	mux.HandleFunc("POST /tools/group/loop", s.groupLoop)
-}
-
-func (s *Server) goalSet(w http.ResponseWriter, r *http.Request) {
-	if s.d.SetGoal == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "Goal selection is unavailable")
-		return
-	}
-	var body struct {
-		Key string `json:"key"`
-	}
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	body.Key = strings.TrimSpace(body.Key)
-	if body.Key == "" {
-		api.WriteErr(w, http.StatusBadRequest, "missing_key", "key is required")
-		return
-	}
-	result, err := s.d.SetGoal(body.Key)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, result)
 }
 
 func (s *Server) loopControl(w http.ResponseWriter, r *http.Request) {
