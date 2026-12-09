@@ -2,6 +2,7 @@ package taskgoal
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -624,4 +625,48 @@ func openGoalStore(t *testing.T) *basestore.Store {
 	t.Helper()
 	base := storetest.Open(t)
 	return base
+}
+
+// TestPreviewReportsTheReconciledGoalWithoutWritingIt: a stored Goal that is
+// done is replaced in the answer by the next task, and the stored key stays;
+// Current afterwards selects the same task and stores it.
+func TestPreviewReportsTheReconciledGoalWithoutWritingIt(t *testing.T) {
+	t.Parallel()
+	s := goalStore(t, goalNow)
+	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
+	seedTask(t, s, "T-2", "agent:worker", "P1", "open", "2026-09-02T00:00:00Z")
+	if _, ok, err := s.Current("worker", goalNow); err != nil || !ok {
+		t.Fatalf("Current initial: ok=%t err=%v", ok, err)
+	}
+	assertStoredGoal(t, s, "T-1")
+	updateTask(t, s, "T-1", "status", "done")
+
+	task, ok, err := s.Preview("worker", goalNow)
+	if err != nil || !ok || task.Key != "T-2" || task.Title != "title T-2" {
+		t.Fatalf("Preview = %#v, %t, %v; want T-2", task, ok, err)
+	}
+	assertStoredGoal(t, s, "T-1")
+
+	current, ok, err := s.Current("worker", goalNow)
+	if err != nil || !ok || !reflect.DeepEqual(current, task) {
+		t.Fatalf("Current after Preview = %#v, %t, %v; want %#v", current, ok, err, task)
+	}
+	assertStoredGoal(t, s, "T-2")
+}
+
+// TestPreviewEqualsCurrentForAValidGoal: with nothing to reconcile, Preview
+// and Current answer the same task.
+func TestPreviewEqualsCurrentForAValidGoal(t *testing.T) {
+	t.Parallel()
+	s := goalStore(t, goalNow)
+	seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
+	current, ok, err := s.Current("worker", goalNow)
+	if err != nil || !ok {
+		t.Fatalf("Current: ok=%t err=%v", ok, err)
+	}
+	preview, ok, err := s.Preview("worker", goalNow)
+	if err != nil || !ok || !reflect.DeepEqual(preview, current) {
+		t.Fatalf("Preview = %#v, %t, %v; want %#v", preview, ok, err, current)
+	}
+	assertStoredGoal(t, s, "T-1")
 }

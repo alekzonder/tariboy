@@ -118,6 +118,9 @@ type Config struct {
 	// AIUsageByLabel, and fails with the error of the call. Nil means no
 	// usage rows.
 	Ledger tasks.Ledger
+	// Prepare answers the hooks iteration.prepare and mail.tidy. Nil
+	// declares neither hook.
+	Prepare *Preparer
 	// Log receives the errors that have no public answer; nil means
 	// slog.Default().
 	Log *slog.Logger
@@ -142,7 +145,35 @@ func New(cfg Config) *Module {
 		Routes:   m.routes,
 		Deliver:  m.deliver,
 	}
+	if cfg.Prepare != nil {
+		m.Module.Hooks = map[string]modkit.HookFunc{
+			modproto.HookIterationPrepare: modkit.IterationPrepareHook(m.prepareIteration),
+			modproto.HookMailTidy:         modkit.MailTidyHook(m.tidyMail),
+		}
+	}
 	return m
+}
+
+// prepareIteration serves iteration.prepare. An error is answered with its
+// own text, which the core puts in the error of the preparation.
+func (m *Module) prepareIteration(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, error) {
+	resp, err := m.cfg.Prepare.Prepare(ctx, req)
+	return resp, hookError(err)
+}
+
+// tidyMail serves mail.tidy; an error is answered with its own text.
+func (m *Module) tidyMail(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
+	resp, err := m.cfg.Prepare.Tidy(ctx, req)
+	return resp, hookError(err)
+}
+
+// hookError is the answer to a failed hook: 500 internal with the error's
+// text, so that the core's error names the cause in the loop's wording.
+func hookError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return modkit.Error{Status: http.StatusInternalServerError, Code: "internal", Msg: err.Error()}
 }
 
 // Manifest returns the protocol 2 manifest of the module at version.

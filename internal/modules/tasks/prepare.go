@@ -1,0 +1,248 @@
+package tasksmodule
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/tasks"
+)
+
+// GoalSource reads an agent's Goal: *taskgoal.Store.
+type GoalSource interface {
+	// Current reconciles the agent's Goal, commits the result and returns
+	// the Goal task.
+	Current(agent string, now time.Time) (tasks.Task, bool, error)
+	// Candidate reports whether the agent may work key as a Goal now; it
+	// writes nothing.
+	Candidate(agent, key string, now time.Time) (tasks.Task, bool, error)
+	// Preview is Current without the commit.
+	Preview(agent string, now time.Time) (tasks.Task, bool, error)
+}
+
+// PrepareTasks is the task service a Preparer reads tasks and closes stale
+// letters through: *tasks.Service.
+type PrepareTasks interface {
+	GetTask(context.Context, tasks.Actor, string) (tasks.TaskDetail, error)
+	GetWorkflow(context.Context, tasks.Actor, string) (tasks.WorkflowView, error)
+	CustomerLogin() string
+	CloseStaleAmong(ctx context.Context, agent string, letters []tasks.StaleCandidate) ([]string, error)
+	CloseStaleTaskLetters(ctx context.Context, agent string) (int, error)
+}
+
+// Preparer answers iteration.prepare: what an iteration of an agent works
+// on, the labels of its AI lease and the Goal and mode texts of its prompt;
+// and mail.tidy: the close of the agent's stale task notices. It makes the
+// decisions the loop made before an iteration (internal/loop: runner.go
+// readPrepareInputs, iteration_task.go chooseTask, runner.go
+// assemblePrompt and mintProxyToken), in the same order.
+//
+// The only writes of a preparation are the reconcile Goals.Current commits
+// and the close of stale letters through the core, made after that commit;
+// a dry run writes nothing and calls no core.
+type Preparer struct {
+	Goals    GoalSource
+	Tasks    PrepareTasks
+	Workflow InstructionFiles // the workflow image store; may be nil
+	Log      *slog.Logger     // nil means slog.Default()
+}
+
+// prepared is what a preparation decided: the Goal, the focus key, whether
+// the letters were chosen by it, and whether the iteration is a request
+// iteration about a letter task that is no Goal of the agent.
+type prepared struct {
+	goal           tasks.Task
+	hasGoal        bool
+	key            string
+	lettersByFocus bool
+	letterTaskOnly bool
+}
+
+// Prepare answers iteration.prepare for req.Agent.
+func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, error) {
+	in, err := p.readGoal(req)
+	if err != nil {
+		return modproto.IterationPrepareResponse{}, err
+	}
+	var labels modproto.IterationLabels
+	if !req.DryRun {
+		p.chooseTask(ctx, req, &in)
+		if labels, err = p.labels(ctx, req.Agent, in); err != nil {
+			return modproto.IterationPrepareResponse{}, err
+		}
+	}
+	mode := iterationModeFor(in.goal, in.hasGoal)
+	return modproto.IterationPrepareResponse{
+		Focus:          modproto.IterationFocus{Key: in.key, Mode: mode},
+		LettersByFocus: in.lettersByFocus,
+		Labels:         labels,
+		Slots: map[string]string{
+			modproto.SlotMode: iterationModeText[mode],
+			modproto.SlotGoal: goalSlot(p.goalText(ctx, req.Agent, in)),
+		},
+	}, nil
+}
+
+// Tidy answers mail.tidy: it closes the agent's stale task notices and
+// reports how many it closed.
+func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
+	n, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent)
+	if err != nil {
+		return modproto.MailTidyResponse{}, err
+	}
+	return modproto.MailTidyResponse{Closed: n}, nil
+}
+
+func (p *Preparer) log() *slog.Logger {
+	if p.Log == nil {
+		return slog.Default()
+	}
+	return p.Log
+}
+
+// readGoal reads the agent's Goal: reconciled and committed, or in a dry run
+// previewed without a write. It is the focus until the letters choose
+// another.
+func (p *Preparer) readGoal(req modproto.IterationPrepareRequest) (prepared, error) {
+	read := p.Goals.Current
+	if req.DryRun {
+		read = p.Goals.Preview
+	}
+	goal, ok, err := read(req.Agent, req.At)
+	if err != nil {
+		return prepared{}, fmt.Errorf("read current agent goal: %w", err)
+	}
+	in := prepared{goal: goal, hasGoal: ok}
+	if ok {
+		in.key = goal.Key
+	}
+	return in, nil
+}
+
+// chooseTask sets the focus from the agent's open letters, as the loop's
+// chooseTask did: a task the agent may work as a Goal is shown as one;
+// another task makes a request iteration about that task. Stale notices are
+// closed first and do not count. When the core could not read the letters,
+// the Goal stays and every letter is rendered.
+func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepareRequest, in *prepared) {
+	if !req.LettersKnown {
+		// The loop closed the stale notices before it read the letters,
+		// whether the read then failed or not.
+		if _, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent); err != nil {
+			p.logStaleClose(req.Agent, err)
+		}
+		return
+	}
+	in.lettersByFocus = true
+	key := chooseIterationTask(in.key, in.hasGoal, p.letterKeys(ctx, req.Agent, req.Letters))
+	if key == in.key {
+		return
+	}
+	in.key, in.goal, in.hasGoal = key, tasks.Task{}, false
+	if key == "" {
+		return
+	}
+	task, ok, err := p.Goals.Candidate(req.Agent, key, req.At)
+	if err != nil {
+		p.log().Warn("read letter task as a goal", "agent", req.Agent, "task", key, "err", err)
+	}
+	in.goal, in.hasGoal = task, ok && err == nil
+	in.letterTaskOnly = !in.hasGoal
+}
+
+// letterKeys closes the stale notices among letters through the core and
+// returns the task key of every other letter, in order ("" for a letter
+// about no task). When the close fails, every letter stays.
+func (p *Preparer) letterKeys(ctx context.Context, agent string, letters []modproto.IterationLetter) []string {
+	candidates := make([]tasks.StaleCandidate, 0, len(letters))
+	for _, l := range letters {
+		// A letter whose data has no string task_key is about no task.
+		if key, ok := l.Data["task_key"].(string); ok {
+			candidates = append(candidates, tasks.StaleCandidate{ID: l.ID, Kind: l.Kind, TaskKey: key})
+		}
+	}
+	closed, err := p.Tasks.CloseStaleAmong(ctx, agent, candidates)
+	if err != nil {
+		p.logStaleClose(agent, err)
+	}
+	keys := make([]string, 0, len(letters))
+	for _, l := range letters {
+		if slices.Contains(closed, l.ID) {
+			continue
+		}
+		key, _ := l.Data["task_key"].(string)
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// chooseIterationTask picks the one task an iteration works from the agent's
+// Goal and the tasks of its open letters, in render order ("" is a letter
+// about no task): the Goal while it has letters or no letter is open,
+// otherwise the task of the first letter.
+func chooseIterationTask(goal string, hasGoal bool, keys []string) string {
+	if len(keys) == 0 || (hasGoal && slices.Contains(keys, goal)) {
+		return goal
+	}
+	return keys[0]
+}
+
+// logStaleClose logs a failed close of stale task letters: at Debug when the
+// core is not listening (at startup, before the module API serves), which
+// the next preparation repeats; at Warn otherwise.
+func (p *Preparer) logStaleClose(agent string, err error) {
+	level := slog.LevelWarn
+	if tasks.MailUnreachable(err) {
+		level = slog.LevelDebug
+	}
+	p.log().Log(context.Background(), level, "close stale task letters", "agent", agent, "err", err)
+}
+
+// labels are the labels of the iteration's AI lease: the Goal and the root
+// of its task tree, or those of the letter task, or none.
+func (p *Preparer) labels(ctx context.Context, agent string, in prepared) (modproto.IterationLabels, error) {
+	switch {
+	case in.hasGoal:
+		if in.goal.ParentKey == "" {
+			return modproto.IterationLabels{TaskID: in.goal.Key, EpicID: in.goal.Key}, nil
+		}
+		attribution, err := resolveNativeTaskAttribution(ctx, p.Tasks, agent, in.goal.Key)
+		if err != nil {
+			return modproto.IterationLabels{}, fmt.Errorf("resolve current agent goal attribution: %w", err)
+		}
+		attribution.warnPartial(p.log(), agent)
+		return modproto.IterationLabels{TaskID: attribution.TaskID, EpicID: attribution.EpicID}, nil
+	case in.letterTaskOnly:
+		// The agent knows the key from its letter; the root key is shown to
+		// it only by the usual EpicVisible rule, never here.
+		attribution, err := resolveLetterTaskAttribution(ctx, p.Tasks, agent, in.key)
+		switch {
+		case errors.Is(err, errLetterTaskUnreadable):
+			p.log().Warn("letter task attribution unavailable, iteration runs unattributed",
+				"agent", agent, "task", in.key, "err", err)
+			return modproto.IterationLabels{}, nil
+		case err != nil:
+			return modproto.IterationLabels{}, fmt.Errorf("resolve letter task attribution: %w", err)
+		}
+		attribution.warnPartial(p.log(), agent)
+		return modproto.IterationLabels{TaskID: attribution.TaskID, EpicID: attribution.EpicID}, nil
+	}
+	return modproto.IterationLabels{}, nil
+}
+
+// goalText is the Goal block of the iteration: the Goal's, the letter
+// task's, or none.
+func (p *Preparer) goalText(ctx context.Context, agent string, in prepared) string {
+	switch {
+	case in.hasGoal:
+		src := taskWorkflowGoals{Tasks: p.Tasks, Images: p.Workflow, Log: p.log()}
+		return runtimeGoal(ctx, src, in.goal, agent, p.log())
+	case in.letterTaskOnly:
+		return letterTaskGoal(in.key)
+	}
+	return ""
+}
