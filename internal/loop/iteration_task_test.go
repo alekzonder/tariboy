@@ -190,10 +190,3 @@ func TestToolsInstantHoldsALetterOfAnotherTask(t *testing.T) {
 		t.Fatalf("take = %+v; want only the DEV-1 letter", got)
 	}
 }
-
-// unreachableErr is an error of a core that is not listening, as the module
-// SDK reports it.
-type unreachableErr struct{}
-
-func (unreachableErr) Error() string         { return "core unreachable" }
-func (unreachableErr) CoreUnreachable() bool { return true }

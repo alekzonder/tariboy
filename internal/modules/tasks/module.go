@@ -168,7 +168,7 @@ func (m *Module) tidyMail(ctx context.Context, req modproto.MailTidyRequest) (mo
 }
 
 // hookError is the answer to a failed hook: 500 internal with the error's
-// text, so that the core's error names the cause in the loop's wording.
+// text, so that the core's error names the hook, the module and the cause.
 func hookError(err error) error {
 	if err == nil {
 		return nil

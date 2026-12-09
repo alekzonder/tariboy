@@ -129,7 +129,7 @@ func hookCall(t *testing.T, h http.Handler, name string, body any) (int, map[str
 }
 
 // The module serves both hooks with its Preparer; an error of a preparation
-// is answered with the loop's wording as its message.
+// is answered with the error's own text as its message.
 func TestModuleServesTheIterationHooks(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)

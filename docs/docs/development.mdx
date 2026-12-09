@@ -705,6 +705,23 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/tasks -run TestBudgetLimitsDecideAsTheTaskBudgetCheck`.
   A change to the budget rules, the subtree query or `internal/ailimits` must
   keep it green.
+- **The iteration hooks.** `tasksmodule.Preparer`
+  (`internal/modules/tasks/prepare.go`) answers `iteration.prepare` and
+  `mail.tidy`; the daemon builds it in `internal/daemon/tasks_module.go` over
+  the Goal store, the task service and the workflow image store. It builds the
+  Goal and mode texts the loop places as the slots `goal` and `mode`
+  (`goal_prompt.go`, `goal_prompt_workflow.go`) and the lease labels
+  (`attribution.go`). `TestPrepareMatchesTheGoldenBlocks` in
+  `prepare_golden_test.go` renders the Task Processing Order block of each case
+  of its matrix with `loop.FormatTaskProcessingOrder` and compares it with
+  `internal/modules/tasks/testdata/prepare/<case>.golden`. The files hold the
+  prompt texts agents get: a change of a golden file changes agents' prompts.
+  Rewrite them only for an intended change of a text, with
+  `go test ./internal/modules/tasks -run TestPrepareMatchesTheGoldenBlocks -update-prepare-golden`,
+  and review the diff of the files in the pull request. The loop's side is
+  tested with a fake hook in `internal/loop/prepare_hook_test.go`, and
+  `internal/daemon/tasks_prepare_test.go` runs one iteration through a daemon
+  with the embedded module.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
@@ -722,7 +739,7 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 23 family imports, 21 core imports and 39 SQL crossings.
+  The lists hold 23 family imports, 18 core imports and 39 SQL crossings.
 - **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
   the service in process with the same read through the gateway and the
   module socket, for the operator route and for the agent tool route:

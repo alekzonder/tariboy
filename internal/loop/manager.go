@@ -982,11 +982,7 @@ func (m *Manager) start(ag agent.Agent) error {
 	engine.usageLookup = m.cfg.UsageLookup
 	engine.usageFlush = m.cfg.UsageFlush
 	if m.cfg.Mail != nil {
-		engine.SetMessagePeek(func() (bool, error) {
-			m.tidyMail(agName)
-			n, err := m.cfg.Mail.OpenCount(agName)
-			return n > 0, err
-		})
+		engine.SetMessagePeek(func() (bool, error) { return m.peekMessages(agName) })
 	}
 	if m.cfg.Emit != nil {
 		engine.SetEmit(m.cfg.Emit)
@@ -1045,6 +1041,31 @@ func (m *Manager) start(ag agent.Agent) error {
 		engine.Wake(WakeMessage)
 	}
 	return nil
+}
+
+// peekMessages reports whether the agent has open letters, after mail.tidy
+// closed the ones that are no work of it now.
+func (m *Manager) peekMessages(agentName string) (bool, error) {
+	m.tidyMail(agentName)
+	n, err := m.cfg.Mail.OpenCount(agentName)
+	return n > 0, err
+}
+
+// tidyMail asks mail.tidy to close the agent's letters that are no work of
+// it now, before the peek counts them. A failure is logged and the letters
+// are counted as they are: at Debug when the provider is not running, which
+// is reported elsewhere, at Warn otherwise.
+func (m *Manager) tidyMail(agentName string) {
+	if m.cfg.TidyMail == nil {
+		return
+	}
+	if _, err := m.cfg.TidyMail(context.Background(), agentName); err != nil {
+		level := slog.LevelWarn
+		if errors.Is(err, plugins.ErrNotRunning) {
+			level = slog.LevelDebug
+		}
+		m.cfg.Log.Log(context.Background(), level, "tidy mail", "agent", agentName, "err", err)
+	}
 }
 
 // Start is the master enable: it turns the whole agent on. It records

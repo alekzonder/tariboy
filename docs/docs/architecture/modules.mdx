@@ -466,7 +466,9 @@ The embedded module `tasks` serves:
 - the task event stream `GET /api/tasks/ws`, a [stream
   route](#raw-routes-and-agent-routes);
 - the agent tool route `POST /tools/tasks/{action}`, with the capability
-  `tasks`.
+  `tasks`;
+- the hooks `iteration.prepare` and `mail.tidy` (see
+  [The iteration hooks of Tasks](#the-iteration-hooks-of-tasks)).
 
 Their paths, arguments, results and errors are the ones described in
 [Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
@@ -553,11 +555,35 @@ either:
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
 workflow script worker and the other task workers, the budget rules of tasks,
-Goal and the task blocks of the iteration prompt, and workflow images. These
-move to the module in later versions. The core reads no task table for mail
-or AI spending; the one exception is the migration that registered the queues
+the Goal reconciler and the Goal bookkeeping at the end of an iteration, and
+workflow images. These move to the module in later versions. The core reads
+no task table for mail or AI spending; the one exception is the migration that registered the queues
 of an existing installation as addresses, which read `task_queues` and the
 old ingress cursor once.
+
+#### The iteration hooks of Tasks
+
+The module declares `iteration.prepare` and `mail.tidy`, and is their only
+provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
+
+- `iteration.prepare` reads the agent's Goal through the Goal store (in a dry
+  run, the reconcile without a commit), closes the stale notices among the
+  letters it was sent, chooses the iteration task, resolves the lease labels
+  by the walk to the task's root, and builds the two slots. The texts of the
+  Goal section (the flexible Goal with its guidance, the workflow block, the
+  Goal of a letter task) and of the modes `workflow` and `flexible` are built
+  in the module (`goal_prompt.go`, `goal_prompt_workflow.go`); the core keeps
+  only the text of the request mode and the Goal section of an iteration
+  without a provider. The module commits the Goal reconcile before it calls
+  the core to close letters.
+- `mail.tidy` closes the agent's stale task notices and answers how many it
+  closed.
+
+A preparation that fails is answered `500 internal` with the error's own text,
+for example `read current agent goal: sql: no rows in result set`, so the
+core's error names the hook, the module and the cause. What the loop does with
+the answer and with a failure is described in
+[The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus).
 
 ## Gateway
 
@@ -1359,8 +1385,10 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   (disabled, removed or modules off) and `503` while it crashed or restarts.
 - Agent scripts are a module process. The task operator routes, the task event
   stream and the task tool route are served by the embedded module `tasks`;
-  the rest of Native Tasks (its tables, workers and budget rules), Goal,
-  workflows and workflow images, and the loop's use of tasks are core code;
+  the rest of Native Tasks (its tables, workers and budget rules), the Goal
+  reconciler, workflows and workflow images, and the loop's Goal bookkeeping
+  at the end of an iteration are core code; the iteration's focus, lease
+  labels and Goal text come from the module through `iteration.prepare`, and
   the task letters go through the module API. Assessments, metrics, Stores,
   Compose and onboarding are part of the core, and Telegram is a protocol 1
   plugin.

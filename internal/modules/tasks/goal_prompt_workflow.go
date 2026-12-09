@@ -13,11 +13,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-// This file is a copy of internal/loop/workflow_goal.go (the Goal block of a
-// workflow task and its adapter over the task service), kept byte for byte
-// in its output until the loop asks the module for the Goal and its original
-// is deleted. Only the names are unexported, the image store is the
-// InstructionFiles interface, and store.ParseInputTime is parseInputTime.
+// The Goal block of a workflow task and its adapter over the task service.
+// The code moved from the loop in this change with the same output byte for
+// byte; the golden files under testdata/prepare pin it. The image store is
+// the InstructionFiles interface.
 
 // workflowGoal is everything the Goal block shows for a workflow task.
 type workflowGoal struct {

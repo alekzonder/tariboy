@@ -122,12 +122,15 @@ After a `harness_error` iteration, the end closes only the Goal letters. The
 
 #### The iteration task
 
-One iteration works one task: the iteration task. The prompt letters, the Goal
-block and the AI proxy attribution all use this task. The task of a letter is
-the `task_key` value in its `data`. A letter without `task_key` is about no
-task.
+One iteration works one task: the iteration task. The embedded `tasks` module
+chooses it when the daemon asks the hook `iteration.prepare` (see
+[The iteration focus](#the-iteration-focus)), and the daemon keeps it as the
+iteration's focus. The prompt letters, the Goal block and the AI proxy
+attribution all use this task. The task of a letter is the `task_key` value in
+its `data` when that value is a string. A letter without a string `task_key`
+is about no task.
 
-Before the prompt is assembled, the runner selects the iteration task in this
+Before the prompt is assembled, the module selects the iteration task in this
 order:
 
 1. If the agent has a Goal and the Goal has open letters, the iteration task is
@@ -156,11 +159,13 @@ The Goal block depends on the iteration task:
 - If the letters are about no task, the mode is `request`.
 
 The proxy token gets `task_id`, the iteration task, and `epic_id`, the root of
-its tree. For a task that is not a Goal, the daemon reads the task as the
-customer. If the daemon cannot read it, the iteration runs without attribution
-and the daemon logs a warning with the agent, the key and the error. If the
-daemon cannot read the open letters, the iteration task is the Goal and the
-prompt shows every open letter, as before.
+its tree. For a task that is not a Goal, the module reads the task as the
+customer. If the module cannot read it, the iteration runs without attribution
+and the module logs a warning with the agent, the key and the error. A parent
+cycle above the task, or another error of the walk to the root, fails the
+preparation. If the daemon cannot read the open letters, the module closes the
+stale notices by reading the letters itself, the iteration task is the Goal,
+and the prompt shows every open letter.
 
 The end of the iteration reports the iteration task as its Goal task key. So
 the closing of task notices and the idle count use the iteration task. An
@@ -170,6 +175,78 @@ iteration. It waits for an iteration of its task.
 The daemon does not read a task key from the letter subject. A sender that
 writes about a task sets `task_key`, for example
 `tmail send --data '{"task_key":"DEV-12"}'`.
+
+#### The iteration focus
+
+The daemon prepares an iteration in this order: it checks the iteration's
+image identity, asks `iteration.prepare`, writes the prompt, resolves the
+harness, and mints the AI lease. To ask the hook, the runner reads the agent's
+open letters in render order and sends at most the first 500 of them, each
+with its `id`, `kind`, `from` and `data`; when more are open, it logs
+`open letters cut for iteration.prepare` at debug level. The module reads the
+Goal (the reconcile commits its result), closes the stale notices among the
+letters, chooses the iteration task, resolves the lease labels, and builds two
+prompt texts. The request and the answer are described in
+[Hooks](/docs/architecture/modules#hooks).
+
+The daemon keeps the answer in memory for the iteration and uses it as
+follows:
+
+- **Letters.** With `letters_by_focus`, the prompt shows only the open letters
+  whose `data.task_key` equals the focus key; the daemon selects them by key
+  when it renders, so a letter about that task that arrived after the request
+  is shown too, and a letter about another task stays open. Without it, every
+  open letter is shown.
+- **Lease labels.** `task_id` and `epic_id` go onto the iteration's AI lease.
+- **Slots.** `FormatTaskProcessingOrder` places the slot `mode` after the mode
+  name in the mode line and the slot `goal` under `## Goal`. The daemon writes
+  a slot's text as it is: it never renders it as a template, so a task title
+  that contains `[runtime: goal]` or a `## Goal` line appears literally.
+  Unknown slot names are ignored.
+- **Focus key.** The key is recorded as the iteration's Goal read: the instant
+  mail filter and the end of the iteration use it.
+
+A mode name the core does not know is written with the module's text. An
+answer with an empty mode fails the preparation with
+`iteration mode is not set`.
+
+When the hook fails (the module answers an error, does not answer within the
+limit, or its process is not running), the preparation fails before the
+prompt is written and before the AI lease is minted. The iteration row ends as
+`harness_error`, and the engine logs `iteration runner failed` with an error
+that names the hook and the module, for example
+`prepare iteration: module tasks hook iteration.prepare: module hook iteration.prepare returned 500: internal: read current agent goal: ...`,
+or `... context deadline exceeded` after the limit, or `... plugin not running`.
+While the agent has open letters, the message wake starts the next attempt
+with its backoff (30 seconds, doubled up to 10 minutes). The same applies to a
+failure of the lease labels, a parent cycle or an error of the walk to the
+root: the preparation now fails before the prompt is written, and the end of
+the iteration is recorded with an empty Goal key, as for any failed Goal read,
+so the iteration's Goal letter stays open. Before, the Goal was read first, the
+labels failed after the prompt was written, and the end closed the Goal letter
+for a later send.
+
+When no module provides `iteration.prepare`, and for an agent on a `bare`
+image, the hook is not called and the core's defaults apply: mode `request`
+with the core's request text, the Goal section
+`No goal selected for this iteration.`, no focus, every open letter, no lease
+labels, and no Goal read recorded for the iteration. The daemon registers the
+embedded `tasks` module before it starts the agents' loops, so the first
+iteration after a start already has its provider. In those first iterations
+the module API may not listen yet: the module's close of stale notices then
+fails, is logged at debug level, and the notices stay in the choice.
+
+The runner bounds the call by 30 seconds (`modproto.IterationPrepareTimeout`),
+the same limit the plugin host applies to the hook; it keeps its own bound so
+that it does not depend on the host's.
+
+Before the engine counts an agent's open letters to decide whether they need
+an iteration (the message peek), the daemon calls the hook `mail.tidy`, bounded
+by 10 seconds; the `tasks` module closes the agent's stale task notices (see
+[Task notifications](/docs/architecture/messaging#task-notifications)). A
+failure is logged as `tidy mail`, at debug level when the module is not
+running and as a warning otherwise, and the letters are counted as they are.
+Without a provider the peek only counts.
 
 #### Redelivery after a failed iteration
 
@@ -235,8 +312,9 @@ decides again from the newest iteration, so one failure gives one new
 iteration. The engine retry stays in memory and writes no event.
 
 Every non-bare agent receives daemon-owned Goal guidance inside **Task Processing
-Order**, regardless of image plugins or runtime entries. The guidance has two
-forms, chosen by the selected task.
+Order**, regardless of image plugins or runtime entries. The `tasks` module
+builds it and sends it as the slot `goal`. The guidance has two forms, chosen by
+the selected task.
 
 - **Flexible task** (a queue with no workflow): the block tells the agent to work
   through the Native Task workflow, wait for a recorded customer answer while in
@@ -283,9 +361,11 @@ line is the same for all images and does not depend on the image template:
 | `flexible` | A Goal task is selected and its row has no workflow digest | ``Iteration mode: `flexible`. The goal task has no workflow: your image instructions set the process.`` |
 | `request` | No Goal task is selected for the iteration task (see [The iteration task](#the-iteration-task)) | ``Iteration mode: `request`. No goal task is selected: work from the one-shot instruction or the messages.`` |
 
-One function, `loop.IterationModeFor`, computes the mode from the selected
-task row alone. The runner and the prompt preview both call it, for schema v1
-and schema v2 images. If the workflow data of a workflow task cannot be
+The `tasks` module computes the mode from the selected task row alone and
+sends its name and its text, the slot `mode`. The core knows one mode, the
+request mode, and its text, which it uses when the module sends none. The
+runner and the prompt preview use the answer the same way for schema v1 and
+schema v2 images. If the workflow data of a workflow task cannot be
 loaded, the mode stays `workflow`. In that case the Goal subsection shows the
 fallback note to run `ttasks workflow get KEY`. A prompt built without a known
 mode fails with the error `iteration mode is not set`, and the iteration does
@@ -300,10 +380,17 @@ requests before notices, followed by the standing instruction to answer each
 request with `tmail reply`; see [Mail](/docs/reference/mail#the-prompt-block).
 Bare sessions still receive no prompt.
 
-The operator prompt preview uses the same grouping, Goal selection, and
-iteration mode line. It
+The operator prompt preview uses the same grouping and iteration mode line. It
 keeps placeholders for messages and the one-shot supplied at execution time;
-viewing the preview does not render letters or increment their attempts.
+viewing the preview does not render letters or increment their attempts. The
+preview (`prompt.get`) asks `iteration.prepare` with `dry_run`: the request
+carries no iteration and no letters, the module computes the Goal reconcile
+without committing it, chooses no letter task and resolves no labels, and
+writes nothing. The preview therefore shows the Goal the next iteration gets
+when no letter chooses another task, and `agents.current_goal_task_key`, the
+mail and the task tables stay as they were. Before, the preview stored the
+result of the Goal reconcile as a real iteration does. A failure of the hook
+fails the preview with the hook's error.
 
 ## Harness environment and preflight
 

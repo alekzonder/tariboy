@@ -206,7 +206,7 @@ type prepareEnv struct {
 	log    *slog.Logger
 }
 
-func newPrepareEnv(t *testing.T) *prepareEnv {
+func newPrepareEnv(t testing.TB) *prepareEnv {
 	t.Helper()
 	st := storetest.Open(t)
 	clock := func() time.Time { return prepareAt }
@@ -251,7 +251,7 @@ func newPrepareEnv(t *testing.T) *prepareEnv {
 }
 
 // publish publishes a workflow image from its Workflowfile and files.
-func (e *prepareEnv) publish(t *testing.T, workflowfileText string, files map[string]string) {
+func (e *prepareEnv) publish(t testing.TB, workflowfileText string, files map[string]string) {
 	t.Helper()
 	src := t.TempDir()
 	files["Workflowfile.yaml"] = workflowfileText
@@ -275,7 +275,7 @@ func (e *prepareEnv) publish(t *testing.T, workflowfileText string, files map[st
 
 // task creates a task in queue with in and gives it key, so the golden texts
 // do not depend on the random keys of the service.
-func (e *prepareEnv) task(t *testing.T, key string, in tasks.CreateTaskInput) tasks.Task {
+func (e *prepareEnv) task(t testing.TB, key string, in tasks.CreateTaskInput) tasks.Task {
 	t.Helper()
 	in.Queue, _, _ = strings.Cut(key, "-")
 	created, err := e.svc.CreateTask(context.Background(), tasks.CustomerActor("customer"), in)
@@ -291,7 +291,7 @@ func (e *prepareEnv) task(t *testing.T, key string, in tasks.CreateTaskInput) ta
 }
 
 // workflowTask creates a workflow task with key, held by dev-1.
-func (e *prepareEnv) workflowTask(t *testing.T, key, title, description string) tasks.Task {
+func (e *prepareEnv) workflowTask(t testing.TB, key, title, description string) tasks.Task {
 	t.Helper()
 	task := e.task(t, key, tasks.CreateTaskInput{Title: title, Description: description})
 	if task.Assignee != "agent:"+prepareAgent || task.WorkflowDigest == "" {
@@ -300,7 +300,7 @@ func (e *prepareEnv) workflowTask(t *testing.T, key, title, description string) 
 	return task
 }
 
-func (e *prepareEnv) exec(t *testing.T, query string, args ...any) {
+func (e *prepareEnv) exec(t testing.TB, query string, args ...any) {
 	t.Helper()
 	if _, err := e.st.DB.Exec(query, args...); err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func (e *prepareEnv) exec(t *testing.T, query string, args ...any) {
 }
 
 // send sends a letter of kind about key ("" for no task) to dev-1.
-func (e *prepareEnv) send(t *testing.T, kind, key string) mail.Letter {
+func (e *prepareEnv) send(t testing.TB, kind, key string) mail.Letter {
 	t.Helper()
 	l := mail.Letter{From: "user:customer", To: "agent:" + prepareAgent, Kind: kind, Subject: kind + " " + key, Body: "about " + key}
 	if key != "" {
@@ -401,7 +401,8 @@ func TestPrepareKeepsTheLettersWhenTheCoreIsUnreachable(t *testing.T) {
 	}
 }
 
-// A Goal that cannot be read fails the preparation with the loop's wording.
+// A Goal that cannot be read fails the preparation with the wording the
+// loop's error had.
 func TestPrepareFailsWhenTheGoalCannotBeRead(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)

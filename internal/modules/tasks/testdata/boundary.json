@@ -42,7 +42,6 @@
     "internal/loop -> internal/tasks",
     "internal/maintenance -> internal/tasks",
     "internal/registry -> internal/tasks",
-    "internal/registry -> internal/workflowimage",
     "internal/stores -> internal/workflowfile"
   ],
   "sql": [

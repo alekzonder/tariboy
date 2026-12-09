@@ -1,7 +1,7 @@
 package tasksmodule
 
-// The tests of internal/loop/workflow_goal_test.go, ported with the code
-// they test (goal_prompt_workflow.go).
+// The tests of the Goal block of a workflow task (goal_prompt_workflow.go);
+// they moved from the loop with the code in this change.
 
 import (
 	"context"

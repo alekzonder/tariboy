@@ -4,14 +4,13 @@ package tasksmodule
 // asks Preparer.Prepare and renders the "Task Processing Order" block the
 // loop writes with its answer: loop.FormatTaskProcessingOrder with the mode,
 // the mode slot and the Goal slot. The block must equal
-// testdata/prepare/<case>.golden. The files were written from the loop's own
-// code before the loop asked the hook, so they hold the prompt texts agents
-// got then; a change of the module or of the loop's formatter that alters a
-// byte fails here.
+// testdata/prepare/<case>.golden. The files were written from the loop's
+// code before the texts moved to the module, so they hold the prompt texts
+// agents got then; a change of the module or of the loop's formatter that
+// alters a byte fails here.
 //
-// The task choice and the lease labels have no function of the loop to call
-// from outside it, so they are checked against expectations ported from the
-// loop's tests.
+// The task choice and the lease labels are checked against expectations that
+// moved from the loop's tests in this change.
 
 import (
 	"context"
@@ -230,7 +229,7 @@ func TestPrepareMatchesTheGoldenBlocks(t *testing.T) {
 	}
 }
 
-// The table of TestChooseIterationTask (internal/loop/iteration_task_test.go):
+// The task choice, a table that moved from the loop's tests in this change:
 // the Goal while it has letters or no letter is open, otherwise the task of
 // the first letter ("" is a letter about no task). The letters are of no
 // stale kind, about tasks that do not exist.
@@ -271,8 +270,7 @@ func TestPrepareChoosesTheIterationTask(t *testing.T) {
 	}
 }
 
-// TestRunAttributesTokenToCurrentGoal (internal/loop/runner_test.go): a Goal
-// with a parent is labelled with its root.
+// A Goal with a parent is labelled with its root.
 func TestPrepareLabelsTheGoalWithItsRoot(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)
@@ -378,8 +376,8 @@ func TestPrepareLabelsAPartialWalkWithTheLastReadAncestor(t *testing.T) {
 	assertPartialAttributionWarning(t, logs.String(), prepareAgent, "SUPER-3", "SUPER-2", "storage down")
 }
 
-// A parent cycle under the Goal fails the preparation with the loop's
-// wording; under a letter task as well (TestRunStopsOnAParentCycleOfALetterTask).
+// A parent cycle under the Goal fails the preparation with the wording the
+// loop's error had; under a letter task as well.
 func TestPrepareFailsOnAParentCycle(t *testing.T) {
 	t.Parallel()
 	cycle := map[string]tasks.Task{

@@ -592,14 +592,22 @@ func TestTidyMailLogLevels(t *testing.T) {
 	} {
 		var logs lockedBuffer
 		var asked []string
-		m := &Manager{cfg: ManagerConfig{Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}}
+		ml := newTestMail(storetest.Open(t), "smoke")
+		if _, err := ml.Send(mail.Letter{From: "user:customer", To: "agent:smoke", Body: "hi", NeedsReply: true}); err != nil {
+			t.Fatal(err)
+		}
+		m := &Manager{cfg: ManagerConfig{Mail: ml,
+			Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}}
 		if tt.tidy != nil {
 			m.cfg.TidyMail = func(ctx context.Context, agentName string) (bool, error) {
 				asked = append(asked, agentName)
 				return tt.tidy(ctx, agentName)
 			}
 		}
-		m.tidyMail("smoke")
+		// Whatever mail.tidy answers, the peek still counts the open letter.
+		if pending, err := m.peekMessages("smoke"); err != nil || !pending {
+			t.Errorf("%s: peek = %v, %v; want the pending letter", tt.name, pending, err)
+		}
 		got := strings.TrimSpace(logs.String())
 		if tt.wantLog == "" && got != "" || tt.wantLog != "" && (strings.Contains(got, "\n") || !strings.Contains(got, tt.wantLog) || !strings.Contains(got, "agent=smoke")) {
 			t.Errorf("%s: log = %q; want %q", tt.name, got, tt.wantLog)

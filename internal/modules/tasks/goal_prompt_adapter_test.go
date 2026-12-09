@@ -1,7 +1,8 @@
 package tasksmodule
 
-// The tests of internal/loop/workflow_goal_adapter_test.go, ported with the
-// code they test (taskWorkflowGoals in goal_prompt_workflow.go).
+// The tests of the adapter over the task service (taskWorkflowGoals in
+// goal_prompt_workflow.go); they moved from the loop with the code in this
+// change.
 
 import (
 	"context"

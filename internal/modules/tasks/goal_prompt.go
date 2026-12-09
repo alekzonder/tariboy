@@ -8,15 +8,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-// The texts of the two prompt slots the module fills, copied from the loop
-// until the loop asks the module for them and its originals are deleted:
-// the mode decision and texts (internal/loop/iteration_mode.go), the
-// flexible Goal and the guidance (FormatRuntimeGoal and
-// FormatRuntimeGoalGuidance, internal/loop/prompt_v2.go), the letter-task Goal
-// (letterTaskGoal, internal/loop/iteration_task.go) and the part of
-// FormatTaskProcessingOrder that turns a Goal text into the text under
-// "## Goal". Their output must stay byte for byte what the loop writes: the
-// golden files under testdata/prepare pin it.
+// The texts of the two prompt slots the module fills: the mode decision and
+// the mode texts, the flexible Goal with its guidance, the Goal of a letter
+// task, and the text under "## Goal" that the loop's
+// FormatTaskProcessingOrder places as the goal slot. They moved from the loop
+// in this change; their output is byte for byte what the loop wrote before,
+// and the golden files under testdata/prepare pin it.
 
 // The modes of an iteration with a focus; modproto.ModeRequest is the mode
 // without one.
