@@ -43,6 +43,7 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 	if err := h.cfg.Store.SetEnabled(name, false); err != nil {
 		return nil, err
 	}
+	h.rebuildMailKinds()
 	if err := h.writeDisabledMarker(name); err != nil {
 		return nil, err
 	}
@@ -75,6 +76,7 @@ func (h *Host) Enable(name string) (map[string]any, error) {
 	if err := h.cfg.Store.SetEnabled(name, true); err != nil {
 		return nil, err
 	}
+	h.rebuildMailKinds()
 	rec.Enabled = true
 	if err := h.Start(rec); err != nil && !errors.Is(err, ErrModulesOff) {
 		return nil, err

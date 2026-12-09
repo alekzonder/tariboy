@@ -1,45 +1,92 @@
 package plugins
 
-import "github.com/alekzonder/tariboy/internal/modproto"
+import (
+	"sync/atomic"
 
-// MailKindRule returns the rule a running or enabled module declares for kind:
-// the mail.kinds entry of an embedded module, or else of an installed and
-// enabled protocol 2 module. ok is false when no such module declares kind.
-// The rules are read from the manifests on every call; nothing stores them.
-// An embedded module answers first: it is part of the core, and an installed
-// module that declares the same kind could only predate it.
-func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool) {
-	for _, e := range h.embeddedModules() {
-		if k, ok := e.manifest.Mail.kind(kind); ok {
-			return k, true
-		}
-	}
-	recs, err := h.cfg.Store.List()
-	if err != nil {
-		h.cfg.Log.Warn("mail kind rule: list modules", "kind", kind, "err", err)
-		return modproto.MailKind{}, false
-	}
-	for _, rec := range recs {
-		if !rec.Enabled || h.isEmbedded(rec.Name) {
-			continue
-		}
-		m, ok := h.moduleManifest(rec)
-		if !ok {
-			continue
-		}
-		if k, ok := m.Mail.kind(kind); ok {
-			return k, true
-		}
-	}
-	return modproto.MailKind{}, false
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// mailKindSnapshot is the immutable set of kind rules the host answers from.
+// gen orders the rebuilds: a rebuild publishes only over an older snapshot.
+type mailKindSnapshot struct {
+	gen   uint64
+	kinds map[string]modproto.MailKind
 }
 
-// kind returns the mail.kinds entry of kind.
-func (c MailCaps) kind(kind string) (modproto.MailKind, bool) {
-	for _, k := range c.Kinds {
-		if k.Kind == kind {
-			return k, true
+// mailKinds is the kind rules of the host: the snapshot MailKindRule reads
+// and the generation counter of its rebuilds. It takes no lock.
+type mailKinds struct {
+	gen  atomic.Uint64
+	snap atomic.Pointer[mailKindSnapshot]
+}
+
+// MailKindRule returns the mail.kinds entry for kind of a registered embedded
+// module (running, down or stopped by StopEmbedded) or, when none declares it,
+// of an installed and enabled protocol 2 module. ok is false when no such
+// module declares kind. An embedded module wins: it is part of the core, and
+// an installed module that declares the same kind could only predate it.
+//
+// It answers from an in-memory snapshot of the manifests and touches neither
+// the store nor the disk, so any goroutine may call it, also one that holds a
+// transaction. The snapshot is rebuilt whenever the module set changes; no
+// table stores it.
+func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool) {
+	snap := h.mailKinds.snap.Load()
+	if snap == nil {
+		return modproto.MailKind{}, false
+	}
+	k, ok := snap.kinds[kind]
+	return k, ok
+}
+
+// rebuildMailKinds reads the kind rules of the enabled installed modules and
+// the registered embedded modules again and publishes them. The caller holds
+// no host lock. A manifest that cannot be read is logged and skipped; a store
+// that cannot be listed keeps the previous snapshot.
+func (h *Host) rebuildMailKinds() {
+	if h.cfg.Store == nil {
+		return
+	}
+	gen := h.mailKinds.gen.Add(1)
+	recs, err := h.cfg.Store.List()
+	if err != nil {
+		h.cfg.Log.Warn("mail kind rules not rebuilt: list modules", "err", err)
+		return
+	}
+	kinds := map[string]modproto.MailKind{}
+	for _, rec := range recs {
+		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
+			continue
+		}
+		m, err := LoadManifest(h.packageDir(rec))
+		if err != nil {
+			h.cfg.Log.Warn("module manifest unreadable", "plugin", rec.Name, "err", err)
+			continue
+		}
+		for _, k := range m.Mail.Kinds {
+			if _, taken := kinds[k.Kind]; !taken {
+				kinds[k.Kind] = k
+			}
 		}
 	}
-	return modproto.MailKind{}, false
+	for _, e := range h.embeddedModules() {
+		for _, k := range e.manifest.Mail.Kinds {
+			kinds[k.Kind] = k
+		}
+	}
+	h.mailKinds.publish(&mailKindSnapshot{gen: gen, kinds: kinds})
+}
+
+// publish stores next unless a rebuild that began later already published:
+// that one read the module set after every change next saw.
+func (mk *mailKinds) publish(next *mailKindSnapshot) {
+	for {
+		cur := mk.snap.Load()
+		if cur != nil && cur.gen > next.gen {
+			return
+		}
+		if mk.snap.CompareAndSwap(cur, next) {
+			return
+		}
+	}
 }

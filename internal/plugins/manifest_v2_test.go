@@ -361,9 +361,13 @@ func TestValidateV2MailKindsAndSchemes(t *testing.T) {
 		"schemes": func(m *Manifest) { m.Mail.AddressSchemes = []string{"tickets"} },
 	} {
 		m, _ := ParseManifest([]byte(goodManifest))
+		if err := m.Validate(); err != nil {
+			t.Fatalf("protocol 1 base manifest rejected: %v", err)
+		}
 		mutate(&m)
-		if err := m.Validate(); err == nil {
-			t.Errorf("protocol 1 with %s: accepted", name)
+		err := m.Validate()
+		if err == nil || !strings.Contains(err.Error(), "declares protocol_version 1 but has protocol 2 sections") {
+			t.Errorf("protocol 1 with %s: error = %v, want the protocol 2 sections refusal", name, err)
 		}
 	}
 }

@@ -67,6 +67,9 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	if err != nil {
 		return EmbeddedEnv{}, err
 	}
+	// The entry is in the table, or dropped again on failure: the kind
+	// rules follow either way.
+	defer h.rebuildMailKinds()
 	env, err := h.prepareEmbedded(e)
 	if err != nil {
 		h.dropEmbedded(e)
