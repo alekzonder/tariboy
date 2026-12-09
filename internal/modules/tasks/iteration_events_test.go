@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,15 +22,18 @@ import (
 // scriptedEvents is a core whose event log the test writes. A read after a
 // cursor below first-1 answers cursor_expired; fail is the error of the next
 // read, once. A read with a wait and nothing to return waits a little, as
-// the long poll does.
+// the long poll does. With drainOnly, a read with a wait (Run's) returns
+// nothing, so only a drain applies the events; waitReads counts those reads.
 type scriptedEvents struct {
 	modkit.Core
-	mu     sync.Mutex
-	log    []modproto.Event
-	first  int64
-	fail   error
-	reads  int
-	afters []int64
+	mu        sync.Mutex
+	log       []modproto.Event
+	first     int64
+	fail      error
+	reads     int
+	afters    []int64
+	drainOnly bool
+	waitReads int
 }
 
 func (c *scriptedEvents) add(events ...modproto.Event) {
@@ -65,6 +69,12 @@ func (c *scriptedEvents) Events(ctx context.Context, after int64, _ []string, wa
 	for _, e := range c.log {
 		if e.Seq > after && e.Seq >= c.first {
 			out = append(out, e)
+		}
+	}
+	if wait > 0 {
+		c.waitReads++
+		if c.drainOnly {
+			out = nil
 		}
 	}
 	c.mu.Unlock()
@@ -543,32 +553,243 @@ func TestIterationEventsDrainWaitsForTheReaderWithinItsContext(t *testing.T) {
 	}
 }
 
-// TestIterationEventsDrainStopsInsideEnd: when the drain's context ends
-// while an end is recorded, Drain returns the context's error, the event is
-// not saved, and the next Drain applies it again from the start.
-func TestIterationEventsDrainStopsInsideEnd(t *testing.T) {
+// holdCompleted makes the first Completed of p wait, after it is recorded,
+// until release is closed; entered is closed when it starts to wait.
+func holdCompleted(r *iterationRecorder, p *IterationEvents) (entered, release chan struct{}) {
+	entered, release = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	p.Completed = func(agent, iterationID string) {
+		r.note("completed " + agent + " " + iterationID)
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	return entered, release
+}
+
+// drainWithin runs p.Drain(ctx) and returns its error; a drain that has not
+// returned after five seconds fails the test, after release is closed so the
+// held callback ends.
+func drainWithin(ctx context.Context, t *testing.T, p *IterationEvents, release chan struct{}) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- p.Drain(ctx) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("Drain did not return at its deadline")
+		return nil
+	}
+}
+
+// TestIterationEventsADrainReturnsAtItsDeadline: a drain that is itself the
+// applier and is held inside Completed returns at its deadline with an error
+// wrapping it; the application goes on in the background, applies the held
+// event once, saves the cursor past it and applies the following events in
+// order; once it has ended, no goroutine is left behind.
+//
+// Not parallel: it compares the number of goroutines of the process.
+func TestIterationEventsADrainReturnsAtItsDeadline(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	core := &scriptedEvents{}
+	core.add(finished("dev-1", "it-1", "", "completed"), finished("dev-2", "it-2", "", "completed"),
+		changed("dev-1", modproto.ChangedStop))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	p, _ := r.reader(core, cursor)
+	entered, release := holdCompleted(r, p)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	err := drainWithin(ctx, t, p, release)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		close(release)
+		t.Fatalf("Drain = %v; want an error wrapping the deadline", err)
+	}
+	<-entered
+	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "completed dev-1 it-1"}) {
+		close(release)
+		t.Fatalf("calls at the deadline = %q; want the held end only", calls)
+	}
+	if seq, _ := cursor.state(); seq != 0 {
+		close(release)
+		t.Fatalf("cursor at the deadline = %d; want 0: the held event is not applied yet", seq)
+	}
+	close(release)
+	if !testutil.WaitFor(5*time.Second, func() bool { seq, _ := cursor.state(); return seq == 3 }) {
+		seq, _ := cursor.state()
+		t.Fatalf("cursor = %d; want 3 after the background application", seq)
+	}
+	want := []string{"end it-1", "completed dev-1 it-1", "end it-2", "completed dev-2 it-2", "changed"}
+	if calls, _ := r.snapshot(); !slices.Equal(calls, want) {
+		t.Fatalf("calls = %q; want %q, each event once and in order", calls, want)
+	}
+	if _, saves := cursor.state(); !slices.Equal(saves, []int64{1, 2, 3}) {
+		t.Fatalf("saves = %v; want 1, 2, 3", saves)
+	}
+	drain(t, p)
+	if !testutil.WaitFor(5*time.Second, func() bool { return runtime.NumGoroutine() <= baseline }) {
+		t.Fatalf("goroutines = %d; want at most %d once the application ended", runtime.NumGoroutine(), baseline)
+	}
+}
+
+// TestIterationEventsADrainWaitsForABackgroundApplication: while the
+// application an earlier drain left in the background holds the reader, a
+// second drain returns its lock-wait error at its own deadline and applies
+// nothing, and Run, started meanwhile, applies no event a second time.
+func TestIterationEventsADrainWaitsForABackgroundApplication(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(finished("dev-1", "it-1", "", "completed"), finished("dev-1", "it-2", "", "completed"))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	p, _ := r.reader(core, cursor)
+	entered, release := holdCompleted(r, p)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := drainWithin(ctx, t, p, release); !errors.Is(err, context.DeadlineExceeded) {
+		close(release)
+		t.Fatalf("first Drain = %v; want the deadline", err)
+	}
+	<-entered
+	runCtx, stop := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() { ran <- p.Run(runCtx) }()
+	second, cancelSecond := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancelSecond()
+	err := drainWithin(second, t, p, release)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for the iteration events reader") {
+		close(release)
+		t.Fatalf("second Drain = %v; want the lock wait's deadline", err)
+	}
+	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "completed dev-1 it-1"}) {
+		close(release)
+		t.Fatalf("calls = %q; want only the held application's", calls)
+	}
+	close(release)
+	core.add(finished("dev-1", "it-3", "", "completed"))
+	if !testutil.WaitFor(5*time.Second, func() bool { seq, _ := cursor.state(); return seq == 3 }) {
+		seq, _ := cursor.state()
+		t.Fatalf("cursor = %d; want 3", seq)
+	}
+	stop()
+	if err := <-ran; err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	want := []string{"end it-1", "completed dev-1 it-1", "end it-2", "completed dev-1 it-2", "end it-3", "completed dev-1 it-3"}
+	if calls, _ := r.snapshot(); !slices.Equal(calls, want) {
+		t.Fatalf("calls = %q; want %q, each event once", calls, want)
+	}
+}
+
+// TestIterationEventsADrainDoesNotInterruptEnd: the deadline of the drain
+// that started an application does not interrupt End; the application ends
+// with its event applied once and saved.
+func TestIterationEventsADrainDoesNotInterruptEnd(t *testing.T) {
 	t.Parallel()
 	core := &scriptedEvents{}
 	core.add(finished("dev-1", "it-1", "DEV-1", "completed"))
 	cursor := newMemCursor()
-	ctx, cancel := context.WithCancel(context.Background())
 	r := &iterationRecorder{}
+	release := make(chan struct{})
 	r.endErr = func(tasks.IterationEnd) error {
-		cancel()
-		return context.Canceled
+		<-release
+		return nil
 	}
 	p, _ := r.reader(core, cursor)
-	if err := p.Drain(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Drain = %v; want the context's error", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := drainWithin(ctx, t, p, release); !errors.Is(err, context.DeadlineExceeded) {
+		close(release)
+		t.Fatalf("Drain = %v; want the deadline", err)
 	}
+	close(release)
+	if !testutil.WaitFor(5*time.Second, func() bool { seq, _ := cursor.state(); return seq == 1 }) {
+		seq, _ := cursor.state()
+		t.Fatalf("cursor = %d; want 1", seq)
+	}
+	drain(t, p)
+	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "completed dev-1 it-1"}) {
+		t.Fatalf("calls = %q; want the end applied once", calls)
+	}
+}
+
+// TestIterationEventsTheReaderLifetimeEndsInsideEnd: a drain's application
+// runs under the context Run was started with, not under the drain's. When
+// that context ends while End records the end, the event is not saved, a new
+// reader over the same cursor applies it again, and with the real task
+// service the visit counts one idle iteration.
+func TestIterationEventsTheReaderLifetimeEndsInsideEnd(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	task := e.workflowTask(t, "DEV-1", "Build", "")
+	core := &scriptedEvents{drainOnly: true}
+	cursor := newMemCursor()
+	entered, returned := make(chan struct{}), make(chan struct{})
+	var ends int
+	var mu sync.Mutex
+	newReader := func() *IterationEvents {
+		return &IterationEvents{Core: core, Cursor: cursor, Log: e.log,
+			End: func(ctx context.Context, end tasks.IterationEnd) error {
+				mu.Lock()
+				ends++
+				first := ends == 1
+				mu.Unlock()
+				err := e.svc.RecordIterationEnd(ctx, end)
+				if !first {
+					return err
+				}
+				close(entered)
+				<-ctx.Done()
+				close(returned)
+				return ctx.Err()
+			}}
+	}
+	p := newReader()
+	lifetime, stop := context.WithCancel(context.Background())
+	defer stop()
+	ran := make(chan error, 1)
+	go func() { ran <- p.Run(lifetime) }()
+	if !testutil.WaitFor(5*time.Second, func() bool { core.mu.Lock(); defer core.mu.Unlock(); return core.waitReads > 0 }) {
+		t.Fatal("Run did not start to follow the log")
+	}
+	core.add(modproto.Event{Type: modproto.EventIterationFinished, Agent: prepareAgent, Data: map[string]any{
+		"iteration": "it-1", "focus_key": task.Key, "prepared_at": prepareAt.Add(time.Minute).Format(time.RFC3339Nano),
+		"finished_at": store.FormatTime(prepareAt.Add(2 * time.Minute)), "status": "completed"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := p.Drain(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Drain = %v; want the deadline", err)
+	}
+	<-entered
+	select {
+	case <-returned:
+		t.Fatal("End saw the drain's deadline; want the reader's lifetime")
+	case <-time.After(50 * time.Millisecond):
+	}
+	stop()
+	if err := <-ran; err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	<-returned
 	if seq, saves := cursor.state(); seq != 0 || len(saves) != 0 {
 		t.Fatalf("cursor = %d, saves %v; want nothing saved", seq, saves)
 	}
-	r.mu.Lock()
-	r.endErr = nil
-	r.mu.Unlock()
-	drain(t, p)
-	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "end it-1", "completed dev-1 it-1"}) {
-		t.Fatalf("calls = %q; want the interrupted end again, then the reconcile once", calls)
+	drain(t, newReader())
+	mu.Lock()
+	n := ends
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("End ran %d times; want the event applied again by the next reader", n)
+	}
+	var idle int
+	if err := e.st.DB.QueryRow(`SELECT idle_iterations FROM task_status_visits WHERE task_id = ? AND left_at = ''`,
+		task.ID).Scan(&idle); err != nil {
+		t.Fatal(err)
+	}
+	if idle != 1 {
+		t.Fatalf("idle iterations = %d; want one for one iteration applied twice", idle)
 	}
 }

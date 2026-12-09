@@ -155,6 +155,60 @@ func TestResolveNativeTaskAttributionUsesRealServiceAuthorization(t *testing.T) 
 	}
 }
 
+// TestResolveNativeTaskAttributionRefusesAFormerHolderOnly: a workflow
+// holder row lets an agent read its former task, never resolve it as a Goal;
+// a task the agent reads only as the ancestor of its own work resolves as it
+// always did. (The second half of the loop's
+// TestSetGoalRefusesATaskReadOnlyAsAFormerHolder, which the module's
+// goal_set tests do not keep.)
+func TestResolveNativeTaskAttributionRefusesAFormerHolderOnly(t *testing.T) {
+	t.Parallel()
+	state := storetest.Open(t)
+	service := tasks.NewService(state.DB, "customer", func() time.Time {
+		return time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
+	})
+	service.SetMailroom(newCoreMail(t, state, nil))
+	ctx := context.Background()
+	customer := tasks.CustomerActor("customer")
+	if _, err := service.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "SUPER", Name: "Super"}); err != nil {
+		t.Fatal(err)
+	}
+	root, err := service.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "SUPER", Title: "root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateTask(ctx, customer, tasks.CreateTaskInput{ParentKey: root.Key, Title: "child", Assignee: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	former, err := service.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "SUPER", Title: "former"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.DB.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, 'devs', 'worker', 'now')`,
+		former.ID); err != nil {
+		t.Fatal(err)
+	}
+	if detail, err := service.GetTask(ctx, tasks.AgentActor("worker"), former.Key); err != nil || detail.Task.Access != "context" ||
+		!detail.HolderReadOnly {
+		t.Fatalf("former holder read = %q (holder read-only %t), %v", detail.Task.Access, detail.HolderReadOnly, err)
+	}
+	if detail, err := service.GetTask(ctx, tasks.AgentActor("worker"), root.Key); err != nil || detail.Task.Access != "context" ||
+		detail.HolderReadOnly {
+		t.Fatalf("ancestor read = %q (holder read-only %t), %v", detail.Task.Access, detail.HolderReadOnly, err)
+	}
+
+	if _, err := resolveNativeTaskAttribution(ctx, service, "worker", former.Key); tasks.ErrorCode(err) != "not_found" {
+		t.Fatalf("former holder resolve error = %v; want not_found", err)
+	}
+	got, err := resolveNativeTaskAttribution(ctx, service, "worker", root.Key)
+	if err != nil {
+		t.Fatalf("ancestor context reader: %v", err)
+	}
+	if got.TaskID != root.Key || got.EpicID != root.Key || !got.EpicVisible {
+		t.Fatalf("attribution = %+v; want %s as its own visible root", got, root.Key)
+	}
+}
+
 // crossQueueGoal is a task tree whose root and parent live in queue ROOTQ and
 // whose leaf, assigned to agent, lives in queue WORKQ: the agent sees only the
 // leaf.

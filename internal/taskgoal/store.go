@@ -45,19 +45,23 @@ FROM tasks t
 LEFT JOIN tasks p ON p.id = t.parent_id` + tasks.TaskWorkflowJoin + `
 `
 
-type Store struct{ db *sql.DB }
+// Store reads and writes the agents' Goals. db is the write connection; read
+// is the store's read-only pool (basestore.Store.Reader), which Check uses.
+type Store struct{ db, read *sql.DB }
 
 // goalError is a Goal selection the agent must correct.
 func goalError(format string, args ...any) error {
 	return &tasks.Error{Status: http.StatusBadRequest, Code: "goal_failed", Msg: fmt.Sprintf(format, args...)}
 }
 
-func NewStore(s *basestore.Store) *Store { return &Store{db: s.DB} }
+func NewStore(s *basestore.Store) *Store { return &Store{db: s.DB, read: s.Reader()} }
 
 // Check validates the selection Set would make and writes nothing: it
 // answers every refusal of Set, in the same order and with the same error.
+// It reads in a read-only transaction of the read pool, so it never waits
+// for the write connection.
 func (s *Store) Check(agent, key string, now time.Time) (tasks.Task, error) {
-	tx, err := s.db.Begin()
+	tx, err := s.read.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, err
 	}

@@ -120,6 +120,39 @@ func TestCheckRefusesWhatSetRefuses(t *testing.T) {
 	}
 }
 
+// TestCheckDoesNotTakeTheWriteConnection: Check reads through the store's
+// read-only pool, so it answers while a transaction holds the one write
+// connection.
+func TestCheckDoesNotTakeTheWriteConnection(t *testing.T) {
+	t.Parallel()
+	s := goalStore(t, goalNow)
+	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	type answer struct {
+		task tasks.Task
+		err  error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		task, err := s.Check("worker", "T-1", goalNow)
+		done <- answer{task, err}
+	}()
+	select {
+	case a := <-done:
+		if a.err != nil || a.task.Key != "T-1" {
+			t.Fatalf("Check = %#v, %v; want T-1", a.task, a.err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = tx.Rollback()
+		<-done
+		t.Fatal("Check waited for the write connection")
+	}
+}
+
 // TestCheckWritesNothing: a selection Set would make passes Check, which
 // returns the task and leaves the stored Goal as it was; Set then stores it.
 func TestCheckWritesNothing(t *testing.T) {
