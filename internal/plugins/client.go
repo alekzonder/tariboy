@@ -26,7 +26,11 @@ func NewClient(socketPath string) *Client {
 		base: "http://plugin",
 		http: &http.Client{
 			Timeout: 2 * time.Second,
+			// Every call dials its own connection and closes it after the
+			// answer: callers build a Client per call, and an idle
+			// connection kept in a throwaway transport would never close.
 			Transport: &http.Transport{
+				DisableKeepAlives: true,
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 					var d net.Dialer
 					return d.DialContext(ctx, "unix", socketPath)
@@ -125,11 +129,16 @@ func (c *Client) doJSON(req *http.Request) (map[string]any, error) {
 // error text.
 const maxHookErrorBody = 4 << 10
 
+// maxHookAnswer bounds the answer of a hook the core reads: 16 MiB, the bound
+// the module API puts on a request body. A larger answer is an error.
+const maxHookAnswer = 16 << 20
+
 // Hook POSTs in as JSON to the module's /hooks/<name>. The answer is the API
 // envelope {"ok":true,"result":...}; its result is decoded into out (nil
 // skips the decode). A non-2xx answer is an error carrying the module's
-// message. Only ctx bounds the call: the client's default timeout does not
-// apply, because a hook may take up to its own limit.
+// message; an answer larger than maxHookAnswer is an error. Only ctx bounds
+// the call: the client's default timeout does not apply, because a hook may
+// take up to its own limit.
 func (c *Client) Hook(ctx context.Context, name string, in, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
@@ -163,10 +172,17 @@ func (c *Client) Hook(ctx context.Context, name string, in, out any) error {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHookAnswer+1))
+	if err != nil {
+		return fmt.Errorf("module hook %s answer: %w", name, err)
+	}
+	if len(raw) > maxHookAnswer {
+		return fmt.Errorf("module hook %s answer is larger than %d bytes", name, maxHookAnswer)
+	}
 	var envelope struct {
 		Result json.RawMessage `json:"result"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return fmt.Errorf("module hook %s answer: %w", name, err)
 	}
 	if len(envelope.Result) == 0 {
