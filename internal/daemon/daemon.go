@@ -100,6 +100,9 @@ type Options struct {
 	// handles an ai.limit.exhausted event of its limit; its error is the
 	// handler's.
 	budgetEventHook func(key string) error
+	// beforeLimitsSync, a test-only seam, runs before each sync of the
+	// task budget limits by the notification worker, with its context.
+	beforeLimitsSync func(context.Context)
 }
 
 // workflowIngressSignal is a level-triggered, coalescing wakeup of the
