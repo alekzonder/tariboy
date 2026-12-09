@@ -29,17 +29,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/harness"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // assembleRequestPrompt assembles a schema-v1 prompt in request mode.
 func assembleRequestPrompt(t *testing.T, p PromptParts) string {
 	t.Helper()
-	p.Mode = IterationModeRequest
+	p.Mode = modproto.ModeRequest
 	got, err := AssemblePrompt(p)
 	if err != nil {
 		t.Fatal(err)
@@ -685,25 +685,32 @@ func TestRunMintsAndRevokesToken(t *testing.T) {
 	}
 }
 
+// answerWith is a fake iteration.prepare that answers resp and counts its
+// calls in calls.
+func answerWith(resp modproto.IterationPrepareResponse, calls *int) func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+	return func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		*calls++
+		return resp, true, nil
+	}
+}
+
+// TestRunAttributesTokenToCurrentGoal: the labels of the answer go onto the
+// iteration's token, once.
 func TestRunAttributesTokenToCurrentGoal(t *testing.T) {
 	t.Parallel()
 	binder := &fakeBinder{base: "http://127.0.0.1:5555"}
 	r, ag, _, _ := newRunnerForProxyTest(t, binder)
-	goalReads := 0
-	r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) {
-		goalReads++
-		return tasks.Task{Key: "SUPER-3", ParentKey: "SUPER-1"}, true, nil
-	}
-	r.cfg.Tasks = &attributionTaskReader{tasks: map[string]tasks.Task{
-		"SUPER-1": {Key: "SUPER-1"},
-		"SUPER-3": {Key: "SUPER-3", ParentKey: "SUPER-1"},
-	}}
+	calls := 0
+	r.cfg.PrepareIteration = answerWith(modproto.IterationPrepareResponse{
+		Focus:  modproto.IterationFocus{Key: "SUPER-3", Mode: "flexible"},
+		Labels: modproto.IterationLabels{TaskID: "SUPER-3", EpicID: "SUPER-1"},
+	}, &calls)
 
 	if _, err := r.Run(context.Background(), ag, "manual", "alice-1", ""); err != nil {
 		t.Fatal(err)
 	}
-	if goalReads != 1 {
-		t.Fatalf("CurrentGoal reads = %d, want 1", goalReads)
+	if calls != 1 {
+		t.Fatalf("iteration.prepare calls = %d, want 1", calls)
 	}
 	if len(binder.updates) != 1 {
 		t.Fatalf("proxy attribution updates = %v, want one", binder.updates)
@@ -713,63 +720,15 @@ func TestRunAttributesTokenToCurrentGoal(t *testing.T) {
 	}
 }
 
-// TestRunAttributesGoalBehindHiddenParentToItsRealRoot: a goal whose parent
-// sits in a queue the agent cannot see still starts, and the proxy token gets
-// the real root of the tree.
-func TestRunAttributesGoalBehindHiddenParentToItsRealRoot(t *testing.T) {
-	t.Parallel()
-	binder := &fakeBinder{base: "http://127.0.0.1:5555"}
-	r, ag, _, _ := newRunnerForProxyTest(t, binder)
-	tree := newCrossQueueGoal(t, ag.Name)
-	r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) { return tree.leaf, true, nil }
-	r.cfg.Tasks = tree.service
-
-	if _, err := r.Run(context.Background(), ag, "manual", "alice-1", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(binder.updates) != 1 {
-		t.Fatalf("proxy attribution updates = %v, want one", binder.updates)
-	}
-	if got := binder.updates[0]; got.key != binder.minted[0] || got.task != tree.leaf.Key || got.epic != tree.root.Key {
-		t.Fatalf("proxy attribution = %+v, want token/%s/%s", got, tree.leaf.Key, tree.root.Key)
-	}
-}
-
-// TestRunStartsWhenAnAncestorIsUnreadable: an ancestor the daemon cannot read
-// makes the last read ancestor the root and logs a warning; the run starts.
-func TestRunStartsWhenAnAncestorIsUnreadable(t *testing.T) {
-	t.Parallel()
-	binder := &fakeBinder{base: "http://127.0.0.1:5555"}
-	r, ag, _, _ := newRunnerForProxyTest(t, binder)
-	var logs bytes.Buffer
-	r.cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
-	r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) {
-		return tasks.Task{Key: "SUPER-3", ParentKey: "SUPER-2"}, true, nil
-	}
-	r.cfg.Tasks = &attributionTaskReader{
-		tasks: map[string]tasks.Task{
-			"SUPER-2": {Key: "SUPER-2", ParentKey: "SUPER-1"},
-			"SUPER-3": {Key: "SUPER-3", ParentKey: "SUPER-2"},
-		},
-		err: map[string]error{"SUPER-1": errors.New("storage down")},
-	}
-
-	if _, err := r.Run(context.Background(), ag, "manual", "alice-1", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(binder.updates) != 1 || binder.updates[0].task != "SUPER-3" || binder.updates[0].epic != "SUPER-2" {
-		t.Fatalf("proxy attribution updates = %+v, want SUPER-3/SUPER-2", binder.updates)
-	}
-	assertPartialAttributionWarning(t, logs.String(), ag.Name, "SUPER-3", "SUPER-2", "storage down")
-}
-
 func TestRunFailsWhenGoalAttributionCannotBePersisted(t *testing.T) {
 	t.Parallel()
 	binder := &fakeBinder{base: "http://127.0.0.1:5555", failUpdate: true}
 	r, ag, _, _ := newRunnerForProxyTest(t, binder)
-	r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) {
-		return tasks.Task{Key: "SUPER-1"}, true, nil
-	}
+	calls := 0
+	r.cfg.PrepareIteration = answerWith(modproto.IterationPrepareResponse{
+		Focus:  modproto.IterationFocus{Key: "SUPER-1", Mode: "flexible"},
+		Labels: modproto.IterationLabels{TaskID: "SUPER-1", EpicID: "SUPER-1"},
+	}, &calls)
 
 	_, err := r.Run(context.Background(), ag, "manual", "alice-1", "")
 	if err == nil || !strings.Contains(err.Error(), "attribute proxy token") {
@@ -1327,37 +1286,30 @@ func TestRunnerSchemaV2AttachesImageSkillBridgeWithoutChangingCWDOrHome(t *testi
 	}
 }
 
-func TestRunnerSchemaV2AppendsGoalGuidanceWithoutGoalTemplateEntry(t *testing.T) {
-	t.Parallel()
+// newSchemaV2Probe is a runner of alice whose iteration alice-1 has a
+// schema-v2 template of entries, with ag's working directory cwd.
+func newSchemaV2Probe(t *testing.T, entries []image.TemplateEntry, cwd string) (*ShimRunner, agent.Agent, agentdir.Layout) {
+	t.Helper()
 	base := t.TempDir()
 	db := storetest.OpenAt(t, filepath.Join(base, "state.db"))
 	as := agent.NewStore(db)
-	externalCwd := t.TempDir()
-	ag := agent.Agent{
-		Name: "alice", ImageRef: "img:latest", ImageDigest: "digest",
-		HarnessType: "stub", Cwd: externalCwd, Plugins: []string{"goal"},
-	}
+	ag := agent.Agent{Name: "alice", ImageRef: "img:latest", ImageDigest: "digest", HarnessType: "stub", Cwd: cwd}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
-	}
-	entries := []image.TemplateEntry{
-		{Kind: "runtime", Runtime: "identity"},
-		{Kind: "runtime", Runtime: "workdir"},
 	}
 	templateSHA, err := image.PromptTemplateHash(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
-	iterID := "alice-1"
 	if err := as.CreateIteration(agent.Iteration{
-		ID: iterID, Agent: ag.Name, Trigger: "manual", Status: "running",
+		ID: "alice-1", Agent: ag.Name, Trigger: "manual", Status: "running",
 		ImageRef: ag.ImageRef, ImageDigest: ag.ImageDigest, PromptTemplateSHA256: templateSHA,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	agentsDir := filepath.Join(base, "agents")
 	l := agentdir.New(agentsDir, ag.Name)
-	if err := l.EnsureIteration(iterID); err != nil {
+	if err := l.EnsureIteration("alice-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(l.Workdir(), 0o700); err != nil {
@@ -1377,19 +1329,24 @@ func TestRunnerSchemaV2AppendsGoalGuidanceWithoutGoalTemplateEntry(t *testing.T)
 	r := NewShimRunner(RunnerConfig{
 		AgentsDir: agentsDir, Store: as, ShimBin: "/opt/tariboy-shim",
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		CurrentGoal: func(string, time.Time) (tasks.Task, bool, error) {
-			return tasks.Task{}, false, nil
-		},
 	})
-	if _, err := r.prepare(context.Background(), otel.Tracer("test"), ag, l, iterID, ""); err != nil {
-		t.Fatal(err)
+	return r, ag, l
+}
+
+// Without a provider of iteration.prepare a schema-v2 prompt states the
+// core's request mode and Goal default, with no Tasks guidance.
+func TestRunnerSchemaV2WritesTheCoreGoalWithoutGoalTemplateEntry(t *testing.T) {
+	t.Parallel()
+	externalCwd := t.TempDir()
+	r, ag, l := newSchemaV2Probe(t, []image.TemplateEntry{
+		{Kind: "runtime", Runtime: "identity"},
+		{Kind: "runtime", Runtime: "workdir"},
+	}, externalCwd)
+	r.cfg.PrepareIteration = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		return modproto.IterationPrepareResponse{}, false, nil
 	}
-	body, err := os.ReadFile(l.PromptPath(iterID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	prompt := string(body)
-	for _, want := range []string{"cwd: " + externalCwd, "workdir: " + l.Workdir(), "## Goal", "No goal selected for this iteration.", "wait for the customer answer"} {
+	prompt := prepAndReadPrompt(t, r, ag, l, "alice-1")
+	for _, want := range []string{"cwd: " + externalCwd, "workdir: " + l.Workdir(), "\n\n## Goal\n\nNo goal selected for this iteration.\n"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
@@ -1397,97 +1354,61 @@ func TestRunnerSchemaV2AppendsGoalGuidanceWithoutGoalTemplateEntry(t *testing.T)
 	if strings.Contains(prompt, "workdir: "+externalCwd) {
 		t.Fatalf("prompt used effective CWD as managed workdir:\n%s", prompt)
 	}
-	assertModeLine(t, prompt, IterationModeRequest)
+	if strings.Contains(prompt, "wait for the customer answer") || strings.Contains(prompt, "Native Task") {
+		t.Fatalf("the core's prompt holds Tasks guidance:\n%s", prompt)
+	}
+	assertModeText(t, prompt, coreRequestModeLine)
 }
 
 func TestRunnerSchemaV2RendersAuthoritativeGoal(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
-	db := storetest.OpenAt(t, filepath.Join(base, "state.db"))
-	as := agent.NewStore(db)
-	ag := agent.Agent{Name: "alice", ImageRef: "img:latest", ImageDigest: "digest", HarnessType: "stub"}
-	if err := as.Create(ag); err != nil {
-		t.Fatal(err)
-	}
-	entries := []image.TemplateEntry{}
-	templateSHA, err := image.PromptTemplateHash(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	iterID := "alice-1"
-	if err := as.CreateIteration(agent.Iteration{
-		ID: iterID, Agent: ag.Name, Trigger: "manual", Status: "running",
-		ImageRef: ag.ImageRef, ImageDigest: ag.ImageDigest, PromptTemplateSHA256: templateSHA,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	agentsDir := filepath.Join(base, "agents")
-	l := agentdir.New(agentsDir, ag.Name)
-	if err := l.EnsureIteration(iterID); err != nil {
-		t.Fatal(err)
-	}
-	promptDir := filepath.Join(l.ImageDir(), "prompt")
-	if err := os.MkdirAll(promptDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	templateBody, err := json.Marshal(image.PromptTemplate{SchemaVersion: 2, Entries: entries, SHA256: templateSHA})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(promptDir, "template.json"), templateBody, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	r, ag, l := newSchemaV2Probe(t, []image.TemplateEntry{}, "")
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	var goalReads []string
-	r := NewShimRunner(RunnerConfig{
-		AgentsDir: agentsDir, Store: as, ShimBin: "/opt/tariboy-shim", Clock: func() time.Time { return now },
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		GoalRead: func(agentName, iterationID, key string, at time.Time) {
-			goalReads = append(goalReads, fmt.Sprintf("%s/%s/%s/%s", agentName, iterationID, key, at.Format(time.RFC3339)))
-		},
-		CurrentGoal: func(agentName string, at time.Time) (tasks.Task, bool, error) {
-			if agentName != "alice" || !at.Equal(now) {
-				t.Fatalf("CurrentGoal(%q, %s)", agentName, at)
-			}
-			return tasks.Task{
-				Key: "TARI-43", Title: "Render goal", Priority: tasks.PriorityP1,
-				Status: tasks.StatusInProgress, Description: "line one\nline two",
-			}, true, nil
-		},
-	})
-	if _, err := r.prepare(context.Background(), otel.Tracer("test"), ag, l, iterID, ""); err != nil {
-		t.Fatal(err)
+	r.cfg.Clock = func() time.Time { return now }
+	r.cfg.GoalRead = func(agentName, iterationID, key string, at time.Time) {
+		goalReads = append(goalReads, fmt.Sprintf("%s/%s/%s/%s", agentName, iterationID, key, at.Format(time.RFC3339)))
 	}
-	body, err := os.ReadFile(l.PromptPath(iterID))
-	if err != nil {
-		t.Fatal(err)
+	const goal = "key: TARI-43\ntitle: Render goal\npriority: P1\nstatus: in_progress\ndescription: line one\nline two"
+	r.cfg.PrepareIteration = func(_ context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		if req.Agent != "alice" || !req.At.Equal(now) {
+			t.Fatalf("request = %+v", req)
+		}
+		return modproto.IterationPrepareResponse{
+			Focus: modproto.IterationFocus{Key: "TARI-43", Mode: "flexible"},
+			Slots: map[string]string{modproto.SlotMode: "Flexible text.", modproto.SlotGoal: goal},
+		}, true, nil
 	}
-	// The runner reports the Goal the iteration runs with, read at prompt time.
-	if want := "alice/" + iterID + "/TARI-43/2026-09-03T12:00:00Z"; len(goalReads) != 1 || goalReads[0] != want {
+	body := prepAndReadPrompt(t, r, ag, l, "alice-1")
+	// The runner reports the focus the iteration runs with, read at prompt time.
+	if want := "alice/alice-1/TARI-43/2026-09-03T12:00:00Z"; len(goalReads) != 1 || goalReads[0] != want {
 		t.Fatalf("goal reads = %v; want [%s]", goalReads, want)
 	}
-	for _, want := range []string{"# Task Processing Order", "## Goal", "key: TARI-43\ntitle: Render goal\npriority: P1\nstatus: in_progress\ndescription: line one\nline two", "do not merge it yourself"} {
-		if !strings.Contains(string(body), want) {
-			t.Fatalf("missing %q in %s", want, body)
-		}
+	if !strings.HasPrefix(body, "# Task Processing Order") {
+		t.Fatalf("prompt does not open with the block:\n%s", body)
 	}
-	assertModeLine(t, string(body), IterationModeFlexible)
+	assertGoalSection(t, body, goal)
+	assertModeText(t, body, "Iteration mode: `flexible`. Flexible text.")
 }
 
 func TestRunnerSchemaV1StatesIterationMode(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		task    tasks.Task
-		hasGoal bool
-		want    IterationMode
+		handled    bool
+		mode, text string
+		want       string
 	}{
-		{tasks.Task{Key: "DEV-1", Title: "workflow", WorkflowDigest: "d1", WorkflowStatus: "implement"}, true, IterationModeWorkflow},
-		{tasks.Task{Key: "FLEX-1", Title: "flexible"}, true, IterationModeFlexible},
-		{tasks.Task{}, false, IterationModeRequest},
+		{true, "workflow", "Workflow text.", "Iteration mode: `workflow`. Workflow text."},
+		{true, "flexible", "Flexible text.", "Iteration mode: `flexible`. Flexible text."},
+		{true, modproto.ModeRequest, "Request text.", "Iteration mode: `request`. Request text."},
+		{false, "", "", coreRequestModeLine},
 	} {
 		r, ag, l, _, iterID := newPromptProbe(t)
-		r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) { return tt.task, tt.hasGoal, nil }
-		assertModeLine(t, prepAndReadPrompt(t, r, ag, l, iterID), tt.want)
+		r.cfg.PrepareIteration = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+			return modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Mode: tt.mode},
+				Slots: map[string]string{modproto.SlotMode: tt.text}}, tt.handled, nil
+		}
+		assertModeText(t, prepAndReadPrompt(t, r, ag, l, iterID), tt.want)
 	}
 }
 

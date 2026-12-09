@@ -3,8 +3,6 @@ package loop
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -13,34 +11,13 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-func TestChooseIterationTask(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name    string
-		goal    string
-		hasGoal bool
-		keys    []string
-		want    string
-	}{
-		{"goal with letters", "DEV-1", true, []string{"DEV-2", "DEV-1"}, "DEV-1"},
-		{"goal without letters, letters of another task", "DEV-1", true, []string{"DEV-2", "DEV-3"}, "DEV-2"},
-		{"goal without any letter", "DEV-1", true, nil, "DEV-1"},
-		{"no goal, letters", "", false, []string{"DEV-2", ""}, "DEV-2"},
-		{"no goal, letters about no task first", "", false, []string{"", "DEV-2"}, ""},
-		{"no goal, no letters", "", false, nil, ""},
-	} {
-		if got := chooseIterationTask(tt.goal, tt.hasGoal, tt.keys); got != tt.want {
-			t.Errorf("%s: chooseIterationTask = %q; want %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-// taskLetterRunner is a proxy-test runner with a mailbox and the hooks of the
-// iteration task: the Goal reads, the message wakes and the Goal candidates.
+// taskLetterRunner is a proxy-test runner with a mailbox, a fake
+// iteration.prepare that answers answer, and the hooks of the iteration task:
+// the Goal reads and the message wakes.
 type taskLetterRunner struct {
 	r     *ShimRunner
 	mail  *mail.Mail
@@ -50,7 +27,7 @@ type taskLetterRunner struct {
 	logs  *bytes.Buffer
 }
 
-func newTaskLetterRunner(t *testing.T, goal tasks.Task, hasGoal bool) (*taskLetterRunner, func() string) {
+func newTaskLetterRunner(t *testing.T, answer modproto.IterationPrepareResponse) (*taskLetterRunner, func() string) {
 	t.Helper()
 	f := &taskLetterRunner{proxy: &fakeBinder{base: "http://127.0.0.1:5555"}, logs: &bytes.Buffer{}}
 	r, ag, l, as := newRunnerForProxyTest(t, f.proxy)
@@ -61,11 +38,11 @@ func newTaskLetterRunner(t *testing.T, goal tasks.Task, hasGoal bool) (*taskLett
 	f.r, f.mail = r, newTestMail(storetest.Open(t), ag.Name)
 	r.cfg.Mail = f.mail
 	r.cfg.Logger = slog.New(slog.NewTextHandler(f.logs, nil))
-	r.cfg.CurrentGoal = func(string, time.Time) (tasks.Task, bool, error) { return goal, hasGoal, nil }
-	r.cfg.GoalCandidate = func(string, string, time.Time) (tasks.Task, bool, error) { return tasks.Task{}, false, nil }
+	r.cfg.PrepareIteration = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		return answer, true, nil
+	}
 	r.cfg.GoalRead = func(_, _, key string, _ time.Time) { f.goals = append(f.goals, key) }
 	r.cfg.WakeMessages = func(agent string) { f.wakes = append(f.wakes, agent) }
-	r.cfg.Tasks = &attributionTaskReader{tasks: map[string]tasks.Task{}}
 	run := func() string {
 		t.Helper()
 		if _, err := r.Run(context.Background(), ag, "message", "alice-1", ""); err != nil {
@@ -104,13 +81,22 @@ func (f *taskLetterRunner) letter(t *testing.T, id string) mail.Letter {
 	return mail.Letter{ID: id}
 }
 
-// TestRunServesOnlyTheGoalLettersAndWakesForTheRest: Goal DEV-5das has a
-// letter, and a task.assigned letter about DEV-nvvs is in the inbox too. The
-// iteration shows only the Goal letter and spends on DEV-5das; the DEV-nvvs
-// letter stays untouched, and a message wake runs it next.
+// focusOn is the answer of a focus on key in mode with its letters only and
+// the lease labels task/epic.
+func focusOn(key, mode, task, epic string) modproto.IterationPrepareResponse {
+	return modproto.IterationPrepareResponse{
+		Focus: modproto.IterationFocus{Key: key, Mode: mode}, LettersByFocus: true,
+		Labels: modproto.IterationLabels{TaskID: task, EpicID: epic},
+	}
+}
+
+// TestRunServesOnlyTheGoalLettersAndWakesForTheRest: the focus DEV-5das has
+// a letter, and a task.assigned letter about DEV-nvvs is in the inbox too.
+// The iteration shows only the focus letter and spends on DEV-5das; the
+// DEV-nvvs letter stays untouched, and a message wake runs it next.
 func TestRunServesOnlyTheGoalLettersAndWakesForTheRest(t *testing.T) {
 	t.Parallel()
-	f, run := newTaskLetterRunner(t, tasks.Task{Key: "DEV-5das", Title: "goal"}, true)
+	f, run := newTaskLetterRunner(t, focusOn("DEV-5das", "flexible", "DEV-5das", "DEV-5das"))
 	f.send(t, mail.Letter{Kind: "task.goal", Body: "work the goal", Data: map[string]any{"task_key": "DEV-5das"}})
 	other := f.send(t, mail.Letter{Kind: "task.assigned", Body: "another task", Data: map[string]any{"task_key": "DEV-nvvs"}})
 
@@ -138,7 +124,7 @@ func TestRunWritesThePromptHintOfALetterKind(t *testing.T) {
 	t.Parallel()
 	const hint = "\n  answer: ttasks comment DEV-9 \"<answer>\"\n  which db?"
 	for _, withHint := range []bool{true, false} {
-		f, run := newTaskLetterRunner(t, tasks.Task{}, false)
+		f, run := newTaskLetterRunner(t, modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Mode: modproto.ModeRequest}})
 		if withHint {
 			f.r.cfg.PromptHint = taskPromptHint(t)
 		}
@@ -150,19 +136,13 @@ func TestRunWritesThePromptHintOfALetterKind(t *testing.T) {
 	}
 }
 
-// TestRunAttributesALetterTaskThatIsNoGoal: no Goal, a task.question about
-// DEV-p6z4 that the agent cannot take as a Goal (it is in a customer status).
-// The iteration is a request iteration about DEV-p6z4, and the proxy spends on
-// DEV-p6z4 and its root. A request still open after the iteration keeps the
-// task first, so no wake follows for the letter of another task.
-func TestRunAttributesALetterTaskThatIsNoGoal(t *testing.T) {
+// TestRunKeepsTheFocusFirstWhileItsRequestIsOpen: a request iteration about
+// DEV-p6z4, whose task.question stays open after the iteration (requests
+// close only by a reply). Its task would come first again, so no wake
+// follows for the letter of another task, which stays untouched.
+func TestRunKeepsTheFocusFirstWhileItsRequestIsOpen(t *testing.T) {
 	t.Parallel()
-	f, run := newTaskLetterRunner(t, tasks.Task{}, false)
-	reader := &attributionTaskReader{tasks: map[string]tasks.Task{
-		"DEV-root": {Key: "DEV-root"},
-		"DEV-p6z4": {Key: "DEV-p6z4", ParentKey: "DEV-root"},
-	}}
-	f.r.cfg.Tasks = reader
+	f, run := newTaskLetterRunner(t, focusOn("DEV-p6z4", modproto.ModeRequest, "DEV-p6z4", "DEV-root"))
 	f.send(t, mail.Letter{Kind: "task.question", Body: "answer me", NeedsReply: true, Data: map[string]any{"task_key": "DEV-p6z4"}})
 	other := f.send(t, mail.Letter{Kind: "task.assigned", Body: "another task", Data: map[string]any{"task_key": "DEV-2"}})
 
@@ -170,15 +150,8 @@ func TestRunAttributesALetterTaskThatIsNoGoal(t *testing.T) {
 	if !strings.Contains(prompt, "answer me") || strings.Contains(prompt, "another task") {
 		t.Fatalf("prompt letters:\n%s", prompt)
 	}
-	assertModeLine(t, prompt, IterationModeRequest)
-	if !strings.Contains(prompt, "Letters of this iteration are about task `DEV-p6z4`.") {
-		t.Fatalf("prompt does not name the letter task:\n%s", prompt)
-	}
 	if len(f.proxy.updates) != 1 || f.proxy.updates[0].task != "DEV-p6z4" || f.proxy.updates[0].epic != "DEV-root" {
 		t.Fatalf("proxy attribution = %+v; want DEV-p6z4/DEV-root", f.proxy.updates)
-	}
-	if reader.reads[0] != "user:customer DEV-p6z4" {
-		t.Fatalf("reads = %v; the letter task is read as the customer", reader.reads)
 	}
 	if strings.Join(f.goals, ",") != "DEV-p6z4" {
 		t.Fatalf("goal reads = %v; want DEV-p6z4", f.goals)
@@ -188,69 +161,6 @@ func TestRunAttributesALetterTaskThatIsNoGoal(t *testing.T) {
 	}
 	if len(f.wakes) != 0 {
 		t.Fatalf("wakes = %v; the open request keeps its task first", f.wakes)
-	}
-}
-
-// TestRunShowsAnEligibleLetterTaskAsTheGoal: the Goal has no letter, and the
-// letter is about another active task assigned to the agent. That task is the
-// Goal of the iteration; the sticky Goal is not changed.
-func TestRunShowsAnEligibleLetterTaskAsTheGoal(t *testing.T) {
-	t.Parallel()
-	f, run := newTaskLetterRunner(t, tasks.Task{Key: "DEV-1", Title: "sticky"}, true)
-	f.r.cfg.GoalCandidate = func(agent, key string, _ time.Time) (tasks.Task, bool, error) {
-		if agent != "alice" || key != "DEV-2" {
-			t.Fatalf("GoalCandidate(%q, %q)", agent, key)
-		}
-		return tasks.Task{Key: "DEV-2", Title: "letter task"}, true, nil
-	}
-	f.r.cfg.Tasks = &attributionTaskReader{tasks: map[string]tasks.Task{"DEV-2": {Key: "DEV-2"}}}
-	f.send(t, mail.Letter{Kind: "task.assigned", Body: "take it", Data: map[string]any{"task_key": "DEV-2"}})
-
-	prompt := run()
-	if !strings.Contains(prompt, "key: DEV-2\ntitle: letter task") || strings.Contains(prompt, "key: DEV-1") {
-		t.Fatalf("goal block:\n%s", prompt)
-	}
-	assertModeLine(t, prompt, IterationModeFlexible)
-	if len(f.proxy.updates) != 1 || f.proxy.updates[0].task != "DEV-2" {
-		t.Fatalf("proxy attribution = %+v; want DEV-2", f.proxy.updates)
-	}
-}
-
-// TestRunWithoutAReadableLetterTaskRunsUnattributed: a letter task the daemon
-// cannot read leaves the iteration without attribution and logs why.
-func TestRunWithoutAReadableLetterTaskRunsUnattributed(t *testing.T) {
-	t.Parallel()
-	f, run := newTaskLetterRunner(t, tasks.Task{}, false)
-	f.r.cfg.Tasks = &attributionTaskReader{err: map[string]error{"DEV-9": errors.New("storage down")}}
-	f.send(t, mail.Letter{Kind: "task.assigned", Body: "gone", Data: map[string]any{"task_key": "DEV-9"}})
-
-	if prompt := run(); !strings.Contains(prompt, "gone") {
-		t.Fatalf("prompt letters:\n%s", prompt)
-	}
-	if len(f.proxy.updates) != 0 {
-		t.Fatalf("proxy attribution = %+v; want none", f.proxy.updates)
-	}
-	if !strings.Contains(f.logs.String(), "storage down") || !strings.Contains(f.logs.String(), "DEV-9") {
-		t.Fatalf("logs = %s", f.logs.String())
-	}
-}
-
-// TestRunStopsOnAParentCycleOfALetterTask: a broken task tree stops the
-// iteration, as it does for a Goal.
-func TestRunStopsOnAParentCycleOfALetterTask(t *testing.T) {
-	t.Parallel()
-	f, _ := newTaskLetterRunner(t, tasks.Task{}, false)
-	f.r.cfg.Tasks = &attributionTaskReader{tasks: map[string]tasks.Task{
-		"DEV-1": {Key: "DEV-1", ParentKey: "DEV-2"},
-		"DEV-2": {Key: "DEV-2", ParentKey: "DEV-1"},
-	}}
-	f.send(t, mail.Letter{Kind: "task.assigned", Body: "loop", Data: map[string]any{"task_key": "DEV-1"}})
-	ag, err := f.r.cfg.Store.Get("alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.r.Run(context.Background(), ag, "message", "alice-1", ""); err == nil || !strings.Contains(err.Error(), "parent cycle") {
-		t.Fatalf("Run error = %v; want the parent cycle", err)
 	}
 }
 
@@ -278,19 +188,6 @@ func TestToolsInstantHoldsALetterOfAnotherTask(t *testing.T) {
 	}
 	if got := res.(mail.MailInstantResult); len(got.IDs) != 1 || got.IDs[0] != own[0].ID {
 		t.Fatalf("take = %+v; want only the DEV-1 letter", got)
-	}
-}
-
-// An unreachable core is logged at Debug, a refusal at Warn.
-func TestLogStaleCloseLevels(t *testing.T) {
-	t.Parallel()
-	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	logStaleClose(log, "dev-1", fmt.Errorf("close stale task letters of dev-1: %w", unreachableErr{}))
-	logStaleClose(log, "dev-1", errors.New("core answered 403"))
-	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], "level=DEBUG") || !strings.Contains(lines[1], "level=WARN") {
-		t.Fatalf("log = %q; want a DEBUG line, then a WARN line", buf.String())
 	}
 }
 

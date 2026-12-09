@@ -1,13 +1,13 @@
 package tasksmodule
 
-// The golden net of iteration.prepare. For each case of the matrix the old
-// side renders the "Task Processing Order" block with the loop's own
-// functions (internal/loop), which the loop uses today; with
-// -update-prepare-golden it writes the block to testdata/prepare/<case>.golden,
-// otherwise it compares. The new side asks Preparer.Prepare and checks that
-// its focus and slots rebuild the block's mode line and Goal section. The
-// files are written from the old code only, so a later change of the loop
-// that alters a text fails here.
+// The golden net of iteration.prepare. For each case of the matrix the test
+// asks Preparer.Prepare and renders the "Task Processing Order" block the
+// loop writes with its answer: loop.FormatTaskProcessingOrder with the mode,
+// the mode slot and the Goal slot. The block must equal
+// testdata/prepare/<case>.golden. The files were written from the loop's own
+// code before the loop asked the hook, so they hold the prompt texts agents
+// got then; a change of the module or of the loop's formatter that alters a
+// byte fails here.
 //
 // The task choice and the lease labels have no function of the loop to call
 // from outside it, so they are checked against expectations ported from the
@@ -30,8 +30,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
+// updatePrepareGolden rewrites the golden files from the current answers.
+// A change of a golden file changes the prompts agents get: use it only for
+// an intended change of a text, and review the diff of the files.
 var updatePrepareGolden = flag.Bool("update-prepare-golden", false,
-	"rewrite testdata/prepare/*.golden from the loop's functions (the old side)")
+	"rewrite testdata/prepare/*.golden from Preparer.Prepare and the loop's formatter (changes agents' prompts)")
 
 // The fixed one-shot, messages and awaiting replies of every golden block.
 const (
@@ -180,47 +183,18 @@ func rejectedRequest(t *testing.T, e *prepareEnv, key string) {
 	}
 }
 
-// oldBlock renders the block the loop writes for want, with the loop's
-// functions.
-func oldBlock(t *testing.T, e *prepareEnv, want goldenWant) string {
+// blockOf renders the block the loop writes for resp: the loop's formatter
+// with the answer's mode, mode slot and Goal slot, and the fixed one-shot and
+// messages.
+func blockOf(t *testing.T, resp modproto.IterationPrepareResponse) string {
 	t.Helper()
-	goal, mode := "", loop.IterationModeRequest
-	switch {
-	case want.letterOnly:
-		// The value letterTaskGoal builds (internal/loop/iteration_task.go:93-96),
-		// which the loop does not export.
-		goal = "No goal selected for this iteration. Letters of this iteration are about task `" + want.key + "`.\n\n" +
-			strings.TrimPrefix(loop.FormatRuntimeGoalGuidance(), "# Agent Goal\n\n")
-	case want.key != "":
-		task, ok, err := e.goals.Candidate(prepareAgent, want.key, prepareAt)
-		if err != nil || !ok {
-			t.Fatalf("Candidate(%s) = %v, %v; the case expects it as the Goal", want.key, ok, err)
-		}
-		src := loop.TaskWorkflowGoals{Tasks: e.svc, Images: e.images, Log: e.log}
-		goal = loop.RuntimeGoal(context.Background(), src, task, prepareAgent, e.log)
-		mode = loop.IterationModeFor(task, true)
-	}
-	block, err := loop.FormatTaskProcessingOrder(loop.RuntimePromptValues{Goal: goal, Mode: mode,
+	block, err := loop.FormatTaskProcessingOrder(loop.RuntimePromptValues{
+		Mode: resp.Focus.Mode, ModeText: resp.Slots[modproto.SlotMode], Goal: resp.Slots[modproto.SlotGoal],
 		OneShot: goldenOneShot, Messages: goldenMessages, AwaitingReplies: goldenAwaiting})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return block
-}
-
-// blockParts cuts a block into its mode line and the text of its Goal
-// section. The fixed one-shot and messages hold neither marker, so the
-// first of each is the block's own.
-func blockParts(t *testing.T, block string) (modeLine, goal string) {
-	t.Helper()
-	const goalHead = "\n\n## Goal\n\n"
-	_, rest, ok := strings.Cut(block, "\n\nIteration mode: `")
-	at := strings.Index(block, goalHead)
-	if !ok || at < 0 {
-		t.Fatalf("block without a mode line or a Goal section:\n%s", block)
-	}
-	modeLine, _, _ = strings.Cut("Iteration mode: `"+rest, "\n")
-	return modeLine, block[at+len(goalHead):]
 }
 
 func TestPrepareMatchesTheGoldenBlocks(t *testing.T) {
@@ -231,7 +205,8 @@ func TestPrepareMatchesTheGoldenBlocks(t *testing.T) {
 			e := newPrepareEnv(t)
 			letters, want := tc.setup(t, e)
 
-			block := oldBlock(t, e, want)
+			resp := e.prepare(t, request(letters...))
+			block := blockOf(t, resp)
 			path := filepath.Join("testdata", "prepare", tc.name+".golden")
 			if *updatePrepareGolden {
 				if err := os.WriteFile(path, []byte(block), 0o644); err != nil {
@@ -243,19 +218,13 @@ func TestPrepareMatchesTheGoldenBlocks(t *testing.T) {
 				t.Fatal(err)
 			}
 			if string(golden) != block {
-				t.Fatalf("the loop's block differs from %s:\n%s", path, block)
-			}
-
-			resp := e.prepare(t, request(letters...))
-			modeLine, goal := blockParts(t, block)
-			if got := "Iteration mode: `" + resp.Focus.Mode + "`. " + resp.Slots[modproto.SlotMode]; got != modeLine {
-				t.Errorf("mode line = %q; want %q", got, modeLine)
-			}
-			if got := resp.Slots[modproto.SlotGoal]; got != goal {
-				t.Errorf("goal slot =\n%s\nwant\n%s", got, goal)
+				t.Fatalf("the block differs from %s:\n%s", path, block)
 			}
 			if resp.Focus.Key != want.key || !resp.LettersByFocus {
 				t.Errorf("focus = %+v, letters by focus %v; want %q, true", resp.Focus, resp.LettersByFocus, want.key)
+			}
+			if want.letterOnly && resp.Focus.Mode != modproto.ModeRequest {
+				t.Errorf("mode = %q; a letter-only iteration is a request iteration", resp.Focus.Mode)
 			}
 		})
 	}

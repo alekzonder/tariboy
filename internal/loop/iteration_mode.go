@@ -3,49 +3,36 @@ package loop
 import (
 	"errors"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
-// IterationMode names how an agent works this iteration. The prompt states it
-// so an image reads the process instead of guessing it from the Goal block.
-type IterationMode string
+// The mode of an iteration is a name the module of iteration.prepare gives,
+// with the text the prompt writes after it. The core knows one mode, the
+// request iteration without a focus (modproto.ModeRequest), and its text; any
+// other name is written as the module names it.
 
-const (
-	// IterationModeWorkflow: the goal task follows a workflow.
-	IterationModeWorkflow IterationMode = "workflow"
-	// IterationModeFlexible: the goal task has no workflow.
-	IterationModeFlexible IterationMode = "flexible"
-	// IterationModeRequest: no goal task is selected.
-	IterationModeRequest IterationMode = "request"
-)
+// requestModeText is the text of the request mode when no module answers.
+const requestModeText = "No goal task is selected: work from the one-shot instruction or the messages."
 
-// ErrIterationModeNotSet rejects a prompt built without a known mode, so a
-// caller that forgets the mode fails instead of telling the agent a wrong one.
+// noGoalText is the Goal section when no module fills it.
+const noGoalText = "No goal selected for this iteration."
+
+// ErrIterationModeNotSet rejects a prompt built without a mode, so a caller
+// that forgets the mode fails instead of telling the agent a wrong one.
 var ErrIterationModeNotSet = errors.New("iteration mode is not set")
 
-// IterationModeFor derives the mode from the selected goal task row alone;
-// whether its workflow data loads does not change it.
-func IterationModeFor(task tasks.Task, hasGoal bool) IterationMode {
-	switch {
-	case !hasGoal:
-		return IterationModeRequest
-	case task.WorkflowDigest != "":
-		return IterationModeWorkflow
-	default:
-		return IterationModeFlexible
-	}
-}
-
-var iterationModeText = map[IterationMode]string{
-	IterationModeWorkflow: "The goal task follows a workflow: the status instructions in the Goal section set the process.",
-	IterationModeFlexible: "The goal task has no workflow: your image instructions set the process.",
-	IterationModeRequest:  "No goal task is selected: work from the one-shot instruction or the messages.",
-}
-
-func formatIterationMode(mode IterationMode) (string, error) {
-	text, ok := iterationModeText[mode]
-	if !ok {
+// formatIterationMode is the mode line of the prompt: the mode's name and
+// its text. The request mode without a text gets the core's own text.
+func formatIterationMode(mode, text string) (string, error) {
+	if mode == "" {
 		return "", ErrIterationModeNotSet
 	}
-	return "Iteration mode: `" + string(mode) + "`. " + text, nil
+	if text == "" && mode == modproto.ModeRequest {
+		text = requestModeText
+	}
+	line := "Iteration mode: `" + mode + "`."
+	if text != "" {
+		line += " " + text
+	}
+	return line, nil
 }
