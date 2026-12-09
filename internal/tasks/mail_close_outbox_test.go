@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -128,6 +129,21 @@ func (f *intentFixture) answer(t *testing.T, svc *tasks.Service) int64 {
 	return res.Comment.ID
 }
 
+// answerOffline answers while the core is unreachable, so the close the
+// answer runs after its commit fails and its intent stays for the worker.
+func (f *intentFixture) answerOffline(t *testing.T, svc *tasks.Service) int64 {
+	t.Helper()
+	f.room.mu.Lock()
+	f.room.unreachable = true
+	f.room.mu.Unlock()
+	defer func() {
+		f.room.mu.Lock()
+		f.room.unreachable = false
+		f.room.mu.Unlock()
+	}()
+	return f.answer(t, svc)
+}
+
 func (f *intentFixture) letter(t *testing.T) mail.Letter {
 	t.Helper()
 	l, _, err := f.mail.Show("user:customer", f.question)
@@ -174,12 +190,33 @@ func intents(t *testing.T, st *store.Store) []intentRow {
 	return out
 }
 
-func TestAnswerClosesTheQuestionAfterFlush(t *testing.T) {
+// The answer closes the letter through the module API right after its
+// commit: no pass of the worker runs, and no intent is left.
+func TestAnswerClosesTheQuestionAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newIntentFixture(t)
 	comment := f.answer(t, f.svc)
+	if l := f.letter(t); l.Open() || l.CloseNote != fmt.Sprintf("task-comment:%d", comment) {
+		t.Fatalf("question letter after the answer = %+v; want closed with task-comment:%d", l, comment)
+	}
+	if rows := intents(t, f.st); len(rows) != 0 {
+		t.Fatalf("intents after the answer = %+v; want none", rows)
+	}
+	want := modproto.MailCloseRequest{IDs: []string{f.question}, Kinds: []string{"task.question"},
+		To: "user:customer", Note: fmt.Sprintf("task-comment:%d", comment)}
+	if f.room.closeCalls() != 1 || !reflect.DeepEqual(f.room.closes[0], want) {
+		t.Fatalf("close calls = %+v; want one %+v", f.room.closes, want)
+	}
+}
+
+// When the close after the commit fails, the answer still succeeds; its
+// intent stays as written, with no attempt counted, and the worker runs it.
+func TestAnswerClosesTheQuestionAfterFlush(t *testing.T) {
+	t.Parallel()
+	f := newIntentFixture(t)
+	comment := f.answerOffline(t, f.svc)
 	if l := f.letter(t); !l.Open() {
-		t.Fatalf("the answer closed the letter inside its transaction: %+v", l)
+		t.Fatalf("an unreachable core closed the letter: %+v", l)
 	}
 	rows := intents(t, f.st)
 	if len(rows) != 1 {
@@ -204,7 +241,7 @@ func TestAnswerClosesTheQuestionAfterFlush(t *testing.T) {
 func TestCloseIntentSurvivesAFailedCall(t *testing.T) {
 	t.Parallel()
 	f := newIntentFixture(t)
-	comment := f.answer(t, f.svc)
+	comment := f.answerOffline(t, f.svc)
 	f.room.failCloses = 1
 	if n := f.flush(t, f.svc); n != 0 {
 		t.Fatalf("a failed flush ran %d", n)
@@ -238,7 +275,7 @@ func TestCloseIntentSurvivesAFailedCall(t *testing.T) {
 func TestCloseIntentRunsOnceAcrossRestart(t *testing.T) {
 	t.Parallel()
 	f := newIntentFixture(t)
-	comment := f.answer(t, f.svc)
+	comment := f.answerOffline(t, f.svc)
 	restarted := tasks.NewService(f.st.DB, "customer", func() time.Time { return f.now })
 	restarted.SetMailroom(f.room)
 	if n := f.flush(t, restarted); n != 1 {
@@ -256,7 +293,7 @@ func TestCloseIntentRunsOnceAcrossRestart(t *testing.T) {
 func TestUnreachableCoreKeepsTheIntentUntouched(t *testing.T) {
 	t.Parallel()
 	f := newIntentFixture(t)
-	f.answer(t, f.svc)
+	f.answerOffline(t, f.svc)
 	before := intents(t, f.st)
 	f.room.unreachable = true
 	if n := f.flush(t, f.svc); n != 0 {
@@ -286,10 +323,12 @@ func TestARefusedIntentDoesNotBlockTheNext(t *testing.T) {
 		tasks.AddCommentInput{Body: "Also @user:customer"}); err != nil {
 		t.Fatal(err)
 	}
-	f.answer(t, f.svc)
+	f.answerOffline(t, f.svc)
+	f.room.unreachable = true
 	if _, err := f.svc.AddComment(ctx, tasks.CustomerActor("customer"), other.Key, tasks.AddCommentInput{Body: "Yes"}); err != nil {
 		t.Fatal(err)
 	}
+	f.room.unreachable = false
 	f.room.refuse = func(req modproto.MailCloseRequest) bool { return slices.Contains(req.IDs, f.question) }
 	if n := f.flush(t, f.svc); n != 1 {
 		t.Fatalf("flush ran %d; want the second intent", n)
@@ -306,7 +345,7 @@ func TestABackedOffIntentLeavesANewerQuestionOpen(t *testing.T) {
 	t.Parallel()
 	f := newIntentFixture(t)
 	ctx := context.Background()
-	comment := f.answer(t, f.svc)
+	comment := f.answerOffline(t, f.svc)
 	f.room.failCloses = 1
 	if n := f.flush(t, f.svc); n != 0 {
 		t.Fatalf("a failed flush ran %d", n)
@@ -335,20 +374,31 @@ func TestABackedOffIntentLeavesANewerQuestionOpen(t *testing.T) {
 	}
 }
 
-// The signal runs after the commit: what it wakes sees the intent.
+// The signal runs after the commit and after the close the command runs: what
+// it wakes sees the intent only when that close failed.
 func TestOutboxSignalRunsAfterTheCommit(t *testing.T) {
 	t.Parallel()
-	f := newIntentFixture(t)
-	var seen []int
-	f.svc.SetOutboxSignal(func() {
-		var n int
-		if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM task_mail_close_outbox`).Scan(&n); err != nil {
-			t.Error(err)
+	for _, c := range []struct {
+		name    string
+		offline bool
+		want    int
+	}{{"closed at once", false, 0}, {"left to the worker", true, 1}} {
+		f := newIntentFixture(t)
+		var seen []int
+		f.svc.SetOutboxSignal(func() {
+			var n int
+			if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM task_mail_close_outbox`).Scan(&n); err != nil {
+				t.Error(err)
+			}
+			seen = append(seen, n)
+		})
+		if c.offline {
+			f.answerOffline(t, f.svc)
+		} else {
+			f.answer(t, f.svc)
 		}
-		seen = append(seen, n)
-	})
-	f.answer(t, f.svc)
-	if len(seen) == 0 || seen[len(seen)-1] != 1 {
-		t.Fatalf("signal saw intents %v; want a call after the commit that sees 1", seen)
+		if len(seen) == 0 || seen[len(seen)-1] != c.want {
+			t.Fatalf("%s: signal saw intents %v; want a last call that sees %d", c.name, seen, c.want)
+		}
 	}
 }

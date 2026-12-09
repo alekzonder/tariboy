@@ -160,11 +160,11 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 	}
 }
 
-// TestAnswerOnTheTaskClosesTheLetterWithinAPass: an agent asks the customer
-// on a task, the question arrives as a letter, and the customer's answer on
-// the task closes that letter through the module API within a pass of the
-// notification worker.
-func TestAnswerOnTheTaskClosesTheLetterWithinAPass(t *testing.T) {
+// TestAnswerOnTheTaskClosesTheLetterWhenItReturns: an agent asks the
+// customer on a task, the question arrives as a letter, and the customer's
+// answer on the task has closed that letter through the module API when the
+// answer returns, with no pass of the notification worker.
+func TestAnswerOnTheTaskClosesTheLetterWhenItReturns(t *testing.T) {
 	t.Parallel()
 	base := newModuleBase(t)
 	d := startModuleDaemon(t, base, "", Options{})
@@ -213,13 +213,12 @@ func TestAnswerOnTheTaskClosesTheLetterWithinAPass(t *testing.T) {
 		t.Fatalf("answer = %s, %v", raw, err)
 	}
 	want := fmt.Sprintf("task-comment:%d", answer.Comment.ID)
-	var note string
-	if !testutil.WaitFor(10*time.Second, func() bool {
-		return st.DB.QueryRow(`SELECT close_note FROM mail WHERE id = ? AND answered_at <> ''`, question).Scan(&note) == nil
-	}) {
-		t.Fatalf("question letter %s stays open after the answer", question)
+	var note, answeredAt string
+	if err := st.DB.QueryRow(`SELECT close_note, answered_at FROM mail WHERE id = ?`, question).Scan(&note, &answeredAt); err != nil {
+		t.Fatal(err)
 	}
-	if note != want {
-		t.Fatalf("close note = %q; want %q", note, want)
+	if answeredAt == "" || note != want {
+		t.Fatalf("question letter %s when the answer returned: answered_at %q, close note %q; want closed with %q",
+			question, answeredAt, note, want)
 	}
 }

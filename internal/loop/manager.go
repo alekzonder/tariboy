@@ -981,7 +981,7 @@ func (m *Manager) start(ag agent.Agent) error {
 		engine.SetMessagePeek(func() (bool, error) {
 			if m.cfg.CloseStaleTaskLetters != nil {
 				if _, err := m.cfg.CloseStaleTaskLetters(context.Background(), agName); err != nil {
-					m.cfg.Log.Warn("close stale task letters", "agent", agName, "err", err)
+					logStaleClose(m.cfg.Log, agName, err)
 				}
 			}
 			n, err := m.cfg.Mail.OpenCount(agName)

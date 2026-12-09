@@ -301,8 +301,10 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	}
 	// openStore has resolved the customer login, no startup step changes the
 	// agents table, and nothing serves requests yet, so the waits on missing
-	// principals are known and no new wait can race with their closing.
-	if _, err := tasks.CloseOrphanWaits(ctx, st.DB, c.customerLogin, time.Now, log); err != nil {
+	// principals are known and no new wait can race with their closing. The
+	// module API does not listen yet: the notification worker closes their
+	// question letters on its first pass.
+	if _, err := tasks.CloseOrphanWaits(ctx, st.DB, nil, c.customerLogin, time.Now, log); err != nil {
 		log.Error("close waits on missing principals", "err", err)
 	}
 	taskService := tasks.NewService(st.DB, c.customerLogin, time.Now)

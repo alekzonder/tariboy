@@ -23,6 +23,57 @@ func (d questionDirectory) PluginReceivesMail(name string) (bool, error) {
 func (questionDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (questionDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
+// A failed close after the commit fails nothing: the comment is stored, the
+// intent stays as it was written (no attempt counted), and a later pass of
+// the worker closes the letter.
+func TestAnswerSurvivesAFailedEagerClose(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
+	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	ctx := context.Background()
+	customer := CustomerActor("customer")
+	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "ASK", Title: "sent", Assignee: "requester"})
+	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
+	var letters []mail.Letter
+	for _, c := range []struct {
+		name string
+		room Mailroom
+	}{{"refused", &mailRoom{m: m, fail: true}}, {"unreachable", nil}} {
+		if _, err := svc.AddComment(ctx, AgentActor("requester"), task.Key, AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
+			t.Fatal(err)
+		}
+		letters = deliverQuestions(t, st.DB, m, task.Key, "")
+		svc.mail = c.room
+		answer, err := svc.AddComment(ctx, customer, task.Key, AddCommentInput{Body: "Answer " + c.name})
+		if err != nil {
+			t.Fatalf("%s: the answer failed with its close: %v", c.name, err)
+		}
+		var attempts int
+		if err := st.DB.QueryRow(`SELECT attempts FROM task_mail_close_outbox
+			WHERE json_extract(request, '$.note') = ?`, fmt.Sprintf("task-comment:%d", answer.Comment.ID)).Scan(&attempts); err != nil {
+			t.Fatalf("%s: intent of the answer: %v", c.name, err)
+		}
+		if attempts != 0 {
+			t.Fatalf("%s: intent attempts = %d; want 0", c.name, attempts)
+		}
+		if got, _, _ := m.Show("user:customer", letters[0].ID); !got.Open() {
+			t.Fatalf("%s: letter = %+v; want open", c.name, got)
+		}
+	}
+	svc.SetMailroom(&mailRoom{m: m})
+	if n := flushCloses(t, svc); n != 2 {
+		t.Fatalf("flush ran %d; want both intents", n)
+	}
+	open, err := m.ListMatching(mail.Match{To: "user:customer", Kinds: []string{kindTaskQuestion}, OpenOnly: true})
+	if err != nil || len(open) != 0 {
+		t.Fatalf("open letters after the flush = %+v, %v; want none", open, err)
+	}
+}
+
 // TestWaitResolutionClosesQuestionLetters: the answer on the task closes the
 // question letter the customer already got, and a question notification the
 // outbox has not sent yet is never sent.
@@ -52,9 +103,11 @@ func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The answer closes the letter through an intent the notification
-	// worker runs after the commit.
-	flushCloses(t, svc)
+	// The answer closes the letter right after its commit, with no pass of
+	// the notification worker, and leaves no intent behind.
+	if n := countRows(t, svc, `SELECT COUNT(*) FROM task_mail_close_outbox`); n != 0 {
+		t.Fatalf("close intents after the answer = %d; want none", n)
+	}
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -503,9 +556,7 @@ func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The answer closes the letter through an intent the notification
-	// worker runs after the commit.
-	flushCloses(t, svc)
+	// The answer closes the letter right after its commit.
 	got, _, err := m.Show("user:customer", letters[0].ID)
 	if err != nil {
 		t.Fatal(err)

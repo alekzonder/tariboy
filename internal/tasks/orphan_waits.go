@@ -31,9 +31,15 @@ type orphanWait struct {
 // answer can ever resolve. A wait on the customer or on a registered agent
 // stays open; with no customer login every wait on a user stays open. The
 // step changes no task status and logs each closure, then the count.
-func CloseOrphanWaits(ctx context.Context, db *sql.DB, customer string, now func() time.Time, log *slog.Logger) (int, error) {
+//
+// The question letters of the closed waits are closed by intents: room, when
+// not nil, runs the ones that name letters by id right after the commit, and
+// the notification worker runs the rest. The daemon passes nil, because it
+// runs this step before the module API listens.
+func CloseOrphanWaits(ctx context.Context, db *sql.DB, room Mailroom, customer string, now func() time.Time, log *slog.Logger) (int, error) {
 	customer = strings.TrimSpace(customer)
 	stamp := store.FormatTime(now())
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -48,6 +54,9 @@ func CloseOrphanWaits(ctx context.Context, db *sql.DB, customer string, now func
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
+	}
+	if room != nil {
+		runMailClosesNow(ctx, db, room, log, eager.ids)
 	}
 	for _, wait := range orphans {
 		log.Info("closed wait on missing principal",

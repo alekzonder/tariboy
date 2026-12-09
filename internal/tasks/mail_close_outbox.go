@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
@@ -24,14 +24,93 @@ const flushMailClosesLimit = 100
 
 // enqueueMailCloseTx records a close to run after tx commits.
 func enqueueMailCloseTx(ctx context.Context, tx *sql.Tx, req modproto.MailCloseRequest, now string) error {
+	_, err := insertMailCloseTx(ctx, tx, req, now)
+	return err
+}
+
+// insertMailCloseTx records a close to run after tx commits and returns its
+// row id.
+func insertMailCloseTx(ctx context.Context, tx *sql.Tx, req modproto.MailCloseRequest, now string) (int64, error) {
 	raw, err := json.Marshal(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO task_mail_close_outbox(request, created_at, next_attempt_at) VALUES (?, ?, ?)`,
 		string(raw), now, now)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// A close that names letters by id needs no send before it, so the command
+// that wrote it runs it right after its commit: the customer who answered a
+// question sees the letter closed when the command returns. The command
+// collects the row ids its transaction wrote in an eagerCloses carried by its
+// context (withEagerCloses), commits, and calls runEagerCloses before it
+// signals the worker. A run that fails leaves the row to the worker; it
+// counts no attempt and never fails the command. The worker may run the same
+// row at the same time: the close is idempotent, and deleting or backing off
+// a deleted row changes nothing.
+
+type eagerClosesKey struct{}
+
+// eagerCloses are the by-id close intents one transaction wrote.
+type eagerCloses struct{ ids []int64 }
+
+// withEagerCloses returns ctx carrying a new eagerCloses for the transaction
+// a command is about to run.
+func withEagerCloses(ctx context.Context) (context.Context, *eagerCloses) {
+	e := &eagerCloses{}
+	return context.WithValue(ctx, eagerClosesKey{}, e), e
+}
+
+// noteEagerClose records intent id in the eagerCloses of ctx, if any. Without
+// one, the worker runs the intent.
+func noteEagerClose(ctx context.Context, id int64) {
+	if e, ok := ctx.Value(eagerClosesKey{}).(*eagerCloses); ok {
+		e.ids = append(e.ids, id)
+	}
+}
+
+// runEagerCloses runs, after the commit, the intents e collected; see
+// runMailClosesNow.
+func (s *core) runEagerCloses(ctx context.Context, e *eagerCloses) {
+	runMailClosesNow(ctx, s.db, s.mailroom(), s.logger(), e.ids)
+}
+
+// runMailClosesNow runs the intents ids through room, each bounded by
+// MailContext, and deletes each one that succeeds. A row the worker already
+// ran is skipped. A failure leaves the row as it is; an unreachable core ends
+// the run. No database handle is held across a call.
+func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.Logger, ids []int64) {
+	for _, id := range ids {
+		var raw string
+		if err := db.QueryRowContext(ctx, `SELECT request FROM task_mail_close_outbox WHERE id = ?`, id).Scan(&raw); err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				log.Debug("task mail close left to the worker", "intent", id, "err", err)
+			}
+			continue
+		}
+		var req modproto.MailCloseRequest
+		if err := json.Unmarshal([]byte(raw), &req); err != nil {
+			continue
+		}
+		callCtx, cancel := MailContext(ctx)
+		_, err := room.CloseMail(callCtx, req)
+		cancel()
+		if err != nil {
+			log.Debug("task mail close left to the worker", "intent", id, "err", err)
+			if MailUnreachable(err) {
+				return
+			}
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `DELETE FROM task_mail_close_outbox WHERE id = ?`, id); err != nil {
+			log.Debug("task mail close ran; its row stays for the worker", "intent", id, "err", err)
+		}
+	}
 }
 
 // mailCloseIntent is one due row of task_mail_close_outbox.
@@ -62,7 +141,7 @@ func (s *TaskService) FlushMailCloses(ctx context.Context) (int, error) {
 			_, callErr = room.CloseMail(callCtx, req)
 			cancel()
 		}
-		if modkit.IsUnreachable(callErr) {
+		if MailUnreachable(callErr) {
 			s.logger().Debug("task mail close deferred: core unreachable", "intent", intent.id, "err", callErr)
 			return ran, nil
 		}
@@ -121,15 +200,6 @@ func (s *TaskService) backOffMailClose(ctx context.Context, intent mailCloseInte
 	return nil
 }
 
-// mailErrorText is the message of an answer of the core, or the error.
-func mailErrorText(err error) string {
-	var ce *modkit.CoreError
-	if errors.As(err, &ce) && ce.Msg != "" {
-		return ce.Msg
-	}
-	return err.Error()
-}
-
 // SetMailroom sets the mail service of the core Tasks closes and reads
 // letters through. Without one every call fails as a core not ready yet.
 func (s *TaskService) SetMailroom(room Mailroom) { s.mail = room }
@@ -138,7 +208,7 @@ func (s *TaskService) SetMailroom(room Mailroom) { s.mail = room }
 // notification or a close. It must not block.
 func (s *TaskService) SetOutboxSignal(signal func()) { s.outboxSignal = signal }
 
-// mailroom is the Mailroom set, or one that answers modkit.ErrCoreNotReady.
+// mailroom is the Mailroom set, or one that answers errNoMailroom.
 func (s *core) mailroom() Mailroom {
 	if s.mail == nil {
 		return noMailroom{}
@@ -150,13 +220,13 @@ func (s *core) mailroom() Mailroom {
 type noMailroom struct{}
 
 func (noMailroom) SendMail(context.Context, modproto.MailSendRequest) (modproto.MailSendResponse, error) {
-	return modproto.MailSendResponse{}, modkit.ErrCoreNotReady
+	return modproto.MailSendResponse{}, errNoMailroom
 }
 
 func (noMailroom) CloseMail(context.Context, modproto.MailCloseRequest) (int, error) {
-	return 0, modkit.ErrCoreNotReady
+	return 0, errNoMailroom
 }
 
 func (noMailroom) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
-	return nil, modkit.ErrCoreNotReady
+	return nil, errNoMailroom
 }

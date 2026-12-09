@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 )
@@ -26,6 +25,13 @@ type mailRoom struct {
 	fail   bool
 	closes int
 }
+
+// answerError is an answer of the core with its message, as the module
+// SDK's error reports it (CoreMessage).
+type answerError string
+
+func (e answerError) Error() string       { return "core answered: " + string(e) }
+func (e answerError) CoreMessage() string { return string(e) }
 
 // tasksKinds are the mail kinds the tasks module declares.
 var tasksKinds = []string{"task.question", "task.answered", "task.assigned", "task.triage", "task.goal", "task.budget_exhausted"}
@@ -96,10 +102,10 @@ func deliverQuestions(t *testing.T, db *sql.DB, m *mail.Mail, key, sender string
 func (r *mailRoom) CloseMail(_ context.Context, req modproto.MailCloseRequest) (int, error) {
 	r.closes++
 	if r.fail {
-		return 0, &modkit.CoreError{Status: 500, Code: "internal", Msg: "close failed"}
+		return 0, answerError("close failed")
 	}
 	if (len(req.IDs) == 0 && len(req.Kinds) == 0) || req.Note == "" || slices.Contains(req.Author, "") {
-		return 0, &modkit.CoreError{Status: 400, Code: "invalid_argument", Msg: "bad close request"}
+		return 0, answerError("bad close request")
 	}
 	match := mail.Match{IDs: req.IDs, Kinds: req.Kinds, To: req.To, Data: req.Data, Author: req.Author}
 	if len(match.Kinds) == 0 {
@@ -108,7 +114,7 @@ func (r *mailRoom) CloseMail(_ context.Context, req modproto.MailCloseRequest) (
 	if req.CreatedBefore != "" {
 		at, err := time.Parse(time.RFC3339Nano, req.CreatedBefore)
 		if err != nil || at.IsZero() {
-			return 0, &modkit.CoreError{Status: 400, Code: "invalid_argument", Msg: "bad created_before"}
+			return 0, answerError("bad created_before")
 		}
 		match.CreatedBefore = at
 	}

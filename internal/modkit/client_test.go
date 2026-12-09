@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -218,6 +219,53 @@ func TestIsUnreachable(t *testing.T) {
 	// wrapped.
 	if !IsUnreachable(ErrCoreNotReady) || !IsUnreachable(fmt.Errorf("send: %w", ErrCoreNotReady)) {
 		t.Fatal("IsUnreachable false for ErrCoreNotReady")
+	}
+}
+
+// A caller that must not import modkit (internal/tasks) classifies an error
+// by its CoreUnreachable and CoreMessage methods; they agree with
+// IsUnreachable for not ready, a dial failure, a cancelled call and an answer.
+func TestUnreachableByBehaviour(t *testing.T) {
+	t.Parallel()
+	byMethod := func(err error) bool {
+		var u interface{ CoreUnreachable() bool }
+		return errors.As(err, &u) && u.CoreUnreachable()
+	}
+	dir := testutil.ShortDir(t)
+	_, dialErr := NewClient(filepath.Join(dir, "none.sock"), "t").Agents(context.Background())
+	hanging := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, cancelErr := NewClient(hanging, "t").Agents(ctx)
+	failing := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	_, answerErr := NewClient(failing, "t").Agents(context.Background())
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"not ready", ErrCoreNotReady, true},
+		{"wrapped not ready", fmt.Errorf("send: %w", ErrCoreNotReady), true},
+		{"dial", dialErr, true},
+		{"cancelled", cancelErr, false},
+		{"answer", answerErr, false},
+		{"plain", errors.New("x"), false},
+	} {
+		if got := IsUnreachable(c.err); got != c.want {
+			t.Errorf("%s: IsUnreachable(%v) = %v; want %v", c.name, c.err, got, c.want)
+		}
+		if got := byMethod(c.err); got != c.want {
+			t.Errorf("%s: CoreUnreachable(%v) = %v; want %v", c.name, c.err, got, c.want)
+		}
+	}
+	if !errors.Is(fmt.Errorf("x: %w", ErrCoreNotReady), ErrCoreNotReady) {
+		t.Fatal("errors.Is no longer finds ErrCoreNotReady")
+	}
+	var m interface{ CoreMessage() string }
+	if !errors.As(answerErr, &m) || !strings.Contains(m.CoreMessage(), "boom") {
+		t.Fatalf("answer %v has no CoreMessage with the core's message", answerErr)
 	}
 }
 

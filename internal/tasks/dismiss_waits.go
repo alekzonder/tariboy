@@ -25,6 +25,7 @@ func (s *TaskService) DismissWaits(ctx context.Context, actor Actor, key string)
 	if !actor.IsCustomer {
 		return DismissWaitsResult{}, newError(http.StatusForbidden, "forbidden", "only the customer can dismiss a question")
 	}
+	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return DismissWaitsResult{}, err
@@ -89,6 +90,7 @@ func (s *TaskService) DismissWaits(ctx context.Context, actor Actor, key string)
 	if err := tx.Commit(); err != nil {
 		return DismissWaitsResult{}, err
 	}
+	s.runEagerCloses(ctx, eager)
 	s.signal()
 	return DismissWaitsResult{Task: task, ResolvedWaits: resolved}, nil
 }
