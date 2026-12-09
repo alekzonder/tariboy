@@ -2,6 +2,7 @@ package moduleapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -248,6 +249,32 @@ func TestMailCloseRouteRefusesEmptyAuthorAndZeroBound(t *testing.T) {
 		CreatedBefore: "2026-12-09T00:00:00Z", Note: "x"})
 	if rr := call(a, "POST", "/api/module/v1/mail/close", tok, string(body)); rr.Code != 200 {
 		t.Fatalf("a valid close = %d %s", rr.Code, rr.Body)
+	}
+}
+
+// A close names at most maxCloseIDs letters: more are refused with a message
+// that names the limit, before any statement runs.
+func TestMailCloseRouteBoundsTheIDs(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Mail: &recorder{}, Log: quiet()})
+	tok, _ := reg.Mint(kindsModule(modproto.PermMailClose))
+	ids := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("m-%d", i)
+		}
+		return out
+	}
+	body, _ := json.Marshal(modproto.MailCloseRequest{IDs: ids(1001), Note: "x"})
+	rr := call(a, "POST", "/api/module/v1/mail/close", tok, string(body))
+	wantErr(t, "1001 ids", rr, 400, "invalid_argument")
+	if !strings.Contains(rr.Body.String(), "1000") {
+		t.Fatalf("refusal %s does not name the limit", rr.Body)
+	}
+	body, _ = json.Marshal(modproto.MailCloseRequest{IDs: ids(1000), Note: "x"})
+	if rr := call(a, "POST", "/api/module/v1/mail/close", tok, string(body)); rr.Code != 200 {
+		t.Fatalf("a close of 1000 ids = %d %s", rr.Code, rr.Body)
 	}
 }
 
