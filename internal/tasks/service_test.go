@@ -12,9 +12,11 @@ import (
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	st := storetest.Open(t)
-	return NewService(st.DB, "customer", func() time.Time {
+	svc := NewService(st.DB, "customer", func() time.Time {
 		return time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	})
+	withMailRoom(svc)
+	return svc
 }
 
 func TestNormalizePullRequest(t *testing.T) {

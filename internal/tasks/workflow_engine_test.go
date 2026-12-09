@@ -718,3 +718,50 @@ func TestUpdateTaskAcceptsUnchangedWorkflowStatusAndAssignee(t *testing.T) {
 		t.Fatalf("assignee change = %v", err)
 	}
 }
+
+// Leaving a pool status closes the holder's questions to the customer, and
+// leaving a customer status by an outcome closes the workflow's question
+// letter; each close is an intent the notification worker runs after it sends.
+// The approval question the transaction that leaves develop enqueues is a new
+// notification: the close of develop does not name it, so it stays open until
+// approval is answered.
+func TestOutcomeClosesTheQuestionLettersAfterFlush(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	f := newStaleMail(t, svc)
+	note := func(id string) string {
+		var got string
+		if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	enqueueQuestion(t, svc, task, task.Assignee, "user:customer", svc.now())
+	holder := deliverQuestions(t, svc.db, f.m, task.Key, "")[0]
+	enter(t, svc, task.Key, "approval", "ask")
+	if !f.open(holder) {
+		t.Fatal("an outcome closed a letter inside its transaction")
+	}
+	// One pass of the worker: send, then close.
+	sent := deliverQuestions(t, svc.db, f.m, task.Key, "")
+	if len(sent) != 1 || sent[0].From != workflowActor {
+		t.Fatalf("questions sent after entering approval = %+v; want the workflow's", sent)
+	}
+	workflow := sent[0]
+	if n := flushCloses(t, svc); n != 1 {
+		t.Fatalf("flush ran %d; want the close of develop", n)
+	}
+	if f.open(holder) || note(holder.ID) != "task-outcome:develop" {
+		t.Fatalf("holder question open %v, note %q; want closed with task-outcome:develop", f.open(holder), note(holder.ID))
+	}
+	if !f.open(workflow) {
+		t.Fatalf("the approval question was closed by the close of develop: %q", note(workflow.ID))
+	}
+	enter(t, svc, task.Key, "merge", "approved")
+	if n := flushCloses(t, svc); n != 1 {
+		t.Fatalf("flush ran %d; want the close of approval", n)
+	}
+	if f.open(workflow) || note(workflow.ID) != "task-outcome:approval" {
+		t.Fatalf("approval question open %v, note %q; want closed with task-outcome:approval", f.open(workflow), note(workflow.ID))
+	}
+}

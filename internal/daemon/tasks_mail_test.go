@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -155,5 +157,69 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 		if l.sender != "user:"+tasks.DefaultCustomerLogin || l.outboxID == "" || l.key != l.outboxID {
 			t.Fatalf("letter %+v: want sent as user:%s under its outbox id", l, tasks.DefaultCustomerLogin)
 		}
+	}
+}
+
+// TestAnswerOnTheTaskClosesTheLetterWithinAPass: an agent asks the customer
+// on a task, the question arrives as a letter, and the customer's answer on
+// the task closes that letter through the module API within a pass of the
+// notification worker.
+func TestAnswerOnTheTaskClosesTheLetterWithinAPass(t *testing.T) {
+	t.Parallel()
+	base := newModuleBase(t)
+	d := startModuleDaemon(t, base, "", Options{})
+	d.createAgent(t, "worker", "context")
+	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "TQ", "name": "Questions"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := d.cl.Call("POST", "/api/tasks", map[string]any{"queue": "TQ", "title": "ask", "assignee": "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task tasks.Task
+	if err := json.Unmarshal(raw, &task); err != nil || task.Key == "" {
+		t.Fatalf("created task = %s, %v", raw, err)
+	}
+	// The agent asks, as its iteration would through the task service.
+	st, err := store.Open(d.p.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
+	// A second connection to the daemon's database can meet SQLITE_BUSY while
+	// the daemon writes; the comment is idempotent, so it is repeated.
+	var askErr error
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		_, askErr = svc.AddComment(context.Background(), tasks.AgentActor("worker"), task.Key,
+			tasks.AddCommentInput{Body: "Which database, @user:" + tasks.DefaultCustomerLogin + "?", IdempotencyKey: "ask-1"})
+		return askErr == nil
+	}) {
+		t.Fatal(askErr)
+	}
+	var question string
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		return st.DB.QueryRow(`SELECT published_message FROM task_notification_outbox
+			WHERE message_type = 'task.question' AND published_message <> ''`).Scan(&question) == nil
+	}) {
+		t.Fatal("the question was not delivered")
+	}
+	raw, err = d.cl.Call("POST", "/api/tasks/"+task.Key+"/comments", map[string]any{"body": "Postgres"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer tasks.CommentResult
+	if err := json.Unmarshal(raw, &answer); err != nil || answer.Comment.ID == 0 {
+		t.Fatalf("answer = %s, %v", raw, err)
+	}
+	want := fmt.Sprintf("task-comment:%d", answer.Comment.ID)
+	var note string
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		return st.DB.QueryRow(`SELECT close_note FROM mail WHERE id = ? AND answered_at <> ''`, question).Scan(&note) == nil
+	}) {
+		t.Fatalf("question letter %s stays open after the answer", question)
+	}
+	if note != want {
+		t.Fatalf("close note = %q; want %q", note, want)
 	}
 }

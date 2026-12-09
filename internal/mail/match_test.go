@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,11 +12,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
-// closeAt is the close time both sides of a comparison use.
+// closeAt is the close time of the pinned closes.
 var closeAt = time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
 
 // fixedMail is a Mail over the fixture's store whose clock is closeAt, so the
-// close timestamp of CloseMatching is the one CloseTask*Tx is given.
+// close timestamp of CloseMatching is the pinned one.
 func fixedMail(f *fixture) *mail.Mail {
 	return mail.New(f.st, func() time.Time { return closeAt }, f.dir)
 }
@@ -63,7 +64,8 @@ func (f *fixture) exec(t *testing.T, query string, args ...any) {
 }
 
 // questionFixture sends task.question letters to two recipients about two
-// task keys from two askers, with the edge rows CloseTaskQuestionsTx handles.
+// task keys from two askers, with the edge rows the close of task questions
+// handles.
 // It is deterministic: two calls build identical tables.
 func questionFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -73,7 +75,7 @@ func questionFixture(t *testing.T) *fixture {
 		for k, v := range extra {
 			data[k] = v
 		}
-		return f.sendOne(t, mail.Letter{From: from, To: to, Kind: mail.KindTaskQuestion, Subject: "q " + key,
+		return f.sendOne(t, mail.Letter{From: from, To: to, Kind: "task.question", Subject: "q " + key,
 			Body: "?", NeedsReply: true, Data: data})
 	}
 	for _, to := range []string{"user:customer", "agent:bob"} {
@@ -107,85 +109,87 @@ func questionFixture(t *testing.T) *fixture {
 	return f
 }
 
-func TestCloseMatchingEqualsCloseTaskQuestions(t *testing.T) {
+// closedTable is before with the rows of seqs closed at closeAt with note:
+// answered_at and close_note set, every other column as it was.
+func closedTable(t *testing.T, db *sql.DB, before [][]any, seqs []int64, note string) [][]any {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM mail LIMIT 0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cols, err := rows.Columns()
+	rows.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	answeredAt, closeNote := slices.Index(cols, "answered_at"), slices.Index(cols, "close_note")
+	if answeredAt < 0 || closeNote < 0 {
+		t.Fatalf("mail columns %v lack answered_at or close_note", cols)
+	}
+	want := make([][]any, len(before))
+	for i, row := range before {
+		want[i] = slices.Clone(row)
+		if slices.Contains(seqs, row[0].(int64)) {
+			want[i][answeredAt], want[i][closeNote] = store.FormatTime(closeAt), note
+		}
+	}
+	return want
+}
+
+// TestCloseMatchingClosesWhatCloseTaskQuestionsClosed pins, for each case, the
+// rows CloseTaskQuestionsTx closed on this fixture in the last run that had
+// both functions (the same as CloseMatching then): the close of task
+// questions kept its selection when Tasks moved to mail/close.
+func TestCloseMatchingClosesWhatCloseTaskQuestionsClosed(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		recipient, key string
 		askers         []string
+		closed         []int64 // seq of the rows closed
 	}{
-		{"user:customer", "OPS-1", []string{"agent:alice"}},
-		{"user:customer", "OPS-1", []string{"agent:carol"}},
-		{"user:customer", "OPS-1", []string{"agent:alice", "agent:carol"}},
-		{"user:customer", "OPS-1", []string{"system:tasks"}},
-		{"user:customer", "OPS-2", []string{"agent:alice"}},
-		{"agent:bob", "OPS-1", []string{"agent:carol"}},
-		{"agent:bob", "OPS-3", []string{"agent:alice"}},
+		// alice's own, her letter with data.from empty, and system:tasks for her.
+		{"user:customer", "OPS-1", []string{"agent:alice"}, []int64{1, 9, 10}},
+		{"user:customer", "OPS-1", []string{"agent:carol"}, []int64{2, 11}},
+		{"user:customer", "OPS-1", []string{"agent:alice", "agent:carol"}, []int64{1, 2, 9, 10, 11}},
+		// system:tasks without data.from speaks for itself.
+		{"user:customer", "OPS-1", []string{"system:tasks"}, []int64{12}},
+		{"user:customer", "OPS-2", []string{"agent:alice"}, []int64{3}},
+		{"agent:bob", "OPS-1", []string{"agent:carol"}, []int64{6}},
+		{"agent:bob", "OPS-3", []string{"agent:alice"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s %s %v", c.recipient, c.key, c.askers), func(t *testing.T) {
 			t.Parallel()
-			viaMatch, viaTx := questionFixture(t), questionFixture(t)
-			before := dumpMail(t, viaMatch.st.DB)
-			if !reflect.DeepEqual(before, dumpMail(t, viaTx.st.DB)) {
-				t.Fatal("the two fixtures differ before the close")
-			}
-			n, err := fixedMail(viaMatch).CloseMatching(mail.Match{Kinds: []string{mail.KindTaskQuestion},
+			f := questionFixture(t)
+			before := dumpMail(t, f.st.DB)
+			n, err := fixedMail(f).CloseMatching(mail.Match{Kinds: []string{"task.question"},
 				To: c.recipient, Data: map[string]string{"task_key": c.key}, Author: c.askers}, "task-comment:9")
 			if err != nil {
 				t.Fatal(err)
 			}
-			tx, err := viaTx.st.DB.Begin()
-			if err != nil {
-				t.Fatal(err)
+			if n != len(c.closed) {
+				t.Errorf("CloseMatching closed %d; want %d", n, len(c.closed))
 			}
-			want, err := mail.CloseTaskQuestionsTx(tx, c.recipient, c.key, c.askers, "task-comment:9", closeAt)
-			if err != nil {
-				_ = tx.Rollback()
-				t.Fatal(err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if n != want {
-				t.Errorf("CloseMatching closed %d; CloseTaskQuestionsTx closed %d", n, want)
-			}
-			got := dumpMail(t, viaMatch.st.DB)
-			if !reflect.DeepEqual(got, dumpMail(t, viaTx.st.DB)) {
-				t.Fatalf("tables differ:\nCloseMatching: %v\nCloseTaskQuestionsTx: %v", got, dumpMail(t, viaTx.st.DB))
-			}
-			if c.key == "OPS-1" && c.recipient == "user:customer" && reflect.DeepEqual(got, before) {
-				t.Fatal("nothing was closed; the fixture does not exercise the close")
+			got, want := dumpMail(t, f.st.DB), closedTable(t, f.st.DB, before, c.closed, "task-comment:9")
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("table after the close:\n%v\nwant:\n%v", got, want)
 			}
 		})
 	}
 }
 
 // TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions records a
-// deliberate difference, not an equality: CloseTaskQuestionsTx with no askers
-// closes nothing, while CloseMatching with an empty Author has no author
-// filter and closes every open question to the recipient about the task. A
-// caller that means "the questions of these askers" and has none must not
-// call CloseMatching.
+// deliberate difference, not an equality: CloseTaskQuestionsTx, which Tasks
+// used before mail/close, closed nothing when it had no askers (pinned from
+// its last run: 0 rows on this fixture), while CloseMatching with an empty
+// Author has no author filter and closes every open question to the
+// recipient about the task. A caller that means "the questions of these
+// askers" and has none must not call CloseMatching.
 func TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions(t *testing.T) {
 	t.Parallel()
-	viaMatch, viaTx := questionFixture(t), questionFixture(t)
-	tx, err := viaTx.st.DB.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	none, err := mail.CloseTaskQuestionsTx(tx, "user:customer", "OPS-1", nil, "task-comment:9", closeAt)
-	if err != nil {
-		_ = tx.Rollback()
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if none != 0 {
-		t.Fatalf("CloseTaskQuestionsTx without askers closed %d; want 0", none)
-	}
-	match := mail.Match{Kinds: []string{mail.KindTaskQuestion}, To: "user:customer", Data: map[string]string{"task_key": "OPS-1"}}
-	open, err := viaMatch.m.ListMatching(mail.Match{Kinds: match.Kinds, To: match.To, Data: match.Data, OpenOnly: true})
+	f := questionFixture(t)
+	match := mail.Match{Kinds: []string{"task.question"}, To: "user:customer", Data: map[string]string{"task_key": "OPS-1"}}
+	open, err := f.m.ListMatching(mail.Match{Kinds: match.Kinds, To: match.To, Data: match.Data, OpenOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +197,7 @@ func TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions(t *testing.T) {
 	if len(open) != 6 {
 		t.Fatalf("open questions = %d; want 6", len(open))
 	}
-	n, err := fixedMail(viaMatch).CloseMatching(match, "task-comment:9")
+	n, err := fixedMail(f).CloseMatching(match, "task-comment:9")
 	if err != nil || n != len(open) {
 		t.Fatalf("CloseMatching without Author closed %d, %v; want every open question (%d)", n, err, len(open))
 	}
@@ -203,10 +207,10 @@ func TestCloseMatchingWithoutAuthorDiffersFromCloseTaskQuestions(t *testing.T) {
 func TestMatchRefusesAnEmptyAuthor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	q := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: mail.KindTaskQuestion,
+	q := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: "task.question",
 		Body: "?", NeedsReply: true, Data: aboutTask("OPS-1")})
 	for _, author := range [][]string{{""}, {"agent:alice", ""}} {
-		match := mail.Match{Kinds: []string{mail.KindTaskQuestion}, To: "user:customer", Author: author}
+		match := mail.Match{Kinds: []string{"task.question"}, To: "user:customer", Author: author}
 		if _, err := fixedMail(f).CloseMatching(match, "x"); mail.ErrorCode(err) != "invalid_argument" {
 			t.Errorf("CloseMatching author %q: err = %v; want invalid_argument", author, err)
 		}
@@ -263,58 +267,47 @@ func noticeFixture(t *testing.T) (*fixture, string) {
 	return f, middle
 }
 
-func TestCloseMatchingEqualsCloseTaskNotices(t *testing.T) {
+// TestCloseMatchingClosesWhatCloseTaskNoticesClosed pins, for each case, the
+// rows CloseTaskNoticesTx closed on this fixture in the last run that had
+// both functions (the same as CloseMatching then): the iteration-end close
+// kept its selection when Tasks moved to mail/close.
+func TestCloseMatchingClosesWhatCloseTaskNoticesClosed(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		recipient, key string
 		kinds          []string
+		closed         []int64 // seq of the rows closed
 	}{
-		{"agent:alice", "OPS-1", []string{"task.assigned", "task.goal"}},
-		{"agent:alice", "OPS-1", []string{"task.assigned", "task.goal", "task.question"}},
-		{"agent:bob", "OPS-2", []string{"task.goal"}},
-		// The letter created exactly at the bound is closed.
-		{"agent:bob", "OPS-1", []string{"task.goal", "task.assigned"}},
-		{"agent:bob", "OPS-9", []string{"task.goal"}},
+		{"agent:alice", "OPS-1", []string{"task.assigned", "task.goal"}, []int64{1, 2}},
+		{"agent:alice", "OPS-1", []string{"task.assigned", "task.goal", "task.question"}, []int64{1, 2, 3}},
+		{"agent:bob", "OPS-2", []string{"task.goal"}, nil},
+		// The letter created exactly at the bound (seq 8) is closed.
+		{"agent:bob", "OPS-1", []string{"task.goal", "task.assigned"}, []int64{7, 8}},
+		{"agent:bob", "OPS-9", []string{"task.goal"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s %s %v", c.recipient, c.key, c.kinds), func(t *testing.T) {
 			t.Parallel()
-			viaMatch, middle := noticeFixture(t)
-			viaTx, _ := noticeFixture(t)
-			before := dumpMail(t, viaMatch.st.DB)
-			if !reflect.DeepEqual(before, dumpMail(t, viaTx.st.DB)) {
-				t.Fatal("the two fixtures differ before the close")
+			f, middle := noticeFixture(t)
+			if middle != "2026-10-26T10:42:08.000000000Z" {
+				t.Fatalf("the bound moved to %s; the pinned rows were captured with 2026-10-26T10:42:08.000000000Z", middle)
 			}
+			before := dumpMail(t, f.st.DB)
 			bound, err := store.ParseTime(middle)
 			if err != nil {
 				t.Fatal(err)
 			}
-			n, err := fixedMail(viaMatch).CloseMatching(mail.Match{Kinds: c.kinds, To: c.recipient,
+			n, err := fixedMail(f).CloseMatching(mail.Match{Kinds: c.kinds, To: c.recipient,
 				Data: map[string]string{"task_key": c.key}, CreatedBefore: bound}, "iteration-end:it-1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			tx, err := viaTx.st.DB.Begin()
-			if err != nil {
-				t.Fatal(err)
+			if n != len(c.closed) {
+				t.Errorf("CloseMatching closed %d; want %d", n, len(c.closed))
 			}
-			want, err := mail.CloseTaskNoticesTx(tx, c.recipient, c.key, c.kinds, bound, "iteration-end:it-1", closeAt)
-			if err != nil {
-				_ = tx.Rollback()
-				t.Fatal(err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if n != want {
-				t.Errorf("CloseMatching closed %d; CloseTaskNoticesTx closed %d", n, want)
-			}
-			got := dumpMail(t, viaMatch.st.DB)
-			if !reflect.DeepEqual(got, dumpMail(t, viaTx.st.DB)) {
-				t.Fatalf("tables differ:\nCloseMatching: %v\nCloseTaskNoticesTx: %v", got, dumpMail(t, viaTx.st.DB))
-			}
-			if c.key == "OPS-1" && reflect.DeepEqual(got, before) {
-				t.Fatal("nothing was closed; the fixture does not exercise the close")
+			got, want := dumpMail(t, f.st.DB), closedTable(t, f.st.DB, before, c.closed, "iteration-end:it-1")
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("table after the close:\n%v\nwant:\n%v", got, want)
 			}
 		})
 	}
@@ -323,11 +316,11 @@ func TestCloseMatchingEqualsCloseTaskNotices(t *testing.T) {
 func TestCloseMatchingByIDsStaysInsideKinds(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	question := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: mail.KindTaskQuestion,
+	question := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: "task.question",
 		Body: "?", NeedsReply: true, Data: aboutTask("OPS-1")})
 	message := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Body: "hi", NeedsReply: true})
 	m := fixedMail(f)
-	n, err := m.CloseMatching(mail.Match{IDs: []string{question.ID, message.ID}, Kinds: []string{mail.KindTaskQuestion}}, "done")
+	n, err := m.CloseMatching(mail.Match{IDs: []string{question.ID, message.ID}, Kinds: []string{"task.question"}}, "done")
 	if err != nil || n != 1 {
 		t.Fatalf("closed = %d, %v; want 1", n, err)
 	}
@@ -339,7 +332,7 @@ func TestCloseMatchingByIDsStaysInsideKinds(t *testing.T) {
 		t.Fatalf("a letter of another kind was closed: %+v", got)
 	}
 	// Closing again closes nothing.
-	if n, err := m.CloseMatching(mail.Match{IDs: []string{question.ID}, Kinds: []string{mail.KindTaskQuestion}}, "again"); err != nil || n != 0 {
+	if n, err := m.CloseMatching(mail.Match{IDs: []string{question.ID}, Kinds: []string{"task.question"}}, "again"); err != nil || n != 0 {
 		t.Fatalf("second close = %d, %v; want 0", n, err)
 	}
 	if got := f.show(t, "user:customer", question.ID); got.CloseNote != "done" {

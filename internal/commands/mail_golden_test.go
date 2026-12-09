@@ -65,7 +65,7 @@ func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
 	ids.request = send(mail.Letter{From: "agent:worker", To: "user:customer", Subject: "Deploy?", Body: "May I deploy?",
 		NeedsReply: true, Deadline: "2026-07-15T00:00:00Z", Data: map[string]any{"env": "prod"}})
 	ids.notice = send(mail.Letter{From: "agent:other", To: "user:customer", Subject: "Done", Body: "Deployed."})
-	ids.question = send(mail.Letter{From: "agent:worker", To: "user:customer", Kind: mail.KindTaskQuestion, Subject: "Question on DEV-1",
+	ids.question = send(mail.Letter{From: "agent:worker", To: "user:customer", Kind: "task.question", Subject: "Question on DEV-1",
 		Body: "Which database?", NeedsReply: true, Data: map[string]any{"task_key": "DEV-1"}})
 	ids.toWorker = send(mail.Letter{From: "user:customer", To: "agent:worker", Subject: "Status", Body: "How is it going?", NeedsReply: true})
 	ids.dead = send(mail.Letter{From: "agent:other", To: "agent:worker", Subject: "Old", Body: "stale", NeedsReply: true})

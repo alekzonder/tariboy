@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -66,58 +67,155 @@ var staleNoticeKinds = []string{"task.goal", "task.assigned", "task.answered"}
 // reconciler only when the task still needs the agent. After a harness error
 // it closes only the Goal letters: the reconciler sends the Goal again, and
 // the other notices wait for an iteration that can handle them.
+//
+// The close is a call to the core made before the transaction, so the Goal
+// reconciler, which runs next, sees the Goal letter closed. When the call
+// fails, the transaction keeps the same close as an intent for the
+// notification worker and the error is returned.
 func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd, key string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	recipient := "agent:" + strings.TrimSpace(end.Agent)
-	note := "iteration-end:" + end.IterationID
 	kinds := staleNoticeKinds
 	if end.HarnessError {
 		kinds = []string{"task.goal"}
 	}
-	if _, err := mail.CloseTaskNoticesTx(tx, recipient, key, kinds, end.FinishedAt, note, s.clock()); err != nil {
-		return err
+	var callErr error
+	var req modproto.MailCloseRequest
+	// No letter is created at or before the zero time, and the core refuses
+	// that bound: there is nothing to close.
+	if !end.FinishedAt.IsZero() {
+		req = modproto.MailCloseRequest{
+			Kinds:         kinds,
+			To:            recipient,
+			Data:          map[string]string{"task_key": key},
+			CreatedBefore: end.FinishedAt.UTC().Format(time.RFC3339Nano),
+			Note:          "iteration-end:" + end.IterationID,
+		}
+		callCtx, cancel := MailContext(ctx)
+		_, callErr = s.mailroom().CloseMail(callCtx, req)
+		cancel()
 	}
-	if end.HarnessError {
-		return tx.Commit()
+	if callErr == nil && end.HarnessError {
+		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE task_notification_outbox SET published_at = ?, last_error = 'seen by the iteration before delivery'
-		WHERE published_at = '' AND channel = ? AND message_type IN ('task.assigned', 'task.answered')
-		AND json_extract(data, '$.task_key') = ?
-		AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
-		store.FormatTime(s.clock()), recipient, key, store.FormatTime(end.FinishedAt)); err != nil {
-		return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.Join(callErr, err)
 	}
-	return tx.Commit()
+	defer tx.Rollback()
+	if callErr != nil {
+		if err := enqueueMailCloseTx(ctx, tx, req, s.now()); err != nil {
+			return errors.Join(callErr, err)
+		}
+	}
+	if !end.HarnessError {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE task_notification_outbox SET published_at = ?, last_error = 'seen by the iteration before delivery'
+			WHERE published_at = '' AND channel = ? AND message_type IN ('task.assigned', 'task.answered')
+			AND json_extract(data, '$.task_key') = ?
+			AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
+			store.FormatTime(s.clock()), recipient, key, store.FormatTime(end.FinishedAt)); err != nil {
+			return errors.Join(callErr, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Join(callErr, err)
+	}
+	if callErr != nil {
+		s.signalOutbox()
+		return fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
+	}
+	return nil
 }
+
+// staleLettersLimit bounds the open notices CloseStaleTaskLetters reads in
+// one call.
+const staleLettersLimit = 500
+
+// staleNoticeSQL selects, from the candidate notices (id, kind, task key) of
+// recipient (the last two arguments), those about tasks that are not the
+// recipient's work: the task of the key, or of the old key an alias names, is
+// done or cancelled, is assigned to someone else, or is a workflow task that
+// no pool owns or that is paused. A task.answered is chosen only when the
+// recipient is the assignee.
+const staleNoticeSQL = `
+	SELECT c.id FROM candidate c
+	WHERE EXISTS (SELECT 1 FROM tasks t
+		WHERE (t.task_key = c.task_key
+			OR t.id = (SELECT task_id FROM task_key_aliases WHERE old_key = c.task_key))
+		AND (c.kind <> 'task.answered' OR t.assignee = ?)
+		AND (t.status IN ('done', 'cancelled') OR t.assignee <> ?
+			OR (t.workflow_digest IS NOT NULL AND (t.workflow_owner_kind <> 'pool' OR t.workflow_paused_reason <> ''))))`
 
 // CloseStaleTaskLetters closes the agent's open notices about tasks that are
 // not its work now: closed, assigned to someone else, paused, or in a
 // workflow status a pool does not own. It returns how many it closed. A
 // task.question stays open: the agent still answers it on the task. A
 // task.answered closes only for the assignee: an agent that asked on a task it
-// does not work, such as its customer, still needs the answer.
+// does not work, such as its customer, still needs the answer. The letters
+// are read from the core, decided on the task tables, and closed with one
+// call; no database handle is held across a call.
 func (s *Service) CloseStaleTaskLetters(ctx context.Context, agentName string) (int, error) {
 	recipient := "agent:" + strings.TrimSpace(agentName)
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE mail SET answered_at = ?, close_note = 'task-not-assigned-work'
-		WHERE recipient = ? AND kind IN (?, ?, ?) AND answered_at = '' AND dead_at = '' AND json_valid(data)
-		AND EXISTS (SELECT 1 FROM tasks t
-			WHERE (t.task_key = json_extract(mail.data, '$.task_key')
-				OR t.id = (SELECT task_id FROM task_key_aliases WHERE old_key = json_extract(mail.data, '$.task_key')))
-			AND (mail.kind <> 'task.answered' OR t.assignee = mail.recipient)
-			AND (t.status IN ('done', 'cancelled') OR t.assignee <> mail.recipient
-				OR (t.workflow_digest IS NOT NULL AND (t.workflow_owner_kind <> 'pool' OR t.workflow_paused_reason <> ''))))`,
-		store.FormatTime(s.clock()), recipient, staleNoticeKinds[0], staleNoticeKinds[1], staleNoticeKinds[2])
+	room := s.mailroom()
+	readCtx, cancel := MailContext(ctx)
+	letters, err := room.Letters(readCtx, modproto.MailLettersQuery{
+		To: recipient, Kinds: staleNoticeKinds, State: "open", Limit: staleLettersLimit,
+	})
+	cancel()
 	if err != nil {
 		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
 	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+	ids, err := s.staleLetterIDs(ctx, recipient, letters)
+	if err != nil {
+		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	closeCtx, cancel := MailContext(ctx)
+	n, err := room.CloseMail(closeCtx, modproto.MailCloseRequest{IDs: ids, Note: "task-not-assigned-work"})
+	cancel()
+	if err != nil {
+		return 0, fmt.Errorf("close stale task letters of %s: %w", agentName, err)
+	}
+	return n, nil
+}
+
+// staleLetterIDs returns the ids of the letters to recipient staleNoticeSQL
+// chooses. A letter whose data has no string task_key is about no task.
+func (s *Service) staleLetterIDs(ctx context.Context, recipient string, letters []modproto.Letter) ([]string, error) {
+	values := make([]string, 0, len(letters))
+	args := make([]any, 0, 3*len(letters)+2)
+	for _, l := range letters {
+		key, ok := l.Data["task_key"].(string)
+		if !ok || !slices.Contains(staleNoticeKinds, l.Kind) {
+			continue
+		}
+		values = append(values, "(?, ?, ?)")
+		args = append(args, l.ID, l.Kind, key)
+	}
+	if len(values) == 0 {
+		return nil, nil
+	}
+	args = append(args, recipient, recipient)
+	rows, err := s.db.QueryContext(ctx, `WITH candidate(id, kind, task_key) AS (VALUES `+
+		strings.Join(values, ", ")+`)`+staleNoticeSQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return ids, rows.Err()
 }
 
 // RecordIterationEnd closes the agent's notices about its Goal task that the

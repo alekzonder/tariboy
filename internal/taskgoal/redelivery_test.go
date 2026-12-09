@@ -201,15 +201,7 @@ func (f *redeliveryFixture) end(status agent.IterationStatus) string {
 	f.seq++
 	id := fmt.Sprintf("worker-%d", f.seq)
 	seedIteration(f.t, f.base, id, status, f.now)
-	tx, err := f.base.DB.Begin()
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if _, err := mail.CloseTaskNoticesTx(tx, "agent:worker", "T-1", []string{"task.goal"}, f.now, "iteration-end:"+id, f.now); err != nil {
-		_ = tx.Rollback()
-		f.t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
+	if _, err := f.core.CloseMail(context.Background(), iterationEndClose(id, f.now)); err != nil {
 		f.t.Fatal(err)
 	}
 	f.r.IterationCompleted("worker", id)
