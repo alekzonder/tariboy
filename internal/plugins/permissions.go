@@ -32,17 +32,23 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime, mail.send_as and mail.read permissions, mail.senders,
-// mail.legacy_key_prefixes, legacy_tables and agent_bins. A bundled manifest
-// passes unless it declares a sender of the core (CoreMailSenders). The error
-// is an api.UserError permission_denied with status 403 that names the field
-// or the sender.
+// core may use: the agents.runtime, mail.send_as, mail.read, ai.limits and
+// ai.usage permissions, mail.senders, mail.legacy_key_prefixes, legacy_tables
+// and agent_bins. Any manifest, bundled or not, is refused when it declares a
+// sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
+// the permission ai.limits, so only a bundled module may declare that event.
+// The error is an api.UserError permission_denied with status 403 that names
+// the field or the sender.
 func CheckPermissions(m Manifest, bundled bool) error {
 	for _, sender := range m.Mail.Senders {
 		if slices.Contains(CoreMailSenders, sender) {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 				Msg: fmt.Sprintf("module %s may not use mail sender %s: the core sends as it", m.Name, sender)}
 		}
+	}
+	if slices.Contains(m.Events, modproto.EventAILimitExhausted) && !m.HasPermission(modproto.PermAILimits) {
+		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+			Msg: fmt.Sprintf("module %s may not use event %s without permission %s", m.Name, modproto.EventAILimitExhausted, modproto.PermAILimits)}
 	}
 	if bundled {
 		return nil
@@ -54,6 +60,10 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermMailSendAs)
 	case m.HasPermission(modproto.PermMailRead):
 		return permissionDenied(m.Name, "permission "+modproto.PermMailRead)
+	case m.HasPermission(modproto.PermAILimits):
+		return permissionDenied(m.Name, "permission "+modproto.PermAILimits)
+	case m.HasPermission(modproto.PermAIUsage):
+		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
 	case len(m.Mail.Senders) > 0:
 		return permissionDenied(m.Name, "mail.senders")
 	case len(m.Mail.LegacyKeyPrefixes) > 0:
