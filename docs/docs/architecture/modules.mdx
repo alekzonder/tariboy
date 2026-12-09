@@ -223,8 +223,10 @@ sender declares, or that the core sends itself, with `403 forbidden`:
 `module <name> may not send letters of kind <kind>: it belongs to <owner>`
 (`plugin <name> ...` for a protocol 1 plugin, `the core` for a core kind). A
 kind nobody declares and an empty kind pass, so a module whose manifest
-predates a kind it sends keeps working. The core's own letters and the mail
-of agents and the operator are not checked.
+predates a kind it sends keeps working. An installed module owns its kinds
+only while it is installed and enabled: while the owner is disabled, another
+module may send that kind. The core's own letters and the mail of agents and
+the operator are not checked.
 
 The rule of the tasks module is the one the mailbox has always applied to a
 task question:

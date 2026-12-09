@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -23,8 +24,8 @@ import (
 
 // NewCore serves moduleapi.New with the mail service m and the event log of
 // st on a unix socket under testutil.ShortDir(t) and returns the client of
-// the module id, authenticated with a token minted for id. The server stops
-// when the test ends.
+// the module id, authenticated with a token minted for id. mail/send applies
+// the kind rule (kindOwner). The server stops when the test ends.
 func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
 	t.Helper()
 	tokens := plugins.NewTokenRegistry(nil)
@@ -33,7 +34,7 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 		t.Fatal(err)
 	}
 	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		KindOwner: kindOwner(id), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -43,6 +44,21 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return modkit.NewClient(sock, tok)
+}
+
+// kindOwner is the KindOwner of the harness, as Host.MailKindOwner answers
+// it: the module id owns the kinds of its manifest (id.Kinds) and the core
+// owns plugins.CoreMailKinds, so mail/send applies the kind rule.
+func kindOwner(id plugins.Identity) func(kind string) (string, bool) {
+	return func(kind string) (string, bool) {
+		switch {
+		case slices.Contains(plugins.CoreMailKinds, kind):
+			return plugins.CoreKindOwner, true
+		case slices.Contains(id.Kinds, kind):
+			return id.Name, true
+		}
+		return "", false
+	}
 }
 
 // TasksIdentity is the token identity the plugin host derives from the

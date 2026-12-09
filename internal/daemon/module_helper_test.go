@@ -24,6 +24,9 @@ const (
 	// fakeModuleLogEnv names the file the module appends "start <pid>",
 	// "hook <name> <reason>" and "signal TERM" to.
 	fakeModuleLogEnv = "TARIBOY_FAKE_MODULE_LOG"
+	// fakeModuleTokenEnv names the file the module writes the token of its
+	// life to, so a test can call the daemon as the module.
+	fakeModuleTokenEnv = "TARIBOY_FAKE_MODULE_TOKEN"
 )
 
 // fakeModuleMain is a protocol 2 module: it prints its handshake and serves
@@ -53,6 +56,10 @@ func fakeModuleMain() {
 		os.Exit(1)
 	}
 	record(fmt.Sprintf("start %d", os.Getpid()))
+	if path := os.Getenv(fakeModuleTokenEnv); path != "" {
+		_ = os.WriteFile(path+".tmp", []byte(os.Getenv("TARIBOY_PLUGIN_TOKEN")), 0o600)
+		_ = os.Rename(path+".tmp", path)
+	}
 	fmt.Printf(`{"name":%q,"version":"1.0.0","types":[],"protocol_version":2,"socket":%q}`+"\n", name, sock)
 	os.Stdout.Sync()
 	answer := func(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +105,7 @@ const fakeModuleManifest = `{
 // block exists a new life exits before its handshake, so a test can hold the
 // module down after killing it.
 type fakeModule struct {
-	dir, log, block string
+	dir, log, block, token string
 }
 
 func writeFakeModule(t *testing.T) fakeModule {
@@ -108,8 +115,10 @@ func writeFakeModule(t *testing.T) fakeModule {
 		t.Fatal(err)
 	}
 	work := t.TempDir()
-	m := fakeModule{dir: filepath.Join(work, "pkg"), log: filepath.Join(work, "module.log"), block: filepath.Join(work, "block")}
-	script := fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && exit 1\nexec env %s=module %s='%s' '%s'\n", m.block, fakeModuleEnv, fakeModuleLogEnv, m.log, exe)
+	m := fakeModule{dir: filepath.Join(work, "pkg"), log: filepath.Join(work, "module.log"), block: filepath.Join(work, "block"),
+		token: filepath.Join(work, "token")}
+	script := fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && exit 1\nexec env %s=module %s='%s' %s='%s' '%s'\n",
+		m.block, fakeModuleEnv, fakeModuleLogEnv, m.log, fakeModuleTokenEnv, m.token, exe)
 	for rel, body := range map[string]string{
 		"plugin.json": fakeModuleManifest,
 		"run.sh":      script,
