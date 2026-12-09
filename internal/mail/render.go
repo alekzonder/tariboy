@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -55,6 +56,38 @@ func (m *Mail) OpenTaskKeys(agent string) ([]string, error) {
 		keys = append(keys, key)
 	}
 	return keys, rows.Err()
+}
+
+// OpenLetter is one open letter as OpenLetters reads it: the fields a module
+// chooses an iteration's work by. Data is nil when the stored data is not
+// valid JSON.
+type OpenLetter struct {
+	ID, Kind, From string
+	Data           map[string]any
+}
+
+// OpenLetters is the open letters to agent in render order, the rows
+// OpenTaskKeys reads. It changes nothing.
+func (m *Mail) OpenLetters(agent string) ([]OpenLetter, error) {
+	rows, err := m.db.Query(`SELECT id, kind, sender, data FROM mail WHERE recipient = ? AND `+openSQL+`
+		ORDER BY needs_reply DESC, created_at, seq`, agentPrincipal(agent))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	letters := []OpenLetter{}
+	for rows.Next() {
+		var l OpenLetter
+		var data string
+		if err := rows.Scan(&l.ID, &l.Kind, &l.From, &data); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(data), &l.Data) != nil {
+			l.Data = nil
+		}
+		letters = append(letters, l)
+	}
+	return letters, rows.Err()
 }
 
 // DrainBatch is RenderBatch for any principal: the plugin host drains the
