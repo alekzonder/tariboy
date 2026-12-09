@@ -31,6 +31,31 @@ func limitOf(limits []modproto.AILimit, key string) (modproto.AILimit, bool) {
 	return limits[i], true
 }
 
+// withOldKeys is keys and every old key of the tasks of keys.
+func withOldKeys(t *testing.T, svc *Service, keys ...string) []string {
+	t.Helper()
+	out := slices.Clone(keys)
+	for _, key := range keys {
+		rows, err := svc.db.Query(`SELECT a.old_key FROM task_key_aliases a JOIN tasks t ON t.id = a.task_id
+			WHERE t.task_key = ?`, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var old string
+			if err := rows.Scan(&old); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, old)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
 // allSpendKeys is every key and every old key of the store.
 func allSpendKeys(t *testing.T, svc *Service) []string {
 	t.Helper()
@@ -122,7 +147,14 @@ func TestBudgetLimitsFollowTheTree(t *testing.T) {
 	if err := MigrateLegacyKeys(svc.db, func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) }); err != nil {
 		t.Fatal(err)
 	}
-	leaf = storedTask(t, svc, "TASK-17")
+	// The migration also rewrites a random key that happens to be all
+	// digits, so every task is read again by its id.
+	for _, task := range []*Task{&root, &child, &grandchild, &leaf, &other, &unbudgeted} {
+		var err error
+		if *task, err = taskByID(ctx, svc.db, task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	setBudget(t, svc, root.Key, 10)
 	setBudget(t, svc, grandchild.Key, 2.5)
 	setBudget(t, svc, other.Key, 4)
@@ -146,10 +178,14 @@ func TestBudgetLimitsFollowTheTree(t *testing.T) {
 	}
 
 	limits := budgetLimits(t, svc)
+	// Every old key of the tasks is expected, TASK-17 among them.
 	want := map[string][]string{
-		root.Key:       {root.Key, child.Key, grandchild.Key, leaf.Key, "TASK-17", sibling.Key},
-		grandchild.Key: {grandchild.Key, leaf.Key, "TASK-17"},
-		other.Key:      {other.Key},
+		root.Key:       withOldKeys(t, svc, root.Key, child.Key, grandchild.Key, leaf.Key, sibling.Key),
+		grandchild.Key: withOldKeys(t, svc, grandchild.Key, leaf.Key),
+		other.Key:      withOldKeys(t, svc, other.Key),
+	}
+	if !slices.Contains(want[grandchild.Key], "TASK-17") {
+		t.Fatalf("the leaf's old key is missing from %v", want[grandchild.Key])
 	}
 	if len(limits) != len(want) {
 		t.Fatalf("limits = %+v; want one for each of %v", limits, want)

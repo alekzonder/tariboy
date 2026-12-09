@@ -957,18 +957,18 @@ func TestARefusedLimitSetDoesNotStopThePass(t *testing.T) {
 	}
 }
 
-// A core that cannot be reached ends the pass at the limits without an
-// error: the sends and closes would not reach it either, and the next pass
-// repeats them.
-func TestAnUnreachableCoreEndsThePassAtTheLimits(t *testing.T) {
+// A limits sync that finds the core unreachable does not end the pass and
+// is not in its error: a PUT that timed out says nothing of the sends and
+// closes, which the core may still answer.
+func TestAnUnreachableCoreAtTheLimitsDoesNotEndThePass(t *testing.T) {
 	t.Parallel()
 	f, log := newLoggedPass(t, modkit.ErrCoreNotReady)
 	f.flush(t)
-	if got, want := log.get(), []string{"addresses", "limits"}; !reflect.DeepEqual(got, want) {
+	if got, want := log.get(), []string{"addresses", "limits", "send", "close"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("pass = %v; want %v", got, want)
 	}
-	if f.room.calls() != 0 {
-		t.Fatal("the pass sent after the core was found unreachable")
+	if got := storedLetters(t, f.st); len(got) != 1 {
+		t.Fatalf("letters after the pass = %+v; want the notification sent", got)
 	}
 }
 
