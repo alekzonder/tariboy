@@ -848,3 +848,184 @@ func TestFlushCallsAfterClosesOnlyWhenAnIntentRan(t *testing.T) {
 		}
 	}
 }
+
+// passLog records the steps of the passes of a publisher in order.
+type passLog struct {
+	mu    sync.Mutex
+	steps []string
+}
+
+func (l *passLog) add(step string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.steps = append(l.steps, step)
+}
+
+func (l *passLog) get() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.steps...)
+}
+
+// loggedAddresses records each sync and repair of the queue addresses.
+type loggedAddresses struct{ log *passLog }
+
+func (a loggedAddresses) SyncQueueAddresses(context.Context) error {
+	a.log.add("addresses")
+	return nil
+}
+
+func (a loggedAddresses) RepairQueueAddresses(context.Context) error {
+	a.log.add("addresses")
+	return nil
+}
+
+// loggedLimits records each sync of the budget limits; a sync answers the
+// next of errs while there is one.
+type loggedLimits struct {
+	log  *passLog
+	mu   sync.Mutex
+	errs []error
+}
+
+func (l *loggedLimits) SyncBudgetLimits(context.Context) error {
+	l.log.add("limits")
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.errs) == 0 {
+		return nil
+	}
+	err := l.errs[0]
+	l.errs = l.errs[1:]
+	return err
+}
+
+// loggedCloser records each run of the close intents.
+type loggedCloser struct{ log *passLog }
+
+func (c loggedCloser) FlushMailCloses(context.Context) (int, error) {
+	c.log.add("close")
+	return 0, nil
+}
+
+// newLoggedPass is a fixture whose publisher records its steps, with one
+// notification due to send; the limit syncs answer limitErrs first.
+func newLoggedPass(t *testing.T, limitErrs ...error) (*notifyFixture, *passLog) {
+	t.Helper()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	log := &passLog{}
+	f.pub.SetQueueAddresses(loggedAddresses{log: log})
+	f.pub.SetLimits(&loggedLimits{log: log, errs: limitErrs})
+	f.pub.SetCloser(loggedCloser{log: log})
+	ctx := context.Background()
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "NOTE", Name: "Notify"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "NOTE", Title: "t", Assignee: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	f.room.mu.Lock()
+	f.room.beforeSend = func() { log.add("send") }
+	f.room.mu.Unlock()
+	return f, log
+}
+
+// A pass repairs the queue addresses, syncs the budget limits, sends, then
+// closes.
+func TestPassSyncsTheLimitsAfterTheAddressesBeforeTheSends(t *testing.T) {
+	t.Parallel()
+	f, log := newLoggedPass(t)
+	f.flush(t)
+	if got, want := log.get(), []string{"addresses", "limits", "send", "close"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("pass = %v; want %v", got, want)
+	}
+}
+
+// A set of limits the core refuses fails the pass's result but not the
+// pass: it still sends and closes.
+func TestARefusedLimitSetDoesNotStopThePass(t *testing.T) {
+	t.Parallel()
+	refused := &modkit.CoreError{Status: 400, Code: "invalid_argument", Msg: "limit task:1: values: 100001 values"}
+	f, log := newLoggedPass(t, refused)
+	err := f.pub.Flush(context.Background())
+	if !errors.Is(err, refused) {
+		t.Fatalf("Flush = %v; want the refusal", err)
+	}
+	if got, want := log.get(), []string{"addresses", "limits", "send", "close"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("pass = %v; want %v", got, want)
+	}
+}
+
+// A core that cannot be reached ends the pass at the limits without an
+// error: the sends and closes would not reach it either, and the next pass
+// repeats them.
+func TestAnUnreachableCoreEndsThePassAtTheLimits(t *testing.T) {
+	t.Parallel()
+	f, log := newLoggedPass(t, modkit.ErrCoreNotReady)
+	f.flush(t)
+	if got, want := log.get(), []string{"addresses", "limits"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("pass = %v; want %v", got, want)
+	}
+	if f.room.calls() != 0 {
+		t.Fatal("the pass sent after the core was found unreachable")
+	}
+}
+
+// runPublisher runs f.pub until stop or the end of the test; stop returns
+// once Run has returned.
+func runPublisher(t *testing.T, f *notifyFixture) (stop func()) {
+	t.Helper()
+	f.pub.tick = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.pub.Run(ctx)
+	}()
+	stop = func() {
+		cancel()
+		<-done
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// Run's start-up step syncs the budget limits after the queue addresses,
+// waiting for a core that does not listen yet, before it reports
+// QueueAddressesSynced, which the daemon's ready report waits for.
+func TestRunSyncsTheLimitsAtStartBeforeTheSyncedReport(t *testing.T) {
+	t.Parallel()
+	f, log := newLoggedPass(t, modkit.ErrCoreNotReady, modkit.ErrCoreNotReady)
+	runPublisher(t, f)
+	select {
+	case <-f.pub.QueueAddressesSynced():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start-up sync did not end")
+	}
+	want := []string{"addresses", "limits", "limits", "limits"}
+	if got := log.get(); len(got) < len(want) || !reflect.DeepEqual(got[:len(want)], want) {
+		t.Fatalf("steps at the synced report = %v; want them to start with %v", got, want)
+	}
+}
+
+// A set the core refuses at start is logged at Warn and does not hold the
+// synced report.
+func TestARefusedLimitSetAtStartIsLoggedAndReported(t *testing.T) {
+	t.Parallel()
+	refused := &modkit.CoreError{Status: 400, Code: "invalid_argument", Msg: "too many limits"}
+	f, log := newLoggedPass(t, refused)
+	stop := runPublisher(t, f)
+	select {
+	case <-f.pub.QueueAddressesSynced():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start-up sync did not end")
+	}
+	stop()
+	if got := log.get(); len(got) < 2 || got[1] != "limits" {
+		t.Fatalf("steps = %v; want the limits synced at start", got)
+	}
+	if logs := f.logs.String(); !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "too many limits") {
+		t.Fatalf("logs = %s; want the refusal at Warn", logs)
+	}
+}

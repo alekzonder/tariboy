@@ -243,6 +243,7 @@ func (s *TaskService) ImportTask(ctx context.Context, actor Actor, bundle Transf
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.markLimitsChanged()
 	s.signal()
 	return root, nil
 }

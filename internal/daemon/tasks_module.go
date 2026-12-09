@@ -44,9 +44,9 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	// The notification publisher and the Goal reconciler send as the module
-	// from now on; until the module API listens, their calls find it
-	// unreachable and are repeated.
+	// The notification publisher and the Goal reconciler send as the module,
+	// and the task service registers its budgets, from now on; until the
+	// module API listens, their calls find it unreachable and are repeated.
 	tk.mailroom.bind(modkit.NewClient(env.DaemonSocket, env.Token))
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
@@ -171,6 +171,33 @@ func (c *lateCore) MailPosition(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return core.MailPosition(ctx)
+}
+
+// SetAILimits implements tasks.Ledger.
+func (c *lateCore) SetAILimits(ctx context.Context, limits []modproto.AILimit) (int, error) {
+	core, err := c.get()
+	if err != nil {
+		return 0, err
+	}
+	return core.SetAILimits(ctx, limits)
+}
+
+// AIUsageSum implements tasks.Ledger.
+func (c *lateCore) AIUsageSum(ctx context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.AIUsageSum(ctx, label, sets)
+}
+
+// AIUsageByLabel implements tasks.Ledger.
+func (c *lateCore) AIUsageByLabel(ctx context.Context, q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.AIUsageByLabel(ctx, q)
 }
 
 // taskUsage reads the AI usage per task and agent for tasks.activity from the

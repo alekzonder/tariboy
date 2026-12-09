@@ -63,6 +63,7 @@ func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, 
 		return Task{}, err
 	}
 	s.runEagerCloses(ctx, eager)
+	s.markLimitsChanged()
 	s.signal()
 	stored.Access = "write"
 	return stored, nil

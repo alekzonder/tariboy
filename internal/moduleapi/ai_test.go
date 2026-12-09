@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +25,13 @@ import (
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
-// aiIdentity is the identity of the tasks module with perms added.
+// aiIdentity is the identity of the tasks module with perms as its only AI
+// permissions.
 func aiIdentity(perms ...string) plugins.Identity {
 	id := moduleapitest.TasksIdentity()
+	id.Permissions = slices.DeleteFunc(id.Permissions, func(p string) bool {
+		return p == modproto.PermAILimits || p == modproto.PermAIUsage
+	})
 	id.Permissions = append(id.Permissions, perms...)
 	return id
 }

@@ -30,6 +30,8 @@ func aiLimitOwners(t *testing.T, db string) []string {
 
 // seedAILimits gives the gone module ghost (no record), the disabled
 // installed module parked and the embedded module tasks one AI limit each.
+// The task BUD-a has a budget, so tasks, which replaces its whole set with
+// the limits of its budgets when it starts, holds a limit after the start.
 func seedAILimits(t *testing.T, db string) {
 	t.Helper()
 	st, err := store.Open(db)
@@ -40,6 +42,17 @@ func seedAILimits(t *testing.T, db string) {
 	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{Name: "parked", Version: "1.0.0",
 		ProtocolVersion: 2, Exec: "run.sh", Enabled: false, State: "stopped"}); err != nil {
 		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO task_queues(prefix, name, created_at, updated_at)
+			VALUES ('BUD', 'Budgets', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+		`INSERT INTO tasks(task_key, queue_prefix, title, status, author, customer, budget_usd, created_at, updated_at)
+			VALUES ('BUD-a', 'BUD', 'budgeted', 'open', 'user:customer', 'user:customer', 1,
+			'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+	} {
+		if _, err := st.DB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
 	limits := ailimits.New(st)
 	for _, module := range []string{"ghost", "parked", "tasks"} {

@@ -182,10 +182,12 @@ func manifest(version string) modproto.Manifest {
 		// keys it sent with before it became a module, and closes and reads
 		// the letters of its kinds. Each queue is its address
 		// queue:<prefix> (mail.addresses): the core delivers a letter to it
-		// at POST /deliver.
+		// at POST /deliver. The budget of each task is a spending limit of
+		// the core Tasks registers (ai.limits), and Tasks reads the AI usage
+		// of its tasks (ai.usage).
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
-			modproto.PermMailAddresses,
+			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage,
 		},
 		Capabilities: []string{capability},
 		Mail: modproto.MailV2{

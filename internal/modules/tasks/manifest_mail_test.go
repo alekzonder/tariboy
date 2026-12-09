@@ -47,12 +47,13 @@ func TestTasksManifestMailKinds(t *testing.T) {
 // user (mail.send_as), as its system senders, with the keys it used before
 // the move (legacy prefixes), and it closes and reads letters of its kinds.
 // Its queues are addresses of the scheme queue it registers
-// (mail.addresses).
+// (mail.addresses). It registers the task budgets as AI limits of the core
+// (ai.limits) and reads the AI usage of its tasks (ai.usage).
 func TestTasksManifestMailPermissions(t *testing.T) {
 	t.Parallel()
 	m := Manifest("0.200.0")
 	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
-		modproto.PermMailAddresses}
+		modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}
