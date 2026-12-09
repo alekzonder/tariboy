@@ -17,9 +17,11 @@ const maxBodyBytes = 1 << 20
 // maxKeyBytes bounds an idempotency key.
 const maxKeyBytes = 256
 
-// sendMail is POST mail/send: the letter goes from plugin:<name> or from one
-// of the module's declared senders, a request unless notice is set. A letter
-// stored dead because the recipient's inbox is full answers 409 inbox_full.
+// sendMail is POST mail/send: the letter goes from plugin:<name>, from one of
+// the module's declared senders, or, with mail.send_as, from an agent or a
+// user; a request unless notice is set. A letter stored dead because the
+// recipient's inbox is full answers 409 inbox_full. The answer is the whole
+// mail.Letter JSON; modproto.MailSendResponse reads a part of it.
 func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	if a.cfg.Mail == nil {
 		unavailable(w, "mail")
@@ -33,7 +35,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	if from == "" {
 		from = "plugin:" + id.Name
 	}
-	if from != "plugin:"+id.Name && !slices.Contains(id.Senders, from) {
+	if !maySendAs(id, from) {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" may not send as "+from)
 		return
 	}
@@ -52,12 +54,31 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	}
 	for _, l := range letters {
 		if l.DeadReason == mail.DeadQueueLimit {
-			api.WriteErrData(w, http.StatusConflict, "inbox_full", "the inbox of "+l.To+" is full; the letter is stored dead",
+			api.WriteErrData(w, http.StatusConflict, modproto.CodeInboxFull, "the inbox of "+l.To+" is full; the letter is stored dead",
 				map[string]any{"letter": l})
 			return
 		}
 	}
 	api.WriteOK(w, mail.MailSendResult{Letters: letters})
+}
+
+// maySendAs reports whether module id may send as from: plugin:<name>, one of
+// its declared senders, or, with mail.send_as, any agent:<name> or
+// user:<login>. Whether that principal exists is the mail service's check
+// (400 unknown_sender).
+func maySendAs(id plugins.Identity, from string) bool {
+	if from == "plugin:"+id.Name || slices.Contains(id.Senders, from) {
+		return true
+	}
+	if !slices.Contains(id.Permissions, modproto.PermMailSendAs) {
+		return false
+	}
+	for _, scheme := range []string{"agent:", "user:"} {
+		if name, ok := strings.CutPrefix(from, scheme); ok && name != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // idempotencyKey namespaces a module's key as plugin:<name>:<key>, except a

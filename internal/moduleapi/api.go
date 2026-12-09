@@ -22,6 +22,8 @@ import (
 // Sender is the slice of the mail service the module API needs.
 type Sender interface {
 	Send(mail.Letter) ([]mail.Letter, error)
+	CloseMatching(match mail.Match, note string) (int, error)
+	ListMatching(match mail.Match) ([]mail.Letter, error)
 }
 
 // AgentReader reads the agent projection a module may see.
@@ -107,6 +109,15 @@ var eventsQuery = []queryParam{
 	{"wait_s", "integer", "Seconds to wait for an event when none is ready, 0 to 25."},
 }
 
+var lettersQuery = []queryParam{
+	{"to", "string", "The recipient; required."},
+	{"kinds", "string", "Comma-separated letter kinds, each one of the module's mail.kinds; required."},
+	{"state", "string", "open (default): the open letters; any: open, closed and dead."},
+	{"idempotency_key", "string", "The key the letter was sent with, mapped as on mail/send."},
+	{"order", "string", "oldest (default) or newest first."},
+	{"limit", "integer", "Most letters to return, 1 to 500; default 100."},
+}
+
 var handoverQuery = []queryParam{
 	{"after", "integer", "Cursor: return rows with a greater rowid; the next of the previous page. Default 0. A cursor above 0 is refused with 409 handover_restarted when the database was compacted since the first page or the daemon restarted; read again from 0."},
 	{"limit", "integer", "Most rows to return, 1 to 5000; default 1000."},
@@ -117,6 +128,12 @@ var routes = []route{
 	{method: http.MethodPost, path: "mail/send", permission: modproto.PermMailSend,
 		summary: "Send a letter as the module", operation: "mail.send",
 		handler: (*API).sendMail, request: modproto.MailSendRequest{}, result: mail.MailSendResult{}},
+	{method: http.MethodPost, path: "mail/close", permission: modproto.PermMailClose,
+		summary: "Close open letters of the module's kinds", operation: "mail.close",
+		handler: (*API).closeMail, request: modproto.MailCloseRequest{}, result: modproto.MailCloseResponse{}},
+	{method: http.MethodGet, path: "mail/letters", permission: modproto.PermMailRead,
+		summary: "Read letters of the module's kinds", operation: "mail.letters",
+		handler: (*API).readLetters, query: lettersQuery, result: MailLettersResponse{}},
 	{method: http.MethodGet, path: "agents", permission: modproto.PermAgentsRead,
 		summary: "List agents", operation: "agents.list",
 		handler: (*API).listAgents, result: modproto.AgentView{}, list: true},

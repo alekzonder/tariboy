@@ -64,7 +64,7 @@ func (p *Publisher) Flush(ctx context.Context) error {
 			return fmt.Errorf("decode script result %s: %w", row.RunID, err)
 		}
 		// A request: the agent reports what it did with the result.
-		publishErr := p.core.SendMail(ctx, modproto.MailSendRequest{
+		_, publishErr := p.core.SendMail(ctx, modproto.MailSendRequest{
 			IdempotencyKey: row.IdempotencyKey,
 			From:           SenderScripts,
 			To:             "agent:" + row.Agent,

@@ -8,9 +8,12 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -21,11 +24,37 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-type fakeSender struct{ letters []mail.Letter }
+// fakeSender keeps the letters it is given and the matches it is asked for;
+// ListMatching answers listed.
+type fakeSender struct {
+	mu      sync.Mutex
+	letters []mail.Letter
+	closes  []mail.Match
+	notes   []string
+	lists   []mail.Match
+	listed  []mail.Letter
+}
 
 func (f *fakeSender) Send(l mail.Letter) ([]mail.Letter, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.letters = append(f.letters, l)
+	l.ID, l.Seq, l.CreatedAt = "m-1", 1, "2026-12-09T00:00:00.000000000Z"
 	return []mail.Letter{l}, nil
+}
+
+func (f *fakeSender) CloseMatching(m mail.Match, note string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closes, f.notes = append(f.closes, m), append(f.notes, note)
+	return 2, nil
+}
+
+func (f *fakeSender) ListMatching(m mail.Match) ([]mail.Letter, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists = append(f.lists, m)
+	return f.listed, nil
 }
 
 type fakeAgents struct{}
@@ -70,8 +99,10 @@ func newCoreFixture(t *testing.T) *coreFixture {
 	log := modevents.New(st)
 	reg := plugins.NewTokenRegistry(nil)
 	tok, err := reg.Mint(plugins.Identity{Name: "scripts", Protocol: 2,
-		Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermEventsRead},
-		Send:        true, Senders: []string{"system:scripts"},
+		Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermEventsRead,
+			modproto.PermMailClose, modproto.PermMailRead},
+		Send: true, Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script-run:"},
+		Kinds:  []string{"script.result", "script.notice"},
 		Events: []string{modproto.EventAgentCreated, modproto.EventAgentRemoved}})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +141,7 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Status != 404 || IsUnreachable(err) {
 		t.Fatalf("Agent(ghost) = %v, want a 404 CoreError", err)
 	}
-	if err := f.client.SendMail(ctx, modproto.MailSendRequest{From: "system:scripts", To: "alice", Subject: "s", Text: "t", Kind: "script.result"}); err != nil {
+	if _, err := f.client.SendMail(ctx, modproto.MailSendRequest{From: "system:scripts", To: "alice", Subject: "s", Text: "t", Kind: "script.result"}); err != nil {
 		t.Fatalf("SendMail: %v", err)
 	}
 	if len(f.sender.letters) != 1 {
@@ -235,5 +266,90 @@ func TestClientHandoverRestarted(t *testing.T) {
 	other := &CoreError{Status: http.StatusConflict, Code: "inbox_full"}
 	if IsHandoverRestarted(other) || IsHandoverRestarted(nil) {
 		t.Fatal("another 409 or no error counts as handover_restarted")
+	}
+}
+
+// SendMail decodes the letters the core wrote.
+func TestClientSendMailReturnsLetters(t *testing.T) {
+	t.Parallel()
+	f := newCoreFixture(t)
+	res, err := f.client.SendMail(context.Background(), modproto.MailSendRequest{From: "system:scripts", To: "agent:alice",
+		Subject: "s", Text: "t", Kind: "script.result", Data: map[string]any{"run": "r-1"}, Notice: true})
+	if err != nil || len(res.Letters) != 1 {
+		t.Fatalf("SendMail = %+v, %v", res, err)
+	}
+	want := modproto.Letter{ID: "m-1", Seq: 1, From: "system:scripts", To: "agent:alice", Subject: "s", Body: "t",
+		Kind: "script.result", Data: map[string]any{"run": "r-1"}, CreatedAt: "2026-12-09T00:00:00.000000000Z"}
+	if !reflect.DeepEqual(res.Letters[0], want) {
+		t.Fatalf("letter = %+v; want %+v", res.Letters[0], want)
+	}
+}
+
+// InboxFullLetter returns the dead letter of a 409 inbox_full answer, and
+// nothing for any other error.
+func TestInboxFullLetter(t *testing.T) {
+	t.Parallel()
+	dead := mail.Letter{ID: "m-9", Seq: 9, From: "system:scripts", To: "agent:alice", Kind: "script.result",
+		Data: map[string]any{"run": "r-1"}, NeedsReply: true, CreatedAt: "c", AnsweredAt: "c", DeadAt: "c",
+		DeadReason: mail.DeadQueueLimit}
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		api.WriteErrData(w, http.StatusConflict, modproto.CodeInboxFull, "the inbox of agent:alice is full; the letter is stored dead",
+			map[string]any{"letter": dead})
+	}))
+	_, err := NewClient(sock, "t").SendMail(context.Background(), modproto.MailSendRequest{To: "agent:alice"})
+	got, ok := InboxFullLetter(err)
+	want := modproto.Letter{ID: "m-9", Seq: 9, From: "system:scripts", To: "agent:alice", Kind: "script.result",
+		Data: map[string]any{"run": "r-1"}, NeedsReply: true, CreatedAt: "c", AnsweredAt: "c", DeadAt: "c",
+		DeadReason: mail.DeadQueueLimit}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("InboxFullLetter = %+v, %v; want %+v", got, ok, want)
+	}
+	for _, other := range []error{nil, errors.New("x"), &CoreError{Status: http.StatusConflict, Code: "handover_restarted"},
+		&CoreError{Status: http.StatusConflict, Code: modproto.CodeInboxFull}} {
+		if _, ok := InboxFullLetter(other); ok {
+			t.Errorf("InboxFullLetter(%v) = true", other)
+		}
+	}
+}
+
+// CloseMail and Letters carry their arguments to the core and decode the
+// answers.
+func TestClientCloseAndLetters(t *testing.T) {
+	t.Parallel()
+	f := newCoreFixture(t)
+	ctx := context.Background()
+	n, err := f.client.CloseMail(ctx, modproto.MailCloseRequest{Kinds: []string{"script.result"}, To: "agent:alice",
+		Data: map[string]string{"run": "r-1"}, Author: []string{"agent:bob"}, CreatedBefore: "2026-12-09T00:00:00Z", Note: "done"})
+	if err != nil || n != 2 {
+		t.Fatalf("CloseMail = %d, %v", n, err)
+	}
+	wantClose := mail.Match{Kinds: []string{"script.result"}, To: "agent:alice", Data: map[string]string{"run": "r-1"},
+		Author: []string{"agent:bob"}, CreatedBefore: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)}
+	if len(f.sender.closes) != 1 || !reflect.DeepEqual(f.sender.closes[0], wantClose) || f.sender.notes[0] != "done" {
+		t.Fatalf("close = %+v %v; want %+v", f.sender.closes, f.sender.notes, wantClose)
+	}
+	if _, err := f.client.CloseMail(ctx, modproto.MailCloseRequest{Kinds: []string{"task.question"}, Note: "x"}); err == nil {
+		t.Fatal("closing a foreign kind succeeded")
+	}
+
+	f.sender.listed = []mail.Letter{{ID: "m-3", Seq: 3, From: "system:scripts", To: "agent:alice", Kind: "script.notice",
+		Data: map[string]any{}, CreatedAt: "c", Attempts: 2}}
+	letters, err := f.client.Letters(ctx, modproto.MailLettersQuery{To: "agent:alice", Kinds: []string{"script.result", "script.notice"},
+		State: "any", IdempotencyKey: "k1", Newest: true, Limit: 5})
+	want := []modproto.Letter{{ID: "m-3", Seq: 3, From: "system:scripts", To: "agent:alice", Kind: "script.notice",
+		Data: map[string]any{}, CreatedAt: "c"}}
+	if err != nil || !reflect.DeepEqual(letters, want) {
+		t.Fatalf("Letters = %+v, %v; want %+v", letters, err, want)
+	}
+	if _, err := f.client.Letters(ctx, modproto.MailLettersQuery{To: "agent:alice", Kinds: []string{"script.result"},
+		IdempotencyKey: "script-run:42"}); err != nil {
+		t.Fatal(err)
+	}
+	wantLists := []mail.Match{
+		{To: "agent:alice", Kinds: []string{"script.result", "script.notice"}, IdempotencyKey: "plugin:scripts:k1", Newest: true, Limit: 5},
+		{To: "agent:alice", Kinds: []string{"script.result"}, IdempotencyKey: "script-run:42", OpenOnly: true, Limit: 100},
+	}
+	if !reflect.DeepEqual(f.sender.lists, wantLists) {
+		t.Fatalf("lists = %+v; want %+v", f.sender.lists, wantLists)
 	}
 }

@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -134,11 +135,21 @@ func newScriptsCore(t *testing.T, agents ...string) *scriptsCore {
 
 var _ modkit.Core = (*scriptsCore)(nil)
 
-func (c *scriptsCore) SendMail(_ context.Context, req modproto.MailSendRequest) error {
+func (c *scriptsCore) SendMail(_ context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.mail = append(c.mail, req)
-	return nil
+	return modproto.MailSendResponse{Letters: []modproto.Letter{{From: req.From, To: req.To, Subject: req.Subject,
+		Body: req.Text, Kind: req.Kind, Data: req.Data, NeedsReply: !req.Notice}}}, nil
+}
+
+// CloseMail and Letters are not used by the scripts module.
+func (c *scriptsCore) CloseMail(context.Context, modproto.MailCloseRequest) (int, error) {
+	return 0, errors.New("scriptsCore: CloseMail is not used")
+}
+
+func (c *scriptsCore) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	return nil, errors.New("scriptsCore: Letters is not used")
 }
 
 func (c *scriptsCore) Agents(context.Context) ([]modproto.AgentView, error) {

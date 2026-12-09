@@ -31,8 +31,15 @@ const (
 // Core is the daemon's module API as a module sees it. Client implements it;
 // tests fake it.
 type Core interface {
-	// SendMail sends a letter as the module.
-	SendMail(ctx context.Context, req modproto.MailSendRequest) error
+	// SendMail sends a letter as the module, or, with mail.send_as, as an
+	// agent or a user, and returns the letters written. A letter stored dead
+	// because the inbox is full fails with an error InboxFullLetter reads.
+	SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error)
+	// CloseMail closes the open letters of the module's kinds the request
+	// selects and returns how many it closed.
+	CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error)
+	// Letters reads letters of the module's kinds to one recipient.
+	Letters(ctx context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error)
 	// Agents lists the agents.
 	Agents(ctx context.Context) ([]modproto.AgentView, error)
 	// Agent returns one agent.
@@ -182,9 +189,62 @@ func decodeCoreError(resp *http.Response) error {
 	return ce
 }
 
+// InboxFullLetter returns the dead letter a 409 inbox_full answer carries in
+// error.details.letter; false for any other error.
+func InboxFullLetter(err error) (modproto.Letter, bool) {
+	var ce *CoreError
+	if !errors.As(err, &ce) || ce.Status != http.StatusConflict || ce.Code != modproto.CodeInboxFull {
+		return modproto.Letter{}, false
+	}
+	raw, ok := ce.Details["letter"]
+	if !ok {
+		return modproto.Letter{}, false
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return modproto.Letter{}, false
+	}
+	var l modproto.Letter
+	if err := json.Unmarshal(b, &l); err != nil {
+		return modproto.Letter{}, false
+	}
+	return l, true
+}
+
 // SendMail implements Core.
-func (c *Client) SendMail(ctx context.Context, req modproto.MailSendRequest) error {
-	return c.do(ctx, callTimeout, http.MethodPost, "mail/send", req, nil)
+func (c *Client) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	var out modproto.MailSendResponse
+	err := c.do(ctx, callTimeout, http.MethodPost, "mail/send", req, &out)
+	return out, err
+}
+
+// CloseMail implements Core.
+func (c *Client) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
+	var out modproto.MailCloseResponse
+	err := c.do(ctx, callTimeout, http.MethodPost, "mail/close", req, &out)
+	return out.Closed, err
+}
+
+// Letters implements Core. Empty fields of q are left out of the query.
+func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	v := url.Values{}
+	v.Set("to", q.To)
+	v.Set("kinds", strings.Join(q.Kinds, ","))
+	if q.State != "" {
+		v.Set("state", q.State)
+	}
+	if q.IdempotencyKey != "" {
+		v.Set("idempotency_key", q.IdempotencyKey)
+	}
+	if q.Newest {
+		v.Set("order", "newest")
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	var out modproto.MailLettersResponse
+	err := c.do(ctx, callTimeout, http.MethodGet, "mail/letters?"+v.Encode(), nil, &out)
+	return out.Letters, err
 }
 
 // Agents implements Core.

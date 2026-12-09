@@ -62,8 +62,14 @@ func OpenAPI() map[string]any {
 	}
 }
 
+// merge adds component schemas. Schemas are named by their Go type name, so
+// two types of one name in different packages would overwrite each other; a
+// different schema under a taken name panics, which the snapshot test catches.
 func merge(into map[string]any, schemas map[string]map[string]any) {
 	for name, s := range schemas {
+		if old, ok := into[name]; ok && !reflect.DeepEqual(old, s) {
+			panic("module OpenAPI: two different schemas are named " + name)
+		}
 		into[name] = s
 	}
 }

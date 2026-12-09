@@ -43,6 +43,10 @@ func (r *recorder) Send(l mail.Letter) ([]mail.Letter, error) {
 	return []mail.Letter{l}, nil
 }
 
+func (r *recorder) CloseMatching(mail.Match, string) (int, error) { return 0, nil }
+
+func (r *recorder) ListMatching(mail.Match) ([]mail.Letter, error) { return nil, nil }
+
 type fakeAgents struct {
 	views []modproto.AgentView
 	err   error
@@ -312,6 +316,25 @@ func TestModuleOpenAPISnapshot(t *testing.T) {
 
 func TestEveryRouteHasPermission(t *testing.T) {
 	t.Parallel()
+	want := map[string]string{
+		"POST mail/send":    modproto.PermMailSend,
+		"POST mail/close":   modproto.PermMailClose,
+		"GET mail/letters":  modproto.PermMailRead,
+		"GET agents":        modproto.PermAgentsRead,
+		"GET events":        modproto.PermEventsRead,
+		"GET agents/{name}": modproto.PermAgentsRead,
+	}
+	for _, rt := range routes {
+		if perm, ok := want[rt.method+" "+rt.path]; ok {
+			if rt.permission != perm {
+				t.Errorf("route %s %s needs %q; want %q", rt.method, rt.path, rt.permission, perm)
+			}
+			delete(want, rt.method+" "+rt.path)
+		}
+	}
+	for r := range want {
+		t.Errorf("route %s is missing", r)
+	}
 	for _, rt := range routes {
 		// Only the handover routes have no permission: the token's legacy
 		// tables decide.
