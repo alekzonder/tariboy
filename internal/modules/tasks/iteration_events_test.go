@@ -487,3 +487,88 @@ func TestIterationEventsRunStopsInsideEnd(t *testing.T) {
 		t.Fatalf("calls = %q; want only the interrupted end", calls)
 	}
 }
+
+// TestIterationEventsDrainWaitsForTheReaderWithinItsContext: while another
+// drain is held inside Completed, a Drain whose context ends first returns
+// an error wrapping the context's and applies nothing; once Completed is
+// released, every event is applied exactly once.
+func TestIterationEventsDrainWaitsForTheReaderWithinItsContext(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(finished("dev-1", "it-1", "", "completed"), finished("dev-1", "it-2", "", "completed"))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	p, _ := r.reader(core, cursor)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	p.Completed = func(agent, iterationID string) {
+		r.note("completed " + agent + " " + iterationID)
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	first := make(chan error, 1)
+	go func() { first <- p.Drain(context.Background()) }()
+	<-entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() { waited <- p.Drain(ctx) }()
+	select {
+	case err := <-waited:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Drain = %v; want an error wrapping the deadline", err)
+		}
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("Drain waited for the reader past its context")
+	}
+	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "completed dev-1 it-1"}) {
+		t.Fatalf("calls = %q; want only the held drain's", calls)
+	}
+
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatalf("held Drain = %v", err)
+	}
+	drain(t, p)
+	want := []string{"end it-1", "completed dev-1 it-1", "end it-2", "completed dev-1 it-2"}
+	if calls, _ := r.snapshot(); !slices.Equal(calls, want) {
+		t.Fatalf("calls = %q; want %q, each event once", calls, want)
+	}
+	if seq, _ := cursor.state(); seq != 2 {
+		t.Fatalf("cursor = %d; want 2", seq)
+	}
+}
+
+// TestIterationEventsDrainStopsInsideEnd: when the drain's context ends
+// while an end is recorded, Drain returns the context's error, the event is
+// not saved, and the next Drain applies it again from the start.
+func TestIterationEventsDrainStopsInsideEnd(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(finished("dev-1", "it-1", "DEV-1", "completed"))
+	cursor := newMemCursor()
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &iterationRecorder{}
+	r.endErr = func(tasks.IterationEnd) error {
+		cancel()
+		return context.Canceled
+	}
+	p, _ := r.reader(core, cursor)
+	if err := p.Drain(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Drain = %v; want the context's error", err)
+	}
+	if seq, saves := cursor.state(); seq != 0 || len(saves) != 0 {
+		t.Fatalf("cursor = %d, saves %v; want nothing saved", seq, saves)
+	}
+	r.mu.Lock()
+	r.endErr = nil
+	r.mu.Unlock()
+	drain(t, p)
+	if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1", "end it-1", "completed dev-1 it-1"}) {
+		t.Fatalf("calls = %q; want the interrupted end again, then the reconcile once", calls)
+	}
+}

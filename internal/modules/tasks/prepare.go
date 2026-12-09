@@ -53,10 +53,20 @@ type Preparer struct {
 	Tasks    PrepareTasks
 	Workflow InstructionFiles // the workflow image store; may be nil
 	// Drain applies the pending iteration events (IterationEvents.Drain);
-	// nil drains nothing.
+	// nil drains nothing. Each call gets its own deadline, drainTimeout.
 	Drain func(context.Context) error
 	Log   *slog.Logger // nil means slog.Default()
+
+	// drainTimeout, a test-only seam, replaces drainTimeout when set.
+	drainTimeout time.Duration
 }
+
+// drainTimeout bounds each drain of a mail.tidy or a preparation: half of
+// the mail.tidy limit. The reader applies one event at a time under its
+// lock, and the Goal reconcile of an end may hold it for a while; past this
+// deadline the answer goes on without the drain, and the events it did not
+// apply are applied by the next reader.
+const drainTimeout = 5 * time.Second
 
 // prepared is what a preparation decided: the Goal, the focus key, whether
 // the letters were chosen by it, and whether the iteration is a request
@@ -115,16 +125,23 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 	return modproto.MailTidyResponse{Closed: n}, nil
 }
 
-// drain applies the pending iteration events. A failed read is logged and
-// the answer goes on without it: at Debug when the core is unreachable (at
-// startup, before the module API serves), at Warn otherwise.
+// drain applies the pending iteration events within its own deadline. A
+// failed drain is logged and the answer goes on without it: at Debug when
+// the core is unreachable (at startup, before the module API serves), at
+// Warn otherwise, a drain past its deadline included.
 func (p *Preparer) drain(ctx context.Context) {
 	if p.Drain == nil {
 		return
 	}
+	timeout := drainTimeout
+	if p.drainTimeout > 0 {
+		timeout = p.drainTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	if err := p.Drain(ctx); err != nil {
 		level := slog.LevelWarn
-		if tasks.MailUnreachable(err) {
+		if tasks.MailUnreachable(err) && !errors.Is(err, context.DeadlineExceeded) {
 			level = slog.LevelDebug
 		}
 		p.log().Log(context.Background(), level, "drain iteration events", "err", err)

@@ -723,3 +723,82 @@ func TestPrepareDrainsTheIterationEventsBeforeTheGoal(t *testing.T) {
 		})
 	}
 }
+
+// blockingDrain is a Drain that waits, as the reader does behind a slow
+// Goal reconcile, until its context ends.
+type blockingDrain struct {
+	mu     sync.Mutex
+	waited time.Duration
+}
+
+func (b *blockingDrain) drain(ctx context.Context) error {
+	start := time.Now()
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
+	b.mu.Lock()
+	b.waited = time.Since(start)
+	b.mu.Unlock()
+	return fmt.Errorf("wait for the iteration events reader: %w", ctx.Err())
+}
+
+// A drain past its own deadline is logged once at Warn, and mail.tidy and
+// iteration.prepare answer as they would without it.
+func TestADrainPastItsDeadlineIsLoggedAndTheAnswerGoesOn(t *testing.T) {
+	t.Parallel()
+	base := newPrepareEnv(t)
+	flexibleGoal(t, base)
+	want := base.prepare(t, request())
+	for _, name := range []string{"tidy", "prepare"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newPrepareEnv(t)
+			b := &blockingDrain{}
+			p := e.preparer()
+			p.Drain, p.drainTimeout = b.drain, 20*time.Millisecond
+			if name == "tidy" {
+				stale := staleLetterOf(t, e)
+				if resp, err := p.Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent}); err != nil ||
+					resp.Closed != 1 || e.open(t, stale) {
+					t.Fatalf("tidy = %+v, %v; want 1 closed", resp, err)
+				}
+			} else {
+				flexibleGoal(t, e)
+				if resp, err := p.Prepare(context.Background(), request()); err != nil || !reflect.DeepEqual(resp, want) {
+					t.Fatalf("prepare = %+v, %v; want %+v", resp, err, want)
+				}
+			}
+			b.mu.Lock()
+			waited := b.waited
+			b.mu.Unlock()
+			if waited > 5*time.Second {
+				t.Fatalf("the drain waited %s; want its deadline", waited)
+			}
+			assertDrainLog(t, e.logs.String(), "level=WARN msg=\"drain iteration events\"")
+		})
+	}
+}
+
+// Each drain gets its own deadline, drainTimeout by default, inside the
+// request's.
+func TestADrainHasItsOwnDeadline(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	var deadline time.Time
+	p := e.preparer()
+	p.Drain = func(ctx context.Context) error {
+		deadline, _ = ctx.Deadline()
+		return nil
+	}
+	start := time.Now()
+	if _, err := p.Tidy(context.Background(), modproto.MailTidyRequest{Agent: prepareAgent}); err != nil {
+		t.Fatal(err)
+	}
+	if deadline.Before(start) || deadline.After(time.Now().Add(drainTimeout)) {
+		t.Fatalf("drain deadline %s; want within %s of the call", deadline, drainTimeout)
+	}
+	if drainTimeout != 5*time.Second {
+		t.Fatalf("drainTimeout = %s; want 5s, half of the mail.tidy limit", drainTimeout)
+	}
+}
