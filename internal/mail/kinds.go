@@ -42,7 +42,8 @@ func (m *Mail) RefusalFor(l Letter) error {
 }
 
 // PromptHint returns the hint line of l, or "" when its kind has none or a
-// {data.*} placeholder of the hint is empty in l.
+// {data.*} placeholder of the hint is empty in l. The line is OneLine: a data
+// value with a line break cannot leave it.
 func (m *Mail) PromptHint(l Letter) string {
 	rule, ok := m.kindRule(l.Kind)
 	if !ok || rule.PromptHint == "" {
@@ -52,7 +53,7 @@ func (m *Mail) PromptHint(l Letter) string {
 	if !complete {
 		return ""
 	}
-	return hint
+	return OneLine(hint)
 }
 
 // kindPlaceholder matches the placeholders a refusal message and a prompt

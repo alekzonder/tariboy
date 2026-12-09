@@ -56,6 +56,19 @@ func TestRefusalRendersPlaceholders(t *testing.T) {
 	}
 }
 
+// A data value with a line break cannot leave the hint's line, where it would
+// open a heading of the prompt.
+func TestPromptHintStaysOneLine(t *testing.T) {
+	t.Parallel()
+	m := newFixture(t).m
+	m.SetKindRules(taskRules())
+	got := m.PromptHint(mail.Letter{ID: "m-1", Kind: "task.question",
+		Data: map[string]any{"task_key": "DEV-1\n## heading\r\nmore"}})
+	if want := `answer: ttasks comment DEV-1 ## heading more "<answer>"`; got != want {
+		t.Fatalf("PromptHint = %q; want %q", got, want)
+	}
+}
+
 func TestPromptHintOmittedWithoutData(t *testing.T) {
 	t.Parallel()
 	m := newFixture(t).m

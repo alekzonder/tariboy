@@ -1,6 +1,7 @@
 package moduleapi
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -13,6 +14,10 @@ import (
 
 // maxNoteBytes bounds the close note of mail/close.
 const maxNoteBytes = 200
+
+// maxCloseIDs bounds the ids of one mail/close, below the bound variables
+// SQLite takes in one statement.
+const maxCloseIDs = 1000
 
 // closeMail is POST mail/close: it closes the open letters of the module's
 // kinds the request selects and answers how many. The statement always
@@ -44,6 +49,10 @@ func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id plugins.Ident
 func closeMatch(w http.ResponseWriter, id plugins.Identity, body modproto.MailCloseRequest) (mail.Match, bool) {
 	if len(body.IDs) == 0 && len(body.Kinds) == 0 {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "ids or kinds is required")
+		return mail.Match{}, false
+	}
+	if len(body.IDs) > maxCloseIDs {
+		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("ids holds at most %d letters", maxCloseIDs))
 		return mail.Match{}, false
 	}
 	if body.Note == "" || len(body.Note) > maxNoteBytes {
