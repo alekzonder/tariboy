@@ -21,7 +21,9 @@ const maxKeyBytes = 256
 // the module's declared senders, or, with mail.send_as, from an agent or a
 // user; a request unless notice is set. A letter stored dead because the
 // recipient's inbox is full answers 409 inbox_full. The answer is the whole
-// mail.Letter JSON; modproto.MailSendResponse reads a part of it.
+// mail.Letter JSON; modproto.MailSendResponse reads a part of it. A kind
+// another module or the core owns answers 403 forbidden
+// (plugins.CheckSendKind).
 func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	if a.cfg.Mail == nil {
 		unavailable(w, "mail")
@@ -41,6 +43,10 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	}
 	if len(body.IdempotencyKey) > maxKeyBytes {
 		api.WriteErr(w, http.StatusBadRequest, "bad_idempotency_key", "idempotency_key is too long")
+		return
+	}
+	if err := plugins.CheckSendKind(a.cfg.KindOwner, "module", id.Name, body.Kind); err != nil {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", err.Error())
 		return
 	}
 	letters, err := a.cfg.Mail.Send(mail.Letter{

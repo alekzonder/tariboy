@@ -2,11 +2,15 @@ package daemon
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -108,5 +112,98 @@ func TestNewQueueIsAddressableAtOnce(t *testing.T) {
 	_, err := d.cl.Call("POST", "/api/mail", map[string]any{"to": "queue:NOPE", "text": "x"})
 	if err == nil || !strings.Contains(err.Error(), "unknown_recipient") {
 		t.Fatalf("send to a queue that does not exist = %v; want unknown_recipient", err)
+	}
+}
+
+// moduleMailRows is what the daemon's database holds for module: its
+// addresses and whether it has a delivery cursor.
+func moduleMailRows(t *testing.T, db, module string) (addresses []string, cursor bool) {
+	t.Helper()
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.DB.Query(`SELECT address FROM mail_addresses WHERE module = ? ORDER BY address`, module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		addresses = append(addresses, a)
+	}
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM mail_address_cursors WHERE module = ?`, module).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return addresses, n > 0
+}
+
+// seedModuleMail gives the gone module ghost (no record) the address
+// ghost:in, its cursor and an undelivered letter, and the disabled installed
+// module parked the address parked:in and its cursor. It returns the id of
+// the letter to ghost.
+func seedModuleMail(t *testing.T, db string) string {
+	t.Helper()
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{Name: "parked", Version: "1.0.0",
+		ProtocolVersion: 2, Exec: "run.sh", Enabled: false, State: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	m := mail.New(st, time.Now, nil)
+	for module, address := range map[string]string{"ghost": "ghost:in", "parked": "parked:in"} {
+		if err := m.SetAddresses(module, []string{address}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	letters, err := m.Send(mail.Letter{From: "system:tariboyd", To: "ghost:in", Subject: "s", Body: "for ghost"})
+	if err != nil || len(letters) != 1 {
+		t.Fatalf("send to ghost:in = %v, %v", letters, err)
+	}
+	return letters[0].ID
+}
+
+// TestStartDropsMailAddressesOfAModuleThatIsGone: at start the daemon drops
+// the addresses and the cursor of a module that has no record and is not
+// embedded (a removal whose mail step failed), and marks its undelivered
+// letters dead; the addresses of the embedded tasks module and of a disabled
+// installed module stay. It does so with modules off too.
+func TestStartDropsMailAddressesOfAModuleThatIsGone(t *testing.T) {
+	t.Parallel()
+	for _, modules := range []string{"", "off"} {
+		t.Run("modules="+modules, func(t *testing.T) {
+			t.Parallel()
+			base := newModuleBase(t)
+			p := paths.New(base)
+			letter := seedModuleMail(t, p.DB())
+			d := startModuleDaemon(t, base, "", Options{Modules: modules})
+			d.stop()
+			if addresses, cursor := moduleMailRows(t, p.DB(), "ghost"); len(addresses) != 0 || cursor {
+				t.Errorf("ghost after start: addresses %v, cursor %v; want none", addresses, cursor)
+			}
+			if addresses, cursor := moduleMailRows(t, p.DB(), "parked"); !reflect.DeepEqual(addresses, []string{"parked:in"}) || !cursor {
+				t.Errorf("parked after start: addresses %v, cursor %v; want parked:in and a cursor", addresses, cursor)
+			}
+			if addresses, cursor := moduleMailRows(t, p.DB(), "tasks"); !slices.Contains(addresses, "queue:TASK") || !cursor {
+				t.Errorf("tasks after start: addresses %v, cursor %v; want queue:TASK and a cursor", addresses, cursor)
+			}
+			st, err := store.Open(p.DB())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			var reason string
+			if err := st.DB.QueryRow(`SELECT COALESCE(dead_reason, '') FROM mail WHERE id = ?`, letter).Scan(&reason); err != nil || reason != mail.DeadModuleRemoved {
+				t.Errorf("the letter to ghost: dead reason %q, %v; want %s", reason, err, mail.DeadModuleRemoved)
+			}
+		})
 	}
 }

@@ -21,16 +21,22 @@ type API struct {
 	mail   Sender
 	log    *slog.Logger
 	audit  func(plugin, action, detail string)
+	// kindOwner names the owner of a letter kind (Host.MailKindOwner); a
+	// plugin may not send a kind another module or the core owns.
+	kindOwner func(kind string) (string, bool)
 }
 
-func NewAPI(tokens *TokenRegistry, m Sender, log *slog.Logger, audit func(plugin, action, detail string)) *API {
+// NewAPI builds the plugin API. kindOwner (Host.MailKindOwner) may be nil:
+// then every kind passes.
+func NewAPI(tokens *TokenRegistry, m Sender, log *slog.Logger, audit func(plugin, action, detail string),
+	kindOwner func(kind string) (string, bool)) *API {
 	if log == nil {
 		log = slog.Default()
 	}
 	if audit == nil {
 		audit = func(string, string, string) {}
 	}
-	return &API{tokens: tokens, mail: m, log: log, audit: audit}
+	return &API{tokens: tokens, mail: m, log: log, audit: audit, kindOwner: kindOwner}
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +68,8 @@ func (a *API) auth(w http.ResponseWriter, r *http.Request) (Identity, bool) {
 // send is POST /api/plugin/mail {to, subject, text, kind, data, notice,
 // instant, idempotency_key}: the letter goes from plugin:<name>, a request unless
 // notice is set. A letter stored dead because the recipient's inbox is full
-// answers 409 inbox_full, so the plugin can tell its user.
+// answers 409 inbox_full, so the plugin can tell its user. A kind another
+// module or the core owns answers 403 forbidden (CheckSendKind).
 func (a *API) send(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.auth(w, r)
 	if !ok {
@@ -87,6 +94,10 @@ func (a *API) send(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body.IdempotencyKey) > 256 {
 		api.WriteErr(w, http.StatusBadRequest, "bad_idempotency_key", "idempotency_key is too long")
+		return
+	}
+	if err := CheckSendKind(a.kindOwner, "plugin", id.Name, body.Kind); err != nil {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", err.Error())
 		return
 	}
 	letters, err := a.mail.Send(mail.Letter{

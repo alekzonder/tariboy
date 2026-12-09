@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,8 +19,9 @@ import (
 )
 
 // sentKindRE finds a dotted letter kind spelled out as the value of a kind
-// field, variable or constant: Kind: "x.y", kind = "x.y", KindGoal = "x.y".
-var sentKindRE = regexp.MustCompile(`\b[Kk]ind[A-Za-z]*\s*(?::|=|:=)\s*"([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)"`)
+// field, variable or constant (Kind: "x.y", kind = "x.y", KindGoal = "x.y")
+// or of a "kind" key of a JSON body ("kind": "x.y").
+var sentKindRE = regexp.MustCompile(`(?:\b[Kk]ind[A-Za-z]*|"kind")\s*(?::|=|:=)\s*"([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)"`)
 
 // shippedModuleManifests are the manifests of the modules the daemon ships:
 // the bundled scripts module and the embedded tasks module.
@@ -27,19 +29,72 @@ func shippedModuleManifests() []modproto.Manifest {
 	return []modproto.Manifest{scriptsmodule.Manifest(version.Version), tasksmodule.Manifest(version.Version)}
 }
 
-// Every dotted letter kind the core or a shipped module sends is the core's
-// (CoreMailKinds) or declared by a shipped module, so no operator module can
-// claim it and act on its letters.
-func TestSentMailKindsAreCoreOrDeclaredByAShippedModule(t *testing.T) {
-	t.Parallel()
-	declared := map[string]bool{}
-	for _, m := range shippedModuleManifests() {
-		for _, k := range m.Mail.Kinds {
-			declared[k.Kind] = true
+// shippedSenders maps a source directory to the shipped module or plugin
+// whose code it is; code outside them is the core's (CoreKindOwner).
+var shippedSenders = map[string]string{
+	"internal/modules/scripts":    "scripts",
+	"cmd/tariboy-module-scripts":  "scripts",
+	"internal/modules/tasks":      "tasks",
+	"internal/tasks":              "tasks",
+	"internal/tasknotify":         "tasks",
+	"internal/taskgoal":           "tasks",
+	"internal/telegramplugin":     "telegram",
+	"cmd/tariboy-plugin-telegram": "telegram",
+}
+
+// senderOf is the shipped module or plugin whose code the file rel (slash
+// separated, from the repository root) is, or CoreKindOwner.
+func senderOf(rel string) string {
+	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+		if name, ok := shippedSenders[dir]; ok {
+			return name
 		}
 	}
+	return CoreKindOwner
+}
+
+// sentKind is a dotted letter kind the scan found in a file.
+type sentKind struct{ file, kind string }
+
+// Every dotted letter kind the core or a shipped module or plugin sends is
+// the core's (CoreMailKinds) or declared by a shipped module, so no operator
+// module can claim it and act on its letters; and it is the sender's own: a
+// shipped module or plugin that sent a kind another one owns would be
+// refused by mail/send (CheckSendKind).
+func TestSentMailKindsAreCoreOrDeclaredByAShippedModule(t *testing.T) {
+	t.Parallel()
+	owners := map[string]string{}
+	for _, m := range shippedModuleManifests() {
+		for _, k := range m.Mail.Kinds {
+			owners[k.Kind] = m.Name
+		}
+	}
+	for _, kind := range CoreMailKinds {
+		owners[kind] = CoreKindOwner
+	}
+	found := scanSentKinds(t)
+	for _, kind := range []string{"budget.warn", "schedule.fire", "script.result", "task.goal"} {
+		if !slices.ContainsFunc(found, func(s sentKind) bool { return s.kind == kind }) {
+			t.Fatalf("the scan found no %s: it is broken (found %v)", kind, found)
+		}
+	}
+	for _, s := range found {
+		owner, ok := owners[s.kind]
+		switch {
+		case !ok:
+			t.Errorf("%s sends letter kind %s, which neither CoreMailKinds lists nor a shipped module declares", s.file, s.kind)
+		case owner != senderOf(s.file):
+			t.Errorf("%s (%s) sends letter kind %s, which belongs to %s", s.file, senderOf(s.file), s.kind, owner)
+		}
+	}
+}
+
+// scanSentKinds returns every dotted letter kind spelled out in the non-test
+// Go code under internal/ and cmd/.
+func scanSentKinds(t *testing.T) []sentKind {
+	t.Helper()
 	root := filepath.Join("..", "..")
-	found := map[string]string{}
+	var found []sentKind
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -65,7 +120,7 @@ func TestSentMailKindsAreCoreOrDeclaredByAShippedModule(t *testing.T) {
 					continue
 				}
 				for _, m := range sentKindRE.FindAllStringSubmatch(line, -1) {
-					found[m[1]] = filepath.ToSlash(rel)
+					found = append(found, sentKind{file: filepath.ToSlash(rel), kind: m[1]})
 				}
 			}
 			return nil
@@ -74,16 +129,7 @@ func TestSentMailKindsAreCoreOrDeclaredByAShippedModule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, kind := range []string{"budget.warn", "schedule.fire", "script.result", "task.goal"} {
-		if _, ok := found[kind]; !ok {
-			t.Fatalf("the scan found no %s: it is broken (found %v)", kind, found)
-		}
-	}
-	for kind, file := range found {
-		if !slices.Contains(CoreMailKinds, kind) && !declared[kind] {
-			t.Errorf("%s sends letter kind %s, which neither CoreMailKinds lists nor a shipped module declares", file, kind)
-		}
-	}
+	return found
 }
 
 // installBundledScripts installs the real manifest of the scripts module the

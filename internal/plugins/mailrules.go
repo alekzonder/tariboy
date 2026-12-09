@@ -1,6 +1,8 @@
 package plugins
 
 import (
+	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -11,6 +13,8 @@ import (
 type mailKindSnapshot struct {
 	gen   uint64
 	kinds map[string]modproto.MailKind
+	// owners is the module whose rule kinds holds, per kind.
+	owners map[string]string
 }
 
 // mailKinds is the kind rules of the host: the snapshot MailKindRule reads
@@ -39,6 +43,46 @@ func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool) {
 	return k, ok
 }
 
+// CoreKindOwner is the owner MailKindOwner names for one of CoreMailKinds.
+const CoreKindOwner = "core"
+
+// MailKindOwner returns the module whose mail.kinds rule MailKindRule answers
+// for kind, and CoreKindOwner for one of CoreMailKinds. ok is false for a
+// kind nobody declares. Like MailKindRule it reads only the in-memory
+// snapshot, never the store: the mail path may hold the write connection.
+func (h *Host) MailKindOwner(kind string) (module string, ok bool) {
+	if slices.Contains(CoreMailKinds, kind) {
+		return CoreKindOwner, true
+	}
+	snap := h.mailKinds.snap.Load()
+	if snap == nil {
+		return "", false
+	}
+	module, ok = snap.owners[kind]
+	return module, ok
+}
+
+// CheckSendKind refuses a letter of kind that sender, a module or plugin
+// (role "module" or "plugin"), sends through the module or plugin API when
+// another module or the core owns kind (owner, such as Host.MailKindOwner).
+// Its own kind, a kind nobody declares and an empty kind pass, and so does
+// every kind when owner is nil.
+func CheckSendKind(owner func(kind string) (string, bool), role, sender, kind string) error {
+	if owner == nil || kind == "" {
+		return nil
+	}
+	o, ok := owner(kind)
+	switch {
+	case !ok:
+		return nil
+	case slices.Contains(CoreMailKinds, kind):
+		o = "the core" // also against a module named core
+	case o == sender:
+		return nil
+	}
+	return fmt.Errorf("%s %s may not send letters of kind %s: it belongs to %s", role, sender, kind, o)
+}
+
 // rebuildMailKinds reads the kind rules of the enabled installed modules and
 // the registered embedded modules again and publishes them. The caller holds
 // no host lock. A manifest that cannot be read is logged and skipped; a store
@@ -53,7 +97,7 @@ func (h *Host) rebuildMailKinds() {
 		h.cfg.Log.Warn("mail kind rules not rebuilt: list modules", "err", err)
 		return
 	}
-	kinds := map[string]modproto.MailKind{}
+	kinds, owners := map[string]modproto.MailKind{}, map[string]string{}
 	for _, rec := range recs {
 		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
@@ -65,16 +109,16 @@ func (h *Host) rebuildMailKinds() {
 		}
 		for _, k := range m.Mail.Kinds {
 			if _, taken := kinds[k.Kind]; !taken {
-				kinds[k.Kind] = k
+				kinds[k.Kind], owners[k.Kind] = k, rec.Name
 			}
 		}
 	}
 	for _, e := range h.embeddedModules() {
 		for _, k := range e.manifest.Mail.Kinds {
-			kinds[k.Kind] = k
+			kinds[k.Kind], owners[k.Kind] = k, e.manifest.Name
 		}
 	}
-	h.mailKinds.publish(&mailKindSnapshot{gen: gen, kinds: kinds})
+	h.mailKinds.publish(&mailKindSnapshot{gen: gen, kinds: kinds, owners: owners})
 }
 
 // publish stores next unless a rebuild that began later already published:

@@ -216,6 +216,16 @@ The core keeps the rules of the enabled modules in memory and rebuilds them
 when the set of modules changes; an embedded module's rule wins over an
 installed module that declares the same kind.
 
+A declared kind is the module's own to send, too. `mail/send` of the module
+API and `POST /api/plugin/mail` of a protocol 1 plugin refuse a letter whose
+`kind` an enabled installed module or an embedded module other than the
+sender declares, or that the core sends itself, with `403 forbidden`:
+`module <name> may not send letters of kind <kind>: it belongs to <owner>`
+(`plugin <name> ...` for a protocol 1 plugin, `the core` for a core kind). A
+kind nobody declares and an empty kind pass, so a module whose manifest
+predates a kind it sends keeps working. The core's own letters and the mail
+of agents and the operator are not checked.
+
 The rule of the tasks module is the one the mailbox has always applied to a
 task question:
 
@@ -649,8 +659,11 @@ must be in `mail.senders`, or, for a module that holds `mail.send_as`, an
 `agent:<name>` or `user:<login>` with a non-empty name; else the answer is
 `403 forbidden`, `module <name> may not send as <from>`. Whether that
 principal exists is the mail service's check (`400 unknown_sender`). The tasks
-module sends a notification as the principal that caused it this way. The
-letter is a request unless `notice` is true. An `idempotency_key` longer than 256 bytes is
+module sends a notification as the principal that caused it this way. A
+`kind` that another module or the core owns is `403 forbidden`,
+`module <name> may not send letters of kind <kind>: it belongs to <owner>`;
+its own kind, a kind nobody declares and no kind pass (see
+[Letter kinds](#letter-kinds)). The letter is a request unless `notice` is true. An `idempotency_key` longer than 256 bytes is
 `400 bad_idempotency_key`. A key is stored as `plugin:<name>:<key>`, except a
 key that starts with one of the module's `mail.legacy_key_prefixes`, which is
 stored unchanged. A repeated key returns the first letter. When the
@@ -1222,10 +1235,14 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   scheme; only `plugin rm` and the module's own address calls do. When
   `plugin rm` has deleted the module's record but dropping its addresses
   fails (the daemon logs `module removed: mail addresses not dropped`), the
-  addresses stay registered with no module behind them, and letters to them
-  are still accepted and wait undelivered. A module of that name installed
-  again holds those addresses and receives the letters; removing it again
-  drops them.
+  addresses stay registered with no module behind them until the next daemon
+  start: letters to them are accepted and wait undelivered meanwhile. At
+  start, before any installed module starts and with modules off too, the
+  daemon drops the addresses and the cursor of every module that has neither
+  an installed record (enabled or disabled) nor an embedded registration, and
+  marks its undelivered letters dead with reason `module_removed`. A module of
+  that name installed again before that restart holds those addresses and
+  receives the letters.
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
 - `internal/modkit` is not a public SDK.

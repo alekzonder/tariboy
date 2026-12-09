@@ -125,7 +125,9 @@ each flag needs its type:
   and writes nothing. When the recipient agent's inbox is at its
   `messages_max_queue` cap, the letter is stored dead with reason
   `queue_limit` and the route answers `409 inbox_full`, so the plugin can tell
-  its user. A plugin without `mail.send` gets `403 forbidden`.
+  its user. A plugin without `mail.send` gets `403 forbidden`, and so does a
+  letter whose `kind` a module or the core owns (see
+  [Letter kinds](/docs/architecture/modules#letter-kinds)).
 - **Outbound.** The plugin host drains the inbox of `plugin:<name>`: it calls
   the plugin's `POST /deliver` with `{letter}` for each open letter and closes
   the letter with `close_note = delivered` when the call succeeds. A failed

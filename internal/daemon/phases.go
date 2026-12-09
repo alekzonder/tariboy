@@ -559,7 +559,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	pl.bins.sweep(pl.host.AgentPrograms())
 	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
-	})
+	}, pl.host.MailKindOwner)
 	// A letter to plugin:<name> wakes that plugin's inbox drainer.
 	c.mail.SetPluginWakeHook(pl.host.WakePlugins)
 	c.mail.SetKindRules(pl.host)

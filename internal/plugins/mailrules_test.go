@@ -83,6 +83,11 @@ func TestEmbeddedModuleOwnsItsMailKindsAndSchemes(t *testing.T) {
 	if !ok || rule.PromptHint != "embedded hint" {
 		t.Fatalf("MailKindRule of the embedded module = %+v, %v", rule, ok)
 	}
+	for kind, want := range map[string]string{"task.question": "demo", "budget.warn": CoreKindOwner, "ticket.closed": ""} {
+		if owner, ok := h.MailKindOwner(kind); owner != want || ok != (want != "") {
+			t.Errorf("MailKindOwner(%s) = %q, %v; want %q", kind, owner, ok, want)
+		}
+	}
 }
 
 func TestMailKindRuleFollowsEnabledModules(t *testing.T) {
@@ -102,6 +107,9 @@ func TestMailKindRuleFollowsEnabledModules(t *testing.T) {
 	if !ok || !reflect.DeepEqual(rule, want) {
 		t.Fatalf("MailKindRule = %+v, %v; want %+v", rule, ok, want)
 	}
+	if owner, ok := h.MailKindOwner("task.question"); !ok || owner != "mod" {
+		t.Fatalf("MailKindOwner = %q, %v; want mod", owner, ok)
+	}
 	if _, ok := h.MailKindRule("task.answered"); ok {
 		t.Fatal("a rule for a kind no module declares")
 	}
@@ -110,6 +118,9 @@ func TestMailKindRuleFollowsEnabledModules(t *testing.T) {
 	}
 	if rule, ok := h.MailKindRule("task.question"); ok {
 		t.Fatalf("MailKindRule after Disable = %+v", rule)
+	}
+	if owner, ok := h.MailKindOwner("task.question"); ok {
+		t.Fatalf("MailKindOwner after Disable = %q", owner)
 	}
 	if _, err := h.Enable("mod"); err != nil {
 		t.Fatal(err)

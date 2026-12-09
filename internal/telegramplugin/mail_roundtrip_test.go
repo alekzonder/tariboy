@@ -48,7 +48,7 @@ func TestTelegramInboundSendsLetterAndOutboundDelivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/plugin/", plugins.NewAPI(tokens, m, nil, nil))
+	mux.Handle("/api/plugin/", plugins.NewAPI(tokens, m, nil, nil, nil))
 	mux.HandleFunc("/api/agents", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"agents": []any{map[string]any{"name": "worker"}}}})
 	})
