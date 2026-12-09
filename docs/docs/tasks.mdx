@@ -582,10 +582,11 @@ Each budget is a spending limit the `tasks` module registers in the core, over
 the keys and old keys of the subtree. Before the AI proxy sends a request
 upstream, it checks the limits of the task of the request and of each of its
 parents. If the subtree of one of them spent its limit or more, the nearest
-such task refuses the request: the proxy answers 429 with `budget exceeded: task KEY` and records the request
-as `budget_block`. Then the `tasks` module reacts on the task of the request,
-when it reads the refusal's event `ai.limit.exhausted`, usually within a
-second (see [Task budgets](/docs/architecture/ai-proxy#task-budgets)):
+such task refuses the request: the proxy answers 429 with
+`budget exceeded: task KEY` and records the request as `budget_block`. Then
+the `tasks` module reacts on the task of the request, when it reads the
+refusal's event `ai.limit.exhausted`, usually within a second (see
+[Task budgets](/docs/architecture/ai-proxy#task-budgets)):
 
 | Task | Reaction | How the customer lifts it |
 | --- | --- | --- |
@@ -608,8 +609,12 @@ Limits of a task budget:
   and logs the error.
 - The limits follow the tree after each change, usually within milliseconds.
   Until then a new subtask's requests are not limited, and a task moved out of
-  a budget, or a changed or removed limit, still decides with the old limit. See [When the limits lag the
-  tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+  a budget, or a changed or removed limit, still decides with the old limit.
+  See [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+- After a daemon restart the AI proxy serves only once the limits are
+  registered again, or after 10 seconds, whichever comes first. The requests
+  of iterations that run across the restart wait for it, so they are checked
+  against the current budgets.
 - The limits stay in the core while the `tasks` module is stopped, and the
   proxy goes on refusing under them; no task is paused or blocked and no
   change of a budget reaches the core until the daemon is restarted.

@@ -353,6 +353,90 @@ func TestUnreachableLedgerFailsBudgetCommands(t *testing.T) {
 	}
 }
 
+// TestMissingSumFailsBudgetCommands: an answer of the ledger without the
+// sum of a set it was sent is an error, not $0 spent: tasks.budget, a
+// budget change, a handled refusal and a resume fail with it, as an
+// ordinary error and not an unreachable core, and nothing is written.
+func TestMissingSumFailsBudgetCommands(t *testing.T) {
+	t.Parallel()
+	svc, parent, child := budgetTree(t)
+	ctx := context.Background()
+	setBudget(t, svc, parent.Key, 1)
+	spend(t, svc, child.Key, 2)
+	l := ledgerOf(svc)
+	l.setOmit(true)
+	missing := func(what string, err error) {
+		t.Helper()
+		if err == nil || MailUnreachable(err) || !strings.Contains(err.Error(), "no AI usage sum") {
+			t.Fatalf("%s = %v; want the missing sum as an ordinary error", what, err)
+		}
+	}
+	_, err := svc.TaskBudget(ctx, operatorOf(svc), child.Key)
+	missing("tasks.budget", err)
+	before := storedTask(t, svc, parent.Key)
+	more := 10.0
+	_, err = svc.UpdateTask(ctx, operatorOf(svc), parent.Key, UpdateTaskInput{BudgetUSD: &more, Revision: before.Revision})
+	missing("a budget change", err)
+	if after := storedTask(t, svc, parent.Key); after.BudgetUSD != 1 || after.Revision != before.Revision {
+		t.Fatalf("the failed budget change wrote %#v", after)
+	}
+	missing("a handled refusal", svc.HandleBudgetExhausted(ctx, child.Key))
+	if after := storedTask(t, svc, child.Key); after.ManualBlockReason != "" || after.Revision != child.Revision {
+		t.Fatalf("the failed refusal wrote %#v", after)
+	}
+
+	wsvc, actor, task := requestFixture(t)
+	setBudget(t, wsvc, task.Key, 1)
+	spend(t, wsvc, task.Key, 1)
+	if err := wsvc.HandleBudgetExhausted(ctx, task.Key); err != nil {
+		t.Fatal(err)
+	}
+	setBudget(t, wsvc, task.Key, 2)
+	ledgerOf(wsvc).setOmit(true)
+	_, err = wsvc.ResumeWorkflow(ctx, actor, task.Key, ResumeContinue)
+	missing("a resume", err)
+	if still := storedTask(t, wsvc, task.Key); still.WorkflowPausedReason != PauseBudgetExhausted {
+		t.Fatalf("the failed resume wrote %#v", still)
+	}
+}
+
+// TestUnchangedBudgetReadsNoSpending: an update that sets the budget the task
+// already has reads no spending, and the rest of the update is applied.
+func TestUnchangedBudgetReadsNoSpending(t *testing.T) {
+	t.Parallel()
+	svc, parent, _ := budgetTree(t)
+	ctx := context.Background()
+	setBudget(t, svc, parent.Key, 5)
+	l := ledgerOf(svc)
+	same, title := 5.0, "renamed"
+	var updated Task
+	if n := l.callsOf(func() {
+		current := storedTask(t, svc, parent.Key)
+		var err error
+		updated, err = svc.UpdateTask(ctx, operatorOf(svc), parent.Key,
+			UpdateTaskInput{BudgetUSD: &same, Title: &title, Revision: current.Revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("an update to the same budget made %d sum calls; want 0", n)
+	}
+	if updated.Title != title || updated.BudgetUSD != 5 {
+		t.Fatalf("updated = %#v", updated)
+	}
+}
+
+// TestSubtreeBudgetOfAGoneTaskNamesIt: a task purged between its read and
+// the read of its subtree is reported not found under the key asked for.
+func TestSubtreeBudgetOfAGoneTaskNamesIt(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	_, err := svc.subtreeBudget(context.Background(), 4242, "TASK-gone")
+	if ErrorStatus(err) != 404 || !strings.Contains(err.Error(), "TASK-gone") {
+		t.Fatalf("subtreeBudget of a gone task = %v; want not found naming TASK-gone", err)
+	}
+}
+
 // TestBudgetDecisionUsesTheSpendingReadBefore: a limit set between the read
 // of the spending and the transaction is not covered by the read, so this
 // refusal treats it as not exhausted; the next refusal reads it and blocks.

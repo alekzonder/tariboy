@@ -120,11 +120,24 @@ proxy checks the old set:
   changes nothing, because it checks the current tree).
 
 The window is longer when the core cannot be reached (the next pass sends the
-set again), when the core refused the set (it is sent again no sooner than a
-minute later, and the pass logs `task notification flush failed` with
-`sync budget limits`). The nightly purge of closed task trees marks nothing,
+set again; once that has lasted a minute, the pass logs
+`task budget limits not synced: the core cannot be reached` at Warn with the
+error and since when, at most once a minute while it lasts), or when the core
+refused the set (it is sent again no sooner than a minute later, and the pass
+logs `task notification flush failed` with `sync budget limits`). The nightly
+purge of closed task trees marks nothing,
 so the limits of the deleted tasks stay until the module sends its set again,
 which it does at least once an hour.
+
+At a daemon start the proxy's listener is bound early, but the proxy serves
+only after the worker's first sync of the limits ended or after 10 seconds,
+whichever comes first. The requests that running iterations send across a
+restart wait for it in the listener's queue, so they are checked against the
+set of the current tree, not the set the previous daemon stored (none after
+an upgrade from a version without limits). Only a first sync that takes
+longer than 10 seconds lets the proxy check the stored set meanwhile; the
+daemon then logs
+`task queue addresses and budget limits not registered yet; serving the AI proxy and reporting ready`.
 
 ## Transcript after iteration close
 

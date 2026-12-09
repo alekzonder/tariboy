@@ -227,6 +227,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 	stack.push("tasks-module", stopTasks)
 	// The embedded modules are added and no installed module serves yet.
+	// The bundled modules are not installed yet either (startRuntime does
+	// that): a module that moves from embedded to bundled must not hold data
+	// here on its first start; see plugins.Host.SweepOwnerless.
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)

@@ -1029,3 +1029,40 @@ func TestARefusedLimitSetAtStartIsLoggedAndReported(t *testing.T) {
 		t.Fatalf("logs = %s; want the refusal at Warn", logs)
 	}
 }
+
+// A limits step that has found the core unreachable for a minute or more is
+// logged at Warn, at most once a minute while it lasts; a sync that does not
+// find the core unreachable ends the outage, and the next one counts anew.
+func TestAnUnreachableLimitsStepIsWarnedAfterAMinute(t *testing.T) {
+	t.Parallel()
+	const line = "task budget limits not synced: the core cannot be reached"
+	down := modkit.ErrCoreNotReady
+	// Offsets in seconds from the first pass, the answer of the limits
+	// step at it, and how many Warn lines the log holds after it.
+	passes := []struct {
+		at    int
+		err   error
+		warns int
+	}{
+		{0, down, 0}, {30, down, 0}, {60, down, 1}, {90, down, 1}, {119, down, 1}, {120, down, 2},
+		{130, nil, 2},
+		{140, down, 2}, {190, down, 2}, {200, down, 3},
+	}
+	errs := make([]error, len(passes))
+	for i, p := range passes {
+		errs[i] = p.err
+	}
+	f, _ := newLoggedPass(t, errs...)
+	start := f.now
+	for _, p := range passes {
+		f.now = start.Add(time.Duration(p.at) * time.Second)
+		f.flush(t)
+		if got := strings.Count(f.logs.String(), line); got != p.warns {
+			t.Fatalf("after the pass at +%ds: %d Warn lines; want %d\n%s", p.at, got, p.warns, f.logs.String())
+		}
+	}
+	logs := f.logs.String()
+	if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "since=") || !strings.Contains(logs, "err=") {
+		t.Fatalf("logs = %s; want the Warn with the error and since when", logs)
+	}
+}

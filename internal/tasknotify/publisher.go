@@ -63,7 +63,18 @@ type Publisher struct {
 	wake chan struct{}
 	// tick is the period of the passes Run makes without a signal.
 	tick time.Duration
+	// limitsDownSince is when the limits step of the passes began to find
+	// the core unreachable, zero while it does not; limitsDownWarned is when
+	// that outage was last logged at Warn. Only Flush uses them.
+	limitsDownSince, limitsDownWarned time.Time
 }
+
+// limitsUnreachableWarn is how long the limits step of the passes finds the
+// core unreachable without a line before Flush logs it at Warn, and how often
+// it logs it again while that lasts. The step is retried on every pass, so a
+// core that stays unreachable, or a PUT whose body is too large and so reads
+// as a transport error, would otherwise never show.
+const limitsUnreachableWarn = time.Minute
 
 func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.Logger) *Publisher {
 	if clock == nil {
@@ -129,7 +140,9 @@ type outboxRow struct {
 // says nothing of the sends, which the core may still answer. A set of
 // limits the core refuses is in the pass's error, which Run logs at Warn
 // (at most once a minute: SyncBudgetLimits delays the retry of a refused
-// set).
+// set); a limits step that has found the core unreachable for
+// limitsUnreachableWarn or longer is logged at Warn, at most once per
+// limitsUnreachableWarn.
 func (p *Publisher) Flush(ctx context.Context) error {
 	var err error
 	if p.addresses != nil {
@@ -138,7 +151,9 @@ func (p *Publisher) Flush(ctx context.Context) error {
 		}
 	}
 	if p.limits != nil {
-		if limErr := p.limits.SyncBudgetLimits(ctx); limErr != nil && !tasks.MailUnreachable(limErr) {
+		limErr := p.limits.SyncBudgetLimits(ctx)
+		p.noteLimitsUnreachable(limErr)
+		if limErr != nil && !tasks.MailUnreachable(limErr) {
 			err = errors.Join(err, fmt.Errorf("sync budget limits: %w", limErr))
 		}
 	}
@@ -154,6 +169,29 @@ func (p *Publisher) Flush(ctx context.Context) error {
 		p.afterCloses()
 	}
 	return err
+}
+
+// noteLimitsUnreachable follows the outage of the limits step with err, the
+// step's result: an unreachable core starts or continues it, and once it has
+// lasted limitsUnreachableWarn it is logged at Warn, again no sooner than
+// limitsUnreachableWarn after the last line; any other result ends it.
+func (p *Publisher) noteLimitsUnreachable(err error) {
+	if err == nil || !tasks.MailUnreachable(err) {
+		p.limitsDownSince, p.limitsDownWarned = time.Time{}, time.Time{}
+		return
+	}
+	now := p.clock()
+	if p.limitsDownSince.IsZero() {
+		p.limitsDownSince = now
+		return
+	}
+	if now.Sub(p.limitsDownSince) < limitsUnreachableWarn ||
+		!p.limitsDownWarned.IsZero() && now.Sub(p.limitsDownWarned) < limitsUnreachableWarn {
+		return
+	}
+	p.limitsDownWarned = now
+	p.log.Warn("task budget limits not synced: the core cannot be reached",
+		"err", err, "since", p.limitsDownSince.UTC().Format(time.RFC3339))
 }
 
 // flushNotifications sends the due outbox rows in order. The rows are read
