@@ -2,6 +2,7 @@ package tasks_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"testing"
@@ -18,24 +19,29 @@ import (
 
 // countingLedger passes every call to the real core through the module API.
 // It counts the SetAILimits calls; with down set they fail as a core that is
-// not listening, and during runs once inside the first call that reaches the
-// core, before it is passed on.
+// not listening, with refuse set the core answers 400 to them, and during
+// runs once inside the first call that reaches the core, before it is passed
+// on.
 type countingLedger struct {
 	tasks.Ledger
 	mu     sync.Mutex
 	puts   int
 	down   bool
+	refuse bool
 	during func()
 }
 
 func (l *countingLedger) SetAILimits(ctx context.Context, limits []modproto.AILimit) (int, error) {
 	l.mu.Lock()
 	l.puts++
-	down, during := l.down, l.during
+	down, refuse, during := l.down, l.refuse, l.during
 	l.during = nil
 	l.mu.Unlock()
 	if down {
 		return 0, modkit.ErrCoreNotReady
+	}
+	if refuse {
+		return 0, &modkit.CoreError{Status: 400, Code: "invalid_argument", Msg: "limit task:1: values: 100001 values"}
 	}
 	if during != nil {
 		during()
@@ -55,6 +61,12 @@ func (l *countingLedger) setDown(down bool) {
 	l.down = down
 }
 
+func (l *countingLedger) setRefuse(refuse bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refuse = refuse
+}
+
 // ledgerFixture is a tasks service whose ledger is the real core through the
 // module API, with a root task TASK-… that has a budget.
 type ledgerFixture struct {
@@ -62,12 +74,25 @@ type ledgerFixture struct {
 	svc    *tasks.Service
 	ledger *countingLedger
 	root   tasks.Task
+	mu     sync.Mutex
+	now    time.Time
+}
+
+// advance moves the service's clock on by d.
+func (f *ledgerFixture) advance(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.now = f.now.Add(d)
 }
 
 func newLedgerFixture(t *testing.T) *ledgerFixture {
 	t.Helper()
-	clock := func() time.Time { return time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC) }
-	f := &ledgerFixture{st: storetest.Open(t)}
+	f := &ledgerFixture{st: storetest.Open(t), now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+	clock := func() time.Time {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.now
+	}
 	f.svc = tasks.NewService(f.st.DB, "customer", clock)
 	m := mail.New(f.st, clock, intentDirectory{})
 	core := moduleapitest.NewCore(t, f.st, m, moduleapitest.TasksIdentity())
@@ -204,8 +229,9 @@ func TestSyncBudgetLimitsKeepsAChangeMadeDuringTheCall(t *testing.T) {
 		}
 	}
 	f.sync(t)
-	if got := coreLimits(t, f.st)["task:"+f.root.Key]; reflect.DeepEqual(got, sortedPair(f.root.Key, child.Key)) {
-		t.Fatalf("the in-flight PUT already holds the child: %v", got)
+	want := map[string][]string{"task:" + f.root.Key: {f.root.Key}}
+	if got := coreLimits(t, f.st); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the in-flight PUT sent %v; want the set read before the call, %v", got, want)
 	}
 	f.sync(t)
 	if n := f.ledger.putCount(); n != 2 {
@@ -221,4 +247,87 @@ func sortedPair(a, b string) []string {
 		a, b = b, a
 	}
 	return []string{a, b}
+}
+
+// wantPuts checks the number of PUTs so far.
+func (f *ledgerFixture) wantPuts(t *testing.T, what string, n int) {
+	t.Helper()
+	if got := f.ledger.putCount(); got != n {
+		t.Fatalf("PUTs %s = %d; want %d", what, got, n)
+	}
+}
+
+// TestARefusedLimitSetIsRetriedAfterADelay: a set the core refuses stays
+// marked, but the next attempt is made no sooner than a minute later; each
+// attempt that is refused returns the refusal, and a sync that succeeds
+// clears the delay.
+func TestARefusedLimitSetIsRetriedAfterADelay(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	f.ledger.setRefuse(true)
+	ctx := context.Background()
+	var ce *modkit.CoreError
+	if err := f.svc.SyncBudgetLimits(ctx); !errors.As(err, &ce) {
+		t.Fatalf("a refused sync = %v; want the core's answer", err)
+	}
+	f.wantPuts(t, "after the refusal", 1)
+	if err := f.svc.SyncBudgetLimits(ctx); err != nil {
+		t.Fatalf("a sync within the delay = %v; want none", err)
+	}
+	f.advance(tasks.LimitsRefusedRetry - time.Second)
+	if err := f.svc.SyncBudgetLimits(ctx); err != nil {
+		t.Fatalf("a sync a second before the delay ends = %v; want none", err)
+	}
+	f.wantPuts(t, "within the delay", 1)
+	f.advance(time.Second)
+	if err := f.svc.SyncBudgetLimits(ctx); !errors.As(err, &ce) {
+		t.Fatalf("the retry after the delay = %v; want the core's answer again", err)
+	}
+	f.wantPuts(t, "after the delay", 2)
+	f.ledger.setRefuse(false)
+	f.advance(tasks.LimitsRefusedRetry)
+	f.sync(t)
+	f.wantPuts(t, "after the accepted retry", 3)
+	if got := coreLimits(t, f.st); len(got["task:"+f.root.Key]) != 1 {
+		t.Fatalf("core limits after the accepted retry = %v", got)
+	}
+	// A change right after the success is sent at once: the delay is gone.
+	zero := 0.0
+	if _, err := f.svc.UpdateTask(ctx, tasks.CustomerActor("customer"), f.root.Key,
+		tasks.UpdateTaskInput{BudgetUSD: &zero, Revision: f.root.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	f.sync(t)
+	f.wantPuts(t, "after a change following the success", 4)
+}
+
+// TestAnUnreachableCoreIsNotDelayed: a core that cannot be reached is not a
+// refusal; the next sync calls again at once.
+func TestAnUnreachableCoreIsNotDelayed(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	f.ledger.setDown(true)
+	for i := 1; i <= 2; i++ {
+		if err := f.svc.SyncBudgetLimits(context.Background()); !tasks.MailUnreachable(err) {
+			t.Fatalf("sync %d with the core down = %v", i, err)
+		}
+		f.wantPuts(t, "with the core down", i)
+	}
+}
+
+// TestBudgetLimitsAreResentHourly: an unchanged set is sent again once the
+// last successful sync is LimitsResyncInterval old, so a writer that marks
+// nothing (the nightly purge) does not leave the core stale for long.
+func TestBudgetLimitsAreResentHourly(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	f.sync(t)
+	f.advance(tasks.LimitsResyncInterval - time.Second)
+	f.sync(t)
+	f.wantPuts(t, "a second before the resync", 1)
+	f.advance(time.Second)
+	f.sync(t)
+	f.wantPuts(t, "at the resync", 2)
+	f.sync(t)
+	f.wantPuts(t, "right after the resync", 2)
 }

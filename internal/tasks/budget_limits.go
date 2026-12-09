@@ -9,10 +9,28 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"strconv"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
+
+// LimitsRefusedRetry is how long after the core refused the set of limits
+// (it answered with an error) SyncBudgetLimits waits before it sends the set
+// again: a refused set is usually refused for its size and stays refused
+// until the tree shrinks, so each attempt reads and sends the whole set and
+// logs once. An unreachable core is not a refusal and is called again at
+// once.
+const LimitsRefusedRetry = time.Minute
+
+// LimitsResyncInterval is the age of the last successful sync after which
+// SyncBudgetLimits sends the set although nothing marked it. The known
+// writer that marks nothing is the nightly purge of internal/maintenance,
+// which deletes whole closed trees in the core's process; the resync also
+// covers any future unmarked writer. An unchanged set costs one PUT that
+// changes nothing.
+const LimitsResyncInterval = time.Hour
 
 // budgetLimitLabel is the lease label of the AI proxy the task limits are
 // over: the key of the task a request was made for.
@@ -65,15 +83,22 @@ func (s *Service) BudgetLimits(ctx context.Context) ([]modproto.AILimit, error) 
 }
 
 // SyncBudgetLimits replaces the module's limits when the set is marked
-// changed or was never sent in this process; otherwise it calls nothing.
-// The flag is cleared before the set is read, so a change committed during
-// the call marks it again, and set again when the read or the call fails:
-// an unreachable core (MailUnreachable) or a set the core refuses is sent
-// again by a later sync. It holds no transaction while it calls the core.
+// changed, was never sent in this process, or was last sent
+// LimitsResyncInterval ago; otherwise it calls nothing. The flag is cleared
+// before the set is read, so a change committed during the call marks it
+// again, and set again when the read or the call fails. An unreachable core
+// (MailUnreachable) is called again by the next sync; a set the core refused
+// is sent again no sooner than LimitsRefusedRetry later, and the syncs in
+// between call nothing and return nil. It holds no transaction while it
+// calls the core.
 func (s *Service) SyncBudgetLimits(ctx context.Context) error {
 	s.limitsMu.Lock()
 	defer s.limitsMu.Unlock()
-	if !s.limitsChanged.Swap(false) {
+	now := s.clock()
+	if !s.limitsSyncedAt.IsZero() && now.Sub(s.limitsSyncedAt) >= LimitsResyncInterval {
+		s.limitsChanged.Store(true)
+	}
+	if now.Before(s.limitsRetryAt) || !s.limitsChanged.Swap(false) {
 		return nil
 	}
 	limits, err := s.BudgetLimits(ctx)
@@ -82,7 +107,14 @@ func (s *Service) SyncBudgetLimits(ctx context.Context) error {
 		_, err = s.ledgerOrNone().SetAILimits(callCtx, limits)
 		cancel()
 	}
-	if err != nil {
+	var answer coreAnswerError
+	switch {
+	case err == nil:
+		s.limitsSyncedAt, s.limitsRetryAt = now, time.Time{}
+	case errors.As(err, &answer):
+		s.limitsChanged.Store(true)
+		s.limitsRetryAt = now.Add(LimitsRefusedRetry)
+	default:
 		s.limitsChanged.Store(true)
 	}
 	return err

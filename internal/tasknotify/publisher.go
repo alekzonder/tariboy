@@ -123,10 +123,13 @@ type outboxRow struct {
 // order and in this goroutine. A question an answer marked sent while this
 // pass was sending it is a letter by the time the close intent of that
 // answer runs, so the intent closes it. A pass that ran a close intent calls
-// afterCloses. A core that cannot be reached leaves the addresses to the
-// next pass without an error, and ends the pass at the limits: the sends and
-// closes would not reach it either. A set of limits the core refuses is in
-// the pass's error, which Run logs at Warn, and the pass goes on.
+// afterCloses. A core that cannot be reached leaves the addresses and the
+// limits to the next pass without an error. Whatever the limits step
+// returns, the pass goes on to send and close: a limits call that timed out
+// says nothing of the sends, which the core may still answer. A set of
+// limits the core refuses is in the pass's error, which Run logs at Warn
+// (at most once a minute: SyncBudgetLimits delays the retry of a refused
+// set).
 func (p *Publisher) Flush(ctx context.Context) error {
 	var err error
 	if p.addresses != nil {
@@ -135,11 +138,7 @@ func (p *Publisher) Flush(ctx context.Context) error {
 		}
 	}
 	if p.limits != nil {
-		limErr := p.limits.SyncBudgetLimits(ctx)
-		if tasks.MailUnreachable(limErr) {
-			return err
-		}
-		if limErr != nil {
+		if limErr := p.limits.SyncBudgetLimits(ctx); limErr != nil && !tasks.MailUnreachable(limErr) {
 			err = errors.Join(err, fmt.Errorf("sync budget limits: %w", limErr))
 		}
 	}

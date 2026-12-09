@@ -68,10 +68,15 @@ type core struct {
 	// ledger is the AI accounting of the core the budgets are registered
 	// with. limitsChanged is set by a commit that may have changed the set of
 	// limits and starts set; limitsMu orders the syncs, so an older set is
-	// never sent after a newer one (SyncBudgetLimits).
+	// never sent after a newer one (SyncBudgetLimits). Under limitsMu,
+	// limitsSyncedAt is the time of the last successful sync (zero: none in
+	// this process) and limitsRetryAt the earliest next attempt after the
+	// core refused the set.
 	ledger           Ledger
 	limitsMu         sync.Mutex
 	limitsChanged    atomic.Bool
+	limitsSyncedAt   time.Time
+	limitsRetryAt    time.Time
 	workflowResolver WorkflowResolver
 	runBaseDir       string
 	globalEnv        func() ([]string, error)
