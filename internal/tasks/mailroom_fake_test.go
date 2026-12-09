@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +25,59 @@ type mailRoom struct {
 	m      *mail.Mail
 	fail   bool
 	closes int
+	// The address calls register the addresses of the module tasks with m;
+	// with addressesDown set they fail as a core that is not listening.
+	// addressCalls counts them.
+	mu            sync.Mutex
+	addressesDown bool
+	addressCalls  int
 }
+
+// coreDown is a call that did not reach the core, as the module
+// SDK's error reports it (CoreUnreachable).
+type coreDown struct{}
+
+func (coreDown) Error() string         { return "core is not listening" }
+func (coreDown) CoreUnreachable() bool { return true }
+
+// addressCall counts an address call and reports whether it fails.
+func (r *mailRoom) addressCall() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.addressCalls++
+	if r.addressesDown {
+		return coreDown{}
+	}
+	return nil
+}
+
+func (r *mailRoom) setAddressesDown(down bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.addressesDown = down
+}
+
+func (r *mailRoom) addressCallCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addressCalls
+}
+
+func (r *mailRoom) SetMailAddresses(_ context.Context, addresses []string) error {
+	if err := r.addressCall(); err != nil {
+		return err
+	}
+	return r.m.SetAddresses("tasks", addresses)
+}
+
+func (r *mailRoom) AddMailAddress(_ context.Context, address string) error {
+	if err := r.addressCall(); err != nil {
+		return err
+	}
+	return r.m.AddAddress("tasks", address)
+}
+
+func (r *mailRoom) MailPosition(context.Context) (int64, error) { return r.m.Position() }
 
 // answerError is an answer of the core with its message, as the module
 // SDK's error reports it (CoreMessage).

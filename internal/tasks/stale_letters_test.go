@@ -316,6 +316,12 @@ func (r *lettersRoom) CloseMail(_ context.Context, req modproto.MailCloseRequest
 	return len(req.IDs), nil
 }
 
+func (r *lettersRoom) SetMailAddresses(context.Context, []string) error { return nil }
+
+func (r *lettersRoom) AddMailAddress(context.Context, string) error { return nil }
+
+func (r *lettersRoom) MailPosition(context.Context) (int64, error) { return 0, nil }
+
 func (r *lettersRoom) Letters(_ context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
 	r.mu.Lock()
 	r.reads++

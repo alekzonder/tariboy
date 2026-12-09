@@ -32,7 +32,6 @@ func (capDirectory) PluginInstalled(name string) (bool, error) {
 	return name == "echo", nil
 }
 func (d capDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
-func (capDirectory) QueueExists(string) (bool, error)               { return false, nil }
 func (capDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 // recorder is a Sender that keeps the letters it is given.

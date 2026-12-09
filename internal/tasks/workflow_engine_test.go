@@ -226,8 +226,8 @@ func TestQueueTriggerTaskPinsTheBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	sendQueueLetter(t, svc, queueLetter{ID: "m-alert", Sender: "plugin:metrics", Kind: "metric.alert", Subject: "API alert"})
-	if n, err := svc.ReconcileWorkflowObservations(context.Background(), 100); err != nil || n != 1 {
-		t.Fatalf("reconcile = %d, %v", n, err)
+	if n := deliverPending(t, svc); n != 1 {
+		t.Fatalf("delivered %d letters; want 1", n)
 	}
 	tasks := queueTasks(t, svc, "DEV")
 	if len(tasks) != 1 {

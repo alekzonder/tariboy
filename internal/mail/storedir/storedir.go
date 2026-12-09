@@ -1,6 +1,6 @@
 // Package storedir is the mail Directory over the daemon's tables: agents,
-// the customer login, installed plugins, task queues and groups. It keeps the
-// mail service itself free of those tables.
+// the customer login, installed plugins and groups. It keeps the mail service
+// itself free of those tables.
 package storedir
 
 import (
@@ -12,8 +12,7 @@ import (
 )
 
 // Directory answers the recipient questions of the mail service from the
-// daemon's tables: agents, the customer login, installed plugins, task queues
-// and groups.
+// daemon's tables: agents, the customer login, installed plugins and groups.
 type Directory struct {
 	db       *sql.DB
 	agents   *agent.Store
@@ -54,10 +53,6 @@ func (d Directory) PluginInstalled(name string) (bool, error) {
 func (d Directory) PluginReceivesMail(name string) (bool, error) {
 	return d.exists(`SELECT COUNT(*) FROM plugins WHERE name = ? AND enabled = 1
 		AND json_valid(mail) AND json_extract(mail, '$.receive') = 1`, name)
-}
-
-func (d Directory) QueueExists(prefix string) (bool, error) {
-	return d.exists(`SELECT COUNT(*) FROM task_queues WHERE prefix = ?`, prefix)
 }
 
 func (d Directory) GroupMembers(group string) ([]string, bool, error) {

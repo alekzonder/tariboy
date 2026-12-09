@@ -115,6 +115,10 @@ func TestInstantRefusedSenders(t *testing.T) {
 	}
 	_, err := f.m.Send(mail.Letter{From: "user:customer", To: "agent:bob,user:customer", Body: "x", Instant: true})
 	wantStatus(t, err, "instant_recipient", http.StatusBadRequest)
+	// A module address (queue:OPS, of the module tasks) is no agent.
+	if err := f.m.AddAddress("tasks", "queue:OPS"); err != nil {
+		t.Fatal(err)
+	}
 	_, err = f.m.Send(mail.Letter{From: "agent:alice", To: "queue:OPS", Body: "x", Instant: true})
 	wantStatus(t, err, "instant_recipient", http.StatusBadRequest)
 	var n int

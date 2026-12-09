@@ -23,8 +23,9 @@ type target struct {
 }
 
 // Send validates the sender and the recipients, expands groups and writes one
-// letter per recipient in one transaction. A letter to a system:* or queue:*
-// principal or to a module address is stored closed; a letter to an agent
+// letter per recipient in one transaction. A letter to a system:* principal
+// or to a module address (queue:* is one, of the module tasks) is stored
+// closed; a letter to an agent
 // whose open inbox is at its cap is stored dead with reason queue_limit. With
 // an idempotency key, a recipient that already holds a letter with that key
 // gets that letter back and nothing new. After the commit Send wakes the recipients of open letters
@@ -203,7 +204,7 @@ func (m *Mail) resolve(from, to string) ([]target, error) {
 		seen[p] = true
 		// A letter to a module address is stored closed: the plugin host
 		// delivers it to the module, nobody reads it from an inbox.
-		t := target{principal: p, closed: moduleScheme(p)}
+		t := target{principal: p, closed: IsModuleAddress(p)}
 		if name, ok := strings.CutPrefix(p, "agent:"); ok {
 			limit, err := m.dir.InboxCap(name)
 			if err != nil {
@@ -225,12 +226,6 @@ func (m *Mail) expand(from, p string) ([]string, error) {
 	switch {
 	case name == "":
 		return nil, errUnknownRecipient(p)
-	case kind == "queue":
-		ok, err := m.dir.QueueExists(name)
-		if err != nil || !ok {
-			return nil, firstErr(err, errUnknownRecipient(p))
-		}
-		return []string{p}, nil
 	case kind == "group":
 		return m.expandGroup(from, p, name)
 	case kind == "plugin":
@@ -239,7 +234,7 @@ func (m *Mail) expand(from, p string) ([]string, error) {
 			return nil, firstErr(err, errUnknownRecipient(p))
 		}
 		return []string{p}, nil
-	case moduleScheme(p):
+	case IsModuleAddress(p):
 		ok, err := m.moduleAddressExists(p)
 		if err != nil || !ok {
 			return nil, firstErr(err, errUnknownRecipient(p))
@@ -331,10 +326,10 @@ func (m *Mail) writeTx(tx *sql.Tx, l Letter, targets []target, now time.Time) ([
 	return out, w, nil
 }
 
-// closeOnArrival stores a letter nobody reads closed (to a system, a queue or
-// a module address) and a letter over the agent's inbox cap dead.
+// closeOnArrival stores a letter nobody reads closed (to a system or a module
+// address) and a letter over the agent's inbox cap dead.
 func closeOnArrival(tx *sql.Tx, row *Letter, t target) error {
-	if t.closed || strings.HasPrefix(t.principal, "system:") || strings.HasPrefix(t.principal, "queue:") {
+	if t.closed || strings.HasPrefix(t.principal, "system:") {
 		row.AnsweredAt = row.CreatedAt
 		return nil
 	}

@@ -230,3 +230,9 @@ func (noMailroom) CloseMail(context.Context, modproto.MailCloseRequest) (int, er
 func (noMailroom) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
 	return nil, errNoMailroom
 }
+
+func (noMailroom) SetMailAddresses(context.Context, []string) error { return errNoMailroom }
+
+func (noMailroom) AddMailAddress(context.Context, string) error { return errNoMailroom }
+
+func (noMailroom) MailPosition(context.Context) (int64, error) { return 0, errNoMailroom }

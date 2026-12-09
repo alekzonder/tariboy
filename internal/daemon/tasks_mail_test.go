@@ -42,7 +42,10 @@ func TestLateCoreBeforeAndAfterBind(t *testing.T) {
 	_, sendErr := late.SendMail(ctx, modproto.MailSendRequest{To: "agent:a"})
 	_, closeErr := late.CloseMail(ctx, modproto.MailCloseRequest{IDs: []string{"m-1"}})
 	_, readErr := late.Letters(ctx, modproto.MailLettersQuery{To: "agent:a"})
-	for _, err := range []error{sendErr, closeErr, readErr} {
+	setErr := late.SetMailAddresses(ctx, []string{"queue:A"})
+	addErr := late.AddMailAddress(ctx, "queue:A")
+	_, positionErr := late.MailPosition(ctx)
+	for _, err := range []error{sendErr, closeErr, readErr, setErr, addErr, positionErr} {
 		if !errors.Is(err, modkit.ErrCoreNotReady) || !modkit.IsUnreachable(err) {
 			t.Fatalf("call before bind = %v, want ErrCoreNotReady", err)
 		}

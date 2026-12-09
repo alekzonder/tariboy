@@ -401,8 +401,10 @@ func TestCleanupAIRequestsMailAndEvents(t *testing.T) {
 		letterRow{id: "fresh", createdAt: ts(1), closed: true},
 		letterRow{id: "ingested", to: "queue:OPS", createdAt: ts(100), closed: true},
 		letterRow{id: "uningested", to: "queue:OPS", createdAt: ts(100), closed: true})
-	// The ingress consumed the first queue letter only.
-	exec(t, db, `UPDATE task_workflow_ingress_state SET last_message_sequence=(SELECT seq FROM mail WHERE id='ingested')`)
+	// queue:OPS is an address of the module tasks, which received the first
+	// queue letter only.
+	exec(t, db, `INSERT INTO mail_addresses(address, module, created_at) VALUES ('queue:OPS', 'tasks', ?)`, ts(200))
+	exec(t, db, `INSERT OR REPLACE INTO mail_address_cursors(module, delivered_seq) SELECT 'tasks', seq FROM mail WHERE id='ingested'`)
 
 	res, err := svc.Run()
 	if err != nil || res.Error != "" {

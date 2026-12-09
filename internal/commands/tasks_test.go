@@ -57,7 +57,7 @@ func taskRequest(t *testing.T, client *http.Client, method, url string, body any
 func TestPoolAndTriggerOperatorHTTPKeepsTypedRoutesWithoutWorkflowEngine(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	svc := withPosition(tasks.NewService(st.DB, "customer", time.Now))
 	httpServer := tasksHTTPServer(t, svc)
 
 	resp, err := httpServer.Client().Get(httpServer.URL + "/api/openapi.json")

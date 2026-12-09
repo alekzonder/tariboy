@@ -20,7 +20,6 @@ func (questionDirectory) PluginInstalled(string) (bool, error) { return false, n
 func (d questionDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.PluginInstalled(name)
 }
-func (questionDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (questionDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // A failed close after the commit fails nothing: the comment is stored, the

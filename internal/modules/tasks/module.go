@@ -92,6 +92,12 @@ type Control interface {
 	QueueSourceRunLog(context.Context, tasks.Actor, string, int64, int) (string, bool, error)
 }
 
+// QueueLetters applies a letter the core delivers to a queue's address:
+// tasks.WorkflowEngine.
+type QueueLetters interface {
+	DeliverQueueLetter(context.Context, modproto.Letter) error
+}
+
 // Usage is one row of AI usage per task and agent, read by tasks.activity.
 // The daemon supplies it until the AI seam (PR 3). FirstTS and LastTS are
 // stored times (UTC, nine fractional digits).
@@ -114,6 +120,10 @@ type Config struct {
 	// module that only declares its manifest, and its commands answer 503
 	// module_unavailable.
 	Control Control
+	// Letters applies the letters the core delivers to the queues'
+	// addresses. Nil makes POST /deliver answer 503 module_unavailable, so
+	// the core keeps the letter.
+	Letters QueueLetters
 	// Events is the task event source of the event stream. Nil makes the
 	// stream answer 503 module_unavailable.
 	Events tasks.EventSource
@@ -144,6 +154,7 @@ func New(cfg Config) *Module {
 		Manifest: func() modproto.Manifest { return manifest(cfg.Version) },
 		Commands: m.commands(),
 		Routes:   m.routes,
+		Deliver:  m.deliver,
 	}
 	return m
 }
@@ -169,15 +180,19 @@ func manifest(version string) modproto.Manifest {
 		// Tasks sends its notifications as the principal that caused them
 		// (mail.send_as) and as its system senders, keeps the idempotency
 		// keys it sent with before it became a module, and closes and reads
-		// the letters of its kinds.
+		// the letters of its kinds. Each queue is its address
+		// queue:<prefix> (mail.addresses): the core delivers a letter to it
+		// at POST /deliver.
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
+			modproto.PermMailAddresses,
 		},
 		Capabilities: []string{capability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
 			LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
 			Kinds:             mailKinds(),
+			AddressSchemes:    []string{"queue"},
 		},
 		API: modproto.API{Groups: groups(), RawRoutes: rawRoutes(), AgentRoutes: agentRoutes()},
 	}

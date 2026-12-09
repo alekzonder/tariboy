@@ -93,12 +93,8 @@ type Options struct {
 	onTasksModule func(plugins.EmbeddedEnv)
 }
 
-type workflowObservationReconciler interface {
-	ReconcileWorkflowObservations(context.Context, int) (int, error)
-}
-
-// workflowIngressSignal is a level-triggered, coalescing wakeup. A send never
-// waits for Tasks/SQLite work: mail.seq is the actual queue.
+// workflowIngressSignal is a level-triggered, coalescing wakeup of the
+// workflow dispatcher: a signal never waits for Tasks/SQLite work.
 type workflowIngressSignal struct{ ch chan struct{} }
 
 func newWorkflowIngressSignal() *workflowIngressSignal {
@@ -113,38 +109,6 @@ func (s *workflowIngressSignal) Signal() {
 }
 
 func (s *workflowIngressSignal) C() <-chan struct{} { return s.ch }
-
-const workflowObservationReconcileInterval = 5 * time.Second
-
-func runWorkflowObservationReconciler(ctx context.Context, reconciler workflowObservationReconciler, signals <-chan struct{}, interval time.Duration, log *slog.Logger) {
-	reconcile := func() {
-		for ctx.Err() == nil {
-			n, err := reconciler.ReconcileWorkflowObservations(ctx, 100)
-			if err != nil {
-				if ctx.Err() == nil {
-					log.Warn("workflow observation reconciliation", "err", err)
-				}
-				return
-			}
-			if n < 100 {
-				return
-			}
-		}
-	}
-	reconcile()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-signals:
-			reconcile()
-		case <-ticker.C:
-			reconcile()
-		}
-	}
-}
 
 type workflowDispatcher interface {
 	DispatchPending(context.Context) (int, error)
@@ -245,7 +209,7 @@ func Run(ctx context.Context, o Options) error {
 	stack.push("tasks-module", stopTasks)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
-	return serve(ctx, o, proc, c, px, pl, mg, &stack)
+	return serve(ctx, o, proc, c, px, pl, mg, tk.publisher.QueueAddressesSynced(), &stack)
 }
 
 const maxPricingDiagnosticSourceBytes = 256

@@ -9,11 +9,16 @@ import (
 )
 
 // Mailroom is the mail service of the core as Tasks uses it. modkit.Core
-// satisfies it.
+// satisfies it. The address calls register the queues (queue:<prefix>) as
+// addresses of the module; MailPosition is the highest letter seq the core
+// has written.
 type Mailroom interface {
 	SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error)
 	CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error)
 	Letters(ctx context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error)
+	SetMailAddresses(ctx context.Context, addresses []string) error
+	AddMailAddress(ctx context.Context, address string) error
+	MailPosition(ctx context.Context) (int64, error)
 }
 
 // What the service knows about an error of a Mailroom call it learns by

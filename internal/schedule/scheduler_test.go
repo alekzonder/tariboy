@@ -30,7 +30,6 @@ func (agentsDirectory) PluginInstalled(string) (bool, error)    { return false, 
 func (d agentsDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.PluginInstalled(name)
 }
-func (agentsDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (agentsDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 func newMail(st *basestore.Store, clock func() time.Time, agents ...string) *mail.Mail {

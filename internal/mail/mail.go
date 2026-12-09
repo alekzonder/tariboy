@@ -136,8 +136,7 @@ type SenderCount struct {
 }
 
 // Directory answers the recipient and sender questions mail cannot answer
-// from its own table, so mail never reads agent, plugin, queue or group
-// tables. Mail calls it before it opens a write transaction.
+// from its own table, so mail never reads agent, plugin or group tables. Mail calls it before it opens a write transaction.
 type Directory interface {
 	AgentExists(name string) (bool, error)
 	// InboxCap is the agent's messages_max_queue; zero or less means no cap.
@@ -147,7 +146,6 @@ type Directory interface {
 	// PluginReceivesMail reports whether a plugin is installed, enabled and
 	// declares mail.receive: only such a plugin drains its inbox.
 	PluginReceivesMail(name string) (bool, error)
-	QueueExists(prefix string) (bool, error)
 	// GroupMembers returns the agent names of a group and whether it exists.
 	GroupMembers(group string) (members []string, exists bool, err error)
 }

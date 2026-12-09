@@ -405,6 +405,7 @@ func (s *Admin) CreateQueue(ctx context.Context, actor Actor, in CreateQueueInpu
 	if err := tx.Commit(); err != nil {
 		return Queue{}, err
 	}
+	s.registerQueueAddress(ctx, queue.Prefix)
 	s.signal()
 	return queue, nil
 }
@@ -435,6 +436,7 @@ func (s *Admin) EnsureDefaultQueue(ctx context.Context) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.registerQueueAddress(ctx, queue.Prefix)
 	s.signal()
 	return nil
 }
