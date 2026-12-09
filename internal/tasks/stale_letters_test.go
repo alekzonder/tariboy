@@ -104,6 +104,7 @@ func TestRecordIterationEndHarnessErrorClosesGoalOnly(t *testing.T) {
 	later := f.send(6, "task.goal", task.Key)
 
 	end := iterationBetween("dev-1", task.Key, 0, 5)
+	end.IterationID = "it-1"
 	end.HarnessError = true
 	recordEnd(t, svc, end)
 
@@ -270,7 +271,9 @@ func TestIterationEndCloseFallsBackToAnIntent(t *testing.T) {
 	later := f.send(6, "task.goal", task.Key)
 	room.fail = true
 	before := visitCounters(t, svc, task)[0]
-	if err := svc.RecordIterationEnd(context.Background(), iterationBetween("dev-1", task.Key, 0, 5)); err == nil {
+	end := iterationBetween("dev-1", task.Key, 0, 5)
+	end.IterationID = "it-1"
+	if err := svc.RecordIterationEnd(context.Background(), end); err == nil {
 		t.Fatal("RecordIterationEnd hid the failed close")
 	}
 	// The failed close does not stop the stall accounting: the idle

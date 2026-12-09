@@ -390,8 +390,16 @@ func (s *WorkflowEngine) countIdleIteration(ctx context.Context, end IterationEn
 	if err != nil || asked {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE task_status_visits SET idle_iterations = idle_iterations + 1 WHERE id = ?`, visitID); err != nil {
+	// The visit keeps the id of the iteration it counted last: the same end
+	// recorded again counts nothing more and pauses nothing. An end without an
+	// id cannot be told from another and counts as before.
+	res, err := tx.ExecContext(ctx, `
+		UPDATE task_status_visits SET idle_iterations = idle_iterations + 1, idle_last_iteration = ?
+		WHERE id = ? AND (? = '' OR idle_last_iteration <> ?)`, end.IterationID, visitID, end.IterationID, end.IterationID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
 	idle++
