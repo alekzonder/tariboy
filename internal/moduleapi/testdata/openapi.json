@@ -1,6 +1,196 @@
 {
   "components": {
     "schemas": {
+      "AILimit": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "limit_usd": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "values",
+          "limit_usd",
+          "message",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "AILimitsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/AILimit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "type": "object"
+      },
+      "AILimitsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "type": "integer"
+          },
+          "limits": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limits",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "AIUsageByLabelResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AIUsageRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "AIUsageRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "first_ts": {
+            "type": "string"
+          },
+          "iterations": {
+            "type": "integer"
+          },
+          "last_ts": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "tokens": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "agent",
+          "iterations",
+          "requests",
+          "tokens",
+          "cost_usd",
+          "first_ts",
+          "last_ts"
+        ],
+        "type": "object"
+      },
+      "AIUsageSet": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "values"
+        ],
+        "type": "object"
+      },
+      "AIUsageSum": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_usd": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cost_usd"
+        ],
+        "type": "object"
+      },
+      "AIUsageSumRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sets": {
+            "items": {
+              "$ref": "#/components/schemas/AIUsageSet"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "sets"
+        ],
+        "type": "object"
+      },
+      "AIUsageSumResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "sums": {
+            "items": {
+              "$ref": "#/components/schemas/AIUsageSum"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sums"
+        ],
+        "type": "object"
+      },
       "AgentView": {
         "additionalProperties": false,
         "properties": {
@@ -687,6 +877,283 @@
         ],
         "summary": "Get the launch environment of an agent",
         "x-permission": "agents.runtime"
+      }
+    },
+    "/api/module/v1/ai/limits": {
+      "put": {
+        "operationId": "ai.limits.set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AILimitsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AILimitsResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Replace the module's AI spending limits",
+        "x-permission": "ai.limits"
+      }
+    },
+    "/api/module/v1/ai/usage/by-label": {
+      "get": {
+        "operationId": "ai.usage.by_label",
+        "parameters": [
+          {
+            "description": "The lease label to group by; required, and only task_id is accepted.",
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keep the requests of one agent.",
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive lower bound of the request time, in the stored time format.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive upper bound of the request time, in the stored time format.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AIUsageByLabelResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read the AI work per label value and agent",
+        "x-permission": "ai.usage"
+      }
+    },
+    "/api/module/v1/ai/usage/sum": {
+      "post": {
+        "operationId": "ai.usage.sum",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIUsageSumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AIUsageSumResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Sum the AI spending of sets of label values",
+        "x-permission": "ai.usage"
       }
     },
     "/api/module/v1/events": {

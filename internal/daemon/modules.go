@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/ailimits"
+	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -58,8 +59,33 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Events:    mods.events,
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
 		KindOwner: pl.host.MailKindOwner,
+		AI:        moduleAI{Store: c.limits, usage: aiproxy.NewStore(c.st, nil)},
 		Log:       log,
 	})
+}
+
+// moduleAI is the moduleapi.AI of the daemon: the limits store the AI proxy
+// checks, and the AI proxy's request log for the usage.
+type moduleAI struct {
+	*ailimits.Store
+	usage *aiproxy.Store
+}
+
+// UsageByLabel implements moduleapi.AI. The route accepts only task_id.
+func (a moduleAI) UsageByLabel(q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	if q.Label != "task_id" {
+		return nil, fmt.Errorf("%w: label %q is not task_id", ailimits.ErrInvalid, q.Label)
+	}
+	rows, err := a.usage.TaskUsage(aiproxy.UsageFilter{Agent: q.Agent, Since: q.Since, Until: q.Until})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]modproto.AIUsageRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, modproto.AIUsageRow{Value: r.TaskKey, Agent: r.Agent, Iterations: r.Iterations,
+			Requests: r.Requests, Tokens: r.Tokens, CostUSD: r.CostUSD, FirstTS: r.FirstTS, LastTS: r.LastTS})
+	}
+	return out, nil
 }
 
 // removeModuleMail drops the mail addresses of a removed module; the letters

@@ -67,6 +67,15 @@ type Core interface {
 	RemoveMailAddress(ctx context.Context, address string) error
 	// MailPosition returns the highest letter seq the core has written.
 	MailPosition(ctx context.Context) (int64, error)
+	// SetAILimits replaces the module's AI spending limits with limits (at
+	// most 10 000; none removes them all) and returns how many it added,
+	// changed or removed.
+	SetAILimits(ctx context.Context, limits []modproto.AILimit) (changed int, err error)
+	// AIUsageSum returns the AI spending of each set of label values (at
+	// most 1000 sets with unique ids), by set id.
+	AIUsageSum(ctx context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error)
+	// AIUsageByLabel returns the AI work per label value and agent.
+	AIUsageByLabel(ctx context.Context, q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error)
 }
 
 // CoreError is an answer of the daemon with a non-2xx status.
@@ -355,4 +364,45 @@ func (c *Client) MailPosition(ctx context.Context) (int64, error) {
 	var out modproto.MailPositionResponse
 	err := c.do(ctx, callTimeout, http.MethodGet, "mail/position", nil, &out)
 	return out.Seq, err
+}
+
+// SetAILimits implements Core.
+func (c *Client) SetAILimits(ctx context.Context, limits []modproto.AILimit) (int, error) {
+	if limits == nil {
+		limits = []modproto.AILimit{}
+	}
+	var out modproto.AILimitsResponse
+	err := c.do(ctx, callTimeout, http.MethodPut, "ai/limits", modproto.AILimitsRequest{Limits: limits}, &out)
+	return out.Changed, err
+}
+
+// AIUsageSum implements Core.
+func (c *Client) AIUsageSum(ctx context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error) {
+	if sets == nil {
+		sets = []modproto.AIUsageSet{}
+	}
+	var out modproto.AIUsageSumResponse
+	if err := c.do(ctx, callTimeout, http.MethodPost, "ai/usage/sum", modproto.AIUsageSumRequest{Label: label, Sets: sets}, &out); err != nil {
+		return nil, err
+	}
+	sums := make(map[string]float64, len(out.Sums))
+	for _, s := range out.Sums {
+		sums[s.ID] = s.CostUSD
+	}
+	return sums, nil
+}
+
+// AIUsageByLabel implements Core. Empty fields of q other than Label are left
+// out of the query.
+func (c *Client) AIUsageByLabel(ctx context.Context, q modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	v := url.Values{}
+	v.Set("label", q.Label)
+	for name, value := range map[string]string{"agent": q.Agent, "since": q.Since, "until": q.Until} {
+		if value != "" {
+			v.Set(name, value)
+		}
+	}
+	var out modproto.AIUsageByLabelResponse
+	err := c.do(ctx, callTimeout, http.MethodGet, "ai/usage/by-label?"+v.Encode(), nil, &out)
+	return out.Rows, err
 }

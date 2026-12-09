@@ -326,6 +326,9 @@ func TestEveryRouteHasPermission(t *testing.T) {
 		"GET agents":                      modproto.PermAgentsRead,
 		"GET events":                      modproto.PermEventsRead,
 		"GET agents/{name}":               modproto.PermAgentsRead,
+		"PUT ai/limits":                   modproto.PermAILimits,
+		"POST ai/usage/sum":               modproto.PermAIUsage,
+		"GET ai/usage/by-label":           modproto.PermAIUsage,
 	}
 	for _, rt := range routes {
 		if perm, ok := want[rt.method+" "+rt.path]; ok {

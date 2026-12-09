@@ -254,6 +254,19 @@ func (f *fakeCore) MailPosition(context.Context) (int64, error) {
 	return 0, errors.New("fakeCore: MailPosition is not used")
 }
 
+// The AI calls are not used by the scripts module.
+func (f *fakeCore) SetAILimits(context.Context, []modproto.AILimit) (int, error) {
+	return 0, errors.New("fakeCore: SetAILimits is not used")
+}
+
+func (f *fakeCore) AIUsageSum(context.Context, string, []modproto.AIUsageSet) (map[string]float64, error) {
+	return nil, errors.New("fakeCore: AIUsageSum is not used")
+}
+
+func (f *fakeCore) AIUsageByLabel(context.Context, modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	return nil, errors.New("fakeCore: AIUsageByLabel is not used")
+}
+
 func (f *fakeCore) Agents(context.Context) ([]modproto.AgentView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
