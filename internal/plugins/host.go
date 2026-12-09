@@ -1394,7 +1394,8 @@ func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 func moduleIdentity(m Manifest, bundled bool) Identity {
 	return Identity{Name: m.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
 		Permissions: m.Permissions, Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
-		Events: m.Events, LegacyTables: m.LegacyTables, Bundled: bundled}
+		Events: m.Events, LegacyTables: m.LegacyTables, Kinds: m.Mail.kindNames(),
+		AddressSchemes: m.Mail.AddressSchemes, Bundled: bundled}
 }
 
 // identityFor builds the token identity of a plugin (see lifeManifest).

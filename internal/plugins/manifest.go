@@ -63,6 +63,11 @@ type MailCaps struct {
 	// LegacyKeyPrefixes are idempotency key prefixes of moved data that stay
 	// unprefixed. Protocol 2 only.
 	LegacyKeyPrefixes []string `json:"legacy_key_prefixes,omitempty"`
+	// Kinds are the letter kinds a protocol 2 module owns.
+	Kinds []modproto.MailKind `json:"kinds,omitempty"`
+	// AddressSchemes are the recipient schemes a protocol 2 module registers
+	// addresses of.
+	AddressSchemes []string `json:"address_schemes,omitempty"`
 }
 
 type OperatorCommand struct {

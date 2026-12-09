@@ -282,3 +282,112 @@ func TestManifestOfReadsAModuleManifestAsItsJSON(t *testing.T) {
 		t.Fatalf("manifest = %+v", m)
 	}
 }
+
+// mailKindsModule is a protocol 2 manifest that declares the letter kind
+// task.question with a reply rule, as the tasks module does.
+func mailKindsModule() Manifest {
+	return Manifest{
+		Name: "kinds", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh",
+		Permissions: []string{modproto.PermMailSend, modproto.PermMailClose, modproto.PermMailRead},
+		Mail: MailCaps{Senders: []string{"system:kinds"}, Kinds: []modproto.MailKind{{
+			Kind: "task.question",
+			Reply: &modproto.MailReplyRule{Refuse: &modproto.MailRefusal{
+				Code:    "answer_on_task",
+				Message: `letter {letter.id} is a task question; answer it on the task: ttasks comment {data.task_key} "<answer>"`,
+			}},
+			PromptHint: `answer: ttasks comment {data.task_key} "<answer>"`,
+		}, {Kind: "task.budget_exhausted"}}},
+	}
+}
+
+func TestValidateV2MailKindsAndSchemes(t *testing.T) {
+	t.Parallel()
+	refusal := func(m *Manifest) *modproto.MailRefusal { return m.Mail.Kinds[0].Reply.Refuse }
+	withSchemes := func(m *Manifest, schemes ...string) {
+		m.Permissions = append(m.Permissions, modproto.PermMailAddresses)
+		m.Mail.AddressSchemes = schemes
+	}
+	withoutKinds := func(perm string) func(*Manifest) {
+		return func(m *Manifest) { m.Mail.Kinds = nil; m.Permissions = []string{modproto.PermMailSend, perm} }
+	}
+	long := strings.Repeat("x", 501)
+	cases := []struct {
+		name    string
+		mutate  func(*Manifest)
+		wantErr string // "" means valid
+	}{
+		{"task.question with refusal", func(*Manifest) {}, ""},
+		{"kind without dot", func(m *Manifest) { m.Mail.Kinds[1].Kind = "message" }, `"message"`},
+		{"kind uppercase", func(m *Manifest) { m.Mail.Kinds[1].Kind = "Task.q" }, `"Task.q"`},
+		{"kind empty", func(m *Manifest) { m.Mail.Kinds[1].Kind = "" }, `""`},
+		{"kind twice", func(m *Manifest) { m.Mail.Kinds[1].Kind = "task.question" }, `"task.question"`},
+		{"kind of the core", func(m *Manifest) { m.Mail.Kinds[1].Kind = "budget.warn" }, `"budget.warn"`},
+		{"refusal code bad", func(m *Manifest) { refusal(m).Code = "Answer-On" }, "Answer-On"},
+		{"refusal message empty", func(m *Manifest) { refusal(m).Message = "" }, "task.question"},
+		{"refusal message long", func(m *Manifest) { refusal(m).Message = long }, "task.question"},
+		{"hint long", func(m *Manifest) { m.Mail.Kinds[0].PromptHint = long }, "task.question"},
+		{"hint line break", func(m *Manifest) { m.Mail.Kinds[0].PromptHint = "a\nb" }, "task.question"},
+		{"placeholder unknown", func(m *Manifest) { refusal(m).Message = "letter {letter.subject}" }, "{letter.subject}"},
+		{"placeholder bad data name", func(m *Manifest) { m.Mail.Kinds[0].PromptHint = "x {data.Task}" }, "{data.Task}"},
+		{"placeholder empty data name", func(m *Manifest) { refusal(m).Message = "x {data.}" }, "{data.}"},
+		{"reply without refuse", func(m *Manifest) { m.Mail.Kinds[0].Reply = &modproto.MailReplyRule{} }, "task.question"},
+		{"schemes with permission", func(m *Manifest) { withSchemes(m, "queue2", "tickets") }, ""},
+		{"schemes without permission", func(m *Manifest) { m.Mail.AddressSchemes = []string{"tickets"} }, modproto.PermMailAddresses},
+		{"scheme uppercase", func(m *Manifest) { withSchemes(m, "Queue") }, `"Queue"`},
+		{"scheme empty", func(m *Manifest) { withSchemes(m, "") }, `""`},
+		{"scheme of the core", func(m *Manifest) { withSchemes(m, "agent") }, `"agent"`},
+		{"scheme twice", func(m *Manifest) { withSchemes(m, "tickets", "tickets") }, `"tickets"`},
+		{"close without kinds", withoutKinds(modproto.PermMailClose), modproto.PermMailClose},
+		{"read without kinds", withoutKinds(modproto.PermMailRead), modproto.PermMailRead},
+		{"prefix ending in dash", func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"tn-"} }, ""},
+		{"prefix ending in neither", func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"tn"} }, `"tn"`},
+	}
+	for _, tc := range cases {
+		m := mailKindsModule()
+		tc.mutate(&m)
+		err := m.Validate()
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: rejected: %v", tc.name, err)
+		case tc.wantErr != "" && err == nil:
+			t.Errorf("%s: accepted, want an error naming %s", tc.name, tc.wantErr)
+		case tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr):
+			t.Errorf("%s: error %q does not name %s", tc.name, err, tc.wantErr)
+		}
+	}
+	// A protocol 1 manifest refuses both fields.
+	for name, mutate := range map[string]func(*Manifest){
+		"kinds":   func(m *Manifest) { m.Mail.Kinds = []modproto.MailKind{{Kind: "task.question"}} },
+		"schemes": func(m *Manifest) { m.Mail.AddressSchemes = []string{"tickets"} },
+	} {
+		m, _ := ParseManifest([]byte(goodManifest))
+		mutate(&m)
+		if err := m.Validate(); err == nil {
+			t.Errorf("protocol 1 with %s: accepted", name)
+		}
+	}
+}
+
+// The mail kinds and address schemes of a modproto manifest survive
+// ManifestOf, and the module's token identity carries them.
+func TestManifestOfKeepsMailKindsAndSchemes(t *testing.T) {
+	t.Parallel()
+	src := mailKindsModule()
+	wire := modproto.Manifest{Name: src.Name, Version: src.Version, ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh",
+		Permissions: append(src.Permissions, modproto.PermMailAddresses),
+		Mail:        modproto.MailV2{Senders: src.Mail.Senders, Kinds: src.Mail.Kinds, AddressSchemes: []string{"tickets"}}}
+	m, err := ManifestOf(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("rejected: %v", err)
+	}
+	if !reflect.DeepEqual(m.Mail.Kinds, wire.Mail.Kinds) || !reflect.DeepEqual(m.Mail.AddressSchemes, wire.Mail.AddressSchemes) {
+		t.Fatalf("mail = %+v, want kinds %+v and schemes %v", m.Mail, wire.Mail.Kinds, wire.Mail.AddressSchemes)
+	}
+	id := moduleIdentity(m, false)
+	if !reflect.DeepEqual(id.Kinds, []string{"task.question", "task.budget_exhausted"}) || !reflect.DeepEqual(id.AddressSchemes, []string{"tickets"}) {
+		t.Fatalf("identity kinds %v schemes %v", id.Kinds, id.AddressSchemes)
+	}
+}

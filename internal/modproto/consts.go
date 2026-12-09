@@ -36,6 +36,17 @@ const (
 	PermAgentsRuntime = "agents.runtime"
 	// PermEventsRead allows reading the event log.
 	PermEventsRead = "events.read"
+	// PermMailSendAs allows sending letters as an agent or a user. Core
+	// modules only.
+	PermMailSendAs = "mail.send_as"
+	// PermMailClose allows closing letters of the module's own kinds.
+	PermMailClose = "mail.close"
+	// PermMailRead allows reading letters of the module's own kinds. Core
+	// modules only.
+	PermMailRead = "mail.read"
+	// PermMailAddresses allows registering addresses of the module's own
+	// address schemes.
+	PermMailAddresses = "mail.addresses"
 )
 
 // Hooks the daemon calls on a module socket.

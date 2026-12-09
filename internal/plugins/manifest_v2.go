@@ -14,10 +14,27 @@ import (
 var senderRE = regexp.MustCompile(`^system:[a-z][a-z0-9-]*$`)
 
 var (
-	knownPermissions = []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead}
-	knownHooks       = []string{modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop}
-	knownEvents      = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved}
-	knownArgTypes    = []string{modproto.ArgString, modproto.ArgBool, modproto.ArgInt, modproto.ArgIntegerList, modproto.ArgSecretFile, modproto.ArgJSONObject}
+	// mailKindRE is a letter kind: dot-separated lower-case words, at least two.
+	mailKindRE        = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+	mailRefusalCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// mailPlaceholderRE finds every {...} of a refusal message or a prompt
+	// hint; mailDataPlaceholderRE is the allowed {data.<name>} form.
+	mailPlaceholderRE     = regexp.MustCompile(`\{[^{}]*\}`)
+	mailDataPlaceholderRE = regexp.MustCompile(`^\{data\.[a-z][a-z0-9_]*\}$`)
+	addressSchemeRE       = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+)
+
+// maxMailTemplateBytes bounds a refusal message and a prompt hint.
+const maxMailTemplateBytes = 500
+
+var (
+	knownPermissions = []string{
+		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead,
+		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
+	}
+	knownHooks    = []string{modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop}
+	knownEvents   = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved}
+	knownArgTypes = []string{modproto.ArgString, modproto.ArgBool, modproto.ArgInt, modproto.ArgIntegerList, modproto.ArgSecretFile, modproto.ArgJSONObject}
 )
 
 // IsModule reports whether the manifest is a protocol 2 module manifest.
@@ -37,7 +54,20 @@ func (m Manifest) hasV2Sections() bool {
 		len(api.Commands) > 0 || len(api.Groups) > 0 || len(api.RawRoutes) > 0 || len(api.AgentRoutes) > 0 ||
 		len(m.AgentBins) > 0 || len(m.Hooks) > 0 || len(m.Events) > 0 ||
 		len(m.AgentData) > 0 || len(m.LegacyTables) > 0 || len(m.UI) > 0 ||
-		len(m.Mail.Senders) > 0 || len(m.Mail.LegacyKeyPrefixes) > 0
+		len(m.Mail.Senders) > 0 || len(m.Mail.LegacyKeyPrefixes) > 0 ||
+		len(m.Mail.Kinds) > 0 || len(m.Mail.AddressSchemes) > 0
+}
+
+// kindNames returns the kinds of mail.kinds.
+func (c MailCaps) kindNames() []string {
+	if len(c.Kinds) == 0 {
+		return nil
+	}
+	out := make([]string, len(c.Kinds))
+	for i, k := range c.Kinds {
+		out[i] = k.Kind
+	}
+	return out
 }
 
 func (m Manifest) validateV2() error {
@@ -96,9 +126,100 @@ func (m Manifest) validateV2Mail() error {
 		return fmt.Errorf("module %s declares mail.legacy_key_prefixes without permission %s", m.Name, modproto.PermMailSend)
 	}
 	for _, prefix := range m.Mail.LegacyKeyPrefixes {
-		if prefix == "" || !strings.HasSuffix(prefix, ":") {
-			return fmt.Errorf("module %s has invalid legacy key prefix %q (want a non-empty prefix ending with :)", m.Name, prefix)
+		if prefix == "" || !strings.HasSuffix(prefix, ":") && !strings.HasSuffix(prefix, "-") {
+			return fmt.Errorf("module %s has invalid legacy key prefix %q (want a non-empty prefix ending with : or -)", m.Name, prefix)
 		}
+	}
+	if err := m.validateV2MailKinds(); err != nil {
+		return err
+	}
+	return m.validateV2AddressSchemes()
+}
+
+// validateV2MailKinds checks mail.kinds and the permissions that act on them.
+func (m Manifest) validateV2MailKinds() error {
+	if len(m.Mail.Kinds) == 0 {
+		for _, perm := range []string{modproto.PermMailClose, modproto.PermMailRead} {
+			if m.HasPermission(perm) {
+				return fmt.Errorf("module %s declares permission %s without mail.kinds", m.Name, perm)
+			}
+		}
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, k := range m.Mail.Kinds {
+		switch {
+		case !mailKindRE.MatchString(k.Kind):
+			return fmt.Errorf("module %s has invalid mail kind %q (want <domain>.<name> in lower case)", m.Name, k.Kind)
+		case seen[k.Kind]:
+			return fmt.Errorf("module %s declares mail kind %q more than once", m.Name, k.Kind)
+		case slices.Contains(CoreMailKinds, k.Kind):
+			return fmt.Errorf("module %s may not declare mail kind %q: the core sends it", m.Name, k.Kind)
+		}
+		seen[k.Kind] = true
+		if err := m.validateV2MailKindRule(k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateV2MailKindRule checks the reply rule and the prompt hint of one kind.
+func (m Manifest) validateV2MailKindRule(k modproto.MailKind) error {
+	if k.Reply != nil {
+		refuse := k.Reply.Refuse
+		if refuse == nil {
+			return fmt.Errorf("module %s mail kind %q has a reply rule without refuse", m.Name, k.Kind)
+		}
+		if !mailRefusalCodeRE.MatchString(refuse.Code) {
+			return fmt.Errorf("module %s mail kind %q has invalid refusal code %q (want ^[a-z][a-z0-9_]*$)", m.Name, k.Kind, refuse.Code)
+		}
+		if refuse.Message == "" {
+			return fmt.Errorf("module %s mail kind %q has an empty refusal message", m.Name, k.Kind)
+		}
+		if err := m.validateMailTemplate(k.Kind, "refusal message", refuse.Message); err != nil {
+			return err
+		}
+	}
+	if k.PromptHint == "" {
+		return nil
+	}
+	if strings.ContainsAny(k.PromptHint, "\r\n") {
+		return fmt.Errorf("module %s mail kind %q has a prompt hint with a line break", m.Name, k.Kind)
+	}
+	return m.validateMailTemplate(k.Kind, "prompt hint", k.PromptHint)
+}
+
+// validateMailTemplate checks the length and the placeholders of a refusal
+// message or a prompt hint.
+func (m Manifest) validateMailTemplate(kind, what, text string) error {
+	if len(text) > maxMailTemplateBytes {
+		return fmt.Errorf("module %s mail kind %q has a %s over %d bytes", m.Name, kind, what, maxMailTemplateBytes)
+	}
+	for _, ph := range mailPlaceholderRE.FindAllString(text, -1) {
+		if ph != "{letter.id}" && !mailDataPlaceholderRE.MatchString(ph) {
+			return fmt.Errorf("module %s mail kind %q has unknown placeholder %s in its %s (want {letter.id} or {data.<name>})", m.Name, kind, ph, what)
+		}
+	}
+	return nil
+}
+
+// validateV2AddressSchemes checks mail.address_schemes.
+func (m Manifest) validateV2AddressSchemes() error {
+	if len(m.Mail.AddressSchemes) > 0 && !m.HasPermission(modproto.PermMailAddresses) {
+		return fmt.Errorf("module %s declares mail.address_schemes without permission %s", m.Name, modproto.PermMailAddresses)
+	}
+	seen := map[string]bool{}
+	for _, scheme := range m.Mail.AddressSchemes {
+		switch {
+		case !addressSchemeRE.MatchString(scheme):
+			return fmt.Errorf("module %s has invalid address scheme %q (want ^[a-z][a-z0-9-]*$)", m.Name, scheme)
+		case seen[scheme]:
+			return fmt.Errorf("module %s declares address scheme %q more than once", m.Name, scheme)
+		case slices.Contains(CoreAddressSchemes, scheme):
+			return fmt.Errorf("module %s may not declare address scheme %q: the core owns it", m.Name, scheme)
+		}
+		seen[scheme] = true
 	}
 	return nil
 }
