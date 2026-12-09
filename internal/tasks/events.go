@@ -189,6 +189,16 @@ func closeDeliveredQuestionsTx(ctx context.Context, tx *sql.Tx, task Task, recip
 	return nil
 }
 
+// questionRowsSQL is the statement of questionRowsTx for askers askers. The
+// task key term is the expression of idx_task_outbox_question_task (0085),
+// which the statement searches by.
+func questionRowsSQL(selectSQL, cond string, askers int) string {
+	return selectSQL + ` FROM task_notification_outbox
+		WHERE message_type = 'task.question' AND json_extract(data, '$.task_key') = ? AND ` + cond + `
+		AND json_extract(data, '$.from') IN (` + strings.TrimSuffix(strings.Repeat("?, ", askers), ", ") + `)
+		ORDER BY event_sequence, notification_id`
+}
+
 // questionRowsTx returns the column selectSQL names of the task.question
 // notification rows about task from askers that also meet cond, in the order
 // they were enqueued. condArgs are the arguments of cond.
@@ -197,10 +207,7 @@ func questionRowsTx(ctx context.Context, tx *sql.Tx, selectSQL, cond string, tas
 	for _, a := range askers {
 		args = append(args, a)
 	}
-	rows, err := tx.QueryContext(ctx, selectSQL+` FROM task_notification_outbox
-		WHERE message_type = 'task.question' AND json_extract(data, '$.task_key') = ? AND `+cond+`
-		AND json_extract(data, '$.from') IN (`+strings.TrimSuffix(strings.Repeat("?, ", len(askers)), ", ")+`)
-		ORDER BY event_sequence, notification_id`, args...)
+	rows, err := tx.QueryContext(ctx, questionRowsSQL(selectSQL, cond, len(askers)), args...)
 	if err != nil {
 		return nil, err
 	}
