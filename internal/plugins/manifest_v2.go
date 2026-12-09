@@ -31,7 +31,7 @@ var (
 	knownPermissions = []string{
 		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
-		modproto.PermAILimits, modproto.PermAIUsage,
+		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus,
 	}
 	knownHooks = []string{
 		modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop,

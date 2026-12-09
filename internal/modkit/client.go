@@ -378,6 +378,18 @@ func (c *Client) SetAILimits(ctx context.Context, limits []modproto.AILimit) (in
 	return out.Changed, nil
 }
 
+// SetIterationFocus calls POST iterations/focus (permission iteration.focus):
+// it sets, or with req.Clear takes back, the lease labels and the focus key of
+// the agent's running iteration and returns the live leases matched and what
+// the call set. An error returns the zero answer.
+func (c *Client) SetIterationFocus(ctx context.Context, req modproto.IterationFocusRequest) (modproto.IterationFocusResponse, error) {
+	var out modproto.IterationFocusResponse
+	if err := c.do(ctx, callTimeout, http.MethodPost, "iterations/focus", req, &out); err != nil {
+		return modproto.IterationFocusResponse{}, err
+	}
+	return out, nil
+}
+
 // AIUsageSum implements Core.
 func (c *Client) AIUsageSum(ctx context.Context, label string, sets []modproto.AIUsageSet) (map[string]float64, error) {
 	if sets == nil {

@@ -47,8 +47,9 @@ func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Re
 	return &moduleParts{gateway: gw, events: c.events}
 }
 
-// newModuleAPI builds the module API over the daemon's parts.
-func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, log *slog.Logger) http.Handler {
+// newModuleAPI builds the module API over the daemon's parts; runtime and
+// focus are the loop manager's.
+func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, log *slog.Logger) http.Handler {
 	return moduleapi.New(moduleapi.Config{
 		Tokens:    pl.tokens,
 		Mail:      c.mail,
@@ -59,8 +60,9 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
 		KindOwner: pl.host.MailKindOwner,
 		// The limits store the AI proxy checks, and the proxy's request log.
-		AI:  moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
-		Log: log,
+		AI:    moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
+		Focus: focus,
+		Log:   log,
 	})
 }
 

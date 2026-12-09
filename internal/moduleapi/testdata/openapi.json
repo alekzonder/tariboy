@@ -284,6 +284,76 @@
         ],
         "type": "object"
       },
+      "IterationFocusParts": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "labels"
+        ],
+        "type": "object"
+      },
+      "IterationFocusRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "clear": {
+            "$ref": "#/components/schemas/IterationFocusParts"
+          },
+          "iteration": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/IterationLabels"
+          }
+        },
+        "required": [
+          "agent",
+          "iteration",
+          "labels"
+        ],
+        "type": "object"
+      },
+      "IterationFocusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "leases": {
+            "type": "integer"
+          },
+          "set": {
+            "$ref": "#/components/schemas/IterationFocusParts"
+          }
+        },
+        "required": [
+          "leases",
+          "set"
+        ],
+        "type": "object"
+      },
+      "IterationLabels": {
+        "additionalProperties": false,
+        "properties": {
+          "epic_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Letter": {
         "additionalProperties": false,
         "properties": {
@@ -1449,6 +1519,89 @@
         ],
         "summary": "Mark a legacy table as taken over",
         "x-permission": ""
+      }
+    },
+    "/api/module/v1/iterations/focus": {
+      "post": {
+        "operationId": "iterations.focus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IterationFocusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/IterationFocusResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Set or take back the focus of an agent's running iteration",
+        "x-permission": "iteration.focus"
       }
     },
     "/api/module/v1/mail/addresses": {

@@ -53,6 +53,10 @@ const (
 	// PermAIUsage allows reading the AI spending of a label's values. Core
 	// modules only.
 	PermAIUsage = "ai.usage"
+	// PermIterationFocus allows setting and taking back the AI lease labels
+	// and the focus key of an agent's running iteration. Core modules only:
+	// it relabels an iteration's AI spending.
+	PermIterationFocus = "iteration.focus"
 )
 
 // Hooks the daemon calls on a module socket.
