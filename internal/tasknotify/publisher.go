@@ -46,6 +46,8 @@ type Publisher struct {
 	log       *slog.Logger
 	closer    Closer
 	addresses QueueAddresses
+	// afterCloses runs after a pass ran at least one close intent.
+	afterCloses func()
 	// synced is closed once Run's start-up sync of the queue addresses has
 	// ended, whatever its result.
 	synced chan struct{}
@@ -79,6 +81,11 @@ func (p *Publisher) QueueAddressesSynced() <-chan struct{} { return p.synced }
 // each pass.
 func (p *Publisher) SetCloser(c Closer) { p.closer = c }
 
+// SetAfterCloses sets what a pass calls after it ran at least one close
+// intent: the daemon wakes the Goal reconciler, whose next Goal letter waits
+// for the close of the open one.
+func (p *Publisher) SetAfterCloses(fn func()) { p.afterCloses = fn }
+
 // Signal wakes Run without waiting for the tick. It never blocks.
 func (p *Publisher) Signal() {
 	select {
@@ -101,8 +108,9 @@ type outboxRow struct {
 // registration failed, sends the due notifications, then runs the due close
 // intents, in this order and in this goroutine. A question an answer marked
 // sent while this pass was sending it is a letter by the time the close
-// intent of that answer runs, so the intent closes it. A core that cannot be
-// reached leaves the addresses to the next pass without an error.
+// intent of that answer runs, so the intent closes it. A pass that ran a
+// close intent calls afterCloses. A core that cannot be reached leaves the
+// addresses to the next pass without an error.
 func (p *Publisher) Flush(ctx context.Context) error {
 	var err error
 	if p.addresses != nil {
@@ -114,8 +122,12 @@ func (p *Publisher) Flush(ctx context.Context) error {
 	if ctx.Err() != nil || p.closer == nil {
 		return err
 	}
-	if _, closeErr := p.closer.FlushMailCloses(ctx); closeErr != nil {
+	ran, closeErr := p.closer.FlushMailCloses(ctx)
+	if closeErr != nil {
 		err = errors.Join(err, closeErr)
+	}
+	if ran > 0 && p.afterCloses != nil {
+		p.afterCloses()
 	}
 	return err
 }

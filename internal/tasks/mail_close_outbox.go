@@ -49,7 +49,8 @@ func insertMailCloseTx(ctx context.Context, tx *sql.Tx, req modproto.MailCloseRe
 // question sees the letter closed when the command returns. The command
 // collects the row ids its transaction wrote in an eagerCloses carried by its
 // context (withEagerCloses), commits, and calls runEagerCloses before it
-// signals the worker. A run that fails leaves the row to the worker; it
+// signals the worker. The run takes at most EagerCloseTimeout, not the bound
+// of a Mailroom call. A run that fails leaves the row to the worker; it
 // counts no attempt and never fails the command. The worker may run the same
 // row at the same time: the close is idempotent, and deleting or backing off
 // a deleted row changes nothing.
@@ -80,12 +81,18 @@ func (s *core) runEagerCloses(ctx context.Context, e *eagerCloses) {
 	runMailClosesNow(ctx, s.db, s.mailroom(), s.logger(), e.ids)
 }
 
-// runMailClosesNow runs the intents ids through room, each bounded by
-// MailContext, and deletes each one that succeeds. A row the worker already
-// ran is skipped. A failure leaves the row as it is; an unreachable core ends
-// the run. No database handle is held across a call.
+// runMailClosesNow runs the intents ids through room, all of them within
+// EagerCloseTimeout, and deletes each one that succeeds. A row the worker
+// already ran is skipped. A failure leaves the row as it is; an unreachable
+// core or the end of the bound ends the run. No database handle is held
+// across a call.
 func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.Logger, ids []int64) {
+	deadline := time.Now().Add(eagerCloseTimeout)
 	for _, id := range ids {
+		if !time.Now().Before(deadline) {
+			log.Debug("task mail closes left to the worker: bound reached", "intent", id)
+			return
+		}
 		var raw string
 		if err := db.QueryRowContext(ctx, `SELECT request FROM task_mail_close_outbox WHERE id = ?`, id).Scan(&raw); err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -97,7 +104,7 @@ func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.
 		if err := json.Unmarshal([]byte(raw), &req); err != nil {
 			continue
 		}
-		callCtx, cancel := MailContext(ctx)
+		callCtx, cancel := context.WithDeadline(ctx, deadline)
 		_, err := room.CloseMail(callCtx, req)
 		cancel()
 		if err != nil {

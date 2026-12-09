@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
@@ -70,6 +71,56 @@ func TestAnswerSurvivesAFailedEagerClose(t *testing.T) {
 	open, err := m.ListMatching(mail.Match{To: "user:customer", Kinds: []string{kindTaskQuestion}, OpenOnly: true})
 	if err != nil || len(open) != 0 {
 		t.Fatalf("open letters after the flush = %+v, %v; want none", open, err)
+	}
+}
+
+// hungRoom is a Mailroom whose close never answers: it waits until its
+// call's context ends.
+type hungRoom struct{ *mailRoom }
+
+func (hungRoom) CloseMail(ctx context.Context, _ modproto.MailCloseRequest) (int, error) {
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+// A close after the commit that never answers delays the command by its own
+// short bound, not by the bound of a Mailroom call, and leaves the intent to
+// the worker. Not parallel: it shortens eagerCloseTimeout, which the parallel
+// tests read; Go runs it before them.
+func TestAnswerWaitsForAHungEagerCloseOnlyItsBound(t *testing.T) {
+	defer func(old time.Duration) { eagerCloseTimeout = old }(eagerCloseTimeout)
+	eagerCloseTimeout = 300 * time.Millisecond
+	st := storetest.Open(t)
+	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
+	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	ctx := context.Background()
+	customer := CustomerActor("customer")
+	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "ASK", Title: "sent", Assignee: "requester"})
+	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
+	if _, err := svc.AddComment(ctx, AgentActor("requester"), task.Key, AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
+		t.Fatal(err)
+	}
+	letters := deliverQuestions(t, st.DB, m, task.Key, "")
+	svc.SetMailroom(hungRoom{&mailRoom{m: m}})
+	started := time.Now()
+	answer, err := svc.AddComment(ctx, customer, task.Key, AddCommentInput{Body: "Answer"})
+	took := time.Since(started)
+	if err != nil {
+		t.Fatalf("the answer failed with its close: %v", err)
+	}
+	if took < eagerCloseTimeout || took > eagerCloseTimeout+3*time.Second {
+		t.Fatalf("the answer took %s; want about the eager close bound %s", took, eagerCloseTimeout)
+	}
+	var attempts int
+	if err := st.DB.QueryRow(`SELECT attempts FROM task_mail_close_outbox
+		WHERE json_extract(request, '$.note') = ?`, fmt.Sprintf("task-comment:%d", answer.Comment.ID)).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("intent of the answer: attempts %d, %v; want one with no attempt", attempts, err)
+	}
+	if got, _, _ := m.Show("user:customer", letters[0].ID); !got.Open() {
+		t.Fatalf("letter = %+v; want open until the worker runs the intent", got)
 	}
 }
 

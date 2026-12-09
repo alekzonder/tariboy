@@ -22,6 +22,21 @@ func logStaleClose(log *slog.Logger, agentName string, err error) {
 	log.Log(context.Background(), level, "close stale task letters", "agent", agentName, "err", err)
 }
 
+// onlyMailUnreachable reports whether err is an unreachable core and nothing
+// else: every error a join holds, at any depth, is unreachable.
+func onlyMailUnreachable(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs := joined.Unwrap()
+		for _, e := range errs {
+			if !onlyMailUnreachable(e) {
+				return false
+			}
+		}
+		return len(errs) > 0
+	}
+	return tasks.MailUnreachable(err)
+}
+
 // chooseIterationTask picks the one task an iteration works from the agent's
 // Goal and the tasks of its open letters, in render order ("" is a letter
 // about no task): the Goal while it has letters or no letter is open,

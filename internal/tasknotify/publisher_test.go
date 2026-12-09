@@ -826,3 +826,25 @@ func TestRunSyncsQueueAddressesAtStartAndRepairsOnEachPass(t *testing.T) {
 		t.Fatal("a pass after Signal did not repair the addresses")
 	}
 }
+
+// ranCloser reports n close intents run by each pass.
+type ranCloser struct{ n int }
+
+func (c ranCloser) FlushMailCloses(context.Context) (int, error) { return c.n, nil }
+
+// A pass calls afterCloses only when it ran a close intent.
+func TestFlushCallsAfterClosesOnlyWhenAnIntentRan(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	for _, n := range []int{0, 1} {
+		calls := 0
+		f.pub.SetCloser(ranCloser{n: n})
+		f.pub.SetAfterCloses(func() { calls++ })
+		if err := f.pub.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if calls != n {
+			t.Fatalf("a pass that ran %d intents called afterCloses %d times", n, calls)
+		}
+	}
+}

@@ -504,8 +504,6 @@ func (notReadyRoom) SetMailAddresses(context.Context, []string) error { return m
 func (notReadyRoom) AddMailAddress(context.Context, string) error     { return modkit.ErrCoreNotReady }
 func (notReadyRoom) MailPosition(context.Context) (int64, error)      { return 0, modkit.ErrCoreNotReady }
 
-// The workers start before the core listens: a pass that cannot reach the
-// core arms a pass a second later instead of waiting for the next tick.
 // A pass is logged at debug level only when every failure in it is an
 // unreachable core; a real failure of another agent in the same pass is a
 // warning.
@@ -538,6 +536,8 @@ func TestOnlyUnreachable(t *testing.T) {
 	}
 }
 
+// The workers start before the core listens: a pass that cannot reach the
+// core arms a pass a second later instead of waiting for the next tick.
 func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)

@@ -62,6 +62,14 @@ func (noMailroomError) CoreUnreachable() bool { return true }
 // bounds a call: a worker on a ticker never waits longer on a hung core.
 const MailCallTimeout = 30 * time.Second
 
+// EagerCloseTimeout bounds the by-id closes a command runs right after its
+// commit, all of them together: the command waits for them before it
+// returns, and the notification worker runs whatever they leave.
+const EagerCloseTimeout = 5 * time.Second
+
+// eagerCloseTimeout is EagerCloseTimeout; a test shortens it.
+var eagerCloseTimeout = EagerCloseTimeout
+
 // MailContext is ctx bounded by MailCallTimeout, for one Mailroom call.
 func MailContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, MailCallTimeout)
