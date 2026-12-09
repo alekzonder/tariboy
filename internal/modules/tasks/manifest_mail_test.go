@@ -1,10 +1,17 @@
 package tasksmodule
 
 import (
+	"io"
+	"log/slog"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // The core refuses a reply to a task question and shows its prompt hint from
@@ -33,5 +40,55 @@ func TestTasksManifestMailKinds(t *testing.T) {
 	// The parsed manifest keeps them: an installation reads them the same way.
 	if parsed := parsedManifest(t).Mail.Kinds; !reflect.DeepEqual(parsed, want) {
 		t.Fatalf("parsed mail kinds = %+v\nwant %+v", parsed, want)
+	}
+}
+
+// Tasks sends its letters through the module API: as the causing agent or
+// user (mail.send_as), as its system senders, with the keys it used before
+// the move (legacy prefixes), and it closes and reads letters of its kinds.
+func TestTasksManifestMailPermissions(t *testing.T) {
+	t.Parallel()
+	m := Manifest("0.200.0")
+	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead}
+	if !reflect.DeepEqual(m.Permissions, wantPerms) {
+		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
+	}
+	wantSenders := []string{"system:budget", "system:goal", "system:tasks", "system:workflow"}
+	if !reflect.DeepEqual(m.Mail.Senders, wantSenders) {
+		t.Fatalf("senders = %v, want %v", m.Mail.Senders, wantSenders)
+	}
+	wantPrefixes := []string{"task-goal:", "tn-"}
+	if !reflect.DeepEqual(m.Mail.LegacyKeyPrefixes, wantPrefixes) {
+		t.Fatalf("legacy key prefixes = %v, want %v", m.Mail.LegacyKeyPrefixes, wantPrefixes)
+	}
+}
+
+// moduleapitest.TasksIdentity, the identity the tests of the Tasks family
+// call the module API with, is the identity the plugin host mints for the
+// embedded module from its manifest.
+func TestTasksIdentityMatchesManifest(t *testing.T) {
+	t.Parallel()
+	manifest, err := plugins.ManifestOf(Manifest("0.200.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := plugins.NewTokenRegistry(nil)
+	host := plugins.NewHost(plugins.HostConfig{
+		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: tokens,
+		PluginsDir:        filepath.Join(testutil.ShortDir(t), "plugins"),
+		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
+		DaemonSocket:      "/tmp/d.sock", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	env, err := host.AddEmbedded(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.StopEmbedded(Name) })
+	got, ok := tokens.Resolve(env.Token)
+	if !ok {
+		t.Fatal("the token of the embedded module does not resolve")
+	}
+	if want := moduleapitest.TasksIdentity(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("host identity = %#v\nmoduleapitest.TasksIdentity() = %#v", got, want)
 	}
 }

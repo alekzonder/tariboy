@@ -292,7 +292,7 @@ limit what it gets from the core and what reaches it.
   tariboy. Only a core module may declare it; an operator install that does is
   `403 permission_denied`. No module, a core module included, may declare a
   sender the core sends as itself (`plugins.CoreMailSenders`, such as
-  `system:tasks` or `system:schedule`). Any other module sends as
+  `system:schedule` or `system:proxy`). Any other module sends as
   `plugin:<name>`.
 - **Agent programs.** The links of `agent_bins` live in `<runtime-dir>/bin`,
   which comes before the rest of `PATH` for agents and for the daemon, so a

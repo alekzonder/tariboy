@@ -12,15 +12,13 @@ import (
 // CoreMailSenders are the system:<component> senders the core's own code
 // sends mail as. No module may declare one of them in mail.senders.
 // TestCoreMailSendersCoverTheCoreCode scans the core code for system:<name>
-// literals and fails on one this list lacks.
+// literals and fails on one this list lacks. The senders of Tasks
+// (system:budget, system:goal, system:tasks, system:workflow) are the core
+// module tasks's own: it declares them and sends through the module API.
 var CoreMailSenders = []string{
-	"system:budget",
-	"system:goal",
 	"system:proxy",
 	"system:schedule",
 	"system:tariboyd",
-	"system:tasks",
-	"system:workflow",
 }
 
 // CoreMailKinds are the letter kinds the core's own code sends. No module may

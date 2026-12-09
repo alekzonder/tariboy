@@ -1,0 +1,65 @@
+// Package moduleapitest serves the real module API to tests: a module's code
+// under test calls the core through modkit.Client over a unix socket, and the
+// core answers with the real handlers, a real store and the real mail service.
+package moduleapitest
+
+import (
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/testutil"
+)
+
+// NewCore serves moduleapi.New with the mail service m and the event log of
+// st on a unix socket under testutil.ShortDir(t) and returns the client of
+// the module id, authenticated with a token minted for id. The server stops
+// when the test ends.
+func NewCore(t *testing.T, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
+	t.Helper()
+	tokens := plugins.NewTokenRegistry(nil)
+	tok, err := tokens.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Events: modevents.New(st),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: api}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return modkit.NewClient(sock, tok)
+}
+
+// TasksIdentity is the token identity the plugin host derives from the
+// manifest of the embedded core module tasks (internal/modules/tasks).
+// TestTasksIdentityMatchesManifest in that package keeps the two equal.
+func TasksIdentity() plugins.Identity {
+	return plugins.Identity{
+		Name: "tasks", Send: true, Protocol: modproto.ProtocolV2,
+		Permissions: []string{
+			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
+		},
+		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
+		LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
+		Events:            []string{},
+		Kinds: []string{
+			"task.question", "task.answered", "task.assigned", "task.triage", "task.goal", "task.budget_exhausted",
+		},
+		Bundled: true,
+	}
+}

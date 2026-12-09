@@ -84,10 +84,17 @@ type transportError struct{ err error }
 func (e *transportError) Error() string { return "core unreachable: " + e.err.Error() }
 func (e *transportError) Unwrap() error { return e.err }
 
-// IsUnreachable reports whether err is a dial or transport failure, as
-// opposed to an HTTP answer of the daemon (a *CoreError, even a 500) or the end
-// of the caller's context.
+// ErrCoreNotReady is returned by a Core that has no connection yet.
+// IsUnreachable reports true for it.
+var ErrCoreNotReady = errors.New("core is not ready")
+
+// IsUnreachable reports whether err is a dial or transport failure, or
+// ErrCoreNotReady, as opposed to an HTTP answer of the daemon (a *CoreError,
+// even a 500) or the end of the caller's context.
 func IsUnreachable(err error) bool {
+	if errors.Is(err, ErrCoreNotReady) {
+		return true
+	}
 	var te *transportError
 	return errors.As(err, &te) && !errors.Is(err, context.Canceled)
 }

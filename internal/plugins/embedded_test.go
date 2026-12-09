@@ -369,7 +369,7 @@ func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) {
 	unknown.Permissions = []string{"root"}
 	coreSender := embeddedManifest()
 	coreSender.Name = "sender"
-	coreSender.Mail.Senders = []string{"system:tasks"}
+	coreSender.Mail.Senders = []string{"system:schedule"}
 	for name, m := range map[string]Manifest{"protocol 1": v1, "bad name": bad, "unknown permission": unknown, "core sender": coreSender} {
 		if _, err := h.AddEmbedded(m); err == nil {
 			t.Fatalf("%s: AddEmbedded accepted %+v", name, m)

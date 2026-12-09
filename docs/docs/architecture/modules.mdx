@@ -171,7 +171,7 @@ shortened.
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
 | `permissions` | Any of `mail.send`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
-| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:budget`, `system:goal`, `system:proxy`, `system:schedule`, `system:tariboyd`, `system:tasks`, `system:workflow`). |
+| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:`. Needs `mail.send`. Core modules only. |
 | `mail.send` | Optional; needs the `mail.send` permission. |
 | `api.commands` | Operator commands. See [Commands](#commands). |
