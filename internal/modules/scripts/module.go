@@ -139,7 +139,10 @@ func manifest(version string) modproto.Manifest {
 		Requires:     modproto.Requires{Core: ">=" + version, Modules: map[string]string{}},
 		Permissions:  []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead},
 		Capabilities: []string{capability},
-		Mail:         modproto.MailV2{Senders: []string{SenderScripts}, LegacyKeyPrefixes: []string{"script-result:"}},
+		// The module owns the kind of its result letters, so no other module
+		// may claim it; the kind carries no reply rule and no prompt hint.
+		Mail: modproto.MailV2{Senders: []string{SenderScripts}, LegacyKeyPrefixes: []string{"script-result:"},
+			Kinds: []modproto.MailKind{{Kind: KindResult}}},
 		API: modproto.API{
 			Groups:      []modproto.Group{{Path: "script", Summary: "Manage agent background scripts"}},
 			RawRoutes:   []modproto.Route{{Method: http.MethodGet, Path: downloadRoute}},
