@@ -132,7 +132,8 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 // the dispatcher. Completed reconciles inline but never calls the module
 // back: the Goal letter it sends reaches the core, and the core's wake of
 // the engine is a signal, so a drain of the next preparation waits for it
-// instead of running inside it.
+// instead of running inside it, and gives up at its own deadline
+// (tasksmodule.Preparer) when the reconcile is slow.
 func newIterationEvents(tk *taskParts, log *slog.Logger) *tasksmodule.IterationEvents {
 	return &tasksmodule.IterationEvents{
 		Cursor:    tk.service,

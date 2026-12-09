@@ -603,8 +603,12 @@ func TestPrepareHookTidiesTheMailBeforeTheLettersAreRead(t *testing.T) {
 	closed := f.send(mail.Letter{Body: "closed by the tidy", Data: aboutTask("DEV-1")})
 	var sent mail.Letter
 	var asked []string
+	var tidiedAt time.Time
 	f.r.cfg.TidyMail = func(_ context.Context, agentName string) (bool, error) {
 		asked = append(asked, agentName)
+		// The tidy's effects happen a minute later than the call began.
+		f.now = f.now.Add(time.Minute)
+		tidiedAt = f.now
 		if _, err := f.mail.Close("agent:alice", closed.ID, "iteration-end:alice-0"); err != nil {
 			t.Error(err)
 		}
@@ -618,6 +622,11 @@ func TestPrepareHookTidiesTheMailBeforeTheLettersAreRead(t *testing.T) {
 	req := f.requests()[0]
 	if len(req.Letters) != 1 || req.Letters[0].ID != sent.ID {
 		t.Fatalf("letters = %+v; want only %s, the letter the tidy sent", req.Letters, sent.ID)
+	}
+	// At becomes the iteration's prepared moment, the start of the window
+	// the idle count reads: it is taken after the tidy applied the end.
+	if req.At.Before(tidiedAt) {
+		t.Fatalf("request At = %s; want it no earlier than the tidy, %s", req.At, tidiedAt)
 	}
 }
 

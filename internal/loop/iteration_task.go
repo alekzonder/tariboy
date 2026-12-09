@@ -18,18 +18,24 @@ import (
 const maxPrepareLetters = 500
 
 // askPrepare asks mail.tidy, then iteration.prepare what the iteration works
-// on, and stores the answer in in. The tidy comes before the open letters are
-// read: the module applies the end of the agent's previous iteration there,
-// so a letter that end closed is not sent and one its Goal reconcile sent is. Without a hook or a provider in keeps the request
-// iteration readPrepareInputs set. The call is bounded by prepareTimeout,
-// by default the same limit the host applies to the hook: the loop keeps its
-// own bound so it does not depend on the host's.
+// on, and stores the answer in in.
+//
+// The tidy comes before the open letters are read and before the request's
+// moment is taken: the module applies the end of the agent's previous
+// iteration there. A letter that end closed is then not sent, one its Goal
+// reconcile sent is, and the moment (the iteration's prepared moment) comes
+// after both.
+//
+// Without a hook or a provider, in keeps the request iteration
+// readPrepareInputs set. The call is bounded by prepareTimeout, by default
+// the same limit the host applies to the hook: the loop keeps its own bound
+// so it does not depend on the host's.
 func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID string, in *prepareInputs) error {
 	if r.cfg.PrepareIteration == nil {
 		return nil
 	}
-	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC()}
 	tidyMail(ctx, r.cfg.TidyMail, r.cfg.Logger, agentName)
+	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC()}
 	req.Letters, req.LettersKnown = r.prepareLetters(agentName)
 	timeout := r.prepareTimeout
 	if timeout <= 0 {

@@ -3,6 +3,7 @@ package tasksmodule
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -36,9 +37,9 @@ type EventCursor interface {
 // under the name iteration.
 //
 // Run follows the log in the background; Drain applies what is pending now.
-// Both share one cursor under one mutex held across every application, so an
+// Both share one cursor under one lock held across every application, so an
 // event is applied once by this reader and in sequence order, whichever of
-// them reads it. The saved cursor only moves forward. An event whose save
+// them reads it. Each waits for the lock only while its context lasts. The saved cursor only moves forward. An event whose save
 // failed is applied again by the next reader after a restart; recording the
 // same end twice counts one idle iteration (tasks.RecordIterationEnd).
 type IterationEvents struct {
@@ -56,18 +57,26 @@ type IterationEvents struct {
 	Resync func()
 	Log    *slog.Logger
 
-	mu     sync.Mutex
-	loaded bool
+	// lock is the reader's lock: a one-slot channel, so a wait for it can
+	// end with its context. lockOnce makes it.
+	lock     chan struct{}
+	lockOnce sync.Once
+	loaded   bool
 	// applied is the last event applied; saved the last one stored.
 	applied, saved int64
 }
 
 // Drain applies every event in the log after the cursor and returns after an
 // empty read. It returns the error of a read; an error of End is logged.
-// An expired cursor is returned as the read's error: Run resyncs it.
+// An expired cursor is returned as the read's error: Run resyncs it. When ctx
+// ends before the lock is free, Drain returns an error wrapping ctx.Err() and
+// has applied nothing; when it ends inside End, the event is not saved and
+// the next reader applies it again.
 func (p *IterationEvents) Drain(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if err := p.acquire(ctx); err != nil {
+		return err
+	}
+	defer p.release()
 	if err := p.loadLocked(); err != nil {
 		return err
 	}
@@ -91,21 +100,27 @@ func (p *IterationEvents) Drain(ctx context.Context) error {
 // the cursor.
 func (p *IterationEvents) Run(ctx context.Context) error {
 	load := func() (int64, error) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		if err := p.acquire(ctx); err != nil {
+			return 0, err
+		}
+		defer p.release()
 		if err := p.loadLocked(); err != nil {
 			return 0, err
 		}
 		return p.applied, nil
 	}
 	handle := func(e modproto.Event) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		if err := p.acquire(ctx); err != nil {
+			return err
+		}
+		defer p.release()
 		return p.applyLocked(ctx, e)
 	}
 	save := func(seq int64) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		if err := p.acquire(ctx); err != nil {
+			return err
+		}
+		defer p.release()
 		return p.saveLocked(seq)
 	}
 	onExpired := func() error {
@@ -115,8 +130,27 @@ func (p *IterationEvents) Run(ctx context.Context) error {
 		}
 		return nil
 	}
-	return modkit.FollowEvents(ctx, p.Core, iterationEventTypes, load, handle, save, onExpired)
+	err := modkit.FollowEvents(ctx, p.Core, iterationEventTypes, load, handle, save, onExpired)
+	if ctx.Err() != nil {
+		return nil // stopped while it waited for the lock
+	}
+	return err
 }
+
+// acquire takes the reader's lock, or returns an error wrapping ctx.Err()
+// when ctx ends first.
+func (p *IterationEvents) acquire(ctx context.Context) error {
+	p.lockOnce.Do(func() { p.lock = make(chan struct{}, 1) })
+	select {
+	case p.lock <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for the iteration events reader: %w", ctx.Err())
+	}
+}
+
+// release frees the lock acquire took.
+func (p *IterationEvents) release() { <-p.lock }
 
 // loadLocked reads the saved cursor once.
 func (p *IterationEvents) loadLocked() error {
