@@ -1,0 +1,6 @@
+request: {"key":""}
+status: 400 Bad Request
+body: {"error":{"code":"missing_key","message":"key is required"},"ok":false}
+stored goal: ""
+lease: task_id="" epic_id=""
+focus key: read after a later case

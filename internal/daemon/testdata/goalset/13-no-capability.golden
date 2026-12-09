@@ -1,0 +1,6 @@
+request: {"key":"<root>"}
+status: 404 Not Found
+body: {"error":{"code":"plugin_disabled","message":"command not available: plugin 'goal' not enabled for this agent"},"ok":false}
+stored goal: ""
+lease: no iteration
+focus key: no iteration
