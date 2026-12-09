@@ -25,11 +25,13 @@ import (
 
 // Bounds of one limit.
 const (
-	// maxValues bounds the values of one limit. A module replaces its whole
+	// MaxValues bounds the values of one limit. A module replaces its whole
 	// set in one call, so one oversized limit refuses every limit: the bound
-	// stays far above a real subtree.
-	maxValues     = 100000
-	maxValueBytes = 128
+	// stays far above a real subtree. The module API bounds the value sets
+	// of ai/usage/sum by the same two values.
+	MaxValues = 100000
+	// MaxValueBytes bounds the length of one value.
+	MaxValueBytes = 128
 	maxMessageLen = 200
 	maxScopeLen   = 100
 )
@@ -92,12 +94,12 @@ func Validate(l modproto.AILimit) error {
 	if _, err := column(l.Label); err != nil {
 		return fmt.Errorf("limit %s: %w", l.ID, err)
 	}
-	if n := len(l.Values); n < 1 || n > maxValues {
-		return invalid("limit %s: values: %d values; want 1 to %d", l.ID, n, maxValues)
+	if n := len(l.Values); n < 1 || n > MaxValues {
+		return invalid("limit %s: values: %d values; want 1 to %d", l.ID, n, MaxValues)
 	}
 	for i, v := range l.Values {
-		if len(v) < 1 || len(v) > maxValueBytes {
-			return invalid("limit %s: values[%d]: %d bytes; want 1 to %d", l.ID, i, len(v), maxValueBytes)
+		if len(v) < 1 || len(v) > MaxValueBytes {
+			return invalid("limit %s: values[%d]: %d bytes; want 1 to %d", l.ID, i, len(v), MaxValueBytes)
 		}
 	}
 	if math.IsNaN(l.LimitUSD) || math.IsInf(l.LimitUSD, 0) || l.LimitUSD <= 0 {
