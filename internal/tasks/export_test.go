@@ -28,6 +28,13 @@ func OldExhaustedBudget(ctx context.Context, s *Service, key string) (BudgetBloc
 	return oracleExhaustedBudget(ctx, s.db, key)
 }
 
+// OldSubtreeSpend is the sum of a subtree's AI spending in SQL on
+// ai_requests that Tasks ran before it read the spending through the module
+// API (oracleSubtreeSpend), over the service's database.
+func OldSubtreeSpend(ctx context.Context, s *Service, id int64) (float64, error) {
+	return oracleSubtreeSpend(ctx, s.db, id)
+}
+
 // CheckBudget is the decision the service makes now for key, its spending
 // read through its ledger (checkBudget).
 var CheckBudget = checkBudget

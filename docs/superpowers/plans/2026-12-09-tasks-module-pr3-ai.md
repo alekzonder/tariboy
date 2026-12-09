@@ -94,7 +94,7 @@ Two of the four items the pull request left open are fixed here; the other two s
 type AILimit struct {
 	ID       string   `json:"id"`        // ^[a-z0-9][a-z0-9:._-]{0,63}$, unique in the module
 	Label    string   `json:"label"`     // "task_id" or "epic_id"
-	Values   []string `json:"values"`    // 1 to 20000 values, each 1 to 128 bytes
+	Values   []string `json:"values"`    // 1 to 100000 values, each 1 to 128 bytes (raised from 20000 while building: design decision 11)
 	LimitUSD float64  `json:"limit_usd"` // finite, above 0
 	Message  string   `json:"message"`   // one line, 1 to 200 bytes: the text of the refusal
 	Scope    string   `json:"scope"`     // one line, 1 to 100 bytes: the scope of the audit event

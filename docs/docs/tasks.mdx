@@ -578,9 +578,11 @@ The spending of a task is the sum of `cost_usd` of every AI request whose
 `task_id` is the key of the task or of one of its subtasks. Old keys from
 `task_key_aliases` count too. The limit has no time window.
 
-Before the AI proxy sends a request upstream, it checks the task of the request
-and each of its parents. If the subtree of one of them spent its limit or more,
-the proxy answers 429 with `budget exceeded: task KEY` and records the request
+Each budget is a spending limit the `tasks` module registers in the core, over
+the keys and old keys of the subtree. Before the AI proxy sends a request
+upstream, it checks the limits of the task of the request and of each of its
+parents. If the subtree of one of them spent its limit or more, the nearest
+such task refuses the request: the proxy answers 429 with `budget exceeded: task KEY` and records the request
 as `budget_block`. Then the `tasks` module reacts on the task of the request,
 when it reads the refusal's event `ai.limit.exhausted`, usually within a
 second (see [Task budgets](/docs/architecture/ai-proxy#task-budgets)):
@@ -604,6 +606,13 @@ Limits of a task budget:
 - A request of an iteration without a Goal has no `task_id` and does not count.
 - If the database read of the check fails, the proxy lets the request through
   and logs the error.
+- The limits follow the tree after each change, usually within milliseconds.
+  Until then a new subtask's requests are not limited, and a task moved out of
+  a budget, or a changed or removed limit, still decides with the old limit. See [When the limits lag the
+  tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+- The limits stay in the core while the `tasks` module is stopped, and the
+  proxy goes on refusing under them; no task is paused or blocked and no
+  change of a budget reaches the core until the daemon is restarted.
 - A move to another queue creates a new task without the limit. A move to
   another server does not carry the limit.
 

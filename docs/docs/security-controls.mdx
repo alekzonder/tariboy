@@ -135,7 +135,11 @@ USD; a USD budget cannot bound that provider's actual spend. See
 - A [task budget](/docs/tasks#task-budget) limits the USD spending of a task and
   its subtree. Only the customer sets or raises it. An agent gets `forbidden`
   when it sends `--budget-usd` or clears a budget block, so it cannot give
-  itself more money. A database fault in the check lets the request through.
+  itself more money. The `tasks` module registers each budget as an AI limit
+  of the core, and the AI proxy enforces it. A database fault in the check
+  lets the request through, and a change of the tree reaches the limits with
+  the module's next worker pass; see
+  [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
 - Cursor CLI traffic has no price, so it never adds to USD budgets or limits.
   Do not rely on a budget to cap a Cursor agent's spend; see
   [AI proxy](/docs/architecture/ai-proxy#cursor-harness).
@@ -303,6 +307,18 @@ limit what it gets from the core and what reaches it.
   install that declares one is `403 permission_denied` naming the permission.
   The tasks module holds both: it sends a task notification as the principal
   that caused it, and reads an agent's open task notices and Goal letters.
+- **AI limits and usage.** `ai.limits` lets a module replace its own set of
+  AI spending limits, which the AI proxy enforces on every agent's requests:
+  a limit refuses the requests whose `task_id` is one of its values, whatever
+  module registered it. `ai.usage` lets a module read the AI spending of any
+  task key and the AI work per task and agent. Only a module shipped with the
+  core may hold either; an operator install that declares one is
+  `403 permission_denied` naming the permission. The event
+  `ai.limit.exhausted` names the refused task key, the limit and what was
+  spent, for the limits of every module, so a manifest may declare it only
+  with `ai.limits`, a core module's included. The tasks module holds all
+  three: it registers the task budgets and reacts to their refusals. A module
+  replaces only its own limits, and `plugin rm` drops them.
 - **Own letter kinds.** A module closes (`mail.close`) and reads
   (`mail.read`) only letters of the kinds its manifest declares in
   `mail.kinds`; a call that names another kind is `403 forbidden`, and a close

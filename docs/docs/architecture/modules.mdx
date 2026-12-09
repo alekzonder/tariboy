@@ -403,7 +403,10 @@ How it differs from a module process:
   restarted. Because its token is revoked, the task workers' module API
   calls are refused too: task notifications back off and retry, no new Goal
   letter is sent, and letters to the task queues are accepted and wait for
-  delivery. It is not restarted on its own: restart the daemon.
+  delivery. The task budgets stay registered as AI limits and the AI proxy
+  goes on refusing under them, but no budget change reaches the core and no
+  refused task is paused or blocked. It is not restarted on its own: restart
+  the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
   directly, not through the module API. Mail and AI spending are the
   exceptions: the task service and its workers send, read and close letters,
@@ -473,10 +476,11 @@ off and while the daemon is down. Every task command is `cli_hidden` and is
 left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
 client in operator mode, which builds its commands from the same code.
 
-Its manifest declares the mail of Tasks:
+Its manifest declares the mail and the AI spending of Tasks:
 
-- the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read` and
-  `mail.addresses`;
+- the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
+  `mail.addresses`, `ai.limits`, `ai.usage` and `events.read`, and the event
+  type `ai.limit.exhausted`;
 - the senders `system:budget`, `system:goal`, `system:tasks` and
   `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
   keeps the sender and the idempotency key it had before;
@@ -506,14 +510,51 @@ table:
   letters arrive at the module's `POST /deliver`, where a queue trigger may
   create a task.
 
+And it owns the AI spending of its tasks, so the AI proxy names no task table
+either:
+
+- Each [task budget](/docs/tasks#task-budget) is an AI limit of the core.
+  Tasks registers, with `PUT ai/limits`, one limit for each task with a
+  budget above 0, closed tasks included: its id is `task:<id>`, its label
+  `task_id`, its values the keys of the task and of every task under it and
+  their old keys from `task_key_aliases`, its message
+  `budget exceeded: task KEY` and its scope `task:KEY`. The AI proxy refuses
+  a request under such a limit; see
+  [Task budgets](/docs/architecture/ai-proxy#task-budgets). Of several
+  exhausted limits the core reports the one with the fewest values, which
+  for the limits of one tree is the nearest task above the request.
+- The set follows the tree within one pass of the notification worker. A
+  command whose commit can change it (a task created under a parent, a move,
+  a requeue, an import, a budget change) marks the set, and the pass that the
+  commit wakes sends the whole set again; the core rewrites only the limits
+  that changed. A pass runs, in this order: the repair of the queue
+  addresses, the sync of the limits, the sends, the closes. Whatever the
+  sync returns, the pass goes on. A core that cannot be reached is called
+  again by the next pass; a set the core refused is sent again no sooner than
+  a minute later; and the module sends its set at least once an hour even
+  when nothing marked it. The worker registers the set at start, after the
+  queue addresses, and the daemon reports ready only after both ended (or
+  after the 10 seconds above). The limits are kept in `tariboyd.db`, so the
+  proxy checks the last registered set across a restart until the first
+  sync. See [When the limits lag the
+  tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+- Tasks reads the spending of a budget with `POST ai/usage/sum` over the same
+  values, before it opens a transaction, and the AI usage of
+  `tasks.activity` with `GET ai/usage/by-label`. A command that needs the
+  spending fails with nothing written when the core cannot be reached.
+- Its follower of the event `ai.limit.exhausted` (cursor `budget` in
+  `task_event_cursor`) pauses a workflow task or blocks a flexible one when
+  the proxy refused a request of the task; see
+  [The event of a refusal](/docs/architecture/ai-proxy#the-event-of-a-refusal).
+
 The rest of Native Tasks is still core code: the `task_*` tables in
 `tariboyd.db` and the task service the module is handed in process, the
-workflow script worker and the other task workers, the AI usage and budget of
-tasks, Goal and the task blocks of the iteration prompt, and workflow images.
-These move to the module in later versions. The core reads no task table for
-mail; the one exception is the migration that registered the queues of an
-existing installation as addresses, which read `task_queues` and the old
-ingress cursor once.
+workflow script worker and the other task workers, the budget rules of tasks,
+Goal and the task blocks of the iteration prompt, and workflow images. These
+move to the module in later versions. The core reads no task table for mail
+or AI spending; the one exception is the migration that registered the queues
+of an existing installation as addresses, which read `task_queues` and the
+old ingress cursor once.
 
 ## Gateway
 
@@ -753,6 +794,39 @@ under `error.details.agent_dir`.
 
 **`GET events`.** See [Event log](#event-log).
 
+**`PUT ai/limits`.** Replaces the module's whole set of AI spending limits in
+one transaction and answers how many limits it got and how many it added,
+changed or deleted; a limit that did not change is not rewritten, and an
+empty set deletes every limit of the module. The set has at most 10 000
+limits and the body at most 16 MiB. A limit is `{id, label, values,
+limit_usd, message, scope}`: `id` matches `^[a-z0-9][a-z0-9:._-]{0,63}$` and
+appears once in the set; `label` is `task_id` or `epic_id`, the lease label
+the AI proxy records in `ai_requests`; `values` are 1 to 100 000 values of 1
+to 128 bytes, stored sorted without duplicates; `limit_usd` is a finite
+amount above 0; `message`, the text of the refusal, is one line of 1 to 200
+bytes; `scope`, the scope of the audit event `budget_block`, is one line of 1
+to 100 bytes. One invalid limit refuses the whole set with
+`400 invalid_argument` naming the limit and the field, and nothing is stored.
+A limit is exhausted when the cost of the requests whose label is one of its
+values, rounded to 6 decimals, reaches `limit_usd`. The proxy checks the
+`task_id` of every request against the limits over `task_id`, whatever
+module registered them; it checks no request against a limit over
+`epic_id`. See [Task budgets](/docs/architecture/ai-proxy#task-budgets).
+
+**`POST ai/usage/sum`.** Sums the cost of the requests whose `label`
+(`task_id` or `epic_id`) is one of each set's values, rounded to 6 decimals,
+and answers one sum for each set, in the order of the sets. At most 1000 sets
+and a body of at most 16 MiB; each set has a non-empty `id`, used once, and
+at most 100 000 values of 1 to 128 bytes. A set without values sums to 0.
+Anything else is `400 invalid_argument`.
+
+**`GET ai/usage/by-label`.** The AI work per value of `label` and agent:
+iterations, requests, tokens, cost and the first and last request time.
+`label` must be `task_id` (else `400 invalid_argument`); `agent` narrows it to
+one agent; `since` and `until` are stored times (UTC, nine fractional digits)
+bounding the request time as `[since, until)`, and an empty bound is open.
+`tasks.activity` reads it.
+
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
 ### The module API contract
@@ -851,7 +925,13 @@ event in its own transaction off the request path.
 | --- | --- | --- |
 | `agent.created` | An agent is created | `{"name"}` |
 | `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
-| `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
+| `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`: the module and the id of the limit, its label, the label value of the refused request, the limit and what its values spent. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
+
+The data of `ai.limit.exhausted` names task keys and spending, and the event
+is written for every module's limits alike, so only a module that holds
+`ai.limits` may declare it in `events`; a manifest that declares it without
+that permission is `403 permission_denied`, a core module included. The
+tasks module handles only the events whose `module` is `tasks`.
 
 An event has `seq` (increasing), `type`, `agent`, `ts` (UTC, nine fractional
 digits) and `data`.
@@ -1032,7 +1112,7 @@ keeps them for `keep`.
 | `tariboy plugin disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
 | `tariboy plugin enable NAME` | Removes the marker and starts the module |
 | `tariboy plugin restart NAME` | Stops with reason `handoff` and starts again |
-| `tariboy plugin rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included |
+| `tariboy plugin rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
 
 The enabled state is stored in the database and survives a daemon restart. The
 `disabled` marker mirrors it for tools without database access; a daemon
@@ -1047,6 +1127,15 @@ daemon start does not install it again, and an operator install of that name
 is `409 name_reserved`. `tariboy plugin enable NAME` installs it again from the
 executable beside the daemon and clears the tombstone. Use `plugin disable` to
 keep a module's data: `plugin rm` deletes it.
+
+`plugin disable` keeps the module's AI limits in the core, and the AI proxy
+goes on refusing the requests under them; nothing updates them while the
+module is off, and nobody reacts to the refusals. `plugin rm` drops them.
+When dropping them fails after the module's record is gone (the daemon logs
+`module removed: AI limits not dropped`), the next daemon start drops the
+limits and the mail addresses of every module that has neither an installed
+record nor an embedded registration, and logs
+`data of modules that are gone dropped`.
 
 ### Core modules at daemon start
 
@@ -1229,7 +1318,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   (disabled, removed or modules off) and `503` while it crashed or restarts.
 - Agent scripts are a module process. The task operator routes, the task event
   stream and the task tool route are served by the embedded module `tasks`;
-  the rest of Native Tasks (its tables, workers, AI usage and budgets), Goal,
+  the rest of Native Tasks (its tables, workers and budget rules), Goal,
   workflows and workflow images, and the loop's use of tasks are core code;
   the task letters go through the module API. Assessments, metrics, Stores,
   Compose and onboarding are part of the core, and Telegram is a protocol 1

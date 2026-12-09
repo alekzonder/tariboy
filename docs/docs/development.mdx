@@ -672,12 +672,39 @@ client and `tariboy tasks` build their operator commands from
   by `data.notification_id` for a question not sent yet, never by task and
   author: a pass sends before it closes, so an unbounded match would also
   close a question asked later in the same transaction.
+- **The AI spending of Tasks.** Tasks reaches the core's AI accounting only
+  through the `tasks.Ledger` interface in `internal/tasks/ledger.go`
+  (`SetAILimits`, `AIUsageSum`, `AIUsageByLabel`), which `modkit.Core`
+  satisfies and `Service.SetLedger` sets; no SQL in `internal/tasks` names
+  `ai_requests`. Each task budget is an AI limit of the core:
+  `Service.BudgetLimits` builds the whole set from the tree and
+  `SyncBudgetLimits` sends it. A command whose commit can change the set calls
+  `markLimitsChanged` after the commit and before `signal`. Spending that a
+  transaction needs is read before the transaction opens (`readBudget`,
+  `budgetUpdateSpend`), because the module API handler needs the one write
+  connection; the transaction re-reads the chain of limits and decides with
+  the spending read. A test without a module API uses a fake ledger
+  (`internal/tasks/ledger_fake_test.go`, or `storeLedger` behind
+  `withTaskUsage` in `internal/commands`).
 - **Pass order.** One pass of the notification worker (`Publisher.Flush`)
-  repairs the queue addresses when a registration failed, sends the due
-  notifications, then runs the due close intents, in this order and in one
-  goroutine. Keep it: a question that an answer marked sent while the pass
-  was sending it is a letter by the time the close intent of that answer
-  runs.
+  repairs the queue addresses when a registration failed, syncs the budget
+  limits when a change marked them, sends the due notifications, then runs
+  the due close intents, in this order and in one goroutine. Keep it: a
+  question that an answer marked sent while the pass was sending it is a
+  letter by the time the close intent of that answer runs. Whatever the
+  limits step returns, the pass goes on to send and close.
+- **Budget parity.** `internal/tasks/budget_oracle_test.go` keeps the task
+  budget check as Tasks ran it in SQL on `ai_requests` before the limits, as
+  a test oracle. `TestBudgetLimitsDecideAsTheTaskBudgetCheck` in
+  `internal/tasks/budget_parity_test.go` checks, for every key and old key of
+  a tree with budgets at two levels, an alias, a requeued task and spending
+  at, just below and above the limits, that the core's limits
+  (`ailimits.Check` over the set `BudgetLimits` registers) and the service
+  (spending read through the real module API) decide as the oracle did, with
+  the same limit and spending. Run it with
+  `go test ./internal/tasks -run TestBudgetLimitsDecideAsTheTaskBudgetCheck`.
+  A change to the budget rules, the subtree query or `internal/ailimits` must
+  keep it green.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
@@ -695,6 +722,7 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
+  The lists hold 23 family imports, 21 core imports and 39 SQL crossings.
 - **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
   the service in process with the same read through the gateway and the
   module socket, for the operator route and for the agent tool route:
@@ -709,7 +737,13 @@ client and `tariboy tasks` build their operator commands from
   `BenchmarkCloseStaleTaskLetters` in
   `internal/tasks/stale_close_bench_test.go` (the stale-notice check of an
   agent with an empty inbox, which every message peek of the loop runs,
-  against the one SQL statement it ran before).
+  against the one SQL statement it ran before). Two compare the task budgets
+  with what Tasks ran in SQL before, in `internal/tasks/budget_bench_test.go`
+  next to the oracle: `BenchmarkTaskBudgetCheck` (the check of one request
+  three levels under a limit of 200 and of 20 000 keys, the old recursive
+  statements against `ailimits.Check`) and `BenchmarkTaskBudgetCommand`
+  (`TaskBudget` of the 200-key task through the module API against the old
+  direct sum): `go test ./internal/tasks -run '^$' -bench BenchmarkTaskBudget`.
 
 ### tbox
 

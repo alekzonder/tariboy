@@ -49,33 +49,82 @@ that request. The next accepted request clears it.
 ## Task budgets
 
 A [task budget](/docs/tasks#task-budget) limits the AI spending of a task and
-its subtree. The `tasks` module registers each budget as a spending limit of
-the core (`PUT ai/limits` of the [module API](/docs/architecture/modules)): a
-limit over `task_id` whose values are the keys and old keys of the subtree.
-The proxy checks these limits after the agent and group budgets, on every
+its subtree. The proxy does not know tasks: it checks the spending limits that
+modules register in the core (`PUT ai/limits` of the
+[module API](/docs/architecture/modules#routes)), and the `tasks`
+module registers one limit for each task with a budget. That limit is over the
+label `task_id`, its values are the keys and old keys of the task's subtree,
+its message is `budget exceeded: task KEY`, and its scope is `task:KEY`.
+
+The proxy checks the limits after the agent and group budgets, on every
 request with a `task_id`, with the value as the lease carries it. The check
-reads the database through the read pool on each request: of the limits that
-hold the value, from the one with the fewest values, the first whose values
-spent, rounded to 6 decimals, the limit or more refuses the request. The index
+reads the database through the read pool on each request, with no cache: of
+the limits over `task_id` that hold the value, from the one with the fewest
+values, the first whose values spent, rounded to 6 decimals, the limit or more
+refuses the request. Limits of one task tree are nested sets, so the one with
+the fewest values is the nearest task above the request. The index
 `idx_ai_requests_task_cost` (migration `0079`) serves the sums. The module
 reads the spending of a budget the same way, with `POST ai/usage/sum` over the
 same values: for `GET /api/tasks/{key}/budget`, a changed limit, a resume and
-its reaction to a refusal. If the core cannot be reached, these commands fail
-and change nothing.
+its reaction to a refusal. It reads the spending before it opens its own
+transaction. If the core cannot be reached, these commands fail and change
+nothing.
 
-The proxy then answers 429 with the limit's message,
-`budget exceeded: task KEY`, in the Connect format for Cursor, and records
-`budget_block`. The audit event `budget_block` has the limit's scope,
-`task:KEY`. If the check itself fails, the request goes through and the proxy
-logs a warning.
+A refused request gets 429 with the limit's message,
+`budget exceeded: task KEY`, in the Connect format for Cursor. Its usage row
+has the status `budget_block`, and the audit event `budget_block` has the
+limit's scope, `task:KEY`. If the check itself fails, for example on a
+database error, the request is served and the proxy logs the warning
+`task budget check failed`.
 
-Each refusal writes the event `ai.limit.exhausted` to the module event log,
-off the request path and at most once for each limit and value in 10 seconds.
+### The event of a refusal
+
+Each refusal writes the event `ai.limit.exhausted` to the
+[module event log](/docs/architecture/modules#event-log). Its `agent` is the
+agent of the request, and its data names the module and the id of the limit,
+the label `task_id`, the value of the refused request (the task key the lease
+carried, not the key of the task with the limit), the limit and what its
+values spent. The write runs in a goroutine, off the request path, in its own
+transaction bounded to 10 seconds, the wait for the write connection
+included. The proxy writes at most one event for each module, limit and value
+in 10 seconds; the throttle is in memory and starts empty at each daemon
+start. A failed write is logged as `ai limit exhausted: event not written` and
+forgotten, so the next refusal of that value writes it.
+
 The `tasks` module follows the event with its cursor `budget` and pauses a
-workflow task or blocks a flexible one. If the core cannot be reached, the
-module reads the event again. Any other failure is logged and the event is
-skipped, so later events still get their reaction; the next refusal of that
-task after the 10 seconds writes a new event.
+workflow task or blocks a flexible one. It checks the task's budgets again
+with the current tree and the spending it reads through the module API, so
+an event from a limit that no longer matches the tree changes nothing. If the
+core cannot be reached, the module logs
+`task budget exhausted: pause or block failed; the event is read again` and
+reads the event again after a backoff of up to 10 seconds. Any other failure
+is logged as
+`task budget exhausted: pause or block failed; the next refusal retries` and
+the event is passed over, so later events still get their reaction; the next
+refusal of that task after the 10 seconds writes a new event.
+
+### When the limits lag the tree
+
+The module keeps its set of limits true as the tree changes. A command whose
+commit can change the set (a task created under a parent, a move, a requeue,
+an import or a budget change) marks it changed, and the next pass of the
+task notification worker, which the commit wakes, sends the whole set again.
+In the time between the commit and that pass, usually milliseconds, the
+proxy checks the old set:
+
+- a new subtask, a task moved under a budget, and a new budget do not limit
+  yet, so their requests are served;
+- a lowered budget still serves requests up to the old limit;
+- a task moved out from under a budget, a removed budget and a raised one
+  still refuse with the old limit (the module's reaction to such a refusal
+  changes nothing, because it checks the current tree).
+
+The window is longer when the core cannot be reached (the next pass sends the
+set again), when the core refused the set (it is sent again no sooner than a
+minute later, and the pass logs `task notification flush failed` with
+`sync budget limits`). The nightly purge of closed task trees marks nothing,
+so the limits of the deleted tasks stay until the module sends its set again,
+which it does at least once an hour.
 
 ## Transcript after iteration close
 
