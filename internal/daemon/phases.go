@@ -278,6 +278,10 @@ type taskParts struct {
 	publisher *tasknotify.Publisher
 	goal      *taskgoal.Reconciler
 	goalStore *taskgoal.Store
+	// mailroom is the tasks module's client of the module API the publisher
+	// and the Goal reconciler send and read mail through; startTasksModule
+	// binds it once the module has its token.
+	mailroom *lateCore
 	// ingress wakes the workflow observation reconciler; dispatch wakes the
 	// workflow dispatcher.
 	ingress, dispatch      *workflowIngressSignal
@@ -309,8 +313,9 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	globalEnv := func() ([]string, error) { return loop.GlobalShellEnv(p.Base) }
 	taskService.SetGlobalEnv(globalEnv)
 	taskService.SetLogger(log)
+	mailroom := &lateCore{}
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: st, Mail: c.mail, Clock: time.Now, Log: log,
+		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
 		Audit: func(a string) taskgoal.Recorder { return c.audit.For(a) },
 	})
 	// A task change, an agent change, and a finished iteration wake both the
@@ -346,8 +351,8 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	}
 	return &taskParts{
 		service: taskService, hub: taskHub,
-		publisher: tasknotify.New(st.DB, c.mail, time.Now, log),
-		goal:      goalReconciler, goalStore: taskgoal.NewStore(st),
+		publisher: tasknotify.New(st.DB, mailroom, time.Now, log),
+		goal:      goalReconciler, goalStore: taskgoal.NewStore(st), mailroom: mailroom,
 		ingress: newWorkflowIngressSignal(), dispatch: workflowDispatch,
 		goalSignal: goalSignal, goalIterationCompleted: goalIterationCompleted,
 		images: imgStore, workflowImages: workflowImages, globalEnv: globalEnv,

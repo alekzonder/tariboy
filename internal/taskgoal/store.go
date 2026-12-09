@@ -1,6 +1,7 @@
 package taskgoal
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -174,19 +176,31 @@ func (s *Store) Candidate(agent, key string, now time.Time) (tasks.Task, bool, e
 
 // GoalDeliveryAllowed suppresses another goal wake while a Goal letter to the
 // agent is open (a dead one does not count) and until the agent's configured
-// cooldown has elapsed since the last one.
-func (s *Store) GoalDeliveryAllowed(agent string, now time.Time) (bool, error) {
+// cooldown has elapsed since the last one: last_goal_delivery_at, or without
+// it the newest Goal letter. The letters are read from the core through
+// mailroom after the agents row is read; nothing is held across the calls.
+func (s *Store) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, agent string, now time.Time) (bool, error) {
 	var cooldown int
 	var last string
-	var pending bool
-	principal := "agent:" + agent
-	err := s.db.QueryRow(`SELECT goal_delivery_cooldown_s, COALESCE(NULLIF(last_goal_delivery_at, ''), (
-		SELECT MAX(created_at) FROM mail WHERE recipient=? AND kind='task.goal'
-	), ''),
-		EXISTS(SELECT 1 FROM mail WHERE recipient=? AND kind='task.goal'
-		AND answered_at='' AND dead_at='') FROM agents WHERE name=?`, principal, principal, agent).Scan(&cooldown, &last, &pending)
-	if err != nil || pending {
+	if err := s.db.QueryRowContext(ctx, `SELECT goal_delivery_cooldown_s, last_goal_delivery_at FROM agents WHERE name=?`,
+		agent).Scan(&cooldown, &last); err != nil {
 		return false, err
+	}
+	principal := "agent:" + agent
+	open, err := readGoalLetters(ctx, mailroom, modproto.MailLettersQuery{To: principal, Kinds: []string{KindGoal}, State: "open", Limit: 1})
+	if err != nil || len(open) > 0 {
+		return false, err
+	}
+	if last == "" {
+		newest, err := readGoalLetters(ctx, mailroom, modproto.MailLettersQuery{
+			To: principal, Kinds: []string{KindGoal}, State: "any", Newest: true, Limit: 1,
+		})
+		if err != nil {
+			return false, err
+		}
+		if len(newest) > 0 {
+			last = newest[0].CreatedAt
+		}
 	}
 	if last == "" {
 		return true, nil
@@ -196,6 +210,17 @@ func (s *Store) GoalDeliveryAllowed(agent string, now time.Time) (bool, error) {
 		return false, err
 	}
 	return !now.Before(at.Add(time.Duration(cooldown) * time.Second)), nil
+}
+
+// readGoalLetters is one bounded read of the agent's Goal letters from the core.
+func readGoalLetters(ctx context.Context, mailroom tasks.Mailroom, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	ctx, cancel := tasks.MailContext(ctx)
+	defer cancel()
+	letters, err := mailroom.Letters(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("read the goal letters of %s: %w", q.To, err)
+	}
+	return letters, nil
 }
 
 func (s *Store) MarkGoalDelivered(agent string, now time.Time) error {

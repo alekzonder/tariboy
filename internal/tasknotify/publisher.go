@@ -1,43 +1,46 @@
 // Package tasknotify sends native Task notification outbox rows as letters
-// from the principal that caused them.
+// from the principal that caused them, through the module API of the core.
 package tasknotify
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
-
-// Sender is the slice of the mail service the publisher needs.
-type Sender interface {
-	Send(mail.Letter) ([]mail.Letter, error)
-}
 
 // SenderTasks sends a notification whose causing principal is not known or
 // can no longer send, such as a deleted agent.
 const SenderTasks = "system:tasks"
 
+// kindTaskQuestion is the notification that asks for an answer: a request,
+// answered on the task. Every other notification is a notice.
+const kindTaskQuestion = "task.question"
+
 type Publisher struct {
 	db    *sql.DB
-	mail  Sender
+	mail  tasks.Mailroom
 	clock func() time.Time
 	log   *slog.Logger
 }
 
-func New(db *sql.DB, sender Sender, clock func() time.Time, log *slog.Logger) *Publisher {
+func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.Logger) *Publisher {
 	if clock == nil {
 		clock = time.Now
 	}
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Publisher{db: db, mail: sender, clock: clock, log: log}
+	return &Publisher{db: db, mail: mailroom, clock: clock, log: log}
 }
 
 type outboxRow struct {
@@ -50,8 +53,27 @@ type outboxRow struct {
 	attempt int
 }
 
+// Flush sends the due outbox rows in order. The rows are read and the
+// iterator closed before the first send: the core writes the letter on the
+// one write connection. A core that cannot be reached ends the pass without
+// counting an attempt; the next tick repeats it.
 func (p *Publisher) Flush(ctx context.Context) error {
 	now := p.clock().UTC()
+	pending, err := p.due(ctx, now)
+	if err != nil {
+		return err
+	}
+	for _, row := range pending {
+		stop, err := p.publish(ctx, row, now)
+		if err != nil || stop {
+			return err
+		}
+	}
+	return nil
+}
+
+// due reads the rows due at now, at most 100, and closes the iterator.
+func (p *Publisher) due(ctx context.Context, now time.Time) ([]outboxRow, error) {
 	rows, err := p.db.QueryContext(ctx, `
 		SELECT notification_id, channel, message_type, subject, text, data, attempts
 		FROM task_notification_outbox
@@ -59,7 +81,7 @@ func (p *Publisher) Flush(ctx context.Context) error {
 		ORDER BY event_sequence, notification_id
 		LIMIT 100`, store.FormatTime(now))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var pending []outboxRow
 	for rows.Next() {
@@ -67,66 +89,136 @@ func (p *Publisher) Flush(ctx context.Context) error {
 		if err := rows.Scan(&row.id, &row.channel, &row.typ, &row.subject,
 			&row.text, &row.data, &row.attempt); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		pending = append(pending, row)
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	for _, row := range pending {
-		data := map[string]any{}
-		tidy.Log(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
-		letter := notificationLetter(row, data)
-		letters, publishErr := p.mail.Send(letter)
-		if mail.ErrorCode(publishErr) == "unknown_sender" {
-			letter.From = SenderTasks
-			letters, publishErr = p.mail.Send(letter)
-		}
-		if mail.ErrorCode(publishErr) == "unknown_recipient" {
-			// The recipient is gone (an agent deleted after the enqueue): a
-			// retry cannot succeed, so the row is closed as failed.
-			if _, err := p.db.ExecContext(ctx, `
-				UPDATE task_notification_outbox
-				SET attempts = attempts + 1, published_at = ?, last_error = ?
-				WHERE notification_id = ? AND published_at = ''`,
-				store.FormatTime(now), publishErr.Error(), row.id); err != nil {
-				return err
-			}
-			p.log.Warn("task notification dropped", "notification", row.id, "to", row.channel, "err", publishErr)
-			continue
-		}
-		if publishErr != nil {
-			attempts := row.attempt + 1
-			delay := time.Second * time.Duration(1<<min(attempts, 8))
-			next := store.FormatTime(now.Add(delay))
-			if _, err := p.db.ExecContext(ctx, `
-				UPDATE task_notification_outbox
-				SET attempts = ?, next_attempt_at = ?, last_error = ?
-				WHERE notification_id = ? AND published_at = ''`,
-				attempts, next, publishErr.Error(), row.id); err != nil {
-				return err
-			}
-			p.log.Warn("task notification send failed",
-				"notification", row.id, "attempts", attempts, "err", publishErr)
-			continue
-		}
+	return pending, rows.Err()
+}
+
+// publish sends one row and records the outcome; stop ends the pass.
+func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (stop bool, err error) {
+	data := map[string]any{}
+	tidy.Log(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
+	req := notificationRequest(row, data)
+	res, publishErr := p.send(ctx, req)
+	if senderRefused(publishErr) {
+		req.From = SenderTasks
+		res, publishErr = p.send(ctx, req)
+	}
+	if modkit.IsUnreachable(publishErr) {
+		// Not an attempt: the core is not listening yet, or is down.
+		p.log.Debug("task notification send deferred: core unreachable", "notification", row.id, "err", publishErr)
+		return true, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return true, err
+	}
+	if coreCode(publishErr) == "unknown_recipient" {
+		// The recipient is gone (an agent deleted after the enqueue): a
+		// retry cannot succeed, so the row is closed as failed.
 		if _, err := p.db.ExecContext(ctx, `
 			UPDATE task_notification_outbox
-			SET attempts = attempts + 1, published_message = ?, published_at = ?,
-			    last_error = ''
+			SET attempts = attempts + 1, published_at = ?, last_error = ?
 			WHERE notification_id = ? AND published_at = ''`,
-			letters[0].ID, store.FormatTime(now), row.id); err != nil {
-			return err
+			store.FormatTime(now), errText(publishErr), row.id); err != nil {
+			return true, err
 		}
+		p.log.Warn("task notification dropped", "notification", row.id, "to", row.channel, "err", publishErr)
+		return false, nil
 	}
+	letterID, publishErr := sentLetter(res, publishErr)
+	if publishErr != nil {
+		return false, p.backOff(ctx, row, now, publishErr)
+	}
+	_, err = p.db.ExecContext(ctx, `
+		UPDATE task_notification_outbox
+		SET attempts = attempts + 1, published_message = ?, published_at = ?,
+		    last_error = ''
+		WHERE notification_id = ? AND published_at = ''`,
+		letterID, store.FormatTime(now), row.id)
+	return err != nil, err
+}
+
+// send is one bounded call to the core.
+func (p *Publisher) send(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	ctx, cancel := tasks.MailContext(ctx)
+	defer cancel()
+	return p.mail.SendMail(ctx, req)
+}
+
+// backOff records a failed attempt and delays the next one.
+func (p *Publisher) backOff(ctx context.Context, row outboxRow, now time.Time, publishErr error) error {
+	attempts := row.attempt + 1
+	delay := time.Second * time.Duration(1<<min(attempts, 8))
+	next := store.FormatTime(now.Add(delay))
+	if _, err := p.db.ExecContext(ctx, `
+		UPDATE task_notification_outbox
+		SET attempts = ?, next_attempt_at = ?, last_error = ?
+		WHERE notification_id = ? AND published_at = ''`,
+		attempts, next, errText(publishErr), row.id); err != nil {
+		return err
+	}
+	p.log.Warn("task notification send failed",
+		"notification", row.id, "attempts", attempts, "err", publishErr)
 	return nil
 }
 
-// notificationLetter is the letter of one outbox row: from the causing
-// principal to the notified one. A task.question is a request, answered on
-// the task; every other notification is a notice.
-func notificationLetter(row outboxRow, data map[string]any) mail.Letter {
+// sentLetter is the id of the letter a send wrote. A letter the core stored
+// dead because the recipient's inbox is full counts as sent, as the mail
+// service returned it before the move.
+func sentLetter(res modproto.MailSendResponse, err error) (string, error) {
+	if dead, ok := modkit.InboxFullLetter(err); ok {
+		return dead.ID, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if len(res.Letters) == 0 {
+		return "", errors.New("the core answered no letter")
+	}
+	return res.Letters[0].ID, nil
+}
+
+// senderRefused reports whether the core refused the sender of a letter:
+// the principal is gone (400 unknown_sender) or the module may not send as
+// it (403 forbidden). The notification then goes from system:tasks.
+func senderRefused(err error) bool {
+	var ce *modkit.CoreError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	return ce.Status == http.StatusBadRequest && ce.Code == "unknown_sender" ||
+		ce.Status == http.StatusForbidden && ce.Code == "forbidden"
+}
+
+// coreCode is the error code of an answer of the core, "" for any other
+// error.
+func coreCode(err error) string {
+	var ce *modkit.CoreError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return ""
+}
+
+// errText is the text last_error keeps: the message of the core's answer,
+// as the mail service's error read before the move, or the error itself.
+func errText(err error) string {
+	var ce *modkit.CoreError
+	if errors.As(err, &ce) && ce.Msg != "" {
+		return ce.Msg
+	}
+	return err.Error()
+}
+
+// notificationRequest is the letter of one outbox row: from the causing
+// principal to the notified one, kept under the outbox id. A task.question
+// is a request, answered on the task; every other notification is a notice.
+func notificationRequest(row outboxRow, data map[string]any) modproto.MailSendRequest {
 	from, _ := data["from"].(string)
 	if from == "" {
 		from = SenderTasks
@@ -135,15 +227,15 @@ func notificationLetter(row outboxRow, data map[string]any) mail.Letter {
 	if title, _ := data["task_title"].(string); title != "" {
 		key += ": " + title
 	}
-	return mail.Letter{
+	return modproto.MailSendRequest{
 		IdempotencyKey: row.id,
 		From:           from,
 		To:             row.channel,
 		Kind:           row.typ,
 		Subject:        notificationSubject(row.typ, key),
-		Body:           row.text,
+		Text:           row.text,
 		Data:           data,
-		NeedsReply:     row.typ == mail.KindTaskQuestion,
+		Notice:         row.typ != kindTaskQuestion,
 	}
 }
 
@@ -151,7 +243,7 @@ func notificationSubject(kind, key string) string {
 	switch kind {
 	case "task.assigned":
 		return "Assigned " + key
-	case mail.KindTaskQuestion:
+	case kindTaskQuestion:
 		return "Question on " + key
 	case "task.answered":
 		return "Answer on " + key

@@ -3,6 +3,7 @@ package modkit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -212,6 +213,11 @@ func TestIsUnreachable(t *testing.T) {
 	}
 	if IsUnreachable(nil) || IsUnreachable(errors.New("x")) {
 		t.Fatal("IsUnreachable true for a non-transport error")
+	}
+	// A core client that has no connection yet is unreachable too, also
+	// wrapped.
+	if !IsUnreachable(ErrCoreNotReady) || !IsUnreachable(fmt.Errorf("send: %w", ErrCoreNotReady)) {
+		t.Fatal("IsUnreachable false for ErrCoreNotReady")
 	}
 }
 

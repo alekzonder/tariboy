@@ -3,14 +3,20 @@ package taskgoal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	basestore "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func TestReconcilerSendsGoalLetter(t *testing.T) {
@@ -48,7 +54,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 				if err := r.Reconcile(context.Background(), "", ""); err != nil {
 					return err
 				}
-				restarted := NewReconciler(ReconcilerConfig{Store: base, Mail: messageBus, Clock: func() time.Time { return goalNow }})
+				restarted := NewReconciler(ReconcilerConfig{Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow }})
 				return restarted.Reconcile(context.Background(), "", "")
 			},
 		},
@@ -94,7 +100,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 				s := NewStore(base)
 				seedAgent(t, s, "broken", goalNow.Add(-time.Hour))
 				seedTask(t, s, "T-2", "agent:broken", "P0", "open", "2026-09-01T00:00:00Z")
-				failing := &failOncePublisher{delegate: messageBus, to: "agent:broken"}
+				failing := &failOncePublisher{Mailroom: goalCore(t, base, messageBus), to: "agent:broken"}
 				r := NewReconciler(ReconcilerConfig{Store: base, Mail: failing, Clock: func() time.Time { return goalNow }})
 				err := r.Reconcile(context.Background(), "", "")
 				if err == nil || !strings.Contains(err.Error(), "broken") {
@@ -185,7 +191,7 @@ func TestGoalLetterSuppressedWhileOpen(t *testing.T) {
 func TestReconcilerDeliversNewGoalAfterDeadLetteredCooldown(t *testing.T) {
 	now := goalNow
 	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Mail: messageBus, Clock: func() time.Time { return now }})
+	r := NewReconciler(ReconcilerConfig{Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +231,7 @@ func TestReconcilerDeliversNewGoalAfterDeadLetteredCooldown(t *testing.T) {
 func TestReconcilerDeliversAgainAfterProcessedCooldown(t *testing.T) {
 	now := goalNow
 	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Mail: messageBus, Clock: func() time.Time { return now }})
+	r := NewReconciler(ReconcilerConfig{Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +260,7 @@ func TestReconcilerDeliversAgainAfterProcessedCooldown(t *testing.T) {
 func TestReconcilerDeliversAgainAfterIterationEndClosedTheGoal(t *testing.T) {
 	now := goalNow
 	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Mail: messageBus, Clock: func() time.Time { return now }})
+	r := NewReconciler(ReconcilerConfig{Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +292,7 @@ func seededGoalReconciler(t *testing.T) (*Reconciler, *mail.Mail, *basestore.Sto
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	messageBus := mail.New(base, func() time.Time { return goalNow }, goalDirectory{base})
 	r := NewReconciler(ReconcilerConfig{
-		Store: base, Mail: messageBus, Clock: func() time.Time { return goalNow },
+		Store: base, Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow },
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	return r, messageBus, base
@@ -327,15 +333,200 @@ func onlyGoalMessage(t *testing.T, m *mail.Mail, agent string) mail.Letter {
 }
 
 type failOncePublisher struct {
-	delegate *mail.Mail
-	to       string
-	failed   bool
+	tasks.Mailroom
+	to     string
+	failed bool
 }
 
-func (p *failOncePublisher) Send(letter mail.Letter) ([]mail.Letter, error) {
-	if letter.To == p.to && !p.failed {
+func (p *failOncePublisher) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	if req.To == p.to && !p.failed {
 		p.failed = true
-		return nil, errors.New("injected send failure")
+		return modproto.MailSendResponse{}, errors.New("injected send failure")
 	}
-	return p.delegate.Send(letter)
+	return p.Mailroom.SendMail(ctx, req)
+}
+
+// goalCore is the core's mail service m on base, reached through the real
+// module API as the tasks module.
+func goalCore(t *testing.T, base *basestore.Store, m *mail.Mail) tasks.Mailroom {
+	t.Helper()
+	return moduleapitest.NewCore(t, base, m, moduleapitest.TasksIdentity())
+}
+
+// oldGoalLetter is the letter the reconciler handed to the core mail service
+// in process before it sent through the module API: the reference the
+// letters sent now are compared with.
+func oldGoalLetter(goal Goal, iterationID string) mail.Letter {
+	return mail.Letter{
+		IdempotencyKey: fmt.Sprintf("task-goal:%s:%s:%d:%s", goal.Agent, goal.TaskKey, goal.Revision, iterationID),
+		From:           SenderGoal,
+		To:             "agent:" + goal.Agent,
+		Kind:           "task.goal",
+		Subject:        "Goal " + goal.TaskKey,
+		Body:           fmt.Sprintf("Work your Goal %s (%s): read the Goal block of this prompt.", goal.TaskKey, goal.Reason),
+		Data:           map[string]any{"task_key": goal.TaskKey, "reason": goal.Reason},
+		NeedsReply:     true,
+	}
+}
+
+// goalMailRow is every column of the one mail row of base but id and seq.
+func goalMailRow(t *testing.T, base *basestore.Store) []any {
+	t.Helper()
+	rows, err := base.DB.Query(`SELECT sender, recipient, subject, body, kind, data, needs_reply, in_reply_to,
+		deadline, idempotency_key, produced_in_iteration, created_at, read_at, answered_at, answer_id,
+		close_note, attempts, dead_at, dead_reason, instant, instant_state, instant_iteration, instant_at
+		FROM mail`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, _ := rows.Columns()
+	var out []any
+	for rows.Next() {
+		if out != nil {
+			t.Fatal("more than one mail row")
+		}
+		out = make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range out {
+			ptrs[i] = &out[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rows.Err(); err != nil || out == nil {
+		t.Fatalf("mail row = %v, %v", out, err)
+	}
+	return out
+}
+
+// Every column of a Goal letter sent through the module API equals the one
+// the in-process send of the same Goal wrote.
+func TestGoalRowEqualsTheInProcessSend(t *testing.T) {
+	t.Parallel()
+	for _, iteration := range []string{"", "iter-7"} {
+		r, _, base := seededGoalReconciler(t)
+		if iteration != "" {
+			seedTerminalIteration(t, base, iteration, "worker")
+		}
+		if err := r.Reconcile(context.Background(), "", ""); err != nil {
+			t.Fatal(err)
+		}
+		ref := openGoalStore(t)
+		refMail := mail.New(ref, func() time.Time { return goalNow }, goalDirectory{base})
+		goal := Goal{Agent: "worker", TaskKey: "T-1", Revision: 1, Reason: "selected"}
+		if _, err := refMail.Send(oldGoalLetter(goal, iteration)); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := goalMailRow(t, base), goalMailRow(t, ref); !reflect.DeepEqual(got, want) {
+			t.Fatalf("iteration %q: row through the module API:\n%v\nrow of the in-process send:\n%v", iteration, got, want)
+		}
+	}
+}
+
+// The two mail facts of the Goal cooldown come from the core: an open Goal
+// letter suppresses the next one, a dead one does not, and without a recorded
+// delivery the cooldown runs from the newest Goal letter, dead or not.
+func TestGoalDeliveryAllowedReadsLettersThroughTheCore(t *testing.T) {
+	t.Parallel()
+	base := openGoalStore(t)
+	s := NewStore(base)
+	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+	execGoalSQL(t, s, `UPDATE agents SET goal_delivery_cooldown_s=60, last_goal_delivery_at='' WHERE name='worker'`)
+	sentAt := goalNow
+	m := mail.New(base, func() time.Time { return sentAt }, goalDirectory{base})
+	core := goalCore(t, base, m)
+	ctx := context.Background()
+	allowed := func(now time.Time) bool {
+		t.Helper()
+		ok, err := s.GoalDeliveryAllowed(ctx, core, "worker", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !allowed(goalNow) {
+		t.Fatal("no Goal letter and no delivery: want allowed")
+	}
+	// A letter of another kind counts for nothing.
+	if _, err := m.Send(mail.Letter{From: "system:tasks", To: "agent:worker", Kind: "task.assigned", Body: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !allowed(goalNow) {
+		t.Fatal("an open task.assigned letter suppressed the Goal")
+	}
+	letters, err := m.Send(mail.Letter{From: SenderGoal, To: "agent:worker", Kind: KindGoal, Body: "goal", NeedsReply: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed(goalNow.Add(time.Hour)) {
+		t.Fatal("an open Goal letter did not suppress the next one")
+	}
+	if _, err := base.DB.Exec(`UPDATE mail SET dead_at=?, dead_reason='attempts' WHERE id=?`,
+		basestore.FormatTime(goalNow), letters[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// Dead: no longer open, but the cooldown runs from its created_at.
+	if allowed(goalNow.Add(59 * time.Second)) {
+		t.Fatal("the cooldown did not fall back to the newest Goal letter")
+	}
+	if !allowed(goalNow.Add(time.Minute)) {
+		t.Fatal("a dead Goal letter suppressed the Goal after the cooldown")
+	}
+	// The newest letter decides: a later dead one moves the cooldown.
+	sentAt = goalNow.Add(10 * time.Minute)
+	later, err := m.Send(mail.Letter{From: SenderGoal, To: "agent:worker", Kind: KindGoal, Body: "goal 2", NeedsReply: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := base.DB.Exec(`UPDATE mail SET dead_at=?, dead_reason='attempts' WHERE id=?`,
+		basestore.FormatTime(sentAt), later[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if allowed(sentAt.Add(59*time.Second)) || !allowed(sentAt.Add(time.Minute)) {
+		t.Fatal("the cooldown does not run from the newest Goal letter")
+	}
+	// A recorded delivery wins over the letters.
+	if err := s.MarkGoalDelivered("worker", sentAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if allowed(sentAt.Add(time.Hour+59*time.Second)) || !allowed(sentAt.Add(time.Hour+time.Minute)) {
+		t.Fatal("the cooldown does not run from last_goal_delivery_at")
+	}
+}
+
+// notReadyRoom is a Mailroom without a connection yet.
+type notReadyRoom struct{}
+
+func (notReadyRoom) SendMail(context.Context, modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	return modproto.MailSendResponse{}, modkit.ErrCoreNotReady
+}
+func (notReadyRoom) CloseMail(context.Context, modproto.MailCloseRequest) (int, error) {
+	return 0, modkit.ErrCoreNotReady
+}
+func (notReadyRoom) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	return nil, modkit.ErrCoreNotReady
+}
+
+// The workers start before the core listens: a pass that cannot reach the
+// core arms a pass a second later instead of waiting for the next tick.
+func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
+	t.Parallel()
+	base := openGoalStore(t)
+	s := NewStore(base)
+	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
+	timers := &fakeTimers{}
+	r := NewReconciler(ReconcilerConfig{
+		Store: base, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterFunc: timers.after,
+	})
+	err := r.Reconcile(context.Background(), "", "")
+	if !modkit.IsUnreachable(err) {
+		t.Fatalf("Reconcile = %v, want an unreachable core", err)
+	}
+	if len(timers.armed) != 1 || timers.armed[0] != time.Second {
+		t.Fatalf("armed timers = %v, want one pass in a second", timers.armed)
+	}
 }

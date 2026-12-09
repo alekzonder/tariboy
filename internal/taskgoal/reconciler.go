@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 const DefaultReconcileInterval = time.Minute
@@ -19,14 +21,19 @@ const DefaultReconcileInterval = time.Minute
 // SenderGoal is the sender of every Goal letter.
 const SenderGoal = "system:goal"
 
-// Sender is the slice of the mail service the reconciler needs.
-type Sender interface {
-	Send(mail.Letter) ([]mail.Letter, error)
-}
+// KindGoal is the kind of every Goal letter.
+const KindGoal = "task.goal"
+
+// unreachableRetry is how soon a pass runs again after the core could not be
+// reached: the workers start before the core listens, and the first Goal
+// letter after a start must not wait for the next tick.
+const unreachableRetry = time.Second
 
 type ReconcilerConfig struct {
-	Store    *basestore.Store
-	Mail     Sender
+	Store *basestore.Store
+	// Mail is the core's mail service, reached through the module API as
+	// the tasks module.
+	Mail     tasks.Mailroom
 	Clock    func() time.Time
 	Interval time.Duration
 	Log      *slog.Logger
@@ -41,7 +48,7 @@ type ReconcilerConfig struct {
 type Reconciler struct {
 	agents   *agent.Store
 	store    *Store
-	mail     Sender
+	mail     tasks.Mailroom
 	clock    func() time.Time
 	interval time.Duration
 	log      *slog.Logger
@@ -88,9 +95,21 @@ func (r *Reconciler) Signal() {
 // IterationCompleted sends the next durable wake after a terminal
 // iteration, keyed by the stable iteration ID.
 func (r *Reconciler) IterationCompleted(agentName, iterationID string) {
-	if err := r.Reconcile(context.Background(), agentName, iterationID); err != nil {
-		r.log.Warn("task goal reconciliation failed", "agent", agentName, "iteration", iterationID, "err", err)
+	r.logFailure(r.Reconcile(context.Background(), agentName, iterationID), "agent", agentName, "iteration", iterationID)
+}
+
+// logFailure logs a failed pass: at debug level when the core could not be
+// reached (a pass runs again in a second), as a warning otherwise.
+func (r *Reconciler) logFailure(err error, args ...any) {
+	if err == nil {
+		return
 	}
+	args = append(args, "err", err)
+	if modkit.IsUnreachable(err) {
+		r.log.Debug("task goal reconciliation deferred: core unreachable", args...)
+		return
+	}
+	r.log.Warn("task goal reconciliation failed", args...)
 }
 
 // Reconcile selects current goals and sends a Goal letter for each
@@ -121,16 +140,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 			failures = append(failures, err)
 			break
 		}
-		if err := r.reconcileAgent(name, iterationID); err != nil {
+		if err := r.reconcileAgent(ctx, name, iterationID); err != nil {
 			failures = append(failures, err)
 		}
 	}
-	return errors.Join(failures...)
+	err := errors.Join(failures...)
+	if modkit.IsUnreachable(err) {
+		r.armRedelivery(r.clock().Add(unreachableRetry))
+	}
+	return err
 }
 
 // reconcileAgent selects the agent's goal and sends its Goal letter when one
-// is due.
-func (r *Reconciler) reconcileAgent(name, iterationID string) error {
+// is due. The selection's transaction has committed before the first call to
+// the core.
+func (r *Reconciler) reconcileAgent(ctx context.Context, name, iterationID string) error {
 	goal, err := r.store.ReconcileAgent(name, r.clock().UTC())
 	if err != nil {
 		return fmt.Errorf("reconcile task goal for %s: %w", name, err)
@@ -138,10 +162,10 @@ func (r *Reconciler) reconcileAgent(name, iterationID string) error {
 	if goal.TaskKey == "" || goal.Waiting {
 		return nil
 	}
-	if handled, err := r.redeliver(name, goal); handled || err != nil {
+	if handled, err := r.redeliver(ctx, name, goal); handled || err != nil {
 		return err
 	}
-	allowed, err := r.store.GoalDeliveryAllowed(name, r.clock().UTC())
+	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, name, r.clock().UTC())
 	if err != nil {
 		return fmt.Errorf("check task goal delivery for %s: %w", name, err)
 	}
@@ -157,7 +181,7 @@ func (r *Reconciler) reconcileAgent(name, iterationID string) error {
 	} else {
 		goal.Reason = "iteration_completed"
 	}
-	if _, err := r.mail.Send(goalLetter(goal, generation)); err != nil {
+	if err := r.send(ctx, goalLetter(goal, generation)); err != nil {
 		return fmt.Errorf("send task goal for %s: %w", name, err)
 	}
 	if err := r.store.MarkGoalDelivered(name, r.clock().UTC()); err != nil {
@@ -177,26 +201,39 @@ func (r *Reconciler) latestTerminalIteration(agentName string) (string, error) {
 }
 
 // goalLetter is the request that wakes the agent for its Goal; its reply is
-// the agent's report on it.
-func goalLetter(goal Goal, iterationID string) mail.Letter {
-	return mail.Letter{
+// the agent's report on it. task-goal: is a legacy key prefix of the tasks
+// module, so the core stores the key as it is.
+func goalLetter(goal Goal, iterationID string) modproto.MailSendRequest {
+	return modproto.MailSendRequest{
 		IdempotencyKey: fmt.Sprintf("task-goal:%s:%s:%d:%s", goal.Agent, goal.TaskKey, goal.Revision, iterationID),
 		From:           SenderGoal,
 		To:             "agent:" + goal.Agent,
-		Kind:           "task.goal",
+		Kind:           KindGoal,
 		Subject:        "Goal " + goal.TaskKey,
-		Body:           fmt.Sprintf("Work your Goal %s (%s): read the Goal block of this prompt.", goal.TaskKey, goal.Reason),
+		Text:           fmt.Sprintf("Work your Goal %s (%s): read the Goal block of this prompt.", goal.TaskKey, goal.Reason),
 		Data:           map[string]any{"task_key": goal.TaskKey, "reason": goal.Reason},
-		NeedsReply:     true,
 	}
+}
+
+// send sends a Goal letter with one bounded call to the core. A letter the
+// core stored dead because the inbox is full counts as sent, as the mail
+// service returned it before the move.
+func (r *Reconciler) send(ctx context.Context, req modproto.MailSendRequest) error {
+	ctx, cancel := tasks.MailContext(ctx)
+	defer cancel()
+	_, err := r.mail.SendMail(ctx, req)
+	if _, dead := modkit.InboxFullLetter(err); dead {
+		return nil
+	}
+	return err
 }
 
 // Run performs startup recovery, then reconciles on the bounded cadence and
 // coalesced mutation signals until cancellation.
 func (r *Reconciler) Run(ctx context.Context) {
 	run := func() {
-		if err := r.Reconcile(ctx, "", ""); err != nil && ctx.Err() == nil {
-			r.log.Warn("task goal reconciliation failed", "err", err)
+		if err := r.Reconcile(ctx, "", ""); ctx.Err() == nil {
+			r.logFailure(err)
 		}
 	}
 	run()

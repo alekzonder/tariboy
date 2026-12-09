@@ -164,12 +164,22 @@ func Commands(version string) []modproto.Command {
 func manifest(version string) modproto.Manifest {
 	return modproto.Manifest{
 		Name: Name, Version: version, Exec: "",
-		Description:  "Native Tasks: task queues, tasks, workflows and their operator commands",
-		Requires:     modproto.Requires{Modules: map[string]string{}},
-		Permissions:  []string{},
+		Description: "Native Tasks: task queues, tasks, workflows and their operator commands",
+		Requires:    modproto.Requires{Modules: map[string]string{}},
+		// Tasks sends its notifications as the principal that caused them
+		// (mail.send_as) and as its system senders, keeps the idempotency
+		// keys it sent with before it became a module, and closes and reads
+		// the letters of its kinds.
+		Permissions: []string{
+			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
+		},
 		Capabilities: []string{capability},
-		Mail:         modproto.MailV2{Kinds: mailKinds()},
-		API:          modproto.API{Groups: groups(), RawRoutes: rawRoutes(), AgentRoutes: agentRoutes()},
+		Mail: modproto.MailV2{
+			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
+			LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
+			Kinds:             mailKinds(),
+		},
+		API: modproto.API{Groups: groups(), RawRoutes: rawRoutes(), AgentRoutes: agentRoutes()},
 	}
 }
 

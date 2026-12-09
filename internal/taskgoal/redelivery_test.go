@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
 	basestore "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // seedIteration appends an iteration of worker that ended at ended ("" while
@@ -164,6 +165,7 @@ type redeliveryFixture struct {
 	t      *testing.T
 	base   *basestore.Store
 	mail   *mail.Mail
+	core   tasks.Mailroom
 	audit  *fakeAudit
 	timers *fakeTimers
 	now    time.Time
@@ -179,13 +181,14 @@ func newRedeliveryFixture(t *testing.T) *redeliveryFixture {
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	execGoalSQL(t, s, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
 	f.mail = mail.New(f.base, func() time.Time { return f.now }, goalDirectory{f.base})
+	f.core = goalCore(t, f.base, f.mail)
 	f.r = f.reconciler()
 	return f
 }
 
 func (f *redeliveryFixture) reconciler() *Reconciler {
 	return NewReconciler(ReconcilerConfig{
-		Store: f.base, Mail: f.mail, Clock: func() time.Time { return f.now },
+		Store: f.base, Mail: f.core, Clock: func() time.Time { return f.now },
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Audit: f.audit.For, AfterFunc: f.timers.after,
 	})

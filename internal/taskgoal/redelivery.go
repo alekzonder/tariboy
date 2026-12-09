@@ -1,11 +1,14 @@
 package taskgoal
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // redeliveryPauseMax bounds the growing pause before a Goal is sent again
@@ -123,7 +126,7 @@ func redeliveryPause(cooldown time.Duration, n int) time.Duration {
 // retry once the growing pause has passed, at most once per failed
 // iteration, and writes a goal_redelivered event; before that it arms the
 // timer. A halted loop gets nothing until Start clears the halt.
-func (r *Reconciler) redeliver(name string, goal Goal) (bool, error) {
+func (r *Reconciler) redeliver(ctx context.Context, name string, goal Goal) (bool, error) {
 	streak, err := r.store.FailureStreak(name)
 	if err != nil {
 		return true, fmt.Errorf("read failed iterations of %s: %w", name, err)
@@ -141,18 +144,18 @@ func (r *Reconciler) redeliver(name string, goal Goal) (bool, error) {
 	}
 	goal.Reason = "retry"
 	letter := goalLetter(goal, streak.LastID)
-	sent, err := r.store.letterSent(letter.To, letter.IdempotencyKey)
+	sent, err := r.letterSent(ctx, letter.To, letter.IdempotencyKey)
 	if err != nil || sent {
 		return true, err
 	}
-	allowed, err := r.store.GoalDeliveryAllowed(name, now)
+	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, name, now)
 	if err != nil {
 		return true, fmt.Errorf("check task goal delivery for %s: %w", name, err)
 	}
 	if !allowed {
 		return true, nil
 	}
-	if _, err := r.mail.Send(letter); err != nil {
+	if err := r.send(ctx, letter); err != nil {
 		return true, fmt.Errorf("send task goal for %s: %w", name, err)
 	}
 	if err := r.store.MarkGoalDelivered(name, now); err != nil {
@@ -169,11 +172,18 @@ func (r *Reconciler) redeliver(name string, goal Goal) (bool, error) {
 	return true, nil
 }
 
-// letterSent reports whether recipient already holds a letter with key.
-func (s *Store) letterSent(recipient, key string) (bool, error) {
-	var sent bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mail WHERE recipient=? AND idempotency_key=?)`, recipient, key).Scan(&sent)
-	return sent, err
+// letterSent reports whether recipient already holds a Goal letter with key,
+// open, closed or dead, asking the core.
+func (r *Reconciler) letterSent(ctx context.Context, recipient, key string) (bool, error) {
+	ctx, cancel := tasks.MailContext(ctx)
+	defer cancel()
+	letters, err := r.mail.Letters(ctx, modproto.MailLettersQuery{
+		To: recipient, Kinds: []string{KindGoal}, State: "any", IdempotencyKey: key, Limit: 1,
+	})
+	if err != nil {
+		return false, fmt.Errorf("read the goal letters of %s: %w", recipient, err)
+	}
+	return len(letters) > 0, nil
 }
 
 // armRedelivery arms the one redelivery timer for due unless it is already

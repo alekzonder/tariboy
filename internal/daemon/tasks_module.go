@@ -9,6 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -42,6 +43,10 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
+	// The notification publisher and the Goal reconciler send as the module
+	// from now on; until the module API listens, their calls find it
+	// unreachable and are repeated.
+	tk.mailroom.bind(modkit.NewClient(env.DaemonSocket, env.Token))
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -87,6 +92,57 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		proc.onTasksModule(env)
 	}
 	return stop, nil
+}
+
+// lateCore is the module's core client for workers that are built before the
+// module has its token. bind sets it once; until then every call fails with
+// modkit.ErrCoreNotReady, which the workers treat as an unreachable core.
+type lateCore struct {
+	mu   sync.Mutex
+	core modkit.Core
+}
+
+// bind makes the calls reach core.
+func (c *lateCore) bind(core modkit.Core) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.core = core
+}
+
+func (c *lateCore) get() (modkit.Core, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.core == nil {
+		return nil, modkit.ErrCoreNotReady
+	}
+	return c.core, nil
+}
+
+// SendMail implements tasks.Mailroom.
+func (c *lateCore) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	core, err := c.get()
+	if err != nil {
+		return modproto.MailSendResponse{}, err
+	}
+	return core.SendMail(ctx, req)
+}
+
+// CloseMail implements tasks.Mailroom.
+func (c *lateCore) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
+	core, err := c.get()
+	if err != nil {
+		return 0, err
+	}
+	return core.CloseMail(ctx, req)
+}
+
+// Letters implements tasks.Mailroom.
+func (c *lateCore) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]modproto.Letter, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.Letters(ctx, q)
 }
 
 // taskUsage reads the AI usage per task and agent for tasks.activity from the

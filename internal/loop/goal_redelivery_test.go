@@ -10,6 +10,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/taskgoal"
@@ -45,12 +47,15 @@ func (g *goalLoop) advance(d time.Duration) {
 	g.now = g.now.Add(d)
 }
 
-// wakingSender wakes the engine for each letter, as mail does for the
-// daemon's agents.
-type wakingSender struct{ g *goalLoop }
+// wakingSender sends through the real module API as the tasks module and
+// wakes the engine for each letter, as mail does for the daemon's agents.
+type wakingSender struct {
+	tasks.Mailroom
+	g *goalLoop
+}
 
-func (s wakingSender) Send(l mail.Letter) ([]mail.Letter, error) {
-	out, err := s.g.mail.Send(l)
+func (s wakingSender) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	out, err := s.Mailroom.SendMail(ctx, req)
 	if err == nil {
 		s.g.engine.Wake(WakeMessage)
 	}
@@ -108,8 +113,9 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	}
 	g.mail = mail.New(g.st, g.clock, agentStoreDirectory{g.as})
 	g.goal = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: g.st, Mail: wakingSender{g}, Clock: g.clock,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: g.st, Mail: wakingSender{Mailroom: moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity()), g: g},
+		Clock: g.clock,
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AfterFunc: func(d time.Duration, _ func()) taskgoal.Stopper {
 			g.mu.Lock()
 			defer g.mu.Unlock()
