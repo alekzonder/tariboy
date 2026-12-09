@@ -116,3 +116,30 @@ func TestMailKindRuleFollowsEnabledModules(t *testing.T) {
 		t.Fatal("no rule after Enable")
 	}
 }
+
+// TestInspectShowsOnlyTheMailFlags: the inspect view of a module that owns
+// kinds and schemes carries the send and receive flags of its mail section
+// and nothing else (plugin.inspect returns PluginMail, which has only those).
+func TestInspectShowsOnlyTheMailFlags(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, func(c *HostConfig) { c.Runner = nameRunner{} })
+	if _, err := h.Install(writeModuleSource(t, kindModuleJSON("mod", "1.0.0", "ticket.question", "tickets"))); err != nil {
+		t.Fatal(err)
+	}
+	embedded := embeddedKindManifest()
+	if _, err := h.AddEmbedded(embedded); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]map[string]any{
+		"mod":  {"send": true, "receive": false},
+		"demo": {"send": embedded.Mail.Send, "receive": embedded.Mail.Receive},
+	} {
+		view, err := h.Inspect(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(view["mail"], want) {
+			t.Errorf("Inspect(%s)[mail] = %#v, want %#v", name, view["mail"], want)
+		}
+	}
+}

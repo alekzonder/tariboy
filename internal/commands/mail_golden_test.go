@@ -9,6 +9,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -43,6 +45,7 @@ func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
 	t.Helper()
 	s := storetest.Open(t)
 	m := mail.New(s, steppingClock(), storedir.New(s, "customer"))
+	m.SetKindRules(manifestKindRules(tasksmodule.Manifest("0.0.0").Mail.Kinds))
 	c := &registry.Ctx{Store: s, Mail: m, Operator: "customer"}
 	as := agent.NewStore(s)
 	for _, name := range []string{"worker", "other"} {
@@ -70,6 +73,19 @@ func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
 		t.Fatal(err)
 	}
 	return c, ids
+}
+
+// manifestKindRules answers for the mail kinds of a module manifest, as the
+// plugin host does for the embedded tasks module.
+type manifestKindRules []modproto.MailKind
+
+func (r manifestKindRules) MailKindRule(kind string) (modproto.MailKind, bool) {
+	for _, k := range r {
+		if k.Kind == kind {
+			return k, true
+		}
+	}
+	return modproto.MailKind{}, false
 }
 
 type mailGoldenCall struct {

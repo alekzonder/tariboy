@@ -111,6 +111,7 @@ func TestReplyByNonRecipientForbidden(t *testing.T) {
 func TestReplyToTaskQuestionRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.m.SetKindRules(taskRules())
 	q := f.sendOne(t, mail.Letter{From: "agent:alice", To: "user:customer", Kind: "task.question", Body: "which db?",
 		NeedsReply: true, Data: map[string]any{"task_key": "OPS-7"}})
 	_, _, err := f.m.Reply(mail.ReplyRequest{As: "user:customer", ID: q.ID, Text: "postgres"})

@@ -15,7 +15,8 @@ import (
 // the same transaction it closes the letter with answer_id and cancels the
 // letter's deadline. A reply to a closed letter is recorded and reopens
 // nothing; closed reports whether this reply closed the letter. A reply to a
-// task.question is refused with answer_on_task: the answer belongs on the task.
+// letter whose kind a module declares with a refusal (a task.question: the
+// answer belongs on the task) is refused with that rule's error (RefusalFor).
 // A reply to a sender that no longer exists is stored closed.
 func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 	if strings.TrimSpace(r.Text) == "" {
@@ -28,10 +29,8 @@ func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 	if orig.To != r.As {
 		return Letter{}, false, errForbidden(r.As, r.ID)
 	}
-	if orig.Kind == KindTaskQuestion {
-		key, _ := orig.Data["task_key"].(string)
-		return Letter{}, false, newError(http.StatusConflict, "answer_on_task",
-			"letter %s is a task question; answer it on the task: ttasks comment %s \"<answer>\"", r.ID, key)
+	if err := m.RefusalFor(orig); err != nil {
+		return Letter{}, false, err
 	}
 	reply := Letter{From: r.As, To: orig.From, Subject: replySubject(orig.Subject), Body: r.Text,
 		Kind: KindMessage, NeedsReply: r.Ask, InReplyTo: orig.ID, Data: map[string]any{},

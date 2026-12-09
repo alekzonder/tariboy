@@ -2,11 +2,40 @@ package loop
 
 import (
 	"errors"
+	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
+
+// taskKindRules holds the task.question rule the tasks module declares in its
+// manifest (TestTasksManifestMailKinds pins the manifest's copy).
+type taskKindRules struct{}
+
+func (taskKindRules) MailKindRule(kind string) (modproto.MailKind, bool) {
+	if kind != "task.question" {
+		return modproto.MailKind{}, false
+	}
+	return modproto.MailKind{
+		Kind: "task.question",
+		Reply: &modproto.MailReplyRule{Refuse: &modproto.MailRefusal{
+			Code:    "answer_on_task",
+			Message: `letter {letter.id} is a task question; answer it on the task: ttasks comment {data.task_key} "<answer>"`,
+		}},
+		PromptHint: `answer: ttasks comment {data.task_key} "<answer>"`,
+	}, true
+}
+
+// taskPromptHint is the PromptHint of a mail service with the tasks rules.
+func taskPromptHint(t *testing.T) func(mail.Letter) string {
+	t.Helper()
+	m := newTestMail(storetest.Open(t))
+	m.SetKindRules(taskKindRules{})
+	return m.PromptHint
+}
 
 // testDirectory knows a fixed set of agents, the customer "customer" and
 // nothing else; inboxes have no cap.

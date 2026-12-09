@@ -1336,10 +1336,17 @@ func (h *Host) Inspect(name string) (map[string]any, error) {
 	return map[string]any{
 		"name": rec.Name, "version": rec.Version, "types": rec.Types,
 		"protocol_version": rec.ProtocolVersion, "exec": rec.Exec, "source_path": rec.SourcePath,
-		"mail": rec.Mail, "enabled": rec.Enabled, "state": state,
+		"mail": inspectMail(rec.Mail), "enabled": rec.Enabled, "state": state,
 		"installed_at": rec.InstalledAt, "socket": h.SocketPath(name),
 		"bundled": rec.Bundled, "permissions": permissions, "capabilities": capabilities,
 	}, nil
+}
+
+// inspectMail is the mail section of the Inspect view: the send and receive
+// flags, the fields plugin.inspect answers with. Senders, kinds and address
+// schemes stay in the manifest.
+func inspectMail(m MailCaps) map[string]any {
+	return map[string]any{"send": m.Send, "receive": m.Receive}
 }
 
 func (h *Host) Logs(name string, tail int) ([]string, error) {

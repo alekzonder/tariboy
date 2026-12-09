@@ -151,6 +151,46 @@ func TestDaemonServesTasksWithModulesOff(t *testing.T) {
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 }
 
+// TestReplyToATaskQuestionFollowsTheTasksManifest replies to a task.question
+// through the operator API: the mail service refuses it with the rule the
+// embedded tasks module's manifest declares.
+func TestReplyToATaskQuestionFollowsTheTasksManifest(t *testing.T) {
+	t.Parallel()
+	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	d.createAgent(t, "worker", "")
+	code, body := unixCall(t, d.p.Socket(), "POST", "/api/mail",
+		`{"as":"agent:worker","to":["user:customer"],"kind":"task.question","subject":"Question on DEV-1","text":"Which database?","data":{"task_key":"DEV-1"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("send = %d %s", code, body)
+	}
+	var sent struct {
+		Result struct {
+			Letters []struct {
+				ID string `json:"id"`
+			} `json:"letters"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &sent); err != nil || len(sent.Result.Letters) != 1 {
+		t.Fatalf("send = %s: %v", body, err)
+	}
+	id := sent.Result.Letters[0].ID
+	code, body = unixCall(t, d.p.Socket(), "POST", "/api/mail/"+id+"/reply", `{"text":"postgres"}`)
+	var refused struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &refused); err != nil {
+		t.Fatalf("reply = %d %s: %v", code, body, err)
+	}
+	want := "letter " + id + ` is a task question; answer it on the task: ttasks comment DEV-1 "<answer>"`
+	if code != http.StatusConflict || refused.Error.Code != "answer_on_task" || refused.Error.Message != want {
+		t.Fatalf("reply = %d %s, want 409 answer_on_task %q", code, body, want)
+	}
+}
+
 // TestTasksStreamWorksThroughTheOperatorAPI dials the task event stream on the
 // daemon's socket and sees the hint of a task created afterwards.
 func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T) {

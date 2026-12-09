@@ -131,6 +131,24 @@ func TestRunServesOnlyTheGoalLettersAndWakesForTheRest(t *testing.T) {
 	}
 }
 
+// TestRunWritesThePromptHintOfALetterKind: the runner writes the hint its
+// PromptHint gives under a letter, and none without the function.
+func TestRunWritesThePromptHintOfALetterKind(t *testing.T) {
+	t.Parallel()
+	const hint = "\n  answer: ttasks comment DEV-9 \"<answer>\"\n  which db?"
+	for _, withHint := range []bool{true, false} {
+		f, run := newTaskLetterRunner(t, tasks.Task{}, false)
+		if withHint {
+			f.r.cfg.PromptHint = taskPromptHint(t)
+		}
+		f.send(t, mail.Letter{Kind: "task.question", Body: "which db?", NeedsReply: true, Data: map[string]any{"task_key": "DEV-9"}})
+		prompt := run()
+		if got := strings.Contains(prompt, hint); got != withHint {
+			t.Fatalf("with hint %v: prompt has the hint %v:\n%s", withHint, got, prompt)
+		}
+	}
+}
+
 // TestRunAttributesALetterTaskThatIsNoGoal: no Goal, a task.question about
 // DEV-p6z4 that the agent cannot take as a Goal (it is in a customer status).
 // The iteration is a request iteration about DEV-p6z4, and the proxy spends on

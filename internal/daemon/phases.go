@@ -540,6 +540,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	})
 	// A letter to plugin:<name> wakes that plugin's inbox drainer.
 	c.mail.SetPluginWakeHook(pl.host.WakePlugins)
+	c.mail.SetKindRules(pl.host)
 	return pl
 }
 
@@ -639,6 +640,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		IterationCompleted:    tk.goalIterationCompleted,
 		RecordIterationEnd:    tk.service.RecordIterationEnd,
 		CloseStaleTaskLetters: tk.service.CloseStaleTaskLetters,
+		PromptHint:            c.mail.PromptHint,
 		CurrentGoal:           tk.goalStore.Current,
 		GoalCandidate:         tk.goalStore.Candidate,
 		WorkflowGoals:         loop.TaskWorkflowGoals{Tasks: tk.service, Images: tk.workflowImages.Store, Log: log},
