@@ -169,6 +169,19 @@ func (c *scriptsCore) MailPosition(context.Context) (int64, error) {
 	return 0, errors.New("scriptsCore: MailPosition is not used")
 }
 
+// The AI calls are not used by the scripts module.
+func (c *scriptsCore) SetAILimits(context.Context, []modproto.AILimit) (int, error) {
+	return 0, errors.New("scriptsCore: SetAILimits is not used")
+}
+
+func (c *scriptsCore) AIUsageSum(context.Context, string, []modproto.AIUsageSet) (map[string]float64, error) {
+	return nil, errors.New("scriptsCore: AIUsageSum is not used")
+}
+
+func (c *scriptsCore) AIUsageByLabel(context.Context, modproto.AIUsageQuery) ([]modproto.AIUsageRow, error) {
+	return nil, errors.New("scriptsCore: AIUsageByLabel is not used")
+}
+
 func (c *scriptsCore) Agents(context.Context) ([]modproto.AgentView, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

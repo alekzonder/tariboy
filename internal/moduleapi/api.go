@@ -58,7 +58,10 @@ type Config struct {
 	// mail/send refuses a kind another module or the core owns. Nil lets
 	// every kind pass.
 	KindOwner func(kind string) (string, bool)
-	Log       *slog.Logger
+	// AI serves the ai/limits and ai/usage routes; the daemon fills it with
+	// the AI limits store and the AI proxy's request log.
+	AI  AI
+	Log *slog.Logger
 }
 
 // API serves /api/module/v1/.
@@ -130,6 +133,13 @@ var handoverQuery = []queryParam{
 	{"limit", "integer", "Most rows to return, 1 to 5000; default 1000."},
 }
 
+var aiUsageQuery = []queryParam{
+	{"label", "string", "The lease label to group by; required, and only task_id is accepted."},
+	{"agent", "string", "Keep the requests of one agent."},
+	{"since", "string", "Inclusive lower bound of the request time, in the stored time format."},
+	{"until", "string", "Exclusive upper bound of the request time, in the stored time format."},
+}
+
 // routes is the route table of module API version 1.
 var routes = []route{
 	{method: http.MethodPost, path: "mail/send", permission: modproto.PermMailSend,
@@ -165,6 +175,15 @@ var routes = []route{
 	{method: http.MethodPost, path: "agents/{name}/runtime", permission: modproto.PermAgentsRuntime,
 		summary: "Get the launch environment of an agent", operation: "agents.runtime",
 		handler: (*API).agentRuntime, request: modproto.RuntimeRequest{}, result: modproto.RuntimeResponse{}},
+	{method: http.MethodPut, path: "ai/limits", permission: modproto.PermAILimits,
+		summary: "Replace the module's AI spending limits", operation: "ai.limits.set",
+		handler: (*API).putAILimits, request: modproto.AILimitsRequest{}, result: modproto.AILimitsResponse{}},
+	{method: http.MethodPost, path: "ai/usage/sum", permission: modproto.PermAIUsage,
+		summary: "Sum the AI spending of sets of label values", operation: "ai.usage.sum",
+		handler: (*API).postAIUsageSum, request: modproto.AIUsageSumRequest{}, result: modproto.AIUsageSumResponse{}},
+	{method: http.MethodGet, path: "ai/usage/by-label", permission: modproto.PermAIUsage,
+		summary: "Read the AI work per label value and agent", operation: "ai.usage.by_label",
+		handler: (*API).getAIUsageByLabel, query: aiUsageQuery, result: modproto.AIUsageByLabelResponse{}},
 	// The handover routes need no permission: the token's legacy tables and
 	// the core's list of tables per module decide.
 	{method: http.MethodGet, path: "handover/{table}",

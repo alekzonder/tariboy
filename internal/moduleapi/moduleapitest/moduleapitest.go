@@ -22,10 +22,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// NewCore serves moduleapi.New with the mail service m and the event log of
-// st on a unix socket under testutil.ShortDir(t) and returns the client of
-// the module id, authenticated with a token minted for id. mail/send applies
-// the kind rule (kindOwner). The server stops when the test ends.
+// NewCore serves moduleapi.New with the mail service m, the event log of st,
+// and the AI limits and AI usage of st on a unix socket under
+// testutil.ShortDir(t) and returns the client of the module id, authenticated
+// with a token minted for id. mail/send applies the kind rule (kindOwner). A
+// test records AI requests with InsertAIRequests on the same st. The server
+// stops when the test ends.
 func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
 	t.Helper()
 	tokens := plugins.NewTokenRegistry(nil)
@@ -34,7 +36,7 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 		t.Fatal(err)
 	}
 	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
-		KindOwner: kindOwner(id), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {

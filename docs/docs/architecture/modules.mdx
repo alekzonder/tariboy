@@ -170,7 +170,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`. See [Permissions](#permissions). |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:` or `-` (the tasks module keeps `task-goal:` and the outbox key `tn-<hex>`). Needs `mail.send`. Core modules only. |
@@ -630,7 +630,7 @@ operator API.
 | No token, or a token that is not live | `401 unauthorized` |
 | The token belongs to a protocol 1 plugin, or the manifest lacks the route's permission | `403 forbidden` |
 | Unknown route or method | `404 not_found` |
-| Body larger than 1 MiB | `413 too_large` |
+| Body larger than 1 MiB (16 MiB for `PUT ai/limits`, 4 MiB for `PUT mail/addresses`) | `413 too_large` |
 | Body that is not valid JSON | `400 bad_json` |
 
 A token is valid only for one life of the module process. It is revoked when
@@ -651,6 +651,9 @@ the process ends.
 | `GET agents/{name}` | `agents.read` | — | `{name, enabled, group, image}` |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
+| `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
+| `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
+| `GET ai/usage/by-label` | `ai.usage` | Query `label` (only `task_id`), `agent`, `since`, `until` | `{rows}` of `{value, agent, iterations, requests, tokens, cost_usd, first_ts, last_ts}` |
 | `GET handover/{table}` | — | Query `after`, `limit` | `{rows, done, next, more}` |
 | `POST handover/{table}/done` | — | — | `{rows: [], done: true, next: 0, more: false}` |
 
@@ -827,6 +830,8 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `agents.read` | The agent list and one agent, read-only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `events.read` | The event log, limited to the types in `events` |
+| `ai.limits` | Replacing the module's AI spending limits. Core modules only |
+| `ai.usage` | Reading the AI spending per label value. Core modules only |
 
 The core checks the permission on every module API call and shows a module's
 permissions and capabilities in `tariboy plugin inspect` and
