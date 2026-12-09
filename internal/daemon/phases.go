@@ -285,7 +285,9 @@ type taskParts struct {
 	goalStore *taskgoal.Store
 	// mailroom is the tasks module's client of the module API the publisher,
 	// the Goal reconciler and the task service send, close and read mail
-	// through; startTasksModule binds it once the module has its token.
+	// through, and the task service registers its budgets as AI limits
+	// through (its Ledger); startTasksModule binds it once the module has
+	// its token.
 	mailroom *lateCore
 	// dispatch wakes the workflow dispatcher.
 	dispatch               *workflowIngressSignal
@@ -328,6 +330,11 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// The task queues are addresses of the module: the publisher registers
 	// them all when it starts and again after a registration failed.
 	publisher.SetQueueAddresses(taskService)
+	// The task budgets are AI limits of the core the module registers: the
+	// publisher sends the set when it starts, after the queue addresses (the
+	// ready report waits for both), and on each pass after a change marked it.
+	taskService.SetLedger(mailroom)
+	publisher.SetLimits(taskService)
 	taskService.SetOutboxSignal(publisher.Signal)
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
 		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
@@ -983,7 +990,8 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 // ends or a server fails. On both paths every server is shut down and its
 // goroutine awaited before the workers, the manager and the store stop. It
 // reports ready once the listeners serve and the task queues are registered
-// as mail addresses (queuesSynced), so a letter to a queue is accepted from
+// as mail addresses and the task budgets as AI limits (queuesSynced), so a
+// letter to a queue is accepted and a budget is a limit of the core from
 // then on; a registration that has not ended within queueAddressesReadyWait
 // does not hold the report longer.
 func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts,

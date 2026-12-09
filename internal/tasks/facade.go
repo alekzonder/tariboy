@@ -65,10 +65,17 @@ type core struct {
 	// syncs them all.
 	queueAddressesMu    sync.Mutex
 	queueAddressesStale atomic.Bool
-	workflowResolver    WorkflowResolver
-	runBaseDir          string
-	globalEnv           func() ([]string, error)
-	log                 *slog.Logger
+	// ledger is the AI accounting of the core the budgets are registered
+	// with. limitsChanged is set by a commit that may have changed the set of
+	// limits and starts set; limitsMu orders the syncs, so an older set is
+	// never sent after a newer one (SyncBudgetLimits).
+	ledger           Ledger
+	limitsMu         sync.Mutex
+	limitsChanged    atomic.Bool
+	workflowResolver WorkflowResolver
+	runBaseDir       string
+	globalEnv        func() ([]string, error)
+	log              *slog.Logger
 
 	taskSvc *TaskService
 	engine  *WorkflowEngine
@@ -82,6 +89,7 @@ func NewService(db *sql.DB, customer string, clock func() time.Time) *Service {
 	}
 	c := &core{db: db, customer: strings.TrimPrefix(strings.TrimSpace(customer), "user:"), clock: clock,
 		mailStartWait: mailStartWait}
+	c.limitsChanged.Store(true)
 	c.taskSvc, c.engine, c.runs, c.admin = &TaskService{c}, &WorkflowEngine{core: c}, &RunService{c}, &Admin{c}
 	return &Service{core: c, TaskService: c.taskSvc, WorkflowEngine: c.engine, RunService: c.runs, Admin: c.admin}
 }

@@ -164,6 +164,9 @@ func (s *TaskService) UpdateTask(ctx context.Context, actor Actor, key string, i
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	if task.BudgetUSD != previousBudget {
+		s.markLimitsChanged()
+	}
 	s.signal()
 	task.Access = "write"
 	return task, nil

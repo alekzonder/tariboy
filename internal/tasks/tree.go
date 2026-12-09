@@ -59,6 +59,7 @@ func (s *TaskService) MoveTask(ctx context.Context, actor Actor, key string, in 
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
+	s.markLimitsChanged()
 	s.signal()
 	moved, err := taskByKey(ctx, s.db, task.Key)
 	if err == nil {

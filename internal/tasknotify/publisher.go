@@ -39,6 +39,12 @@ type QueueAddresses interface {
 	RepairQueueAddresses(ctx context.Context) error
 }
 
+// Limits registers the task budgets as AI limits of the core:
+// tasks.Service.
+type Limits interface {
+	SyncBudgetLimits(ctx context.Context) error
+}
+
 type Publisher struct {
 	db        *sql.DB
 	mail      tasks.Mailroom
@@ -46,10 +52,11 @@ type Publisher struct {
 	log       *slog.Logger
 	closer    Closer
 	addresses QueueAddresses
+	limits    Limits
 	// afterCloses runs after a pass ran at least one close intent.
 	afterCloses func()
-	// synced is closed once Run's start-up sync of the queue addresses has
-	// ended, whatever its result.
+	// synced is closed once Run's start-up sync of the queue addresses and
+	// the budget limits has ended, whatever its result.
 	synced chan struct{}
 	// wake makes Run pass at once; a buffer of one keeps Signal from
 	// blocking and folds signals that arrive during a pass into one.
@@ -73,8 +80,14 @@ func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.
 // once at start, and each pass repairs them when a registration failed.
 func (p *Publisher) SetQueueAddresses(a QueueAddresses) { p.addresses = a }
 
+// SetLimits sets what registers the task budgets as AI limits of the core:
+// Run syncs them at start, after the queue addresses, and each pass syncs
+// them when a change marked them.
+func (p *Publisher) SetLimits(l Limits) { p.limits = l }
+
 // QueueAddressesSynced is closed once Run's start-up sync of the queue
-// addresses has ended, also when it failed or there is nothing to sync.
+// addresses and then of the budget limits has ended, also when it failed or
+// there is nothing to sync.
 func (p *Publisher) QueueAddressesSynced() <-chan struct{} { return p.synced }
 
 // SetCloser sets what runs the close intents of Tasks after the sends of
@@ -105,17 +118,29 @@ type outboxRow struct {
 }
 
 // Flush is one pass: it registers the queue addresses again when a
-// registration failed, sends the due notifications, then runs the due close
-// intents, in this order and in this goroutine. A question an answer marked
-// sent while this pass was sending it is a letter by the time the close
-// intent of that answer runs, so the intent closes it. A pass that ran a
-// close intent calls afterCloses. A core that cannot be reached leaves the
-// addresses to the next pass without an error.
+// registration failed, syncs the budget limits when a change marked them,
+// sends the due notifications, then runs the due close intents, in this
+// order and in this goroutine. A question an answer marked sent while this
+// pass was sending it is a letter by the time the close intent of that
+// answer runs, so the intent closes it. A pass that ran a close intent calls
+// afterCloses. A core that cannot be reached leaves the addresses to the
+// next pass without an error, and ends the pass at the limits: the sends and
+// closes would not reach it either. A set of limits the core refuses is in
+// the pass's error, which Run logs at Warn, and the pass goes on.
 func (p *Publisher) Flush(ctx context.Context) error {
 	var err error
 	if p.addresses != nil {
 		if addrErr := p.addresses.RepairQueueAddresses(ctx); addrErr != nil && !tasks.MailUnreachable(addrErr) {
 			err = fmt.Errorf("repair queue addresses: %w", addrErr)
+		}
+	}
+	if p.limits != nil {
+		limErr := p.limits.SyncBudgetLimits(ctx)
+		if tasks.MailUnreachable(limErr) {
+			return err
+		}
+		if limErr != nil {
+			err = errors.Join(err, fmt.Errorf("sync budget limits: %w", limErr))
 		}
 	}
 	err = errors.Join(err, p.flushNotifications(ctx))
@@ -330,9 +355,10 @@ func notificationSubject(kind, key string) string {
 	return kind + " " + key
 }
 
-// Run registers every queue address, waiting for a core that does not
-// listen yet (the workers start before the module API), then makes a pass at
-// once, then on every tick and every Signal until ctx ends.
+// Run registers every queue address and the budget limits, waiting for a
+// core that does not listen yet (the workers start before the module API),
+// then makes a pass at once, then on every tick and every Signal until ctx
+// ends.
 func (p *Publisher) Run(ctx context.Context) {
 	p.syncQueueAddresses(ctx)
 	tidy.Log(p.log, "task notification flush failed", p.Flush(ctx))
@@ -354,15 +380,22 @@ func (p *Publisher) Run(ctx context.Context) {
 	}
 }
 
-// syncQueueAddresses is Run's start-up sync of the queue addresses. A sync
-// that fails leaves them stale, so the next pass repairs them.
+// syncQueueAddresses is Run's start-up step: it syncs the queue addresses,
+// then the budget limits, each waiting for a core that does not listen yet.
+// A sync that fails leaves its set marked, so a later pass sends it again; a
+// set the core refuses is logged and does not hold the step.
 func (p *Publisher) syncQueueAddresses(ctx context.Context) {
 	defer close(p.synced)
-	if p.addresses == nil {
-		return
+	if p.addresses != nil {
+		err := modkit.WaitForCore(ctx, p.addresses.SyncQueueAddresses)
+		if err != nil && ctx.Err() == nil {
+			p.log.Warn("register the task queue addresses", "err", err)
+		}
 	}
-	err := modkit.WaitForCore(ctx, p.addresses.SyncQueueAddresses)
-	if err != nil && ctx.Err() == nil {
-		p.log.Warn("register the task queue addresses", "err", err)
+	if p.limits != nil {
+		err := modkit.WaitForCore(ctx, p.limits.SyncBudgetLimits)
+		if err != nil && ctx.Err() == nil {
+			p.log.Warn("register the task budgets as AI limits", "err", err)
+		}
 	}
 }

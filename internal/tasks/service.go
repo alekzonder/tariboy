@@ -64,6 +64,11 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 		return Task{}, err
 	}
 	s.runEagerCloses(ctx, eager)
+	if task.ParentKey != "" {
+		// A child adds its key to the limit of every budgeted ancestor; a
+		// new root has no budget and is under none.
+		s.markLimitsChanged()
+	}
 	s.signal()
 	return task, nil
 }
