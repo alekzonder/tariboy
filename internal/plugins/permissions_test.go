@@ -40,3 +40,28 @@ func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) 
 		t.Errorf("ordinary external manifest rejected: %v", err)
 	}
 }
+
+func TestCheckPermissionsMailPermissionsOfCoreModulesOnly(t *testing.T) {
+	t.Parallel()
+	for _, perm := range []string{modproto.PermMailSendAs, modproto.PermMailRead} {
+		m := Manifest{Name: "x", Permissions: []string{modproto.PermMailSend, perm}}
+		err := CheckPermissions(m, false)
+		var ue api.UserError
+		if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden {
+			t.Errorf("%s: error = %#v, want UserError permission_denied 403", perm, err)
+			continue
+		}
+		if !strings.Contains(ue.Msg, perm) {
+			t.Errorf("%s: message %q does not name the permission", perm, ue.Msg)
+		}
+		if err := CheckPermissions(m, true); err != nil {
+			t.Errorf("%s: bundled manifest rejected: %v", perm, err)
+		}
+	}
+	external := Manifest{Name: "x",
+		Permissions: []string{modproto.PermMailSend, modproto.PermMailClose, modproto.PermMailAddresses},
+		Mail:        MailCaps{Kinds: []modproto.MailKind{{Kind: "ticket.opened"}}, AddressSchemes: []string{"tickets"}}}
+	if err := CheckPermissions(external, false); err != nil {
+		t.Errorf("mail.close, mail.addresses, mail.kinds and mail.address_schemes of an external module rejected: %v", err)
+	}
+}

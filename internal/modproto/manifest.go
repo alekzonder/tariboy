@@ -52,6 +52,37 @@ type MailV2 struct {
 	Senders []string `json:"senders"`
 	// LegacyKeyPrefixes are idempotency key prefixes of moved data that stay unprefixed.
 	LegacyKeyPrefixes []string `json:"legacy_key_prefixes,omitempty"`
+	// Kinds are the letter kinds the module owns, with their reply rules.
+	Kinds []MailKind `json:"kinds,omitempty"`
+	// AddressSchemes are the recipient schemes (<scheme>:<name>) the module
+	// registers addresses of.
+	AddressSchemes []string `json:"address_schemes,omitempty"`
+}
+
+// MailKind is one letter kind a module owns.
+type MailKind struct {
+	// Kind is the letter kind, for example "task.question".
+	Kind string `json:"kind"`
+	// Reply is what the core does with a reply to a letter of this kind.
+	Reply *MailReplyRule `json:"reply,omitempty"`
+	// PromptHint is a line the agent prompt shows under a letter of this
+	// kind. It may carry {letter.id} and {data.<name>} placeholders.
+	PromptHint string `json:"prompt_hint,omitempty"`
+}
+
+// MailReplyRule is the rule of a reply to a letter of a kind.
+type MailReplyRule struct {
+	// Refuse makes the core refuse the reply with this error.
+	Refuse *MailRefusal `json:"refuse,omitempty"`
+}
+
+// MailRefusal is the error a refused reply answers with (status 409). Message
+// may carry {letter.id} and {data.<name>} placeholders.
+type MailRefusal struct {
+	// Code is the error code.
+	Code string `json:"code"`
+	// Message is the error message.
+	Message string `json:"message"`
 }
 
 // AgentBin is a client program the module ships for agents.

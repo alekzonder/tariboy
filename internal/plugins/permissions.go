@@ -23,8 +23,16 @@ var CoreMailSenders = []string{
 	"system:workflow",
 }
 
+// CoreMailKinds are the letter kinds the core's own code sends. No module may
+// declare one of them in mail.kinds.
+var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
+
+// CoreAddressSchemes are the recipient schemes the core resolves itself. No
+// module may declare one of them in mail.address_schemes.
+var CoreAddressSchemes = []string{"agent", "group", "plugin", "queue", "system", "user"}
+
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime permission, mail.senders,
+// core may use: the agents.runtime, mail.send_as and mail.read permissions, mail.senders,
 // mail.legacy_key_prefixes, legacy_tables and agent_bins. A bundled manifest
 // passes unless it declares a sender of the core (CoreMailSenders). The error
 // is an api.UserError permission_denied with status 403 that names the field
@@ -42,6 +50,10 @@ func CheckPermissions(m Manifest, bundled bool) error {
 	switch {
 	case m.HasPermission(modproto.PermAgentsRuntime):
 		return permissionDenied(m.Name, "permission "+modproto.PermAgentsRuntime)
+	case m.HasPermission(modproto.PermMailSendAs):
+		return permissionDenied(m.Name, "permission "+modproto.PermMailSendAs)
+	case m.HasPermission(modproto.PermMailRead):
+		return permissionDenied(m.Name, "permission "+modproto.PermMailRead)
 	case len(m.Mail.Senders) > 0:
 		return permissionDenied(m.Name, "mail.senders")
 	case len(m.Mail.LegacyKeyPrefixes) > 0:

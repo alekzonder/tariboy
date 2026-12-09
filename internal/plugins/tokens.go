@@ -21,6 +21,10 @@ type Identity struct {
 	LegacyKeyPrefixes []string
 	Events            []string
 	LegacyTables      []string
+	// Kinds are the letter kinds of mail.kinds; AddressSchemes are
+	// mail.address_schemes.
+	Kinds          []string
+	AddressSchemes []string
 	// Bundled marks a core module shipped with the daemon.
 	Bundled bool
 }

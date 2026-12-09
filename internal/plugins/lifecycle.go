@@ -154,14 +154,21 @@ func (h *Host) packageDir(rec Record) string {
 // record from its plugin.json; a protocol 1 record or an unreadable manifest
 // declares none.
 func (h *Host) moduleDeclarations(rec Record) (permissions, capabilities []string) {
+	m, _ := h.moduleManifest(rec)
+	return m.Permissions, m.Capabilities
+}
+
+// moduleManifest returns the plugin.json of a protocol 2 record; ok is false
+// for a protocol 1 record or an unreadable manifest.
+func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 	if rec.ProtocolVersion != modproto.ProtocolV2 {
-		return nil, nil
+		return Manifest{}, false
 	}
 	m, err := LoadManifest(h.packageDir(rec))
 	if err != nil {
-		return nil, nil
+		return Manifest{}, false
 	}
-	return m.Permissions, m.Capabilities
+	return m, true
 }
 
 // checkInstall runs the install-time checks of a manifest: permissions, the
@@ -214,52 +221,75 @@ func (h *Host) checkNameFree(name string) error {
 }
 
 // checkCapabilities rejects a capability the core provides itself (a built-in
-// capability that is not a module capability) or one another installed plugin
-// already declares.
+// capability that is not a module capability), and a capability, a mail kind
+// or an address scheme that another installed plugin or an embedded module
+// already declares: each has one owner.
 func (h *Host) checkCapabilities(m Manifest) error {
-	if len(m.Capabilities) == 0 {
+	if len(m.Capabilities) == 0 && len(m.Mail.Kinds) == 0 && len(m.Mail.AddressSchemes) == 0 {
 		return nil
-	}
-	conflict := func(format string, args ...any) error {
-		return api.UserError{Code: "capability_conflict", Status: http.StatusConflict, Msg: fmt.Sprintf(format, args...)}
 	}
 	for _, c := range m.Capabilities {
 		if _, builtin := imagecontract.Builtin(c); builtin {
 			if _, module := imagecontract.ModuleCapabilityRoutes[c]; !module {
-				return conflict("module %s declares capability %q, which the core provides", m.Name, c)
+				return capabilityConflict("module %s declares capability %q, which the core provides", m.Name, c)
 			}
 		}
 	}
-	providers, err := h.capabilityProviders()
+	owners, err := h.declaringModules()
 	if err != nil {
 		return err
 	}
-	for _, owner := range slices.Sorted(maps.Keys(providers)) {
+	for _, owner := range slices.Sorted(maps.Keys(owners)) {
 		if owner == m.Name {
 			continue
 		}
-		for _, c := range m.Capabilities {
-			if slices.Contains(providers[owner], c) {
-				return conflict("module %s declares capability %q, which plugin %s already provides", m.Name, c, owner)
+		if err := ownershipConflict(m, owner, owners[owner]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func capabilityConflict(format string, args ...any) error {
+	return api.UserError{Code: "capability_conflict", Status: http.StatusConflict, Msg: fmt.Sprintf(format, args...)}
+}
+
+// ownershipConflict is the capability_conflict error of the first capability,
+// mail kind or address scheme of m that other, the manifest of plugin owner,
+// declares too; nil when they share none.
+func ownershipConflict(m Manifest, owner string, other Manifest) error {
+	for _, set := range []struct {
+		what, verb   string
+		mine, theirs []string
+	}{
+		{"capability", "provides", m.Capabilities, other.Capabilities},
+		{"mail kind", "declares", m.Mail.kindNames(), other.Mail.kindNames()},
+		{"address scheme", "declares", m.Mail.AddressSchemes, other.Mail.AddressSchemes},
+	} {
+		for _, item := range set.mine {
+			if slices.Contains(set.theirs, item) {
+				return capabilityConflict("module %s declares %s %q, which plugin %s already %s", m.Name, set.what, item, owner, set.verb)
 			}
 		}
 	}
 	return nil
 }
 
-// capabilityProviders returns the capabilities each installed plugin and
-// each embedded module declares, by name.
-func (h *Host) capabilityProviders() (map[string][]string, error) {
+// declaringModules returns the manifest of each installed protocol 2 plugin
+// (enabled or not) and each embedded module, by name. An embedded module
+// replaces a record of its name; a protocol 1 record or an unreadable
+// manifest declares nothing.
+func (h *Host) declaringModules() (map[string]Manifest, error) {
 	recs, err := h.cfg.Store.List()
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]string{}
+	out := map[string]Manifest{}
 	for _, rec := range recs {
-		_, out[rec.Name] = h.moduleDeclarations(rec)
+		out[rec.Name], _ = h.moduleManifest(rec)
 	}
 	for _, e := range h.embeddedModules() {
-		out[e.manifest.Name] = e.manifest.Capabilities
+		out[e.manifest.Name] = e.manifest
 	}
 	return out, nil
 }
