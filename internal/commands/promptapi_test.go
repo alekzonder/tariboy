@@ -140,6 +140,7 @@ func TestPromptPreviewV2UsesTemplateWithoutDrainingRuntimeMessages(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
+	c.PrepareIteration = modulePreview(c, taskService, nil)
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt", "layers"), 0o700); err != nil {
 		t.Fatal(err)
@@ -173,8 +174,12 @@ func TestPromptPreviewV2UsesTemplateWithoutDrainingRuntimeMessages(t *testing.T)
 	if strings.Count(prompt, "# Task Processing Order") != 1 || strings.Count(prompt, "## Messages") != 1 {
 		t.Fatalf("messages runtime was not rendered as one group: %q", prompt)
 	}
-	if got, err := as.Get("v2"); err != nil || !strings.HasPrefix(got.CurrentGoalTaskKey, "NOGL-") {
-		t.Fatalf("template-independent goal selected %q, err=%v", got.CurrentGoalTaskKey, err)
+	if !strings.Contains(prompt, "title: Selected independently of template") {
+		t.Fatalf("template-independent goal not shown: %q", prompt)
+	}
+	// The preview shows the Goal and stores nothing.
+	if got, err := as.Get("v2"); err != nil || got.CurrentGoalTaskKey != "" {
+		t.Fatalf("preview stored goal %q, err=%v", got.CurrentGoalTaskKey, err)
 	}
 }
 
@@ -201,6 +206,7 @@ func TestPromptPreviewV2RendersAuthoritativeGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.PrepareIteration = modulePreview(c, taskService, nil)
 
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt"), 0o700); err != nil {
@@ -280,8 +286,9 @@ func TestPromptPreviewStatesIterationMode(t *testing.T) {
 		if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
 			t.Fatal(err)
 		}
+		svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+		c.PrepareIteration = modulePreview(c, svc, nil)
 		if tt.mode != "request" {
-			svc := tasks.NewService(c.Store.DB, "customer", time.Now)
 			ctx := context.Background()
 			if _, err := svc.CreateQueue(ctx, tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "MODE", Name: "Modes"}); err != nil {
 				t.Fatal(err)
@@ -291,7 +298,7 @@ func TestPromptPreviewStatesIterationMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.mode == "workflow" {
-				// No workflow service is wired, so the preview takes the
+				// No workflow image store is wired, so the module takes the
 				// workflow-data fallback; the mode still comes from the row.
 				if _, err := c.Store.DB.Exec(`UPDATE tasks SET workflow_digest = 'd1', workflow_status = 'implement' WHERE id = ?`, task.ID); err != nil {
 					t.Fatal(err)

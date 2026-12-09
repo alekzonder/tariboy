@@ -1,0 +1,233 @@
+package commands
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/taskgoal"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/workflowimage"
+)
+
+// prepareFunc is the type of registry.Ctx.PrepareIteration.
+type prepareFunc = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
+
+// modulePreview answers iteration.prepare with the tasks module's real
+// Preparer over the test's store, as the embedded module does in the daemon.
+// images may be nil.
+func modulePreview(c *registry.Ctx, svc *tasks.Service, images *workflowimage.Store) prepareFunc {
+	p := &tasksmodule.Preparer{Goals: taskgoal.NewStore(c.Store), Tasks: svc}
+	if images != nil {
+		p.Workflow = images
+	}
+	return func(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		resp, err := p.Prepare(ctx, req)
+		return resp, true, err
+	}
+}
+
+// tableRows renders every row of table in rowid order, to compare a table
+// before and after a call.
+func tableRows(t *testing.T, db *sql.DB, table string) string {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "%v\n", vals)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// Review Focus 4: the preview of an agent whose stored Goal is no longer
+// valid shows the Goal the next iteration would get and writes nothing.
+func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "dev", Enabled: true, GoalEnabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	ctx, customer := context.Background(), tasks.CustomerActor("customer")
+	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "STALE", Name: "Stale"}); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "STALE", Title: "Finished work", Assignee: "agent:dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "STALE", Title: "Next work", Assignee: "agent:dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := tasks.StatusDone
+	if _, err := svc.UpdateTask(ctx, customer, finished.Key, tasks.UpdateTaskInput{Status: &done, Revision: finished.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name='dev'`, finished.Key); err != nil {
+		t.Fatal(err)
+	}
+	c.PrepareIteration = modulePreview(c, svc, nil)
+	provisionPromptImage(t, c, "dev", 2)
+
+	var goalKey string
+	readGoalKey := func() string {
+		t.Helper()
+		if err := c.Store.DB.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name='dev'`).Scan(&goalKey); err != nil {
+			t.Fatal(err)
+		}
+		return goalKey
+	}
+	beforeKey := readGoalKey()
+	beforeMail, beforeEvents := tableRows(t, c.Store.DB, "mail"), tableRows(t, c.Store.DB, "task_events")
+
+	res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := res.(AgentPromptPreview).Prompt
+	if !strings.Contains(prompt, "key: "+next.Key+"\ntitle: Next work\n") || strings.Contains(prompt, finished.Key) {
+		t.Fatalf("preview does not show the next Goal %s:\n%s", next.Key, prompt)
+	}
+	if got := readGoalKey(); got != beforeKey || got != finished.Key {
+		t.Fatalf("current_goal_task_key = %q, want %q unchanged", got, beforeKey)
+	}
+	if got := tableRows(t, c.Store.DB, "mail"); got != beforeMail {
+		t.Fatalf("mail changed by the preview:\nbefore %s\nafter %s", beforeMail, got)
+	}
+	if got := tableRows(t, c.Store.DB, "task_events"); got != beforeEvents {
+		t.Fatalf("task_events changed by the preview:\nbefore %s\nafter %s", beforeEvents, got)
+	}
+}
+
+// The preview asks the hook for a dry run of the next iteration: no
+// iteration, no letters.
+func TestPromptPreviewAsksTheHookForADryRun(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
+		t.Fatal(err)
+	}
+	provisionPromptImage(t, c, "dev", 2)
+	var got []modproto.IterationPrepareRequest
+	c.PrepareIteration = func(_ context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		got = append(got, req)
+		return modproto.IterationPrepareResponse{
+			Focus: modproto.IterationFocus{Mode: modproto.ModeRequest},
+			Slots: map[string]string{modproto.SlotGoal: "HOOK GOAL"},
+		}, true, nil
+	}
+	res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("hook calls = %d, want 1", len(got))
+	}
+	req := got[0]
+	if req.Agent != "dev" || !req.DryRun || req.Iteration != "" || req.Letters != nil || req.LettersKnown || req.At.IsZero() {
+		t.Fatalf("request = %+v", req)
+	}
+	if prompt := res.(AgentPromptPreview).Prompt; !strings.Contains(prompt, "HOOK GOAL") {
+		t.Fatalf("the hook's Goal slot is not rendered:\n%s", prompt)
+	}
+}
+
+func TestPromptPreviewHookErrorIsTheCommandsError(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
+		t.Fatal(err)
+	}
+	provisionPromptImage(t, c, "dev", 2)
+	boom := errors.New("module tasks hook iteration.prepare: boom")
+	c.PrepareIteration = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		return modproto.IterationPrepareResponse{}, true, boom
+	}
+	if _, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"}); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want %v", err, boom)
+	}
+}
+
+// Without a provider of the hook, or without the hook at all, the preview
+// renders a request iteration with no Goal.
+func TestPromptPreviewWithoutAProviderRendersRequest(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		hook prepareFunc
+	}{
+		{"no provider", func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+			return modproto.IterationPrepareResponse{Slots: map[string]string{modproto.SlotGoal: "IGNORED"}}, false, nil
+		}},
+		{"no hook", nil},
+	} {
+		c, as, _ := ctxWithStore(t)
+		if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
+			t.Fatal(err)
+		}
+		provisionPromptImage(t, c, "dev", 2)
+		c.PrepareIteration = tt.hook
+		res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		prompt := res.(AgentPromptPreview).Prompt
+		for _, want := range []string{"Iteration mode: `request`.", "No goal selected for this iteration."} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s: missing %q in %s", tt.name, want, prompt)
+			}
+		}
+		if strings.Contains(prompt, "IGNORED") {
+			t.Fatalf("%s: an unhandled answer was rendered: %s", tt.name, prompt)
+		}
+	}
+}
+
+func TestPromptPreviewOfABareAgentDoesNotCallTheHook(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "bare", ImageRef: image.BareRef.String()}); err != nil {
+		t.Fatal(err)
+	}
+	provisionPromptImage(t, c, "bare", 2)
+	c.PrepareIteration = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
+		t.Error("the hook was called for a bare agent")
+		return modproto.IterationPrepareResponse{}, false, nil
+	}
+	res, err := h(t, "prompt.get")(c, registry.Params{"name": "bare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.(AgentPromptPreview).Prompt; got != "" {
+		t.Fatalf("bare preview = %q", got)
+	}
+}

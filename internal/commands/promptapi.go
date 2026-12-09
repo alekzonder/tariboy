@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,8 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/loop"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 )
 
 func contextGet() registry.Command {
@@ -116,14 +117,9 @@ func promptGet() registry.Command {
 			goal := ""
 			mode := loop.IterationModeRequest
 			if a.ImageRef != image.BareRef.String() {
-				task, ok, err := taskgoal.NewStore(c.Store).Current(a.Name, time.Now().UTC())
-				if err != nil {
+				if goal, mode, err = previewGoal(p.Ctx, c, a.Name); err != nil {
 					return nil, err
 				}
-				if ok {
-					goal = loop.RuntimeGoal(p.Ctx, workflowGoals(c), task, a.Name, c.Log)
-				}
-				mode = loop.IterationModeFor(task, ok)
 			}
 			if a.ImageRef == image.BareRef.String() {
 				layers = AgentPromptLayers{}
@@ -186,11 +182,22 @@ func readManifest(path string) (image.Manifest, error) {
 	return man, nil
 }
 
-// workflowGoals is the source of workflow data for the prompt preview; nil
-// when the daemon has no Tasks service, which renders the flexible text.
-func workflowGoals(c *registry.Ctx) loop.WorkflowGoalSource {
-	if c.Tasks == nil {
-		return nil
+// previewGoal asks iteration.prepare for a dry run of the agent's next
+// iteration: the Goal text and the mode it would get, with nothing written.
+// Without a provider of the hook the iteration is a request iteration with
+// no Goal.
+func previewGoal(ctx context.Context, c *registry.Ctx, agent string) (string, loop.IterationMode, error) {
+	if c.PrepareIteration == nil {
+		return "", loop.IterationModeRequest, nil
 	}
-	return loop.TaskWorkflowGoals{Tasks: c.Tasks, Images: c.WorkflowImages, Log: c.Log}
+	resp, handled, err := c.PrepareIteration(ctx, modproto.IterationPrepareRequest{
+		Agent: agent, At: time.Now().UTC(), DryRun: true,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	if !handled {
+		return "", loop.IterationModeRequest, nil
+	}
+	return resp.Slots[modproto.SlotGoal], loop.IterationMode(resp.Focus.Mode), nil
 }

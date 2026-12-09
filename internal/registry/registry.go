@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/backup"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/maintenance"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/retention"
@@ -91,9 +92,13 @@ type Ctx struct {
 	Retention   *retention.RetentionAPI
 	Maintenance *maintenance.Service
 	Tasks       TaskControl
-	// WorkflowImages is the workflow image store; the prompt preview reads
-	// status instructions from it.
+	// WorkflowImages is the workflow image store.
 	WorkflowImages *workflowimage.Store
+	// PrepareIteration calls the hook iteration.prepare
+	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
+	// run. handled is false when no module provides the hook; nil outside the
+	// daemon means no provider.
+	PrepareIteration func(ctx context.Context, req modproto.IterationPrepareRequest) (resp modproto.IterationPrepareResponse, handled bool, err error)
 	// Operations runs image and workflow builds in the background; nil
 	// outside the daemon.
 	Operations *operations.Runner

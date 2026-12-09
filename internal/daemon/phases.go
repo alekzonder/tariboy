@@ -778,7 +778,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Maintenance:    maint,
 		Tasks:          tk.service,
 		WorkflowImages: tk.workflowImages.Store,
-		Operations:     operationRunner,
+		// The prompt preview asks the module of the hook for a dry run.
+		PrepareIteration: pl.host.PrepareIteration,
+		Operations:       operationRunner,
 	}
 	cctx.Onboarding = &onboarding.Service{
 		DB: st, Catalog: stores.New(st, p.Base), Images: &image.Store{Dir: p.ImagesDir()},

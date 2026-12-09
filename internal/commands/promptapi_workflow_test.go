@@ -69,7 +69,7 @@ func TestPromptPreviewShowsTheWorkflowGoalBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Tasks, c.WorkflowImages = svc, images
+	c.PrepareIteration = modulePreview(c, svc, images)
 
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt"), 0o700); err != nil {

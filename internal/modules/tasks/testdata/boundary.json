@@ -27,7 +27,6 @@
   "core_imports": [
     "internal/api -> internal/tasks",
     "internal/api -> internal/workflowimage",
-    "internal/commands -> internal/taskgoal",
     "internal/commands -> internal/tasks",
     "internal/commands -> internal/workflowfile",
     "internal/commands -> internal/workflowimage",
