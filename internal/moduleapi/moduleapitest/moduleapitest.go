@@ -25,7 +25,7 @@ import (
 // st on a unix socket under testutil.ShortDir(t) and returns the client of
 // the module id, authenticated with a token minted for id. The server stops
 // when the test ends.
-func NewCore(t *testing.T, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
+func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
 	t.Helper()
 	tokens := plugins.NewTokenRegistry(nil)
 	tok, err := tokens.Mint(id)
