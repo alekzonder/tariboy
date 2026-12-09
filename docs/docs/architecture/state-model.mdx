@@ -201,6 +201,8 @@ the bookkeeping of the module platform, added by migration `0081_modules.sql`:
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Migration `0084` registered the existing task queues as `queue:<prefix>` of the module `tasks`. |
 | `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` delivered to its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
+| `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
+| `ai_limit_values` | The values of each limit: `module`, `limit_id`, `value` (a task key or old key for the tasks module), with an index on `value` for the check of the AI proxy (migration `0086`). Written and deleted with `ai_limits`. |
 
 The enabled state of a plugin or module stays in `plugins.enabled`; the file
 `<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
@@ -584,6 +586,14 @@ SQLite transaction. The notification publisher sends the letters afterward
 from the durable outbox with a stable idempotency key. The WebSocket is only a delivery
 optimization: `task_events.sequence` is the resume authority and HTTP queries
 remain authoritative. See [Native Tasks](/docs/tasks).
+
+A task budget is not checked against the task tables: the `tasks` module
+registers each budget as a row of `ai_limits` with the keys and old keys of
+the subtree in `ai_limit_values`, and the AI proxy checks those (see
+[Task budgets](/docs/architecture/ai-proxy#task-budgets)). The
+`task_event_cursor` table (migration `0087`), owned by the task service,
+holds `name` and `seq`: where each follower of the module event log stands,
+the last event it handled. The follower `budget` reads `ai.limit.exhausted`.
 
 Queues also own agent pools and queue triggers. Each queue is the mail address
 `queue:<prefix>` of the tasks module; the core delivers its letters in
