@@ -2,8 +2,10 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,8 +20,13 @@ var (
 	stallFinish = time.Date(2026, 7, 31, 12, 5, 0, 0, time.UTC)
 )
 
+// iterationIDs numbers the iterations of iterationEnd: each end it returns is
+// a different iteration, as in a real loop.
+var iterationIDs atomic.Int64
+
 func iterationEnd(agent, key string) IterationEnd {
-	return IterationEnd{Agent: agent, IterationID: "it-1", GoalTaskKey: key, StartedAt: stallStart, FinishedAt: stallFinish}
+	id := fmt.Sprintf("it-%d", iterationIDs.Add(1))
+	return IterationEnd{Agent: agent, IterationID: id, GoalTaskKey: key, StartedAt: stallStart, FinishedAt: stallFinish}
 }
 
 func recordEnd(t *testing.T, svc *Service, end IterationEnd) {
@@ -73,6 +80,38 @@ func TestIdleIterationsPauseAtTheLimit(t *testing.T) {
 	}
 	if n := countEvents(t, svc, task, "workflow.paused"); n != 1 {
 		t.Fatalf("pause events = %d", n)
+	}
+}
+
+// TestAnIterationEndRecordedTwiceCountsOnce: the end of one iteration
+// recorded again (an event delivered twice) counts one idle iteration and
+// pauses the task at the limit once; two iterations count two.
+func TestAnIterationEndRecordedTwiceCountsOnce(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	first := iterationEnd("dev-1", task.Key)
+	recordEnd(t, svc, first)
+	recordEnd(t, svc, first)
+	if got := visitCounters(t, svc, task); got[0] != 1 {
+		t.Fatalf("counters after one iteration recorded twice = %v; want 1 idle", got)
+	}
+	second := iterationEnd("dev-1", task.Key)
+	recordEnd(t, svc, second)
+	if got := visitCounters(t, svc, task); got[0] != 2 {
+		t.Fatalf("counters after two iterations = %v; want 2 idle", got)
+	}
+	third := iterationEnd("dev-1", task.Key)
+	recordEnd(t, svc, third)
+	recordEnd(t, svc, third)
+	stored := storedTask(t, svc, task.Key)
+	if stored.WorkflowPausedReason != PauseIdleIterations {
+		t.Fatalf("stored = %#v; want paused at the limit of 3", stored)
+	}
+	if got := visitCounters(t, svc, task); got[0] != 3 {
+		t.Fatalf("counters = %v; want 3", got)
+	}
+	if n := countEvents(t, svc, task, "workflow.paused"); n != 1 {
+		t.Fatalf("pause events = %d; want 1", n)
 	}
 }
 
