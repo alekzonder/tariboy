@@ -183,7 +183,7 @@ shortened.
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`. |
-| `events` | Event types the module reads: `agent.created`, `agent.removed`. |
+| `events` | Event types the module reads: `agent.created`, `agent.removed`, and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
 | `ui` | Reserved and ignored. |
@@ -843,12 +843,15 @@ module runs under the daemon's account. See
 
 The event log is the table `module_events` in `tariboyd.db`. The core writes an
 event in the same transaction as the change it describes, so an event is never
-lost and never appears without its change.
+lost and never appears without its change. The exception is
+`ai.limit.exhausted`: a refusal changes nothing, and the AI proxy writes the
+event in its own transaction off the request path.
 
 | Type | When | `data` |
 | --- | --- | --- |
 | `agent.created` | An agent is created | `{"name"}` |
 | `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
+| `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
 
 An event has `seq` (increasing), `type`, `agent`, `ts` (UTC, nine fractional
 digits) and `data`.

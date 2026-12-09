@@ -89,7 +89,7 @@ func TestRunShutdownOrder(t *testing.T) {
 		t.Fatalf("Run = %v", err)
 	}
 	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "plugins", "manager", "tasks-module",
-		"ai-proxy-listener", "telemetry", "store", "pidfile"}
+		"ai-proxy-listener", "ai-limit-events", "telemetry", "store", "pidfile"}
 	got := rec.get()
 	if !slices.Equal(got, want) {
 		t.Fatalf("shutdown steps = %v, want %v", got, want)
@@ -105,6 +105,11 @@ func TestRunShutdownOrder(t *testing.T) {
 	}
 	if slices.Index(got, "store") < tasksAt {
 		t.Errorf("the store closes before the tasks module stops: %v", got)
+	}
+	// The events of the proxy's refusals are written off the request path:
+	// their writer closes after the proxy stopped and before the store.
+	if events := slices.Index(got, "ai-limit-events"); events < slices.Index(got, "ai-proxy") || events > slices.Index(got, "store") {
+		t.Errorf("ai-limit-events is not between the proxy stop and the store close: %v", got)
 	}
 }
 

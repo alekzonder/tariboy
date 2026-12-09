@@ -13,6 +13,7 @@ import (
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
@@ -93,6 +94,46 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		proc.onTasksModule(env)
 	}
 	return stop, nil
+}
+
+// followBudgetEvents runs the tasks module's follower of the
+// ai.limit.exhausted events (tasksmodule.FollowBudgetEvents) until ctx ends:
+// a refusal of the AI proxy for a spent task budget pauses or blocks the
+// task. It reads through the module's core client, which startTasksModule
+// bound; until the module API listens, the follower retries.
+func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog.Logger) {
+	core, err := tk.mailroom.get()
+	if err != nil {
+		log.Error("task budget events not followed: the tasks module has no core client", "err", err)
+		return
+	}
+	svc := &budgetEventHandler{Service: tk.service, hook: o.budgetEventHook, log: log}
+	if err := tasksmodule.FollowBudgetEvents(ctx, core, svc); err != nil {
+		log.Error("task budget events not followed", "err", err)
+	}
+}
+
+// budgetEventHandler is the task service the budget follower calls: a failed
+// reaction is logged, and the follower reads the event again.
+type budgetEventHandler struct {
+	*tasks.Service
+	hook func(key string) error
+	log  *slog.Logger
+}
+
+// HandleBudgetExhausted pauses or blocks the task key.
+func (h *budgetEventHandler) HandleBudgetExhausted(ctx context.Context, key string) error {
+	var err error
+	if h.hook != nil {
+		err = h.hook(key)
+	}
+	if err == nil {
+		err = h.Service.HandleBudgetExhausted(ctx, key)
+	}
+	if err != nil {
+		h.log.Warn("task budget exhausted: pause or block failed", "task", key, "err", err)
+	}
+	return err
 }
 
 // lateCore is the module's core client for workers that are built before the

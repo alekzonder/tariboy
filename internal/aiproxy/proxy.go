@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
@@ -72,11 +73,12 @@ type Config struct {
 	Audit  func(agent, kind, dataJSON string)      // Task 9
 	Budget *BudgetCache                            // Task 8
 	Client *http.Client                            // Task 6 (nil = default)
-	// TaskBudget returns the key of the task whose spent limit refuses a
-	// request of the task key. TaskBudgetExhausted is told of each refusal;
-	// it must return at once. Both are optional.
-	TaskBudget          func(taskKey string) (limitKey string, over bool, err error)
-	TaskBudgetExhausted func(taskKey string)
+	// Limits finds the exhausted limit of a lease label value. Nil skips the step.
+	Limits interface {
+		Check(label, value string) (ailimits.Hit, bool, error)
+	}
+	// LimitExhausted is told of each refusal; it returns at once.
+	LimitExhausted func(agent, value string, hit ailimits.Hit)
 }
 
 type Proxy struct {
@@ -121,8 +123,8 @@ func (p *Proxy) middlewares() []Middleware {
 	if p.cfg.Budget != nil {
 		mws = append(mws, p.budget)
 	}
-	if p.cfg.TaskBudget != nil {
-		mws = append(mws, p.taskBudget)
+	if p.cfg.Limits != nil {
+		mws = append(mws, p.limits)
 	}
 	return mws
 }
@@ -177,14 +179,17 @@ func (p *Proxy) budget(next Handler) Handler {
 	}
 }
 
-// taskBudget refuses a request of a task under an exhausted task budget. A
-// failed check lets the request through: a database fault never stops work.
-func (p *Proxy) taskBudget(next Handler) Handler {
+// limits refuses a request whose task_id is a value of an exhausted limit a
+// module registered in the core (a task budget of Tasks): the answer carries
+// the limit's message, the audit event its scope. The value is checked as
+// the lease carries it. A failed check lets the request through: a database
+// fault never stops work.
+func (p *Proxy) limits(next Handler) Handler {
 	return func(ex *Exchange) error {
 		if ex.Attr.TaskID == "" {
 			return next(ex)
 		}
-		limitKey, over, err := p.cfg.TaskBudget(ex.Attr.TaskID)
+		hit, over, err := p.cfg.Limits.Check(limitLabel, ex.Attr.TaskID)
 		if err != nil {
 			p.cfg.Log.Warn("task budget check failed", "task", ex.Attr.TaskID, "err", err)
 			return next(ex)
@@ -196,11 +201,11 @@ func (p *Proxy) taskBudget(next Handler) Handler {
 		if p.cfg.Audit != nil {
 			p.cfg.Audit(ex.Attr.Agent, "budget_block", string(marshalJSON(struct {
 				Scope string `json:"scope"`
-			}{"task:" + limitKey})))
+			}{hit.Scope})))
 		}
-		writeBudgetBlock(ex, "budget exceeded: task "+limitKey)
-		if p.cfg.TaskBudgetExhausted != nil {
-			p.cfg.TaskBudgetExhausted(ex.Attr.TaskID)
+		writeBudgetBlock(ex, hit.Message)
+		if p.cfg.LimitExhausted != nil {
+			p.cfg.LimitExhausted(ex.Attr.Agent, ex.Attr.TaskID, hit)
 		}
 		return nil
 	}

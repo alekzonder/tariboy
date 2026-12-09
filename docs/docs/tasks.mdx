@@ -581,7 +581,9 @@ The spending of a task is the sum of `cost_usd` of every AI request whose
 Before the AI proxy sends a request upstream, it checks the task of the request
 and each of its parents. If the subtree of one of them spent its limit or more,
 the proxy answers 429 with `budget exceeded: task KEY` and records the request
-as `budget_block`. Then the daemon reacts on the task of the request:
+as `budget_block`. Then the `tasks` module reacts on the task of the request,
+when it reads the refusal's event `ai.limit.exhausted`, usually within a
+second (see [Task budgets](/docs/architecture/ai-proxy#task-budgets)):
 
 | Task | Reaction | How the customer lifts it |
 | --- | --- | --- |

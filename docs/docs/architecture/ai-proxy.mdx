@@ -49,20 +49,27 @@ that request. The next accepted request clears it.
 ## Task budgets
 
 A [task budget](/docs/tasks#task-budget) limits the AI spending of a task and
-its subtree. The proxy checks it after the agent and group budgets, on every
-request with a `task_id`. The check reads the database on each request. It
-walks from the task of the request up to its root over `tasks.parent_id`. For
-each task with `budget_usd > 0`, it sums `ai_requests.cost_usd` of the subtree
-and of the old keys in `task_key_aliases`. The index
-`idx_ai_requests_task_cost` (migration `0079`) serves this sum.
+its subtree. The `tasks` module registers each budget as a spending limit of
+the core (`PUT ai/limits` of the [module API](/docs/architecture/modules)): a
+limit over `task_id` whose values are the keys and old keys of the subtree.
+The proxy checks these limits after the agent and group budgets, on every
+request with a `task_id`, with the value as the lease carries it. The check
+reads the database through the read pool on each request: of the limits that
+hold the value, from the one with the fewest values, the first whose values
+spent, rounded to 6 decimals, the limit or more refuses the request. The index
+`idx_ai_requests_task_cost` (migration `0079`) serves the sums.
 
-If one subtree spent its limit or more, the proxy answers 429 with
+The proxy then answers 429 with the limit's message,
 `budget exceeded: task KEY`, in the Connect format for Cursor, and records
-`budget_block`. The audit event `budget_block` has the scope `task:KEY`. Then
-the proxy tells the daemon, which pauses or blocks the task off the request
-path, once at a time for each key. If that reaction fails, the daemon logs it,
-and the next refusal tries again. If the check itself fails, the request goes
-through and the proxy logs a warning.
+`budget_block`. The audit event `budget_block` has the limit's scope,
+`task:KEY`. If the check itself fails, the request goes through and the proxy
+logs a warning.
+
+Each refusal writes the event `ai.limit.exhausted` to the module event log,
+off the request path and at most once for each limit and value in 10 seconds.
+The `tasks` module follows the event with its cursor `budget` and pauses a
+workflow task or blocks a flexible one. If that reaction fails, the module
+reads the event again.
 
 ## Transcript after iteration close
 

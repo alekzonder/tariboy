@@ -183,12 +183,15 @@ func manifest(version string) modproto.Manifest {
 		// the letters of its kinds. Each queue is its address
 		// queue:<prefix> (mail.addresses): the core delivers a letter to it
 		// at POST /deliver. The budget of each task is a spending limit of
-		// the core Tasks registers (ai.limits), and Tasks reads the AI usage
-		// of its tasks (ai.usage).
+		// the core Tasks registers (ai.limits), Tasks reads the AI usage of
+		// its tasks (ai.usage), and it reads the event of a request the AI
+		// proxy refused for a spent limit (events.read), to pause or block
+		// the task.
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
-			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage,
+			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 		},
+		Events:       []string{modproto.EventAILimitExhausted},
 		Capabilities: []string{capability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
