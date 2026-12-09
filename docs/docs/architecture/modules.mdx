@@ -182,7 +182,7 @@ shortened.
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
-| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`. |
+| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`, `iteration.prepare`, `mail.tidy`. `iteration.prepare` and `mail.tidy` are core modules only, and one module provides each. See [Hooks](#hooks). |
 | `events` | Event types the module reads: `agent.created`, `agent.removed`, and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
@@ -844,8 +844,9 @@ fails when it differs from the code. After a change to a route, regenerate it:
 go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi
 ```
 
-The daemon does not serve this document; the hooks are described on this
-page. The version in the path changes only for an incompatible change; a new
+The daemon does not serve this document. The hooks are calls of the core to
+a module, not routes of the module API, so they are not in the snapshot either;
+they are described on this page. The version in the path changes only for an incompatible change; a new
 route or an optional field keeps `v1`.
 
 ## Letters to a module address
@@ -978,6 +979,43 @@ core calls a hook only when the manifest declares it.
 | `agent.export` | Agent backup | `{"agent"}` | `{"data"}`, any JSON | 60 s | The backup fails |
 | `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables"}` | Ignored | 60 s | The restore fails |
 | `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
+| `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `modproto.IterationPrepareRequest` | `modproto.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
+| `mail.tidy` | Before the core counts an agent's open letters to decide whether the letters need an iteration | `{"agent"}` | `{"closed"}` | 10 s | Logged; the check of the letters goes on |
+
+### `iteration.prepare` and `mail.tidy`
+
+Only a module shipped with tariboy (bundled or embedded) may declare either
+hook: `iteration.prepare` decides what an agent works on and can keep its
+iterations from starting. An operator install that declares one is
+`403 permission_denied` naming the hook. Each hook has one provider: a second
+module that declares it is refused at install with `409 capability_conflict`
+naming the hook and the module that provides it, so no rule merges the
+answers of several modules. The provider is the embedded module that declares
+the hook, or else the installed and enabled module that does; a disabled or
+removed module stops being the provider at once. An embedded module provides
+its hooks with `--modules=off` too. When no module provides a hook, the core
+does not call it (`plugins.(*Host).PrepareIteration` and `TidyMail` report it
+as not handled); a provider that is not running is an error.
+
+The request of `iteration.prepare`:
+
+| Field | Meaning |
+| --- | --- |
+| `agent` | The agent whose iteration is prepared. |
+| `iteration` | The id of the iteration; absent in a dry run. |
+| `at` | The moment of preparation (RFC 3339). |
+| `dry_run` | `true` for the prompt preview: no iteration and no letters, and the module changes nothing. |
+| `letters` | The agent's open letters in render order: `id`, `kind`, `from`, `data`. |
+| `letters_known` | `false` when the core could not read the letters, and in a dry run. |
+
+The answer:
+
+| Field | Meaning |
+| --- | --- |
+| `focus` | `{"key", "mode"}`: what the iteration works on. Only the module interprets the key; the mode of an iteration without a focus is `request`. |
+| `letters_by_focus` | `true`: the prompt shows only the letters whose `data.task_key` equals `focus.key` (an empty key selects the letters about no task). `false`: it shows all. |
+| `labels` | `{"task_id", "epic_id"}`, the labels of the iteration's AI lease. |
+| `slots` | Prompt texts by slot: `mode`, the text after the mode name in the mode line, and `goal`, the text of the Goal section. |
 
 ### `module.stop`
 
@@ -1331,7 +1369,8 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
   cannot hold `agents.runtime`, `mail.send_as` or `mail.read`, send as a
-  `system:<component>` sender, or ship agent programs (`agent_bins`).
+  `system:<component>` sender, ship agent programs (`agent_bins`), or declare
+  the hooks `iteration.prepare` and `mail.tidy`.
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
   scheme; only `plugin rm` and the module's own address calls do. When

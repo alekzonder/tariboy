@@ -319,6 +319,13 @@ limit what it gets from the core and what reaches it.
   with `ai.limits`, a core module's included. The tasks module holds all
   three: it registers the task budgets and reacts to their refusals. A module
   replaces only its own limits, and `plugin rm` drops them.
+- **Iteration hooks.** `iteration.prepare` decides what an agent's iteration
+  works on, and a module that fails or does not answer it keeps the agent's
+  iterations from starting; `mail.tidy` closes an agent's letters before the
+  core decides whether they need an iteration. Only a module shipped with
+  tariboy may declare either hook; an operator install that declares one is
+  `403 permission_denied` naming the hook. One module provides each hook: a
+  second module that declares it is `409 capability_conflict`.
 - **Own letter kinds.** A module closes (`mail.close`) and reads
   (`mail.read`) only letters of the kinds its manifest declares in
   `mail.kinds`; a call that names another kind is `403 forbidden`, and a close

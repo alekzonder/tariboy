@@ -8,13 +8,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
-// mailKindSnapshot is the immutable set of kind rules the host answers from.
-// gen orders the rebuilds: a rebuild publishes only over an older snapshot.
+// mailKindSnapshot is the immutable set of kind rules and hook providers the
+// host answers from. gen orders the rebuilds: a rebuild publishes only over an
+// older snapshot.
 type mailKindSnapshot struct {
 	gen   uint64
 	kinds map[string]modproto.MailKind
 	// owners is the module whose rule kinds holds, per kind.
 	owners map[string]string
+	// hooks is the module that provides each one-provider hook
+	// (HookProvider), per hook.
+	hooks map[string]string
 }
 
 // mailKinds is the kind rules of the host: the snapshot MailKindRule reads
@@ -83,8 +87,9 @@ func CheckSendKind(owner func(kind string) (string, bool), role, sender, kind st
 	return fmt.Errorf("%s %s may not send letters of kind %s: it belongs to %s", role, sender, kind, o)
 }
 
-// rebuildMailKinds reads the kind rules of the enabled installed modules and
-// the registered embedded modules again and publishes them. The caller holds
+// rebuildMailKinds reads the kind rules and the one-provider hooks of the
+// enabled installed modules and the registered embedded modules again and
+// publishes them. The caller holds
 // no host lock. A manifest that cannot be read is logged and skipped; a store
 // that cannot be listed keeps the previous snapshot.
 func (h *Host) rebuildMailKinds() {
@@ -97,7 +102,7 @@ func (h *Host) rebuildMailKinds() {
 		h.cfg.Log.Warn("mail kind rules not rebuilt: list modules", "err", err)
 		return
 	}
-	kinds, owners := map[string]modproto.MailKind{}, map[string]string{}
+	kinds, owners, hooks := map[string]modproto.MailKind{}, map[string]string{}, map[string]string{}
 	for _, rec := range recs {
 		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
@@ -112,13 +117,21 @@ func (h *Host) rebuildMailKinds() {
 				kinds[k.Kind], owners[k.Kind] = k, rec.Name
 			}
 		}
+		for _, hook := range oneProviderHooks(m) {
+			if _, taken := hooks[hook]; !taken {
+				hooks[hook] = rec.Name
+			}
+		}
 	}
 	for _, e := range h.embeddedModules() {
 		for _, k := range e.manifest.Mail.Kinds {
 			kinds[k.Kind], owners[k.Kind] = k, e.manifest.Name
 		}
+		for _, hook := range oneProviderHooks(e.manifest) {
+			hooks[hook] = e.manifest.Name
+		}
 	}
-	h.mailKinds.publish(&mailKindSnapshot{gen: gen, kinds: kinds, owners: owners})
+	h.mailKinds.publish(&mailKindSnapshot{gen: gen, kinds: kinds, owners: owners, hooks: hooks})
 }
 
 // publish stores next unless a rebuild that began later already published:

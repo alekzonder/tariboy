@@ -223,11 +223,12 @@ func (h *Host) checkNameFree(name string) error {
 }
 
 // checkCapabilities rejects a capability the core provides itself (a built-in
-// capability that is not a module capability), and a capability, a mail kind
-// or an address scheme that another installed plugin or an embedded module
-// already declares: each has one owner.
+// capability that is not a module capability), and a capability, a mail kind,
+// an address scheme or a one-provider hook (iteration.prepare, mail.tidy) that
+// another installed plugin or an embedded module already declares: each has
+// one owner.
 func (h *Host) checkCapabilities(m Manifest) error {
-	if len(m.Capabilities) == 0 && len(m.Mail.Kinds) == 0 && len(m.Mail.AddressSchemes) == 0 {
+	if len(m.Capabilities) == 0 && len(m.Mail.Kinds) == 0 && len(m.Mail.AddressSchemes) == 0 && len(oneProviderHooks(m)) == 0 {
 		return nil
 	}
 	for _, c := range m.Capabilities {
@@ -257,8 +258,8 @@ func capabilityConflict(format string, args ...any) error {
 }
 
 // ownershipConflict is the capability_conflict error of the first capability,
-// mail kind or address scheme of m that other, the manifest of plugin owner,
-// declares too; nil when they share none.
+// mail kind, address scheme or one-provider hook of m that other, the manifest
+// of plugin owner, declares too; nil when they share none.
 func ownershipConflict(m Manifest, owner string, other Manifest) error {
 	for _, set := range []struct {
 		what, verb   string
@@ -267,6 +268,7 @@ func ownershipConflict(m Manifest, owner string, other Manifest) error {
 		{"capability", "provides", m.Capabilities, other.Capabilities},
 		{"mail kind", "declares", m.Mail.kindNames(), other.Mail.kindNames()},
 		{"address scheme", "declares", m.Mail.AddressSchemes, other.Mail.AddressSchemes},
+		{"hook", "provides", oneProviderHooks(m), other.Hooks},
 	} {
 		for _, item := range set.mine {
 			if slices.Contains(set.theirs, item) {

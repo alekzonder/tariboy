@@ -33,8 +33,8 @@ var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, mail.send_as, mail.read, ai.limits and
-// ai.usage permissions, mail.senders, mail.legacy_key_prefixes, legacy_tables
-// and agent_bins. Any manifest, bundled or not, is refused when it declares a
+// ai.usage permissions, the iteration.prepare and mail.tidy hooks,
+// mail.senders, mail.legacy_key_prefixes, legacy_tables and agent_bins. Any manifest, bundled or not, is refused when it declares a
 // sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
@@ -64,6 +64,10 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermAILimits)
 	case m.HasPermission(modproto.PermAIUsage):
 		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
+	case m.HasHook(modproto.HookIterationPrepare):
+		return permissionDenied(m.Name, "hook "+modproto.HookIterationPrepare)
+	case m.HasHook(modproto.HookMailTidy):
+		return permissionDenied(m.Name, "hook "+modproto.HookMailTidy)
 	case len(m.Mail.Senders) > 0:
 		return permissionDenied(m.Name, "mail.senders")
 	case len(m.Mail.LegacyKeyPrefixes) > 0:

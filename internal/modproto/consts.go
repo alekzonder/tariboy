@@ -65,6 +65,14 @@ const (
 	HookDataSnapshot = "data.snapshot"
 	// HookModuleStop asks the module to stop.
 	HookModuleStop = "module.stop"
+	// HookIterationPrepare asks the module what an iteration works on: its
+	// focus, the letters it renders, the labels of its AI lease and the
+	// prompt slots. Shipped modules only; one module provides it.
+	HookIterationPrepare = "iteration.prepare"
+	// HookMailTidy lets the module close an agent's letters that must not
+	// start an iteration, before the core counts them. Shipped modules only;
+	// one module provides it.
+	HookMailTidy = "mail.tidy"
 )
 
 // HookTimeout is how long the daemon waits for a hook to answer; it bounds

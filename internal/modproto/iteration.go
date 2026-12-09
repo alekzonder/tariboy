@@ -1,0 +1,82 @@
+package modproto
+
+import "time"
+
+// Time limits of the iteration hooks.
+const (
+	// IterationPrepareTimeout is how long the core waits for
+	// iteration.prepare; past it the preparation of the iteration fails.
+	IterationPrepareTimeout = 30 * time.Second
+	// MailTidyTimeout is how long the core waits for mail.tidy; past it the
+	// core logs the error and counts the letters as they are.
+	MailTidyTimeout = 10 * time.Second
+)
+
+// Prompt slots an iteration.prepare answer fills.
+const (
+	SlotMode = "mode" // the text after the mode name in the mode line
+	SlotGoal = "goal" // the text of the Goal section
+)
+
+// ModeRequest is the mode of an iteration without a focus.
+const ModeRequest = "request"
+
+// IterationPrepareRequest is the body of iteration.prepare.
+type IterationPrepareRequest struct {
+	// Agent is the agent whose iteration is prepared.
+	Agent string `json:"agent"`
+	// Iteration is the id of the iteration; empty in a dry run.
+	Iteration string `json:"iteration,omitempty"`
+	// At is the moment of preparation.
+	At time.Time `json:"at"`
+	// DryRun marks a call of the prompt preview: no iteration and no
+	// letters, and the module changes nothing.
+	DryRun bool `json:"dry_run,omitempty"`
+	// Letters are the agent's open letters in render order. LettersKnown is
+	// false when the core could not read them and in a dry run.
+	Letters      []IterationLetter `json:"letters,omitempty"`
+	LettersKnown bool              `json:"letters_known"`
+}
+
+// IterationLetter is one open letter of the agent in IterationPrepareRequest.
+type IterationLetter struct {
+	ID   string         `json:"id"`
+	Kind string         `json:"kind,omitempty"`
+	From string         `json:"from"`
+	Data map[string]any `json:"data,omitempty"`
+}
+
+// IterationFocus is what an iteration works on: a key only the module
+// interprets, and the mode of the iteration.
+type IterationFocus struct {
+	Key  string `json:"key"`
+	Mode string `json:"mode"`
+}
+
+// IterationLabels are the labels of the iteration's AI lease.
+type IterationLabels struct {
+	TaskID string `json:"task_id,omitempty"`
+	EpicID string `json:"epic_id,omitempty"`
+}
+
+// IterationPrepareResponse is the answer of iteration.prepare.
+type IterationPrepareResponse struct {
+	Focus IterationFocus `json:"focus"`
+	// LettersByFocus: render only the letters whose data.task_key equals
+	// Focus.Key ("" selects the letters about no task). False: render all.
+	LettersByFocus bool            `json:"letters_by_focus"`
+	Labels         IterationLabels `json:"labels"`
+	// Slots are the prompt texts by slot name (SlotMode, SlotGoal).
+	Slots map[string]string `json:"slots,omitempty"`
+}
+
+// MailTidyRequest is the body of mail.tidy.
+type MailTidyRequest struct {
+	Agent string `json:"agent"`
+}
+
+// MailTidyResponse is the answer of mail.tidy.
+type MailTidyResponse struct {
+	// Closed is how many letters the module closed.
+	Closed int `json:"closed"`
+}
