@@ -183,16 +183,14 @@ func sentLetter(res modproto.MailSendResponse, err error) (string, error) {
 	return res.Letters[0].ID, nil
 }
 
-// senderRefused reports whether the core refused the sender of a letter:
-// the principal is gone (400 unknown_sender) or the module may not send as
-// it (403 forbidden). The notification then goes from system:tasks.
+// senderRefused reports whether the core refused the sender of a letter
+// because the principal is gone (400 unknown_sender). The notification then
+// goes from system:tasks. A sender the module may not send as (403
+// forbidden) is not replaced: the row backs off, so the misconfiguration
+// shows in last_error and the log.
 func senderRefused(err error) bool {
 	var ce *modkit.CoreError
-	if !errors.As(err, &ce) {
-		return false
-	}
-	return ce.Status == http.StatusBadRequest && ce.Code == "unknown_sender" ||
-		ce.Status == http.StatusForbidden && ce.Code == "forbidden"
+	return errors.As(err, &ce) && ce.Status == http.StatusBadRequest && ce.Code == "unknown_sender"
 }
 
 // coreCode is the error code of an answer of the core, "" for any other

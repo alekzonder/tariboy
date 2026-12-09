@@ -98,18 +98,35 @@ func (r *Reconciler) IterationCompleted(agentName, iterationID string) {
 	r.logFailure(r.Reconcile(context.Background(), agentName, iterationID), "agent", agentName, "iteration", iterationID)
 }
 
-// logFailure logs a failed pass: at debug level when the core could not be
-// reached (a pass runs again in a second), as a warning otherwise.
+// logFailure logs a failed pass: at debug level when every failure of it is
+// an unreachable core (a pass runs again in a second), as a warning
+// otherwise.
 func (r *Reconciler) logFailure(err error, args ...any) {
 	if err == nil {
 		return
 	}
 	args = append(args, "err", err)
-	if modkit.IsUnreachable(err) {
+	if onlyUnreachable(err) {
 		r.log.Debug("task goal reconciliation deferred: core unreachable", args...)
 		return
 	}
 	r.log.Warn("task goal reconciliation failed", args...)
+}
+
+// onlyUnreachable reports whether err is an unreachable core and nothing
+// else: every error a join holds, at any depth, is unreachable. A pass that
+// also failed for another reason is not only deferred.
+func onlyUnreachable(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs := joined.Unwrap()
+		for _, e := range errs {
+			if !onlyUnreachable(e) {
+				return false
+			}
+		}
+		return len(errs) > 0
+	}
+	return modkit.IsUnreachable(err)
 }
 
 // Reconcile selects current goals and sends a Goal letter for each
