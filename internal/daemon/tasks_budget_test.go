@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -290,6 +290,10 @@ func TestBudgetRefusalBlocksAgainAfterAManualUnblock(t *testing.T) {
 	if unblocked.ManualBlockReason != "" {
 		t.Fatalf("unblocked = %+v", unblocked)
 	}
+	// The PATCH answer is not the stored task: read it back.
+	if stored := d.detail(t, task.Key).Task; stored.ManualBlockReason != "" || stored.Blocked {
+		t.Fatalf("stored after the unblock = %+v; want not blocked", stored)
+	}
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		d.mustRefuse(t, task.Key, task.Key)
 		return d.detail(t, task.Key).Task.ManualBlockReason == want
@@ -299,7 +303,7 @@ func TestBudgetRefusalBlocksAgainAfterAManualUnblock(t *testing.T) {
 }
 
 // failingBudgetHook fails the first call of the budget follower's handler
-// and records the keys of every call.
+// as a core that cannot be reached, and records the keys of every call.
 type failingBudgetHook struct {
 	mu   sync.Mutex
 	keys []string
@@ -310,7 +314,7 @@ func (h *failingBudgetHook) call(key string) error {
 	defer h.mu.Unlock()
 	h.keys = append(h.keys, key)
 	if len(h.keys) == 1 {
-		return errors.New("database is locked")
+		return modkit.ErrCoreNotReady
 	}
 	return nil
 }
@@ -322,9 +326,9 @@ func (h *failingBudgetHook) calls() []string {
 }
 
 // TestBudgetEventIsReadAgainAfterAFailedHandler: when the reaction to an
-// ai.limit.exhausted event fails, the follower's cursor stays before it and
-// the same event is handled again, with no second refusal and no second
-// event.
+// ai.limit.exhausted event finds the core unreachable, the follower's cursor
+// stays before it and the same event is handled again, with no second
+// refusal and no second event.
 func TestBudgetEventIsReadAgainAfterAFailedHandler(t *testing.T) {
 	t.Parallel()
 	hook := &failingBudgetHook{}

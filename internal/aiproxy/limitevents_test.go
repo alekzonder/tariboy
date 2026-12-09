@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -172,4 +173,52 @@ func (w *LimitEvents) throttled() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.sent)
+}
+
+// TestLimitEventsGiveUpOnAHeldWriteConnection: a write that cannot get the
+// write connection within the timeout fails like any failed write: it is
+// logged and forgotten, so the next refusal writes it.
+func TestLimitEventsGiveUpOnAHeldWriteConnection(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	log := modevents.New(st)
+	var logs syncLog
+	w := NewLimitEvents(LimitEventsConfig{DB: st.DB, Notify: log.Notify, WriteTimeout: 50 * time.Millisecond,
+		Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	hit := ailimits.Hit{Module: "tasks", ID: "task:1", LimitUSD: 1, SpentUSD: 1}
+	held, err := st.DB.Begin() // the store's only write connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Exhausted("dev", "TASK-a", hit)
+	w.Wait()
+	if err := held.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "event not written") || !strings.Contains(logs.String(), "deadline exceeded") {
+		t.Fatalf("log = %q; want the timed-out write", logs.String())
+	}
+	w.Exhausted("dev", "TASK-a", hit)
+	w.Wait()
+	if events := limitEvents(t, log); len(events) != 1 {
+		t.Fatalf("events after the timed-out write = %+v; want the next refusal's", events)
+	}
+}
+
+// syncLog is a log buffer a writer's goroutine writes and the test reads.
+type syncLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncLog) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncLog) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
