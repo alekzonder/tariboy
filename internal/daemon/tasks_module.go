@@ -108,13 +108,15 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 		return
 	}
 	svc := &budgetEventHandler{Service: tk.service, hook: o.budgetEventHook, log: log}
-	if err := tasksmodule.FollowBudgetEvents(ctx, core, svc); err != nil {
+	if err := tasksmodule.FollowBudgetEvents(ctx, core, svc, log); err != nil {
 		log.Error("task budget events not followed", "err", err)
 	}
 }
 
-// budgetEventHandler is the task service the budget follower calls: a failed
-// reaction is logged, and the follower reads the event again.
+// budgetEventHandler is the task service the budget follower calls. A
+// failed reaction the follower reads again (an unreachable core) is logged
+// here; the follower logs the one it skips. Nothing is logged once ctx
+// ended: the daemon is stopping.
 type budgetEventHandler struct {
 	*tasks.Service
 	hook func(key string) error
@@ -130,8 +132,8 @@ func (h *budgetEventHandler) HandleBudgetExhausted(ctx context.Context, key stri
 	if err == nil {
 		err = h.Service.HandleBudgetExhausted(ctx, key)
 	}
-	if err != nil {
-		h.log.Warn("task budget exhausted: pause or block failed", "task", key, "err", err)
+	if err != nil && ctx.Err() == nil && tasks.MailUnreachable(err) {
+		h.log.Warn("task budget exhausted: pause or block failed; the event is read again", "task", key, "err", err)
 	}
 	return err
 }

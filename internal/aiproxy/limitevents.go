@@ -1,6 +1,7 @@
 package aiproxy
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"log/slog"
@@ -15,6 +16,11 @@ import (
 // LimitEventWindow is how long after an ai.limit.exhausted event of a limit
 // and a value the refusals of that value write no other.
 const LimitEventWindow = 10 * time.Second
+
+// LimitEventWriteTimeout bounds one write of an event, the wait for the
+// write connection included: a write behind a long write transaction gives
+// up and is forgotten, so the daemon's stop never waits for it longer.
+const LimitEventWriteTimeout = 10 * time.Second
 
 // limitLabel is the lease label the proxy checks the limits of.
 const limitLabel = "task_id"
@@ -31,6 +37,9 @@ type LimitEventsConfig struct {
 	Clock func() time.Time
 	// Window is the throttle window; 0 is LimitEventWindow.
 	Window time.Duration
+	// WriteTimeout bounds one write; 0 is LimitEventWriteTimeout. A write
+	// that times out is a failed write.
+	WriteTimeout time.Duration
 	// Log gets the failed writes; nil is slog.Default().
 	Log *slog.Logger
 }
@@ -58,6 +67,9 @@ func NewLimitEvents(cfg LimitEventsConfig) *LimitEvents {
 	}
 	if cfg.Window <= 0 {
 		cfg.Window = LimitEventWindow
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = LimitEventWriteTimeout
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
@@ -116,7 +128,9 @@ func (w *LimitEvents) write(agent, value string, hit ailimits.Hit, at time.Time)
 	if err != nil {
 		return err
 	}
-	tx, err := w.cfg.DB.Begin()
+	ctx, cancel := context.WithTimeout(context.Background(), w.cfg.WriteTimeout)
+	defer cancel()
+	tx, err := w.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

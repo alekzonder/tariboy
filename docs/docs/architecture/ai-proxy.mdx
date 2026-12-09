@@ -68,8 +68,10 @@ logs a warning.
 Each refusal writes the event `ai.limit.exhausted` to the module event log,
 off the request path and at most once for each limit and value in 10 seconds.
 The `tasks` module follows the event with its cursor `budget` and pauses a
-workflow task or blocks a flexible one. If that reaction fails, the module
-reads the event again.
+workflow task or blocks a flexible one. If the core cannot be reached, the
+module reads the event again. Any other failure is logged and the event is
+skipped, so later events still get their reaction; the next refusal of that
+task after the 10 seconds writes a new event.
 
 ## Transcript after iteration close
 

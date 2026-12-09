@@ -3,9 +3,11 @@ package tasksmodule
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // budgetCursor is the name of the budget follower's cursor in the event log.
@@ -25,12 +27,22 @@ type BudgetEvents interface {
 // FollowBudgetEvents reads the ai.limit.exhausted events of the core until
 // ctx ends: for a limit of this module it pauses or blocks the task of the
 // refused request (HandleBudgetExhausted); the event of another module's
-// limit is skipped. The cursor is kept under the name budget. A handler
-// error leaves the cursor, so the event is read again after the backoff of
-// modkit.FollowEvents. An expired cursor goes on from the start of the kept
-// log: an event lost that way is written again by the next refusal after the
-// proxy's throttle. It returns only an error of reading the cursor.
-func FollowBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents) error {
+// limit is skipped. The cursor is kept under the name budget.
+//
+// The event is read again, after the backoff of modkit.FollowEvents, only
+// when the handler did not get to try: ctx ended, or the core could not be
+// reached (tasks.MailUnreachable). Any other handler error is logged once
+// and the cursor goes past the event, so one task whose reaction fails for
+// good does not stop the reactions of the later ones; the next refusal of
+// its value after the proxy's throttle window writes a new event.
+//
+// An expired cursor goes on from the start of the kept log: an event lost
+// that way is written again by the next refusal after the throttle. Such a
+// replay may also block again a task the customer unblocked by hand while
+// it is still over its limit, as the next refusal would.
+//
+// It returns only an error of reading the cursor.
+func FollowBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents, log *slog.Logger) error {
 	load := func() (int64, error) { return svc.EventCursor(budgetCursor) }
 	save := func(seq int64) error { return svc.SaveEventCursor(budgetCursor, seq) }
 	handle := func(e modproto.Event) error {
@@ -38,7 +50,13 @@ func FollowBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents)
 		if !ok || data.Module != Name || data.Value == "" {
 			return nil
 		}
-		return svc.HandleBudgetExhausted(ctx, data.Value)
+		err := svc.HandleBudgetExhausted(ctx, data.Value)
+		if err == nil || ctx.Err() != nil || tasks.MailUnreachable(err) {
+			return err
+		}
+		log.Warn("task budget exhausted: pause or block failed; the next refusal retries",
+			"seq", e.Seq, "value", data.Value, "limit", data.Limit, "err", err)
+		return nil
 	}
 	onExpired := func() error { return nil }
 	return modkit.FollowEvents(ctx, core, budgetEventTypes, load, handle, save, onExpired)
