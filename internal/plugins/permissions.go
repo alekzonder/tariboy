@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
@@ -25,9 +26,10 @@ var CoreMailSenders = []string{
 // declare one of them in mail.kinds.
 var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 
-// CoreAddressSchemes are the recipient schemes the core resolves itself. No
-// module may declare one of them in mail.address_schemes.
-var CoreAddressSchemes = []string{"agent", "group", "plugin", "queue", "system", "user"}
+// CoreAddressSchemes are the recipient schemes the core resolves itself
+// (mail.CoreAddressSchemes, the one list). No module may declare one of them
+// in mail.address_schemes.
+var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, mail.send_as and mail.read permissions, mail.senders,

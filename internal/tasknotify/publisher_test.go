@@ -37,7 +37,6 @@ func (d notifyDirectory) InboxCap(string) (int, error)              { return d.i
 func (d notifyDirectory) CustomerLogin() string                     { return d.login }
 func (notifyDirectory) PluginInstalled(string) (bool, error)        { return false, nil }
 func (notifyDirectory) PluginReceivesMail(string) (bool, error)     { return false, nil }
-func (notifyDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (notifyDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // recordingRoom passes every call to the real core through the module API
@@ -756,5 +755,74 @@ func TestSignalRunsAPassAtOnce(t *testing.T) {
 	f.pub.Signal() // never blocks
 	if !testutil.WaitFor(5*time.Second, func() bool { return len(storedLetters(t, f.st)) == 1 }) {
 		t.Fatalf("no pass after Signal: passes %d", closer.count())
+	}
+}
+
+// fakeQueueAddresses counts the syncs and repairs; a sync fails as an
+// unreachable core while down is above zero, counting down.
+type fakeQueueAddresses struct {
+	mu      sync.Mutex
+	down    int
+	syncs   int
+	repairs int
+}
+
+func (a *fakeQueueAddresses) SyncQueueAddresses(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.syncs++
+	if a.down > 0 {
+		a.down--
+		return modkit.ErrCoreNotReady
+	}
+	return nil
+}
+
+func (a *fakeQueueAddresses) RepairQueueAddresses(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.repairs++
+	return nil
+}
+
+func (a *fakeQueueAddresses) counts() (syncs, repairs int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.syncs, a.repairs
+}
+
+// Run registers every queue once at start, waiting for a core that does not
+// listen yet, and reports it on QueueAddressesSynced; then every pass repairs
+// the addresses a failed registration left stale.
+func TestRunSyncsQueueAddressesAtStartAndRepairsOnEachPass(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	addresses := &fakeQueueAddresses{down: 2}
+	f.pub.SetQueueAddresses(addresses)
+	f.pub.tick = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.pub.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	select {
+	case <-f.pub.QueueAddressesSynced():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start-up sync did not end")
+	}
+	if syncs, _ := addresses.counts(); syncs != 3 {
+		t.Fatalf("syncs = %d; want 3: two unreachable, then the one that succeeds", syncs)
+	}
+	if !testutil.WaitFor(5*time.Second, func() bool { _, repairs := addresses.counts(); return repairs == 1 }) {
+		t.Fatal("the first pass did not repair the addresses")
+	}
+	f.pub.Signal()
+	if !testutil.WaitFor(5*time.Second, func() bool { _, repairs := addresses.counts(); return repairs == 2 }) {
+		t.Fatal("a pass after Signal did not repair the addresses")
 	}
 }

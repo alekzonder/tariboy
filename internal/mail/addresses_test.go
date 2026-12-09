@@ -166,7 +166,7 @@ func TestAddressUnknownForeignScheme(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.m.Send(mail.Letter{From: "agent:alice", To: "ticket:a", Body: "x"})
 	wantCode(t, err, "unknown_recipient")
-	// The queue scheme keeps its own check.
+	// queue is a module's scheme: a queue no module registered is unknown.
 	_, err = f.m.Send(mail.Letter{From: "agent:alice", To: "queue:NOPE", Body: "x"})
 	wantCode(t, err, "unknown_recipient")
 }
@@ -199,5 +199,67 @@ func TestAddressRemoveModule(t *testing.T) {
 	wantCode(t, err, "unknown_recipient")
 	if n, err := f.m.RemoveModule("tickets"); err != nil || n != 0 {
 		t.Fatalf("second remove = %d, %v", n, err)
+	}
+}
+
+// TestAddressRemovedKillsItsUndeliveredLetters: a letter accepted for an
+// address and not delivered yet is marked dead with reason
+// DeadAddressRemoved when the module removes the address, by RemoveAddress
+// or by a SetAddresses that drops it, as RemoveModule does for all of a
+// module's addresses. A delivered letter and a letter to a kept address stay.
+func TestAddressRemovedKillsItsUndeliveredLetters(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if err := f.m.SetAddresses("tickets", []string{"ticket:a", "ticket:b", "ticket:c"}); err != nil {
+		t.Fatal(err)
+	}
+	delivered := f.sendOne(t, mail.Letter{From: "agent:alice", To: "ticket:a", Body: "1"})
+	if err := f.m.MarkDelivered("tickets", delivered.Seq); err != nil {
+		t.Fatal(err)
+	}
+	toA := f.sendOne(t, mail.Letter{From: "agent:alice", To: "ticket:a", Body: "2"})
+	toB := f.sendOne(t, mail.Letter{From: "agent:alice", To: "ticket:b", Body: "3"})
+	toC := f.sendOne(t, mail.Letter{From: "agent:alice", To: "ticket:c", Body: "4"})
+	if err := f.m.RemoveAddress("tickets", "ticket:a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.SetAddresses("tickets", []string{"ticket:c"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []mail.Letter{toA, toB} {
+		if got := f.show(t, "agent:alice", l.ID); got.DeadAt == "" || got.DeadReason != mail.DeadAddressRemoved {
+			t.Fatalf("undelivered letter to %s = %+v; want dead %s", l.To, got, mail.DeadAddressRemoved)
+		}
+	}
+	for _, l := range []mail.Letter{delivered, toC} {
+		if got := f.show(t, "agent:alice", l.ID); got.DeadAt != "" {
+			t.Fatalf("letter to %s = %+v; want not dead", l.To, got)
+		}
+	}
+	if n := f.rec.auditKinds("mail_dead"); n != 2 {
+		t.Fatalf("mail_dead audits = %d; want 2", n)
+	}
+	got, err := f.m.Undelivered("tickets", 50)
+	if err != nil || !reflect.DeepEqual(ids(got), []string{toC.ID}) {
+		t.Fatalf("undelivered = %v, %v; want only the letter to the kept address", ids(got), err)
+	}
+}
+
+// TestModuleAddressPredicate: IsModuleAddress is true for <scheme>:<name>
+// whose scheme is not in CoreAddressSchemes, the one list of the schemes
+// mail resolves itself. queue is a module's scheme.
+func TestModuleAddressPredicate(t *testing.T) {
+	t.Parallel()
+	want := []string{"agent", "group", "plugin", "system", "user"}
+	if !reflect.DeepEqual(mail.CoreAddressSchemes, want) {
+		t.Fatalf("CoreAddressSchemes = %v; want %v", mail.CoreAddressSchemes, want)
+	}
+	for to, module := range map[string]bool{
+		"queue:OPS": true, "ticket:a": true, "agent:alice": false, "group:dev": false,
+		"plugin:telegram": false, "system:goal": false, "user:customer": false, "noscheme": false,
+	} {
+		if got := mail.IsModuleAddress(to); got != module {
+			t.Errorf("IsModuleAddress(%q) = %v; want %v", to, got, module)
+		}
 	}
 }

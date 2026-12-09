@@ -20,7 +20,6 @@ func TestDirectoryReadsTheDaemonTables(t *testing.T) {
 		`INSERT INTO groups(name, lead) VALUES ('dev', 'lead')`,
 		`INSERT INTO groups(name, lead) VALUES ('empty', '')`,
 		`INSERT INTO plugins(name) VALUES ('telegram')`,
-		`INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('OPS', 'Ops', 'x', 'x')`,
 	} {
 		if _, err := st.DB.Exec(q); err != nil {
 			t.Fatal(err)
@@ -38,12 +37,6 @@ func TestDirectoryReadsTheDaemonTables(t *testing.T) {
 	}
 	if ok, _ := d.PluginInstalled("telegram"); !ok {
 		t.Fatal("telegram is installed")
-	}
-	if ok, _ := d.QueueExists("OPS"); !ok {
-		t.Fatal("queue OPS exists")
-	}
-	if ok, _ := d.QueueExists("NOPE"); ok {
-		t.Fatal("queue NOPE does not exist")
 	}
 	if members, ok, err := d.GroupMembers("dev"); err != nil || !ok || len(members) != 1 || members[0] != "lead" {
 		t.Fatalf("dev = %v, %v, %v", members, ok, err)

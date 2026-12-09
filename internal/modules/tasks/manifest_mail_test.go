@@ -46,12 +46,18 @@ func TestTasksManifestMailKinds(t *testing.T) {
 // Tasks sends its letters through the module API: as the causing agent or
 // user (mail.send_as), as its system senders, with the keys it used before
 // the move (legacy prefixes), and it closes and reads letters of its kinds.
+// Its queues are addresses of the scheme queue it registers
+// (mail.addresses).
 func TestTasksManifestMailPermissions(t *testing.T) {
 	t.Parallel()
 	m := Manifest("0.200.0")
-	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead}
+	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
+		modproto.PermMailAddresses}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
+	}
+	if !reflect.DeepEqual(m.Mail.AddressSchemes, []string{"queue"}) {
+		t.Fatalf("address schemes = %v, want [queue]", m.Mail.AddressSchemes)
 	}
 	wantSenders := []string{"system:budget", "system:goal", "system:tasks", "system:workflow"}
 	if !reflect.DeepEqual(m.Mail.Senders, wantSenders) {

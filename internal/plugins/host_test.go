@@ -33,7 +33,6 @@ func (d pluginDirectory) PluginInstalled(name string) (bool, error) {
 func (d pluginDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.PluginInstalled(name)
 }
-func (pluginDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (pluginDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 func newHost(t *testing.T, runner Runner) (*Host, *mail.Mail, *Store) {

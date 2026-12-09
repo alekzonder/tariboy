@@ -506,12 +506,10 @@ func (s *Service) removeOperationLogs(ids []int64) error {
 }
 
 // purgeMail removes closed letters (answered, archived, read or dead) older
-// than cutoff. Open letters, letters to a queue that workflow ingress has
-// not consumed yet and letters to a module address the module has not
-// received yet are never deleted.
+// than cutoff. Open letters and letters to a module address (a task queue is
+// one) the module has not received yet are never deleted.
 func purgeMail(tx *sql.Tx, cutoff string) (int64, error) {
 	r, err := tx.Exec(`DELETE FROM mail WHERE created_at < ? AND (answered_at <> '' OR dead_at <> '')
-		AND NOT `+tasks.WorkflowLetterRetainedSQL+`
 		AND NOT `+mail.UndeliveredSQL, cutoff)
 	if err != nil {
 		return 0, err

@@ -282,9 +282,8 @@ type taskParts struct {
 	// the Goal reconciler and the task service send, close and read mail
 	// through; startTasksModule binds it once the module has its token.
 	mailroom *lateCore
-	// ingress wakes the workflow observation reconciler; dispatch wakes the
-	// workflow dispatcher.
-	ingress, dispatch      *workflowIngressSignal
+	// dispatch wakes the workflow dispatcher.
+	dispatch               *workflowIngressSignal
 	goalSignal             func()
 	goalIterationCompleted func(string, string)
 	images                 *image.Store
@@ -321,6 +320,9 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	taskService.SetMailroom(mailroom)
 	publisher := tasknotify.New(st.DB, mailroom, time.Now, log)
 	publisher.SetCloser(taskService)
+	// The task queues are addresses of the module: the publisher registers
+	// them all when it starts and again after a registration failed.
+	publisher.SetQueueAddresses(taskService)
 	taskService.SetOutboxSignal(publisher.Signal)
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
 		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
@@ -361,7 +363,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		service: taskService, hub: taskHub,
 		publisher: publisher,
 		goal:      goalReconciler, goalStore: taskgoal.NewStore(st), mailroom: mailroom,
-		ingress: newWorkflowIngressSignal(), dispatch: workflowDispatch,
+		dispatch:   workflowDispatch,
 		goalSignal: goalSignal, goalIterationCompleted: goalIterationCompleted,
 		images: imgStore, workflowImages: workflowImages, globalEnv: globalEnv,
 	}, nil
@@ -704,18 +706,15 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 
 	// A letter wakes exactly the agents it was sent to, feeds the mail hint
-	// socket, and a letter to a queue wakes workflow ingress.
+	// socket, and a letter to a module address (a task queue is one) wakes
+	// the delivery to its module.
 	c.mail.SetWakeHook(func(agents []string) { manager.WakeAgents(agents, loop.WakeMessage) })
 	// An instant letter reads the loop state and flags the running iteration.
 	c.mail.SetInstantRuntime(manager)
 	c.mail.SetEventHook(func(h mail.Hint) {
 		c.hub.Emit(events.Event{Agent: mailHintAgent(h), Type: "mail", Time: h.TS,
 			Data: map[string]any{"id": h.ID, "from": h.From, "to": h.To, "kind": h.Kind}})
-		if strings.HasPrefix(h.To, "queue:") && tk.service.WorkflowIngressEnabled() {
-			tk.ingress.Signal()
-		}
-		// A letter to a module address wakes the delivery to its module.
-		if moduleAddress(h.To) {
+		if mail.IsModuleAddress(h.To) {
 			pl.host.WakeAddressDelivery()
 		}
 	})
@@ -893,9 +892,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	wg.Go(func() { tk.publisher.Run(gctx) })
 	wg.Go(func() { tk.goal.Run(gctx) })
 	wg.Go(func() {
-		runWorkflowObservationReconciler(gctx, tk.service, tk.ingress.C(), workflowObservationReconcileInterval, log)
-	})
-	wg.Go(func() {
 		runWorkflowDispatcher(gctx, tk.service, tk.dispatch.C(), workflowDispatchInterval, log)
 	})
 	wg.Go(func() {
@@ -941,6 +937,24 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 }
 
+// queueAddressesReadyWait bounds how long serve holds the ready report for
+// the registration of the task queues: the notification worker registers
+// them through the module API as soon as the listeners serve.
+const queueAddressesReadyWait = 10 * time.Second
+
+// waitQueueAddresses waits until synced is closed, ctx ends or wait passes;
+// the last is logged.
+func waitQueueAddresses(ctx context.Context, synced <-chan struct{}, wait time.Duration, log *slog.Logger) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-synced:
+	case <-ctx.Done():
+	case <-timer.C:
+		log.Warn("task queue addresses not registered yet; reporting ready", "waited", wait)
+	}
+}
+
 // stopAPIServers shuts the API servers down within timeout. It ends the
 // module event long polls first: http.Server.Shutdown does not cancel handler
 // contexts, so a 25 s poll would otherwise hold the stop for the whole
@@ -954,8 +968,13 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 
 // serve binds the API listeners, then serves them and the AI proxy until ctx
 // ends or a server fails. On both paths every server is shut down and its
-// goroutine awaited before the workers, the manager and the store stop.
-func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts, stack *shutdownStack) error {
+// goroutine awaited before the workers, the manager and the store stop. It
+// reports ready once the listeners serve and the task queues are registered
+// as mail addresses (queuesSynced), so a letter to a queue is accepted from
+// then on; a registration that has not ended within queueAddressesReadyWait
+// does not hold the report longer.
+func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts,
+	queuesSynced <-chan struct{}, stack *shutdownStack) error {
 	log, p := proc.log, proc.paths
 	var proxyServe, apiServe sync.WaitGroup
 	stack.push("ai-proxy", func() {
@@ -1044,6 +1063,7 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 		start(&apiServe, "web", serveWeb, func(err error) { errc <- fmt.Errorf("http listener serve: %w", err) })
 		log.Info("http api listening", "addr", o.HTTPAddr)
 	}
+	waitQueueAddresses(ctx, queuesSynced, queueAddressesReadyWait, log)
 	if o.Ready != nil {
 		o.Ready()
 	}

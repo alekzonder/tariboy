@@ -225,6 +225,13 @@ func TestConcurrentAddressPassesNeverMoveTheCursorBack(t *testing.T) {
 	}
 	wg.Wait()
 	f.waitAllDelivered(t)
+	// Concurrent passes may deliver a letter twice, but none is skipped.
+	got := f.got.got()
+	for _, seq := range seqs {
+		if !slices.Contains(got, seq) {
+			t.Fatalf("seq %d was never delivered; delivered %v", seq, got)
+		}
+	}
 	// A late mark of an earlier letter does not move the cursor back.
 	if err := f.mail.MarkDelivered("tickets", seqs[0]); err != nil {
 		t.Fatal(err)

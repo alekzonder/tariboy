@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -31,12 +32,23 @@ type Closer interface {
 	FlushMailCloses(ctx context.Context) (int, error)
 }
 
+// QueueAddresses registers the task queues as mail addresses of the module:
+// tasks.TaskService.
+type QueueAddresses interface {
+	SyncQueueAddresses(ctx context.Context) error
+	RepairQueueAddresses(ctx context.Context) error
+}
+
 type Publisher struct {
-	db     *sql.DB
-	mail   tasks.Mailroom
-	clock  func() time.Time
-	log    *slog.Logger
-	closer Closer
+	db        *sql.DB
+	mail      tasks.Mailroom
+	clock     func() time.Time
+	log       *slog.Logger
+	closer    Closer
+	addresses QueueAddresses
+	// synced is closed once Run's start-up sync of the queue addresses has
+	// ended, whatever its result.
+	synced chan struct{}
 	// wake makes Run pass at once; a buffer of one keeps Signal from
 	// blocking and folds signals that arrive during a pass into one.
 	wake chan struct{}
@@ -51,8 +63,17 @@ func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Publisher{db: db, mail: mailroom, clock: clock, log: log, wake: make(chan struct{}, 1), tick: time.Second}
+	return &Publisher{db: db, mail: mailroom, clock: clock, log: log, wake: make(chan struct{}, 1), tick: time.Second,
+		synced: make(chan struct{})}
 }
+
+// SetQueueAddresses sets what registers the queue addresses: Run syncs them
+// once at start, and each pass repairs them when a registration failed.
+func (p *Publisher) SetQueueAddresses(a QueueAddresses) { p.addresses = a }
+
+// QueueAddressesSynced is closed once Run's start-up sync of the queue
+// addresses has ended, also when it failed or there is nothing to sync.
+func (p *Publisher) QueueAddressesSynced() <-chan struct{} { return p.synced }
 
 // SetCloser sets what runs the close intents of Tasks after the sends of
 // each pass.
@@ -76,12 +97,20 @@ type outboxRow struct {
 	attempt int
 }
 
-// Flush is one pass: it sends the due notifications, then runs the due close
+// Flush is one pass: it registers the queue addresses again when a
+// registration failed, sends the due notifications, then runs the due close
 // intents, in this order and in this goroutine. A question an answer marked
 // sent while this pass was sending it is a letter by the time the close
-// intent of that answer runs, so the intent closes it.
+// intent of that answer runs, so the intent closes it. A core that cannot be
+// reached leaves the addresses to the next pass without an error.
 func (p *Publisher) Flush(ctx context.Context) error {
-	err := p.flushNotifications(ctx)
+	var err error
+	if p.addresses != nil {
+		if addrErr := p.addresses.RepairQueueAddresses(ctx); addrErr != nil && !tasks.MailUnreachable(addrErr) {
+			err = fmt.Errorf("repair queue addresses: %w", addrErr)
+		}
+	}
+	err = errors.Join(err, p.flushNotifications(ctx))
 	if ctx.Err() != nil || p.closer == nil {
 		return err
 	}
@@ -289,9 +318,11 @@ func notificationSubject(kind, key string) string {
 	return kind + " " + key
 }
 
-// Run makes a pass at once, then on every tick and every Signal until ctx
-// ends.
+// Run registers every queue address, waiting for a core that does not
+// listen yet (the workers start before the module API), then makes a pass at
+// once, then on every tick and every Signal until ctx ends.
 func (p *Publisher) Run(ctx context.Context) {
+	p.syncQueueAddresses(ctx)
 	tidy.Log(p.log, "task notification flush failed", p.Flush(ctx))
 	ticker := time.NewTicker(p.tick)
 	defer ticker.Stop()
@@ -308,5 +339,18 @@ func (p *Publisher) Run(ctx context.Context) {
 		if err := p.Flush(ctx); err != nil {
 			p.log.Warn("task notification outbox flush failed", "err", err)
 		}
+	}
+}
+
+// syncQueueAddresses is Run's start-up sync of the queue addresses. A sync
+// that fails leaves them stale, so the next pass repairs them.
+func (p *Publisher) syncQueueAddresses(ctx context.Context) {
+	defer close(p.synced)
+	if p.addresses == nil {
+		return
+	}
+	err := modkit.WaitForCore(ctx, p.addresses.SyncQueueAddresses)
+	if err != nil && ctx.Err() == nil {
+		p.log.Warn("register the task queue addresses", "err", err)
 	}
 }

@@ -27,7 +27,6 @@ func (roundTripDirectory) PluginInstalled(name string) (bool, error) { return na
 func (d roundTripDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.PluginInstalled(name)
 }
-func (roundTripDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (roundTripDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // TestTelegramInboundSendsLetterAndOutboundDelivers: a topic message reaches

@@ -46,7 +46,6 @@ func (testDirectory) InboxCap(string) (int, error)                   { return 0,
 func (testDirectory) CustomerLogin() string                          { return "customer" }
 func (testDirectory) PluginInstalled(string) (bool, error)           { return false, nil }
 func (d testDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
-func (testDirectory) QueueExists(string) (bool, error)               { return false, nil }
 func (testDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 func newTestMail(st *store.Store, agents ...string) *mail.Mail {
@@ -79,5 +78,4 @@ func (agentStoreDirectory) PluginInstalled(string) (bool, error) { return false,
 func (d agentStoreDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.PluginInstalled(name)
 }
-func (agentStoreDirectory) QueueExists(string) (bool, error)            { return false, nil }
 func (agentStoreDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }

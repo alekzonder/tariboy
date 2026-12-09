@@ -31,6 +31,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	m := tasksmodule.New(tasksmodule.Config{
 		Version: version.Version,
 		Control: tk.service,
+		Letters: tk.service,
 		Events:  tk.hub,
 		Usage:   taskUsage(c.st),
 		Log:     proc.log,
@@ -143,6 +144,33 @@ func (c *lateCore) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]
 		return nil, err
 	}
 	return core.Letters(ctx, q)
+}
+
+// SetMailAddresses implements tasks.Mailroom.
+func (c *lateCore) SetMailAddresses(ctx context.Context, addresses []string) error {
+	core, err := c.get()
+	if err != nil {
+		return err
+	}
+	return core.SetMailAddresses(ctx, addresses)
+}
+
+// AddMailAddress implements tasks.Mailroom.
+func (c *lateCore) AddMailAddress(ctx context.Context, address string) error {
+	core, err := c.get()
+	if err != nil {
+		return err
+	}
+	return core.AddMailAddress(ctx, address)
+}
+
+// MailPosition implements tasks.Mailroom.
+func (c *lateCore) MailPosition(ctx context.Context) (int64, error) {
+	core, err := c.get()
+	if err != nil {
+		return 0, err
+	}
+	return core.MailPosition(ctx)
 }
 
 // taskUsage reads the AI usage per task and agent for tasks.activity from the

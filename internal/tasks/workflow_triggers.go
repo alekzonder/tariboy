@@ -2,13 +2,13 @@ package tasks
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -39,7 +39,7 @@ type CreateQueueWorkflowTriggerInput struct {
 }
 
 // ApplyWorkflowObservationInput is one letter to a queue: EventID is the
-// letter id and Sequence its mail.seq.
+// letter id and Sequence its seq.
 type ApplyWorkflowObservationInput struct {
 	EventID        string         `json:"event_id"`
 	EventAt        string         `json:"event_at,omitempty"`
@@ -53,115 +53,28 @@ type ApplyWorkflowObservationInput struct {
 	Sequence       int64          `json:"-"`
 }
 
-// ReconcileWorkflowObservations replays committed letters to queue:*
-// principals after the last ingested mail.seq. Apply is idempotent by letter
-// id, so a crash between Apply and cursor advancement is harmless.
-func (s *WorkflowEngine) ReconcileWorkflowObservations(ctx context.Context, limit int) (int, error) {
-	if limit <= 0 {
-		limit = 100
+// DeliverQueueLetter applies the triggers of the letter's queue to it: the
+// module's POST /deliver of a letter to queue:<prefix>. A letter to a queue
+// without a matching trigger does nothing; applying a letter again creates
+// nothing new (the key workflow-trigger:<trigger id>:<letter id>). A letter
+// to an address that is not a queue's is skipped. Any failure to apply the
+// letter is returned: the core keeps it and delivers it again, as the polling
+// worker this replaces stopped its pass on such a failure and tried the
+// letter again.
+func (s *WorkflowEngine) DeliverQueueLetter(ctx context.Context, l modproto.Letter) error {
+	queue, ok := queueOfAddress(l.To)
+	if !ok {
+		s.logger().Warn("skip a delivered letter that is not to a queue", "letter", l.ID, "to", l.To)
+		return nil
 	}
-	var lastSequence int64
-	if err := s.db.QueryRowContext(ctx, `SELECT last_message_sequence FROM task_workflow_ingress_state WHERE singleton=1`).Scan(&lastSequence); err != nil {
-		return 0, err
+	in := ApplyWorkflowObservationInput{EventID: l.ID, EventAt: l.CreatedAt, Sender: l.From, Queue: queue,
+		Kind: l.Kind, Subject: l.Subject, Body: l.Body, Data: l.Data, Sequence: l.Seq}
+	// A letter whose data is missing still creates its task.
+	if in.Data == nil {
+		in.Data = map[string]any{}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT seq,id,sender,recipient,created_at,kind,subject,body,data FROM mail
-		WHERE seq>? AND recipient GLOB 'queue:*' ORDER BY seq LIMIT ?`, lastSequence, limit)
-	if err != nil {
-		return 0, err
-	}
-	letters := []ApplyWorkflowObservationInput{}
-	for rows.Next() {
-		var in ApplyWorkflowObservationInput
-		var recipient, data string
-		if err := rows.Scan(&in.Sequence, &in.EventID, &in.Sender, &recipient, &in.EventAt, &in.Kind, &in.Subject, &in.Body, &data); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		in.Queue = strings.TrimPrefix(recipient, "queue:")
-		// A letter whose data does not decode still creates its task.
-		if json.Unmarshal([]byte(data), &in.Data) != nil {
-			in.Data = map[string]any{}
-		}
-		in.CorrelationKey, _ = in.Data["correlation_key"].(string)
-		letters = append(letters, in)
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
-	if len(letters) == 0 {
-		return 0, nil
-	}
-	advanced, err := s.advanceWorkflowIngressIfNoTargets(ctx, letters[len(letters)-1].Sequence)
-	if err != nil {
-		return 0, err
-	}
-	if advanced {
-		return len(letters), nil
-	}
-	processed := 0
-	var lastProcessed int64
-	for _, in := range letters {
-		if err := s.ApplyWorkflowObservation(ctx, in); err != nil {
-			return processed, err
-		}
-		lastProcessed = in.Sequence
-		processed++
-	}
-	if lastProcessed != 0 {
-		if _, err := s.db.ExecContext(ctx, `UPDATE task_workflow_ingress_state SET last_message_sequence=CASE WHEN last_message_sequence<? THEN ? ELSE last_message_sequence END WHERE singleton=1`, lastProcessed, lastProcessed); err != nil {
-			return processed, err
-		}
-	}
-	return processed, nil
-}
-
-func reserveWorkflowIngressWriter(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE task_workflow_ingress_state SET singleton=singleton WHERE singleton=1`)
-	return err
-}
-
-// WorkflowLetterRetainedSQL holds a mail row workflow ingress has not consumed
-// yet: a letter to a queue past the ingress cursor. Retention keeps such rows.
-const WorkflowLetterRetainedSQL = `(mail.recipient GLOB 'queue:*' AND mail.seq >
-	(SELECT last_message_sequence FROM task_workflow_ingress_state WHERE singleton = 1))`
-
-func workflowIngressMaxSequence(ctx context.Context, tx *sql.Tx) (int64, error) {
-	var sequence int64
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM mail`).Scan(&sequence)
-	return sequence, err
-}
-
-// advanceWorkflowIngressIfNoTargets makes the zero-target check and cursor
-// advance one serialized SQLite write. Trigger creation on another daemon must
-// land wholly before the count or wholly after the cursor move.
-func (s *WorkflowEngine) advanceWorkflowIngressIfNoTargets(ctx context.Context, last int64) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	// BEGIN is deferred in SQLite. Take the writer reservation before reading
-	// target state so another connection cannot commit a target in the gap.
-	if err := reserveWorkflowIngressWriter(ctx, tx); err != nil {
-		return false, err
-	}
-	var targets int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_queue_workflow_triggers WHERE enabled=1`).Scan(&targets); err != nil {
-		return false, err
-	}
-	if s.workflowIngressAfterTargetCount != nil {
-		s.workflowIngressAfterTargetCount()
-	}
-	if targets != 0 {
-		return false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE task_workflow_ingress_state SET last_message_sequence=CASE WHEN last_message_sequence<? THEN ? ELSE last_message_sequence END WHERE singleton=1`, last, last); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return true, nil
+	in.CorrelationKey, _ = in.Data["correlation_key"].(string)
+	return s.ApplyWorkflowObservation(ctx, in)
 }
 
 func (s *WorkflowEngine) applyQueueWorkflowTriggers(ctx context.Context, in ApplyWorkflowObservationInput) error {
@@ -242,22 +155,22 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 	if _, err := s.admin.GetQueue(ctx, actor, queue); err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
+	// The trigger fires for the letters the core writes after this point: a
+	// letter committed before the command was called never fires it. The
+	// position is read before the transaction opens: the core writes on the
+	// same single connection.
+	positionCtx, cancel := MailContext(ctx)
+	createdAfterSequence, err := s.mailroom().MailPosition(positionCtx)
+	cancel()
+	if err != nil {
+		return QueueWorkflowTrigger{}, err
+	}
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
 	defer tx.Rollback()
-	if err := reserveWorkflowIngressWriter(ctx, tx); err != nil {
-		return QueueWorkflowTrigger{}, err
-	}
-	if s.workflowActivationAfterWriterReservation != nil {
-		s.workflowActivationAfterWriterReservation()
-	}
-	createdAfterSequence, err := workflowIngressMaxSequence(ctx, tx)
-	if err != nil {
-		return QueueWorkflowTrigger{}, err
-	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO task_queue_workflow_triggers(queue_prefix, pattern, correlation_key, action, enabled, created_by, created_at, updated_at, created_after_sequence, activation_sequence_set) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, 1)`, queue, in.Pattern, in.CorrelationKey, in.Action, actor.Principal, now, now, createdAfterSequence)
 	if err != nil {
 		return QueueWorkflowTrigger{}, err
@@ -266,7 +179,6 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 	if err := tx.Commit(); err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
-	s.workflowIngressEnabled.Store(true)
 	return QueueWorkflowTrigger{ID: id, Queue: queue, Pattern: in.Pattern, CorrelationKey: in.CorrelationKey, Action: in.Action, Enabled: true, CreatedBy: actor.Principal, CreatedAt: now, UpdatedAt: now, CreatedAfterSequence: createdAfterSequence, ActivationSequenceSet: true}, nil
 }
 
@@ -303,7 +215,6 @@ func (s *WorkflowEngine) DeleteQueueWorkflowTrigger(ctx context.Context, actor A
 	if n, _ := res.RowsAffected(); n != 1 {
 		return notFound("workflow_trigger_not_found", "workflow trigger not found")
 	}
-	s.refreshWorkflowIngressEnabled(ctx)
 	return nil
 }
 
@@ -365,13 +276,4 @@ func requireOperator(actor Actor) error {
 		return newError(http.StatusForbidden, "forbidden", "operator access required")
 	}
 	return nil
-}
-
-func (s *WorkflowEngine) WorkflowIngressEnabled() bool { return s.workflowIngressEnabled.Load() }
-
-func (s *WorkflowEngine) refreshWorkflowIngressEnabled(ctx context.Context) {
-	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_queue_workflow_triggers WHERE enabled=1`).Scan(&count); err == nil {
-		s.workflowIngressEnabled.Store(count > 0)
-	}
 }

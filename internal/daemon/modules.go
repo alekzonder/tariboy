@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,13 +58,6 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
 		Log:       log,
 	})
-}
-
-// moduleAddress reports whether the recipient to is a module address: its
-// scheme is none of the core's.
-func moduleAddress(to string) bool {
-	scheme, _, ok := strings.Cut(to, ":")
-	return ok && !slices.Contains(plugins.CoreAddressSchemes, scheme)
 }
 
 // removeModuleMail drops the mail addresses of a removed module; the letters

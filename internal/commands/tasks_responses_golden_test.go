@@ -45,7 +45,7 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 	if err := as.Create(agent.Agent{Name: "dev-a", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	svc := tasks.NewService(c.Store.DB, "customer", func() time.Time { return tasksGoldenClock })
+	svc := withPosition(tasks.NewService(c.Store.DB, "customer", func() time.Time { return tasksGoldenClock }))
 	c.Tasks = claimingStub{&workflowStub{TaskControl: svc}}
 	return c, svc
 }

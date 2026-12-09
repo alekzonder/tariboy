@@ -24,7 +24,6 @@ func (capDirectory) PluginInstalled(name string) (bool, error) {
 	return name == "echo" || name == "telegram", nil
 }
 func (d capDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
-func (capDirectory) QueueExists(string) (bool, error)               { return false, nil }
 func (capDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 func newAPI(t *testing.T) (*API, *mail.Mail, *TokenRegistry) {

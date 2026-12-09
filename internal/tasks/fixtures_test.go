@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -333,15 +336,33 @@ func insertQueueLetter(t *testing.T, q interface {
 	return seq
 }
 
-// ingressCursor returns the last message sequence workflow ingress consumed;
-// no API exposes it.
-func ingressCursor(t *testing.T, svc *Service) int64 {
+// deliverPending does what the plugin host's delivery does for the module
+// tasks: it reads the letters to the module's addresses past its cursor, in
+// seq order, passes each to DeliverQueueLetter as the module's POST /deliver
+// does, and moves the cursor after each. It returns how many it delivered.
+func deliverPending(t *testing.T, svc *Service) int {
 	t.Helper()
-	var cursor int64
-	if err := svc.db.QueryRow(`SELECT last_message_sequence FROM task_workflow_ingress_state WHERE singleton=1`).Scan(&cursor); err != nil {
+	m := mail.New(&basestore.Store{DB: svc.db}, svc.clock, questionDirectory{})
+	letters, err := m.Undelivered("tasks", 100)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return cursor
+	for _, l := range letters {
+		if err := svc.DeliverQueueLetter(context.Background(), moduleLetter(l)); err != nil {
+			t.Fatalf("deliver %s: %v", l.ID, err)
+		}
+		if err := m.MarkDelivered("tasks", l.Seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return len(letters)
+}
+
+// moduleLetter is l as the module API passes it to a module.
+func moduleLetter(l mail.Letter) modproto.Letter {
+	return modproto.Letter{ID: l.ID, Seq: l.Seq, From: l.From, To: l.To, Subject: l.Subject, Body: l.Body,
+		Kind: l.Kind, Data: l.Data, NeedsReply: l.NeedsReply, CreatedAt: l.CreatedAt, AnsweredAt: l.AnsweredAt,
+		CloseNote: l.CloseNote, DeadAt: l.DeadAt, DeadReason: l.DeadReason}
 }
 
 // --- Engine state no API exposes or sets ---

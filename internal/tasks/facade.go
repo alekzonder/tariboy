@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"context"
 	"database/sql"
 	"log/slog"
 	"strings"
@@ -32,11 +31,8 @@ type TaskService struct{ *core }
 // holds the service's in-memory workflow state.
 type WorkflowEngine struct {
 	*core
-	holderFailuresMu                         sync.Mutex
-	holderFailures                           map[int64]string // task id -> logged manifest failure of CheckHolders
-	workflowIngressEnabled                   atomic.Bool
-	workflowIngressAfterTargetCount          func()
-	workflowActivationAfterWriterReservation func()
+	holderFailuresMu sync.Mutex
+	holderFailures   map[int64]string // task id -> logged manifest failure of CheckHolders
 }
 
 // RunService owns workflow script runs: checks, watches, sources, and their
@@ -60,12 +56,19 @@ type core struct {
 	mail         Mailroom
 	// mailAnswered is set by the first Mailroom read that succeeds; until
 	// then a read that finds the core unreachable waits for it (mailStartWait).
-	mailAnswered     atomic.Bool
-	mailStartWait    time.Duration
-	workflowResolver WorkflowResolver
-	runBaseDir       string
-	globalEnv        func() ([]string, error)
-	log              *slog.Logger
+	mailAnswered  atomic.Bool
+	mailStartWait time.Duration
+	// queueAddressesMu orders the registrations of queue addresses: a sync
+	// reads the queues and replaces the addresses under it, so it never
+	// drops an address registered after its read. queueAddressesStale is set
+	// by a registration that failed; the notification worker's next pass
+	// syncs them all.
+	queueAddressesMu    sync.Mutex
+	queueAddressesStale atomic.Bool
+	workflowResolver    WorkflowResolver
+	runBaseDir          string
+	globalEnv           func() ([]string, error)
+	log                 *slog.Logger
 
 	taskSvc *TaskService
 	engine  *WorkflowEngine
@@ -80,9 +83,7 @@ func NewService(db *sql.DB, customer string, clock func() time.Time) *Service {
 	c := &core{db: db, customer: strings.TrimPrefix(strings.TrimSpace(customer), "user:"), clock: clock,
 		mailStartWait: mailStartWait}
 	c.taskSvc, c.engine, c.runs, c.admin = &TaskService{c}, &WorkflowEngine{core: c}, &RunService{c}, &Admin{c}
-	s := &Service{core: c, TaskService: c.taskSvc, WorkflowEngine: c.engine, RunService: c.runs, Admin: c.admin}
-	s.refreshWorkflowIngressEnabled(context.Background())
-	return s
+	return &Service{core: c, TaskService: c.taskSvc, WorkflowEngine: c.engine, RunService: c.runs, Admin: c.admin}
 }
 
 // SetReader makes ListTasks, which the UI polls, read through a read-only

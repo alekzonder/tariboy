@@ -134,6 +134,10 @@ func TestSendGroupExpandsWithoutSender(t *testing.T) {
 func TestSendToSystemPrincipalIsStoredClosed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	// queue:OPS is an address of the module tasks.
+	if err := f.m.AddAddress("tasks", "queue:OPS"); err != nil {
+		t.Fatal(err)
+	}
 	out := f.send(t, mail.Letter{From: "agent:alice", To: "system:goal,queue:OPS", Body: "report", NeedsReply: true})
 	if len(out) != 2 {
 		t.Fatalf("letters = %d; want 2", len(out))

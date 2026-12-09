@@ -59,7 +59,6 @@
     "internal/daemon/customer_login.go : task_notification_outbox",
     "internal/daemon/customer_login.go : task_waiting_for",
     "internal/daemon/customer_login.go : tasks",
-    "internal/mail/storedir/storedir.go : task_queues",
     "internal/maintenance/maintenance.go : task_comments",
     "internal/maintenance/maintenance.go : task_events",
     "internal/maintenance/maintenance.go : task_idempotency",
@@ -88,7 +87,6 @@
     "internal/tasks/workflow_binding.go : agents",
     "internal/tasks/workflow_dispatch.go : agents",
     "internal/tasks/workflow_reassign.go : agents",
-    "internal/tasks/workflow_stall.go : agents",
-    "internal/tasks/workflow_triggers.go : mail"
+    "internal/tasks/workflow_stall.go : agents"
   ]
 }

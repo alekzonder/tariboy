@@ -15,16 +15,20 @@ import (
 // the module had not received when it was removed.
 const DeadModuleRemoved = "module_removed"
 
+// DeadAddressRemoved is the dead reason of a letter to a module address that
+// the module had not received when it removed the address.
+const DeadAddressRemoved = "address_removed"
+
 // AddressNamePattern is what the name of a module address (<scheme>:<name>)
 // must match.
 const AddressNamePattern = `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
 
 var addressNameRE = regexp.MustCompile(AddressNamePattern)
 
-// coreSchemes are the recipient schemes mail resolves itself; any other
-// scheme names a module address (plugins.CoreAddressSchemes holds the same
-// list for the manifest check).
-var coreSchemes = []string{"agent", "group", "plugin", "queue", "system", "user"}
+// CoreAddressSchemes are the recipient schemes mail resolves itself; any
+// other scheme names a module address. It is the one list: the manifest check
+// (plugins.CoreAddressSchemes) and the daemon's delivery wake read it.
+var CoreAddressSchemes = []string{"agent", "group", "plugin", "system", "user"}
 
 // UndeliveredSQL is true for a mail row a module has not received yet.
 const UndeliveredSQL = `(mail.seq > COALESCE((SELECT c.delivered_seq FROM mail_address_cursors c
@@ -34,11 +38,11 @@ const UndeliveredSQL = `(mail.seq > COALESCE((SELECT c.delivered_seq FROM mail_a
 // ValidAddressName reports whether name is a valid name of a module address.
 func ValidAddressName(name string) bool { return addressNameRE.MatchString(name) }
 
-// moduleScheme reports whether p is <scheme>:<name> with a scheme that is not
-// one of the core's: a module address, if a module registered it.
-func moduleScheme(p string) bool {
+// IsModuleAddress reports whether p is <scheme>:<name> with a scheme that is
+// not one of CoreAddressSchemes: a module address, if a module registered it.
+func IsModuleAddress(p string) bool {
 	scheme, _, ok := strings.Cut(p, ":")
-	return ok && !slices.Contains(coreSchemes, scheme)
+	return ok && !slices.Contains(CoreAddressSchemes, scheme)
 }
 
 func errAddressTaken(address string) error {
@@ -55,48 +59,91 @@ func (m *Mail) moduleAddressExists(address string) (bool, error) {
 // SetAddresses replaces the addresses of module with addresses. An address
 // another module owns refuses the whole call with address_taken. The first
 // address of a module creates its cursor at the current position, so no
-// earlier letter is ever for it; an existing cursor is kept.
+// earlier letter is ever for it; an existing cursor is kept. The letters to
+// an address the call drops that the module has not received are marked dead
+// with reason DeadAddressRemoved in the same transaction.
 func (m *Mail) SetAddresses(module string, addresses []string) error {
-	return m.addressTx(func(tx *sql.Tx, now string) error {
+	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
 		keep := map[string]bool{}
 		for _, a := range addresses {
 			keep[a] = true
 			if err := insertAddress(tx, module, a, now); err != nil {
-				return err
+				return written{}, err
 			}
 		}
 		held, err := heldAddresses(tx, module)
 		if err != nil {
-			return err
+			return written{}, err
 		}
+		var w written
 		for _, a := range held {
 			if keep[a] {
 				continue
 			}
-			if _, err := tx.Exec(`DELETE FROM mail_addresses WHERE address = ? AND module = ?`, a, module); err != nil {
-				return err
+			if err := removeAddressTx(tx, module, a, now, &w); err != nil {
+				return written{}, err
 			}
 		}
-		return startCursor(tx, module, len(addresses) > 0)
+		return w, startCursor(tx, module, len(addresses) > 0)
 	})
 }
 
 // AddAddress registers address for module; it is a no-op when module holds
 // it already and address_taken when another module does.
 func (m *Mail) AddAddress(module, address string) error {
-	return m.addressTx(func(tx *sql.Tx, now string) error {
+	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
 		if err := insertAddress(tx, module, address, now); err != nil {
-			return err
+			return written{}, err
 		}
-		return startCursor(tx, module, true)
+		return written{}, startCursor(tx, module, true)
 	})
 }
 
 // RemoveAddress removes address when module holds it; anything else is a
-// no-op. The cursor stays.
+// no-op. The cursor stays. The letters to address the module has not
+// received are marked dead with reason DeadAddressRemoved in the same
+// transaction: no module would ever receive them.
 func (m *Mail) RemoveAddress(module, address string) error {
-	_, err := m.db.Exec(`DELETE FROM mail_addresses WHERE address = ? AND module = ?`, address, module)
+	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
+		var w written
+		return w, removeAddressTx(tx, module, address, now, &w)
+	})
+}
+
+// removeAddressTx marks the undelivered letters to address dead with reason
+// DeadAddressRemoved, adds their hints and audits to w, and deletes address
+// when module holds it. It reads the letters before the delete:
+// UndeliveredSQL needs the address row.
+func removeAddressTx(tx *sql.Tx, module, address, now string, w *written) error {
+	rows, err := tx.Query(`SELECT `+letterColumns+` FROM mail WHERE recipient = ?
+		AND recipient IN (SELECT address FROM mail_addresses WHERE module = ?) AND `+UndeliveredSQL+` ORDER BY seq`,
+		address, module)
+	if err != nil {
+		return err
+	}
+	letters, err := scanLetters(rows)
+	if err != nil {
+		return err
+	}
+	if err := markLettersDead(tx, letters, DeadAddressRemoved, now, w); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM mail_addresses WHERE address = ? AND module = ?`, address, module)
 	return err
+}
+
+// markLettersDead marks letters dead with reason at time at inside tx and
+// adds their hints and mail_dead audits to w.
+func markLettersDead(tx *sql.Tx, letters []Letter, reason, at string, w *written) error {
+	for _, l := range letters {
+		if err := markDead(tx, l.ID, reason, at); err != nil {
+			return err
+		}
+		l.DeadAt, l.DeadReason, l.AnsweredAt = at, reason, at
+		w.hints = append(w.hints, l)
+		w.audits = append(w.audits, letterAudit("mail_dead", l, map[string]any{"reason": reason}))
+	}
+	return nil
 }
 
 // AddressCount is the number of addresses module holds.
@@ -151,15 +198,9 @@ func (m *Mail) RemoveModule(module string) (dead int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	at := store.FormatTime(m.now())
 	var w written
-	for _, l := range letters {
-		if err := markDead(tx, l.ID, DeadModuleRemoved, at); err != nil {
-			return 0, err
-		}
-		l.DeadAt, l.DeadReason, l.AnsweredAt = at, DeadModuleRemoved, at
-		w.hints = append(w.hints, l)
-		w.audits = append(w.audits, letterAudit("mail_dead", l, map[string]any{"reason": DeadModuleRemoved}))
+	if err := markLettersDead(tx, letters, DeadModuleRemoved, store.FormatTime(m.now()), &w); err != nil {
+		return 0, err
 	}
 	for _, q := range []string{`DELETE FROM mail_addresses WHERE module = ?`, `DELETE FROM mail_address_cursors WHERE module = ?`} {
 		if _, err := tx.Exec(q, module); err != nil {
@@ -173,17 +214,23 @@ func (m *Mail) RemoveModule(module string) (dead int, err error) {
 	return len(letters), nil
 }
 
-// addressTx runs fn in one write transaction.
-func (m *Mail) addressTx(fn func(tx *sql.Tx, now string) error) error {
+// addressTx runs fn in one write transaction and, after the commit, emits
+// what fn wrote.
+func (m *Mail) addressTx(fn func(tx *sql.Tx, now string) (written, error)) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(tx, store.FormatTime(m.now())); err != nil {
+	w, err := fn(tx, store.FormatTime(m.now()))
+	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	m.emit(w)
+	return nil
 }
 
 // insertAddress registers address for module inside tx; address_taken when

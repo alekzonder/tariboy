@@ -303,7 +303,6 @@ func (goalDirectory) InboxCap(string) (int, error)                   { return 0,
 func (goalDirectory) CustomerLogin() string                          { return "customer" }
 func (goalDirectory) PluginInstalled(string) (bool, error)           { return false, nil }
 func (d goalDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
-func (goalDirectory) QueueExists(string) (bool, error)               { return false, nil }
 func (goalDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 // goalLetters is every letter sent to agent, newest first.
@@ -501,6 +500,9 @@ func (notReadyRoom) CloseMail(context.Context, modproto.MailCloseRequest) (int, 
 func (notReadyRoom) Letters(context.Context, modproto.MailLettersQuery) ([]modproto.Letter, error) {
 	return nil, modkit.ErrCoreNotReady
 }
+func (notReadyRoom) SetMailAddresses(context.Context, []string) error { return modkit.ErrCoreNotReady }
+func (notReadyRoom) AddMailAddress(context.Context, string) error     { return modkit.ErrCoreNotReady }
+func (notReadyRoom) MailPosition(context.Context) (int64, error)      { return 0, modkit.ErrCoreNotReady }
 
 // The workers start before the core listens: a pass that cannot reach the
 // core arms a pass a second later instead of waiting for the next tick.
