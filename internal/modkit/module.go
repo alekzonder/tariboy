@@ -46,6 +46,12 @@ type Module struct {
 	Routes func(mux *http.ServeMux)
 	// Hooks are the hooks the module serves, by name, at POST /hooks/<name>.
 	Hooks map[string]HookFunc
+	// Deliver receives, at POST /deliver, a letter to an address the module
+	// registered; the daemon sends them one at a time in seq order. A nil
+	// error answers 200 and the daemon moves on; an error answers 500 (an
+	// Error its own status) and the daemon offers the same letter again
+	// later. Without Deliver the route answers 404.
+	Deliver func(ctx context.Context, l modproto.Letter) error
 }
 
 // FullManifest returns the module's manifest: the user-supplied one with the name,
@@ -91,8 +97,9 @@ func nilToEmpty[T any](s *[]T) {
 }
 
 // Handler serves the module protocol: /health, POST /commands/<path> for each
-// command, the routes of Routes and POST /hooks/<name> for each hook. A path
-// nothing serves answers 404 not_found in the operator envelope.
+// command, the routes of Routes, POST /hooks/<name> for each hook and, with
+// Deliver, POST /deliver. A path nothing serves answers 404 not_found in the
+// operator envelope.
 func (m *Module) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { WriteOK(w, map[string]any{}) })
@@ -101,6 +108,9 @@ func (m *Module) Handler() http.Handler {
 	}
 	for name, h := range m.Hooks {
 		mux.HandleFunc("POST /hooks/"+name, hookHandler(h))
+	}
+	if m.Deliver != nil {
+		mux.HandleFunc("POST /deliver", deliverHandler(m.Deliver))
 	}
 	if m.Routes != nil {
 		m.Routes(mux)
@@ -159,6 +169,27 @@ func hookHandler(h HookFunc) http.HandlerFunc {
 			return
 		}
 		WriteOK(w, result)
+	}
+}
+
+// deliverHandler serves POST /deliver: the body is modproto.DeliverRequest.
+func deliverHandler(deliver func(context.Context, modproto.Letter) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body modproto.DeliverRequest
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBody))
+		if err == nil {
+			err = json.Unmarshal(raw, &body)
+		}
+		if err != nil {
+			WriteError(w, Error{Status: 400, Code: "bad_request", Msg: "invalid deliver body: " + err.Error()})
+			return
+		}
+		_, err = safely(func() (any, error) { return nil, deliver(r.Context(), body.Letter) })
+		if err != nil {
+			WriteError(w, err)
+			return
+		}
+		WriteOK(w, map[string]any{})
 	}
 }
 

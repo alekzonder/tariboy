@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,6 +36,9 @@ type embeddedModule struct {
 	// stopped is set by StopEmbedded: the token is revoked and the module
 	// cannot serve again until AddEmbedded registers it anew.
 	stopped bool
+	// stopDelivery ends the address delivery ServeEmbedded started; nil
+	// before. MarkEmbeddedDown and StopEmbedded call it.
+	stopDelivery func()
 }
 
 // ErrEmbedded answers a lifecycle command on an embedded module.
@@ -207,8 +211,9 @@ func (h *Host) embeddedWorkdir(name string) string {
 }
 
 // ServeEmbedded marks the module running and activates it
-// (OnModuleState(m, true)). An activation error is returned and the module
-// stays not running.
+// (OnModuleState(m, true)), then starts the delivery of the letters to its
+// mail addresses. An activation error is returned and the module stays not
+// running.
 func (h *Host) ServeEmbedded(name string) error {
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
@@ -240,8 +245,10 @@ func (h *Host) ServeEmbedded(name string) error {
 			return err
 		}
 	}
+	stop := h.startAddressDelivery(context.Background(), m)
 	h.embeddedMu.Lock()
 	e.active = true
+	e.stopDelivery = stop
 	h.embeddedMu.Unlock()
 	return nil
 }
@@ -261,9 +268,12 @@ func (h *Host) MarkEmbeddedDown(name string) {
 		h.embeddedMu.Unlock()
 		return
 	}
-	tok := e.token
-	e.token, e.running, e.down = "", false, true
+	tok, stop := e.token, e.stopDelivery
+	e.token, e.running, e.down, e.stopDelivery = "", false, true, nil
 	h.embeddedMu.Unlock()
+	if stop != nil {
+		stop()
+	}
 	if tok != "" {
 		h.cfg.Tokens.Revoke(tok)
 	}
@@ -289,9 +299,12 @@ func (h *Host) StopEmbedded(name string) {
 		}
 	}
 	h.embeddedMu.Lock()
-	tok := e.token
-	e.token, e.running, e.active, e.stopped = "", false, false, true
+	tok, stop := e.token, e.stopDelivery
+	e.token, e.running, e.active, e.stopped, e.stopDelivery = "", false, false, true, nil
 	h.embeddedMu.Unlock()
+	if stop != nil {
+		stop()
+	}
 	if tok != "" {
 		h.cfg.Tokens.Revoke(tok)
 	}

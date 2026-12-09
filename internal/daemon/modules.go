@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
@@ -48,14 +50,35 @@ func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Re
 // newModuleAPI builds the module API over the daemon's parts.
 func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, log *slog.Logger) http.Handler {
 	return moduleapi.New(moduleapi.Config{
-		Tokens:   pl.tokens,
-		Mail:     c.mail,
-		Agents:   moduleapi.NewStoreReader(c.agents),
-		Runtime:  runtime,
-		Events:   mods.events,
-		Handover: moduleapi.NewStoreHandover(c.st.DB, time.Now),
-		Log:      log,
+		Tokens:    pl.tokens,
+		Mail:      c.mail,
+		Addresses: c.mail,
+		Agents:    moduleapi.NewStoreReader(c.agents),
+		Runtime:   runtime,
+		Events:    mods.events,
+		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
+		Log:       log,
 	})
+}
+
+// moduleAddress reports whether the recipient to is a module address: its
+// scheme is none of the core's.
+func moduleAddress(to string) bool {
+	scheme, _, ok := strings.Cut(to, ":")
+	return ok && !slices.Contains(plugins.CoreAddressSchemes, scheme)
+}
+
+// removeModuleMail drops the mail addresses of a removed module; the letters
+// it had not received are marked dead.
+func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) {
+	dead, err := m.RemoveModule(name)
+	if err != nil {
+		log.Error("module removed: mail addresses not dropped", "plugin", name, "err", err)
+		return
+	}
+	if dead > 0 {
+		log.Warn("module removed: undelivered letters marked dead", "plugin", name, "letters", dead)
+	}
 }
 
 // moduleState is the host's OnModuleState: a serving module is activated in

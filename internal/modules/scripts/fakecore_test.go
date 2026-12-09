@@ -237,6 +237,23 @@ func (f *fakeCore) Letters(context.Context, modproto.MailLettersQuery) ([]modpro
 	return nil, errors.New("fakeCore: Letters is not used")
 }
 
+// The mail address calls are not used by the scripts module.
+func (f *fakeCore) SetMailAddresses(context.Context, []string) error {
+	return errors.New("fakeCore: SetMailAddresses is not used")
+}
+
+func (f *fakeCore) AddMailAddress(context.Context, string) error {
+	return errors.New("fakeCore: AddMailAddress is not used")
+}
+
+func (f *fakeCore) RemoveMailAddress(context.Context, string) error {
+	return errors.New("fakeCore: RemoveMailAddress is not used")
+}
+
+func (f *fakeCore) MailPosition(context.Context) (int64, error) {
+	return 0, errors.New("fakeCore: MailPosition is not used")
+}
+
 func (f *fakeCore) Agents(context.Context) ([]modproto.AgentView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -100,7 +100,8 @@ func startIgnoringChild() {
 }
 
 // fakeModuleMain is a protocol 2 module. It prints its handshake and serves
-// /health, /commands/..., /tools/... and /hooks/... on the assigned socket.
+// /health, /commands/..., /tools/..., /deliver and /hooks/... on the
+// assigned socket.
 // It records its start, every hook call and SIGTERM (after which it exits) in
 // the file named by fakeModuleLogEnv.
 func fakeModuleMain() {
@@ -151,6 +152,16 @@ func fakeModuleMain() {
 	})
 	mux.HandleFunc("/tools/", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"module": name, "path": r.URL.Path, "agent": r.Header.Get("X-Tariboy-Agent"), "pid": os.Getpid()})
+	})
+	mux.HandleFunc("/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Letter struct {
+				ID string `json:"id"`
+			} `json:"letter"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		record("deliver " + body.Letter.ID)
+		ok(w, map[string]any{})
 	})
 	mux.HandleFunc("/hooks/", func(w http.ResponseWriter, r *http.Request) {
 		hook := strings.TrimPrefix(r.URL.Path, "/hooks/")

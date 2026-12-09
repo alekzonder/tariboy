@@ -773,3 +773,24 @@ func TestFailedBackupSkipsIterationPrune(t *testing.T) {
 		t.Fatalf("err=%v called=%v", err, called)
 	}
 }
+
+// A letter to a module address is stored closed; it waits for delivery past
+// the module's cursor and survives the purge until the module received it.
+func TestPurgeKeepsUndeliveredLetters(t *testing.T) {
+	svc, st, _ := open(t)
+	db := st.DB
+	exec(t, db, `INSERT INTO mail_addresses(address, module, created_at) VALUES ('ticket:a','tickets',?)`, ts(200))
+	insertLetters(t, db,
+		letterRow{id: "delivered", to: "ticket:a", createdAt: ts(100), closed: true},
+		letterRow{id: "waiting", to: "ticket:a", createdAt: ts(100), closed: true},
+		letterRow{id: "orphan", to: "other:a", createdAt: ts(100), closed: true})
+	exec(t, db, `INSERT INTO mail_address_cursors(module, delivered_seq) VALUES ('tickets',(SELECT seq FROM mail WHERE id='delivered'))`)
+
+	res, err := svc.Run()
+	if err != nil || res.Error != "" {
+		t.Fatalf("run: %+v %v", res, err)
+	}
+	if got := letterIDs(t, db); got != "waiting" {
+		t.Errorf("mail = %v, want waiting", got)
+	}
+}
