@@ -2,7 +2,6 @@ package moduleapi
 
 import (
 	"net/http"
-	"regexp"
 	"slices"
 	"time"
 
@@ -14,9 +13,6 @@ import (
 
 // maxNoteBytes bounds the close note of mail/close.
 const maxNoteBytes = 200
-
-// dataKey is the form of a data key of mail/close.
-var dataKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // closeMail is POST mail/close: it closes the open letters of the module's
 // kinds the request selects and answers how many. The statement always
@@ -55,16 +51,24 @@ func closeMatch(w http.ResponseWriter, id plugins.Identity, body modproto.MailCl
 		return mail.Match{}, false
 	}
 	for k := range body.Data {
-		if !dataKey.MatchString(k) {
-			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "data key "+k+" must match "+dataKey.String())
+		if !mail.ValidDataKey(k) {
+			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "data key "+k+" must match "+mail.DataKeyPattern)
 			return mail.Match{}, false
 		}
+	}
+	// An empty author would read as "no author filter" once dropped; an
+	// empty list already means that.
+	if slices.Contains(body.Author, "") {
+		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "an author must not be empty")
+		return mail.Match{}, false
 	}
 	match := mail.Match{IDs: body.IDs, To: body.To, Data: body.Data, Author: body.Author}
 	if body.CreatedBefore != "" {
 		at, err := time.Parse(time.RFC3339Nano, body.CreatedBefore)
-		if err != nil {
-			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "created_before must be an RFC 3339 time")
+		// The zero time is "no bound" in mail.Match: refuse it rather than
+		// close without a bound.
+		if err != nil || at.IsZero() {
+			api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "created_before must be an RFC 3339 time after year 1")
 			return mail.Match{}, false
 		}
 		match.CreatedBefore = at

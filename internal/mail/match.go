@@ -9,9 +9,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
-// dataKeyPattern is the form of a Match.Data key: a plain JSON object key
+// DataKeyPattern is the form of a Match.Data key: a plain JSON object key
 // that is safe in a JSON path.
-var dataKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+const DataKeyPattern = `^[a-z][a-z0-9_]*$`
+
+var dataKeyPattern = regexp.MustCompile(DataKeyPattern)
+
+// ValidDataKey reports whether key may be a Match.Data key.
+func ValidDataKey(key string) bool { return dataKeyPattern.MatchString(key) }
 
 // defaultMatchLimit is the page size of ListMatching when Limit is not set.
 const defaultMatchLimit = 100
@@ -23,7 +28,10 @@ const defaultMatchLimit = 100
 type Match struct {
 	// IDs are letter ids; Kinds the letter kinds; Author the principals the
 	// letters speak for: data.from when it is a non-empty string, else the
-	// sender.
+	// sender. An empty Author means no author filter, unlike
+	// CloseTaskQuestionsTx with no askers, which closes nothing: a caller that
+	// means "letters of these authors" and has no authors must not make the
+	// call. An empty string in Author is refused.
 	IDs, Kinds, Author []string
 	// To is the recipient.
 	To string
@@ -78,6 +86,9 @@ func (match Match) where() (string, []any, error) {
 		conds = append(conds, `COALESCE(NULLIF(CASE WHEN json_valid(data) THEN json_extract(data, '$.from') END, ''), sender)
 			IN (`+inPlaceholders(len(match.Author))+`)`)
 		for _, a := range match.Author {
+			if a == "" {
+				return "", nil, errInvalid("an author must not be empty")
+			}
 			args = append(args, a)
 		}
 	}

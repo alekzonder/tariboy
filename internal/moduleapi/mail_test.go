@@ -185,6 +185,8 @@ func TestMailClose(t *testing.T) {
 		"no note":               {Kinds: []string{"script.result"}},
 		"long note":             {Kinds: []string{"script.result"}, Note: strings.Repeat("n", 201)},
 		"bad created_before":    {Kinds: []string{"script.result"}, CreatedBefore: "yesterday", Note: "x"},
+		"zero created_before":   {Kinds: []string{"script.result"}, CreatedBefore: "0001-01-01T00:00:00Z", Note: "x"},
+		"empty author":          {Kinds: []string{"script.result"}, Author: []string{"plugin:echo", ""}, Note: "x"},
 	} {
 		wantErr(t, name, closeCall(tok, req), 400, "invalid_argument")
 	}
@@ -224,6 +226,28 @@ func TestMailClose(t *testing.T) {
 		if err != nil || l.CloseNote != note || l.Open() != (note == "") {
 			t.Errorf("letter %s = %+v, %v; want close note %q", id, l, err, note)
 		}
+	}
+}
+
+// The route itself refuses an empty author and a zero created_before: the
+// Sender here accepts anything, so a 400 can only come from the route.
+func TestMailCloseRouteRefusesEmptyAuthorAndZeroBound(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg, Mail: &recorder{}, Log: quiet()})
+	tok, _ := reg.Mint(kindsModule(modproto.PermMailClose))
+	for name, req := range map[string]modproto.MailCloseRequest{
+		"empty author":        {Kinds: []string{"script.result"}, Author: []string{""}, Note: "x"},
+		"zero created_before": {Kinds: []string{"script.result"}, CreatedBefore: "0001-01-01T00:00:00Z", Note: "x"},
+		"zero with an offset": {Kinds: []string{"script.result"}, CreatedBefore: "0001-01-01T01:00:00+01:00", Note: "x"},
+	} {
+		body, _ := json.Marshal(req)
+		wantErr(t, name, call(a, "POST", "/api/module/v1/mail/close", tok, string(body)), 400, "invalid_argument")
+	}
+	body, _ := json.Marshal(modproto.MailCloseRequest{Kinds: []string{"script.result"}, Author: []string{"agent:alice"},
+		CreatedBefore: "2026-12-09T00:00:00Z", Note: "x"})
+	if rr := call(a, "POST", "/api/module/v1/mail/close", tok, string(body)); rr.Code != 200 {
+		t.Fatalf("a valid close = %d %s", rr.Code, rr.Body)
 	}
 }
 
