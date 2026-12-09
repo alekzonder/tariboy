@@ -728,11 +728,17 @@ client and `tariboy tasks` build their operator commands from
   `iteration.finished` and `agent.changed` under one cursor, `iteration`:
   `Run` follows the log, and `Drain`, which `Preparer` calls inside
   `mail.tidy` and `iteration.prepare` with its own 5-second deadline, applies
-  what is pending. The daemon wires its callbacks (`End`, `Completed`,
-  `Changed`, `Resync`) in `newIterationEvents` in
-  `internal/daemon/tasks_module.go`. `Completed` runs the Goal reconcile inline
-  under the reader's lock: it must never call the module back, or a drain
-  would wait for itself until its deadline. The reader's tests are in
+  what is pending. The deadline bounds the drain's wait, not the application:
+  once a drain holds the reader's lock, the application runs in a goroutine
+  under the reader's lifetime (the context of `Run`), and a drain past its
+  deadline returns while it goes on; `Run` waits for it before it returns.
+  The daemon wires its callbacks (`End`, `Completed`, `Changed`, `Resync`) in
+  `newIterationEvents` in `internal/daemon/tasks_module.go`. `Completed` runs
+  the Goal reconcile inline under the reader's lock: it must never call the
+  module back, or the application would wait for itself. The test seams of
+  `daemon.Options` for this path are `beforeIterationEvents`, `beforeDrain`,
+  `beforePrepare`, `onPrepare` and `beforeIterationCompleted`. The reader's
+  tests are in
   `iteration_events_test.go`, the daemon's in
   `internal/daemon/tasks_iteration_end_test.go`. The loop calls no Tasks
   code.

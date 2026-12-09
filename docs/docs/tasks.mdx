@@ -314,9 +314,11 @@ it closes the agent's notices about the iteration task, counts an idle
 iteration of a workflow task, reconciles the agent's Goal and wakes the
 workflow dispatcher. It applies the pending ends before it answers
 `mail.tidy` and `iteration.prepare`, so the next iteration of an agent starts
-after its previous end was applied; a drain that fails or takes longer than 5
-seconds is logged as `drain iteration events` and the iteration starts
-anyway. An end delivered twice counts one idle iteration, and an end the
+after its previous end was applied. A drain waits at most 5 seconds: one that
+fails or runs out of time is logged once as `drain iteration events` and the
+iteration starts anyway, possibly before the previous end was applied. What
+the drain started to apply goes on in the background, and the next drains
+wait for it within their own 5 seconds. An end delivered twice counts one idle iteration, and an end the
 daemon wrote before it stopped is applied after it starts again. Start, Stop,
 Restart, a change of the loop settings and a change of the image write
 `agent.changed`, which wakes the Goal reconciler. An agent's

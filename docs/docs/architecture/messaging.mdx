@@ -300,7 +300,8 @@ created up to the end of the iteration, with
 `close_note = iteration-end:<iteration>`, and marks such notifications not
 sent yet as sent. The module applies the event in the background, and also
 before it answers the next `mail.tidy` or `iteration.prepare`, unless that
-drain fails or runs out of its 5 seconds; see
+drain fails or runs out of its 5 seconds (what it started then goes on in the
+background); see
 [The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
 This close is a module API call made before the Goal reconciler runs; when it
 fails, the notification worker retries it, and the iteration still counts

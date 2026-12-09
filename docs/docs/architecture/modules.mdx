@@ -599,9 +599,11 @@ provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
 - `mail.tidy` applies the pending iteration events, closes the agent's stale
   task notices and answers how many it closed.
 
-Each application of the pending events (the drain) has its own deadline of 5
-seconds; a drain that fails or runs out of time is logged as
-`drain iteration events` and the answer goes on. See
+Each application of the pending events (the drain) waits at most 5 seconds; a
+drain that fails or runs out of time is logged as `drain iteration events` and
+the answer goes on. What a drain past its deadline started to apply goes on in
+the background under the reader's lock, and the next drains wait for it
+within their own 5 seconds. See
 [The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
 
 A preparation that fails is answered `500 internal` with the error's own text,
@@ -999,9 +1001,10 @@ lost and never appears without its change. The exceptions are
 `ai.limit.exhausted`: a refusal changes nothing, and the AI proxy writes the
 event in its own transaction off the request path; and `agent.changed`, which
 the agent manager writes in its own transaction, so a failed write is logged
-and the operation still stands. For Start, Stop and Restart it is written
-after the agent's settings are saved and before the agent's process starts or
-stops; for a loop settings change, before the agent's engine is woken; for an
+and the operation still stands. For Start and Restart it is written after the
+agent's settings are saved and before the agent's process starts; for Stop,
+after the settings are saved and the agent's loop is told to stop, and before
+the running iteration's process is killed; for a loop settings change, before the agent's engine is woken; for an
 image change, after the new image is installed and before the agent starts.
 
 | Type | When | `data` |
@@ -1464,9 +1467,11 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`, `mail.send_as` or `mail.read`, send as a
-  `system:<component>` sender, ship agent programs (`agent_bins`), or declare
-  the hooks `iteration.prepare` and `mail.tidy`.
+  cannot hold `agents.runtime`, `mail.send_as`, `mail.read`, `ai.limits`,
+  `ai.usage` or `iteration.focus`, send as a `system:<component>` sender, ship
+  agent programs (`agent_bins`), declare the hooks `iteration.prepare` and
+  `mail.tidy`, or read the event `iteration.finished`, which carries the focus
+  key of every agent's iterations.
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
   scheme; only `plugin rm` and the module's own address calls do. When
