@@ -47,6 +47,12 @@ const (
 	// PermMailAddresses allows registering addresses of the module's own
 	// address schemes.
 	PermMailAddresses = "mail.addresses"
+	// PermAILimits allows replacing the module's AI spending limits. Core
+	// modules only.
+	PermAILimits = "ai.limits"
+	// PermAIUsage allows reading the AI spending of a label's values. Core
+	// modules only.
+	PermAIUsage = "ai.usage"
 )
 
 // Hooks the daemon calls on a module socket.
@@ -99,6 +105,10 @@ const (
 	EventAgentCreated = "agent.created"
 	// EventAgentRemoved is written when an agent is removed.
 	EventAgentRemoved = "agent.removed"
+	// EventAILimitExhausted is written when the AI proxy refuses a request
+	// because a module's spending limit is exhausted. A module declares it
+	// only with the permission ai.limits.
+	EventAILimitExhausted = "ai.limit.exhausted"
 )
 
 // Error codes of the module API and of the gateway.

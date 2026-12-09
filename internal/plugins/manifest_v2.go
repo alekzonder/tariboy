@@ -31,9 +31,10 @@ var (
 	knownPermissions = []string{
 		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
+		modproto.PermAILimits, modproto.PermAIUsage,
 	}
 	knownHooks    = []string{modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop}
-	knownEvents   = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved}
+	knownEvents   = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved, modproto.EventAILimitExhausted}
 	knownArgTypes = []string{modproto.ArgString, modproto.ArgBool, modproto.ArgInt, modproto.ArgIntegerList, modproto.ArgSecretFile, modproto.ArgJSONObject}
 )
 

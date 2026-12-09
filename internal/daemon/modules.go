@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agentapi"
+	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -83,11 +84,27 @@ type moduleOwnedData struct {
 	remove func(module string)
 }
 
+// removeModuleLimits drops the AI limits of a removed module.
+func removeModuleLimits(l *ailimits.Store, name string, log *slog.Logger) {
+	if err := l.RemoveModule(name); err != nil {
+		log.Error("module removed: AI limits not dropped", "plugin", name, "err", err)
+	}
+}
+
 // moduleOwnedDataOf is every kind of per-module data the core keeps: the
-// mail addresses and delivery cursors.
+// mail addresses and delivery cursors, and the AI limits.
 func moduleOwnedDataOf(c *coreParts, log *slog.Logger) []moduleOwnedData {
 	return []moduleOwnedData{
 		{what: "mail addresses", owners: c.mail.AddressOwners, remove: func(name string) { removeModuleMail(c.mail, name, log) }},
+		{what: "AI limits", owners: c.limits.Owners, remove: func(name string) { removeModuleLimits(c.limits, name, log) }},
+	}
+}
+
+// removeModuleData drops every kind of data the core keeps for the removed
+// module name. A disabled module keeps its data: only removal calls this.
+func removeModuleData(data []moduleOwnedData, name string) {
+	for _, d := range data {
+		d.remove(name)
 	}
 }
 

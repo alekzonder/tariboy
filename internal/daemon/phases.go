@@ -16,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/assessment"
@@ -210,9 +211,12 @@ type coreParts struct {
 	rec           Recorder
 	customerLogin string
 	assessments   *assessment.Service
+	// limits are the AI spending limits modules register; the module API
+	// writes them and the AI proxy checks them on the same instance.
+	limits *ailimits.Store
 }
 
-// openStore opens the store, telemetry and the mailbox.
+// openStore opens the store, telemetry, the mailbox and the AI limits.
 func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreParts, error) {
 	log, p := proc.log, proc.paths
 	st, err := store.Open(p.DB())
@@ -268,6 +272,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	return &coreParts{
 		st: st, metrics: metrics, agents: as, mail: mailbox, hub: hub, audit: auditReg,
 		rec: rec, customerLogin: customerLogin, assessments: assessment.New(st.DB, time.Now),
+		limits: ailimits.New(st),
 	}, nil
 }
 
@@ -551,9 +556,10 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		LinkAgentBin:   pl.bins.link,
 		UnlinkAgentBin: pl.bins.unlink,
 		// The letters to module addresses are delivered from mail; a removed
-		// module's addresses go, and what it had not received is dead.
+		// module's data in the core goes: its addresses (what it had not
+		// received is dead) and its AI limits.
 		AddressMail:     c.mail,
-		OnModuleRemoved: func(name string) { removeModuleMail(c.mail, name, log) },
+		OnModuleRemoved: func(name string) { removeModuleData(moduleOwnedDataOf(c, log), name) },
 	})
 	// No module serves yet: keep only the links of the modules that start.
 	pl.bins.sweep(pl.host.AgentPrograms())
