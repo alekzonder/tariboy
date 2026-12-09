@@ -336,6 +336,12 @@ limit what it gets from the core and what reaches it.
   sender, focus key and `data` of every open letter of the agent (up to 500),
   whatever letter kinds its `mail.read` permission names. A failed
   preparation mints no lease and writes no prompt.
+- **Iteration end event.** The event `iteration.finished` carries the focus
+  key of every agent's iterations, which names the task each one worked on.
+  Only a module shipped with tariboy may declare it; an operator install that
+  declares it is `403 permission_denied` naming the event. The event
+  `agent.changed` carries only the reason of a lifecycle change, and any
+  module may declare it.
 - **Own letter kinds.** A module closes (`mail.close`) and reads
   (`mail.read`) only letters of the kinds its manifest declares in
   `mail.kinds`; a call that names another kind is `403 forbidden`, and a close

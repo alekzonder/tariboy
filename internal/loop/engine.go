@@ -120,6 +120,9 @@ type Engine struct {
 	onClose            func(agent, iterationID string)
 	iterationCompleted func(agent, iterationID string)
 	beforeLaunch       func(*agent.Agent) (activatedImage, error)
+	// iterationEnd gives the focus of an iteration for its terminal write;
+	// nil ends every iteration without one.
+	iterationEnd func(agent, iterationID string) agent.IterationEnd
 	// idle, when set, runs each time Run is about to wait for its next event.
 	// It is a test seam: counting its calls tells a test how many events Run
 	// has handled, including events that changed nothing.
@@ -207,6 +210,21 @@ func (e *Engine) SetOnIterationClose(fn func(agent, iterationID string)) { e.onC
 // terminal iteration row is finalized. Nil disables it.
 func (e *Engine) SetIterationCompleted(fn func(agent, iterationID string)) {
 	e.iterationCompleted = fn
+}
+
+// SetIterationEnd installs the source of the focus an iteration's terminal
+// write puts in its iteration.finished event (Manager.iterationEnd). Nil ends
+// every iteration without a focus.
+func (e *Engine) SetIterationEnd(fn func(agent, iterationID string) agent.IterationEnd) {
+	e.iterationEnd = fn
+}
+
+// endOf is the focus of iteration id for its terminal write.
+func (e *Engine) endOf(id string) agent.IterationEnd {
+	if e.iterationEnd == nil {
+		return agent.IterationEnd{}
+	}
+	return e.iterationEnd(e.ag.Name, id)
 }
 
 // emitState tells live listeners that the agent's state changed outside an
@@ -695,7 +713,7 @@ func (e *Engine) finishHarnessError(id string, trigger Trigger, end string, runE
 	}
 	current.Status = agent.IterationHarnessError
 	current.EndedAt = end
-	committed, err := e.store.FinalizeRunningIteration(current)
+	committed, err := e.store.FinalizeRunningIteration(current, e.endOf(id))
 	if err != nil {
 		e.log.Error("update iteration", "agent", e.ag.Name, "id", id, "err", err)
 		return
@@ -724,7 +742,7 @@ func (e *Engine) finishOutcome(it agent.Iteration, trigger Trigger, end string, 
 	it.ExitCode = &ec
 	it.CPUMs = &cpu
 	it.MemPeakKB = &mem
-	terminalPersisted, err := e.store.FinalizeRunningIteration(it)
+	terminalPersisted, err := e.store.FinalizeRunningIteration(it, e.endOf(id))
 	if err != nil {
 		e.log.Error("update iteration", "agent", e.ag.Name, "id", id, "err", err)
 		return TickSkipped

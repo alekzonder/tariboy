@@ -318,6 +318,33 @@ func (m *Manager) noteSelectedGoal(agentName, iterationID, key string) {
 	}
 }
 
+// iterationEnd is the focus the memory holds for iteration of agentName and
+// when it was prepared, for the terminal write's iteration.finished event. It
+// leaves the entry in place: recordIterationEnd removes it after the commit.
+// An iteration the memory does not hold (adopted after a daemon restart) ends
+// without a focus.
+func (m *Manager) iterationEnd(agentName, iterationID string) agent.IterationEnd {
+	m.goalsMu.Lock()
+	defer m.goalsMu.Unlock()
+	goal, ok := m.goals[agentName]
+	if !ok || goal.iterationID != iterationID {
+		return agent.IterationEnd{}
+	}
+	return agent.IterationEnd{FocusKey: goal.key, PreparedAt: goal.readAt}
+}
+
+// agentChanged writes agent.changed for name with the reason, then signals
+// the Goal reconciler. A failed write is logged and changes nothing else: the
+// reconciler's ticker catches up.
+func (m *Manager) agentChanged(name, reason string) {
+	if m.cfg.Store != nil {
+		if err := m.cfg.Store.AppendChanged(name, reason); err != nil {
+			m.logger().Warn("write agent.changed", "agent", name, "reason", reason, "err", err)
+		}
+	}
+	m.signalGoals()
+}
+
 // recordIterationEnd reports a terminal iteration with the Goal it ran with.
 func (m *Manager) recordIterationEnd(agentName, iterationID string) {
 	m.goalsMu.Lock()
@@ -651,7 +678,7 @@ func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration) <-chan s
 // concrete store.
 type iterationStore interface {
 	GetIteration(agentName, id string) (agent.Iteration, error)
-	FinalizeRunningIteration(it agent.Iteration) (bool, error)
+	FinalizeRunningIteration(it agent.Iteration, end agent.IterationEnd) (bool, error)
 }
 
 // iterations returns the store used for terminal-status finalization.
@@ -700,7 +727,7 @@ func (m *Manager) finalizeIteration(
 	}
 	apply(&it)
 	logCleanup(m.cfg.Log, "remove shim.sock before terminal status", os.Remove(l.ShimSock()), "agent", agentName, "id", id)
-	committed, err = m.iterations().FinalizeRunningIteration(it)
+	committed, err = m.iterations().FinalizeRunningIteration(it, m.iterationEnd(agentName, id))
 	if err != nil {
 		// Roll the marker back so adoption can retry this iteration. A plain
 		// file is enough: ListLive only stats the path, adoption's probe of a
@@ -1005,6 +1032,7 @@ func (m *Manager) start(ag agent.Agent) error {
 		}
 	})
 	engine.SetIterationCompleted(m.iterationCompleted)
+	engine.SetIterationEnd(m.iterationEnd)
 
 	// Bind the per-agent tools socket SYNCHRONOUSLY before launching the loop.
 	// The harness reaches the daemon (loop done, context, messages, ...) only
@@ -1091,7 +1119,7 @@ func (m *Manager) Start(name string) error {
 		return err
 	}
 	m.emitState(name)
-	m.signalGoals()
+	m.agentChanged(name, modproto.ChangedStart)
 	if err := m.startAgent(ag); err != nil {
 		if errors.Is(err, errIterationAdopting) {
 			return nil
@@ -1134,7 +1162,7 @@ func (m *Manager) Stop(name string) error {
 	}
 	release()
 	m.emitState(name)
-	m.signalGoals()
+	m.agentChanged(name, modproto.ChangedStop)
 	// Stop must finish even when the kill fails; an idle agent has nothing to kill.
 	if err := m.killRetryingNotStarted(name); err != nil && !errors.Is(err, errNoIteration) {
 		m.logger().Warn("kill iteration while stopping agent", "agent", name, "err", err)
@@ -1164,7 +1192,7 @@ const shimHarnessNotStarted = "harness not started yet"
 // RefreshLoopConfig asks a live engine to discard its timer and reload the
 // persisted settings. A stopped or not-yet-started agent has nothing to wake.
 func (m *Manager) RefreshLoopConfig(name string) {
-	m.signalGoals()
+	m.agentChanged(name, modproto.ChangedConfig)
 	if rt := m.runtimes.runtime(name); rt != nil {
 		rt.engine.Wake(WakeConfig)
 	}
@@ -1182,7 +1210,7 @@ func (m *Manager) Restart(name string) error {
 	if err := m.cfg.Store.Update(ag); err != nil {
 		return err
 	}
-	m.signalGoals()
+	m.agentChanged(name, modproto.ChangedRestart)
 	if m.runtimes.markRestartIfAdopting(name, ag.Interactive) {
 		return nil
 	}
@@ -1424,7 +1452,7 @@ func (m *Manager) reprovision(name, imageRef string) error {
 	if err := m.installReprovisionedImage(ag, candidate, ref, man); err != nil {
 		return err
 	}
-	m.signalGoals()
+	m.agentChanged(name, modproto.ChangedImage)
 	return m.start(candidate)
 }
 

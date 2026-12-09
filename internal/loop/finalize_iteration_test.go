@@ -33,7 +33,7 @@ func (s *stubIterationStore) GetIteration(agentName, id string) (agent.Iteration
 	return s.it, nil
 }
 
-func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration) (bool, error) {
+func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration, _ agent.IterationEnd) (bool, error) {
 	s.updates++
 	_, err := os.Stat(s.sockPath)
 	s.sockAtCommit = err == nil

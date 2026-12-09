@@ -376,6 +376,93 @@ func TestRefreshLoopConfigSignalsGoalReconciler(t *testing.T) {
 	}
 }
 
+// changedReasons returns the reasons of the agent.changed events of name in
+// order.
+func changedReasons(t *testing.T, s *store.Store, name string) []string {
+	t.Helper()
+	rows, err := s.DB.Query(`SELECT data FROM module_events WHERE type=? AND agent=? ORDER BY seq`,
+		modproto.EventAgentChanged, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			t.Fatal(err)
+		}
+		var ch modproto.AgentChanged
+		if err := json.Unmarshal([]byte(data), &ch); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, ch.Reason)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Each operation that signals the Goal reconciler writes agent.changed with
+// its reason; a restart stops first, so it writes stop, then restart.
+func TestLifecycleOperationsWriteAgentChanged(t *testing.T) {
+	t.Parallel()
+	m, as, _, s := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	// An adopting iteration keeps Start and Restart from launching a loop.
+	m.runtimes.adopting["worker"] = agentdir.LiveIteration{Agent: "worker", ID: "iter-7"}
+	signals := 0
+	m.cfg.GoalSignal = func() { signals++ }
+	steps := []struct {
+		name string
+		run  func() error
+		want []string
+	}{
+		{"start", func() error { return m.Start("worker") }, []string{"start"}},
+		{"stop", func() error { return m.Stop("worker") }, []string{"stop"}},
+		{"config", func() error { m.RefreshLoopConfig("worker"); return nil }, []string{"config"}},
+		{"restart", func() error { return m.Restart("worker") }, []string{"stop", "restart"}},
+	}
+	var want []string
+	for _, step := range steps {
+		if err := step.run(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		want = append(want, step.want...)
+		if got := changedReasons(t, s, "worker"); !slices.Equal(got, want) {
+			t.Fatalf("after %s: agent.changed reasons = %v, want %v", step.name, got, want)
+		}
+	}
+	// The direct signal stays until the module reads the event.
+	if signals != len(want) {
+		t.Fatalf("goal signals = %d, want %d", signals, len(want))
+	}
+}
+
+// A failed event write is logged and the operation goes on.
+func TestAgentChangedWriteFailureDoesNotFailTheOperation(t *testing.T) {
+	t.Parallel()
+	m, as, _, s := newManager(t, &fakeRunner{})
+	var buf bytes.Buffer
+	m.cfg.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`CREATE TRIGGER refuse_changed BEFORE INSERT ON module_events
+		WHEN NEW.type = 'agent.changed' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	signals := 0
+	m.cfg.GoalSignal = func() { signals++ }
+	m.RefreshLoopConfig("worker")
+	if signals != 1 || !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "agent.changed") {
+		t.Fatalf("signals = %d log = %q; want the signal and a warning", signals, buf.String())
+	}
+}
+
 func TestStartSignalsGoalReconcilerWhileIterationIsAdopting(t *testing.T) {
 	t.Parallel()
 	m, as, _, _ := newManager(t, &fakeRunner{})
@@ -2835,7 +2922,7 @@ func TestRemovePurgeRejectsPoolMemberBeforeStopping(t *testing.T) {
 func TestReprovisionKeepsDataAndSwapsImage(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
-	m, as, agentsDir, _ := newManager(t, r)
+	m, as, agentsDir, s := newManager(t, r)
 	defer m.Shutdown()
 
 	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "keep",
@@ -2882,6 +2969,9 @@ func TestReprovisionKeepsDataAndSwapsImage(t *testing.T) {
 	}
 	if len(goalStates) != 1 || goalStates[0] != "enabled=true" {
 		t.Fatalf("states at reprovision goal signals = %v, want [enabled=true]", goalStates)
+	}
+	if got := changedReasons(t, s, name); !slices.Equal(got, []string{"image"}) {
+		t.Fatalf("agent.changed reasons = %v, want [image]", got)
 	}
 	// Tree re-unpacked, shims rewritten.
 	if _, err := os.Stat(filepath.Join(l.ImageDir(), "prompt", "template.json")); err != nil {

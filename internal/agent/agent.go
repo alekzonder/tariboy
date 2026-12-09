@@ -859,18 +859,81 @@ func (s *Store) NextIterationID(agentName string, now time.Time) (string, error)
 	return fmt.Sprintf("%s%d", prefix, n+1), nil
 }
 
+// CreateIteration inserts an iteration row. A row created already terminal
+// (a manual run that collided with a live session) ends the iteration at
+// once, so it writes iteration.finished, without a focus, in the same
+// transaction.
 func (s *Store) CreateIteration(it Iteration) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	// productive is intentionally omitted: it relies on the column DEFAULT 1, so a
 	// fresh iteration (and one that ends no_i_am_done) stays productive until an
 	// explicit `i-am-done --idle` flips it via SetIterationDone.
-	_, err := s.db.Exec(`INSERT INTO iterations
+	_, err = tx.Exec(`INSERT INTO iterations
 		(id, agent, trigger, status, started_at, ended_at, exit_code, done_flag, prompt_path, cpu_ms, mem_peak_kb,
 		 image_ref, image_version, image_digest, prompt_template_sha256)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		it.ID, it.Agent, it.Trigger, it.Status, it.StartedAt, it.EndedAt,
 		it.ExitCode, b2i(it.DoneFlag), it.PromptPath, it.CPUMs, it.MemPeakKB,
 		it.ImageRef, it.ImageVersion, it.ImageDigest, it.PromptTemplateSHA256)
-	return err
+	if err != nil {
+		return err
+	}
+	terminal := it.Status != IterationRunning
+	if terminal {
+		if err := s.appendFinished(tx, it, IterationEnd{}); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if terminal {
+		s.appended()
+	}
+	return nil
+}
+
+// IterationEnd is what the loop knows of an iteration it finalizes and the
+// row does not hold: the focus its prompt was prepared with and when.
+type IterationEnd struct {
+	// FocusKey is "" when the iteration had no focus or the loop lost it in
+	// a daemon restart.
+	FocusKey string
+	// PreparedAt is the moment sent as At to iteration.prepare; zero when
+	// the iteration was not prepared.
+	PreparedAt time.Time
+}
+
+// appendFinished writes iteration.finished for the terminal row it in tx.
+func (s *Store) appendFinished(tx *sql.Tx, it Iteration, end IterationEnd) error {
+	data := map[string]any{"iteration": it.ID, "focus_key": end.FocusKey,
+		"finished_at": it.EndedAt, "status": string(it.Status)}
+	if !end.PreparedAt.IsZero() {
+		data["prepared_at"] = end.PreparedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return modevents.AppendTx(tx, modproto.EventIterationFinished, it.Agent, data, s.now())
+}
+
+// AppendChanged writes agent.changed for the agent with the reason, in a
+// transaction of its own, and notifies the event log.
+func (s *Store) AppendChanged(name, reason string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := modevents.AppendTx(tx, modproto.EventAgentChanged, name, map[string]any{"reason": reason}, s.now()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.appended()
+	return nil
 }
 
 // RecordAIRequest updates only the matching live iteration. Requests arriving
@@ -1000,16 +1063,32 @@ func (s *Store) UpdateIteration(it Iteration) error {
 
 // FinalizeRunningIteration atomically changes one running iteration to the
 // supplied terminal result. It reports false without changing the row when
-// another terminal writer has already won.
-func (s *Store) FinalizeRunningIteration(it Iteration) (bool, error) {
-	res, err := s.db.Exec(`UPDATE iterations SET status=?, ended_at=?, exit_code=?,
+// another terminal writer has already won. The terminal write and its
+// iteration.finished event, which carries end, commit in one transaction.
+func (s *Store) FinalizeRunningIteration(it Iteration, end IterationEnd) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE iterations SET status=?, ended_at=?, exit_code=?,
 		cpu_ms=?, mem_peak_kb=? WHERE id=? AND agent=? AND status='running'`,
 		it.Status, it.EndedAt, it.ExitCode, it.CPUMs, it.MemPeakKB, it.ID, it.Agent)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if err := s.appendFinished(tx, it, end); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	s.appended()
+	return true, nil
 }
 
 // SetIterationDone flips done_flag and records whether the iteration was
