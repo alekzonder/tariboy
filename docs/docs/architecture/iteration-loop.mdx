@@ -221,7 +221,10 @@ follows:
 - **Focus key.** The key is recorded as the iteration's Goal read: the instant
   mail filter uses it, and the iteration's `iteration.finished` event carries
   it. A Goal the agent selects during the iteration with `goal.sh set` becomes
-  the focus key when the iteration has none; see
+  the focus key only when the call labelled or matched exactly one live lease
+  and the daemon holds a focus entry for that iteration with an empty key. An
+  iteration prepared without the hook's provider, or one of a `bare` image,
+  has no such entry: the selection labels its lease and sets no key. See
   [Selecting a Goal during an iteration](#selecting-a-goal-during-an-iteration).
 
 A mode name the core does not know is written with the module's text. An
@@ -310,15 +313,23 @@ does not record the end and does not wake the Goal reconciler.
 4. **The drain.** Before the module answers `mail.tidy` or `iteration.prepare`
    (not the dry run of the prompt preview), it applies every event still
    pending in the log. The end of the agent's previous iteration is therefore
-   applied before the daemon reads the letters of its next one. Each drain
-   has its own deadline of 5 seconds, half of the `mail.tidy` limit, and
-   waits for the reader's lock only within it. A drain that fails or runs out
-   of time is logged as `drain iteration events` (at debug level when the core
-   cannot be reached, as a warning otherwise, a drain past its deadline
-   included), and the answer goes on without it. The reader or the next drain
-   applies what is left. The iteration may then start before the previous end
-   was applied: the idle iteration counts one iteration late, and the Goal
-   letter closes one iteration late.
+   applied before the daemon reads the letters of its next one. A drain waits
+   at most 5 seconds, half of the `mail.tidy` limit: the deadline bounds its
+   wait for the reader's lock and the events it applies itself. When the
+   deadline passes while the drain applies an event (the Goal reconcile of an
+   end can wait for the reconciler's other passes or for slow mail), the drain
+   returns and what it started goes on in the background, under the reader's
+   lock: each event once, in order, the cursor saved after each. The next
+   drains wait for it within their own 5 seconds. A drain that fails or runs
+   out of time is logged as `drain iteration events` (at debug level when the
+   core cannot be reached, as a warning otherwise, a drain past its deadline
+   included), and the answer goes on without it. The background application,
+   the reader or the next drain applies what is left. The iteration may then
+   start before the previous end was applied: the idle iteration counts one
+   iteration late, and the Goal letter closes one iteration late. The
+   background application runs until the daemon stops; an end it was
+   recording when the daemon stopped is not saved and is applied again after
+   the restart (step 5).
 5. **Delivery at least once.** The reader saves its cursor after each event,
    and the event is in `tariboyd.db`, so an end survives a daemon restart: the
    next reader applies every event after the saved cursor. An event whose
@@ -336,9 +347,10 @@ does not record the end and does not wake the Goal reconciler.
 An operation that may change what an agent works on writes `agent.changed`:
 Start (`start`), Stop (`stop`), a change of the loop settings (`config`),
 Restart (`stop`, then `restart`), and a change of the image (`image`). The
-agent manager writes it in its own transaction. For Start, Stop and Restart
-it is written after the agent's settings are saved and before its process
-starts or stops; for an image change, after the new image is installed and
+agent manager writes it in its own transaction. For Start and Restart it is
+written after the agent's settings are saved and before its process starts;
+for Stop, after the settings are saved and the agent's loop is told to stop,
+and before the running iteration's process is killed; for an image change, after the new image is installed and
 before the agent starts. A failed write is logged as `write agent.changed`
 and the operation stands; the reconciler's one-minute pass catches up. The
 module wakes the Goal reconciler and the workflow dispatcher for each such
@@ -347,7 +359,7 @@ event.
 Other agents and the workflow dispatcher learn about an end a few
 milliseconds after its terminal write, the time the event takes to reach the
 reader. The next iteration of the same agent does not see that delay,
-because of the drain.
+because of the drain, unless the drain runs out of its 5 seconds (step 4).
 
 Before, the loop manager handed every end directly to the daemon's task
 service and then woke the Goal reconciler, in the loop's own goroutine, and
