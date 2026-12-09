@@ -511,6 +511,38 @@ func (notReadyRoom) Letters(context.Context, modproto.MailLettersQuery) ([]modpr
 
 // The workers start before the core listens: a pass that cannot reach the
 // core arms a pass a second later instead of waiting for the next tick.
+// A pass is logged at debug level only when every failure in it is an
+// unreachable core; a real failure of another agent in the same pass is a
+// warning.
+func TestOnlyUnreachable(t *testing.T) {
+	t.Parallel()
+	unreachable := fmt.Errorf("send task goal for a: %w", modkit.ErrCoreNotReady)
+	real := errors.New("reconcile task goal for b: disk I/O error")
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"one unreachable", unreachable, true},
+		{"joined unreachable", errors.Join(unreachable, fmt.Errorf("read: %w", modkit.ErrCoreNotReady)), true},
+		{"real", real, false},
+		{"joined mixed", errors.Join(unreachable, real), false},
+		{"nested mixed", errors.Join(errors.Join(unreachable), real), false},
+	}
+	for _, tc := range cases {
+		if got := onlyUnreachable(tc.err); got != tc.want {
+			t.Errorf("%s: onlyUnreachable(%v) = %v, want %v", tc.name, tc.err, got, tc.want)
+		}
+	}
+	var logs strings.Builder
+	r := &Reconciler{log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	r.logFailure(errors.Join(unreachable, real))
+	if !strings.Contains(logs.String(), "level=WARN") || strings.Contains(logs.String(), "level=DEBUG") {
+		t.Fatalf("a mixed pass logged:\n%s\nwant a warning", logs.String())
+	}
+}
+
 func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)

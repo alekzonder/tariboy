@@ -591,3 +591,46 @@ func TestPublisherUnreachableCoreIsNotAnAttempt(t *testing.T) {
 		}
 	}
 }
+
+// A system sender the tasks module does not declare is refused by the core
+// (403 forbidden). The letter keeps its sender: the row backs off as a failed
+// attempt, visible in last_error, and nothing goes out as system:tasks.
+func TestPublisherUndeclaredSystemSenderBacksOff(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	at := store.FormatTime(f.now)
+	ctx := context.Background()
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "SYS", Name: "System"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "SYS", Title: "t", Assignee: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	// The notification is caused by a system principal tasks does not
+	// declare as a sender.
+	if _, err := f.st.DB.Exec(`UPDATE task_notification_outbox
+		SET notification_id = 'tn-undeclared', data = json_set(data, '$.from', 'system:tariboyd')`); err != nil {
+		t.Fatal(err)
+	}
+	f.flush(t)
+	if letters := storedLetters(t, f.st); len(letters) != 0 {
+		t.Fatalf("letters = %+v; want none", letters)
+	}
+	for _, req := range f.room.sends {
+		if req.From == SenderTasks {
+			t.Fatalf("sent as %s: %+v", SenderTasks, req)
+		}
+	}
+	var attempts int
+	var next, published, lastError string
+	if err := f.st.DB.QueryRow(`SELECT attempts, next_attempt_at, published_at, last_error
+		FROM task_notification_outbox WHERE notification_id = 'tn-undeclared'`).
+		Scan(&attempts, &next, &published, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 || next <= at || published != "" || !strings.Contains(lastError, "may not send as system:tariboyd") {
+		t.Fatalf("row = attempts %d, next %q, published %q, last_error %q; want one failed attempt backed off",
+			attempts, next, published, lastError)
+	}
+}
