@@ -85,48 +85,9 @@ func (s *WorkflowEngine) RebindAgentPool(
 		return AgentPool{}, err
 	}
 	now := s.now()
-	var pool AgentPool
-	if found {
-		if revision <= 0 || revision != current.Revision {
-			return AgentPool{}, poolRevisionConflict(current)
-		}
-		result, err := tx.ExecContext(ctx, `
-			UPDATE task_agent_pools SET revision = revision + 1, updated_at = ?
-			WHERE id = ? AND revision = ?`, now, current.ID, revision)
-		if err != nil {
-			return AgentPool{}, err
-		}
-		if affected, err := result.RowsAffected(); err != nil {
-			return AgentPool{}, err
-		} else if affected != 1 {
-			fresh, _, loadErr := agentPoolByName(ctx, tx, queue, poolName)
-			if loadErr != nil {
-				return AgentPool{}, loadErr
-			}
-			return AgentPool{}, poolRevisionConflict(fresh)
-		}
-		pool = current
-		pool.Revision++
-		pool.UpdatedAt = now
-		pool.Agents = agents
-	} else {
-		if revision != 0 {
-			return AgentPool{}, poolRevisionConflict(AgentPool{Queue: queue, Name: poolName})
-		}
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO task_agent_pools(queue_prefix, name, revision, created_at, updated_at)
-			VALUES (?, ?, 1, ?, ?)`, queue, poolName, now, now)
-		if err != nil {
-			return AgentPool{}, err
-		}
-		id, err := result.LastInsertId()
-		if err != nil {
-			return AgentPool{}, err
-		}
-		pool = AgentPool{
-			ID: id, Queue: queue, Name: poolName, Agents: agents,
-			Revision: 1, CreatedAt: now, UpdatedAt: now,
-		}
+	pool, err := rebindPoolTx(ctx, tx, queue, poolName, agents, revision, now, current, found)
+	if err != nil {
+		return AgentPool{}, err
 	}
 	if err := rebindPoolMembersTx(ctx, tx, pool.ID, agents); err != nil {
 		return AgentPool{}, err
@@ -147,6 +108,54 @@ func (s *WorkflowEngine) RebindAgentPool(
 	}
 	s.signal()
 	return pool, nil
+}
+
+// rebindPoolTx upserts the pool row of a rebind: an existing pool is
+// revision-checked and bumped, a new one is inserted at revision 1. The
+// members are rebound by the caller.
+func rebindPoolTx(ctx context.Context, tx *sql.Tx, queue, poolName string, agents []string, revision int64, now string, current AgentPool, found bool) (AgentPool, error) {
+	if found {
+		if revision <= 0 || revision != current.Revision {
+			return AgentPool{}, poolRevisionConflict(current)
+		}
+		result, err := tx.ExecContext(ctx, `
+			UPDATE task_agent_pools SET revision = revision + 1, updated_at = ?
+			WHERE id = ? AND revision = ?`, now, current.ID, revision)
+		if err != nil {
+			return AgentPool{}, err
+		}
+		if affected, err := result.RowsAffected(); err != nil {
+			return AgentPool{}, err
+		} else if affected != 1 {
+			fresh, _, loadErr := agentPoolByName(ctx, tx, queue, poolName)
+			if loadErr != nil {
+				return AgentPool{}, loadErr
+			}
+			return AgentPool{}, poolRevisionConflict(fresh)
+		}
+		pool := current
+		pool.Revision++
+		pool.UpdatedAt = now
+		pool.Agents = agents
+		return pool, nil
+	}
+	if revision != 0 {
+		return AgentPool{}, poolRevisionConflict(AgentPool{Queue: queue, Name: poolName})
+	}
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO task_agent_pools(queue_prefix, name, revision, created_at, updated_at)
+		VALUES (?, ?, 1, ?, ?)`, queue, poolName, now, now)
+	if err != nil {
+		return AgentPool{}, err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return AgentPool{}, err
+	}
+	return AgentPool{
+		ID: id, Queue: queue, Name: poolName, Agents: agents,
+		Revision: 1, CreatedAt: now, UpdatedAt: now,
+	}, nil
 }
 
 // AgentPoolDeleted is the result of DeleteAgentPool.
