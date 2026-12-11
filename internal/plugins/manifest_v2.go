@@ -36,7 +36,7 @@ var (
 	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	knownHooks       = []string{
 		modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop,
-		modproto.HookIterationPrepare, modproto.HookMailTidy,
+		modproto.HookIterationPrepare, modproto.HookMailTidy, modproto.HookAgentRemoveCheck,
 	}
 	knownEvents = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved, modproto.EventAILimitExhausted,
 		modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged}

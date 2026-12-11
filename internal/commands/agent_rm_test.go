@@ -70,6 +70,43 @@ func TestAgentRmModesAndReport(t *testing.T) {
 	}
 }
 
+// TestAgentRmErrorMapping proves a module-unavailable UserError from the
+// removal check reaches the caller unchanged (503), while any other error —
+// a plain refusal — is wrapped as 400 rm_failed with its message.
+func TestAgentRmErrorMapping(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		removeErr  error
+		wantCode   string
+		wantStatus int
+		wantMsg    string
+	}{
+		{"down provider", api.UserError{Code: "module_unavailable", Status: 503, Msg: "module tasks is unavailable"},
+			"module_unavailable", 503, "module tasks is unavailable"},
+		{"refusal", errors.New("agent dev is a member of agent pool developers in queue DAO; remove it from the pool in the queue settings, then delete the agent"),
+			"rm_failed", 400, "agent dev is a member of agent pool developers in queue DAO; remove it from the pool in the queue settings, then delete the agent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, _, fc := ctxWithStore(t)
+			fc.removeErr = tc.removeErr
+			_, err := h(t, "agent.rm")(c, registry.Params{"name": "smoke"})
+			var ue api.UserError
+			if !errors.As(err, &ue) {
+				t.Fatalf("agent.rm = %#v, want a UserError", err)
+			}
+			status := ue.Status
+			if status == 0 {
+				status = 400
+			}
+			if ue.Code != tc.wantCode || status != tc.wantStatus || ue.Msg != tc.wantMsg {
+				t.Fatalf("agent.rm error = %#v (effective status %d), want %s %d %q", ue, status, tc.wantCode, tc.wantStatus, tc.wantMsg)
+			}
+		})
+	}
+}
+
 func TestAgentRmRejectsKeepWithPurge(t *testing.T) {
 	t.Parallel()
 	c, _, fc := ctxWithStore(t)

@@ -22,6 +22,7 @@ func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) 
 		{"agent_fields", Manifest{Name: "x", AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey}}, "agent_fields"},
 		{"legacy key prefixes", Manifest{Name: "x", Mail: MailCaps{LegacyKeyPrefixes: []string{"script-run:"}}}, "mail.legacy_key_prefixes"},
 		{"legacy tables", Manifest{Name: "x", LegacyTables: []string{"scripts"}}, "legacy_tables"},
+		{"agent.remove.check hook", Manifest{Name: "x", Hooks: []string{modproto.HookAgentRemoveCheck}}, "hook " + modproto.HookAgentRemoveCheck},
 	}
 	for _, tc := range tests {
 		err := CheckPermissions(tc.m, false)

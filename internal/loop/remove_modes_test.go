@@ -1,12 +1,17 @@
 package loop
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
 )
@@ -168,7 +173,9 @@ func TestRemoveDefaultDeletesRowLeftByOldVersion(t *testing.T) {
 }
 
 // TestRemoveDefaultRejectsPoolMemberBeforeStopping proves the plain remove
-// checks pool membership before it touches the agent.
+// checks pool membership before it touches the agent. The check now arrives
+// through ManagerConfig.RemoveCheck, which the daemon wires to the module
+// hooks; the fake below answers as the tasks checker does for a pool member.
 func TestRemoveDefaultRejectsPoolMemberBeforeStopping(t *testing.T) {
 	t.Parallel()
 	m, as, l, s := removeFixture(t, "pooled")
@@ -184,6 +191,13 @@ func TestRemoveDefaultRejectsPoolMemberBeforeStopping(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	m.cfg.RemoveCheck = func(_ context.Context, agentName, mode string) (modproto.AgentRemoveCheckResponse, error) {
+		if agentName != "pooled" || mode != "remove" {
+			t.Errorf("RemoveCheck got %q/%q, want pooled/remove", agentName, mode)
+		}
+		return modproto.AgentRemoveCheckResponse{Allow: false,
+			Message: "agent pooled is a member of agent pool developers in queue DAO; remove it from the pool in the queue settings, then delete the agent"}, nil
+	}
 
 	err := m.Remove("pooled", true, store.RemoveModeRemove)
 	if err == nil || !strings.Contains(err.Error(), "agent pool developers in queue DAO") {
@@ -198,6 +212,128 @@ func TestRemoveDefaultRejectsPoolMemberBeforeStopping(t *testing.T) {
 	if m.runtimes.runtime("pooled") == nil {
 		t.Fatal("rejected remove tore down the runtime")
 	}
+}
+
+// removeCheckFunc is a recording RemoveCheck.
+type removeCheckFunc struct {
+	calls []string
+	fn    func(agent, mode string) (modproto.AgentRemoveCheckResponse, error)
+}
+
+func (r *removeCheckFunc) check(_ context.Context, agent, mode string) (modproto.AgentRemoveCheckResponse, error) {
+	r.calls = append(r.calls, agent+"/"+mode)
+	return r.fn(agent, mode)
+}
+
+// TestRemoveCheckMatrix proves the Manager calls the removal check for remove
+// and purge (after the agent read, before any teardown), never for keep,
+// surfaces a down provider's 503 unchanged, leaves a refused agent intact,
+// and makes no call on the purge-leftovers path.
+func TestRemoveCheckMatrix(t *testing.T) {
+	t.Parallel()
+
+	t.Run("refusal keeps the agent running", func(t *testing.T) {
+		t.Parallel()
+		m, as, l, _ := removeFixture(t, "held")
+		if err := m.Start("held"); err != nil {
+			t.Fatal(err)
+		}
+		check := &removeCheckFunc{fn: func(_, _ string) (modproto.AgentRemoveCheckResponse, error) {
+			return modproto.AgentRemoveCheckResponse{Allow: false, Message: "held back"}, nil
+		}}
+		m.cfg.RemoveCheck = check.check
+		for _, mode := range []store.RemoveMode{store.RemoveModeRemove, store.RemoveModePurge} {
+			err := m.Remove("held", true, mode)
+			if err == nil || err.Error() != "held back" {
+				t.Fatalf("%s: error = %v, want held back", mode, err)
+			}
+		}
+		if want := []string{"held/remove", "held/purge"}; len(check.calls) != 2 || check.calls[0] != want[0] || check.calls[1] != want[1] {
+			t.Fatalf("calls = %v, want %v", check.calls, want)
+		}
+		if got, _ := as.Get("held"); !got.Enabled {
+			t.Fatal("refused remove stopped the agent")
+		}
+		if _, err := os.Stat(l.Workdir()); err != nil {
+			t.Fatalf("refused remove dropped the workdir: %v", err)
+		}
+		if m.runtimes.runtime("held") == nil {
+			t.Fatal("refused remove tore down the runtime")
+		}
+	})
+
+	t.Run("down provider error passes through", func(t *testing.T) {
+		t.Parallel()
+		m, as, l, _ := removeFixture(t, "downed")
+		if err := m.Start("downed"); err != nil {
+			t.Fatal(err)
+		}
+		down := api.UserError{Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable,
+			Msg: "module tasks is unavailable"}
+		m.cfg.RemoveCheck = func(context.Context, string, string) (modproto.AgentRemoveCheckResponse, error) {
+			return modproto.AgentRemoveCheckResponse{}, down
+		}
+		err := m.Remove("downed", true, store.RemoveModeRemove)
+		var ue api.UserError
+		if !errors.As(err, &ue) || ue.Code != down.Code || ue.Status != down.Status || ue.Msg != down.Msg {
+			t.Fatalf("remove = %#v, want the down UserError unchanged", err)
+		}
+		if got, _ := as.Get("downed"); !got.Enabled {
+			t.Fatal("remove with a down provider stopped the agent")
+		}
+		if _, err := os.Stat(l.Workdir()); err != nil {
+			t.Fatalf("remove with a down provider dropped the workdir: %v", err)
+		}
+	})
+
+	t.Run("keep makes no call", func(t *testing.T) {
+		t.Parallel()
+		m, _, _, _ := removeFixture(t, "kept2")
+		check := &removeCheckFunc{fn: func(_, _ string) (modproto.AgentRemoveCheckResponse, error) {
+			return modproto.AgentRemoveCheckResponse{Allow: false, Message: "held back"}, nil
+		}}
+		m.cfg.RemoveCheck = check.check
+		if err := m.Remove("kept2", true, store.RemoveModeKeep); err != nil {
+			t.Fatalf("keep remove: %v", err)
+		}
+		if len(check.calls) != 0 {
+			t.Fatalf("keep called the hook: %v", check.calls)
+		}
+	})
+
+	t.Run("purge leftovers makes no call", func(t *testing.T) {
+		t.Parallel()
+		m, _, l, _ := removeFixture(t, "rest2")
+		allow := &removeCheckFunc{fn: func(_, _ string) (modproto.AgentRemoveCheckResponse, error) {
+			return modproto.AgentRemoveCheckResponse{Allow: true}, nil
+		}}
+		m.cfg.RemoveCheck = allow.check
+		if err := m.Remove("rest2", true, store.RemoveModeRemove); err != nil {
+			t.Fatal(err)
+		}
+		// From here the check would refuse; the leftovers path must not ask.
+		refuse := &removeCheckFunc{fn: func(_, _ string) (modproto.AgentRemoveCheckResponse, error) {
+			return modproto.AgentRemoveCheckResponse{Allow: false, Message: "held back"}, nil
+		}}
+		m.cfg.RemoveCheck = refuse.check
+		if err := m.Remove("rest2", true, store.RemoveModePurge); err != nil {
+			t.Fatalf("purge of leftovers: %v", err)
+		}
+		if len(refuse.calls) != 0 {
+			t.Fatalf("purge leftovers called the hook: %v", refuse.calls)
+		}
+		if _, err := os.Stat(l.Root); !os.IsNotExist(err) {
+			t.Fatalf("purge kept the agent directory (err=%v)", err)
+		}
+		// Nothing left: the old not-found error, still no call.
+		err := m.Remove("rest2", true, store.RemoveModePurge)
+		if err == nil || !strings.Contains(err.Error(), "not found") {
+			t.Fatalf("purge with nothing left = %v, want not found", err)
+		}
+		if len(refuse.calls) != 0 {
+			t.Fatalf("empty purge called the hook: %v", refuse.calls)
+		}
+	})
 }
 
 // TestRemovePurgeDeletesLeftoversOfRemovedAgent proves --purge still deletes

@@ -3,9 +3,11 @@ package plugins
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
@@ -52,6 +54,57 @@ func (h *Host) PrepareIteration(ctx context.Context, req modproto.IterationPrepa
 func (h *Host) TidyMail(ctx context.Context, agent string) (handled bool, err error) {
 	var resp modproto.MailTidyResponse
 	return h.callProvidedHook(ctx, modproto.HookMailTidy, modproto.MailTidyTimeout, modproto.MailTidyRequest{Agent: agent}, &resp)
+}
+
+// CheckAgentRemoval asks every enabled module that declares
+// agent.remove.check — the embedded modules included, in module-name order —
+// whether agent may be removed or purged in mode. Every provider is called,
+// even after one refuses or is down: a refusal never stops the remaining
+// read-only checks. When all answer, the first refusal by provider order is
+// the answer. Any down or unreachable provider (not running, or its hook
+// call fails) makes the whole check fail closed with a 503
+// module_unavailable naming that provider, taking precedence over any
+// refusal. With no provider the removal is allowed.
+func (h *Host) CheckAgentRemoval(ctx context.Context, agent, mode string) (modproto.AgentRemoveCheckResponse, error) {
+	limit := modproto.AgentRemoveCheckTimeout
+	if d, ok := h.cfg.hookLimits[modproto.HookAgentRemoveCheck]; ok {
+		limit = d
+	}
+	req := modproto.AgentRemoveCheckRequest{Agent: agent, Mode: mode}
+	var (
+		firstRefusal *modproto.AgentRemoveCheckResponse
+		down         string
+	)
+	for _, m := range h.Modules() {
+		if !m.Enabled || !m.Manifest.HasHook(modproto.HookAgentRemoveCheck) {
+			continue
+		}
+		if !m.Running {
+			if down == "" {
+				down = m.Name
+			}
+			continue
+		}
+		var resp modproto.AgentRemoveCheckResponse
+		if err := h.hookContext(ctx, m.Name, modproto.HookAgentRemoveCheck, req, &resp, limit); err != nil {
+			if down == "" {
+				down = m.Name
+			}
+			continue
+		}
+		if !resp.Allow && firstRefusal == nil {
+			r := resp
+			firstRefusal = &r
+		}
+	}
+	if down != "" {
+		return modproto.AgentRemoveCheckResponse{}, api.UserError{Status: http.StatusServiceUnavailable,
+			Code: modproto.CodeModuleUnavailable, Msg: fmt.Sprintf("module %s is unavailable", down)}
+	}
+	if firstRefusal != nil {
+		return *firstRefusal, nil
+	}
+	return modproto.AgentRemoveCheckResponse{Allow: true}, nil
 }
 
 // callProvidedHook calls the one-provider hook name on its provider, bounded

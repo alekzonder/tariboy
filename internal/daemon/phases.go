@@ -788,6 +788,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		OnIterationClose:  onIterationClose,
 		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.beforePrepare, o.onPrepare),
 		TidyMail:          pl.host.TidyMail,
+		RemoveCheck:       pl.host.CheckAgentRemoval,
 		PromptHint:        c.mail.PromptHint,
 		AuditFor:          func(a string) loop.Recorder { return c.audit.For(a) },
 		Metrics:           c.metrics,

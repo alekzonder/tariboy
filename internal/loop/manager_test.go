@@ -2898,12 +2898,20 @@ func TestRemovePurgeRejectsPoolMemberBeforeStopping(t *testing.T) {
 		}
 	}
 	l := agentdir.New(agentsDir, name)
+	// The removal check is the tasks checker's job now (Manager.RemoveCheck);
+	// this fake answers as it does for the pool membership inserted above.
+	want := "agent pooled is a member of agent pool developers in queue DAO; remove it from the pool in the queue settings, then delete the agent"
+	m.cfg.RemoveCheck = func(_ context.Context, agentName, mode string) (modproto.AgentRemoveCheckResponse, error) {
+		if agentName != "pooled" || mode != "purge" {
+			t.Errorf("RemoveCheck got %q/%q, want pooled/purge", agentName, mode)
+		}
+		return modproto.AgentRemoveCheckResponse{Allow: false, Message: want}, nil
+	}
 
 	err = m.Remove(name, true, store.RemoveModePurge)
 	if err == nil {
 		t.Fatal("purge remove of a pool member succeeded")
 	}
-	want := "agent pooled is a member of agent pool developers in queue DAO; remove it from the pool in the queue settings, then delete the agent"
 	if err.Error() != want {
 		t.Fatalf("error = %q, want %q", err, want)
 	}

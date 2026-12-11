@@ -88,6 +88,10 @@ const (
 	// start an iteration, before the core counts them. Shipped modules only;
 	// one module provides it.
 	HookMailTidy = "mail.tidy"
+	// HookAgentRemoveCheck asks a module whether an agent may be removed or
+	// purged before the core tears it down. Shipped modules only; every
+	// module that declares it is consulted, in module-name order.
+	HookAgentRemoveCheck = "agent.remove.check"
 )
 
 // HookTimeout is how long the daemon waits for a hook to answer; it bounds
