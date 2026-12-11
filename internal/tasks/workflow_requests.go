@@ -50,8 +50,7 @@ func (s *WorkflowEngine) Advance(ctx context.Context, actor Actor, key string, i
 // broken script or environment the customer may have fixed since, while a
 // rejection is the holder's to answer.
 func (s *WorkflowEngine) RetryTransitionRequest(ctx context.Context, actor Actor, key string, id int64) (TransitionRequest, error) {
-	actor, err := s.requireWorkflowOperator(actor)
-	if err != nil {
+	if err := s.requireWorkflowOperator(actor); err != nil {
 		return TransitionRequest{}, err
 	}
 	snap, err := s.snapshot(ctx)
@@ -360,8 +359,7 @@ func (s *WorkflowEngine) GetTransitionRequest(ctx context.Context, actor Actor, 
 
 // MoveWorkflow moves a task to any status without checks. Customer only.
 func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to, reason string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(actor)
-	if err != nil {
+	if err := s.requireWorkflowOperator(actor); err != nil {
 		return Task{}, err
 	}
 	to, reason = strings.TrimSpace(to), strings.TrimSpace(reason)
@@ -459,8 +457,7 @@ func recordOverrideResumeTx(ctx context.Context, tx *sql.Tx, task Task, actor Ac
 
 // CancelWorkflowTask closes a workflow task as cancelled. Customer only.
 func (s *WorkflowEngine) CancelWorkflowTask(ctx context.Context, actor Actor, key string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(actor)
-	if err != nil {
+	if err := s.requireWorkflowOperator(actor); err != nil {
 		return Task{}, err
 	}
 	ctx, eager := withEagerCloses(ctx)
@@ -524,14 +521,14 @@ func cancelWorkflowTaskTx(ctx context.Context, tx *sql.Tx, actor Actor, task Tas
 
 // requireWorkflowOperator admits the customer and the operator, who act as the
 // customer; agents cannot override a workflow.
-func (c *core) requireWorkflowOperator(actor Actor) (Actor, error) {
+func (c *core) requireWorkflowOperator(actor Actor) error {
 	if err := validateActor(actor); err != nil {
-		return Actor{}, err
+		return err
 	}
 	if !actor.IsCustomer {
-		return Actor{}, newError(http.StatusForbidden, "forbidden", "only the customer can override a workflow")
+		return newError(http.StatusForbidden, "forbidden", "only the customer can override a workflow")
 	}
-	return actor, nil
+	return nil
 }
 
 // requireOpenWorkflow refuses a closed or paused workflow task.

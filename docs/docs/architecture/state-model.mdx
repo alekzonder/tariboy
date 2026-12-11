@@ -164,7 +164,12 @@ recipients. `store.RemovalReport` builds the `deleted` and `kept` lists of the
 `agent rm` answer from the same registry, then adds the `agent_data` names of
 the installed and enabled modules, in module-name order: deleted by `remove`
 and `purge`, kept by `keep`. A module deletes its rows on the `agent.removed`
-event.
+event. Because the report is registry-derived, it names a registered table as
+soon as one is added: `task_agent_goals` (the Tasks-owned Goal row, registered
+`PhaseCore` with backup order 5) appears under `deleted` on `remove` and
+`purge` and under `kept` on `keep`. That is a truthful report of a deletion
+that really happens, not a schema change — the answer stays two string lists,
+so the operator OpenAPI schema and the generated UI types do not change.
 
 A `purge` remove also works without an agent row. It then deletes what an
 earlier `remove` kept: the registry rows and the agent directory. A valid
@@ -175,12 +180,21 @@ prune the kept iterations of a removed agent. After a `remove`,
 `iteration ls` still reads the iterations, but `iteration tag` commands answer
 not found, because they need the agent row.
 
-`task_agent_pool_members` references `agents` with `ON DELETE RESTRICT`. The
-tasks service owns pool membership, and agent removal does not change it. A
-`remove` or `purge` of an agent that is in a task queue agent pool fails before
-the daemon stops the agent. The error names each queue and pool. Remove the
-agent from the pool in the queue settings, then delete the agent. Mode `keep`
-does not check pools, because it keeps the agent row.
+Before any teardown (and after the agent row is read), a `remove` or `purge`
+asks every enabled module that declares the shipped-only hook
+`agent.remove.check`, in module-name order; see
+[Hooks](/docs/architecture/modules#agentremovecheck). The `tasks` module
+answers from the pool memberships it owns: an agent in a task queue agent
+pool is refused before the daemon stops the agent, with a message naming each
+queue and pool (`agent <name> is a member of agent pool <pool> in queue
+<queue>, …; remove it from the pool in the queue settings, then delete the
+agent`). Every provider is still called after a refusal, the first refusal
+wins, and a provider that is down or fails refuses the removal fail-closed
+with `503 module_unavailable`. Mode `keep` is never checked, because it keeps
+the agent row, and a purge of leftovers with no agent row makes no call.
+`task_agent_pool_members` references `agents` with `ON DELETE RESTRICT`, so
+the foreign key stays as defense in depth behind the check; remove the agent
+from the pool in the queue settings, then delete the agent.
 
 A new table with an `agent`, `agent_name` or `produced_by_agent` column, or a
 foreign key to a registry table without `ON DELETE CASCADE`, needs a registry
@@ -510,12 +524,46 @@ whose archive fails stays untouched. Archives are not rotated. The legacy
 ## Customer identity and read state
 
 `customer_login` in `daemon_config` is the fixed customer login, defaulted to
-`customer` and adopted once — with existing tasks, comments, waits and the
-senders and recipients of existing letters carried over in the same
-transaction — instead of following whichever account runs `tariboyd`. Read
-state is the letter's own `read_at`: opening a letter in the Desktop or
-`tariboy mail read` sets it. A read notice to an agent closes; a read notice to
-the customer stays in the inbox until the customer archives it.
+`customer` and adopted once instead of following whichever account runs
+`tariboyd`. The adoption runs in two parts. Before its transaction opens, the
+daemon discovers the previous customer principals (the distinct
+`tasks.customer` values plus the account principal, excluding the current
+one, in sorted order) — a temporary discovery seam: while Tasks is embedded
+with its tables in `tariboyd.db` it reads the task tables itself, and it is
+replaced in PR6a/PR7, when the module owns its database and a core route
+reports the customer principals. The core transaction then touches only the
+core's part: it rewrites the sender and recipient of existing letters, writes
+the login and writes one `customer.renamed` event per previous principal —
+`{"previous", "current"}` with full `user:<login>` principals, in that sorted
+order — in the same transaction. The tasks module's follower (cursor
+`customer` in `task_event_cursor`) applies each event to the task tables in
+one transaction per rename: `tasks.customer`, `author` and `assignee`, the
+expected and requesting principals of open and closed waits, comment authors,
+event actors, and the channel of notifications not sent yet. Applying a
+rename again changes nothing, and the cursor is saved only after a successful
+apply, so a restart between the core transaction and the apply replays the
+event from the log. On an expired cursor the follower resyncs (one full
+discovery/adoption) before reading on from `first_seq - 1`, or from `0` when
+the log answers it again. Changing the key later rewrites nothing and writes
+no event. Read state is the letter's own `read_at`: opening a letter in the
+Desktop or `tariboy mail read` sets it. A read notice to an agent closes; a
+read notice to the customer stays in the inbox until the customer archives it.
+
+At startup the orphan-wait cleanup closes waits on missing principals from a
+snapshot taken directly from the core stores, before the module API exists.
+While a `customer.renamed` event past the saved `customer` cursor still names
+the expected principal of an open wait, that cleanup is skipped whole — the
+wait is renamed by the follower, not orphaned under its old principal — and
+retries on a later start; it is likewise skipped, never run on an empty
+substitute, when the snapshot, the cursor or the pending-rename read fails.
+The follower's initial drain (every pending rename applied, then an empty
+read) is also the startup barrier for sends: the task notification publisher
+and the Goal reconciler wait on it before they send anything, so no letter
+goes out under a previous principal. Non-send paths are not gated — task
+reads and writes commit normally with their notifications queued in the
+outbox, and projection/prepare reads proceed — because only a send would
+publish the stale principal to a mailbox; the queued sends go out once the
+barrier opens.
 
 ## Inbox state
 
@@ -530,14 +578,43 @@ maintains a second estimate.
 
 Each agent row persists `goal_enabled` (default true), a positive
 `goal_wait_customer_timeout_s` (default 300), a positive
-`goal_delivery_cooldown_s` (default 60), daemon-owned
-`last_goal_delivery_at`, and its read-only `current_goal_task_key`. Disabling
-Goal clears the selected key; re-enabling it selects from current task state
-rather than restoring an old choice. The goal reconciler normally owns
-selection; an agent may explicitly select an active task assigned to itself
-during a live iteration. Manually blocked tasks and tasks with an active
-incoming `blocks` relation are not eligible; a selected task is released if it
-becomes blocked. Only the reconciler writes the delivery timestamp.
+`goal_delivery_cooldown_s` (default 60), and `goal_config_revision`, which
+starts at 0 and increments only on a `goal_enabled` transition, in the same
+transaction that clears the projected key on disable and writes the
+`agent.config_changed` event (which never carries a task key). The
+authoritative Goal selection and delivery time are Tasks-owned, in
+`task_agent_goals` (`agent`, `current_task_key`, `last_delivery_at`), one row
+per agent. The agent row's `current_goal_task_key` and `last_goal_delivery_at`
+are its projection: the two are written together only through
+`PUT agents/{name}/fields/current_goal_task_key`, guarded by the
+`goal_config_revision` the writer read — a stale revision is refused
+`409 projection_conflict`, a non-empty key while Goal is disabled is
+`409 goal_disabled`, and the projection worker enqueues a repair after every
+Tasks-owned commit and retries it (1 second while the core is unreachable,
+1 minute on any other failure). Disabling Goal clears the selected key;
+re-enabling it selects from current task state rather than restoring an old
+choice. The goal reconciler normally owns selection; an agent may explicitly
+select an active task assigned to itself during a live iteration. Manually
+blocked tasks and tasks with an active incoming `blocks` relation are not
+eligible; a selected task is released if it becomes blocked. Only the
+reconciler writes the delivery timestamp, and it writes it to the owned row;
+the projection follows it.
+
+Agent backup carries the owned row (`task_agent_goals`, backup order 5,
+between `agents` and `schedules`), and a restore writes it back with the core
+rows. An archive older than the owned table (or one whose row is missing)
+reads the agent's projected pair as a virtual row — reads never seed — and
+the owned row is seeded lazily from that projection on the next Goal write or
+projection sync, with `ON CONFLICT DO NOTHING`: an existing owned row, an
+intentionally empty key included, is authoritative and is never overwritten
+by a stale projection. Workflow availability reads the owned rows the same
+way — a present row overrides the eventually consistent projection, and only
+a missing row falls back to it — while ordinary task visibility never
+consults Goal state. Snapshot setup fails closed: an operation that needs an
+agent/group snapshot but has no source (or the load fails) errors before its
+transaction and writes nothing, instead of deciding on an empty registry; the
+snapshot itself is loaded once, before the transaction, and repository code
+reads it without calling its source.
 
 Task queues, the unlimited parent tree, comments, waits, relations, events,
 notification outbox, customer notification state, and mutation idempotency

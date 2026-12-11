@@ -766,8 +766,20 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 23 family imports, 17 core imports and 39 SQL crossings;
+  The lists hold 21 family imports, 17 core imports and 19 SQL crossings;
   `internal/loop` imports no package of the Tasks family.
+- **Goal configuration events and removal checks.** A `goal_enabled`
+  transition writes `agent.config_changed` in the same transaction as the
+  `goal_config_revision` increment; its data is exactly
+  `{field, enabled, goal_config_revision}` and never carries a task key. The
+  tasks module's iteration reader applies it under the `iteration` cursor:
+  a malformed event, a missing `Prepare`, or a failed reset/reconcile holds
+  the cursor and is retried, and the event's own `enabled` value decides —
+  disable clears the selection and stops, enable clears then re-selects from
+  current task state. Agent removal asks every enabled module that declares
+  `agent.remove.check` (shipped modules only, Tasks included) before any
+  teardown; see [Hooks](/docs/architecture/modules#hooks). The check is
+  never sent for `keep`, nor for a purge of leftovers with no agent row.
 - **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
   the service in process with the same read through the gateway and the
   module socket, for the operator route and for the agent tool route:

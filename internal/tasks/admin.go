@@ -13,14 +13,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
-func (c *core) requireCustomer(actor Actor) (Actor, error) {
+func (c *core) requireCustomer(actor Actor) error {
 	if err := validateActor(actor); err != nil {
-		return Actor{}, err
+		return err
 	}
 	if !actor.IsCustomer || actor.Principal != userPrincipal(c.customer) {
-		return Actor{}, newError(http.StatusForbidden, "forbidden", "customer access required")
+		return newError(http.StatusForbidden, "forbidden", "customer access required")
 	}
-	return actor, nil
+	return nil
 }
 
 func (s *Admin) ListQueues(ctx context.Context, actor Actor) ([]Queue, error) {
@@ -128,8 +128,7 @@ func queueOwners(ctx context.Context, q queryer, prefix string) ([]string, error
 }
 
 func (s *Admin) UpdateQueue(ctx context.Context, actor Actor, prefix string, in UpdateQueueInput) (Queue, error) {
-	actor, err := s.requireCustomer(actor)
-	if err != nil {
+	if err := s.requireCustomer(actor); err != nil {
 		return Queue{}, err
 	}
 	current, err := s.GetQueue(ctx, actor, prefix)

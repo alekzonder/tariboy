@@ -53,9 +53,20 @@ The customer login is a fixed value rather than the account `tariboyd` runs
 as, so `user:customer` names the same person on every server. It defaults to
 `customer` and is overridable through the `customer_login` key in
 `daemon_config`. On the first start without a stored `customer_login`, the
-daemon writes `customer` and moves earlier customer principals, in tasks,
-comments, waits and letters, to `user:customer` in one transaction. Changing
-the key later rewrites nothing.
+adoption runs in two parts: the core transaction rewrites only the senders and
+recipients of existing letters, writes `customer` and one `customer.renamed`
+event per previous principal (`{"previous", "current"}`, full `user:<login>`
+principals, sorted), and the tasks module's follower then rewrites the task
+side — tasks, comments, waits, event actors, and unsent notifications — from
+those events, idempotently and under its own `customer` cursor. A restart
+between the two parts replays the events from the log. Changing the key later
+rewrites nothing and writes no event. Until the follower's initial drain has
+applied every pending rename, the notification publisher and the Goal
+reconciler send no letter at all (see [Goal delivery](#goal-delivery)); task
+writes still commit with their notifications queued, and at startup the
+orphan-wait cleanup is skipped while a rename for an open wait is still
+pending, so that wait is renamed instead of closed under its old principal.
+See [Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
 
 ## Requests and notices
 
@@ -242,7 +253,13 @@ principal is stored but arms nothing.
 The per-agent Goal reconciler sends `task.goal` with the selected task key and
 the `selected` or `iteration_completed` reason. The `iteration_completed` pass
 runs when the tasks module applies the event `iteration.finished` of the
-agent's iteration, right after it records the end. Its idempotency key includes
+agent's iteration, right after it records the end. No Goal letter is sent
+before the customer adoption barrier opens (the follower's initial drain of
+`customer.renamed`): every pass — the periodic scan, a signal, an inline
+completion and a Goal-configuration completion — waits on it first, so a
+restart that logged a rename but stopped before applying it sends nothing
+under a previous principal. Preparing a pass (reading the agent projection
+and both iteration histories) is not gated; only the sending pass waits. Its idempotency key includes
 the agent, task key, task revision and terminal iteration identity, so recovery
 and repeated scans do not duplicate a generation. An open Goal letter
 suppresses another one; a dead one does not, and a positive per-agent cooldown
@@ -276,9 +293,14 @@ close with `task-wait-dismissed`, and each asker gets a `task.answered`
 letter that says no answer is needed.
 
 A `task.question` goes only to a principal that exists: a registered agent, or
-the customer login. A mention ends at the last letter or digit of the name, so
-punctuation after it is not part of the principal. A comment that mentions a
-missing principal sends no letter, and `ttasks ask` on a missing principal
+the customer login. The check decides from an agent/group snapshot loaded
+before the transaction, from the core's read-pool agent and group projections
+(the same reads `GET agents` and `GET groups` serve), never from the core's
+tables inside the transaction, and snapshot setup fails closed: with no
+source configured or a failed load the operation errors before writing
+anything, rather than treating every principal as missing. A mention ends at the last letter or digit of the name,
+so punctuation after it is not part of the principal. A comment that mentions
+a missing principal sends no letter, and `ttasks ask` on a missing principal
 fails with `principal_not_found`. See
 [Questions and notifications](/docs/tasks#questions-and-notifications).
 

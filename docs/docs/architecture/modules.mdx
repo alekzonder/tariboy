@@ -170,7 +170,8 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`. See [Permissions](#permissions). |
+| `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:` or `-` (the tasks module keeps `task-goal:` and the outbox key `tn-<hex>`). Needs `mail.send`. Core modules only. |
@@ -182,8 +183,8 @@ shortened.
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
-| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`, `iteration.prepare`, `mail.tidy`. `iteration.prepare` and `mail.tidy` are core modules only, and one module provides each. See [Hooks](#hooks). |
-| `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished` (modules shipped with tariboy only), and `ai.limit.exhausted` with the permission `ai.limits`. |
+| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`, `iteration.prepare`, `mail.tidy`, `agent.remove.check`. `iteration.prepare` and `mail.tidy` are shipped modules only, and one module provides each; `agent.remove.check` is shipped modules only too, but every enabled module that declares it is consulted. See [Hooks](#hooks). |
+| `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
 | `ui` | Reserved and ignored. |
@@ -265,7 +266,7 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `mail.send_as`, `mail.read`, `iteration.focus`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins` | `403 permission_denied`, naming the permission or the field |
+| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `iteration.focus`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -410,11 +411,18 @@ How it differs from a module process:
   refused task is paused or blocked. It is not restarted on its own: restart
   the daemon.
 - It is handed core code in process: `tasks` calls the daemon's task service
-  directly, not through the module API. Mail and AI spending are the
+  directly, not through the module API, and its `task_*` tables are still in
+  `tariboyd.db` — the embedded module is not a separate process and has no
+  database of its own yet. Mail, AI spending, agent/group/iteration
+  projections, the Goal field projection and agent removal checks are the
   exceptions: the task service and its workers send, read and close letters,
   register the queue addresses and the task budgets, and read the AI
   spending of the budgets and the AI usage of `tasks.activity` through the
-  module API, with the module's token, over the daemon socket.
+  module API, with the module's token, over the daemon socket; the Goal
+  store reads agents and both iteration histories through the same API and
+  writes the Goal projection back with a revision-guarded field PUT; and
+  pool membership is answered to the core's removal check from the module's
+  own tables.
 - A stale socket file that a crashed daemon left at the module's socket path
   is removed by the module's server once it holds the module lock
   (`module.lock` in its working directory), never before: a daemon that
@@ -475,9 +483,12 @@ The embedded module `tasks` serves:
 - the hooks `iteration.prepare` and `mail.tidy` (see
   [The iteration hooks of Tasks](#the-iteration-hooks-of-tasks)).
 
-It also reads the events `iteration.finished` and `agent.changed`: it records
-the end of every iteration and wakes the Goal reconciler (see
-[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)).
+It also reads the events `iteration.finished`, `agent.changed` and
+`agent.config_changed`: it records the end of every iteration, wakes the Goal
+reconciler and applies Goal configuration transitions (see
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)),
+and follows `customer.renamed` with its own cursor. It declares the hook
+`agent.remove.check` for its pool memberships.
 
 Their paths, arguments, results and errors are the ones described in
 [Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
@@ -490,9 +501,11 @@ client in operator mode, which builds its commands from the same code.
 Its manifest declares the mail and the AI spending of Tasks:
 
 - the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
-  `mail.addresses`, `ai.limits`, `ai.usage`, `events.read` and
-  `iteration.focus`, and the event types `ai.limit.exhausted`,
-  `iteration.finished` and `agent.changed`;
+  `mail.addresses`, `ai.limits`, `ai.usage`, `events.read`,
+  `iteration.focus`, `agents.read` and `agents.fields`, the declared agent
+  field `current_goal_task_key`, and the event types `ai.limit.exhausted`,
+  `iteration.finished`, `agent.changed`, `agent.config_changed` and
+  `customer.renamed`;
 - the capabilities `tasks` and `goal`;
 - the senders `system:budget`, `system:goal`, `system:tasks` and
   `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
@@ -564,21 +577,55 @@ either:
   [The event of a refusal](/docs/architecture/ai-proxy#the-event-of-a-refusal).
 
 The end of an iteration and the changes of an agent reach Tasks as the events
-`iteration.finished` and `agent.changed`, which the module's reader applies,
-and an agent's Goal selection during an iteration is the module's route
-`POST /tools/goal/set`, which sets the iteration's focus with
-`POST iterations/focus`; the agent loop calls no Tasks code. Before, the loop
-recorded the end of an iteration and selected a Goal by calling the task
-service and the Goal store itself.
+`iteration.finished`, `agent.changed` and `agent.config_changed`, which the
+module's reader applies under the one cursor `iteration`, and an agent's Goal
+selection during an iteration is the module's route `POST /tools/goal/set`,
+which sets the iteration's focus with `POST iterations/focus`; the agent loop
+calls no Tasks code. Before, the loop recorded the end of an iteration and
+selected a Goal by calling the task service and the Goal store itself.
 
-The rest of Native Tasks is still core code: the `task_*` tables in
-`tariboyd.db` and the task service the module is handed in process, the
-workflow script worker and the other task workers, the budget rules of tasks,
-the Goal reconciler and the Goal store, and workflow images. These move to the
-module in later versions. The core reads
-no task table for mail or AI spending; the one exception is the migration that registered the queues
-of an existing installation as addresses, which read `task_queues` and the
-old ingress cursor once.
+The Goal state itself is Tasks-owned now. `task_agent_goals`
+(`current_task_key`, `last_delivery_at`) is the authoritative row; the core's
+`agents.current_goal_task_key` and `agents.last_goal_delivery_at` are its
+projection, written as one pair by `PUT agents/{name}/fields/current_goal_task_key`
+guarded by the `goal_config_revision` the writer read. Every Tasks-owned Goal
+commit enqueues a projection repair after the commit; the worker sends the
+pair the local row holds under the captured revision (an unreachable core
+retries after 1 second, any other failure after 1 minute, other agents
+unaffected), and a stale revision is refused `409 projection_conflict` rather
+than overwriting a newer configuration. A `goal_enabled` transition bumps the
+revision, clears the projected key and writes `agent.config_changed` in the
+same core transaction. Backup and restore carry the owned row; an old archive
+without it reads the core projection as a virtual row and seeds the owned row
+lazily on the next write (an existing, even empty, owned row is never
+overwritten by the stale projection). See
+[State model](/docs/architecture/state-model#native-task-state).
+
+The adoption of the fixed customer login reaches Tasks the same way. The
+core's first-run adoption transaction rewrites only the customer's mail,
+persists the login and writes one `customer.renamed` event per previous
+principal; the module's follower (cursor `customer`) rewrites the task tables
+from each event — `tasks.customer`, `author` and `assignee`, the expected and
+requesting principals of waits, comment authors, event actors and the channel
+of notifications not sent yet — idempotently, saving the cursor only after a
+successful apply. Until the initial drain has read the log empty, the
+notification publisher and the Goal reconciler send nothing: a letter written
+under a previous principal would name the wrong customer. Task reads and
+writes are not gated that way — they commit with their notification intents
+queued in the outbox, and the sends go out once the barrier opens. See
+[Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
+
+The rest of Native Tasks is still embedded core code: the `task_*` tables
+(including `task_agent_goals`) in `tariboyd.db` and the task service the
+module is handed in process, the workflow script worker and the other task
+workers, the budget rules of tasks, and workflow images. These move to the
+module's own process and database in later versions (PR6a/PR7); until then
+the first-run discovery of previous customer principals reads the task
+tables directly, and is replaced when a core route reports them. The core
+reads no task table for mail or AI spending or Goal state; the exceptions are
+that temporary discovery and the one-time migration that registered the
+queues of an existing installation as addresses, which read `task_queues`
+and the old ingress cursor once.
 
 #### The iteration hooks of Tasks
 
@@ -586,8 +633,11 @@ The module declares `iteration.prepare` and `mail.tidy`, and is their only
 provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
 
 - `iteration.prepare` applies the pending iteration events (not in a dry
-  run), reads the agent's Goal through the Goal store (in a dry
-  run, the reconcile without a commit), closes the stale notices among the
+  run), reads the agent's Goal from the `agent_config` snapshot the core
+  sends with the request — the module never reads the `agents` table itself,
+  and a snapshot naming another agent is refused as no row (in a dry
+  run, the reconcile without a commit, still from that snapshot and with no
+  core call of its own), closes the stale notices among the
   letters it was sent, chooses the iteration task, resolves the lease labels
   by the walk to the task's root, and builds the two slots. The texts of the
   Goal section (the flexible Goal with its guidance, the workflow block, the
@@ -745,8 +795,12 @@ the process ends.
 | `POST mail/addresses` | `mail.addresses` | `{address}` | `{addresses}` |
 | `DELETE mail/addresses/{address}` | `mail.addresses` | — | `{addresses}` |
 | `GET mail/position` | `mail.addresses` | — | `{seq}` |
-| `GET agents` | `agents.read` | — | `[{name, enabled, group, image}]` |
-| `GET agents/{name}` | `agents.read` | — | `{name, enabled, group, image}` |
+| `GET agents` | `agents.read` | — | `[{name, enabled, group, image, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key, last_goal_delivery_at, goal_config_revision, policy_halted, halted}]` |
+| `GET agents/{name}` | `agents.read` | — | The same fields for one agent |
+| `GET groups` | `agents.read` | — | `[{name}]`, the stored group names |
+| `GET agents/{name}/iterations` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 iterations of any status, insertion order (`rowid DESC`, read pool) |
+| `GET agents/{name}/iterations/terminal` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 ended iterations (`ended_at <> ''`, `ended_at DESC, id DESC`, read pool) |
+| `PUT agents/{name}/fields/{field}` | `agents.fields` | `{value, last_delivery_at, goal_config_revision}` | The agent view after the projection |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
 | `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
@@ -832,9 +886,42 @@ when it has written none. A module reads it before it starts something that
 must not see the letters already written; the tasks module stores it in a new
 queue trigger.
 
-**`GET agents`, `GET agents/{name}`.** A narrow, read-only projection: name,
-whether the agent is enabled, its group, and its image ref. An unknown agent is
-`404 not_found`.
+**`GET agents`, `GET agents/{name}`.** A narrow, read-only projection, read
+through the store's read pool: `name`, `enabled`, `group` and `image` (the
+active image ref), the Goal settings `goal_enabled`,
+`goal_wait_customer_timeout_s` and `goal_delivery_cooldown_s`, the projected
+Goal pair `current_goal_task_key` and `last_goal_delivery_at`, the
+`goal_config_revision` that pair was written under, and the halt flags
+`policy_halted` (an error-reason halt only) and `halted` (either halt). An
+unknown agent is `404 not_found`. The pair is a projection of the Tasks-owned
+Goal row, not its authority; a reader that must decide on the current Goal
+uses the owned row (workflow availability does; ordinary task visibility does
+not consult Goal state at all).
+
+**`GET groups`.** The stored group names, `[{name}]`, through the read pool —
+including a group with no members. A module decides principal existence and
+snapshotted visibility from this list and `GET agents`, loaded before its
+transaction; it never reads the core's `agents` or `groups` tables itself.
+
+**`GET agents/{name}/iterations` and `.../iterations/terminal`.** Two distinct
+histories, each capped at 64 independently and each answered `404 not_found`
+for an unknown agent. The recent history is every status in insertion order
+(`rowid DESC`); the terminal history is only ended rows (`ended_at <> ''`),
+ordered by end time then id (`ended_at DESC, id DESC`), so it still finds the
+last ended iteration behind 64 newer running rows. The Goal reconciler reads
+both: the recent window counts the failed-iteration streak, the terminal
+window names the latest terminal iteration.
+
+**`PUT agents/{name}/fields/{field}`.** Writes one declared module-owned
+field projection. The only known field is `current_goal_task_key`, and the
+calling module must declare it in `agent_fields` (and hold `agents.fields`),
+else `403 forbidden`; an unknown field is `404 not_found`. The write is one
+complete pair — `value` (the key) and `last_delivery_at` together, under the
+`goal_config_revision` the writer read — in one guarded update. A stale
+revision is `409 projection_conflict` (`agent <name> Goal configuration
+changed; reload and retry`); a non-empty key while Goal is disabled is
+`409 goal_disabled`; a `last_delivery_at` that is neither empty nor canonical
+store time is `400 bad_request`. No request value is used as a SQL identifier.
 
 **`POST agents/{name}/runtime`.** The launch of a command "as the agent", the
 same launch the core uses for an agent's processes: `cwd` is the agent's
@@ -980,7 +1067,8 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.close` | Closing open letters of the module's own `mail.kinds` |
 | `mail.read` | Reading letters of the module's own `mail.kinds` to one recipient. Core modules only |
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
-| `agents.read` | The agent list and one agent, read-only |
+| `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
+| `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision`. Core modules only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `events.read` | The event log, limited to the types in `events` |
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
@@ -1012,6 +1100,8 @@ image change, after the new image is installed and before the agent starts.
 | `agent.created` | An agent is created | `{"name"}` |
 | `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
 | `agent.changed` | An operation may have changed what the agent works on: it was started or stopped, its loop settings changed, it was restarted, or its image changed | `{"reason"}`, where `reason` is `start`, `stop`, `config`, `restart` or `image`. A restart writes `stop`, then `restart` |
+| `agent.config_changed` | The same transaction as a `goal_enabled` transition and its `goal_config_revision` increment | `{"field": "goal_enabled", "enabled", "goal_config_revision"}`: the new value and the revision after the transition. It never carries a task key — the key is module-owned state the reader resets and re-selects itself. Only a module shipped with tariboy may declare it |
+| `customer.renamed` | The same transaction that persists a first-run customer login adoption, one event per previous principal, in deterministic (sorted) order | `{"previous", "current"}`: full `user:<login>` principals. Only a module shipped with tariboy may declare it, because it carries the full user principals of the adoption |
 | `iteration.finished` | An iteration of the event's `agent` ended: its row got a terminal status | `{"iteration", "focus_key", "prepared_at", "finished_at", "status"}`: the iteration id; the focus key the iteration ran with, empty when it had none or the daemon restarted while it ran; when it was prepared, as sent in `at` to `iteration.prepare` (RFC 3339 with nanoseconds in UTC, trailing zeros of the fraction trimmed; absent when the iteration was not prepared); the row's `ended_at` as stored (UTC, nine fractional digits); and its terminal status. Both times parse as RFC 3339 with nanoseconds. A manual run refused because the agent's session is alive writes one with the status `failed` and no focus |
 | `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`: the module and the id of the limit, its label, the label value of the refused request, the limit and what its values spent. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
 
@@ -1019,6 +1109,11 @@ image change, after the new image is installed and before the agent starts.
 only a module shipped with tariboy may declare it; an operator install that
 does is `403 permission_denied` naming the event. `agent.changed` carries
 only a reason and is open to any module, as `agent.created` is.
+`agent.config_changed` and `customer.renamed` are shipped-only for the same
+reason: the first is the Goal-configuration transition (its payload names no
+task, but only the shipped tasks reader may act on it), the second carries
+the full `user:<login>` principals of a login adoption. An operator install
+that declares either is `403 permission_denied` naming the event.
 
 The data of `ai.limit.exhausted` names task keys and spending, and the event
 is written for every module's limits alike, so only a module that holds
@@ -1070,6 +1165,7 @@ core calls a hook only when the manifest declares it.
 | `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
 | `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `modproto.IterationPrepareRequest` | `modproto.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
 | `mail.tidy` | Before the core counts an agent's open letters to decide whether the letters need an iteration | `{"agent"}` | `{"closed"}` | 10 s | Logged; the check of the letters goes on |
+| `agent.remove.check` | Before the core tears down an agent on `remove` or `purge` | `{"agent", "mode"}` | `{"allow", "message"}` | 10 s per provider | Fail-closed: a down or failing provider refuses the removal with `503 module_unavailable` |
 
 ### `iteration.prepare` and `mail.tidy`
 
@@ -1094,6 +1190,7 @@ The request of `iteration.prepare`:
 | `iteration` | The id of the iteration; absent in a dry run. |
 | `at` | The moment of preparation (RFC 3339). |
 | `dry_run` | `true` for the prompt preview: no iteration and no letters, and the module changes nothing. |
+| `agent_config` | One core `AgentView` snapshot of the agent, loaded by the core before the preparation (in a dry run, the same snapshot a real preparation carries, supplied by the core — the module makes no core call of its own). The provider decides from this snapshot alone and refuses one naming another agent. |
 | `letters` | The agent's open letters in render order, at most 500: `id`, `kind`, `from`, `focus_key`, `data`. `focus_key` is the key the core compares with the focus when it selects the letters of the iteration: the letter's `data.task_key` as SQLite's `json_extract` gives it as text (`12` for the number 12), absent for a letter about no task. A module chooses the focus from `focus_key`, not from `data`, so its choice and the core's selection agree. |
 | `letters_known` | `false` when the core could not read the letters, and in a dry run. |
 
@@ -1112,6 +1209,27 @@ empty name fails the preparation with `iteration mode is not set`, and a name
 of another form fails it with `iteration mode name is invalid` quoting the
 name. The prompt preview applies the same check. A well-formed name the core
 does not know is written into the mode line with the module's text.
+
+### `agent.remove.check`
+
+Only a module shipped with tariboy may declare `agent.remove.check`; an
+operator install that declares it is `403 permission_denied` naming the hook.
+Unlike the two single-provider hooks above, every enabled module that
+declares it is consulted, in module-name order (the embedded `tasks` module
+included), before the core stops the agent or deletes any row. The request is
+`{"agent", "mode"}`, where `mode` is `remove` or `purge`; `keep` is never
+sent, and a purge of leftovers with no agent row makes no call at all. Every
+provider is called, even after one refuses or is down — a refusal never stops
+the remaining read-only checks. When all answer, the first refusal by
+provider order is the answer, with its `message` (or `removal of agent <name>
+refused` when the message is empty). Any provider that is not running or
+whose hook call fails makes the whole check fail closed: `503
+module_unavailable`, `module <name> is unavailable`, naming that provider and
+taking precedence over any refusal. With no provider the removal is allowed.
+The `tasks` module answers from its pool memberships: an agent in a task
+queue pool is refused with the message naming each queue and pool; the pool
+table's `ON DELETE RESTRICT` foreign key stays as defense in depth behind the
+check. Each provider gets 10 seconds (`AgentRemoveCheckTimeout`).
 
 ### `module.stop`
 
@@ -1238,6 +1356,19 @@ modules after the core's entries, in module-name order: under `deleted` for
 `remove` and `--purge`, under `kept` for `keep`. The module itself deletes its
 rows when it reads the `agent.removed` event of a `remove` or `purge`, and
 keeps them for `keep`.
+
+The removal report is registry-derived: it is built from
+`store.AgentTables`, so a registered table appears truthfully whether or not
+it was named before. The one deliberate change in the tasks boundary work is
+that `agent.rm`'s `deleted` list now includes `task_agent_goals` — the
+Tasks-owned Goal table is registered `PhaseCore` and really is deleted with
+the agent on `remove` and `purge` (and listed under `kept` on `keep`). The
+answer shape is unchanged (`deleted`/`kept` string lists), so the operator
+OpenAPI schema and the generated UI types do not change; suppressing the
+entry to keep an old golden would make the report lie about the deletion.
+Before any teardown, the core also asks every `agent.remove.check` provider
+(see [Hooks](#hooks)): a refusal stops the removal before the agent is
+stopped, and a down provider refuses it fail-closed.
 
 ## Operating modules
 
@@ -1456,22 +1587,29 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - Agent scripts are a module process. The task operator routes, the task event
   stream, the task tool route and the Goal selection route are served by the
   embedded module `tasks`, which also records the end of each iteration from
-  the event `iteration.finished`; the rest of Native Tasks (its tables,
-  workers and budget rules), the Goal reconciler, workflows and workflow
-  images are core code; the iteration's focus, lease labels and Goal text come
-  from the module through `iteration.prepare`, and the task letters go through
-  the module API. Assessments, metrics, Stores,
+  the event `iteration.finished`, applies `agent.config_changed` transitions
+  and `customer.renamed` adoptions, and holds the authoritative Goal rows;
+  the rest of Native Tasks (its tables in `tariboyd.db`, its service handed
+  to the module in process, its workers and budget rules) and workflow
+  images are still embedded core code — the module is not a separate process
+  and has no database of its own yet, and the temporary first-run customer
+  discovery from the task tables is replaced in PR6a/PR7 when it does. The
+  iteration's focus, lease labels and Goal text come from the module through
+  `iteration.prepare` from the core's `agent_config` snapshot, and the task
+  letters go through the module API. Assessments, metrics, Stores,
   Compose and onboarding are part of the core, and Telegram is a protocol 1
   plugin.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`, `mail.send_as`, `mail.read`, `ai.limits`,
-  `ai.usage` or `iteration.focus`, send as a `system:<component>` sender, ship
-  agent programs (`agent_bins`), declare the hooks `iteration.prepare` and
-  `mail.tidy`, or read the event `iteration.finished`, which carries the focus
-  key of every agent's iterations.
+  cannot hold `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`,
+  `ai.limits`, `ai.usage` or `iteration.focus`, send as a
+  `system:<component>` sender, ship agent programs (`agent_bins`), declare
+  `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or
+  `agent.remove.check`, or read the events `iteration.finished` (which
+  carries the focus key of every agent's iterations), `agent.config_changed`
+  or `customer.renamed` (which carries full user principals).
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
   scheme; only `plugin rm` and the module's own address calls do. When

@@ -491,8 +491,7 @@ func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, snap A
 // ListQueueSources returns the sources of a queue's bound workflow with their
 // schedule and newest run. Only the customer may read them.
 func (s *RunService) ListQueueSources(ctx context.Context, actor Actor, queue string) ([]QueueSource, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -539,8 +538,7 @@ func (s *RunService) ListQueueSources(ctx context.Context, actor Actor, queue st
 // QueueSourceRunLog returns the tail of a source run's log, as ScriptRunLog
 // does for a task's run. Only the customer may read it.
 func (s *RunService) QueueSourceRunLog(ctx context.Context, actor Actor, queue string, id int64, maxBytes int) (string, bool, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return "", false, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
