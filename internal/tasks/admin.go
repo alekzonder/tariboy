@@ -13,18 +13,21 @@ import (
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
-func (s *Admin) requireCustomer(actor Actor) error {
-	if err := validateActor(actor); err != nil {
-		return err
+func (c *core) requireCustomer(ctx context.Context, actor Actor) (Actor, error) {
+	var err error
+	actor, err = c.actor(ctx, actor)
+	if err != nil {
+		return Actor{}, err
 	}
-	if !actor.IsCustomer || actor.Principal != userPrincipal(s.customer) {
-		return newError(http.StatusForbidden, "forbidden", "customer access required")
+	if !actor.IsCustomer || actor.Principal != userPrincipal(c.customer) {
+		return Actor{}, newError(http.StatusForbidden, "forbidden", "customer access required")
 	}
-	return nil
+	return actor, nil
 }
 
 func (s *Admin) ListQueues(ctx context.Context, actor Actor) ([]Queue, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	query := `
@@ -69,12 +72,13 @@ func (s *Admin) ListQueues(ctx context.Context, actor Actor) ([]Queue, error) {
 }
 
 func (s *Admin) GetQueue(ctx context.Context, actor Actor, prefix string) (Queue, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Queue{}, err
 	}
 	prefix = strings.ToUpper(strings.TrimSpace(prefix))
 	var queue Queue
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 		SELECT prefix, name, description, responsible_agent,
 		       revision, created_at, updated_at
 		FROM task_queues WHERE prefix = ?`, prefix).Scan(
@@ -126,7 +130,8 @@ func queueOwners(ctx context.Context, q queryer, prefix string) ([]string, error
 }
 
 func (s *Admin) UpdateQueue(ctx context.Context, actor Actor, prefix string, in UpdateQueueInput) (Queue, error) {
-	if err := s.requireCustomer(actor); err != nil {
+	actor, err := s.requireCustomer(ctx, actor)
+	if err != nil {
 		return Queue{}, err
 	}
 	current, err := s.GetQueue(ctx, actor, prefix)
@@ -236,43 +241,31 @@ func normalizeOwners(values []string) []string {
 }
 
 func (s *Admin) Principals(ctx context.Context, actor Actor) (PrincipalInfo, error) {
-	if err := validateActor(actor); err != nil {
-		return PrincipalInfo{}, err
-	}
-	info := PrincipalInfo{Customer: userPrincipal(s.customer), Agents: []string{}, Groups: []string{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT name, "group" FROM agents ORDER BY name`)
+	actor, err := s.actor(ctx, actor)
 	if err != nil {
 		return PrincipalInfo{}, err
+	}
+	snap := actor.snapshot
+	if snap == nil {
+		loaded, err := s.snapshot(ctx)
+		if err != nil {
+			return PrincipalInfo{}, err
+		}
+		snap = &loaded
+	}
+	info := PrincipalInfo{
+		Customer: userPrincipal(s.customer),
+		Agents:   snap.names(),
+		Groups:   []string{},
 	}
 	groups := map[string]bool{}
-	for rows.Next() {
-		var name, group string
-		if err := rows.Scan(&name, &group); err != nil {
-			rows.Close()
-			return PrincipalInfo{}, err
-		}
-		info.Agents = append(info.Agents, name)
-		if group != "" {
+	for _, name := range snap.GroupNames() {
+		groups[name] = true
+	}
+	for _, name := range info.Agents {
+		if group := snap.Group(name); group != "" {
 			groups[group] = true
 		}
-	}
-	if err := rows.Close(); err != nil {
-		return PrincipalInfo{}, err
-	}
-	groupRows, err := s.db.QueryContext(ctx, `SELECT name FROM groups ORDER BY name`)
-	if err != nil {
-		return PrincipalInfo{}, err
-	}
-	for groupRows.Next() {
-		var group string
-		if err := groupRows.Scan(&group); err != nil {
-			groupRows.Close()
-			return PrincipalInfo{}, err
-		}
-		groups[group] = true
-	}
-	if err := groupRows.Close(); err != nil {
-		return PrincipalInfo{}, err
 	}
 	for group := range groups {
 		info.Groups = append(info.Groups, group)
@@ -282,11 +275,11 @@ func (s *Admin) Principals(ctx context.Context, actor Actor) (PrincipalInfo, err
 }
 
 func (s *Admin) ListEvents(ctx context.Context, actor Actor, key string, after int64, limit int) ([]Event, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	var task Task
-	var err error
 	if key != "" {
 		detail, getErr := s.taskSvc.GetTask(ctx, actor, key)
 		if getErr != nil {
@@ -347,7 +340,8 @@ func (s *Admin) ListEvents(ctx context.Context, actor Actor, key string, after i
 }
 
 func (s *Admin) CreateQueue(ctx context.Context, actor Actor, in CreateQueueInput) (Queue, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Queue{}, err
 	}
 	if !actor.IsCustomer || actor.Principal != userPrincipal(s.customer) {

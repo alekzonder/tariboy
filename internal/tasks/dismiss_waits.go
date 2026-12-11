@@ -19,7 +19,8 @@ type DismissWaitsResult struct {
 // without an answer. A workflow's own question stays: an outcome answers it.
 // Customer only; with no open question it changes nothing.
 func (s *TaskService) DismissWaits(ctx context.Context, actor Actor, key string) (DismissWaitsResult, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return DismissWaitsResult{}, err
 	}
 	if !actor.IsCustomer {

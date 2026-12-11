@@ -69,11 +69,6 @@
     "internal/metrics/load.go : tasks",
     "internal/metrics/metrics.go : task_key_aliases",
     "internal/metrics/metrics.go : tasks",
-    "internal/tasks/admin.go : agents",
-    "internal/tasks/admin.go : groups",
-    "internal/tasks/comments.go : agents",
-    "internal/tasks/repo.go : agents",
-    "internal/tasks/workflow_binding.go : agents",
     "internal/tasks/workflow_dispatch.go : agents",
     "internal/tasks/workflow_reassign.go : agents",
     "internal/tasks/workflow_stall.go : agents"

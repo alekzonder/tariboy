@@ -241,7 +241,8 @@ func (s *core) subtreeBudget(ctx context.Context, id int64, key string) (budgetL
 
 // TaskBudget returns the limit and the spending of a task the actor can read.
 func (s *TaskService) TaskBudget(ctx context.Context, actor Actor, key string) (TaskBudget, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TaskBudget{}, err
 	}
 	q := s.reader()

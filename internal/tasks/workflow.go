@@ -90,7 +90,8 @@ func visibleFamily(ctx context.Context, q queryer, actor Actor, taskID int64) (*
 }
 
 func (s *TaskService) UpdateTask(ctx context.Context, actor Actor, key string, in UpdateTaskInput) (Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	// A new limit is compared with the spending of the subtree, read through
@@ -259,7 +260,8 @@ func (s *TaskService) CompleteTask(ctx context.Context, actor Actor, key string,
 		// UpdateTask accepts an unchanged status on a workflow task, so a
 		// workflow task already closed is refused here rather than there.
 		if task, err := taskByKey(ctx, s.db, strings.TrimSpace(key)); err == nil && task.WorkflowDigest != "" {
-			if err := validateActor(actor); err != nil {
+			actor, err := s.actor(ctx, actor)
+			if err != nil {
 				return Task{}, err
 			}
 			if err := requireWrite(ctx, s.db, actor, task); err != nil {
@@ -270,7 +272,8 @@ func (s *TaskService) CompleteTask(ctx context.Context, actor Actor, key string,
 		status := StatusDone
 		return s.UpdateTask(ctx, actor, key, UpdateTaskInput{Status: &status, Revision: in.Revision})
 	}
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -315,7 +318,8 @@ func (s *TaskService) CompleteTask(ctx context.Context, actor Actor, key string,
 }
 
 func (s *TaskService) AddRelation(ctx context.Context, actor Actor, key string, in RelationInput) (Relation, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Relation{}, err
 	}
 	in.Type = strings.TrimSpace(in.Type)
@@ -435,7 +439,8 @@ func relationCycleTx(ctx context.Context, tx *sql.Tx, source, target Task) error
 }
 
 func (s *TaskService) DeleteRelation(ctx context.Context, actor Actor, key string, in DeleteRelationInput) error {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

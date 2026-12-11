@@ -401,6 +401,7 @@ func seedIdleWorkflow(t *testing.T, db string, idle int) {
 		}
 		ctx := context.Background()
 		svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
+		svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 		svc.SetWorkflowResolver(func(string) (string, error) { return digest, nil })
 		customer := tasks.CustomerActor(tasks.DefaultCustomerLogin)
 		if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "DEV", Name: "Dev"}); err != nil {

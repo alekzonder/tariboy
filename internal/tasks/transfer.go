@@ -80,7 +80,8 @@ ORDER BY t.id`
 
 // ExportTask reads a task and its whole subtree as a transferable bundle.
 func (s *TaskService) ExportTask(ctx context.Context, actor Actor, key string) (TransferBundle, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TransferBundle{}, err
 	}
 	task, err := taskByKey(ctx, s.db, key)
@@ -206,7 +207,8 @@ func transferRelations(ctx context.Context, db *sql.DB, rootID int64) ([]Transfe
 // keys. It refuses rather than renaming anything: a missing queue or a key that
 // is already in use here means the transfer was aimed at the wrong daemon.
 func (s *TaskService) ImportTask(ctx context.Context, actor Actor, bundle TransferBundle) (Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	if !actor.IsCustomer || actor.Principal != userPrincipal(s.customer) {

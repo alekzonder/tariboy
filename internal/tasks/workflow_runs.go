@@ -262,7 +262,8 @@ func (s *RunService) listScriptRuns(ctx context.Context, where string) ([]Script
 
 // ListScriptRuns returns the runs of a task the actor may read, newest first.
 func (s *RunService) ListScriptRuns(ctx context.Context, actor Actor, key string) ([]ScriptRun, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	task, _, err := workflowReadTaskTx(ctx, s.db, actor, key)
@@ -274,7 +275,8 @@ func (s *RunService) ListScriptRuns(ctx context.Context, actor Actor, key string
 
 // GetScriptRun returns one run of a task the actor may read.
 func (s *RunService) GetScriptRun(ctx context.Context, actor Actor, key string, id int64) (ScriptRun, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return ScriptRun{}, err
 	}
 	task, _, err := workflowReadTaskTx(ctx, s.db, actor, key)

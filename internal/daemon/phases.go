@@ -32,6 +32,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
@@ -340,6 +341,53 @@ func hookedLimits(limits tasknotify.Limits, hook func(context.Context)) tasknoti
 	return limitsWithHook{Limits: limits, hook: hook}
 }
 
+// storeAgentSource is the agent projection source of the task service in
+// the daemon: it reads the core agent and group stores through their read
+// pools, so a snapshot load needs neither the module API nor the writer.
+type storeAgentSource struct {
+	agents *agent.Store
+	groups *groups.Store
+}
+
+func (s storeAgentSource) Agents(context.Context) ([]modproto.AgentView, error) {
+	agents, err := s.agents.List()
+	if err != nil {
+		return nil, err
+	}
+	views := make([]modproto.AgentView, 0, len(agents))
+	for _, a := range agents {
+		views = append(views, a.ModuleView())
+	}
+	return views, nil
+}
+
+func (s storeAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
+	stored, err := s.groups.List()
+	if err != nil {
+		return nil, err
+	}
+	views := make([]modproto.GroupView, 0, len(stored))
+	for _, g := range stored {
+		views = append(views, modproto.GroupView{Name: g.Name})
+	}
+	return views, nil
+}
+
+// startupAgentSnapshot builds the orphan-cleanup snapshot directly from
+// the core agent and group stores, before the module API exists.
+func startupAgentSnapshot(c *coreParts) (tasks.AgentSnapshot, error) {
+	src := storeAgentSource{agents: c.agents, groups: c.groups}
+	agents, err := src.Agents(context.Background())
+	if err != nil {
+		return tasks.AgentSnapshot{}, err
+	}
+	stored, err := src.Groups(context.Background())
+	if err != nil {
+		return tasks.AgentSnapshot{}, err
+	}
+	return tasks.NewAgentSnapshot(agents, stored), nil
+}
+
 // buildTasks builds the Tasks service, seeds the default queue and the bare
 // image, and reconciles workflow images.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
@@ -350,9 +398,15 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// openStore has resolved the customer login, no startup step changes the
 	// agents table, and nothing serves requests yet, so the waits on missing
 	// principals are known and no new wait can race with their closing. The
-	// module API does not listen yet: the notification worker closes their
-	// question letters on its first pass.
-	if _, err := tasks.CloseOrphanWaits(ctx, st.DB, nil, c.customerLogin, time.Now, log); err != nil {
+	// module API does not listen yet: the snapshot is built directly from
+	// the core stores and the notification worker closes their question
+	// letters on its first pass. No core call is made here.
+	orphanSnap, err := startupAgentSnapshot(c)
+	if err != nil {
+		log.Error("build startup agent snapshot", "err", err)
+		orphanSnap = tasks.NewAgentSnapshot(nil, nil)
+	}
+	if _, err := tasks.CloseOrphanWaits(ctx, st.DB, orphanSnap, nil, c.customerLogin, time.Now, log); err != nil {
 		log.Error("close waits on missing principals", "err", err)
 	}
 	taskService := tasks.NewService(st.DB, c.customerLogin, time.Now)
@@ -364,6 +418,11 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	taskService.SetGlobalEnv(globalEnv)
 	taskService.SetLogger(log)
 	mailroom := &lateCore{}
+	// Snapshots of ordinary Tasks operations load Agents and Groups from
+	// the core stores through their read pools, before their transactions:
+	// the route works before the module API listens and while the daemon
+	// drains, and a held writer does not block it.
+	taskService.SetAgentSource(storeAgentSource{agents: c.agents, groups: c.groups})
 	// Tasks closes and reads letters through the module API; the closes its
 	// transactions decide run in the publisher's passes, which a commit wakes.
 	taskService.SetMailroom(mailroom)

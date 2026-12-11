@@ -52,7 +52,10 @@ func mustCall(t *testing.T, h http.Handler, path string, params map[string]any) 
 
 func newService(t *testing.T) *tasks.Service {
 	t.Helper()
-	return tasks.NewService(storetest.Open(t).DB, "customer", nil)
+	st := storetest.Open(t)
+	svc := tasks.NewService(st.DB, "customer", nil)
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
+	return svc
 }
 
 func TestCommandsRunAsTheCustomerOfThePrincipalHeader(t *testing.T) {

@@ -179,6 +179,70 @@ func TestBuildTasksClosesWaitsOnMissingPrincipals(t *testing.T) {
 	}
 }
 
+// Startup before the module API exists builds its orphan snapshot directly
+// from the core stores: registered agents and the customer keep their waits,
+// a missing principal's wait closes, and no core call was needed to know.
+func TestBuildTasksOrphanSnapshotWithoutCoreCalls(t *testing.T) {
+	t.Parallel()
+	proc, c, _ := phaseCore(t, phaseOptions(t))
+	ctx := context.Background()
+	if err := c.agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
+	customer := tasks.CustomerActor(c.customerLogin)
+	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "ORP", Title: "orphans"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := svc.AddComment(ctx, customer, task.Key, tasks.AddCommentInput{Body: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := map[string]string{
+		"agent:worker":   "kept",
+		"agent:ghost":    "closed",
+		"user:customer":  "kept",
+		"agent:worker-.": "closed",
+	}
+	for principal := range waits {
+		if _, err := c.st.DB.Exec(`
+			INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
+				requesting_comment_id, requested_at)
+			VALUES (?, ?, 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
+			task.ID, principal, comment.Comment.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tk, err := buildTasks(ctx, proc, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Zero core calls: the module client was never bound, so nothing could
+	// have been asked of the module API during startup.
+	if _, err := tk.mailroom.get(); err == nil {
+		t.Fatal("mailroom bound during buildTasks; startup must not call the core")
+	}
+	for principal, want := range waits {
+		var resolvedAt string
+		if err := c.st.DB.QueryRow(
+			`SELECT resolved_at FROM task_waiting_for WHERE expected_principal = ?`, principal).
+			Scan(&resolvedAt); err != nil {
+			t.Fatal(err)
+		}
+		closed := resolvedAt != ""
+		if want == "closed" && !closed {
+			t.Fatalf("wait on %s open; want closed", principal)
+		}
+		if want == "kept" && closed {
+			t.Fatalf("wait on %s closed; want open", principal)
+		}
+	}
+}
+
 // Startup seeding runs on the daemon context: a canceled start does no work.
 func TestBuildTasksHonorsCanceledContext(t *testing.T) {
 	t.Parallel()

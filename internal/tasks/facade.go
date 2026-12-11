@@ -72,6 +72,10 @@ type core struct {
 	// limitsSyncedAt is the time of the last successful sync (zero: none in
 	// this process) and limitsRetryAt the earliest next attempt after the
 	// core refused the set.
+	// agentSource is the narrow agent read snapshots load from (Agents and
+	// Groups), once per operation that needs a snapshot, before its
+	// transaction. The daemon binds the module client to it.
+	agentSource      agentSnapshotSource
 	ledger           Ledger
 	limitsMu         sync.Mutex
 	limitsChanged    atomic.Bool

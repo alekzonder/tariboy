@@ -19,7 +19,8 @@ const maxArtifactBytes = 64 << 10
 // name. The customer may set an artifact on any open workflow task; an agent
 // only while it holds the task in a pool-owned status.
 func (s *WorkflowEngine) SetArtifact(ctx context.Context, actor Actor, key, name, value string) (Artifact, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Artifact{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -62,7 +63,8 @@ func (s *WorkflowEngine) SetArtifact(ctx context.Context, actor Actor, key, name
 // ListArtifacts returns the current value of every artifact set on the task,
 // sorted by name.
 func (s *WorkflowEngine) ListArtifacts(ctx context.Context, actor Actor, key string) ([]Artifact, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	task, _, err := workflowReadTaskTx(ctx, s.db, actor, key)
@@ -99,7 +101,8 @@ func currentArtifactsTx(ctx context.Context, q queryer, taskID int64) ([]Artifac
 // GetArtifact returns the current value of a declared artifact and its full
 // history, newest first; the current value is the first history entry.
 func (s *WorkflowEngine) GetArtifact(ctx context.Context, actor Actor, key, name string) (Artifact, []Artifact, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Artifact{}, nil, err
 	}
 	task, manifest, err := workflowReadTaskTx(ctx, s.db, actor, key)

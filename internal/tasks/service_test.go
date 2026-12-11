@@ -17,6 +17,7 @@ func newTestService(t *testing.T) *Service {
 	})
 	withMailRoom(svc)
 	withLedger(t, svc)
+	withDBAgentSource(svc)
 	return svc
 }
 

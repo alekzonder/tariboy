@@ -33,7 +33,8 @@ type AdvanceInput struct {
 // as a pending request with a pending run of its first check, and applies when
 // the last check passes.
 func (s *WorkflowEngine) Advance(ctx context.Context, actor Actor, key string, in AdvanceInput) (TransitionRequest, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TransitionRequest{}, err
 	}
 	return s.advance(ctx, actor, key, in, 0)
@@ -45,7 +46,8 @@ func (s *WorkflowEngine) Advance(ctx context.Context, actor Actor, key string, i
 // broken script or environment the customer may have fixed since, while a
 // rejection is the holder's to answer.
 func (s *WorkflowEngine) RetryTransitionRequest(ctx context.Context, actor Actor, key string, id int64) (TransitionRequest, error) {
-	if err := requireWorkflowOperator(actor); err != nil {
+	actor, err := s.requireWorkflowOperator(ctx, actor)
+	if err != nil {
 		return TransitionRequest{}, err
 	}
 	return s.advance(ctx, actor, key, AdvanceInput{}, id)
@@ -309,7 +311,8 @@ func checkWaitSeconds(transition workflowfile.Transition) int {
 // GetTransitionRequest returns one transition request of a task the actor may
 // read. A pending request carries WaitSeconds.
 func (s *WorkflowEngine) GetTransitionRequest(ctx context.Context, actor Actor, key string, id int64) (TransitionRequest, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TransitionRequest{}, err
 	}
 	task, manifest, err := workflowReadTaskTx(ctx, s.db, actor, key)
@@ -347,7 +350,8 @@ func (s *WorkflowEngine) GetTransitionRequest(ctx context.Context, actor Actor, 
 
 // MoveWorkflow moves a task to any status without checks. Customer only.
 func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to, reason string) (Task, error) {
-	if err := requireWorkflowOperator(actor); err != nil {
+	actor, err := s.requireWorkflowOperator(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	to, reason = strings.TrimSpace(to), strings.TrimSpace(reason)
@@ -441,7 +445,8 @@ func recordOverrideResumeTx(ctx context.Context, tx *sql.Tx, task Task, actor Ac
 
 // CancelWorkflowTask closes a workflow task as cancelled. Customer only.
 func (s *WorkflowEngine) CancelWorkflowTask(ctx context.Context, actor Actor, key string) (Task, error) {
-	if err := requireWorkflowOperator(actor); err != nil {
+	actor, err := s.requireWorkflowOperator(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	ctx, eager := withEagerCloses(ctx)
@@ -505,14 +510,16 @@ func cancelWorkflowTaskTx(ctx context.Context, tx *sql.Tx, actor Actor, task Tas
 
 // requireWorkflowOperator admits the customer and the operator, who act as the
 // customer; agents cannot override a workflow.
-func requireWorkflowOperator(actor Actor) error {
-	if err := validateActor(actor); err != nil {
-		return err
+func (c *core) requireWorkflowOperator(ctx context.Context, actor Actor) (Actor, error) {
+	var err error
+	actor, err = c.actor(ctx, actor)
+	if err != nil {
+		return Actor{}, err
 	}
 	if !actor.IsCustomer {
-		return newError(http.StatusForbidden, "forbidden", "only the customer can override a workflow")
+		return Actor{}, newError(http.StatusForbidden, "forbidden", "only the customer can override a workflow")
 	}
-	return nil
+	return actor, nil
 }
 
 // requireOpenWorkflow refuses a closed or paused workflow task.

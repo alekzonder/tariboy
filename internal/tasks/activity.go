@@ -52,7 +52,8 @@ func activityWindow(col string, f ActivityFilter) (string, []any) {
 
 // TaskActivity summarizes the window's task events per task the actor can see.
 func (s *TaskService) TaskActivity(ctx context.Context, actor Actor, f ActivityFilter) ([]TaskActivity, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	// The command layer passes canonical bounds; older RFC 3339 forms are

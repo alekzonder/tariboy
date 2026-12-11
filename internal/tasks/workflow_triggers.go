@@ -137,7 +137,8 @@ func workflowTargetEligible(eventSequence, createdAfterSequence int64, activatio
 }
 
 func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, in CreateQueueWorkflowTriggerInput) (QueueWorkflowTrigger, error) {
-	if err := requireOperator(actor); err != nil {
+	actor, err := s.requireOperator(ctx, actor)
+	if err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -183,7 +184,8 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 }
 
 func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Actor, queue string) ([]QueueWorkflowTrigger, error) {
-	if err := requireOperator(actor); err != nil {
+	actor, err := s.requireOperator(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -205,7 +207,8 @@ func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Ac
 }
 
 func (s *WorkflowEngine) DeleteQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, id int64) error {
-	if err := requireOperator(actor); err != nil {
+	actor, err := s.requireOperator(ctx, actor)
+	if err != nil {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM task_queue_workflow_triggers WHERE id=? AND queue_prefix=?`, id, strings.ToUpper(strings.TrimSpace(queue)))
@@ -268,12 +271,14 @@ func timestampNotBefore(eventAt, createdAt string) bool {
 	return eventErr == nil && createdErr == nil && !eventTime.Before(createdTime)
 }
 
-func requireOperator(actor Actor) error {
-	if err := validateActor(actor); err != nil {
-		return err
+func (c *core) requireOperator(ctx context.Context, actor Actor) (Actor, error) {
+	var err error
+	actor, err = c.actor(ctx, actor)
+	if err != nil {
+		return Actor{}, err
 	}
 	if !actor.IsCustomer {
-		return newError(http.StatusForbidden, "forbidden", "operator access required")
+		return Actor{}, newError(http.StatusForbidden, "forbidden", "operator access required")
 	}
-	return nil
+	return actor, nil
 }
