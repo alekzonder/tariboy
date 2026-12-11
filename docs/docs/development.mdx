@@ -774,7 +774,10 @@ client and `tariboy tasks` build their operator commands from
   `{field, enabled, goal_config_revision}` and never carries a task key. The
   tasks module's iteration reader applies it under the `iteration` cursor:
   a malformed event, a missing `Prepare`, or a failed reset/reconcile holds
-  the cursor and is retried, and the event's own `enabled` value decides —
+  the cursor and is retried — the one exception is a deleted agent, whose
+  `404 not_found` preload is logged and completed as a no-op (the cursor
+  advances and nothing resets, because its rows are already deleted); the
+  event's own `enabled` value decides —
   disable clears the selection and stops, enable clears then re-selects from
   current task state. Agent removal asks every enabled module that declares
   `agent.remove.check` (shipped modules only, Tasks included) before any

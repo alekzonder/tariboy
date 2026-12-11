@@ -47,6 +47,21 @@ func TestRemoveCheckAllowsAndRefusesWithPoolMessage(t *testing.T) {
 	}
 }
 
+// A checker without a pool source answers an error, never a panic: the
+// host maps a hook error to 503 module_unavailable like any other provider
+// failure, so removal stays fail-closed.
+func TestRemoveCheckWithoutPoolsReturnsError(t *testing.T) {
+	t.Parallel()
+	for name, check := range map[string]func(context.Context, modproto.AgentRemoveCheckRequest) (modproto.AgentRemoveCheckResponse, error){
+		"nil pools":   (&RemovalChecker{}).Check,
+		"nil checker": (*RemovalChecker)(nil).Check,
+	} {
+		if _, err := check(context.Background(), modproto.AgentRemoveCheckRequest{Agent: "dev", Mode: "remove"}); err == nil {
+			t.Fatalf("%s: err = nil; want an error, not a panic or an allow", name)
+		}
+	}
+}
+
 // The hook is composed independently of Prepare: a module with only a
 // RemovalChecker declares and serves agent.remove.check, a module with
 // neither declares no hook.

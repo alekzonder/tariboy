@@ -648,7 +648,8 @@ func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	events.Core = modkit.NewClient(filepath.Join(testutil.ShortDir(t), "core.sock"), "token")
 	p := &tasksmodule.Preparer{Goals: taskgoal.NewStore(st), Tasks: svc, Drain: events.Drain, Log: log}
 	resp, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: "worker", Iteration: "worker-1",
-		At: time.Now().UTC(), LettersKnown: true})
+		At: time.Now().UTC(), LettersKnown: true,
+		AgentConfig: modproto.AgentView{Name: "worker", Enabled: true, Image: "basic:latest", GoalEnabled: true}})
 	if err != nil || resp.Focus.Mode == "" {
 		t.Fatalf("prepare = %+v, %v; want an answer", resp, err)
 	}

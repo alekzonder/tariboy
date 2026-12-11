@@ -671,6 +671,92 @@ func TestReconcileWaitsOnTheAdoptionBarrier(t *testing.T) {
 	onlyGoalMessage(t, messageBus, "worker")
 }
 
+// configProjection is an AgentProjection whose Agent answers a configured
+// error per name and a configured view otherwise.
+type configProjection struct {
+	views map[string]modproto.AgentView
+	errs  map[string]error
+}
+
+func (p configProjection) Agent(_ context.Context, name string) (modproto.AgentView, error) {
+	if err := p.errs[name]; err != nil {
+		return modproto.AgentView{}, err
+	}
+	return p.views[name], nil
+}
+
+func (p configProjection) Agents(context.Context) ([]modproto.AgentView, error) { return nil, nil }
+
+func (p configProjection) RecentAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
+
+func (p configProjection) TerminalAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
+
+// A deleted agent's agent.config_changed preload answers 404 not_found: the
+// agent row and its PhaseCore Goal row are already gone, so the preparation
+// is a logged no-op whose completion succeeds and resets nothing. Every
+// other error still holds the caller.
+func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
+	t.Parallel()
+	base := openGoalStore(t)
+	s := NewStore(base)
+	for _, agent := range []string{"gone", "worker"} {
+		if _, err := s.db.Exec(`INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at)
+			VALUES (?, 'T-1', '2026-09-03T12:00:00.000000000Z')`, agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notFound := &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent gone does not exist"}
+	worker := modproto.AgentView{Name: "worker", Enabled: true, Image: "basic:latest", GoalEnabled: true}
+	var logs strings.Builder
+	r := NewReconciler(ReconcilerConfig{
+		Store: base, GoalStore: s, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
+		Agents: configProjection{
+			views: map[string]modproto.AgentView{"worker": worker},
+			errs: map[string]error{
+				"gone":   notFound,
+				"broken": &modkit.CoreError{Status: 500, Code: "internal", Msg: "boom"},
+				"weird":  errors.New("core answered 404 not_found: agent weird does not exist"),
+			},
+		},
+		Log: slog.New(slog.NewTextHandler(&logs, nil)),
+	})
+
+	for _, enabled := range []bool{false, true} {
+		complete, err := r.PrepareGoalConfigChange(context.Background(), "gone", enabled)
+		if err != nil {
+			t.Fatalf("deleted agent (enabled=%v): PrepareGoalConfigChange = %v; want a no-op completion", enabled, err)
+		}
+		if complete == nil || complete() != nil {
+			t.Fatalf("deleted agent (enabled=%v): completion must succeed as a no-op", enabled)
+		}
+	}
+	var key string
+	if err := s.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'gone'`).Scan(&key); err != nil || key != "T-1" {
+		t.Fatalf("deleted agent's Goal row = %q, %v; want untouched T-1", key, err)
+	}
+	if !strings.Contains(logs.String(), "gone") {
+		t.Fatalf("logs = %q; want the deleted agent named", logs.String())
+	}
+
+	for _, agent := range []string{"broken", "weird"} {
+		if _, err := r.PrepareGoalConfigChange(context.Background(), agent, false); err == nil {
+			t.Fatalf("%s: a non-not-found error was treated as a deleted agent", agent)
+		}
+	}
+
+	complete, err := r.PrepareGoalConfigChange(context.Background(), "worker", false)
+	if err != nil || complete == nil || complete() != nil {
+		t.Fatalf("live agent disable = err %v; want a clearing completion", err)
+	}
+	if err := s.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key); err != nil || key != "" {
+		t.Fatalf("live agent after disable = %q, %v; want cleared", key, err)
+	}
+}
+
 // iterationEndClose is the close of the Goal letters the end of iteration id,
 // finished at end, makes through the module API (tasks.RecordIterationEnd).
 func iterationEndClose(id string, end time.Time) modproto.MailCloseRequest {

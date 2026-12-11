@@ -321,7 +321,12 @@ does not record the end and does not wake the Goal reconciler.
    `agent.config_changed`, a reader with no `Prepare` configured, or a failed
    reset/reconcile holds the cursor: the generation does not advance, the
    event is read again, and its completion may be re-prepared — it is never
-   skipped past.
+   skipped past. The one exception is an agent deleted before its event is
+   applied: its preload answers `404 not_found`, the module logs it and
+   completes the event as a no-op — the cursor advances and nothing resets,
+   because the agent row and its owned Goal row are already deleted — so
+   later events are not held behind it. Every other failure above still
+   holds.
 3. **The record.** The module closes the agent's open `task.goal`,
    `task.assigned` and `task.answered` letters about the focus key created up
    to the end, and counts an idle iteration; see

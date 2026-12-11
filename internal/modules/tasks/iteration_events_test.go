@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -1187,5 +1188,75 @@ func TestIterationEventsGoalConfigWithoutPrepareHoldsCursor(t *testing.T) {
 	}
 	if calls, _ := r.snapshot(); len(calls) != 0 {
 		t.Fatalf("legacy calls = %q; want Changed never called for a config event", calls)
+	}
+}
+
+// deletedAgentProjection answers 404 not_found for the deleted agent and its
+// view for every other.
+type deletedAgentProjection struct{}
+
+func (deletedAgentProjection) Agent(_ context.Context, name string) (modproto.AgentView, error) {
+	if name == "gone" {
+		return modproto.AgentView{}, &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent gone does not exist"}
+	}
+	view := prepareAgentView()
+	view.Name = name
+	return view, nil
+}
+
+func (deletedAgentProjection) Agents(context.Context) ([]modproto.AgentView, error) { return nil, nil }
+
+func (deletedAgentProjection) RecentAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
+
+func (deletedAgentProjection) TerminalAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
+
+// A deleted agent's agent.config_changed must not poison the iteration
+// cursor: the preload's 404 is a logged no-op completion, the cursor and
+// generation advance, and the next agent's config event applies normally
+// (its disable clears its owned Goal).
+func TestIterationEventsDeletedAgentConfigAdvancesCursor(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	for _, agent := range []string{"gone", prepareAgent} {
+		e.exec(t, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at)
+			VALUES (?, 'DEV-1', '2026-10-02T12:00:00.000000000Z')`, agent)
+	}
+	rec := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
+		Store: e.st, GoalStore: e.goals, Agents: deletedAgentProjection{},
+		Clock: func() time.Time { return prepareAt }, Log: e.log,
+	})
+	core := &scriptedEvents{}
+	core.add(configChanged("gone", false, 1), configChanged(prepareAgent, false, 2))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	p, _ := r.reader(core, cursor)
+	p.Prepare = func(ctx context.Context, ev modproto.Event, _ uint64) (func() error, error) {
+		enabled, ok := ev.Data["enabled"].(bool)
+		if !ok || ev.Type != modproto.EventAgentConfigChanged {
+			return nil, fmt.Errorf("test Prepare: event %s has no enabled value", ev.Type)
+		}
+		return rec.PrepareGoalConfigChange(ctx, ev.Agent, enabled)
+	}
+	drain(t, p)
+	if seq, saves := cursor.state(); seq != 2 || !slices.Equal(saves, []int64{1, 2}) {
+		t.Fatalf("cursor = %d, saves %v; want the deleted agent's event and its successor applied", seq, saves)
+	}
+	goalKey := func(agent string) string {
+		t.Helper()
+		var key string
+		if err := e.st.DB.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, agent).Scan(&key); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	if key := goalKey("gone"); key != "DEV-1" {
+		t.Fatalf("deleted agent's Goal row = %q; want untouched DEV-1 (nothing resets)", key)
+	}
+	if key := goalKey(prepareAgent); key != "" {
+		t.Fatalf("live agent's Goal row = %q; want cleared by its disable event", key)
 	}
 }

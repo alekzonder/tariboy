@@ -423,6 +423,31 @@ func TestPrepareFailsWhenTheGoalCannotBeRead(t *testing.T) {
 	}
 }
 
+// A snapshot with an empty Name is not a snapshot of req.Agent at all: it
+// fails closed as no row, exactly like a mismatched name, and cannot clear
+// the owned Goal the way a substituted zero view (Goal disabled) would.
+func TestPrepareFailsOnAnEmptyAgentSnapshot(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	flexibleGoal(t, e)
+	if goal, ok, err := e.goals.Current(context.Background(), prepareAgentView(), prepareAt); err != nil || !ok || goal.Key != "FLEX-goal" {
+		t.Fatalf("Goal = %q, %v, %v; want FLEX-goal selected", goal.Key, ok, err)
+	}
+	req := request()
+	req.AgentConfig = modproto.AgentView{}
+	_, err := e.preparer().Prepare(context.Background(), req)
+	if err == nil || !strings.HasPrefix(err.Error(), "read current agent goal: ") || !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("err = %v; want read current agent goal: %v", err, sql.ErrNoRows)
+	}
+	var key string
+	if err := e.st.DB.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, prepareAgent).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if key != "FLEX-goal" {
+		t.Fatalf("owned Goal = %q; want FLEX-goal untouched by the empty snapshot", key)
+	}
+}
+
 // failingCandidate is the Goal store whose Candidate fails.
 type failingCandidate struct{ GoalSource }
 

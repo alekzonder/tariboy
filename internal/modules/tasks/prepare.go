@@ -158,14 +158,13 @@ func (p *Preparer) log() *slog.Logger {
 	return p.Log
 }
 
-// agentViewFor returns the snapshot carried by req, named for req.Agent. A
-// snapshot of another agent is not a read of this agent at all.
+// agentViewFor returns the snapshot carried by req. It is a read of
+// req.Agent only when its Name is non-empty and matches: a snapshot of
+// another agent, or an empty one a malformed caller substituted, is not a
+// read of this agent at all and fails closed as no row.
 func agentViewFor(req modproto.IterationPrepareRequest) (modproto.AgentView, bool) {
 	view := req.AgentConfig
-	if view.Name == "" {
-		view.Name = req.Agent
-	}
-	return view, view.Name == req.Agent
+	return view, view.Name != "" && view.Name == req.Agent
 }
 
 // readGoal reads the agent's Goal: reconciled and committed, or in a dry run
