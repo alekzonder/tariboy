@@ -8,14 +8,14 @@
 
 **Tech Stack:** Go 1.26, SQLite/WAL with one writer and a read pool, `internal/modproto`, `internal/modkit`, `internal/moduleapi`, `internal/plugins`, `internal/agent`, `internal/tasks`, `internal/taskgoal`, `internal/modules/tasks`, `internal/loop`, `internal/daemon`, `internal/backup`.
 
-**Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — «Агенты (PR 5)», «Кому доступны новые права и хуки», «Порядок PR», «Проверки» and decisions 94–108. The programme roadmap is `docs/superpowers/plans/2026-12-11-tasks-module-continuation.md`. Do not edit either document.
+**Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — «Агенты (PR 5)», «Кому доступны новые права и хуки», «Порядок PR», «Проверки» and decisions 94–109. The programme roadmap is `docs/superpowers/plans/2026-12-11-tasks-module-continuation.md`. Do not edit either document.
 
 ## Global Constraints
 
 - `internal/commands/testdata/openapi.json` and `ui/src/lib/api-types.generated.ts` remain byte-identical. No file under `ui/` or `desktop/` changes; there is no operator OpenAPI diff.
 - `internal/moduleapi/testdata/openapi.json` is regenerated and only grows: agent fields, group and iteration projections, `PUT agents/{name}/fields/{field}`, `agents.fields`, `agent_fields`, `agent.config_changed`, `agent.remove.check` and `customer.renamed`. The latter three are protocol rules, not new module-API routes.
 - `agents.read` is additive only. `agent_fields` is exactly `["current_goal_task_key"]`; `agents.fields`, `agent_fields`, `agent.remove.check` and `customer.renamed` are shipped-only. External declarations fail with `403 permission_denied` naming the field, permission, hook or event.
-- Existing operator responses, ordinary refusal text, prompt bytes, Goal-set goldens, prepare goldens, letter senders/kinds and idempotency keys do not change. Do not regenerate those goldens.
+- Existing operator responses, ordinary refusal text, prompt bytes, Goal-set goldens, prepare goldens, letter senders/kinds and idempotency keys do not change. The one deliberate exception is the registry-derived `task_agent_goals` entry in `agent.rm`'s deleted list: it truthfully reports the mandated `PhaseCore` table and does not change the OpenAPI schema or UI types. Do not regenerate the other goldens.
 - No core call occurs in a transaction or while the single writer is held. Module-facing core reads, `taskgoal.Check`, `Preview` and `Candidate` use the read pool. Projection writes happen only after commit and are retried.
 - `iteration.prepare(dry_run)` remains no-core-call/no-write. Core supplies `agent_config`; the module never fetches it. `last_goal_delivery_at` is in scope everywhere current Goal state is migrated, projected, backed up or restored.
 - The two iteration reads are distinct: recent history is any status, `rowid DESC`, maximum 64; terminal history is only `ended_at <> ''`, `ended_at DESC, id DESC`, maximum 64. One capped list must not implement both.

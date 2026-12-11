@@ -35,7 +35,9 @@ The branch for the next pull request is `tasks-module-agents`.
    2. The module API snapshot only grows.
 2. Existing HTTP paths, response shapes, error codes and texts, prompt bytes,
    tool routes, letter senders and idempotency keys stay unchanged unless the
-   stage-2 design explicitly names the difference.
+   stage-2 design explicitly names the difference. PR 5 deliberately adds the
+   truthful registry-derived `task_agent_goals` entry to `agent.rm`'s deleted
+   list; the OpenAPI schema and UI types still do not change.
 3. Neither side calls through the module boundary while holding a database
    transaction or the single writer connection. Core reads happen before a
    transaction; projection writes happen after commit and are retried.
