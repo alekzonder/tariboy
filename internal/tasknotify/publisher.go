@@ -67,6 +67,9 @@ type Publisher struct {
 	// the core unreachable, zero while it does not; limitsDownWarned is when
 	// that outage was last logged at Warn. Only Flush uses them.
 	limitsDownSince, limitsDownWarned time.Time
+	// adopted is the customer adoption barrier: while it is open, Flush and
+	// Run's start-up sync send nothing to the core.
+	adopted <-chan struct{}
 }
 
 // limitsUnreachableWarn is how long the limits step of the passes finds the
@@ -100,6 +103,24 @@ func (p *Publisher) SetLimits(l Limits) { p.limits = l }
 // addresses and then of the budget limits has ended, also when it failed or
 // there is nothing to sync.
 func (p *Publisher) QueueAddressesSynced() <-chan struct{} { return p.synced }
+
+// SetAdoptionBarrier sets the channel Flush (and Run's start-up sync) waits
+// on before anything reaches the core: the customer follower's Adopted
+// channel, closed once the initial customer adoption has been applied.
+func (p *Publisher) SetAdoptionBarrier(adopted <-chan struct{}) { p.adopted = adopted }
+
+// waitAdopted waits for the adoption barrier or the end of ctx.
+func (p *Publisher) waitAdopted(ctx context.Context) error {
+	if p.adopted == nil {
+		return nil
+	}
+	select {
+	case <-p.adopted:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 // SetCloser sets what runs the close intents of Tasks after the sends of
 // each pass.
@@ -144,6 +165,9 @@ type outboxRow struct {
 // limitsUnreachableWarn or longer is logged at Warn, at most once per
 // limitsUnreachableWarn.
 func (p *Publisher) Flush(ctx context.Context) error {
+	if err := p.waitAdopted(ctx); err != nil {
+		return err
+	}
 	var err error
 	if p.addresses != nil {
 		if addrErr := p.addresses.RepairQueueAddresses(ctx); addrErr != nil && !tasks.MailUnreachable(addrErr) {
@@ -423,6 +447,11 @@ func (p *Publisher) Run(ctx context.Context) {
 // set the core refuses is logged and does not hold the step.
 func (p *Publisher) syncQueueAddresses(ctx context.Context) {
 	defer close(p.synced)
+	// Nothing of the publisher reaches the core before the customer
+	// adoption has been applied.
+	if err := p.waitAdopted(ctx); err != nil {
+		return
+	}
 	if p.addresses != nil {
 		err := modkit.WaitForCore(ctx, p.addresses.SyncQueueAddresses)
 		if err != nil && ctx.Err() == nil {

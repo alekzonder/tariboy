@@ -69,6 +69,11 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// before the module serves, and startWorkers runs the reader later.
 	events.Core = core
 	tk.iterationEvents = events
+	// The customer follower reads through the same client; buildTasks built
+	// it without one, and startWorkers runs it later.
+	if tk.customerEvents != nil {
+		tk.customerEvents.Core = core
+	}
 	goalSet.Focus = core.SetIterationFocus
 	goalSet.Agents = core
 	// Projection repair captures each view/revision before this drain and
@@ -221,6 +226,57 @@ func newIterationEvents(tk *taskParts, log *slog.Logger) *tasksmodule.IterationE
 		return func() error { return nil }, nil
 	}
 	return ev
+}
+
+// newCustomerEvents is the tasks module's follower of customer.renamed,
+// without its core client (startTasksModule sets it): each event renames a
+// previous customer principal in the task tables, and a resync after an
+// expired cursor discovers and adopts every previous principal still
+// present. The daemon's barrier (CustomerEvents.Adopted) gates the
+// publisher and the Goal reconciler in buildTasks.
+func newCustomerEvents(svc *tasks.Service, log *slog.Logger) *tasksmodule.CustomerEvents {
+	return &tasksmodule.CustomerEvents{
+		Cursor: svc,
+		Apply:  svc.ApplyCustomerRename,
+		Resync: func(ctx context.Context) error {
+			return svc.ResyncCustomerAdoption(ctx, "user:"+accountCustomerLogin())
+		},
+		Log: log,
+	}
+}
+
+// followCustomerEvents runs the customer follower until ctx ends. It reads
+// through the module's core client; until the module API listens, the
+// follower retries.
+func followCustomerEvents(ctx context.Context, o Options, tk *taskParts, log *slog.Logger) {
+	if tk.customerEvents == nil {
+		log.Error("customer events not followed: the tasks module did not build its follower")
+		return
+	}
+	if o.beforeCustomerEvents != nil {
+		o.beforeCustomerEvents(ctx)
+	}
+	if err := tk.customerEvents.Run(ctx); err != nil {
+		log.Error("customer events not followed", "err", err)
+	}
+}
+
+// gatedTaskWorker waits for the customer adoption barrier (or the end of
+// ctx), records the start through the beforeTaskWorker seam, then runs the
+// worker. The publisher and the Goal reconciler also wait inside Flush and
+// Reconcile, so a direct call cannot bypass the barrier either.
+func gatedTaskWorker(ctx context.Context, tk *taskParts, o Options, name string, run func()) {
+	if tk.customerEvents != nil {
+		select {
+		case <-tk.customerEvents.Adopted():
+		case <-ctx.Done():
+			return
+		}
+	}
+	if o.beforeTaskWorker != nil {
+		o.beforeTaskWorker(name)
+	}
+	run()
 }
 
 // followIterationEvents runs the reader of the iteration events

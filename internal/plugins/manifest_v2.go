@@ -39,7 +39,7 @@ var (
 		modproto.HookIterationPrepare, modproto.HookMailTidy, modproto.HookAgentRemoveCheck,
 	}
 	knownEvents = []string{modproto.EventAgentCreated, modproto.EventAgentRemoved, modproto.EventAILimitExhausted,
-		modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged}
+		modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged, modproto.EventCustomerRenamed}
 	knownArgTypes = []string{modproto.ArgString, modproto.ArgBool, modproto.ArgInt, modproto.ArgIntegerList, modproto.ArgSecretFile, modproto.ArgJSONObject}
 )
 

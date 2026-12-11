@@ -1,11 +1,16 @@
 package daemon
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"os/user"
 	"strings"
+	"time"
 
+	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -14,9 +19,13 @@ const customerLoginKey = "customer_login"
 
 // resolveCustomerLogin returns the persisted customer login, adopting
 // DefaultCustomerLogin on first run. Adoption carries existing $USER-derived
-// state — tasks, unsent task notifications and the customer's mail — over to
-// the new principal in one transaction, so an upgraded daemon does not orphan
-// them.
+// state over to the new principal: discovery of the previous principals
+// (tasks.DiscoverCustomerPrincipals) runs before the core write transaction,
+// and the transaction itself touches only the customer's mail, the persisted
+// login and one customer.renamed event per previous principal, in
+// deterministic order. The tasks module's follower applies each event to the
+// task tables; a restart after this transaction committed but before the
+// follower applied an event replays it from the log.
 func resolveCustomerLogin(st *store.Store) (string, error) {
 	if value, ok, err := st.ConfigGet(customerLoginKey); err != nil {
 		return "", err
@@ -24,17 +33,23 @@ func resolveCustomerLogin(st *store.Store) (string, error) {
 		return login, nil
 	}
 	login := tasks.DefaultCustomerLogin
+	current := "user:" + login
+	previous, err := tasks.DiscoverCustomerPrincipals(context.Background(), st.DB, current, "user:"+accountCustomerLogin())
+	if err != nil {
+		return "", err
+	}
 	tx, err := st.DB.Begin()
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
-	previous, err := previousCustomerPrincipals(tx, "user:"+login)
-	if err != nil {
-		return "", err
-	}
 	for _, principal := range previous {
-		if err := adoptCustomerPrincipal(tx, principal, "user:"+login); err != nil {
+		if err := adoptCustomerMail(tx, principal, current); err != nil {
+			return "", err
+		}
+		if err := modevents.AppendTx(tx, modproto.EventCustomerRenamed, "", map[string]any{
+			"previous": principal, "current": current,
+		}, time.Now()); err != nil {
 			return "", err
 		}
 	}
@@ -48,70 +63,70 @@ func resolveCustomerLogin(st *store.Store) (string, error) {
 	return login, nil
 }
 
-// previousCustomerPrincipals lists the customer principals this database was
-// written with, plus the login this process would have derived from the
-// account, so a server with no tasks still carries its customer mail over.
-func previousCustomerPrincipals(tx *sql.Tx, current string) ([]string, error) {
-	seen := map[string]bool{current: true}
-	var out []string
-	add := func(principal string) {
-		principal = strings.TrimSpace(principal)
-		if principal == "" || seen[principal] {
-			return
-		}
-		seen[principal] = true
-		out = append(out, principal)
-	}
+// adoptCustomerMail rewrites the letters to and from the previous principal
+// so they name the current one. It is the core's whole part of the adoption:
+// the task tables are rewritten by the tasks module from the
+// customer.renamed event written beside these updates.
+func adoptCustomerMail(tx *sql.Tx, previous, current string) error {
 	for _, query := range []string{
-		`SELECT DISTINCT customer FROM tasks`,
+		`UPDATE mail SET sender = ? WHERE sender = ?`,
+		`UPDATE mail SET recipient = ? WHERE recipient = ?`,
 	} {
-		rows, err := tx.Query(query)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var principal string
-			if err := rows.Scan(&principal); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			add(principal)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
-	}
-	add("user:" + accountCustomerLogin())
-	return out, nil
-}
-
-// adoptCustomerPrincipal rewrites every reference to previous so it names
-// current instead: the tasks, the notifications not sent yet, and the letters
-// to and from the customer.
-func adoptCustomerPrincipal(tx *sql.Tx, previous, current string) error {
-	statements := []struct {
-		query string
-		args  []any
-	}{
-		{`UPDATE tasks SET customer = ? WHERE customer = ?`, []any{current, previous}},
-		{`UPDATE task_waiting_for SET expected_principal = ? WHERE expected_principal = ?`, []any{current, previous}},
-		{`UPDATE task_waiting_for SET requesting_principal = ? WHERE requesting_principal = ?`, []any{current, previous}},
-		{`UPDATE tasks SET author = ? WHERE author = ?`, []any{current, previous}},
-		{`UPDATE tasks SET assignee = ? WHERE assignee = ?`, []any{current, previous}},
-		{`UPDATE task_comments SET author = ? WHERE author = ?`, []any{current, previous}},
-		{`UPDATE task_events SET actor = ? WHERE actor = ?`, []any{current, previous}},
-		{`UPDATE task_notification_outbox SET channel = ? WHERE channel = ? AND published_at = ''`, []any{current, previous}},
-		{`UPDATE mail SET sender = ? WHERE sender = ?`, []any{current, previous}},
-		{`UPDATE mail SET recipient = ? WHERE recipient = ?`, []any{current, previous}},
-	}
-	for _, statement := range statements {
-		if _, err := tx.Exec(statement.query, statement.args...); err != nil {
+		if _, err := tx.Exec(query, current, previous); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// pendingCustomerWaits reports whether any open wait names a previous
+// principal of a customer.renamed event past cursor (the customer
+// follower's saved cursor, read through the task service). The startup
+// orphan cleanup consults it: a wait on a principal whose rename is still
+// unapplied is renamed by the follower, not orphaned.
+func pendingCustomerWaits(db *sql.DB, cursor int64) (bool, error) {
+	rows, err := db.Query(`SELECT data FROM module_events WHERE type = ? AND seq > ? ORDER BY seq`,
+		modproto.EventCustomerRenamed, cursor)
+	if err != nil {
+		return false, err
+	}
+	previous := map[string]bool{}
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return false, err
+		}
+		var data modproto.CustomerRenamed
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			continue
+		}
+		if data.Previous != "" {
+			previous[data.Previous] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return false, err
+	}
+	// Close before the next query: the store's writer pool has one
+	// connection, which the open rows would still hold.
+	if err := rows.Close(); err != nil {
+		return false, err
+	}
+	if len(previous) == 0 {
+		return false, nil
+	}
+	open, err := tasks.OpenWaitPrincipals(context.Background(), db)
+	if err != nil {
+		return false, err
+	}
+	for _, principal := range open {
+		if previous[principal] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // accountCustomerLogin is the $USER-derived login older daemons used as the
