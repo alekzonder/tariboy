@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -1171,5 +1172,90 @@ func TestIterationImageSnapshotIsImmutableAcrossAgentPromotion(t *testing.T) {
 	}
 	if it.ImageRef != "a:v1" || it.ImageDigest != "old" || it.PromptTemplateSHA256 != "template-a" {
 		t.Fatalf("snapshot=%#v", it)
+	}
+}
+
+// A goal_enabled transition writes agent.config_changed in the same
+// transaction as the revision increment, carrying only field/enabled/
+// revision -- never a task key -- while agent.changed stays reason-only.
+func TestUpdateGoalEnabledTransitionWritesConfigChangedEvent(t *testing.T) {
+	t.Parallel()
+	s, st, _ := eventStore(t)
+	if err := s.Create(Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCurrentGoal("worker", "TASK-old"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.UserPrompt = "unrelated"
+	if err := s.Update(a); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(eventsOfType(t, st, modproto.EventAgentConfigChanged)); n != 0 {
+		t.Fatalf("an unrelated update wrote %d config events", n)
+	}
+
+	a.GoalEnabled = false
+	if err := s.Update(a); err != nil {
+		t.Fatal(err)
+	}
+	ev := eventsOfType(t, st, modproto.EventAgentConfigChanged)
+	if len(ev) != 1 || ev[0].agent != "worker" {
+		t.Fatalf("config events = %+v; want one for worker", ev)
+	}
+	d := ev[0].data
+	if d["field"] != "goal_enabled" || d["enabled"] != false || d["goal_config_revision"] != float64(1) || len(d) != 3 {
+		t.Fatalf("config event data = %v; want exactly field/enabled/revision", d)
+	}
+	if _, ok := d["task_key"]; ok {
+		t.Fatalf("config event carries a task key: %v", d)
+	}
+	if n := len(eventsOfType(t, st, modproto.EventAgentChanged)); n != 0 {
+		t.Fatalf("Update wrote %d open agent.changed events; want none (reason-only, written by lifecycle ops)", n)
+	}
+
+	a, _ = s.Get("worker")
+	a.GoalEnabled = true
+	if err := s.Update(a); err != nil {
+		t.Fatal(err)
+	}
+	ev = eventsOfType(t, st, modproto.EventAgentConfigChanged)
+	if len(ev) != 2 || ev[1].data["enabled"] != true || ev[1].data["goal_config_revision"] != float64(2) {
+		t.Fatalf("config events after re-enable = %+v; want revision 2 enabled", ev)
+	}
+}
+
+// An event-insert failure rolls back the setting and revision change.
+func TestUpdateGoalConfigEventFailureRollsBack(t *testing.T) {
+	t.Parallel()
+	s, st, _ := eventStore(t)
+	if err := s.Create(Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCurrentGoal("worker", "TASK-old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`CREATE TRIGGER refuse_config BEFORE INSERT ON module_events
+		WHEN NEW.type = 'agent.config_changed' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.GoalEnabled = false
+	if err := s.Update(a); err == nil {
+		t.Fatal("Update succeeded despite the refused config event")
+	}
+	got, err := s.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GoalEnabled || got.GoalConfigRevision != 0 || got.CurrentGoalTaskKey != "TASK-old" {
+		t.Fatalf("rolled-back agent = %#v; want enabled, revision 0, key intact", got)
 	}
 }

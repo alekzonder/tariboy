@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -31,33 +32,35 @@ func seedIteration(t *testing.T, base *basestore.Store, id string, status agent.
 
 func TestFailureStreak(t *testing.T) {
 	ended := goalNow.Add(-time.Minute)
+	endedAt := basestore.FormatTime(ended)
 	cases := []struct {
 		name     string
-		statuses []agent.IterationStatus // oldest first
+		statuses []string // oldest first
 		// LastEnded is read only for a failed newest iteration.
 		want FailureStreak
 	}{
 		{"no iterations", nil, FailureStreak{}},
-		{"done resets", []agent.IterationStatus{"harness_error", "timeout", "done"},
+		{"done resets", []string{"harness_error", "timeout", "done"},
 			FailureStreak{Count: 0, LastID: "it-3", LastStatus: "done"}},
-		{"failures in a row", []agent.IterationStatus{"done", "harness_error", "timeout", "no_i_am_done"},
+		{"failures in a row", []string{"done", "harness_error", "timeout", "no_i_am_done"},
 			FailureStreak{Count: 3, LastID: "it-4", LastStatus: "no_i_am_done", LastEnded: ended}},
-		{"killed and failed are skipped", []agent.IterationStatus{"timeout", "killed", "harness_error", "failed", "no_i_am_done"},
+		{"killed and failed are skipped", []string{"timeout", "killed", "harness_error", "failed", "no_i_am_done"},
 			FailureStreak{Count: 3, LastID: "it-5", LastStatus: "no_i_am_done", LastEnded: ended}},
-		{"last killed", []agent.IterationStatus{"timeout", "killed"},
+		{"last killed", []string{"timeout", "killed"},
 			FailureStreak{Count: 1, LastID: "it-2", LastStatus: "killed"}},
-		{"running", []agent.IterationStatus{"timeout", "running"},
+		{"running", []string{"timeout", "running"},
 			FailureStreak{Count: 1, LastID: "it-2", LastStatus: "running", Running: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			base := openGoalStore(t)
-			s := NewStore(base)
-			seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+			// Recent is rowid DESC: newest (last seeded) first.
+			recent := make([]modproto.IterationView, len(tc.statuses))
 			for i, status := range tc.statuses {
-				seedIteration(t, base, fmt.Sprintf("it-%d", i+1), status, ended)
+				recent[len(tc.statuses)-1-i] = modproto.IterationView{
+					ID: fmt.Sprintf("it-%d", i+1), Status: status, EndedAt: endedAt}
 			}
-			got, err := s.FailureStreak("worker")
+			view := modproto.AgentView{Name: "worker", GoalDeliveryCooldownS: 60}
+			got, err := failureStreak(view, recent)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,19 +68,79 @@ func TestFailureStreak(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("streak = %#v, want %#v", got, tc.want)
 			}
+			if tc.want.LastStatus == "running" && got.Failed() {
+				t.Fatalf("a running newest iteration suppresses redelivery; streak = %#v", got)
+			}
 		})
 	}
-	t.Run("halted", func(t *testing.T) {
-		base := openGoalStore(t)
-		s := NewStore(base)
-		seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
-		execGoalSQL(t, s, `UPDATE agents SET error_reason='harness error (on_error=stop)' WHERE name='worker'`)
-		seedIteration(t, base, "it-1", "harness_error", ended)
-		got, err := s.FailureStreak("worker")
+	t.Run("policy halted alone suppresses", func(t *testing.T) {
+		view := modproto.AgentView{Name: "worker", GoalDeliveryCooldownS: 60, PolicyHalted: true, Halted: true}
+		recent := []modproto.IterationView{{ID: "it-1", Status: "harness_error", EndedAt: endedAt}}
+		got, err := failureStreak(view, recent)
 		if err != nil || !got.Halted || got.Count != 1 {
-			t.Fatalf("streak = %#v, %v; want a halted failure", got, err)
+			t.Fatalf("streak = %#v, %v; want a policy-halted failure", got, err)
 		}
 	})
+	t.Run("idle only halted does not become policy halt", func(t *testing.T) {
+		view := modproto.AgentView{Name: "worker", GoalDeliveryCooldownS: 60, Halted: true}
+		recent := []modproto.IterationView{{ID: "it-1", Status: "harness_error", EndedAt: endedAt}}
+		got, err := failureStreak(view, recent)
+		if err != nil || got.Halted || got.Count != 1 || !got.Failed() {
+			t.Fatalf("streak = %#v, %v; want an unhalted failure", got, err)
+		}
+	})
+	t.Run("failure timestamp parses", func(t *testing.T) {
+		view := modproto.AgentView{Name: "worker", GoalDeliveryCooldownS: 60}
+		recent := []modproto.IterationView{{ID: "it-1", Status: "timeout", EndedAt: "not-a-time"}}
+		if _, err := failureStreak(view, recent); err == nil {
+			t.Fatal("an unreadable failure timestamp was accepted")
+		}
+	})
+}
+
+func TestFailureStreakConsumesExactlyRecent64(t *testing.T) {
+	t.Parallel()
+	view := modproto.AgentView{Name: "worker", GoalDeliveryCooldownS: 60}
+	// Newest 64 are killed (skipped); only the 65th newest is a failure. A
+	// streak over more than the recent 64 would count it.
+	recent := make([]modproto.IterationView, 70)
+	for i := range recent {
+		recent[i] = modproto.IterationView{ID: fmt.Sprintf("it-%d", i), Status: "killed"}
+	}
+	recent[64] = modproto.IterationView{ID: "old-failure", Status: "timeout",
+		EndedAt: basestore.FormatTime(goalNow)}
+	got, err := failureStreak(view, recent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Count != 0 || got.Failed() {
+		t.Fatalf("streak = %#v; want no failure inside the recent 64", got)
+	}
+}
+
+// TestLatestTerminalIterationUsesTerminalRowZero: the terminal projection is
+// a distinct read from recent: row zero is the latest ended iteration even
+// behind more than 64 newer running rows in recent.
+func TestLatestTerminalIterationUsesTerminalRowZero(t *testing.T) {
+	t.Parallel()
+	endedAt := basestore.FormatTime(goalNow)
+	terminal := []modproto.IterationView{
+		{ID: "last-terminal", Status: "done", EndedAt: endedAt},
+		{ID: "older-terminal", Status: "failed", EndedAt: basestore.FormatTime(goalNow.Add(-time.Hour))},
+	}
+	recent := make([]modproto.IterationView, 70)
+	for i := range recent {
+		recent[i] = modproto.IterationView{ID: fmt.Sprintf("running-%02d", i), Status: "running"}
+	}
+	if got := latestTerminalIteration(terminal); got != "last-terminal" {
+		t.Fatalf("latest terminal = %q; want last-terminal (recent[0] is %q)", got, recent[0].ID)
+	}
+	if got := latestTerminalIteration(nil); got != "" {
+		t.Fatalf("latest terminal of none = %q; want empty", got)
+	}
+	if got := latestTerminalIteration(recent); got != "running-00" {
+		t.Fatalf("latestTerminalIteration trusts its terminal argument; got %q", got)
+	}
 }
 
 func TestRedeliveryPause(t *testing.T) {
@@ -188,7 +251,7 @@ func newRedeliveryFixture(t *testing.T) *redeliveryFixture {
 
 func (f *redeliveryFixture) reconciler() *Reconciler {
 	return NewReconciler(ReconcilerConfig{
-		Store: f.base, Mail: f.core, Clock: func() time.Time { return f.now },
+		Store: f.base, Agents: goalProjection(f.base), Mail: f.core, Clock: func() time.Time { return f.now },
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Audit: f.audit.For, AfterFunc: f.timers.after,
 	})

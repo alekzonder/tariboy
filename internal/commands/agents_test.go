@@ -40,6 +40,7 @@ type fakeControl struct {
 	liveOf        int    // LiveStatusOf calls outside LiveStatuses
 	liveLists     int    // LiveStatuses calls
 	refreshed     []string
+	goalRefreshed []string
 }
 
 func (f *fakeControl) Run(s registry.RunSpec) (string, error) {
@@ -103,6 +104,7 @@ func (f *fakeControl) ExtendIterationTimeout(name, id string) (registry.Iteratio
 	return f.extendResult, f.extendErr
 }
 func (f *fakeControl) RefreshLoopConfig(name string) { f.refreshed = append(f.refreshed, name) }
+func (f *fakeControl) RefreshGoalConfig(name string) { f.goalRefreshed = append(f.goalRefreshed, name) }
 
 func ctxWithStore(t *testing.T) (*registry.Ctx, *agent.Store, *fakeControl) {
 	t.Helper()
@@ -345,8 +347,19 @@ func TestAgentGoalSettingsUpdateClearsCurrentKeyAndSignals(t *testing.T) {
 	if stored.GoalEnabled || stored.CurrentGoalTaskKey != "" {
 		t.Fatalf("disabled Goal = %#v", stored)
 	}
-	if !reflect.DeepEqual(fc.refreshed, []string{"worker"}) {
-		t.Fatalf("configuration refreshes = %v", fc.refreshed)
+	if len(fc.refreshed) != 0 {
+		t.Fatalf("goal-enabled used the generic refresh = %v; want RefreshGoalConfig only", fc.refreshed)
+	}
+	if !reflect.DeepEqual(fc.goalRefreshed, []string{"worker"}) {
+		t.Fatalf("goal refreshes = %v; want RefreshGoalConfig for the changed value", fc.goalRefreshed)
+	}
+	// An unchanged value still uses RefreshGoalConfig (and writes no event,
+	// which the agent store test pins): the wake is the same.
+	if _, err := h(t, "agent.goal-enabled")(c, registry.Params{"name": "worker", "enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.goalRefreshed) != 2 || len(fc.refreshed) != 0 {
+		t.Fatalf("unchanged goal-enabled: goal=%v generic=%v; want a second goal refresh only", fc.goalRefreshed, fc.refreshed)
 	}
 
 	if _, err := h(t, "agent.goal-wait-customer-timeout")(c, registry.Params{"name": "worker", "seconds": float64(120)}); err != nil {
@@ -356,8 +369,8 @@ func TestAgentGoalSettingsUpdateClearsCurrentKeyAndSignals(t *testing.T) {
 	if err != nil || stored.GoalWaitCustomerTimeoutS != 120 {
 		t.Fatalf("stored timeout = %#v err=%v", stored, err)
 	}
-	if len(fc.refreshed) != 2 {
-		t.Fatalf("configuration refreshes = %v", fc.refreshed)
+	if len(fc.refreshed) != 1 {
+		t.Fatalf("configuration refreshes = %v; want the generic refresh for other settings", fc.refreshed)
 	}
 	if _, err := h(t, "agent.goal-delivery-cooldown")(c, registry.Params{"name": "worker", "seconds": float64(120)}); err != nil {
 		t.Fatal(err)
@@ -366,7 +379,7 @@ func TestAgentGoalSettingsUpdateClearsCurrentKeyAndSignals(t *testing.T) {
 	if err != nil || stored.GoalDeliveryCooldownS != 120 {
 		t.Fatalf("stored cooldown = %#v err=%v", stored, err)
 	}
-	if len(fc.refreshed) != 3 {
+	if len(fc.refreshed) != 2 {
 		t.Fatalf("configuration refreshes = %v", fc.refreshed)
 	}
 
@@ -378,7 +391,7 @@ func TestAgentGoalSettingsUpdateClearsCurrentKeyAndSignals(t *testing.T) {
 	if _, err := h(t, "agent.goal-wait-customer-timeout")(c, registry.Params{"name": "worker"}); !isCode(err, "missing_param") {
 		t.Fatalf("missing timeout error = %v", err)
 	}
-	if len(fc.refreshed) != 3 {
+	if len(fc.refreshed) != 2 {
 		t.Fatalf("rejected update signaled Goal: %v", fc.refreshed)
 	}
 }

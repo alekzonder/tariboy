@@ -793,3 +793,342 @@ func TestIterationEventsTheReaderLifetimeEndsInsideEnd(t *testing.T) {
 		t.Fatalf("idle iterations = %d; want one for one iteration applied twice", idle)
 	}
 }
+
+// --- Prepare-before-lock application (Task 4) ---
+
+func configChanged(agent string, enabled bool, revision uint64) modproto.Event {
+	return modproto.Event{Type: modproto.EventAgentConfigChanged, Agent: agent, Data: map[string]any{
+		"field": "goal_enabled", "enabled": enabled, "goal_config_revision": float64(revision)}}
+}
+
+type prepareCall struct {
+	n   int
+	seq int64
+	gen uint64
+}
+
+type prepareFake struct {
+	mu        sync.Mutex
+	calls     []prepareCall
+	completes []string
+	hook      func(n int, e modproto.Event, gen uint64)
+	// prepareErrs and completeErrs are keyed by event type.
+	prepareErrs  map[string]error
+	completeErrs map[string]error
+}
+
+func (f *prepareFake) prepare(_ context.Context, e modproto.Event, gen uint64) (func() error, error) {
+	f.mu.Lock()
+	n := len(f.calls) + 1
+	f.calls = append(f.calls, prepareCall{n: n, seq: e.Seq, gen: gen})
+	hook := f.hook
+	perr := f.prepareErrs[e.Type]
+	cerr := f.completeErrs[e.Type]
+	f.mu.Unlock()
+	if hook != nil {
+		hook(n, e, gen)
+	}
+	if perr != nil {
+		return nil, perr
+	}
+	label := fmt.Sprintf("complete %s#%d", e.Type, n)
+	return func() error {
+		f.mu.Lock()
+		f.completes = append(f.completes, label)
+		f.mu.Unlock()
+		return cerr
+	}, nil
+}
+
+func (f *prepareFake) snapshot() ([]prepareCall, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls), slices.Clone(f.completes)
+}
+
+func (f *prepareFake) setErrs(prepare, complete map[string]error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prepareErrs, f.completeErrs = prepare, complete
+}
+
+func readerWithPrepare(r *iterationRecorder, core modkit.Core, cursor EventCursor, pf *prepareFake) (*IterationEvents, *syncBuffer) {
+	p, logs := r.reader(core, cursor)
+	p.Prepare = pf.prepare
+	return p, logs
+}
+
+func loadReader(t *testing.T, p *IterationEvents) {
+	t.Helper()
+	if err := p.acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer p.release()
+	if err := p.loadLocked(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A blocked projection loader runs before the application lock: the drain
+// returns at its deadline, the lock is free meanwhile, and the background
+// application finishes under the lock once the loader returns.
+func TestIterationEventsPrepareRunsBeforeLockWithBlockedLoader(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(finished("dev-1", "it-1", "", "completed"))
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	pf.hook = func(n int, _ modproto.Event, _ uint64) {
+		if n == 1 {
+			once.Do(func() { close(entered) })
+			<-release
+		}
+	}
+	cursor := newMemCursor()
+	p, _ := readerWithPrepare(r, core, cursor, pf)
+	p.Completed = func(agent, iterationID string) { r.note("legacy completed") }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := p.Drain(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Drain = %v; want the deadline while the loader is blocked", err)
+	}
+	<-entered
+	if err := p.acquire(context.Background()); err != nil {
+		t.Fatalf("lock is held while the loader is blocked: %v", err)
+	}
+	p.release()
+	close(release)
+	if !testutil.WaitFor(5*time.Second, func() bool { seq, _ := cursor.state(); return seq == 1 }) {
+		t.Fatalf("cursor never advanced after the loader returned")
+	}
+	calls, _ := r.snapshot()
+	if !slices.Equal(calls, []string{"end it-1"}) {
+		t.Fatalf("calls = %q; want the End only, no legacy Completed", calls)
+	}
+	if _, completes := pf.snapshot(); len(completes) != 1 {
+		t.Fatalf("completes = %q; want one background completion", completes)
+	}
+}
+
+// Generation compare-and-retry: work prepared at generation 0 for seq 2 is
+// discarded (never completed) when another application advances the
+// generation to 1 first; seq 2 is fully reprepared at generation 1.
+func TestIterationEventsGenerationCompareRepreparesStaleWork(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	pf.hook = func(_ int, e modproto.Event, _ uint64) {
+		if e.Data["iteration"] == "it-2" {
+			once.Do(func() { close(entered) })
+			<-release
+		}
+	}
+	p, _ := readerWithPrepare(r, core, newMemCursor(), pf)
+	loadReader(t, p)
+
+	e1 := finished("dev-1", "it-1", "", "completed")
+	e1.Seq = 1
+	e2 := finished("dev-1", "it-2", "", "completed")
+	e2.Seq = 2
+	done := make(chan error, 1)
+	go func() { done <- p.applyEvent(context.Background(), e2) }()
+	<-entered
+	if err := p.applyEvent(context.Background(), e1); err != nil {
+		t.Fatalf("applyEvent(e1) = %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("applyEvent(e2) = %v", err)
+	}
+	calls, _ := pf.snapshot()
+	var gens []uint64
+	for _, c := range calls {
+		if c.seq == 2 {
+			gens = append(gens, c.gen)
+		}
+	}
+	if !slices.Equal(gens, []uint64{0, 1}) {
+		t.Fatalf("prepare generations for seq 2 = %v; want [0 1] (stale reprepared)", gens)
+	}
+	_, completes := pf.snapshot()
+	if len(completes) != 2 || completes[0] == "" || strings.Contains(completes[0], "#1") {
+		t.Fatalf("completes = %q; want the e1 completion and only the reprepared e2 completion", completes)
+	}
+	if again := completes[1]; !strings.HasSuffix(again, "#3") {
+		t.Fatalf("second completion = %q; want the reprepared (third) prepare", again)
+	}
+	rec, _ := r.snapshot()
+	if !slices.Equal(rec, []string{"end it-1", "end it-2"}) {
+		t.Fatalf("ends = %q; want it-1 then it-2, each once", rec)
+	}
+}
+
+// An event another application already applied is skipped by cursor, without
+// a reprepare and without running its prepared completion.
+func TestIterationEventsAlreadyAppliedIsSkippedByCursor(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	pf.hook = func(n int, _ modproto.Event, _ uint64) {
+		if n == 1 {
+			once.Do(func() { close(entered) })
+			<-release
+		}
+	}
+	p, _ := readerWithPrepare(r, core, newMemCursor(), pf)
+	loadReader(t, p)
+	e1 := finished("dev-1", "it-1", "", "completed")
+	e1.Seq = 1
+	done := make(chan error, 1)
+	go func() { done <- p.applyEvent(context.Background(), e1) }()
+	<-entered
+	if err := p.applyEvent(context.Background(), e1); err != nil {
+		t.Fatalf("applyEvent (winner) = %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("applyEvent (already applied) = %v; want nil skip", err)
+	}
+	calls, completes := pf.snapshot()
+	if len(calls) != 2 {
+		t.Fatalf("prepares = %v; want exactly the two concurrent prepares, no reprepare", calls)
+	}
+	if len(completes) != 1 {
+		t.Fatalf("completes = %q; want the winner only", completes)
+	}
+	if rec, _ := r.snapshot(); !slices.Equal(rec, []string{"end it-1"}) {
+		t.Fatalf("ends = %q; want one", rec)
+	}
+}
+
+// Sequence numbers with gaps from other event types do not cause a false
+// retry: the generation counts applied events, never seq == cursor+1.
+func TestIterationEventsSequenceGapsDoNotCauseFalseRetry(t *testing.T) {
+	t.Parallel()
+	e1 := finished("dev-1", "it-1", "", "completed")
+	e1.Seq = 12
+	e2 := changed("dev-1", modproto.ChangedStop)
+	e2.Seq = 15
+	core := &scriptedEvents{log: []modproto.Event{e1, e2}}
+	cursor := newMemCursor()
+	cursor.seq[iterationCursor] = 10
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	p, _ := readerWithPrepare(r, core, cursor, pf)
+	drain(t, p)
+	calls, completes := pf.snapshot()
+	if len(calls) != 2 || calls[0].gen != 0 || calls[1].gen != 1 {
+		t.Fatalf("prepares = %v; want generations [0 1] with no reprepare", calls)
+	}
+	if len(completes) != 2 {
+		t.Fatalf("completes = %q; want both", completes)
+	}
+	if seq, saves := cursor.state(); seq != 15 || !slices.Equal(saves, []int64{12, 15}) {
+		t.Fatalf("cursor = %d saves %v; want 15 after 12, 15", seq, saves)
+	}
+}
+
+// Prepare and completion errors by event type: iteration.finished still runs
+// End and advances; ordinary agent.changed logs and advances.
+func TestIterationEventsPrepareAndCompletionErrorsAdvance(t *testing.T) {
+	t.Parallel()
+	boomPrepare := errors.New("prepare boom")
+	boomComplete := errors.New("complete boom")
+	cases := []struct {
+		name        string
+		event       modproto.Event
+		prepareErr  map[string]error
+		completeErr map[string]error
+	}{
+		{"finished prepare", finished("dev-1", "it-1", "", "completed"),
+			map[string]error{modproto.EventIterationFinished: boomPrepare}, nil},
+		{"finished completion", finished("dev-1", "it-1", "", "completed"),
+			nil, map[string]error{modproto.EventIterationFinished: boomComplete}},
+		{"changed prepare", changed("dev-1", modproto.ChangedConfig),
+			map[string]error{modproto.EventAgentChanged: boomPrepare}, nil},
+		{"changed completion", changed("dev-1", modproto.ChangedConfig),
+			nil, map[string]error{modproto.EventAgentChanged: boomComplete}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			core := &scriptedEvents{}
+			core.add(tc.event)
+			cursor := newMemCursor()
+			r := &iterationRecorder{}
+			pf := &prepareFake{prepareErrs: tc.prepareErr, completeErrs: tc.completeErr}
+			p, logs := readerWithPrepare(r, core, cursor, pf)
+			drain(t, p)
+			if seq, _ := cursor.state(); seq != 1 {
+				t.Fatalf("cursor = %d; want 1 (advanced despite the error)", seq)
+			}
+			if tc.event.Type == modproto.EventIterationFinished {
+				if calls, _ := r.snapshot(); !slices.Equal(calls, []string{"end it-1"}) {
+					t.Fatalf("calls = %q; want the End to still run", calls)
+				}
+			}
+			wantErr := boomPrepare
+			if tc.completeErr != nil {
+				wantErr = boomComplete
+			}
+			if !strings.Contains(logs.String(), wantErr.Error()) {
+				t.Fatalf("log = %q; want the logged error %q", logs.String(), wantErr)
+			}
+		})
+	}
+}
+
+// agent.config_changed holds cursor and generation on either error, returns
+// the error, and applies on retry.
+func TestIterationEventsGoalConfigHoldsCursorUntilRetry(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(configChanged("dev-1", false, 1))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	p, _ := readerWithPrepare(r, core, cursor, pf)
+
+	boom := errors.New("loader boom")
+	pf.setErrs(map[string]error{modproto.EventAgentConfigChanged: boom}, nil)
+	if err := p.Drain(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("Drain with prepare error = %v; want it returned", err)
+	}
+	if seq, _ := cursor.state(); seq != 0 {
+		t.Fatalf("cursor = %d; want 0 held", seq)
+	}
+
+	boomReset := errors.New("reset boom")
+	pf.setErrs(nil, map[string]error{modproto.EventAgentConfigChanged: boomReset})
+	if err := p.Drain(context.Background()); !errors.Is(err, boomReset) {
+		t.Fatalf("Drain with completion error = %v; want it returned", err)
+	}
+	if seq, _ := cursor.state(); seq != 0 {
+		t.Fatalf("cursor = %d; want 0 held after completion error", seq)
+	}
+
+	pf.setErrs(nil, nil)
+	drain(t, p)
+	if seq, _ := cursor.state(); seq != 1 {
+		t.Fatalf("cursor = %d; want 1 after the successful retry", seq)
+	}
+	calls, completes := pf.snapshot()
+	if len(calls) != 3 || calls[0].gen != 0 || calls[1].gen != 0 || calls[2].gen != 0 {
+		t.Fatalf("prepares = %v; want generation 0 held across all retries", calls)
+	}
+	if len(completes) != 2 {
+		t.Fatalf("completes = %q; want the failed completion and the successful retry", completes)
+	}
+}

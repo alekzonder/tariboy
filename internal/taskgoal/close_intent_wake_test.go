@@ -42,7 +42,7 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	messageBus := mail.New(base, clock, goalDirectory{base})
 	core := goalCore(t, base, messageBus)
-	r := NewReconciler(ReconcilerConfig{Store: base, Mail: core, Clock: clock, Interval: time.Hour, Log: log})
+	r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: core, Clock: clock, Interval: time.Hour, Log: log})
 	ctx := context.Background()
 	if err := r.Reconcile(ctx, "", ""); err != nil {
 		t.Fatal(err)

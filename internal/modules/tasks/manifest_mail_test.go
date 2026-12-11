@@ -63,7 +63,7 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}
-	if want := []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged}; !reflect.DeepEqual(m.Events, want) {
+	if want := []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged}; !reflect.DeepEqual(m.Events, want) {
 		t.Fatalf("events = %v, want %v", m.Events, want)
 	}
 	if !reflect.DeepEqual(m.Mail.AddressSchemes, []string{"queue"}) {

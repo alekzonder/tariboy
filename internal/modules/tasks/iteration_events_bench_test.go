@@ -96,7 +96,7 @@ func newIterationEndBench(b *testing.B) *iterationEndBench {
 	env := &iterationEndBench{e: e, core: core}
 	env.key = e.task(b, "FLEX-goal", tasks.CreateTaskInput{Title: "Write the report",
 		Description: "Two pages on the release.", Assignee: prepareAgent}).Key
-	env.goals = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{Store: e.st, Mail: core,
+	env.goals = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{Store: e.st, Agents: core, Mail: core,
 		Clock: func() time.Time { return env.at(env.step) }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err := env.goals.Reconcile(context.Background(), prepareAgent, ""); err != nil {
 		b.Fatalf("first reconcile: %v", err)

@@ -295,6 +295,14 @@ type LoopConfigControl interface {
 	RefreshLoopConfig(name string)
 }
 
+// GoalConfigControl is the live-runtime half of a goal_enabled change: it
+// only wakes the engine. The transition itself already wrote
+// agent.config_changed in the agent store transaction, so no second event
+// may be written here.
+type GoalConfigControl interface {
+	RefreshGoalConfig(name string)
+}
+
 // ModuleData is the daemon's access to the per-agent data of protocol 2
 // modules: agent.export for backup, agent.import for restore, and the
 // agent_data names of the removal report. The daemon implements it over its

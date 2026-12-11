@@ -123,7 +123,7 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	g.mail = mail.New(g.st, g.clock, agentStoreDirectory{g.as})
 	core := moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity())
 	g.goal = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: g.st, Mail: wakingSender{Mailroom: core, g: g},
+		Store: g.st, Agents: core, Mail: wakingSender{Mailroom: core, g: g},
 		Clock: g.clock,
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AfterFunc: func(d time.Duration, _ func()) taskgoal.Stopper {

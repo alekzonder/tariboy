@@ -902,3 +902,34 @@ func TestReadOnlyGoalMethodsUseVirtualStateWithoutSeeding(t *testing.T) {
 		t.Fatalf("read-only calls seeded %d rows and enqueued %v", rows, projection.agents)
 	}
 }
+
+// TestResetClearsOnlyTheCurrentKey: Reset clears the owned selection and
+// preserves the delivery timestamp, enqueuing the projection repair.
+func TestResetClearsOnlyTheCurrentKey(t *testing.T) {
+	t.Parallel()
+	s := goalStore(t, goalNow)
+	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
+	view := testGoalView(t, s, "worker")
+	if _, err := s.Set(context.Background(), view, "T-1", goalNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkGoalDelivered(context.Background(), view, goalNow); err != nil {
+		t.Fatal(err)
+	}
+	projection := &goalProjectionLog{}
+	s.SetProjectionSink(projection)
+	if err := s.Reset(context.Background(), view); err != nil {
+		t.Fatal(err)
+	}
+	var key, delivery string
+	if err := s.db.QueryRow(`SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent='worker'`).
+		Scan(&key, &delivery); err != nil {
+		t.Fatal(err)
+	}
+	if key != "" || delivery != basestore.FormatTime(goalNow) {
+		t.Fatalf("after Reset key=%q delivery=%q; want cleared key, preserved delivery", key, delivery)
+	}
+	if len(projection.agents) != 1 || projection.agents[0] != "worker" {
+		t.Fatalf("enqueued = %v; want one repair for worker", projection.agents)
+	}
+}

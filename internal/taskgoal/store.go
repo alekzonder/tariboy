@@ -344,6 +344,28 @@ func readGoalLetters(ctx context.Context, mailroom tasks.Mailroom, q modproto.Ma
 	return letters, nil
 }
 
+// Reset clears only the owned current Goal key, preserving the delivery
+// timestamp. A missing owned row is seeded from the view first, so the clear
+// is authoritative over the stale core projection.
+func (s *Store) Reset(ctx context.Context, view modproto.AgentView) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET current_task_key = '' WHERE agent = ?`, view.Name); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.enqueue(view.Name)
+	return nil
+}
+
 func (s *Store) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

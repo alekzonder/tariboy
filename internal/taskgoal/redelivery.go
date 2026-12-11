@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -40,10 +39,10 @@ type FailureStreak struct {
 	// and failed iterations are skipped.
 	Count      int
 	LastID     string
-	LastStatus agent.IterationStatus
+	LastStatus string
 	LastEnded  time.Time
 	Running    bool // the newest iteration still runs
-	Halted     bool // a stop policy halted the loop (agents.error_reason)
+	Halted     bool // a stop policy halted the loop (PolicyHalted only)
 	Cooldown   time.Duration
 }
 
@@ -55,60 +54,54 @@ func (f FailureStreak) Due() time.Time {
 	return f.LastEnded.Add(redeliveryPause(f.Cooldown, f.Count))
 }
 
-func isFailure(status agent.IterationStatus) bool {
+// Wire iteration statuses (modproto.IterationView.Status).
+const (
+	statusRunning = "running"
+	statusDone    = "done"
+)
+
+func isFailure(status string) bool {
 	switch status {
-	case agent.IterationHarnessError, agent.IterationTimeout, agent.IterationNoIAmDone:
+	case "harness_error", "timeout", "no_i_am_done":
 		return true
 	}
 	return false
 }
 
-// FailureStreak reads the agent's failed iterations in a row from the
-// iterations table, so the pause survives a daemon restart.
-func (s *Store) FailureStreak(agentName string) (FailureStreak, error) {
-	var streak FailureStreak
-	var cooldownS int
-	var errorReason string
-	if err := s.db.QueryRow(`SELECT goal_delivery_cooldown_s, error_reason FROM agents WHERE name=?`, agentName).
-		Scan(&cooldownS, &errorReason); err != nil {
-		return FailureStreak{}, err
+// failureStreak computes an agent's failed iterations in a row from the
+// recent-64 rowid-DESC projection and the agent view. Only PolicyHalted
+// (an error-reason halt) suppresses redelivery; an idle-only halt does not.
+func failureStreak(view modproto.AgentView, recent []modproto.IterationView) (FailureStreak, error) {
+	streak := FailureStreak{
+		Cooldown: time.Duration(view.GoalDeliveryCooldownS) * time.Second,
+		Halted:   view.PolicyHalted,
 	}
-	streak.Cooldown = time.Duration(cooldownS) * time.Second
-	streak.Halted = errorReason != ""
-	// rowid DESC is insertion order, newest first, as in agent.IdleStreak.
-	rows, err := s.db.Query(`SELECT id, status, ended_at FROM iterations WHERE agent=?
-		ORDER BY rowid DESC LIMIT ?`, agentName, failureStreakWindow)
-	if err != nil {
-		return FailureStreak{}, err
+	if len(recent) > failureStreakWindow {
+		recent = recent[:failureStreakWindow]
 	}
-	defer rows.Close()
-	first := true
-	for rows.Next() {
-		var id, status, endedAt string
-		if err := rows.Scan(&id, &status, &endedAt); err != nil {
-			return FailureStreak{}, err
-		}
-		st := agent.IterationStatus(status)
-		if first {
-			first = false
-			streak.LastID, streak.LastStatus = id, st
-			streak.Running = st == agent.IterationRunning
+	for i, it := range recent {
+		st := it.Status
+		if i == 0 {
+			streak.LastID, streak.LastStatus = it.ID, st
+			streak.Running = st == statusRunning
 			// Only a failed newest iteration needs its end time: the pause
 			// runs from it.
-			if isFailure(st) && endedAt != "" {
-				if streak.LastEnded, err = basestore.ParseTime(endedAt); err != nil {
-					return FailureStreak{}, fmt.Errorf("iteration %s ended_at: %w", id, err)
+			if isFailure(st) && it.EndedAt != "" {
+				endedAt, err := basestore.ParseTime(it.EndedAt)
+				if err != nil {
+					return FailureStreak{}, fmt.Errorf("iteration %s ended_at: %w", it.ID, err)
 				}
+				streak.LastEnded = endedAt
 			}
 		}
-		if st == agent.IterationDone {
+		if st == statusDone {
 			break
 		}
 		if isFailure(st) {
 			streak.Count++
 		}
 	}
-	return streak, rows.Err()
+	return streak, nil
 }
 
 // redeliveryPause is the wait after the n-th failed iteration in a row:
@@ -126,8 +119,9 @@ func redeliveryPause(cooldown time.Duration, n int) time.Duration {
 // retry once the growing pause has passed, at most once per failed
 // iteration, and writes a goal_redelivered event; before that it arms the
 // timer. A halted loop gets nothing until Start clears the halt.
-func (r *Reconciler) redeliver(ctx context.Context, view modproto.AgentView, goal Goal) (bool, error) {
-	streak, err := r.store.FailureStreak(view.Name)
+func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (bool, error) {
+	view := work.view
+	streak, err := failureStreak(view, work.recent)
 	if err != nil {
 		return true, fmt.Errorf("read failed iterations of %s: %w", view.Name, err)
 	}

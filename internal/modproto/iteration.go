@@ -134,6 +134,18 @@ type AgentChanged struct {
 	Reason string `json:"reason"`
 }
 
+// AgentConfigChanged is the data of an agent.config_changed event: one
+// goal_enabled transition, with the configuration revision it produced. It
+// never carries a task key.
+type AgentConfigChanged struct {
+	// Field is the setting that changed ("goal_enabled").
+	Field string `json:"field"`
+	// Enabled is the new goal_enabled value.
+	Enabled bool `json:"enabled"`
+	// GoalConfigRevision is the revision after the transition.
+	GoalConfigRevision uint64 `json:"goal_config_revision"`
+}
+
 // MailTidyRequest is the body of mail.tidy.
 type MailTidyRequest struct {
 	Agent string `json:"agent"`

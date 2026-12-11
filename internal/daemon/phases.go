@@ -387,7 +387,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	}
 	goalStore.SetProjectionSink(goalProjection)
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: st, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
+		Store: st, Agents: mailroom, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
 		Audit: func(a string) taskgoal.Recorder { return c.audit.For(a) },
 	})
 	// An intent the publisher ran may have closed a Goal letter an iteration
