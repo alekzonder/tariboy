@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -85,7 +86,8 @@ func AgentSource(db *sql.DB) DBAgentSource { return DBAgentSource{DB: db} }
 
 func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT name, enabled, "group", image_ref, goal_enabled, current_goal_task_key FROM agents ORDER BY name`)
+		`SELECT name, enabled, "group", image_ref, goal_enabled, current_goal_task_key,
+			error_reason, status_message FROM agents ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +96,16 @@ func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error)
 	for rows.Next() {
 		var v modproto.AgentView
 		var enabled, goalEnabled int
-		if err := rows.Scan(&v.Name, &enabled, &v.Group, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey); err != nil {
+		var errorReason, statusMessage string
+		if err := rows.Scan(&v.Name, &enabled, &v.Group, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey,
+			&errorReason, &statusMessage); err != nil {
 			return nil, err
 		}
 		v.Enabled = enabled != 0
 		v.GoalEnabled = goalEnabled != 0
+		// Mirror agent.ModuleView: a policy halt, or any halt (idle included).
+		v.PolicyHalted = errorReason != ""
+		v.Halted = v.PolicyHalted || strings.HasPrefix(statusMessage, "idle_limit")
 		out = append(out, v)
 	}
 	return out, rows.Err()

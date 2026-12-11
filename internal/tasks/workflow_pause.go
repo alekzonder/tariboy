@@ -174,6 +174,10 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 	// The spending under the limits above the task is read through the core
 	// before the transaction opens: the core needs the connection.
 	budget := s.readBudget(ctx, key)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return Task{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -214,15 +218,11 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 	// This is the dispatch of entering the status: the previous holder comes
 	// first by pickHolderTx's rule unless released.
 	state := stateIn(task, status)
-	if err := s.pickStateHolderTx(ctx, tx, task, &state); err != nil {
+	if err := s.pickStateHolderTx(ctx, tx, snap, task, &state); err != nil {
 		return Task{}, err
 	}
-	if status.Owner.Kind == workflowfile.OwnerScript && status.Watch != nil {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE task_status_visits SET next_watch_at = ? WHERE task_id = ? AND left_at = ''`,
-			store.FormatTime(s.clock()), task.ID); err != nil {
-			return Task{}, err
-		}
+	if err := s.scheduleResumedWatchTx(ctx, tx, task, status); err != nil {
+		return Task{}, err
 	}
 	if err := applyState(&task, state); err != nil {
 		return Task{}, err
@@ -254,6 +254,18 @@ func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, d
 	s.signal()
 	resumed.Access = "write"
 	return resumed, nil
+}
+
+// scheduleResumedWatchTx restarts the watch of a resumed script status at
+// once, as entering the status does.
+func (s *WorkflowEngine) scheduleResumedWatchTx(ctx context.Context, tx *sql.Tx, task Task, status workflowfile.Status) error {
+	if status.Owner.Kind != workflowfile.OwnerScript || status.Watch == nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE task_status_visits SET next_watch_at = ? WHERE task_id = ? AND left_at = ''`,
+		store.FormatTime(s.clock()), task.ID)
+	return err
 }
 
 // resumeDecisionStatusTx is resumeDecisionStatus that also refuses a resume

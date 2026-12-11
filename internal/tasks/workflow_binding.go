@@ -53,7 +53,7 @@ func (s *WorkflowEngine) RebindAgentPool(
 		return AgentPool{}, newError(http.StatusBadRequest, "missing_pool", "agent pool name is required")
 	}
 	agents = normalizePoolAgents(agents)
-	snap, err := s.snapshot(ctx)
+	snap, err := s.core.snapshot(ctx)
 	if err != nil {
 		return AgentPool{}, err
 	}

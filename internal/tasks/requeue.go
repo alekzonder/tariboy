@@ -27,6 +27,10 @@ func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, 
 	if queue == "" {
 		return Task{}, newError(http.StatusBadRequest, "missing_queue", "target queue is required")
 	}
+	snap, err := s.snapshotForQueue(ctx, queue)
+	if err != nil {
+		return Task{}, err
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -37,7 +41,7 @@ func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, 
 	if err != nil {
 		return Task{}, err
 	}
-	moved, err := s.createTaskTx(ctx, tx, actor, CreateTaskInput{
+	moved, err := s.createTaskTx(ctx, tx, snap, actor, CreateTaskInput{
 		Queue: queue, Title: source.Title, Description: source.Description, Priority: source.Priority,
 		PullRequest: source.PullRequest, Group: source.Group,
 	})

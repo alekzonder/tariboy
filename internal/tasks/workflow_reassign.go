@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -98,7 +97,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 
 // reassignStatusTx returns the current status of task when name may take it
 // over: an open, unpaused pool status with no pending request, and a member of
-// its pool that can work by holderUnavailableCauseSQL.
+// its pool that can work by unavailableCause.
 func reassignStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workflowimage.Manifest, name string, snap AgentSnapshot) (workflowfile.Status, error) {
 	status, ok := taskStatus(manifest, task)
 	if !ok || status.Terminal || status.Owner.Kind != workflowfile.OwnerPool {
@@ -118,21 +117,11 @@ func reassignStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workf
 		return workflowfile.Status{}, newError(http.StatusConflict, "transition_pending",
 			"a transition request of "+task.Key+" is still running")
 	}
-	if !snap.Exists(name) {
-		return workflowfile.Status{}, newError(http.StatusConflict, "agent_unavailable",
-			"agent "+name+" cannot take status "+status.ID+" of pool "+status.Owner.Pool+": "+causeDeleted).
-			WithData(map[string]any{"agent": name, "pool": status.Owner.Pool, "cause": causeDeleted})
-	}
-	var cause string
-	if err := tx.QueryRowContext(ctx, `
-		SELECT `+holderUnavailableCauseSQL+`
-		FROM (SELECT ? AS name) x
-		LEFT JOIN agents a ON a.name = x.name
-		LEFT JOIN task_agent_pools p ON p.queue_prefix = ? AND p.name = ?
-		LEFT JOIN task_agent_pool_members m ON m.pool_id = p.id AND m.agent = x.name`,
-		agent.IdleStopPrefix, agent.IdleStopPrefix, name, task.Queue, status.Owner.Pool).Scan(&cause); err != nil {
+	members, err := poolMembershipTx(ctx, tx, task.Queue, status.Owner.Pool)
+	if err != nil {
 		return workflowfile.Status{}, err
 	}
+	cause := unavailableCause(snap, members, poolKey{Queue: task.Queue, Name: status.Owner.Pool}, name)
 	if cause != "" {
 		return workflowfile.Status{}, newError(http.StatusConflict, "agent_unavailable",
 			"agent "+name+" cannot take status "+status.ID+" of pool "+status.Owner.Pool+": "+cause).

@@ -244,6 +244,17 @@ func setAgent(t *testing.T, svc *Service, name, assignments string) {
 	}
 }
 
+// setLocalGoalKey writes the Tasks-owned current Goal row of agent, the
+// authoritative key workflow availability reads.
+func setLocalGoalKey(t *testing.T, svc *Service, agent, key string) {
+	t.Helper()
+	if _, err := svc.db.Exec(`
+		INSERT INTO task_agent_goals(agent, current_task_key) VALUES (?, ?)
+		ON CONFLICT(agent) DO UPDATE SET current_task_key = excluded.current_task_key`, agent, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // agentGoalTaskKey returns the agent's current Goal task key from the
 // registry row the tasks package maintains.
 func agentGoalTaskKey(t *testing.T, db *sql.DB, name string) string {

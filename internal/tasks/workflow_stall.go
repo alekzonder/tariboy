@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
@@ -512,7 +511,15 @@ func holderUnavailableText(name, pool, cause string) string {
 // work and pauses tasks whose holder has been unavailable for the grace.
 // Only the tasks unavailableHolderTasks selects get a transaction of their own.
 func (s *WorkflowEngine) CheckHolders(ctx context.Context, now time.Time) (int, error) {
-	ids, err := s.unavailableHolderTasks(ctx)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	members, err := poolMembershipAll(ctx, s.db)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := s.unavailableHolderTasks(ctx, snap, members)
 	if err != nil {
 		return 0, err
 	}
@@ -521,7 +528,7 @@ func (s *WorkflowEngine) CheckHolders(ctx context.Context, now time.Time) (int, 
 		if ctx.Err() != nil {
 			break
 		}
-		ok, err := s.checkHolder(ctx, id, now)
+		ok, err := s.checkHolder(ctx, snap, id, now)
 		if err != nil {
 			if ctx.Err() == nil && s.firstHolderFailure(id, err) {
 				s.logger().Warn("check workflow holder", "task_id", id, "err", err)
@@ -539,33 +546,38 @@ func (s *WorkflowEngine) CheckHolders(ctx context.Context, now time.Time) (int, 
 	return paused, ctx.Err()
 }
 
-// unavailableHolderTasks selects, in one query, the open unpaused workflow
-// tasks whose agent assignee has an unreleased holder row that either cannot
-// work by holderUnavailableCauseSQL or is marked unavailable_since: the only
-// tasks checkHolder may change. A task whose holder can work and carries no
-// mark is left alone.
-func (s *WorkflowEngine) unavailableHolderTasks(ctx context.Context) ([]int64, error) {
+// unavailableHolderTasks selects the candidate Tasks rows — the open
+// unpaused workflow tasks whose agent assignee has an unreleased holder row —
+// and keeps those whose holder either cannot work by unavailableCause or is
+// marked unavailable_since: the only tasks checkHolder may change. A task
+// whose holder can work and carries no mark is left alone.
+func (s *WorkflowEngine) unavailableHolderTasks(ctx context.Context, snap AgentSnapshot, members poolMembership) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT t.id FROM tasks t
+		SELECT t.id, t.queue_prefix, h.pool, h.agent, h.unavailable_since FROM tasks t
 		JOIN task_workflow_holders h ON h.task_id = t.id AND t.assignee = 'agent:' || h.agent AND h.released = 0
-		LEFT JOIN agents a ON a.name = h.agent
-		LEFT JOIN task_agent_pools p ON p.queue_prefix = t.queue_prefix AND p.name = h.pool
-		LEFT JOIN task_agent_pool_members m ON m.pool_id = p.id AND m.agent = h.agent
 		WHERE t.workflow_digest IS NOT NULL AND t.status NOT IN ('done', 'cancelled')
 		  AND t.workflow_paused_reason = '' AND t.assignee LIKE 'agent:%'
-		  AND (h.unavailable_since <> '' OR (`+holderUnavailableCauseSQL+`) <> '')
-		ORDER BY t.id`, agent.IdleStopPrefix, agent.IdleStopPrefix)
+		ORDER BY t.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var ids []int64
+	seen := map[int64]bool{}
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var key poolKey
+		var name, since string
+		if err := rows.Scan(&id, &key.Queue, &key.Name, &name, &since); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		if seen[id] {
+			continue
+		}
+		if since != "" || unavailableCause(snap, members, key, name) != "" {
+			seen[id] = true
+			ids = append(ids, id)
+		}
 	}
 	return ids, rows.Err()
 }
@@ -607,7 +619,7 @@ func (s *WorkflowEngine) forgetHolderFailure(id int64) {
 
 // checkHolder checks the holder of one task in its own transaction and
 // reports whether it paused the task.
-func (s *WorkflowEngine) checkHolder(ctx context.Context, id int64, now time.Time) (bool, error) {
+func (s *WorkflowEngine) checkHolder(ctx context.Context, snap AgentSnapshot, id int64, now time.Time) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -633,21 +645,22 @@ func (s *WorkflowEngine) checkHolder(ctx context.Context, id int64, now time.Tim
 	if !ok || status.Terminal || status.Owner.Kind != workflowfile.OwnerPool {
 		return false, nil
 	}
-	var since, cause string
+	var since string
 	err = tx.QueryRowContext(ctx, `
-		SELECT h.unavailable_since, `+holderUnavailableCauseSQL+`
-		FROM task_workflow_holders h
-		LEFT JOIN agents a ON a.name = h.agent
-		LEFT JOIN task_agent_pools p ON p.queue_prefix = ? AND p.name = h.pool
-		LEFT JOIN task_agent_pool_members m ON m.pool_id = p.id AND m.agent = h.agent
+		SELECT h.unavailable_since FROM task_workflow_holders h
 		WHERE h.task_id = ? AND h.pool = ? AND h.agent = ? AND h.released = 0`,
-		agent.IdleStopPrefix, agent.IdleStopPrefix, task.Queue, task.ID, status.Owner.Pool, name).Scan(&since, &cause)
+		task.ID, status.Owner.Pool, name).Scan(&since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	members, err := poolMembershipTx(ctx, tx, task.Queue, status.Owner.Pool)
+	if err != nil {
+		return false, err
+	}
+	cause := unavailableCause(snap, members, poolKey{Queue: task.Queue, Name: status.Owner.Pool}, name)
 	const setSince = `UPDATE task_workflow_holders SET unavailable_since = ? WHERE task_id = ? AND pool = ?`
 	if cause == "" {
 		if since == "" {

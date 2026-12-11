@@ -570,6 +570,10 @@ func TestApplyTransitionAppliesAPendingRequest(t *testing.T) {
 	ctx := context.Background()
 	svc, _, task := requestFixture(t)
 	id := insertPendingRequest(t, svc, task)
+	snap, err := svc.engine.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx, err := svc.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -581,7 +585,7 @@ func TestApplyTransitionAppliesAPendingRequest(t *testing.T) {
 	}
 	status, _ := currentStatus(manifest, "develop")
 	transition, _ := statusTransition(status, "ready")
-	if err := svc.applyTransitionTx(ctx, tx, &task, manifest, id, transition, "agent:dev-1", "checks passed"); err != nil {
+	if err := svc.applyTransitionTx(ctx, tx, snap, &task, manifest, id, transition, "agent:dev-1", "checks passed"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

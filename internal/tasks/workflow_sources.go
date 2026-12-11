@@ -320,6 +320,16 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	if done.FinishedAt.IsZero() {
 		return invalidCompletion("source run", id)
 	}
+	var snap AgentSnapshot
+	if done.Verdict == VerdictItems {
+		// Created tasks enter the bound workflow's initial status: their
+		// holder dispatch needs the availability snapshot, loaded now.
+		loaded, err := s.engine.snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		snap = loaded
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -358,7 +368,7 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	case current == nil:
 		state = RunStateCancelled
 	case verdict == VerdictItems:
-		created, err = s.createSourceTasksTx(ctx, tx, *current, run, done.Items)
+		created, err = s.createSourceTasksTx(ctx, tx, snap, *current, run, done.Items)
 		var invalid *invalidSourceItem
 		if errors.As(err, &invalid) {
 			verdict, message = VerdictFailure, boundRunMessage(invalid.Error())
@@ -372,30 +382,8 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 		WHERE id = ?`, state, verdict, exit, message, created, finishedAt, done.LogPath, id); err != nil {
 		return err
 	}
-	if state == RunStateFinished {
-		switch verdict {
-		case VerdictQuiet:
-			if _, err := tx.ExecContext(ctx, `
-				DELETE FROM task_queue_source_runs
-				WHERE queue_prefix = ? AND source = ? AND state = 'finished' AND verdict = 'quiet' AND id NOT IN (
-					SELECT id FROM task_queue_source_runs
-					WHERE queue_prefix = ? AND source = ? AND state = 'finished' AND verdict = 'quiet' ORDER BY id DESC LIMIT ?)`,
-				run.Queue, run.Source, run.Queue, run.Source, workflowViewRuns); err != nil {
-				return err
-			}
-		case VerdictFailure:
-			revision, err := queueSecretRevision(ctx, tx, run.Queue)
-			if err != nil {
-				return err
-			}
-			if _, err := appendQueueEventTx(ctx, tx, Queue{Prefix: run.Queue, Revision: revision}, "queue.source_failed",
-				Actor{Principal: workflowActor}, map[string]any{
-					"run_id": run.ID, "source": run.Source, "script": run.Script, "exit_code": done.ExitCode,
-					"message": message, "log_path": done.LogPath,
-				}, s.now()); err != nil {
-				return err
-			}
-		}
+	if err := s.finishSourceRunTx(ctx, tx, run, state, verdict, message, done); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -403,6 +391,38 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	s.runEagerCloses(ctx, eager)
 	if created > 0 {
 		s.signal()
+	}
+	return nil
+}
+
+// finishSourceRunTx records what a finished source run leaves behind: a
+// quiet run keeps only its newest rows, a failed one appends its queue event.
+func (s *RunService) finishSourceRunTx(ctx context.Context, tx *sql.Tx, run SourceRun, state RunState, verdict Verdict, message string, done SourceCompletion) error {
+	if state != RunStateFinished {
+		return nil
+	}
+	switch verdict {
+	case VerdictQuiet:
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM task_queue_source_runs
+			WHERE queue_prefix = ? AND source = ? AND state = 'finished' AND verdict = 'quiet' AND id NOT IN (
+				SELECT id FROM task_queue_source_runs
+				WHERE queue_prefix = ? AND source = ? AND state = 'finished' AND verdict = 'quiet' ORDER BY id DESC LIMIT ?)`,
+			run.Queue, run.Source, run.Queue, run.Source, workflowViewRuns); err != nil {
+			return err
+		}
+	case VerdictFailure:
+		revision, err := queueSecretRevision(ctx, tx, run.Queue)
+		if err != nil {
+			return err
+		}
+		if _, err := appendQueueEventTx(ctx, tx, Queue{Prefix: run.Queue, Revision: revision}, "queue.source_failed",
+			Actor{Principal: workflowActor}, map[string]any{
+				"run_id": run.ID, "source": run.Source, "script": run.Script, "exit_code": done.ExitCode,
+				"message": message, "log_path": done.LogPath,
+			}, s.now()); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -416,7 +436,7 @@ func (e *invalidSourceItem) Error() string { return e.err.Error() }
 // createSourceTasksTx creates the tasks of the items whose key is new, as the
 // customer, and records each key. Every item is checked before any task is
 // created.
-func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, b boundSource, run SourceRun, items []SourceItem) (int, error) {
+func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, b boundSource, run SourceRun, items []SourceItem) (int, error) {
 	for i, item := range items {
 		if err := validateScriptArtifacts(b.manifest, item.Artifacts); err != nil {
 			return 0, &invalidSourceItem{fmt.Errorf("item %d: %w", i, err)}
@@ -443,7 +463,7 @@ func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, b boun
 			description += "\n\n"
 		}
 		description += "Created by source " + CodeSpan(run.Source) + " for item " + CodeSpan(item.Key) + "."
-		task, err := s.taskSvc.createTaskTx(ctx, tx, actor, CreateTaskInput{
+		task, err := s.taskSvc.createTaskTx(ctx, tx, snap, actor, CreateTaskInput{
 			Queue: run.Queue, Title: item.Title, Description: description, Priority: item.Priority,
 		})
 		if err != nil {
