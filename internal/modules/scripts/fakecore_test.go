@@ -289,6 +289,19 @@ func (f *fakeCore) Agent(_ context.Context, name string) (modproto.AgentView, er
 	return modproto.AgentView{}, &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent not found"}
 }
 
+// Group and iteration reads are not used by the scripts module.
+func (f *fakeCore) Groups(context.Context) ([]modproto.GroupView, error) {
+	return nil, errors.New("fakeCore: Groups is not used")
+}
+
+func (f *fakeCore) RecentAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, errors.New("fakeCore: RecentAgentIterations is not used")
+}
+
+func (f *fakeCore) TerminalAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, errors.New("fakeCore: TerminalAgentIterations is not used")
+}
+
 func (f *fakeCore) Runtime(_ context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -60,6 +60,13 @@ func (f fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
 	}
 	return modproto.AgentView{}, false, f.err
 }
+func (f fakeAgents) ListGroups() ([]modproto.GroupView, error) { return nil, f.err }
+func (f fakeAgents) RecentIterations(string) ([]modproto.IterationView, error) {
+	return nil, f.err
+}
+func (f fakeAgents) TerminalIterations(string) ([]modproto.IterationView, error) {
+	return nil, f.err
+}
 
 func module(perms ...string) plugins.Identity {
 	return plugins.Identity{Name: "scripts", Protocol: 2, Permissions: perms, Send: true,
@@ -316,20 +323,23 @@ func TestModuleOpenAPISnapshot(t *testing.T) {
 func TestEveryRouteHasPermission(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{
-		"POST mail/send":                  modproto.PermMailSend,
-		"POST mail/close":                 modproto.PermMailClose,
-		"GET mail/letters":                modproto.PermMailRead,
-		"PUT mail/addresses":              modproto.PermMailAddresses,
-		"POST mail/addresses":             modproto.PermMailAddresses,
-		"DELETE mail/addresses/{address}": modproto.PermMailAddresses,
-		"GET mail/position":               modproto.PermMailAddresses,
-		"GET agents":                      modproto.PermAgentsRead,
-		"GET events":                      modproto.PermEventsRead,
-		"GET agents/{name}":               modproto.PermAgentsRead,
-		"PUT ai/limits":                   modproto.PermAILimits,
-		"POST ai/usage/sum":               modproto.PermAIUsage,
-		"GET ai/usage/by-label":           modproto.PermAIUsage,
-		"POST iterations/focus":           modproto.PermIterationFocus,
+		"POST mail/send":                        modproto.PermMailSend,
+		"POST mail/close":                       modproto.PermMailClose,
+		"GET mail/letters":                      modproto.PermMailRead,
+		"PUT mail/addresses":                    modproto.PermMailAddresses,
+		"POST mail/addresses":                   modproto.PermMailAddresses,
+		"DELETE mail/addresses/{address}":       modproto.PermMailAddresses,
+		"GET mail/position":                     modproto.PermMailAddresses,
+		"GET agents":                            modproto.PermAgentsRead,
+		"GET groups":                            modproto.PermAgentsRead,
+		"GET events":                            modproto.PermEventsRead,
+		"GET agents/{name}":                     modproto.PermAgentsRead,
+		"GET agents/{name}/iterations":          modproto.PermAgentsRead,
+		"GET agents/{name}/iterations/terminal": modproto.PermAgentsRead,
+		"PUT ai/limits":                         modproto.PermAILimits,
+		"POST ai/usage/sum":                     modproto.PermAIUsage,
+		"GET ai/usage/by-label":                 modproto.PermAIUsage,
+		"POST iterations/focus":                 modproto.PermIterationFocus,
 	}
 	for _, rt := range routes {
 		if perm, ok := want[rt.method+" "+rt.path]; ok {

@@ -29,15 +29,15 @@ type Group struct {
 }
 
 type Store struct {
-	db    *sql.DB
-	clock func() time.Time
+	db, read *sql.DB
+	clock    func() time.Time
 }
 
 func NewStore(s *store.Store, clock func() time.Time) *Store {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Store{db: s.DB, clock: clock}
+	return &Store{db: s.DB, read: s.Reader(), clock: clock}
 }
 
 func (s *Store) Upsert(g Group) error {
@@ -78,7 +78,7 @@ func (s *Store) Get(name string) (Group, bool, error) {
 }
 
 func (s *Store) List() ([]Group, error) {
-	rows, err := s.db.Query(`SELECT name, lead, created_at, settings FROM groups ORDER BY name`)
+	rows, err := s.read.Query(`SELECT name, lead, created_at, settings FROM groups ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}

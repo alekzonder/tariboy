@@ -112,8 +112,7 @@ func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
 }
 
 // TestEmbeddedTasksModuleTokenIsAModuleIdentity calls the module API with the
-// embedded module's token: it is a module that lacks agents.read (403), not
-// an unknown token (401).
+// embedded module's token: it holds agents.read (200), not an unknown token (401).
 func TestEmbeddedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
 	t.Parallel()
 	envs := make(chan plugins.EmbeddedEnv, 1)
@@ -138,8 +137,8 @@ func TestEmbeddedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(raw), `"code":"forbidden"`) {
-		t.Fatalf("module API with the tasks token = %d %s, want 403 forbidden", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"result":[]`) {
+		t.Fatalf("module API with the tasks token = %d %s, want 200 with an empty agent list", resp.StatusCode, raw)
 	}
 }
 

@@ -201,6 +201,19 @@ func (c *scriptsCore) Agent(_ context.Context, name string) (modproto.AgentView,
 	return modproto.AgentView{Name: name, Enabled: true}, nil
 }
 
+// Group and iteration reads are not used by the scripts module.
+func (c *scriptsCore) Groups(context.Context) ([]modproto.GroupView, error) {
+	return nil, errors.New("scriptsCore: Groups is not used")
+}
+
+func (c *scriptsCore) RecentAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, errors.New("scriptsCore: RecentAgentIterations is not used")
+}
+
+func (c *scriptsCore) TerminalAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	return nil, errors.New("scriptsCore: TerminalAgentIterations is not used")
+}
+
 func (c *scriptsCore) Runtime(_ context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

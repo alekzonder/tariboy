@@ -54,3 +54,35 @@ func TestGroupStoreRejectsBadName(t *testing.T) {
 		t.Fatal("traversing name must be rejected")
 	}
 }
+
+func TestGroupsReadPool(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	s := NewStore(st, time.Now)
+	if err := s.Upsert(Group{Name: "team"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE groups SET lead = 'uncommitted' WHERE name = 'team'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.List()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		_ = tx.Rollback()
+		<-done
+		t.Fatal("List waited for the writer connection")
+	}
+}

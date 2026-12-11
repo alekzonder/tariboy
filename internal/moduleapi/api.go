@@ -31,6 +31,9 @@ type AgentReader interface {
 	ListAgents() ([]modproto.AgentView, error)
 	// GetAgent returns false, with a nil error, for an unknown agent.
 	GetAgent(name string) (modproto.AgentView, bool, error)
+	ListGroups() ([]modproto.GroupView, error)
+	RecentIterations(name string) ([]modproto.IterationView, error)
+	TerminalIterations(name string) ([]modproto.IterationView, error)
 }
 
 // RuntimeFunc builds the launch environment of an agent. It returns an error
@@ -172,6 +175,15 @@ var routes = []route{
 	{method: http.MethodGet, path: "agents/{name}", permission: modproto.PermAgentsRead,
 		summary: "Get one agent", operation: "agents.get",
 		handler: (*API).getAgent, result: modproto.AgentView{}},
+	{method: http.MethodGet, path: "groups", permission: modproto.PermAgentsRead,
+		summary: "List stored groups", operation: "groups.list",
+		handler: (*API).listGroups, result: modproto.GroupView{}, list: true},
+	{method: http.MethodGet, path: "agents/{name}/iterations", permission: modproto.PermAgentsRead,
+		summary: "List recent agent iterations", operation: "agents.iterations.recent",
+		handler: (*API).recentAgentIterations, result: modproto.IterationView{}, list: true},
+	{method: http.MethodGet, path: "agents/{name}/iterations/terminal", permission: modproto.PermAgentsRead,
+		summary: "List terminal agent iterations", operation: "agents.iterations.terminal",
+		handler: (*API).terminalAgentIterations, result: modproto.IterationView{}, list: true},
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
 		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},

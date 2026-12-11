@@ -257,6 +257,32 @@ type AgentView struct {
 	Group string `json:"group"`
 	// Image is the agent image.
 	Image string `json:"image"`
+	// GoalEnabled tells whether Goal selection is enabled.
+	GoalEnabled bool `json:"goal_enabled"`
+	// GoalWaitCustomerTimeoutS is the customer-wait grace period in seconds.
+	GoalWaitCustomerTimeoutS int `json:"goal_wait_customer_timeout_s"`
+	// GoalDeliveryCooldownS is the minimum delay between Goal deliveries.
+	GoalDeliveryCooldownS int `json:"goal_delivery_cooldown_s"`
+	// CurrentGoalTaskKey is the currently projected Goal task key.
+	CurrentGoalTaskKey string `json:"current_goal_task_key"`
+	// LastGoalDeliveryAt is the stored time of the last Goal delivery.
+	LastGoalDeliveryAt string `json:"last_goal_delivery_at"`
+	// PolicyHalted reports an error-reason halt only.
+	PolicyHalted bool `json:"policy_halted"`
+	// Halted reports either an error-reason or an idle-limit halt.
+	Halted bool `json:"halted"`
+}
+
+// GroupView is the narrow stored-group projection of the module API.
+type GroupView struct {
+	Name string `json:"name"`
+}
+
+// IterationView is the narrow iteration-history projection of the module API.
+type IterationView struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	EndedAt string `json:"ended_at"`
 }
 
 // RuntimeRequest is the body of POST agents/{name}/runtime.
