@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-11-tasks-module-pr5-agents.md`](2026-12-11-tasks-module-pr5-agents.md).
+> [`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md).
 
 **Goal:** finish stage 2 of the core/modules split: Native Tasks, Goal and
 workflow run in a separate `tariboy-module-tasks` process with their own
@@ -23,11 +23,11 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 
 - Stage 1 and its follow-ups are merged: #375 and #376.
 - Tasks PR 1, 2, 3, 4a and 4b are merged: #377, #378, #379, #380 and #381.
-- The base of this roadmap is `de2e3d77`, the rebase-merge of #381.
-- The boundary after PR 4b is 23 family imports, 17 core imports and 39 SQL
-  crossings.
+- Tasks PR 5 is merged as #382; its rebase-merge is `86ea6bb0`.
+- The current base is `86ea6bb0`, with 21 family imports, 17 core imports and
+  19 SQL crossings.
 
-The branch for the next pull request is `tasks-module-agents`.
+The branch for the next pull request is `tasks-module-service-routes`.
 
 ## Programme rules
 
@@ -58,33 +58,38 @@ from an older local checkout.
 
 ### 1. PR 5 — agents, Goal state and iteration history
 
-Implement `2026-12-11-tasks-module-pr5-agents.md`.
+Merged as #382 (`86ea6bb0`) from
+`2026-12-11-tasks-module-pr5-agents.md`.
 
-- Expand read-only agent, group and iteration projections through `agents.read`.
-- Add `agent_fields`, `agents.fields` and a static, ownership-checked field
+- Expanded read-only agent, group and iteration projections through `agents.read`.
+- Added `agent_fields`, `agents.fields` and a static, ownership-checked field
   projection route.
-- Move the current Goal key and last delivery time to Tasks-owned state; keep
-  the core columns as eventually repaired projections for the unchanged
-  operator responses.
-- Remove every Tasks-family SQL read or write of `agents`, `groups` and
-  `iterations`; production code already has no `daemon_config` crossing.
-- Move pool-based removal refusal to `agent.remove.check`.
-- Move customer-login adoption to `customer.renamed`, including startup
-  ordering and cursor-expiry recovery.
+- Moved the current Goal key and last delivery time to Tasks-owned state; the
+  core columns are eventually repaired projections for unchanged operator
+  responses.
+- Removed every Tasks-family SQL read or write of `agents`, `groups`,
+  `iterations` and `daemon_config`.
+- Moved pool-based removal refusal to `agent.remove.check`.
+- Moved customer-login adoption to `customer.renamed`, including startup
+  ordering, cursor-expiry recovery and initial cursor-load retry.
 
-Expected boundary: about 21 family imports, 17 core imports and **19 SQL
-crossings**. The import count is secondary; the SQL removal is mandatory.
+Final boundary: 21 family imports, 17 core imports and **19 SQL crossings**.
 
 ### 2. PR 6a — service routes, metrics and assessments
+
+Implement
+[`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md),
+from the design in
+[`../specs/2026-12-11-tasks-module-pr6a-service-routes-design.md`](../specs/2026-12-11-tasks-module-pr6a-service-routes-design.md).
 
 - Add `api.service_routes` for core-to-module calls, not operator gateway
   routes and not the stage-3 `modules.call:<name>` permission.
 - Move metrics, the task-facing part of assessments and task titles in Usage to
   those routes.
 - Put shared data types into neutral contract packages.
-- Specify snapshot consistency and per-route degradation before coding:
-  metrics no longer has one cross-domain SQL snapshot, and assessment
-  validation is no longer atomic with its insert.
+- Preserve the design's explicit snapshot consistency, assessment validation
+  window and per-route degradation: metrics no longer has one cross-domain SQL
+  snapshot, and assessment validation is no longer atomic with its insert.
 
 Expected boundary: core imports **16**, SQL **7**.
 
@@ -136,8 +141,8 @@ Expected boundary: **0 / 0 / 0**.
 
 | After | Family imports | Core imports | SQL crossings |
 | --- | ---: | ---: | ---: |
-| PR 4b (current base) | 23 | 17 | 39 |
-| PR 5 | about 21 | 17 | 19 |
+| PR 4b | 23 | 17 | 39 |
+| PR 5 (current base) | 21 | 17 | 19 |
 | PR 6a | shrink only | 16 | 7 |
 | PR 6b | shrink only | 12 | 0 |
 | PR 6c | shrink only | 1 | 0 |
