@@ -1132,3 +1132,60 @@ func TestIterationEventsGoalConfigHoldsCursorUntilRetry(t *testing.T) {
 		t.Fatalf("completes = %q; want the failed completion and the successful retry", completes)
 	}
 }
+
+// A malformed agent.config_changed event is fail-closed like any other
+// config failure: the decode error is returned, cursor and generation do
+// not advance, and no completion runs.
+func TestIterationEventsMalformedGoalConfigHoldsCursor(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(modproto.Event{Type: modproto.EventAgentConfigChanged, Agent: "dev-1", Data: map[string]any{
+		"field": "goal_enabled", "enabled": "not-a-bool", "goal_config_revision": float64(1)}})
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	pf := &prepareFake{}
+	p, _ := readerWithPrepare(r, core, cursor, pf)
+	for attempt := 0; attempt < 2; attempt++ {
+		err := p.Drain(context.Background())
+		if err == nil || !strings.Contains(err.Error(), modproto.EventAgentConfigChanged) {
+			t.Fatalf("attempt %d: Drain = %v; want the decode error naming the config event", attempt, err)
+		}
+		if seq, _ := cursor.state(); seq != 0 {
+			t.Fatalf("attempt %d: cursor = %d; want 0 held", attempt, seq)
+		}
+	}
+	calls, completes := pf.snapshot()
+	if len(completes) != 0 {
+		t.Fatalf("completes = %q; want none for a malformed config event", completes)
+	}
+	for _, c := range calls {
+		if c.gen != 0 {
+			t.Fatalf("prepares = %v; want generation 0 held across retries", calls)
+		}
+	}
+}
+
+// Without Prepare, a legacy reader cannot apply agent.config_changed: it
+// returns an error and holds cursor and generation instead of silently
+// skipping the transition through Changed. Ordinary agent.changed keeps
+// the legacy behaviour.
+func TestIterationEventsGoalConfigWithoutPrepareHoldsCursor(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(configChanged("dev-1", false, 1))
+	cursor := newMemCursor()
+	r := &iterationRecorder{}
+	p, _ := r.reader(core, cursor) // Prepare == nil, Changed records "changed"
+	for attempt := 0; attempt < 2; attempt++ {
+		err := p.Drain(context.Background())
+		if err == nil || !strings.Contains(err.Error(), modproto.EventAgentConfigChanged) {
+			t.Fatalf("attempt %d: Drain = %v; want an error naming the config event", attempt, err)
+		}
+		if seq, _ := cursor.state(); seq != 0 {
+			t.Fatalf("attempt %d: cursor = %d; want 0 held", attempt, seq)
+		}
+	}
+	if calls, _ := r.snapshot(); len(calls) != 0 {
+		t.Fatalf("legacy calls = %q; want Changed never called for a config event", calls)
+	}
+}
