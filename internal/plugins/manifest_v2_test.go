@@ -62,6 +62,19 @@ func specModule(t *testing.T) Manifest {
 	return m
 }
 
+func validServiceRoute() modproto.ServiceRoute {
+	return modproto.ServiceRoute{
+		Name:          "metrics.snapshot",
+		Summary:       "Read a metrics snapshot",
+		RequestSchema: map[string]any{"$ref": "#/components/schemas/MetricsRequest"},
+		ResultSchema:  map[string]any{"$ref": "#/components/schemas/MetricsResult"},
+		Schemas: map[string]map[string]any{
+			"MetricsRequest": {"type": "object"},
+			"MetricsResult":  {"type": "object"},
+		},
+	}
+}
+
 func TestSpecManifestParsesAndValidates(t *testing.T) {
 	t.Parallel()
 	m := specModule(t)
@@ -134,6 +147,57 @@ func TestManifestV2Accepts(t *testing.T) {
 	}
 }
 
+func TestManifestV2ServiceRouteAcceptedByExternalModule(t *testing.T) {
+	t.Parallel()
+	m := Manifest{
+		Name: "ext", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh",
+		API: modproto.API{ServiceRoutes: []modproto.ServiceRoute{validServiceRoute()}},
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("external service route rejected: %v", err)
+	}
+	if err := CheckPermissions(m, false); err != nil {
+		t.Fatalf("external service route needs a permission: %v", err)
+	}
+}
+
+func TestManifestV2ServiceRouteValidation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		mutate  func(*Manifest)
+		wantErr string
+	}{
+		{"duplicate names", func(m *Manifest) {
+			m.API.ServiceRoutes = append(m.API.ServiceRoutes, validServiceRoute())
+		}, `service route "metrics.snapshot" more than once`},
+		{"one-part name", func(m *Manifest) {
+			m.API.ServiceRoutes[0].Name = "snapshot"
+		}, `invalid service route name "snapshot"`},
+		{"uppercase name", func(m *Manifest) {
+			m.API.ServiceRoutes[0].Name = "Metrics.snapshot"
+		}, `invalid service route name "Metrics.snapshot"`},
+		{"missing summary", func(m *Manifest) {
+			m.API.ServiceRoutes[0].Summary = ""
+		}, `service route "metrics.snapshot" has no summary`},
+		{"missing request ref", func(m *Manifest) {
+			m.API.ServiceRoutes[0].RequestSchema = map[string]any{"type": "object"}
+		}, `needs a request_schema with $ref`},
+		{"missing result ref", func(m *Manifest) {
+			m.API.ServiceRoutes[0].ResultSchema = map[string]any{"type": "object"}
+		}, `needs a result_schema with $ref`},
+	}
+	for _, tc := range cases {
+		m := specModule(t)
+		m.API.ServiceRoutes = []modproto.ServiceRoute{validServiceRoute()}
+		tc.mutate(&m)
+		err := m.Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			t.Errorf("%s: error = %v, want one containing %q", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
 // A raw route's stream flag and a command route's max_body_bytes survive
 // ParseManifest; both are optional and absent by default.
 func TestManifestV2StreamAndBodyLimitRoundTrip(t *testing.T) {
@@ -168,19 +232,20 @@ func TestManifestV2StreamAndBodyLimitRoundTrip(t *testing.T) {
 func TestManifestV1RejectsV2Sections(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*Manifest){
-		"permissions":  func(m *Manifest) { m.Permissions = []string{modproto.PermMailSend} },
-		"capabilities": func(m *Manifest) { m.Capabilities = []string{"x"} },
-		"requires":     func(m *Manifest) { m.Requires.Core = ">=1" },
-		"api":          func(m *Manifest) { m.API.RawRoutes = []modproto.Route{{Method: "GET", Path: "/api/x"}} },
-		"agent bins":   func(m *Manifest) { m.AgentBins = []modproto.AgentBin{{Name: "x", Exec: "x"}} },
-		"hooks":        func(m *Manifest) { m.Hooks = []string{modproto.HookModuleStop} },
-		"events":       func(m *Manifest) { m.Events = []string{modproto.EventAgentRemoved} },
-		"agent fields": func(m *Manifest) { m.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey} },
-		"agent data":   func(m *Manifest) { m.AgentData = []modproto.AgentData{{Name: "x", OnRemove: "delete"}} },
-		"tables":       func(m *Manifest) { m.LegacyTables = []string{"x"} },
-		"ui":           func(m *Manifest) { m.UI = json.RawMessage(`{}`) },
-		"senders":      func(m *Manifest) { m.Mail.Senders = []string{"system:x"} },
-		"prefixes":     func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"x:"} },
+		"permissions":    func(m *Manifest) { m.Permissions = []string{modproto.PermMailSend} },
+		"capabilities":   func(m *Manifest) { m.Capabilities = []string{"x"} },
+		"requires":       func(m *Manifest) { m.Requires.Core = ">=1" },
+		"api":            func(m *Manifest) { m.API.RawRoutes = []modproto.Route{{Method: "GET", Path: "/api/x"}} },
+		"service routes": func(m *Manifest) { m.API.ServiceRoutes = []modproto.ServiceRoute{validServiceRoute()} },
+		"agent bins":     func(m *Manifest) { m.AgentBins = []modproto.AgentBin{{Name: "x", Exec: "x"}} },
+		"hooks":          func(m *Manifest) { m.Hooks = []string{modproto.HookModuleStop} },
+		"events":         func(m *Manifest) { m.Events = []string{modproto.EventAgentRemoved} },
+		"agent fields":   func(m *Manifest) { m.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey} },
+		"agent data":     func(m *Manifest) { m.AgentData = []modproto.AgentData{{Name: "x", OnRemove: "delete"}} },
+		"tables":         func(m *Manifest) { m.LegacyTables = []string{"x"} },
+		"ui":             func(m *Manifest) { m.UI = json.RawMessage(`{}`) },
+		"senders":        func(m *Manifest) { m.Mail.Senders = []string{"system:x"} },
+		"prefixes":       func(m *Manifest) { m.Mail.LegacyKeyPrefixes = []string{"x:"} },
 	}
 	for name, mutate := range cases {
 		m, _ := ParseManifest([]byte(goodManifest))

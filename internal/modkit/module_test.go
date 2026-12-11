@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -93,8 +94,9 @@ type envelope struct {
 	OK     bool            `json:"ok"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code    string         `json:"code"`
+		Message string         `json:"message"`
+		Details map[string]any `json:"details"`
 	} `json:"error"`
 }
 
@@ -189,6 +191,33 @@ func TestManifestIsDerivedFromCommandsAndHooks(t *testing.T) {
 	for _, want := range []string{`"capabilities":[]`, `"events":[]`, `"raw_routes":[]`, `"agent_routes":[]`} {
 		if !bytes.Contains(raw, []byte(want)) {
 			t.Errorf("manifest JSON lacks %s: %s", want, raw)
+		}
+	}
+}
+
+func TestManifestServicesSorted(t *testing.T) {
+	t.Parallel()
+	newService := func(name string) Service {
+		return ServiceOf(name, "Service "+name, func(_ context.Context, req serviceRequest) (serviceResponse, error) {
+			return serviceResponse{Text: req.Text}, nil
+		})
+	}
+	m := &Module{Services: []Service{newService("zeta.last"), newService("alpha.first")}}
+	want := []modproto.ServiceRoute{m.Services[1].ServiceRoute, m.Services[0].ServiceRoute}
+	if got := m.FullManifest().API.ServiceRoutes; !reflect.DeepEqual(got, want) {
+		t.Fatalf("service routes = %+v, want sorted declarations %+v", got, want)
+	}
+}
+
+func TestManifestOmitsEmptyServices(t *testing.T) {
+	t.Parallel()
+	for _, empty := range []*Module{{}, {Services: []Service{}}} {
+		raw, err := json.Marshal(empty.FullManifest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("service_routes")) {
+			t.Fatalf("empty services are present in manifest %s", raw)
 		}
 	}
 }
