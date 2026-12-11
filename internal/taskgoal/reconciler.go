@@ -58,6 +58,10 @@ type ReconcilerConfig struct {
 	// AfterFunc arms the timer that wakes a pass when a Goal is due again
 	// after a failed iteration; nil uses time.AfterFunc.
 	AfterFunc func(time.Duration, func()) Stopper
+	// Adopted is the customer adoption barrier: Reconcile (and the inline
+	// completions) wait on it or their context before anything is sent.
+	// Nil means no barrier.
+	Adopted <-chan struct{}
 }
 
 type Reconciler struct {
@@ -72,6 +76,7 @@ type Reconciler struct {
 
 	audit     func(agent string) Recorder
 	afterFunc func(time.Duration, func()) Stopper
+	adopted   <-chan struct{}
 	// The one redelivery timer, armed for the earliest due date.
 	timerMu  sync.Mutex
 	timer    Stopper
@@ -99,7 +104,23 @@ func NewReconciler(config ReconcilerConfig) *Reconciler {
 	return &Reconciler{
 		agents: config.Agents, store: goalStore, mail: config.Mail,
 		clock: config.Clock, interval: config.Interval, log: config.Log, signals: make(chan struct{}, 1),
-		audit: config.Audit, afterFunc: config.AfterFunc,
+		audit: config.Audit, afterFunc: config.AfterFunc, adopted: config.Adopted,
+	}
+}
+
+// waitAdopted waits for the customer adoption barrier or the end of ctx:
+// no Goal path sends before the adoption has been applied. Every entry to
+// a pass goes through it, so Run, signals and the inline completions
+// cannot bypass it.
+func (r *Reconciler) waitAdopted(ctx context.Context) error {
+	if r.adopted == nil {
+		return nil
+	}
+	select {
+	case <-r.adopted:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -157,6 +178,9 @@ func (r *Reconciler) prepareView(ctx context.Context, view modproto.AgentView, i
 // Complete runs one prepared pass under Reconciler.mu, using only the
 // preloaded views and histories for its core reads.
 func (r *Reconciler) Complete(ctx context.Context, work goalWork) error {
+	if err := r.waitAdopted(ctx); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -183,6 +207,9 @@ func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName stri
 		return nil, err
 	}
 	return func() error {
+		if err := r.waitAdopted(ctx); err != nil {
+			return err
+		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if err := ctx.Err(); err != nil {
@@ -239,6 +266,9 @@ func onlyUnreachable(err error) bool {
 // receive their wake. Every view and history is loaded before Reconciler.mu.
 func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID string) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := r.waitAdopted(ctx); err != nil {
 		return err
 	}
 	if r.agents == nil {

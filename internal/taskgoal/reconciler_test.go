@@ -611,6 +611,66 @@ func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	}
 }
 
+// Reconcile waits on the adoption barrier at its entry: a pass, a signal
+// pass and the inline iteration completion all send nothing while adoption
+// is held, and a canceled pass sends nothing either.
+func TestReconcileWaitsOnTheAdoptionBarrier(t *testing.T) {
+	t.Parallel()
+	base := openGoalStore(t)
+	s := NewStore(base)
+	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
+	messageBus := mail.New(base, func() time.Time { return goalNow }, goalDirectory{base})
+	barrier := make(chan struct{})
+	r := NewReconciler(ReconcilerConfig{
+		Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus),
+		Clock: func() time.Time { return goalNow }, Adopted: barrier,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.Reconcile(ctx, "", "") }()
+	select {
+	case err := <-done:
+		t.Fatalf("Reconcile returned %v while adoption was held; want it waiting", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if letters := goalLetters(t, messageBus, "worker"); len(letters) != 0 {
+		t.Fatalf("a Goal letter was sent before adoption: %+v", letters)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled Reconcile = %v; want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a canceled Reconcile did not return")
+	}
+
+	completed := make(chan struct{})
+	go func() {
+		r.IterationCompleted("worker", "iter-adopt")
+		close(completed)
+	}()
+	select {
+	case <-completed:
+		t.Fatal("the inline iteration completion returned before adoption")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if letters := goalLetters(t, messageBus, "worker"); len(letters) != 0 {
+		t.Fatalf("the inline completion sent before adoption: %+v", letters)
+	}
+	close(barrier)
+	select {
+	case <-completed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the inline completion did not run after adoption")
+	}
+	onlyGoalMessage(t, messageBus, "worker")
+}
+
 // iterationEndClose is the close of the Goal letters the end of iteration id,
 // finished at end, makes through the module API (tasks.RecordIterationEnd).
 func iterationEndClose(id string, end time.Time) modproto.MailCloseRequest {

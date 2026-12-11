@@ -146,6 +146,14 @@ type AgentConfigChanged struct {
 	GoalConfigRevision uint64 `json:"goal_config_revision"`
 }
 
+// CustomerRenamed is the data of a customer.renamed event: a full
+// user:<login> principal renamed to another, written when the first-run
+// customer login adoption rewrites the customer's mail in the core.
+type CustomerRenamed struct {
+	Previous string `json:"previous"`
+	Current  string `json:"current"`
+}
+
 // MailTidyRequest is the body of mail.tidy.
 type MailTidyRequest struct {
 	Agent string `json:"agent"`

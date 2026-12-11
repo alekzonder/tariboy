@@ -99,6 +99,32 @@ func TestCheckPermissionsMailPermissionsOfCoreModulesOnly(t *testing.T) {
 	}
 }
 
+// customer.renamed carries the full user principals of a login adoption, so
+// only a shipped module may declare it.
+func TestCheckPermissionsCustomerRenamedOfShippedModulesOnly(t *testing.T) {
+	t.Parallel()
+	module := func(event string) Manifest {
+		m := specModule(t)
+		m.Mail.Senders, m.Mail.LegacyKeyPrefixes, m.LegacyTables, m.AgentBins = nil, nil, nil, nil
+		m.Permissions = []string{modproto.PermMailSend, modproto.PermEventsRead}
+		m.Events = []string{event}
+		if err := m.Validate(); err != nil {
+			t.Fatalf("manifest with %s invalid: %v", event, err)
+		}
+		return m
+	}
+	renamed := module(modproto.EventCustomerRenamed)
+	err := CheckPermissions(renamed, false)
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden ||
+		!strings.Contains(ue.Msg, "event "+modproto.EventCustomerRenamed) {
+		t.Fatalf("external customer.renamed: error = %#v, want permission_denied 403 naming the event", err)
+	}
+	if err := CheckPermissions(renamed, true); err != nil {
+		t.Fatalf("bundled customer.renamed rejected: %v", err)
+	}
+}
+
 // iteration.focus relabels an iteration's AI spending: a manifest may declare
 // it, but only a shipped module may hold it.
 func TestCheckPermissionsIterationFocusOfShippedModulesOnly(t *testing.T) {

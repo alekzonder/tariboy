@@ -3,17 +3,20 @@ package daemon
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // The customer login must be the same fixed value on every server instead of
 // whatever $USER the daemon happens to run as, and adopting it must carry the
-// existing tasks and the customer's mail over to the new principal rather
-// than orphaning them.
+// customer's mail over in the core transaction and log one customer.renamed
+// event per previous principal for the Tasks follower to apply, rather than
+// orphaning the existing tasks.
 func TestResolveCustomerLoginFixesLoginAndReconcilesExistingState(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -30,6 +33,18 @@ func TestResolveCustomerLoginFixesLoginAndReconcilesExistingState(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	// Discovery before the core transaction finds the old task customer and
+	// the account principal, in deterministic order; the transaction writes
+	// one customer.renamed event per previous principal and touches no task
+	// table.
+	wantPrevious, err := tasks.DiscoverCustomerPrincipals(ctx, st.DB,
+		"user:"+tasks.DefaultCustomerLogin, "user:"+accountCustomerLogin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(wantPrevious, "user:olduser") {
+		t.Fatalf("discovered %v; want user:olduser among them", wantPrevious)
+	}
 	login, err := resolveCustomerLogin(st)
 	if err != nil {
 		t.Fatal(err)
@@ -42,15 +57,46 @@ func TestResolveCustomerLoginFixesLoginAndReconcilesExistingState(t *testing.T) 
 	if err := st.DB.QueryRow(`SELECT customer FROM tasks WHERE task_key = ?`, task.Key).Scan(&customer); err != nil {
 		t.Fatal(err)
 	}
-	if customer != "user:"+tasks.DefaultCustomerLogin {
-		t.Fatalf("task customer = %q, want %q", customer, "user:"+tasks.DefaultCustomerLogin)
+	if customer != "user:olduser" {
+		t.Fatalf("task customer = %q; want unchanged user:olduser (the Tasks follower applies the event)", customer)
+	}
+	rows, err := st.DB.Query(`SELECT json_extract(data, '$.previous'), json_extract(data, '$.current')
+		FROM module_events WHERE type = ? ORDER BY seq`, modproto.EventCustomerRenamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous []string
+	for rows.Next() {
+		var prev, curr string
+		if err := rows.Scan(&prev, &curr); err != nil {
+			t.Fatal(err)
+		}
+		if curr != "user:"+tasks.DefaultCustomerLogin {
+			t.Fatalf("event current = %q; want the full new principal", curr)
+		}
+		previous = append(previous, prev)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	if !slices.Equal(previous, wantPrevious) {
+		t.Fatalf("rename events previous = %v; want discovered %v in order", previous, wantPrevious)
 	}
 
 	// The persisted value is authoritative afterwards: a second resolve neither
-	// changes the login nor repeats the reconciliation.
+	// changes the login nor writes another event.
 	again, err := resolveCustomerLogin(st)
 	if err != nil || again != tasks.DefaultCustomerLogin {
 		t.Fatalf("second resolve = %q, %v", again, err)
+	}
+	var events int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM module_events WHERE type = ?`,
+		modproto.EventCustomerRenamed).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if events != len(wantPrevious) {
+		t.Fatalf("rename events after the second resolve = %d; want %d", events, len(wantPrevious))
 	}
 	if err := st.ConfigSet(customerLoginKey, "shared"); err != nil {
 		t.Fatal(err)
@@ -62,8 +108,9 @@ func TestResolveCustomerLoginFixesLoginAndReconcilesExistingState(t *testing.T) 
 }
 
 // TestAdoptCustomerRewritesMail: adopting the customer login rewrites the
-// letters to and from the old principal and the notifications not sent yet,
-// so the customer's mailbox and unread counts follow the new principal.
+// letters to and from the old principal in the core transaction, so the
+// customer's mailbox and unread counts follow the new principal; the
+// notifications not sent yet keep the old channel until the follower applies.
 func TestAdoptCustomerRewritesMail(t *testing.T) {
 	t.Parallel()
 	st := storetest.OpenAt(t, filepath.Join(t.TempDir(), "tariboyd.db"))
@@ -93,8 +140,6 @@ func TestAdoptCustomerRewritesMail(t *testing.T) {
 	for id, query := range map[string]string{
 		"m-in":  `SELECT recipient FROM mail WHERE id = 'm-in'`,
 		"m-out": `SELECT sender FROM mail WHERE id = 'm-out'`,
-		"unsent question": `SELECT channel FROM task_notification_outbox
-			WHERE message_type = 'task.question' AND published_at = ''`,
 	} {
 		var got string
 		if err := st.DB.QueryRow(query).Scan(&got); err != nil {
@@ -103,6 +148,17 @@ func TestAdoptCustomerRewritesMail(t *testing.T) {
 		if got != want {
 			t.Errorf("%s names %q; want %q", id, got, want)
 		}
+	}
+	// The core transaction does not rewrite task tables: the unsent question
+	// still names the old principal until the Tasks follower applies the
+	// rename event.
+	var channel string
+	if err := st.DB.QueryRow(`SELECT channel FROM task_notification_outbox
+		WHERE message_type = 'task.question' AND published_at = ''`).Scan(&channel); err != nil {
+		t.Fatal(err)
+	}
+	if channel != "user:olduser" {
+		t.Fatalf("unsent question channel = %q; want unchanged user:olduser", channel)
 	}
 	var other string
 	if err := st.DB.QueryRow(`SELECT recipient FROM mail WHERE id = 'm-other'`).Scan(&other); err != nil || other != "agent:other" {

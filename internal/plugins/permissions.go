@@ -35,8 +35,9 @@ var CoreAddressSchemes = mail.CoreAddressSchemes
 // core may use: the agents.runtime, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage and iteration.focus permissions, agent_fields, the
 // iteration.prepare, mail.tidy and agent.remove.check hooks, the events
-// iteration.finished (it carries the focus key of an iteration) and
-// agent.config_changed, mail.senders, mail.legacy_key_prefixes, legacy_tables
+// iteration.finished (it carries the focus key of an iteration),
+// agent.config_changed and customer.renamed, mail.senders,
+// mail.legacy_key_prefixes, legacy_tables
 // and agent_bins. Any manifest, bundled or not, is refused when it declares a
 // sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
 // the permission ai.limits, so only a bundled module may declare that event.
@@ -83,6 +84,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "event "+modproto.EventIterationFinished)
 	case slices.Contains(m.Events, modproto.EventAgentConfigChanged):
 		return permissionDenied(m.Name, "event "+modproto.EventAgentConfigChanged)
+	case slices.Contains(m.Events, modproto.EventCustomerRenamed):
+		return permissionDenied(m.Name, "event "+modproto.EventCustomerRenamed)
 	case len(m.Mail.Senders) > 0:
 		return permissionDenied(m.Name, "mail.senders")
 	case len(m.Mail.LegacyKeyPrefixes) > 0:

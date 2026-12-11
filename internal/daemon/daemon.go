@@ -117,6 +117,15 @@ type Options struct {
 	// Completed), with the agent and the iteration: a test holds the
 	// completion there, under the reader's lock and before its cursor save.
 	beforeIterationCompleted func(agent, iterationID string)
+	// beforeCustomerEvents, a test-only seam, runs before the customer
+	// follower starts, with its context: a test holds the follower there,
+	// so the adoption barrier stays closed and neither the publisher nor
+	// the Goal path starts.
+	beforeCustomerEvents func(context.Context)
+	// beforeTaskWorker, a test-only seam, runs with a task worker's name
+	// ("publisher", "goal") just before it starts, after the adoption
+	// barrier opened: a test records that neither started before adoption.
+	beforeTaskWorker func(name string)
 	// beforePrepare, a test-only seam, gets each iteration.prepare request
 	// the loop sends, before the call.
 	beforePrepare func(modproto.IterationPrepareRequest)

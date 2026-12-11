@@ -1067,3 +1067,89 @@ func TestAnUnreachableLimitsStepIsWarnedAfterAMinute(t *testing.T) {
 		t.Fatalf("logs = %s; want the Warn with the error and since when", logs)
 	}
 }
+
+// Flush itself waits on the adoption barrier or its context: a direct flush
+// sends nothing while adoption is held, and a canceled flush sends nothing
+// either.
+func TestFlushWaitsOnTheAdoptionBarrier(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	ctx := context.Background()
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "WAIT", Name: "Wait", ResponsibleAgent: "triager"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "WAIT", Title: "held"}); err != nil {
+		t.Fatal(err)
+	}
+	barrier := make(chan struct{})
+	f.pub.SetAdoptionBarrier(barrier)
+
+	flushCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- f.pub.Flush(flushCtx) }()
+	select {
+	case err := <-done:
+		t.Fatalf("Flush returned %v while the barrier was held; want it waiting", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if f.room.calls() != 0 || len(storedLetters(t, f.st)) != 0 {
+		t.Fatalf("a flush sent before adoption: calls %d, letters %+v", f.room.calls(), storedLetters(t, f.st))
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled Flush = %v; want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a canceled Flush did not return")
+	}
+	if f.room.calls() != 0 {
+		t.Fatalf("the canceled flush sent %d letters; want none", f.room.calls())
+	}
+	close(barrier)
+	f.flush(t)
+	if len(storedLetters(t, f.st)) != 1 {
+		t.Fatalf("letters after adoption = %+v; want the notification sent", storedLetters(t, f.st))
+	}
+}
+
+// Run's start-up sync also waits on the barrier: nothing of the publisher
+// reaches the core before adoption, and the synced report follows it.
+func TestRunSyncWaitsOnTheAdoptionBarrier(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	addresses := &fakeQueueAddresses{}
+	f.pub.SetQueueAddresses(addresses)
+	f.pub.tick = time.Hour
+	barrier := make(chan struct{})
+	f.pub.SetAdoptionBarrier(barrier)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.pub.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	select {
+	case <-f.pub.QueueAddressesSynced():
+		t.Fatal("the start-up sync ended before adoption")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if syncs, repairs := addresses.counts(); syncs != 0 || repairs != 0 {
+		t.Fatalf("syncs %d, repairs %d before adoption; want none", syncs, repairs)
+	}
+	close(barrier)
+	select {
+	case <-f.pub.QueueAddressesSynced():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start-up sync did not end after adoption")
+	}
+	if syncs, _ := addresses.counts(); syncs != 1 {
+		t.Fatalf("syncs after adoption = %d; want 1", syncs)
+	}
+}
