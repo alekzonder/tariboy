@@ -80,9 +80,13 @@ func TestSpecManifestParsesAndValidates(t *testing.T) {
 func TestManifestV2Rejects(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*Manifest){
-		"unknown permission":       func(m *Manifest) { m.Permissions = append(m.Permissions, "disk.format") },
-		"unknown hook":             func(m *Manifest) { m.Hooks = []string{"agent.explode"} },
-		"unknown event":            func(m *Manifest) { m.Events = []string{"agent.exploded"} },
+		"unknown permission":  func(m *Manifest) { m.Permissions = append(m.Permissions, "disk.format") },
+		"unknown hook":        func(m *Manifest) { m.Hooks = []string{"agent.explode"} },
+		"unknown event":       func(m *Manifest) { m.Events = []string{"agent.exploded"} },
+		"unknown agent field": func(m *Manifest) { m.AgentFields = []string{"goal_enabled"} },
+		"duplicate agent field": func(m *Manifest) {
+			m.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey, modproto.AgentFieldCurrentGoalTaskKey}
+		},
 		"sender not system":        func(m *Manifest) { m.Mail.Senders = []string{"agent:alice"} },
 		"sender uppercase":         func(m *Manifest) { m.Mail.Senders = []string{"system:Scripts"} },
 		"senders without send":     func(m *Manifest) { m.Permissions = []string{modproto.PermAgentsRead} },
@@ -123,6 +127,8 @@ func TestManifestV2Accepts(t *testing.T) {
 	m := specModule(t)
 	m.Mail.LegacyKeyPrefixes = []string{"script:"}
 	m.Types = []string{"tool"}
+	m.Permissions = append(m.Permissions, modproto.PermAgentsFields)
+	m.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	if err := m.Validate(); err != nil {
 		t.Fatalf("rejected: %v", err)
 	}
@@ -169,6 +175,7 @@ func TestManifestV1RejectsV2Sections(t *testing.T) {
 		"agent bins":   func(m *Manifest) { m.AgentBins = []modproto.AgentBin{{Name: "x", Exec: "x"}} },
 		"hooks":        func(m *Manifest) { m.Hooks = []string{modproto.HookModuleStop} },
 		"events":       func(m *Manifest) { m.Events = []string{modproto.EventAgentRemoved} },
+		"agent fields": func(m *Manifest) { m.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey} },
 		"agent data":   func(m *Manifest) { m.AgentData = []modproto.AgentData{{Name: "x", OnRemove: "delete"}} },
 		"tables":       func(m *Manifest) { m.LegacyTables = []string{"x"} },
 		"ui":           func(m *Manifest) { m.UI = json.RawMessage(`{}`) },
@@ -201,7 +208,8 @@ func TestModprotoManifestParses(t *testing.T) {
 		Name: "scripts", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "mod",
 		Description:  "d",
 		Requires:     modproto.Requires{Core: ">=0.1.0", Modules: map[string]string{"other": ">=1"}},
-		Permissions:  []string{modproto.PermMailSend, modproto.PermEventsRead},
+		Permissions:  []string{modproto.PermMailSend, modproto.PermEventsRead, modproto.PermAgentsFields},
+		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
 		Capabilities: []string{"scripts"},
 		Mail:         modproto.MailV2{Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script:"}},
 		API: modproto.API{
@@ -238,6 +246,7 @@ func TestModprotoManifestParses(t *testing.T) {
 		got, want any
 	}{
 		{"requires", m.Requires, src.Requires}, {"permissions", m.Permissions, src.Permissions},
+		{"agent fields", m.AgentFields, src.AgentFields},
 		{"capabilities", m.Capabilities, src.Capabilities}, {"senders", m.Mail.Senders, src.Mail.Senders},
 		{"prefixes", m.Mail.LegacyKeyPrefixes, src.Mail.LegacyKeyPrefixes}, {"api", m.API, src.API},
 		{"agent bins", m.AgentBins, src.AgentBins}, {"hooks", m.Hooks, src.Hooks}, {"events", m.Events, src.Events},
@@ -408,6 +417,32 @@ func TestManifestBundledDeclaresIterationHooks(t *testing.T) {
 	}
 	if err := CheckPermissions(m, true); err != nil {
 		t.Fatalf("bundled manifest with the iteration hooks refused: %v", err)
+	}
+}
+
+func TestManifestExternalAgentFieldsRefused(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	for _, tc := range []struct{ name, manifest, want string }{
+		{
+			name: "permission",
+			manifest: `{"name":"ext","version":"1.0.0","protocol_version":2,"exec":"run.sh",` +
+				`"permissions":["agents.fields"]}`,
+			want: "permission " + modproto.PermAgentsFields,
+		},
+		{
+			name: "field declaration",
+			manifest: `{"name":"ext","version":"1.0.0","protocol_version":2,"exec":"run.sh",` +
+				`"agent_fields":["current_goal_task_key"]}`,
+			want: "agent_fields",
+		},
+	} {
+		src := writeModuleSource(t, tc.manifest)
+		_, err := h.Install(src)
+		ue := wantUserError(t, err, "permission_denied", http.StatusForbidden)
+		if !strings.Contains(ue.Msg, tc.want) {
+			t.Errorf("%s: message %q does not name %s", tc.name, ue.Msg, tc.want)
+		}
 	}
 }
 

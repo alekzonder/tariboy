@@ -18,6 +18,8 @@ type Manifest struct {
 	Requires Requires `json:"requires"`
 	// Permissions are the module API permissions the module asks for.
 	Permissions []string `json:"permissions"`
+	// AgentFields are the core agent fields whose projections the module owns.
+	AgentFields []string `json:"agent_fields,omitempty"`
 	// Capabilities are the agent capabilities the module provides.
 	Capabilities []string `json:"capabilities"`
 	// Mail declares the letter senders of the module.

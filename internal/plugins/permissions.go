@@ -32,10 +32,11 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime, mail.send_as, mail.read, ai.limits,
-// ai.usage and iteration.focus permissions, the iteration.prepare and mail.tidy hooks, the event
-// iteration.finished (it carries the focus key of an iteration),
-// mail.senders, mail.legacy_key_prefixes, legacy_tables and agent_bins. Any manifest, bundled or not, is refused when it declares a
+// core may use: the agents.runtime, agents.fields, mail.send_as, mail.read,
+// ai.limits, ai.usage and iteration.focus permissions, agent_fields, the
+// iteration.prepare and mail.tidy hooks, the event iteration.finished (it
+// carries the focus key of an iteration), mail.senders,
+// mail.legacy_key_prefixes, legacy_tables and agent_bins. Any manifest, bundled or not, is refused when it declares a
 // sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
@@ -57,6 +58,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 	switch {
 	case m.HasPermission(modproto.PermAgentsRuntime):
 		return permissionDenied(m.Name, "permission "+modproto.PermAgentsRuntime)
+	case m.HasPermission(modproto.PermAgentsFields):
+		return permissionDenied(m.Name, "permission "+modproto.PermAgentsFields)
 	case m.HasPermission(modproto.PermMailSendAs):
 		return permissionDenied(m.Name, "permission "+modproto.PermMailSendAs)
 	case m.HasPermission(modproto.PermMailRead):
@@ -67,6 +70,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
 	case m.HasPermission(modproto.PermIterationFocus):
 		return permissionDenied(m.Name, "permission "+modproto.PermIterationFocus)
+	case len(m.AgentFields) > 0:
+		return permissionDenied(m.Name, "agent_fields")
 	case m.HasHook(modproto.HookIterationPrepare):
 		return permissionDenied(m.Name, "hook "+modproto.HookIterationPrepare)
 	case m.HasHook(modproto.HookMailTidy):

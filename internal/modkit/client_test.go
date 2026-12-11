@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
@@ -163,6 +164,47 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 	bad := NewClient(f.socket, "wrong")
 	if _, err := bad.Agents(ctx); !errors.As(err, &ce) || ce.Status != 401 {
 		t.Fatalf("bad token = %v, want 401", err)
+	}
+}
+
+func TestClientProjectAgentField(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	as := agent.NewStore(st)
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	tokens := plugins.NewTokenRegistry(nil)
+	tok, err := tokens.Mint(plugins.Identity{
+		Name: "tasks", Protocol: modproto.ProtocolV2,
+		Permissions: []string{modproto.PermAgentsFields},
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := moduleapi.New(moduleapi.Config{
+		Tokens: tokens, Fields: as,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	client := NewClient(serveUnix(t, a), tok)
+	const delivered = "2026-12-11T10:00:00.123456789Z"
+	req := modproto.AgentFieldProjectionRequest{
+		Value: "TASK-42", LastDeliveryAt: delivered, GoalConfigRevision: 0,
+	}
+	view, err := client.ProjectAgentField(context.Background(), "alice", modproto.AgentFieldCurrentGoalTaskKey, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.CurrentGoalTaskKey != "TASK-42" || view.LastGoalDeliveryAt != delivered || view.GoalConfigRevision != 0 {
+		t.Fatalf("ProjectAgentField = %+v", view)
+	}
+	stored, err := as.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.CurrentGoalTaskKey != "TASK-42" || stored.LastGoalDeliveryAt != delivered {
+		t.Fatalf("stored projection = %+v", stored)
 	}
 }
 

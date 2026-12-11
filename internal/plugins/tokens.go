@@ -14,9 +14,10 @@ type Identity struct {
 	Send bool
 	// Protocol is the manifest protocol: 1 for a plugin, 2 for a module.
 	Protocol int
-	// Permissions, Senders, LegacyKeyPrefixes, Events and LegacyTables come
-	// from the manifest of a protocol 2 module.
+	// Permissions, AgentFields, Senders, LegacyKeyPrefixes, Events and
+	// LegacyTables come from the manifest of a protocol 2 module.
 	Permissions       []string
+	AgentFields       []string
 	Senders           []string
 	LegacyKeyPrefixes []string
 	Events            []string

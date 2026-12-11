@@ -50,6 +50,8 @@ type Core interface {
 	RecentAgentIterations(ctx context.Context, name string) ([]modproto.IterationView, error)
 	// TerminalAgentIterations returns up to 64 ended iterations by end time and id.
 	TerminalAgentIterations(ctx context.Context, name string) ([]modproto.IterationView, error)
+	// ProjectAgentField writes one complete declared agent-field projection.
+	ProjectAgentField(ctx context.Context, agent, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error)
 	// Runtime returns the launch environment of an agent.
 	Runtime(ctx context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error)
 	// Events reads the events after a cursor, waiting up to wait (whole
@@ -329,6 +331,14 @@ func (c *Client) RecentAgentIterations(ctx context.Context, name string) ([]modp
 func (c *Client) TerminalAgentIterations(ctx context.Context, name string) ([]modproto.IterationView, error) {
 	var out []modproto.IterationView
 	err := c.do(ctx, callTimeout, http.MethodGet, "agents/"+url.PathEscape(name)+"/iterations/terminal", nil, &out)
+	return out, err
+}
+
+// ProjectAgentField implements Core.
+func (c *Client) ProjectAgentField(ctx context.Context, agent, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+	var out modproto.AgentView
+	path := "agents/" + url.PathEscape(agent) + "/fields/" + url.PathEscape(field)
+	err := c.do(ctx, callTimeout, http.MethodPut, path, req, &out)
 	return out, err
 }
 

@@ -54,6 +54,7 @@ type Config struct {
 	// daemon fills it with the mail service, as Mail.
 	Addresses Addresses
 	Agents    AgentReader
+	Fields    AgentFieldWriter
 	Runtime   RuntimeFunc
 	Events    EventReader
 	Handover  Handover
@@ -184,6 +185,9 @@ var routes = []route{
 	{method: http.MethodGet, path: "agents/{name}/iterations/terminal", permission: modproto.PermAgentsRead,
 		summary: "List terminal agent iterations", operation: "agents.iterations.terminal",
 		handler: (*API).terminalAgentIterations, result: modproto.IterationView{}, list: true},
+	{method: http.MethodPut, path: "agents/{name}/fields/{field}", permission: modproto.PermAgentsFields,
+		summary: "Project a declared agent field", operation: "agents.fields.project",
+		handler: (*API).projectAgentField, request: modproto.AgentFieldProjectionRequest{}, result: modproto.AgentView{}},
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
 		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},

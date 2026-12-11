@@ -214,6 +214,10 @@ func (c *scriptsCore) TerminalAgentIterations(context.Context, string) ([]modpro
 	return nil, errors.New("scriptsCore: TerminalAgentIterations is not used")
 }
 
+func (c *scriptsCore) ProjectAgentField(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+	return modproto.AgentView{}, errors.New("scriptsCore: ProjectAgentField is not used")
+}
+
 func (c *scriptsCore) Runtime(_ context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

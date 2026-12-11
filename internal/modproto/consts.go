@@ -32,6 +32,9 @@ const (
 	PermMailSend = "mail.send"
 	// PermAgentsRead allows reading the agent list and one agent.
 	PermAgentsRead = "agents.read"
+	// PermAgentsFields allows projecting the agent fields declared in agent_fields.
+	// Shipped modules only.
+	PermAgentsFields = "agents.fields"
 	// PermAgentsRuntime allows requesting a launch environment for an agent.
 	PermAgentsRuntime = "agents.runtime"
 	// PermEventsRead allows reading the event log.
@@ -57,6 +60,14 @@ const (
 	// and the focus key of an agent's running iteration. Core modules only:
 	// it relabels an iteration's AI spending.
 	PermIterationFocus = "iteration.focus"
+)
+
+// Agent fields a shipped module may declare in agent_fields and project through
+// the module API.
+const (
+	// AgentFieldCurrentGoalTaskKey is the current Goal projection. Its write
+	// also carries the last delivery time and Goal configuration revision.
+	AgentFieldCurrentGoalTaskKey = "current_goal_task_key"
 )
 
 // Hooks the daemon calls on a module socket.

@@ -29,11 +29,12 @@ const maxMailTemplateBytes = 500
 
 var (
 	knownPermissions = []string{
-		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsRuntime, modproto.PermEventsRead,
+		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus,
 	}
-	knownHooks = []string{
+	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	knownHooks       = []string{
 		modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop,
 		modproto.HookIterationPrepare, modproto.HookMailTidy,
 	}
@@ -55,7 +56,7 @@ func (m Manifest) HasPermission(name string) bool { return slices.Contains(m.Per
 func (m Manifest) hasV2Sections() bool {
 	api := m.API
 	return m.Requires.Core != "" || len(m.Requires.Modules) > 0 ||
-		len(m.Permissions) > 0 || len(m.Capabilities) > 0 ||
+		len(m.Permissions) > 0 || len(m.AgentFields) > 0 || len(m.Capabilities) > 0 ||
 		len(api.Commands) > 0 || len(api.Groups) > 0 || len(api.RawRoutes) > 0 || len(api.AgentRoutes) > 0 ||
 		len(m.AgentBins) > 0 || len(m.Hooks) > 0 || len(m.Events) > 0 ||
 		len(m.AgentData) > 0 || len(m.LegacyTables) > 0 || len(m.UI) > 0 ||
@@ -77,7 +78,8 @@ func (c MailCaps) kindNames() []string {
 
 func (m Manifest) validateV2() error {
 	for _, check := range []func() error{
-		m.validateV2Names, m.validateV2Requires, m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
+		m.validateV2Names, m.validateV2AgentFields, m.validateV2Requires,
+		m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -93,6 +95,7 @@ func (m Manifest) validateV2Names() error {
 		known []string
 	}{
 		{"permission", m.Permissions, knownPermissions},
+		{"agent field", m.AgentFields, knownAgentFields},
 		{"hook", m.Hooks, knownHooks},
 		{"event", m.Events, knownEvents},
 	} {
@@ -104,6 +107,17 @@ func (m Manifest) validateV2Names() error {
 	}
 	if m.Mail.Send && !m.HasPermission(modproto.PermMailSend) {
 		return fmt.Errorf("module %s declares mail.send without permission %s", m.Name, modproto.PermMailSend)
+	}
+	return nil
+}
+
+func (m Manifest) validateV2AgentFields() error {
+	seen := map[string]bool{}
+	for _, field := range m.AgentFields {
+		if seen[field] {
+			return fmt.Errorf("module %s declares agent field %q more than once", m.Name, field)
+		}
+		seen[field] = true
 	}
 	return nil
 }
