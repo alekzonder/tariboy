@@ -79,6 +79,8 @@ type process struct {
 	// beforeIterationCompleted is Options.beforeIterationCompleted, a
 	// test-only seam.
 	beforeIterationCompleted func(agent, iterationID string)
+	// beforeGoalReconcile is Options.beforeGoalReconcile, a test-only seam.
+	beforeGoalReconcile func()
 	// beforeCustomerEvents is Options.beforeCustomerEvents, a test-only seam.
 	beforeCustomerEvents func(context.Context)
 	// beforeTaskWorker is Options.beforeTaskWorker, a test-only seam.
@@ -183,6 +185,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	}
 	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule,
 		beforeLimitsSync: o.beforeLimitsSync, beforeDrain: o.beforeDrain, beforeIterationCompleted: o.beforeIterationCompleted,
+		beforeGoalReconcile:  o.beforeGoalReconcile,
 		beforeCustomerEvents: o.beforeCustomerEvents, beforeTaskWorker: o.beforeTaskWorker}, nil
 }
 
@@ -481,6 +484,8 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		Store: st, Agents: mailroom, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
 		Audit:   func(a string) taskgoal.Recorder { return c.audit.For(a) },
 		Adopted: customerEvents.Adopted(),
+		// Test-only seam (nil in production): hold full-scan passes.
+		BeforeReconcile: proc.beforeGoalReconcile,
 	})
 	// An intent the publisher ran may have closed a Goal letter an iteration
 	// end could not: the next Goal letter does not wait for the tick.

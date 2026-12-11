@@ -742,14 +742,50 @@ func TestAPreparationDoesNotWaitForTheGoalReconcileOfAnotherEnd(t *testing.T) {
 // agent stop writes agent.changed, and the reader wakes the Goal reconciler
 // on it: a pass runs at once and selects the Goal of another agent whose
 // task was given to it without a signal, long before the minute's tick.
+//
+// The unsignaled assignment needs synchronization the original test lacked:
+// the signals queued by the setup (agent starts, task creations) run the
+// reconciler's one serial loop asynchronously, and a pass that preloads its
+// views before the assignment but reads the tasks after it selects the Goal
+// anyway — the preload refactor (agents and both histories over the module
+// API before the selection transaction) made that straddle window wide
+// enough to lose under load. Two sentinels make it deterministic without
+// weakening the assertions: a Goal letter for a sentinel task of worker
+// proves a full pass processed other (earlier in name order) while the task
+// was still unassigned, and the beforeGoalReconcile gate then holds every
+// later full scan until the stop event has been applied and has entered
+// its pass — so the pass that selects the task is the stop's own.
 func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
-	d := startEndDaemon(t, newEndBase(t), &endSpawner{}, Options{})
+	var hold atomic.Bool
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var enterOnce, releaseOnce sync.Once
+	gate := func() {
+		if !hold.Load() {
+			return
+		}
+		enterOnce.Do(func() { close(entered) })
+		<-release
+	}
+	d := startEndDaemon(t, newEndBase(t), &endSpawner{}, Options{beforeGoalReconcile: gate})
+	// Registered after the daemon's stop, so it runs first: a pass held at
+	// the gate ends before the daemon stops.
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	d.flexibleQueue(t)
 	d.worker(t, "worker")
 	d.worker(t, "other")
 	task := d.task(t, map[string]any{"queue": "FLEX", "title": "Unassigned"})
-	// No signal: the task is given to other in the database.
+	sentinel := d.task(t, map[string]any{"queue": "FLEX", "title": "Sentinel", "assignee": "worker", "priority": "P0"})
+	// The sentinel's Goal letter is sent by a full pass after its selection
+	// step for other (name order): that pass read the task unassigned, and
+	// the serial loop consumed the setup signals that triggered it.
+	d.awaitGoalLetter(t, "worker", "sentinel Goal", func(l goalLetter) bool {
+		return strings.Contains(l.data, sentinel.Key)
+	})
+	hold.Store(true)
+	// No signal: the task is given to other in the database. Every later
+	// full scan waits at the gate, so none can straddle this write.
 	d.sql(t, `UPDATE tasks SET assignee = 'agent:other' WHERE task_key = ?`, task.Key)
 	if got := d.value(t, `SELECT current_goal_task_key FROM agents WHERE name = 'other'`); got != "" {
 		t.Fatalf("other's Goal = %q before the stop", got)
@@ -757,6 +793,23 @@ func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	if _, err := d.cl.Call("POST", "/api/agents/worker/stop", nil); err != nil {
 		t.Fatal(err)
 	}
+	// The reader applied the stop event (its Changed wake deposited), and
+	// the woken full scan reached the gate: without the stop's signal no
+	// scan would be held there.
+	if !testutil.WaitFor(15*time.Second, func() bool {
+		return d.value(t, `SELECT COUNT(*) FROM module_events e JOIN task_event_cursor c
+			ON c.name = 'iteration' AND c.seq >= e.seq
+			WHERE e.type = ? AND e.agent = 'worker' AND json_extract(e.data, '$.reason') = 'stop'`,
+			modproto.EventAgentChanged) != "0"
+	}) {
+		t.Fatal("the reader did not apply the stop event")
+	}
+	select {
+	case <-entered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("no full Goal pass ran after the stop")
+	}
+	releaseOnce.Do(func() { close(release) })
 	if !testutil.WaitFor(15*time.Second, func() bool {
 		return d.value(t, `SELECT current_goal_task_key FROM agents WHERE name = 'other'`) == task.Key
 	}) {

@@ -62,6 +62,11 @@ type ReconcilerConfig struct {
 	// completions) wait on it or their context before anything is sent.
 	// Nil means no barrier.
 	Adopted <-chan struct{}
+	// BeforeReconcile, when set, runs before each full-scan pass (an empty
+	// agent name) — never before a single-agent pass. Test-only seam: a
+	// test holds full scans there while it changes task state without a
+	// signal, so no pass can straddle the change.
+	BeforeReconcile func()
 }
 
 type Reconciler struct {
@@ -74,9 +79,10 @@ type Reconciler struct {
 	signals  chan struct{}
 	mu       sync.Mutex
 
-	audit     func(agent string) Recorder
-	afterFunc func(time.Duration, func()) Stopper
-	adopted   <-chan struct{}
+	audit           func(agent string) Recorder
+	afterFunc       func(time.Duration, func()) Stopper
+	adopted         <-chan struct{}
+	beforeReconcile func()
 	// The one redelivery timer, armed for the earliest due date.
 	timerMu  sync.Mutex
 	timer    Stopper
@@ -105,6 +111,7 @@ func NewReconciler(config ReconcilerConfig) *Reconciler {
 		agents: config.Agents, store: goalStore, mail: config.Mail,
 		clock: config.Clock, interval: config.Interval, log: config.Log, signals: make(chan struct{}, 1),
 		audit: config.Audit, afterFunc: config.AfterFunc, adopted: config.Adopted,
+		beforeReconcile: config.BeforeReconcile,
 	}
 }
 
@@ -270,6 +277,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 	}
 	if err := r.waitAdopted(ctx); err != nil {
 		return err
+	}
+	if agentName == "" && r.beforeReconcile != nil {
+		r.beforeReconcile()
 	}
 	if r.agents == nil {
 		return errors.New("task goal reconciliation has no agent projection")
