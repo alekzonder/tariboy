@@ -24,14 +24,14 @@ type AgentPool struct {
 	UpdatedAt string   `json:"updated_at"`
 }
 
-func (c *core) requireWorkflowAdmin(actor Actor) (Actor, error) {
+func (c *core) requireWorkflowAdmin(actor Actor) error {
 	if err := validateActor(actor); err != nil {
-		return Actor{}, err
+		return err
 	}
 	if !actor.IsCustomer || actor.Principal != userPrincipal(c.customer) {
-		return Actor{}, newError(http.StatusForbidden, "forbidden", "only the daemon customer can administer workflows")
+		return newError(http.StatusForbidden, "forbidden", "only the daemon customer can administer workflows")
 	}
-	return actor, nil
+	return nil
 }
 
 func (s *WorkflowEngine) RebindAgentPool(
@@ -43,8 +43,7 @@ func (s *WorkflowEngine) RebindAgentPool(
 	revision int64,
 	idempotencyKey string,
 ) (AgentPool, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return AgentPool{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -176,8 +175,7 @@ func (s *WorkflowEngine) DeleteAgentPool(
 	revision int64,
 	idempotencyKey string,
 ) (AgentPoolDeleted, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return AgentPoolDeleted{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -260,8 +258,7 @@ func rebindPoolMembersTx(ctx context.Context, tx *sql.Tx, poolID int64, agents [
 }
 
 func (s *WorkflowEngine) GetAgentPool(ctx context.Context, actor Actor, queue, pool string) (AgentPool, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return AgentPool{}, err
 	}
 	item, found, err := agentPoolByName(ctx, s.db, strings.ToUpper(strings.TrimSpace(queue)), strings.TrimSpace(pool))
@@ -275,8 +272,7 @@ func (s *WorkflowEngine) GetAgentPool(ctx context.Context, actor Actor, queue, p
 }
 
 func (s *WorkflowEngine) ListAgentPools(ctx context.Context, actor Actor, queue string) ([]AgentPool, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -461,8 +457,7 @@ func workflowRefTag(ref string) string {
 // tag that are already bound changes nothing and keeps the revision. A binding
 // made by a tag follows it; see FollowQueueWorkflows.
 func (s *WorkflowEngine) SetQueueWorkflow(ctx context.Context, actor Actor, queue, ref string, revision int64) (QueueWorkflow, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return QueueWorkflow{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -677,8 +672,7 @@ func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, 
 // ClearQueueWorkflow removes the binding of a queue. Tasks already created
 // keep the digest they are pinned to.
 func (s *WorkflowEngine) ClearQueueWorkflow(ctx context.Context, actor Actor, queue string, revision int64) error {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -725,8 +719,7 @@ func (s *WorkflowEngine) ClearQueueWorkflow(ctx context.Context, actor Actor, qu
 
 // GetQueueWorkflow returns the workflow image a queue is bound to.
 func (s *WorkflowEngine) GetQueueWorkflow(ctx context.Context, actor Actor, queue string) (QueueWorkflow, error) {
-	actor, err := s.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.requireWorkflowAdmin(actor); err != nil {
 		return QueueWorkflow{}, err
 	}
 	binding, bound, err := queueWorkflowTx(ctx, s.db, strings.ToUpper(strings.TrimSpace(queue)))

@@ -137,8 +137,7 @@ func workflowTargetEligible(eventSequence, createdAfterSequence int64, activatio
 }
 
 func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, in CreateQueueWorkflowTriggerInput) (QueueWorkflowTrigger, error) {
-	actor, err := s.requireOperator(actor)
-	if err != nil {
+	if err := s.requireOperator(actor); err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -184,8 +183,7 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 }
 
 func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Actor, queue string) ([]QueueWorkflowTrigger, error) {
-	actor, err := s.requireOperator(actor)
-	if err != nil {
+	if err := s.requireOperator(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -207,8 +205,7 @@ func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Ac
 }
 
 func (s *WorkflowEngine) DeleteQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, id int64) error {
-	actor, err := s.requireOperator(actor)
-	if err != nil {
+	if err := s.requireOperator(actor); err != nil {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM task_queue_workflow_triggers WHERE id=? AND queue_prefix=?`, id, strings.ToUpper(strings.TrimSpace(queue)))
@@ -271,12 +268,12 @@ func timestampNotBefore(eventAt, createdAt string) bool {
 	return eventErr == nil && createdErr == nil && !eventTime.Before(createdTime)
 }
 
-func (c *core) requireOperator(actor Actor) (Actor, error) {
+func (c *core) requireOperator(actor Actor) error {
 	if err := validateActor(actor); err != nil {
-		return Actor{}, err
+		return err
 	}
 	if !actor.IsCustomer {
-		return Actor{}, newError(http.StatusForbidden, "forbidden", "operator access required")
+		return newError(http.StatusForbidden, "forbidden", "operator access required")
 	}
-	return actor, nil
+	return nil
 }

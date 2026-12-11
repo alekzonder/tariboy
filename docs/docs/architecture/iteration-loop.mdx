@@ -121,7 +121,10 @@ After a `harness_error` iteration, the end closes only the Goal letters. The
 `task.assigned` and `task.answered` notices stay open for the next iteration.
 The agent changes and the terminal iteration completion reach the reconciler
 as the events `agent.changed` and `iteration.finished`, which the `tasks`
-module reads; see [The end of an iteration](#the-end-of-an-iteration).
+module reads; see [The end of an iteration](#the-end-of-an-iteration). A
+`goal_enabled` transition reaches it the same way, as `agent.config_changed`
+under the same `iteration` cursor, and its own `enabled` value — never a task
+key, which the event does not carry — decides the reset below.
 
 #### The iteration task
 
@@ -198,10 +201,14 @@ recorded the previous end itself before the next preparation could start.
 To ask `iteration.prepare`, the runner reads the agent's
 open letters in render order and sends at most the first 500 of them, each
 with its `id`, `kind`, `from`, focus key and `data`; when more are open, it logs
-`open letters cut for iteration.prepare` at debug level. The module reads the
-Goal (the reconcile commits its result), closes the stale notices among the
-letters, chooses the iteration task, resolves the lease labels, and builds two
-prompt texts. The request and the answer are described in
+`open letters cut for iteration.prepare` at debug level. The request also
+carries `agent_config`, one core `AgentView` snapshot of the agent taken from
+the row the iteration launched with; the module reads the Goal from that
+snapshot alone (the reconcile commits its result to the Tasks-owned Goal
+row), closes the stale notices among the letters, chooses the iteration
+task, resolves the lease labels, and builds two prompt texts. It never reads
+the `agents` table itself, and a snapshot naming another agent is refused as
+no row. The request and the answer are described in
 [Hooks](/docs/architecture/modules#hooks).
 
 The daemon keeps the answer in memory for the iteration and uses it as
@@ -292,7 +299,8 @@ does not record the end and does not wake the Goal reconciler.
    The agent manager reads the focus key from memory before the write and
    forgets it only after the write has committed. An iteration that was
    running across a daemon restart ends with an empty focus key.
-2. **The reader.** The module reads `iteration.finished` and `agent.changed`
+2. **The reader.** The module reads `iteration.finished`, `agent.changed` and
+   `agent.config_changed`
    with one reader and one cursor, `iteration`, kept in the module's
    `task_event_cursor`. The daemon runs the reader in the background, and
    `mail.tidy` and `iteration.prepare` drain it (step 4). One lock covers every
@@ -302,7 +310,18 @@ does not record the end and does not wake the Goal reconciler.
    the workflow dispatcher. A failure to record the end is logged as
    `record iteration end` (at debug level when only the mail could not be
    reached, as a warning otherwise), and the reader goes on. A close of letters
-   that failed stays an intent that the notification worker runs.
+   that failed stays an intent that the notification worker runs. For an
+   `agent.config_changed`, the module preloads the agent projection and both
+   iteration histories before the lock, then under it resets the agent's Goal
+   selection and lets the event's own `enabled` value decide: a disable stops
+   there (the clearing happens before any later send), an enable completes the
+   reconcile, which selects from current task state. The event value, not the
+   preloaded view, decides, so a drain that applies a disable whose view
+   already shows a later re-enable still clears first. A malformed
+   `agent.config_changed`, a reader with no `Prepare` configured, or a failed
+   reset/reconcile holds the cursor: the generation does not advance, the
+   event is read again, and its completion may be re-prepared — it is never
+   skipped past.
 3. **The record.** The module closes the agent's open `task.goal`,
    `task.assigned` and `task.answered` letters about the focus key created up
    to the end, and counts an idle iteration; see
@@ -413,11 +432,17 @@ the agent failed, the reconciler sends the Goal again after a pause. It does
 not wait for a new letter.
 
 The reconciler counts `n`, the failed iterations of the agent in a row. It
-reads the count from the `iterations` table, newest first, up to the last `done`
-iteration. The count therefore survives a daemon restart. A `done` iteration
+reads the count from the module API's recent-history projection — the newest
+64 iterations of any status in insertion order (`rowid DESC`), newest first,
+up to the last `done` iteration — while the terminal history (the newest 64
+ended iterations, `ended_at DESC, id DESC`) separately names the latest
+terminal iteration for the delivery generation; the two reads stay distinct,
+so 64 newer running rows cannot hide the last ended one from the terminal
+read. The count therefore survives a daemon restart. A `done` iteration
 resets the count. A `killed` or `failed` iteration does not change the count
-and does not reset it. The pause starts at the end of the newest failed
-iteration:
+and does not reset it. Only an error-reason halt (`policy_halted`) suppresses
+the redelivery; an idle-only halt does not. The pause starts at the end of
+the newest failed iteration:
 
 ```text
 pause = max(c, min(c × 2^(n−1), 600 s))
@@ -541,13 +566,17 @@ The operator prompt preview uses the same grouping and iteration mode line. It
 keeps placeholders for messages and the one-shot supplied at execution time;
 viewing the preview does not render letters or increment their attempts. The
 preview (`prompt.get`) asks `iteration.prepare` with `dry_run`: the request
-carries no iteration and no letters, the module computes the Goal reconcile
-without committing it, chooses no letter task and resolves no labels, and
-writes nothing. The preview therefore shows the Goal the next iteration gets
-when no letter chooses another task, and `agents.current_goal_task_key`, the
-mail and the task tables stay as they were. Before, the preview stored the
-result of the Goal reconcile as a real iteration does. A failure of the hook
-fails the preview with the hook's error.
+carries no iteration and no letters, and it carries the same `agent_config`
+snapshot a real preparation carries, supplied by the core from the agent row —
+the module makes no core call of its own for `agent_config`, computes the Goal
+reconcile from that snapshot without committing it (the preview reads the
+owned Goal row, or the projected pair as a virtual row when an old archive has
+none, through the read pool and seeds nothing), chooses no letter task and
+resolves no labels, and writes nothing. The preview therefore shows the Goal
+the next iteration gets when no letter chooses another task, and
+`agents.current_goal_task_key`, the mail and the task tables stay as they were.
+Before, the preview stored the result of the Goal reconcile as a real iteration
+does. A failure of the hook fails the preview with the hook's error.
 
 ## Harness environment and preflight
 

@@ -13,8 +13,7 @@ import (
 // refuses a closed or paused task, a status without a watch, and a task with
 // an active run.
 func (s *WorkflowEngine) RunWatchNow(ctx context.Context, actor Actor, key string) (ScriptRun, error) {
-	actor, err := s.requireWorkflowOperator(actor)
-	if err != nil {
+	if err := s.requireWorkflowOperator(actor); err != nil {
 		return ScriptRun{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

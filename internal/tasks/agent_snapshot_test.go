@@ -410,23 +410,23 @@ func TestRequireHelpersAuthorizePurely(t *testing.T) {
 				return 0
 			}
 			agent := AgentActor("worker")
-			if _, err := svc.requireCustomer(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+			if err := svc.requireCustomer(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
 				t.Fatalf("requireCustomer(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
 			}
-			if _, err := svc.requireWorkflowAdmin(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+			if err := svc.requireWorkflowAdmin(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
 				t.Fatalf("requireWorkflowAdmin(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
 			}
-			if _, err := svc.requireWorkflowOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+			if err := svc.requireWorkflowOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
 				t.Fatalf("requireWorkflowOperator(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
 			}
-			if _, err := svc.requireOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+			if err := svc.requireOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
 				t.Fatalf("requireOperator(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
 			}
 			if got := calls(); got != 0 {
 				t.Fatalf("source calls for forbidden actors = %d; want 0", got)
 			}
 			empty := Actor{}
-			if _, err := svc.requireCustomer(empty); err == nil || err.Error() != "actor identity is required" {
+			if err := svc.requireCustomer(empty); err == nil || err.Error() != "actor identity is required" {
 				t.Fatalf("requireCustomer(empty) = %v; want actor identity is required", err)
 			}
 			if got := calls(); got != 0 {

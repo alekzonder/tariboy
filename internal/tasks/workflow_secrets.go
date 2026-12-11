@@ -136,8 +136,7 @@ func (s *Admin) SetQueueEnvInfo(ctx context.Context, actor Actor, queue, key, va
 // ListQueueEnv returns the plain env vars of a queue sorted by key, with their
 // values. Secrets are not listed.
 func (s *Admin) ListQueueEnv(ctx context.Context, actor Actor, queue string) ([]QueueEnvVar, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -171,8 +170,7 @@ func (s *Admin) RemoveQueueEnv(ctx context.Context, actor Actor, queue, key stri
 // updated_at. A key is one or the other: storing it as the other kind replaces
 // the value and the kind.
 func (s *Admin) setQueueValue(ctx context.Context, actor Actor, queue, key, value string, secret bool) (string, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return "", err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -228,8 +226,7 @@ type QueueSecretInfo struct {
 // ListQueueSecrets returns the secrets of a queue sorted by key, without
 // their values.
 func (s *Admin) ListQueueSecrets(ctx context.Context, actor Actor, queue string) ([]QueueSecretInfo, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -270,8 +267,7 @@ func (s *Admin) ListQueueSecretKeys(ctx context.Context, actor Actor, queue stri
 // QueueSecretsInGlobalEnv returns the sorted secrets required by the workflow
 // bound to the queue that the global environment holds, by name only.
 func (s *Admin) QueueSecretsInGlobalEnv(ctx context.Context, actor Actor, queue string) ([]string, error) {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -311,8 +307,7 @@ func (s *Admin) RemoveQueueSecret(ctx context.Context, actor Actor, queue, key s
 // removeQueueValue deletes a secret or a plain env var; a key of the other kind
 // is not found.
 func (s *Admin) removeQueueValue(ctx context.Context, actor Actor, queue, key string, secret bool) error {
-	actor, err := s.engine.requireWorkflowAdmin(actor)
-	if err != nil {
+	if err := s.engine.requireWorkflowAdmin(actor); err != nil {
 		return err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
