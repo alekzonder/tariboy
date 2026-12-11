@@ -100,16 +100,21 @@ func applyState(task *Task, state taskState) error {
 // when the state picks one and records the workflow.dispatched event; it stays
 // "" when no member is chosen. sticky_holder comes from the task's pinned
 // manifest for state.Status.
-func (s *WorkflowEngine) pickStateHolderTx(ctx context.Context, tx *sql.Tx, task Task, state *taskState) error {
+func (s *WorkflowEngine) pickStateHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, state *taskState) error {
 	if !state.picksHolder() {
 		return nil
+	}
+	if snap.agents == nil {
+		// The caller loads the snapshot before its transaction; a dispatch
+		// without one fails closed instead of silently picking nobody.
+		return errNoAgentSource
 	}
 	manifest, err := loadManifestTx(ctx, tx, task.WorkflowDigest)
 	if err != nil {
 		return err
 	}
 	sticky := manifest.Definition.StatusStickyHolder(state.Status)
-	pick, err := pickHolderTx(ctx, tx, task, state.Pool, sticky, nil)
+	pick, err := pickHolderTx(ctx, tx, snap, task, state.Pool, sticky, nil)
 	if err != nil || pick.Agent == "" {
 		return err
 	}

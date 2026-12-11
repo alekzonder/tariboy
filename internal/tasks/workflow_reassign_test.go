@@ -110,6 +110,76 @@ func TestReassignedHolderIsStickyWhenTheStatusComesBack(t *testing.T) {
 	}
 }
 
+// TestReassignWorkflowAvailabilityCauses pins the exact agent_unavailable
+// status, code, data and text for every availability cause, and that Goal
+// state (disabled, another current Goal) is eligibility, never a cause.
+func TestReassignWorkflowAvailabilityCauses(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		setup     func(t *testing.T, svc *Service)
+		wantCause string
+	}{
+		{"deleted", func(t *testing.T, svc *Service) {
+			dropPoolMember(t, svc, "dev-2")
+			deleteAgent(t, svc, "dev-2")
+		}, causeDeleted},
+		{"disabled", func(t *testing.T, svc *Service) { setAgent(t, svc, "dev-2", `enabled = 0`) }, causeDisabled},
+		{"bare", func(t *testing.T, svc *Service) { setAgent(t, svc, "dev-2", `image_ref = 'bare:latest'`) }, causeBare},
+		{"policy halted", func(t *testing.T, svc *Service) { setAgent(t, svc, "dev-2", `error_reason = 'boom'`) }, causeHalted},
+		{"idle halted", func(t *testing.T, svc *Service) {
+			setAgent(t, svc, "dev-2", `status_message = 'idle_limit (3 idle iterations)'`)
+		}, causeHalted},
+		{"left pool", func(t *testing.T, svc *Service) { dropPoolMember(t, svc, "dev-2") }, causeLeftPool},
+		{"out of pool", func(t *testing.T, svc *Service) {}, causeLeftPool},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc, actor, task := requestFixture(t)
+			name := "dev-2"
+			if tc.name == "out of pool" {
+				name = "reviewer-1"
+			}
+			tc.setup(t, svc)
+			_, err := svc.ReassignWorkflow(context.Background(), actor, task.Key, name)
+			if ErrorCode(err) != "agent_unavailable" || ErrorStatus(err) != 409 {
+				t.Fatalf("err = %v (%q/%d); want 409 agent_unavailable", err, ErrorCode(err), ErrorStatus(err))
+			}
+			e, ok := err.(*Error)
+			if !ok {
+				t.Fatalf("err type %T; want *Error", err)
+			}
+			wantMsg := "agent " + name + " cannot take status develop of pool developers: " + tc.wantCause
+			if e.Msg != wantMsg {
+				t.Fatalf("msg = %q; want %q", e.Msg, wantMsg)
+			}
+			if e.Data["agent"] != name || e.Data["pool"] != "developers" || e.Data["cause"] != tc.wantCause {
+				t.Fatalf("data = %v; want agent=%s pool=developers cause=%s", e.Data, name, tc.wantCause)
+			}
+			if got := storedTask(t, svc, task.Key); got.Assignee != "agent:dev-1" {
+				t.Fatalf("refusal changed the task: %#v", got)
+			}
+		})
+	}
+	// Goal disabled or another current Goal makes a member non-free for
+	// dispatch, but reassign (availability only) still succeeds.
+	for _, setup := range []string{`goal_enabled = 0`, `current_goal_task_key = 'DEV-999'`} {
+		svc, actor, task := requestFixture(t)
+		setAgent(t, svc, "dev-2", setup)
+		got, err := svc.ReassignWorkflow(context.Background(), actor, task.Key, "dev-2")
+		if err != nil || got.Assignee != "agent:dev-2" {
+			t.Fatalf("%s: reassign = %#v, %v; want dev-2 (Goal state is not an availability cause)", setup, got, err)
+		}
+	}
+	// An ordinary status line is not a halt.
+	svc, actor, task := requestFixture(t)
+	setAgent(t, svc, "dev-2", `status_message = 'working on it'`)
+	if got, err := svc.ReassignWorkflow(context.Background(), actor, task.Key, "dev-2"); err != nil || got.Assignee != "agent:dev-2" {
+		t.Fatalf("ordinary status: reassign = %#v, %v; want dev-2", got, err)
+	}
+}
+
 func TestReassignWorkflowRefusals(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

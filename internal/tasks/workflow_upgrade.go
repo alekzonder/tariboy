@@ -24,6 +24,10 @@ func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, 
 	if err != nil {
 		return Task{}, err
 	}
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return Task{}, err
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -64,7 +68,7 @@ func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, 
 	if reason != "" {
 		message += ": " + reason
 	}
-	if err := s.enterStatusTx(ctx, tx, &task, to, to.Definition.InitialStatus, actor.Principal, "", message); err != nil {
+	if err := s.enterStatusTx(ctx, tx, snap, &task, to, to.Definition.InitialStatus, actor.Principal, "", message); err != nil {
 		return Task{}, err
 	}
 	if err := recordOverrideResumeTx(ctx, tx, task, actor, status, "upgrade", pausedReason, now); err != nil {

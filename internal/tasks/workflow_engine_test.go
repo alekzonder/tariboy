@@ -96,6 +96,10 @@ func mustCreateDev(t *testing.T, svc *Service, actor Actor, title string) Task {
 func enter(t *testing.T, svc *Service, key, statusID, outcome string) Task {
 	t.Helper()
 	ctx := context.Background()
+	snap, err := svc.engine.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx, err := svc.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +113,7 @@ func enter(t *testing.T, svc *Service, key, statusID, outcome string) Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.enterStatusTx(ctx, tx, &task, manifest, statusID, "user:customer", outcome, "msg "+outcome); err != nil {
+	if err := svc.enterStatusTx(ctx, tx, snap, &task, manifest, statusID, "user:customer", outcome, "msg "+outcome); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -9,7 +9,6 @@
     "internal/taskgoal -> internal/store",
     "internal/tasknotify -> internal/store",
     "internal/tasknotify -> internal/tidy",
-    "internal/tasks -> internal/agent",
     "internal/tasks -> internal/store",
     "internal/tasks -> internal/tidy",
     "internal/workflowfile -> internal/imagefile",
@@ -68,9 +67,6 @@
     "internal/metrics/load.go : task_workflow_images",
     "internal/metrics/load.go : tasks",
     "internal/metrics/metrics.go : task_key_aliases",
-    "internal/metrics/metrics.go : tasks",
-    "internal/tasks/workflow_dispatch.go : agents",
-    "internal/tasks/workflow_reassign.go : agents",
-    "internal/tasks/workflow_stall.go : agents"
+    "internal/metrics/metrics.go : tasks"
   ]
 }

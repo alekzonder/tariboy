@@ -307,6 +307,16 @@ func (s *RunService) CompleteScriptRun(ctx context.Context, id int64, done RunCo
 	if done.FinishedAt.IsZero() {
 		return invalidCompletion("script run", id)
 	}
+	var snap AgentSnapshot
+	if done.Verdict == VerdictPass || done.Verdict == VerdictOutcome {
+		// A passing check or a watch outcome enters the next status and may
+		// dispatch a holder: load its availability snapshot now.
+		loaded, err := s.engine.snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		snap = loaded
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -369,9 +379,9 @@ func (s *RunService) CompleteScriptRun(ctx context.Context, id int64, done RunCo
 	if state == RunStateFinished {
 		switch run.Kind {
 		case RunKindCheck:
-			err = s.finishCheckTx(ctx, tx, &task, run, done.Verdict, done.Artifacts, message, logPath)
+			err = s.finishCheckTx(ctx, tx, snap, &task, run, done.Verdict, done.Artifacts, message, logPath)
 		default:
-			err = s.finishWatchTx(ctx, tx, &task, run, done, message, logPath, finished)
+			err = s.finishWatchTx(ctx, tx, snap, &task, run, done, message, logPath, finished)
 		}
 		if err != nil {
 			return err
@@ -386,7 +396,7 @@ func (s *RunService) CompleteScriptRun(ctx context.Context, id int64, done RunCo
 }
 
 // finishCheckTx applies the verdict of a finished check run to its request.
-func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, task *Task, run scriptRunRecord, verdict Verdict, artifacts map[string]string, message, logPath string) error {
+func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task *Task, run scriptRunRecord, verdict Verdict, artifacts map[string]string, message, logPath string) error {
 	request, live, err := liveCheckRequestTx(ctx, tx, run)
 	if err != nil || !live {
 		return err
@@ -427,7 +437,7 @@ func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, task *Task, 
 			return s.failRequestTx(ctx, tx, *task, &manifest, run, request,
 				"outcome "+request.outcome+" requires artifacts with no value: "+strings.Join(missing, ", "), "", false)
 		}
-		return s.engine.applyTransitionTx(ctx, tx, task, manifest, request.id, transition, request.actor, request.message)
+		return s.engine.applyTransitionTx(ctx, tx, snap, task, manifest, request.id, transition, request.actor, request.message)
 	case VerdictReject:
 		now := s.now()
 		if _, err := tx.ExecContext(ctx, `
@@ -540,7 +550,7 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // finishWatchTx applies the verdict of a finished watch run.
-func (s *RunService) finishWatchTx(ctx context.Context, tx *sql.Tx, task *Task, run scriptRunRecord, done RunCompletion, message, logPath string, finished time.Time) error {
+func (s *RunService) finishWatchTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task *Task, run scriptRunRecord, done RunCompletion, message, logPath string, finished time.Time) error {
 	live, err := liveWatchTx(ctx, tx, *task, run.visitID)
 	if err != nil || !live {
 		return err
@@ -577,7 +587,7 @@ func (s *RunService) finishWatchTx(ctx context.Context, tx *sql.Tx, task *Task, 
 			return s.failWatchTx(ctx, tx, *task, manifest, run, done.Verdict,
 				"outcome "+done.Outcome+" requires artifacts with no value: "+strings.Join(missing, ", "), logPath, next)
 		}
-		return s.applyWatchOutcomeTx(ctx, tx, task, manifest, run, transition, done.Artifacts, message)
+		return s.applyWatchOutcomeTx(ctx, tx, snap, task, manifest, run, transition, done.Artifacts, message)
 	default:
 		// A watch run never passes or rejects; those are failures too.
 		if message == "" {
@@ -589,7 +599,7 @@ func (s *RunService) finishWatchTx(ctx context.Context, tx *sql.Tx, task *Task, 
 
 // applyWatchOutcomeTx stores the run's artifacts and applies the transition
 // through an applied request authored by the script, for the audit trail.
-func (s *RunService) applyWatchOutcomeTx(ctx context.Context, tx *sql.Tx, task *Task, manifest workflowimage.Manifest, run scriptRunRecord, transition workflowfile.Transition, artifacts map[string]string, message string) error {
+func (s *RunService) applyWatchOutcomeTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task *Task, manifest workflowimage.Manifest, run scriptRunRecord, transition workflowfile.Transition, artifacts map[string]string, message string) error {
 	now := s.now()
 	author := scriptAuthor(run.Script)
 	if err := storeScriptArtifactsTx(ctx, tx, *task, manifest, run.Script, artifacts, now); err != nil {
@@ -610,7 +620,7 @@ func (s *RunService) applyWatchOutcomeTx(ctx context.Context, tx *sql.Tx, task *
 	}, now); err != nil {
 		return err
 	}
-	return s.engine.applyTransitionTx(ctx, tx, task, manifest, requestID, transition, author, message)
+	return s.engine.applyTransitionTx(ctx, tx, snap, task, manifest, requestID, transition, author, message)
 }
 
 // failWatchTx counts a failed watch run and schedules the next run at next.

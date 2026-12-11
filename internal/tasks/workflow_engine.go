@@ -15,6 +15,42 @@ import (
 // the customer-status comment, and its wait.
 const workflowActor = "system:workflow"
 
+// snapshot loads the agent snapshot of a workflow pass and overlays the
+// Tasks-owned current Goal keys of task_agent_goals, read locally before any
+// transaction. Availability always uses that authoritative key, never the
+// eventually consistent AgentView.CurrentGoalTaskKey: a present local row
+// (an intentionally empty key included) overrides the projection, and only a
+// missing row — an old restore awaiting its lazy seed — falls back to it.
+func (s *WorkflowEngine) snapshot(ctx context.Context) (AgentSnapshot, error) {
+	snap, err := s.core.snapshot(ctx)
+	if err != nil {
+		return AgentSnapshot{}, err
+	}
+	goals, err := s.currentGoals(ctx)
+	if err != nil {
+		return AgentSnapshot{}, err
+	}
+	return snap.WithCurrentGoals(goals), nil
+}
+
+// currentGoals reads every agent's Tasks-owned current Goal key.
+func (s *WorkflowEngine) currentGoals(ctx context.Context) (map[string]string, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT agent, current_task_key FROM task_agent_goals`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	goals := map[string]string{}
+	for rows.Next() {
+		var agent, key string
+		if err := rows.Scan(&agent, &key); err != nil {
+			return nil, err
+		}
+		goals[agent] = key
+	}
+	return goals, rows.Err()
+}
+
 // currentStatus finds a status of the manifest by ID.
 func currentStatus(manifest workflowimage.Manifest, id string) (workflowfile.Status, bool) {
 	for _, status := range manifest.Definition.Statuses {
@@ -51,7 +87,7 @@ func workflowManagedErrorFor(ctx context.Context, q queryer, task Task) error {
 // enterStatusTx closes the current visit, opens a visit for statusID, sets
 // tasks.workflow_status, derives the category and assignee, and records the
 // workflow.transitioned event and notification intents. via is the actor.
-func (s *WorkflowEngine) enterStatusTx(ctx context.Context, tx *sql.Tx, task *Task, manifest workflowimage.Manifest, statusID, via, outcome, message string) error {
+func (s *WorkflowEngine) enterStatusTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task *Task, manifest workflowimage.Manifest, statusID, via, outcome, message string) error {
 	next, ok := currentStatus(manifest, statusID)
 	if !ok {
 		return fmt.Errorf("workflow %s:%s has no status %q", manifest.Name, manifest.Version, statusID)
@@ -110,7 +146,7 @@ func (s *WorkflowEngine) enterStatusTx(ctx context.Context, tx *sql.Tx, task *Ta
 		task.CompletedAt = now
 	}
 	state := stateIn(*task, next)
-	if err := s.pickStateHolderTx(ctx, tx, *task, &state); err != nil {
+	if err := s.pickStateHolderTx(ctx, tx, snap, *task, &state); err != nil {
 		return err
 	}
 	if err := applyState(task, state); err != nil {

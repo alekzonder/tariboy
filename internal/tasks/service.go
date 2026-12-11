@@ -39,6 +39,13 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	if _, err := NormalizePullRequest(in.PullRequest); err != nil {
 		return Task{}, err
 	}
+	// A task of a bound queue enters a pool status and dispatches a holder:
+	// its availability snapshot is loaded before the transaction, and only
+	// then, so creating a plain task needs no agent source.
+	snap, err := s.createTaskSnapshot(ctx, in)
+	if err != nil {
+		return Task{}, err
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -52,7 +59,7 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	} else if ok {
 		return replayed, nil
 	}
-	task, err := s.createTaskTx(ctx, tx, actor, in)
+	task, err := s.createTaskTx(ctx, tx, snap, actor, in)
 	if err != nil {
 		return Task{}, err
 	}
@@ -74,9 +81,42 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	return task, nil
 }
 
+// createTaskSnapshot loads the workflow availability snapshot for a new
+// task when its queue is bound, before any transaction. An unbound queue, an
+// unknown parent or an unreadable binding loads none: the transaction then
+// reports the canonical error, and a binding that appears only inside it is
+// guarded by pickStateHolderTx's fail-closed check.
+func (s *TaskService) createTaskSnapshot(ctx context.Context, in CreateTaskInput) (AgentSnapshot, error) {
+	queue := strings.ToUpper(strings.TrimSpace(in.Queue))
+	if strings.TrimSpace(in.ParentKey) != "" {
+		parent, err := taskByKey(ctx, s.reader(), strings.TrimSpace(in.ParentKey))
+		if err != nil {
+			return AgentSnapshot{}, nil
+		}
+		if queue == "" || queue == parent.Queue {
+			queue = parent.Queue
+		}
+	}
+	return s.snapshotForQueue(ctx, queue)
+}
+
+// snapshotForQueue loads the workflow snapshot when queue is bound to a
+// workflow, and the zero snapshot otherwise.
+func (s *TaskService) snapshotForQueue(ctx context.Context, queue string) (AgentSnapshot, error) {
+	if queue == "" {
+		return AgentSnapshot{}, nil
+	}
+	var bound bool
+	if err := s.reader().QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM task_queue_workflows WHERE queue_prefix = ?)`, queue).Scan(&bound); err != nil || !bound {
+		return AgentSnapshot{}, nil
+	}
+	return s.engine.snapshot(ctx)
+}
+
 // createTaskTx creates a task inside tx; a task of a bound queue enters the
 // workflow's initial status. It neither reads nor writes idempotency.
-func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, actor Actor, in CreateTaskInput) (Task, error) {
+func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, actor Actor, in CreateTaskInput) (Task, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
 		return Task{}, newError(http.StatusBadRequest, "missing_title", "task title is required")
@@ -158,7 +198,7 @@ func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, actor Actor,
 			return Task{}, err
 		}
 	}
-	if err := s.createTaskHandoffTx(ctx, tx, actor, &task, binding, bound, filed, sequence, now); err != nil {
+	if err := s.createTaskHandoffTx(ctx, tx, snap, actor, &task, binding, bound, filed, sequence, now); err != nil {
 		return Task{}, err
 	}
 	return task, nil
@@ -275,6 +315,7 @@ func createTaskReportTx(
 func (s *TaskService) createTaskHandoffTx(
 	ctx context.Context,
 	tx *sql.Tx,
+	snap AgentSnapshot,
 	actor Actor,
 	task *Task,
 	binding QueueWorkflow,
@@ -289,7 +330,7 @@ func (s *TaskService) createTaskHandoffTx(
 		if err != nil {
 			return err
 		}
-		if err := s.engine.enterStatusTx(ctx, tx, task, manifest, manifest.Definition.InitialStatus, actor.Principal, "", ""); err != nil {
+		if err := s.engine.enterStatusTx(ctx, tx, snap, task, manifest, manifest.Definition.InitialStatus, actor.Principal, "", ""); err != nil {
 			return err
 		}
 	} else if task.Assignee != "" && task.Assignee != actor.Principal {

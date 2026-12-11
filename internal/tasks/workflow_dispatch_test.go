@@ -3,6 +3,8 @@ package tasks
 import (
 	"context"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func TestDispatchPendingAssignsOnceAMemberBecomesEligible(t *testing.T) {
@@ -47,6 +49,142 @@ func TestDispatchPendingAssignsOnceAMemberBecomesEligible(t *testing.T) {
 	}
 	if n, err := svc.DispatchPending(ctx); err != nil || n != 0 {
 		t.Fatalf("second dispatch = %d, %v", n, err)
+	}
+}
+
+// TestDispatchPendingLocalGoalOverridesStaleCoreProjection: the core's
+// current_goal_task_key is an eventually consistent projection; the
+// Tasks-owned task_agent_goals row is authoritative for workflow
+// availability in both directions.
+func TestDispatchPendingLocalGoalOverridesStaleCoreProjection(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		coreKey   string // stale projection in agents.current_goal_task_key
+		localKey  string // authoritative row; "" with hasLocal=false means no row
+		hasLocal  bool
+		wantAgent string
+	}{
+		{name: "local empty beats stale busy core", coreKey: "TASK-busy", localKey: "", hasLocal: true, wantAgent: "dev-2"},
+		{name: "local other goal beats stale empty core", coreKey: "", localKey: "TASK-other", hasLocal: true, wantAgent: ""},
+		{name: "no local row falls back to core", coreKey: "TASK-busy", hasLocal: false, wantAgent: ""},
+		{name: "no local row falls back to empty core", coreKey: "", hasLocal: false, wantAgent: "dev-2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			svc, actor, _ := engineFixture(t)
+			setAgent(t, svc, "dev-1", `enabled = 0`)
+			setAgent(t, svc, "dev-2", `enabled = 0`)
+			task := mustCreateDev(t, svc, actor, "t")
+			setAgent(t, svc, "dev-2", `enabled = 1, current_goal_task_key = '`+tc.coreKey+`'`)
+			if tc.hasLocal {
+				setLocalGoalKey(t, svc, "dev-2", tc.localKey)
+			}
+			want := 0
+			if tc.wantAgent != "" {
+				want = 1
+			}
+			if n, err := svc.DispatchPending(ctx); err != nil || n != want {
+				t.Fatalf("dispatch = %d, %v; want %d", n, err, want)
+			}
+			stored, err := taskByKey(ctx, svc.db, task.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantAssignee := ""
+			if tc.wantAgent != "" {
+				wantAssignee = "agent:" + tc.wantAgent
+			}
+			if stored.Assignee != wantAssignee {
+				t.Fatalf("assignee = %q; want %q", stored.Assignee, wantAssignee)
+			}
+		})
+	}
+	t.Run("local this task beats stale other core", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		svc, actor, _ := engineFixture(t)
+		setAgent(t, svc, "dev-1", `enabled = 0`)
+		setAgent(t, svc, "dev-2", `enabled = 0`)
+		task := mustCreateDev(t, svc, actor, "t")
+		setAgent(t, svc, "dev-2", `enabled = 1, current_goal_task_key = 'TASK-busy'`)
+		setLocalGoalKey(t, svc, "dev-2", task.Key)
+		if n, err := svc.DispatchPending(ctx); err != nil || n != 1 {
+			t.Fatalf("dispatch = %d, %v; want 1 (the local Goal is this task)", n, err)
+		}
+		stored, err := taskByKey(ctx, svc.db, task.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.Assignee != "agent:dev-2" {
+			t.Fatalf("assignee = %q; want agent:dev-2", stored.Assignee)
+		}
+	})
+}
+
+// TestAvailabilityCauseMatrix pins unavailableCause: exact causes, the
+// priority of the old SQL CASE (deleted, disabled, halted, bare, left_pool),
+// Halted (policy or idle) rather than PolicyHalted, and Goal state never
+// being a cause.
+func TestAvailabilityCauseMatrix(t *testing.T) {
+	t.Parallel()
+	key := poolKey{Queue: "DEV", Name: "developers"}
+	members := poolMembership{key: {"healthy": true, "bare": true, "disabled": true,
+		"policy": true, "idle": true, "ordinary": true, "out": false, "goal-off": true, "goal-busy": true,
+		"disabled-halted-bare": true, "halted-bare": true, "bare-out": false, "disabled-out": false}}
+	healthy := modproto.AgentView{Name: "healthy", Enabled: true, Image: "basic:latest", GoalEnabled: true}
+	snap := NewAgentSnapshot([]modproto.AgentView{
+		healthy,
+		{Name: "bare", Enabled: true, Image: "bare:latest", GoalEnabled: true},
+		{Name: "disabled", Enabled: false, Image: "basic:latest", GoalEnabled: true},
+		{Name: "policy", Enabled: true, Image: "basic:latest", GoalEnabled: true, PolicyHalted: true, Halted: true},
+		{Name: "idle", Enabled: true, Image: "basic:latest", GoalEnabled: true, Halted: true},
+		{Name: "ordinary", Enabled: true, Image: "basic:latest", GoalEnabled: true},
+		{Name: "out", Enabled: true, Image: "basic:latest", GoalEnabled: true},
+		{Name: "goal-off", Enabled: true, Image: "basic:latest", GoalEnabled: false},
+		{Name: "goal-busy", Enabled: true, Image: "basic:latest", GoalEnabled: true, CurrentGoalTaskKey: "DEV-9"},
+		{Name: "disabled-halted-bare", Enabled: false, Image: "bare:latest", GoalEnabled: true, Halted: true},
+		{Name: "halted-bare", Enabled: true, Image: "bare:latest", GoalEnabled: true, Halted: true},
+		{Name: "bare-out", Enabled: true, Image: "bare:latest", GoalEnabled: true},
+		{Name: "disabled-out", Enabled: false, Image: "basic:latest", GoalEnabled: true},
+	}, nil)
+	cases := []struct{ name, want string }{
+		{"ghost", causeDeleted},
+		{"healthy", ""},
+		{"bare", causeBare},
+		{"disabled", causeDisabled},
+		{"policy", causeHalted},
+		{"idle", causeHalted},
+		{"ordinary", ""},
+		{"out", causeLeftPool},
+		{"goal-off", ""},
+		{"goal-busy", ""},
+		{"disabled-halted-bare", causeDisabled},
+		{"halted-bare", causeHalted},
+		{"bare-out", causeBare},
+		{"disabled-out", causeDisabled},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := unavailableCause(snap, members, key, tc.name); got != tc.want {
+				t.Fatalf("unavailableCause(%s) = %q; want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+	// A policy-halt flag without Halted is no halt at all: only Halted counts.
+	policyOnly := NewAgentSnapshot([]modproto.AgentView{
+		{Name: "policy-only", Enabled: true, Image: "basic:latest", GoalEnabled: true, PolicyHalted: true},
+	}, nil)
+	onlyMembers := poolMembership{key: {"policy-only": true}}
+	if got := unavailableCause(policyOnly, onlyMembers, key, "policy-only"); got != "" {
+		t.Fatalf("PolicyHalted alone = %q; want no cause (Halted only)", got)
+	}
+	// Deleted wins over every other state, membership included.
+	if got := unavailableCause(snap, poolMembership{}, key, "ghost"); got != causeDeleted {
+		t.Fatalf("deleted without membership = %q; want deleted", got)
 	}
 }
 

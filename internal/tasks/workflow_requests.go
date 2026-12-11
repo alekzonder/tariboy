@@ -37,7 +37,11 @@ func (s *WorkflowEngine) Advance(ctx context.Context, actor Actor, key string, i
 	if err != nil {
 		return TransitionRequest{}, err
 	}
-	return s.advance(ctx, actor, key, in, 0)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return TransitionRequest{}, err
+	}
+	return s.advance(ctx, snap, actor, key, in, 0)
 }
 
 // RetryTransitionRequest runs the checks of failed request id again as a new
@@ -50,17 +54,23 @@ func (s *WorkflowEngine) RetryTransitionRequest(ctx context.Context, actor Actor
 	if err != nil {
 		return TransitionRequest{}, err
 	}
-	return s.advance(ctx, actor, key, AdvanceInput{}, id)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return TransitionRequest{}, err
+	}
+	return s.advance(ctx, snap, actor, key, AdvanceInput{}, id)
 }
 
 // advance records a transition request. With retryOf set it repeats that
 // failed request in place of in, on behalf of its requester.
-func (s *WorkflowEngine) advance(ctx context.Context, actor Actor, key string, in AdvanceInput, retryOf int64) (TransitionRequest, error) {
+func (s *WorkflowEngine) advance(ctx context.Context, snap AgentSnapshot, actor Actor, key string, in AdvanceInput, retryOf int64) (TransitionRequest, error) {
 	in.Outcome = strings.TrimSpace(in.Outcome)
 	if len(in.Message) > maxTransitionMessageBytes {
 		return TransitionRequest{}, newError(http.StatusBadRequest, "invalid_message",
 			"a transition message is limited to 4 KiB")
 	}
+	// snap is the availability snapshot the caller loaded before this
+	// transaction: entering the target status may dispatch a holder.
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -142,7 +152,7 @@ func (s *WorkflowEngine) advance(ctx context.Context, actor Actor, key string, i
 		s.signal()
 		return request, nil
 	}
-	if err := s.applyTransitionTx(ctx, tx, &task, manifest, id, transition, actor.Principal, in.Message); err != nil {
+	if err := s.applyTransitionTx(ctx, tx, snap, &task, manifest, id, transition, actor.Principal, in.Message); err != nil {
 		return TransitionRequest{}, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT finished_at FROM task_transition_requests WHERE id = ?`, id).
@@ -285,13 +295,13 @@ func retriedRequestTx(ctx context.Context, tx *sql.Tx, task Task, id int64) (Adv
 // message. It is the one place a request becomes a status change; a caller
 // that applies a pending request later must first confirm the request's visit
 // is still the task's open visit.
-func (s *WorkflowEngine) applyTransitionTx(ctx context.Context, tx *sql.Tx, task *Task, manifest workflowimage.Manifest, requestID int64, transition workflowfile.Transition, actor, message string) error {
+func (s *WorkflowEngine) applyTransitionTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task *Task, manifest workflowimage.Manifest, requestID int64, transition workflowfile.Transition, actor, message string) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE task_transition_requests SET state = 'applied', finished_at = ? WHERE id = ?`,
 		s.now(), requestID); err != nil {
 		return err
 	}
-	return s.enterStatusTx(ctx, tx, task, manifest, transition.To, actor, transition.On, message)
+	return s.enterStatusTx(ctx, tx, snap, task, manifest, transition.To, actor, transition.On, message)
 }
 
 // checkWaitMargin is added to the check timeouts of a transition to bound how
@@ -355,6 +365,10 @@ func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to,
 		return Task{}, err
 	}
 	to, reason = strings.TrimSpace(to), strings.TrimSpace(reason)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return Task{}, err
+	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -380,7 +394,7 @@ func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to,
 		return Task{}, err
 	}
 	from := task.WorkflowStatus
-	if err := s.enterStatusTx(ctx, tx, &task, manifest, to, actor.Principal, "", reason); err != nil {
+	if err := s.enterStatusTx(ctx, tx, snap, &task, manifest, to, actor.Principal, "", reason); err != nil {
 		return Task{}, err
 	}
 	if err := recordOverrideResumeTx(ctx, tx, task, actor, from, "move", pausedReason, now); err != nil {

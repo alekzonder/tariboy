@@ -687,26 +687,42 @@ func TestUnavailableHolderTasksSelectsOnlyCandidates(t *testing.T) {
 	svc, actor, task := requestFixture(t)
 	other := mustCreateDev(t, svc, actor, "other")
 	ctx := context.Background()
-	if ids, err := svc.unavailableHolderTasks(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("ids = %v, %v; every holder can work", ids, err)
+	candidates := func() []int64 {
+		t.Helper()
+		snap, err := svc.engine.snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members, err := poolMembershipAll(ctx, svc.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := svc.unavailableHolderTasks(ctx, snap, members)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := candidates(); len(ids) != 0 {
+		t.Fatalf("ids = %v; every holder can work", ids)
 	}
 	// The other task is held by dev-2, who can work.
 	forceTask(t, svc, other, `assignee = 'agent:dev-2'`)
 	forceHolders(t, svc, other, `agent = 'dev-2'`)
 	setAgent(t, svc, "dev-1", `enabled = 0`)
-	if ids, err := svc.unavailableHolderTasks(ctx); err != nil || len(ids) != 1 || ids[0] != task.ID {
-		t.Fatalf("ids = %v, %v; want only %d", ids, err, task.ID)
+	if ids := candidates(); len(ids) != 1 || ids[0] != task.ID {
+		t.Fatalf("ids = %v; want only %d", ids, task.ID)
 	}
 	// A marked row stays a candidate after its agent can work again, so the
 	// check clears the mark.
 	checkHolders(t, svc, stallStart)
 	setAgent(t, svc, "dev-1", `enabled = 1`)
-	if ids, err := svc.unavailableHolderTasks(ctx); err != nil || len(ids) != 1 || ids[0] != task.ID {
-		t.Fatalf("ids = %v, %v; want the marked %d", ids, err, task.ID)
+	if ids := candidates(); len(ids) != 1 || ids[0] != task.ID {
+		t.Fatalf("ids = %v; want the marked %d", ids, task.ID)
 	}
 	checkHolders(t, svc, stallStart.Add(time.Minute))
-	if ids, err := svc.unavailableHolderTasks(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("ids = %v, %v; the mark was cleared", ids, err)
+	if ids := candidates(); len(ids) != 0 {
+		t.Fatalf("ids = %v; the mark was cleared", ids)
 	}
 }
 
