@@ -144,7 +144,7 @@ func flexibleGoal(t *testing.T, e *prepareEnv) {
 // never selects one, so the Goal is selected first.
 func askCustomer(t *testing.T, e *prepareEnv, key string) {
 	t.Helper()
-	if goal, ok, err := e.goals.Current(prepareAgent, prepareAt); err != nil || !ok || goal.Key != key {
+	if goal, ok, err := e.goals.Current(context.Background(), prepareAgentView(), prepareAt); err != nil || !ok || goal.Key != key {
 		t.Fatalf("Goal = %q, %v, %v; want %s", goal.Key, ok, err, key)
 	}
 	if _, err := e.svc.AddComment(context.Background(), tasks.AgentActor(prepareAgent), key,
@@ -354,13 +354,13 @@ type labelGoals struct {
 	hasGoal bool
 }
 
-func (g labelGoals) Current(string, time.Time) (tasks.Task, bool, error) {
+func (g labelGoals) Current(context.Context, modproto.AgentView, time.Time) (tasks.Task, bool, error) {
 	return g.goal, g.hasGoal, nil
 }
-func (g labelGoals) Preview(string, time.Time) (tasks.Task, bool, error) {
+func (g labelGoals) Preview(context.Context, modproto.AgentView, time.Time) (tasks.Task, bool, error) {
 	return g.goal, g.hasGoal, nil
 }
-func (labelGoals) Candidate(string, string, time.Time) (tasks.Task, bool, error) {
+func (labelGoals) Candidate(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, bool, error) {
 	return tasks.Task{}, false, nil
 }
 

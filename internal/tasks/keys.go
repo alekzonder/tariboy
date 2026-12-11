@@ -109,8 +109,10 @@ func MigrateLegacyKeys(db *sql.DB, now func() time.Time) error {
 			item.key, item.id, stamp); err != nil {
 			return err
 		}
+		// Tasks owns the current Goal. The old core projection is deliberately
+		// left for ProjectionWorker to repair after this transaction commits.
 		if _, err := tx.Exec(
-			`UPDATE agents SET current_goal_task_key = ? WHERE current_goal_task_key = ?`,
+			`UPDATE task_agent_goals SET current_task_key = ? WHERE current_task_key = ?`,
 			key, item.key); err != nil {
 			return err
 		}

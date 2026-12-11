@@ -31,6 +31,10 @@ const unreachableRetry = time.Second
 
 type ReconcilerConfig struct {
 	Store *basestore.Store
+	// GoalStore is the shared Tasks-owned Goal store; nil builds one from
+	// Store. The daemon passes its store so reconcile commits enqueue core
+	// projection repairs on the same instance the worker watches.
+	GoalStore *Store
 	// Mail is the core's mail service, reached through the module API as
 	// the tasks module.
 	Mail     tasks.Mailroom
@@ -77,8 +81,12 @@ func NewReconciler(config ReconcilerConfig) *Reconciler {
 	if config.AfterFunc == nil {
 		config.AfterFunc = func(d time.Duration, fn func()) Stopper { return time.AfterFunc(d, fn) }
 	}
+	goalStore := config.GoalStore
+	if goalStore == nil {
+		goalStore = NewStore(config.Store)
+	}
 	return &Reconciler{
-		agents: agent.NewStore(config.Store), store: NewStore(config.Store), mail: config.Mail,
+		agents: agent.NewStore(config.Store), store: goalStore, mail: config.Mail,
 		clock: config.Clock, interval: config.Interval, log: config.Log, signals: make(chan struct{}, 1),
 		audit: config.Audit, afterFunc: config.AfterFunc,
 	}
@@ -139,25 +147,31 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	names := []string{agentName}
-	if agentName == "" {
+	var views []modproto.AgentView
+	if agentName != "" {
+		a, err := r.agents.Get(agentName)
+		if err != nil {
+			return fmt.Errorf("get agent for task goals: %w", err)
+		}
+		views = []modproto.AgentView{a.ModuleView()}
+	} else {
 		agents, err := r.agents.List()
 		if err != nil {
 			return fmt.Errorf("list agents for task goals: %w", err)
 		}
-		names = make([]string, len(agents))
+		views = make([]modproto.AgentView, len(agents))
 		for i := range agents {
-			names[i] = agents[i].Name
+			views[i] = agents[i].ModuleView()
 		}
 	}
 
 	var failures []error
-	for _, name := range names {
+	for _, view := range views {
 		if err := ctx.Err(); err != nil {
 			failures = append(failures, err)
 			break
 		}
-		if err := r.reconcileAgent(ctx, name, iterationID); err != nil {
+		if err := r.reconcileAgent(ctx, view, iterationID); err != nil {
 			failures = append(failures, err)
 		}
 	}
@@ -171,38 +185,38 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 // reconcileAgent selects the agent's goal and sends its Goal letter when one
 // is due. The selection's transaction has committed before the first call to
 // the core.
-func (r *Reconciler) reconcileAgent(ctx context.Context, name, iterationID string) error {
-	goal, err := r.store.ReconcileAgent(name, r.clock().UTC())
+func (r *Reconciler) reconcileAgent(ctx context.Context, view modproto.AgentView, iterationID string) error {
+	goal, err := r.store.ReconcileAgent(ctx, view, r.clock().UTC())
 	if err != nil {
-		return fmt.Errorf("reconcile task goal for %s: %w", name, err)
+		return fmt.Errorf("reconcile task goal for %s: %w", view.Name, err)
 	}
 	if goal.TaskKey == "" || goal.Waiting {
 		return nil
 	}
-	if handled, err := r.redeliver(ctx, name, goal); handled || err != nil {
+	if handled, err := r.redeliver(ctx, view, goal); handled || err != nil {
 		return err
 	}
-	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, name, r.clock().UTC())
+	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, view, r.clock().UTC())
 	if err != nil {
-		return fmt.Errorf("check task goal delivery for %s: %w", name, err)
+		return fmt.Errorf("check task goal delivery for %s: %w", view.Name, err)
 	}
 	if !allowed {
 		return nil
 	}
 	generation := iterationID
 	if generation == "" {
-		generation, err = r.latestTerminalIteration(name)
+		generation, err = r.latestTerminalIteration(view.Name)
 		if err != nil {
-			return fmt.Errorf("read latest iteration for task goal %s: %w", name, err)
+			return fmt.Errorf("read latest iteration for task goal %s: %w", view.Name, err)
 		}
 	} else {
 		goal.Reason = "iteration_completed"
 	}
 	if err := r.send(ctx, goalLetter(goal, generation)); err != nil {
-		return fmt.Errorf("send task goal for %s: %w", name, err)
+		return fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
-	if err := r.store.MarkGoalDelivered(name, r.clock().UTC()); err != nil {
-		return fmt.Errorf("record task goal delivery for %s: %w", name, err)
+	if err := r.store.MarkGoalDelivered(ctx, view, r.clock().UTC()); err != nil {
+		return fmt.Errorf("record task goal delivery for %s: %w", view.Name, err)
 	}
 	return nil
 }

@@ -982,7 +982,7 @@ func (r *ShimRunner) readPrepareInputs(ctx context.Context, ag agent.Agent, iter
 	if in.bare {
 		return in, nil
 	}
-	if err := r.askPrepare(ctx, ag.Name, iterationID, &in); err != nil {
+	if err := r.askPrepare(ctx, ag, iterationID, &in); err != nil {
 		return in, fmt.Errorf("prepare iteration: %w", err)
 	}
 	return in, nil

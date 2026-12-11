@@ -155,9 +155,9 @@ func TestIterationHookWireNames(t *testing.T) {
 	}{
 		{modproto.IterationPrepareRequest{Agent: "bob", Iteration: "it-1", At: at, DryRun: true, LettersKnown: true,
 			Letters: []modproto.IterationLetter{{ID: "l1", Kind: "task.question", From: "alice", Data: map[string]any{"task_key": "T-1"}}}},
-			`{"agent":"bob","iteration":"it-1","at":"2026-12-09T10:00:00Z","dry_run":true,"letters":[{"id":"l1","kind":"task.question","from":"alice","data":{"task_key":"T-1"}}],"letters_known":true}`},
+			`{"agent":"bob","iteration":"it-1","at":"2026-12-09T10:00:00Z","dry_run":true,"agent_config":{"name":"","enabled":false,"group":"","image":"","goal_enabled":false,"goal_wait_customer_timeout_s":0,"goal_delivery_cooldown_s":0,"current_goal_task_key":"","last_goal_delivery_at":"","goal_config_revision":0,"policy_halted":false,"halted":false},"letters":[{"id":"l1","kind":"task.question","from":"alice","data":{"task_key":"T-1"}}],"letters_known":true}`},
 		{modproto.IterationPrepareRequest{Agent: "bob", At: at},
-			`{"agent":"bob","at":"2026-12-09T10:00:00Z","letters_known":false}`},
+			`{"agent":"bob","at":"2026-12-09T10:00:00Z","agent_config":{"name":"","enabled":false,"group":"","image":"","goal_enabled":false,"goal_wait_customer_timeout_s":0,"goal_delivery_cooldown_s":0,"current_goal_task_key":"","last_goal_delivery_at":"","goal_config_revision":0,"policy_halted":false,"halted":false},"letters_known":false}`},
 		{modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Key: "T-1", Mode: "task"}, LettersByFocus: true,
 			Labels: modproto.IterationLabels{TaskID: "17", EpicID: "3"}, Slots: map[string]string{modproto.SlotGoal: "g", modproto.SlotMode: "m"}},
 			`{"focus":{"key":"T-1","mode":"task"},"letters_by_focus":true,"labels":{"task_id":"17","epic_id":"3"},"slots":{"goal":"g","mode":"m"}}`},

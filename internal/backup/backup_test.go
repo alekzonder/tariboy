@@ -148,7 +148,7 @@ func TestBuildDumpsAllBusTables(t *testing.T) {
 	m := readMeta(t, buf.Bytes())
 
 	// All agent-scoped durable tables must be present as keys.
-	for _, tbl := range []string{"agents", "iterations", "ai_requests", "secrets", "schedules", "mail"} {
+	for _, tbl := range []string{"agents", "iterations", "ai_requests", "secrets", "task_agent_goals", "schedules", "mail"} {
 		if _, ok := m.Tables[tbl]; !ok {
 			t.Fatalf("table %q missing from dump", tbl)
 		}
@@ -280,6 +280,7 @@ func TestBackupTablesComeFromRegistry(t *testing.T) {
 		{name: "iterations", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
 		{name: "ai_requests", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
 		{name: "secrets", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "key", agentCol: "agent", maskCols: []string{"value"}},
+		{name: "task_agent_goals", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "agent", agentCol: "agent"},
 		{name: "schedules", where: "agent = ?", deleteWhere: "agent = ?", orderBy: "id", agentCol: "agent"},
 		{name: "mail", where: "('agent:' || ?) IN (recipient, sender)", deleteWhere: "recipient = 'agent:' || ?", orderBy: "seq"},
 		// The legacy tables follow, in registry order.

@@ -126,10 +126,10 @@ func redeliveryPause(cooldown time.Duration, n int) time.Duration {
 // retry once the growing pause has passed, at most once per failed
 // iteration, and writes a goal_redelivered event; before that it arms the
 // timer. A halted loop gets nothing until Start clears the halt.
-func (r *Reconciler) redeliver(ctx context.Context, name string, goal Goal) (bool, error) {
-	streak, err := r.store.FailureStreak(name)
+func (r *Reconciler) redeliver(ctx context.Context, view modproto.AgentView, goal Goal) (bool, error) {
+	streak, err := r.store.FailureStreak(view.Name)
 	if err != nil {
-		return true, fmt.Errorf("read failed iterations of %s: %w", name, err)
+		return true, fmt.Errorf("read failed iterations of %s: %w", view.Name, err)
 	}
 	if !streak.Failed() {
 		return false, nil
@@ -148,21 +148,21 @@ func (r *Reconciler) redeliver(ctx context.Context, name string, goal Goal) (boo
 	if err != nil || sent {
 		return true, err
 	}
-	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, name, now)
+	allowed, err := r.store.GoalDeliveryAllowed(ctx, r.mail, view, now)
 	if err != nil {
-		return true, fmt.Errorf("check task goal delivery for %s: %w", name, err)
+		return true, fmt.Errorf("check task goal delivery for %s: %w", view.Name, err)
 	}
 	if !allowed {
 		return true, nil
 	}
 	if err := r.send(ctx, letter); err != nil {
-		return true, fmt.Errorf("send task goal for %s: %w", name, err)
+		return true, fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
-	if err := r.store.MarkGoalDelivered(name, now); err != nil {
-		return true, fmt.Errorf("record task goal delivery for %s: %w", name, err)
+	if err := r.store.MarkGoalDelivered(ctx, view, now); err != nil {
+		return true, fmt.Errorf("record task goal delivery for %s: %w", view.Name, err)
 	}
 	if r.audit != nil {
-		if rec := r.audit(name); rec != nil {
+		if rec := r.audit(view.Name); rec != nil {
 			rec.Record(EventGoalRedelivered, "system", streak.LastID, map[string]any{
 				"task_key": goal.TaskKey, "failures": streak.Count,
 				"pause_s": int(redeliveryPause(streak.Cooldown, streak.Count) / time.Second), "last_status": string(streak.LastStatus),

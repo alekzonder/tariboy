@@ -53,23 +53,29 @@ func (r loggedReader) GetTask(ctx context.Context, actor tasks.Actor, key string
 }
 
 // loggedGoals is the Goal store, with each call logged; setErr fails Set.
+type goalAgentReaderFunc func(context.Context, string) (modproto.AgentView, error)
+
+func (f goalAgentReaderFunc) Agent(ctx context.Context, name string) (modproto.AgentView, error) {
+	return f(ctx, name)
+}
+
 type loggedGoals struct {
 	store  *taskgoal.Store
 	log    *callLog
 	setErr error
 }
 
-func (g *loggedGoals) Check(agent, key string, now time.Time) (tasks.Task, error) {
+func (g *loggedGoals) Check(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
 	g.log.add("check " + key)
-	return g.store.Check(agent, key, now)
+	return g.store.Check(ctx, view, key, now)
 }
 
-func (g *loggedGoals) Set(agent, key string, now time.Time) (tasks.Task, error) {
+func (g *loggedGoals) Set(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
 	g.log.add("set " + key)
 	if g.setErr != nil {
 		return tasks.Task{}, g.setErr
 	}
-	return g.store.Set(agent, key, now)
+	return g.store.Set(ctx, view, key, now)
 }
 
 // focusCore stands in for POST iterations/focus over one iteration with
@@ -157,8 +163,24 @@ func newGoalSetEnv(t *testing.T) *goalSetEnv {
 	e.goals = &loggedGoals{store: e.store, log: e.log}
 	e.core = &focusCore{log: e.log, leases: 1}
 	e.setter = &GoalSetter{Tasks: loggedReader{nativeTaskReader: svc, log: e.log}, Goals: e.goals, Focus: e.core.Focus,
-		Now: func() time.Time { return goalSetNow }, Log: slog.New(slog.NewTextHandler(e.logs, nil))}
+		Agents: goalAgentReaderFunc(e.agentView), Now: func() time.Time { return goalSetNow },
+		Log: slog.New(slog.NewTextHandler(e.logs, nil))}
 	return e
+}
+
+// agentView reads worker's core row as the narrow AgentView a real core
+// client would return. It does not log, so the call-order tests stay exact.
+func (e *goalSetEnv) agentView(ctx context.Context, name string) (modproto.AgentView, error) {
+	var view modproto.AgentView
+	var revision uint64
+	err := e.db.QueryRowContext(ctx, `SELECT name, enabled, COALESCE("group", ''), image_ref, goal_enabled,
+		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
+		last_goal_delivery_at, goal_config_revision FROM agents WHERE name = ?`, name).
+		Scan(&view.Name, &view.Enabled, &view.Group, &view.Image, &view.GoalEnabled,
+			&view.GoalWaitCustomerTimeoutS, &view.GoalDeliveryCooldownS, &view.CurrentGoalTaskKey,
+			&view.LastGoalDeliveryAt, &revision)
+	view.GoalConfigRevision = revision
+	return view, err
 }
 
 // task creates a task assigned to worker.
@@ -175,11 +197,16 @@ func (e *goalSetEnv) task(t *testing.T, in tasks.CreateTaskInput) tasks.Task {
 	return task
 }
 
-// stored is the stored Goal of worker, read without a reconcile.
+// stored is the Tasks-owned Goal of worker, read without a reconcile. The
+// core projection stays empty here: no ProjectionWorker runs in this env.
 func (e *goalSetEnv) stored(t *testing.T) string {
 	t.Helper()
 	var key string
-	if err := e.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'worker'`).Scan(&key); err != nil {
+	err := e.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key)
+	if err == sql.ErrNoRows {
+		return ""
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return key
@@ -187,6 +214,26 @@ func (e *goalSetEnv) stored(t *testing.T) string {
 
 func (e *goalSetEnv) selectGoal(key string) (GoalSetResult, error) {
 	return e.setter.Select(context.Background(), "worker", "worker-1", key)
+}
+
+// GoalSetter loads exactly one core view and uses that snapshot for Check and
+// Set. A second read is deliberately poisoned so a reload would fail the call.
+func TestGoalSetterUsesOneLoadedAgentView(t *testing.T) {
+	t.Parallel()
+	e := newGoalSetEnv(t)
+	task := e.task(t, tasks.CreateTaskInput{Title: "snapshot"})
+	reads := 0
+	e.setter.Agents = goalAgentReaderFunc(func(context.Context, string) (modproto.AgentView, error) {
+		reads++
+		return modproto.AgentView{Name: "worker", Enabled: true, Image: "basic:latest", GoalEnabled: reads == 1,
+			GoalWaitCustomerTimeoutS: 300, GoalDeliveryCooldownS: 60}, nil
+	})
+	if _, err := e.selectGoal(task.Key); err != nil {
+		t.Fatalf("Select with one snapshot: %v", err)
+	}
+	if reads != 1 {
+		t.Fatalf("Agent reads = %d; want one view shared by Check and Set", reads)
+	}
 }
 
 // The calls run in the order of the design: the attribution reads, the
@@ -379,10 +426,14 @@ func TestGoalSetterChecksBeforeTheFocus(t *testing.T) {
 	e := newGoalSetEnv(t)
 	first := e.task(t, tasks.CreateTaskInput{Title: "first"})
 	second := e.task(t, tasks.CreateTaskInput{Title: "second"})
-	if _, err := e.store.Set("worker", first.Key, goalSetNow); err != nil {
+	view, err := e.agentView(context.Background(), "worker")
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.selectGoal(second.Key)
+	if _, err := e.store.Set(context.Background(), view, first.Key, goalSetNow); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.selectGoal(second.Key)
 	if tasks.ErrorCode(err) != "goal_failed" || !strings.Contains(err.Error(), "goal is already set to "+first.Key) {
 		t.Fatalf("error = %v", err)
 	}

@@ -70,7 +70,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 			name: "waiting_customer", want: 0,
 			run: func(t *testing.T, r *Reconciler, _ *mail.Mail, base *basestore.Store) error {
 				s := NewStore(base)
-				if _, err := s.ReconcileAgent("worker", goalNow); err != nil {
+				if _, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil {
 					return err
 				}
 				updateTask(t, s, "T-1", "status", "wait_customer")
@@ -432,7 +432,7 @@ func TestGoalDeliveryAllowedReadsLettersThroughTheCore(t *testing.T) {
 	ctx := context.Background()
 	allowed := func(now time.Time) bool {
 		t.Helper()
-		ok, err := s.GoalDeliveryAllowed(ctx, core, "worker", now)
+		ok, err := s.GoalDeliveryAllowed(ctx, core, testGoalView(t, s, "worker"), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -480,7 +480,7 @@ func TestGoalDeliveryAllowedReadsLettersThroughTheCore(t *testing.T) {
 		t.Fatal("the cooldown does not run from the newest Goal letter")
 	}
 	// A recorded delivery wins over the letters.
-	if err := s.MarkGoalDelivered("worker", sentAt.Add(time.Hour)); err != nil {
+	if err := s.MarkGoalDelivered(context.Background(), testGoalView(t, s, "worker"), sentAt.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if allowed(sentAt.Add(time.Hour+59*time.Second)) || !allowed(sentAt.Add(time.Hour+time.Minute)) {

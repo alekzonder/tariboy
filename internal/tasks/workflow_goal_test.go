@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -19,7 +20,8 @@ func TestHolderIsFreeOnceItsTaskWaitsInACustomerStatus(t *testing.T) {
 	db := tasks.ServiceDB(svc)
 	goals := taskgoal.NewStore(&basestore.Store{DB: db})
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	if goal, err := goals.ReconcileAgent("dev-1", now); err != nil || goal.TaskKey != task.Key {
+	view := modproto.AgentView{Name: "dev-1", Enabled: true, Image: "basic:latest", GoalEnabled: true, GoalWaitCustomerTimeoutS: 300, GoalDeliveryCooldownS: 60}
+	if goal, err := goals.ReconcileAgent(ctx, view, now); err != nil || goal.TaskKey != task.Key {
 		t.Fatalf("initial goal = %#v, %v", goal, err)
 	}
 	tasks.SetAgent(t, svc, "dev-2", `enabled = 0`)
@@ -34,13 +36,16 @@ func TestHolderIsFreeOnceItsTaskWaitsInACustomerStatus(t *testing.T) {
 	if _, err := svc.Advance(ctx, tasks.AgentActor("dev-1"), task.Key, tasks.AdvanceInput{Outcome: "ask"}); err != nil {
 		t.Fatal(err)
 	}
-	goal, err := goals.ReconcileAgent("dev-1", now)
+	goal, err := goals.ReconcileAgent(ctx, view, now)
 	if err != nil || goal.TaskKey != "" || goal.Waiting {
 		t.Fatalf("goal after customer handoff = %#v, %v; want released", goal, err)
 	}
-	current := tasks.AgentGoalTaskKey(t, db, "dev-1")
+	var current string
+	if err := db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'dev-1'`).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
 	if current != "" {
-		t.Fatalf("current_goal_task_key = %q; want cleared", current)
+		t.Fatalf("Tasks-owned current_task_key = %q; want cleared", current)
 	}
 	if n, err := svc.DispatchPending(ctx); err != nil || n != 1 {
 		t.Fatalf("dispatch = %d, %v; want 1", n, err)
