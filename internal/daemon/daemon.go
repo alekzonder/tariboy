@@ -117,6 +117,10 @@ type Options struct {
 	// Completed), with the agent and the iteration: a test holds the
 	// completion there, under the reader's lock and before its cursor save.
 	beforeIterationCompleted func(agent, iterationID string)
+	// beforeGoalReconcile, a test-only seam, runs before each full-scan
+	// Goal reconcile pass: a test holds the scans there so no pass can
+	// straddle an unsignaled task change.
+	beforeGoalReconcile func()
 	// beforeCustomerEvents, a test-only seam, runs before the customer
 	// follower starts, with its context: a test holds the follower there,
 	// so the adoption barrier stays closed and neither the publisher nor
