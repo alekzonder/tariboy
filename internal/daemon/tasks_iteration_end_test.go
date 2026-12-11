@@ -445,7 +445,8 @@ func TestAnIterationEndReachesTasksAsAnEvent(t *testing.T) {
 	// The Goal letter of the end is not held back by the delivery cooldown.
 	sp.steps = []spawnStep{{end: spawnDone, before: func(string) {
 		withStore(t, paths.New(base).DB(), func(st *store.Store) {
-			if _, err := st.DB.Exec(`UPDATE agents SET last_goal_delivery_at = '2000-01-01T00:00:00.000000000Z' WHERE name = 'worker'`); err != nil {
+			if _, err := st.DB.Exec(`INSERT INTO task_agent_goals(agent, last_delivery_at) VALUES ('worker', '2000-01-01T00:00:00.000000000Z')
+				ON CONFLICT(agent) DO UPDATE SET last_delivery_at = excluded.last_delivery_at`); err != nil {
 				t.Error(err)
 			}
 		})

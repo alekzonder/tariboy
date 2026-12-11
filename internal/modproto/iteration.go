@@ -32,6 +32,10 @@ type IterationPrepareRequest struct {
 	// DryRun marks a call of the prompt preview: no iteration and no
 	// letters, and the module changes nothing.
 	DryRun bool `json:"dry_run,omitempty"`
+	// AgentConfig is one core snapshot of the agent, loaded before the
+	// preparation. A dry run makes no core call of its own, so the preview
+	// supplies the same snapshot a real preparation carries.
+	AgentConfig AgentView `json:"agent_config"`
 	// Letters are the agent's open letters in render order. LettersKnown is
 	// false when the core could not read them and in a dry run.
 	Letters      []IterationLetter `json:"letters,omitempty"`

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"reflect"
 	"sort"
 	"testing"
 )
@@ -25,6 +26,23 @@ var agentKeyColumns = map[string]bool{"agent": true, "agent_name": true, "produc
 // TestAgentKeyedTablesAreRegistered fails when a migration adds a table keyed
 // by an agent that is neither in AgentTables, removed by ON DELETE CASCADE from
 // a registry table, nor exempt with a reason.
+// TestTaskAgentGoalsRegistration pins the embedded-stage ownership contract:
+// the rows are removed with the agent's core rows and backed up before schedules.
+func TestTaskAgentGoalsRegistration(t *testing.T) {
+	t.Parallel()
+	for _, at := range AgentTables {
+		if at.Name != "task_agent_goals" {
+			continue
+		}
+		want := AgentTable{Name: "task_agent_goals", Where: "agent = ?", AgentCol: "agent", OrderBy: "agent", Phase: PhaseCore, BackupOrder: 5}
+		if !reflect.DeepEqual(at, want) {
+			t.Fatalf("task_agent_goals registration = %+v; want %+v", at, want)
+		}
+		return
+	}
+	t.Fatal("task_agent_goals is missing from AgentTables")
+}
+
 func TestAgentKeyedTablesAreRegistered(t *testing.T) {
 	t.Parallel()
 	s := open(t)

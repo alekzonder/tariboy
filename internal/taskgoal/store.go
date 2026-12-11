@@ -23,6 +23,15 @@ type Goal struct {
 	Waiting  bool
 }
 
+// GoalState is the Tasks-owned Goal selection and its last delivery time.
+type GoalState struct {
+	Agent, CurrentTaskKey, LastDeliveryAt string
+}
+
+// ProjectionSink receives a committed agent whose core Goal projection needs
+// repair. Enqueue is always called after the owning transaction commits.
+type ProjectionSink interface{ Enqueue(agent string) }
+
 const goalTaskSelect = `
 SELECT t.id, t.task_key, t.queue_prefix, COALESCE(p.task_key, ''),
        t.position, t.priority, t.title, t.description, t.status, t.pull_request, t.author, t.customer,
@@ -45,9 +54,13 @@ FROM tasks t
 LEFT JOIN tasks p ON p.id = t.parent_id` + tasks.TaskWorkflowJoin + `
 `
 
-// Store reads and writes the agents' Goals. db is the write connection; read
-// is the store's read-only pool (basestore.Store.Reader), which Check uses.
-type Store struct{ db, read *sql.DB }
+// Store reads and writes Tasks-owned Goal rows. db is the write connection;
+// read is the store's read-only pool (basestore.Store.Reader). Agent settings
+// arrive as one core snapshot, never as a second agents-table read.
+type Store struct {
+	db, read   *sql.DB
+	projection ProjectionSink
+}
 
 // goalError is a Goal selection the agent must correct.
 func goalError(format string, args ...any) error {
@@ -56,55 +69,116 @@ func goalError(format string, args ...any) error {
 
 func NewStore(s *basestore.Store) *Store { return &Store{db: s.DB, read: s.Reader()} }
 
-// Check validates the selection Set would make and writes nothing: it
-// answers every refusal of Set, in the same order and with the same error.
-// It reads in a read-only transaction of the read pool, so it never waits
-// for the write connection.
-func (s *Store) Check(agent, key string, now time.Time) (tasks.Task, error) {
-	tx, err := s.read.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return tasks.Task{}, err
+// SetProjectionSink sets the asynchronous core-projection repair target. The
+// daemon sets it before starting workers; isolated Store tests may leave nil.
+func (s *Store) SetProjectionSink(sink ProjectionSink) { s.projection = sink }
+
+func (s *Store) enqueue(agent string) {
+	if s.projection != nil {
+		s.projection.Enqueue(agent)
 	}
-	defer tx.Rollback()
-	return checkGoal(tx, agent, key, now)
 }
 
-// Set selects an active task assigned to agent as its sticky Goal. It calls
-// nothing outside the database while its transaction is open.
-func (s *Store) Set(agent, key string, now time.Time) (tasks.Task, error) {
-	tx, err := s.db.Begin()
+func projectedGoalState(view modproto.AgentView) GoalState {
+	return GoalState{Agent: view.Name, CurrentTaskKey: view.CurrentGoalTaskKey, LastDeliveryAt: view.LastGoalDeliveryAt}
+}
+
+type goalQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// readGoalState returns the owned row. A missing row of an old archive is a
+// virtual projection only: reads never seed it, while ensureStateTx does on a
+// subsequent write. found distinguishes that fallback from an intentionally
+// empty owned row.
+func readGoalState(ctx context.Context, q goalQueryer, view modproto.AgentView) (state GoalState, found bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent = ?`, view.Name).
+		Scan(&state.CurrentTaskKey, &state.LastDeliveryAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return projectedGoalState(view), false, nil
+	}
+	state.Agent = view.Name
+	return state, err == nil, err
+}
+
+// ensureStateTx lazily seeds an old archive's missing row from its AgentView.
+// ON CONFLICT DO NOTHING is important: an existing empty row is authoritative
+// and must never be overwritten by a stale core projection.
+func ensureStateTx(ctx context.Context, tx *sql.Tx, view modproto.AgentView) error {
+	state := projectedGoalState(view)
+	_, err := tx.ExecContext(ctx, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at)
+		VALUES (?, ?, ?) ON CONFLICT(agent) DO NOTHING`, state.Agent, state.CurrentTaskKey, state.LastDeliveryAt)
+	return err
+}
+
+// EnsureGoalState lazily restores a missing owned row from the core snapshot.
+// It does not enqueue: ProjectionWorker.SyncAll projects the captured snapshot
+// itself after this seed.
+func (s *Store) EnsureGoalState(ctx context.Context, view modproto.AgentView) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Check validates the selection Set would make and writes nothing: it answers
+// every refusal of Set, in the same order and with the same error. It reads in
+// a read-only transaction of the read pool and never calls the core.
+func (s *Store) Check(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, err
 	}
 	defer tx.Rollback()
-
-	task, err := checkGoal(tx, agent, key, now)
+	state, _, err := readGoalState(ctx, tx, view)
 	if err != nil {
 		return tasks.Task{}, err
 	}
-	if _, err := tx.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name=?`, task.Key, agent); err != nil {
+	return checkGoal(tx, view, state, key, now)
+}
+
+// Set selects an active task assigned to the agent as its sticky Goal. Only
+// task_agent_goals changes; projection repair is enqueued after the commit.
+func (s *Store) Set(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	defer tx.Rollback()
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return tasks.Task{}, err
+	}
+	state, _, err := readGoalState(ctx, tx, view)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	task, err := checkGoal(tx, view, state, key, now)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET current_task_key = ? WHERE agent = ?`, task.Key, view.Name); err != nil {
 		return tasks.Task{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return tasks.Task{}, err
 	}
+	s.enqueue(view.Name)
 	return task, nil
 }
 
-// checkGoal reads in tx whether agent may select key as its Goal and answers
-// why not: the Goal is disabled, the task is not assigned to agent, it is not
-// an active goal, or another Goal is set. The same Goal again passes.
-func checkGoal(tx *sql.Tx, agent, key string, now time.Time) (tasks.Task, error) {
-	var enabled bool
-	var timeoutS int
-	var current string
-	if err := tx.QueryRow(`SELECT goal_enabled, goal_wait_customer_timeout_s, current_goal_task_key FROM agents WHERE name=?`, agent).Scan(&enabled, &timeoutS, &current); err != nil {
-		return tasks.Task{}, err
-	}
-	if !enabled {
+// checkGoal reads in tx whether the agent may select key as its Goal and
+// answers why not: Goal is disabled, the task is not assigned to the agent, it
+// is not an active goal, or another Goal is set. The same Goal again passes.
+func checkGoal(tx *sql.Tx, view modproto.AgentView, state GoalState, key string, now time.Time) (tasks.Task, error) {
+	if !view.GoalEnabled {
 		return tasks.Task{}, goalError("goal is disabled")
 	}
-	task, waitAt, err := readGoalTask(tx, strings.TrimSpace(key), agent)
+	task, waitAt, err := readGoalTask(tx, strings.TrimSpace(key), view.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tasks.Task{}, &tasks.Error{Status: http.StatusNotFound, Code: "not_found",
 			Msg: fmt.Sprintf("task %q not found", strings.TrimSpace(key))}
@@ -112,98 +186,111 @@ func checkGoal(tx *sql.Tx, agent, key string, now time.Time) (tasks.Task, error)
 	if err != nil {
 		return tasks.Task{}, err
 	}
-	valid, _, err := validGoal(task, waitAt, timeoutS, now)
+	valid, _, err := validGoal(task, waitAt, view.GoalWaitCustomerTimeoutS, now)
 	if err != nil {
 		return tasks.Task{}, err
 	}
 	if !valid {
 		return tasks.Task{}, goalError("task %s is not an active goal", task.Key)
 	}
-	if current != "" && current != task.Key {
-		return tasks.Task{}, goalError("goal is already set to %s", current)
+	if state.CurrentTaskKey != "" && state.CurrentTaskKey != task.Key {
+		return tasks.Task{}, goalError("goal is already set to %s", state.CurrentTaskKey)
 	}
 	return task, nil
 }
 
 // ReconcileAgent validates the agent's sticky goal and selects a replacement
-// when necessary. Selection and persistence share one transaction.
-func (s *Store) ReconcileAgent(agent string, now time.Time) (Goal, error) {
-	tx, err := s.db.Begin()
+// when necessary. Selection and Tasks-owned persistence share one transaction;
+// projection repair starts only after that transaction commits.
+func (s *Store) ReconcileAgent(ctx context.Context, view modproto.AgentView, now time.Time) (Goal, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Goal{}, err
 	}
 	defer tx.Rollback()
-
-	goal, _, err := reconcileAgent(tx, agent, now)
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return Goal{}, err
+	}
+	state, _, err := readGoalState(ctx, tx, view)
+	if err != nil {
+		return Goal{}, err
+	}
+	goal, _, err := reconcileAgent(tx, view, state, now, true)
 	if err != nil {
 		return Goal{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Goal{}, err
 	}
+	s.enqueue(view.Name)
 	return goal, nil
 }
 
 // Current reconciles the sticky selection and returns its authoritative task.
-func (s *Store) Current(agent string, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.db.Begin()
+func (s *Store) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
 	defer tx.Rollback()
-
-	goal, task, err := reconcileAgent(tx, agent, now)
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return tasks.Task{}, false, err
+	}
+	state, _, err := readGoalState(ctx, tx, view)
+	if err != nil {
+		return tasks.Task{}, false, err
+	}
+	goal, task, err := reconcileAgent(tx, view, state, now, true)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return tasks.Task{}, false, err
 	}
+	s.enqueue(view.Name)
 	return task, goal.TaskKey != "", nil
 }
 
-// Preview is Current without the commit: the Goal the next reconcile would
-// leave, with nothing written. The reconcile runs in a transaction that is
-// always rolled back.
-func (s *Store) Preview(agent string, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.db.Begin()
+// Preview is Current without a write or an enqueue: the Goal the next
+// reconcile would leave. It uses the read pool and a virtual AgentView row
+// only when the owned row is missing.
+func (s *Store) Preview(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
 	defer tx.Rollback()
-
-	goal, task, err := reconcileAgent(tx, agent, now)
+	state, _, err := readGoalState(ctx, tx, view)
+	if err != nil {
+		return tasks.Task{}, false, err
+	}
+	goal, task, err := reconcileAgent(tx, view, state, now, false)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
 	return task, goal.TaskKey != "", nil
 }
 
-// Candidate reads the task key for agent and reports whether the agent may
+// Candidate reads the task key for the agent and reports whether the agent may
 // work it as a Goal now, by the rules of Set. It changes nothing: the sticky
-// Goal stays as it is.
-func (s *Store) Candidate(agent, key string, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.db.Begin()
+// Goal stays as it is and no projection is enqueued.
+func (s *Store) Candidate(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, bool, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
 	defer tx.Rollback()
-	var enabled bool
-	var timeoutS int
-	if err := tx.QueryRow(`SELECT goal_enabled, goal_wait_customer_timeout_s FROM agents WHERE name=?`, agent).Scan(&enabled, &timeoutS); err != nil {
-		return tasks.Task{}, false, err
-	}
-	if !enabled {
+	if !view.GoalEnabled {
 		return tasks.Task{}, false, nil
 	}
-	task, waitAt, err := readGoalTask(tx, strings.TrimSpace(key), agent)
+	task, waitAt, err := readGoalTask(tx, strings.TrimSpace(key), view.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tasks.Task{}, false, nil
 	}
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
-	valid, _, err := validGoal(task, waitAt, timeoutS, now)
+	valid, _, err := validGoal(task, waitAt, view.GoalWaitCustomerTimeoutS, now)
 	if err != nil || !valid {
 		return tasks.Task{}, false, err
 	}
@@ -211,22 +298,20 @@ func (s *Store) Candidate(agent, key string, now time.Time) (tasks.Task, bool, e
 }
 
 // GoalDeliveryAllowed suppresses another goal wake while a Goal letter to the
-// agent is open (a dead one does not count) and until the agent's configured
-// cooldown has elapsed since the last one: last_goal_delivery_at, or without
-// it the newest Goal letter. The letters are read from the core through
-// mailroom after the agents row is read; nothing is held across the calls.
-func (s *Store) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, agent string, now time.Time) (bool, error) {
-	var cooldown int
-	var last string
-	if err := s.db.QueryRowContext(ctx, `SELECT goal_delivery_cooldown_s, last_goal_delivery_at FROM agents WHERE name=?`,
-		agent).Scan(&cooldown, &last); err != nil {
+// agent is open (a dead one does not count) and until the configured cooldown
+// has elapsed since the last one: the owned last_delivery_at, or without it
+// the newest Goal letter. The local read ends before the core mail calls.
+func (s *Store) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, view modproto.AgentView, now time.Time) (bool, error) {
+	state, _, err := readGoalState(ctx, s.read, view)
+	if err != nil {
 		return false, err
 	}
-	principal := "agent:" + agent
+	principal := "agent:" + view.Name
 	open, err := readGoalLetters(ctx, mailroom, modproto.MailLettersQuery{To: principal, Kinds: []string{KindGoal}, State: "open", Limit: 1})
 	if err != nil || len(open) > 0 {
 		return false, err
 	}
+	last := state.LastDeliveryAt
 	if last == "" {
 		newest, err := readGoalLetters(ctx, mailroom, modproto.MailLettersQuery{
 			To: principal, Kinds: []string{KindGoal}, State: "any", Newest: true, Limit: 1,
@@ -245,7 +330,7 @@ func (s *Store) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom
 	if err != nil {
 		return false, err
 	}
-	return !now.Before(at.Add(time.Duration(cooldown) * time.Second)), nil
+	return !now.Before(at.Add(time.Duration(view.GoalDeliveryCooldownS) * time.Second)), nil
 }
 
 // readGoalLetters is one bounded read of the agent's Goal letters from the core.
@@ -259,38 +344,51 @@ func readGoalLetters(ctx context.Context, mailroom tasks.Mailroom, q modproto.Ma
 	return letters, nil
 }
 
-func (s *Store) MarkGoalDelivered(agent string, now time.Time) error {
-	_, err := s.db.Exec(`UPDATE agents SET last_goal_delivery_at=? WHERE name=?`, basestore.FormatTime(now), agent)
-	return err
+func (s *Store) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := ensureStateTx(ctx, tx, view); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET last_delivery_at = ? WHERE agent = ?`, basestore.FormatTime(now), view.Name); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.enqueue(view.Name)
+	return nil
 }
 
-func reconcileAgent(tx *sql.Tx, agent string, now time.Time) (Goal, tasks.Task, error) {
-	var enabled, bare, goalEnabled bool
-	var timeoutS int
-	var current string
-	// The terminal-only bare image runs no iterations, so it never takes a Goal.
-	if err := tx.QueryRow(`SELECT enabled, image_ref = 'bare:latest', goal_enabled,
-		goal_wait_customer_timeout_s, current_goal_task_key
-		FROM agents WHERE name=?`, agent).Scan(&enabled, &bare, &goalEnabled, &timeoutS, &current); err != nil {
-		return Goal{}, tasks.Task{}, err
-	}
-	if !goalEnabled {
-		if _, err := tx.Exec(`UPDATE agents SET current_goal_task_key='' WHERE name=?`, agent); err != nil {
-			return Goal{}, tasks.Task{}, err
+// reconcileAgent computes one selection. When write is false it performs no
+// UPDATE at all, which is the dry-run contract of Preview.
+func reconcileAgent(tx *sql.Tx, view modproto.AgentView, state GoalState, now time.Time, write bool) (Goal, tasks.Task, error) {
+	if !view.GoalEnabled {
+		if write {
+			// Disable clears only the selection; the delivery timestamp remains.
+			if _, err := tx.Exec(`UPDATE task_agent_goals SET current_task_key = '' WHERE agent = ?`, view.Name); err != nil {
+				return Goal{}, tasks.Task{}, err
+			}
 		}
 		return Goal{}, tasks.Task{}, nil
 	}
-	if !enabled || bare {
+	// The terminal-only bare image and a stopped agent preserve a valid sticky
+	// key but select and receive nothing.
+	if !view.Enabled || view.Image == "bare:latest" {
 		return Goal{}, tasks.Task{}, nil
 	}
 
+	current := state.CurrentTaskKey
 	if current != "" {
-		task, waitAt, err := readGoalTask(tx, current, agent)
+		task, waitAt, err := readGoalTask(tx, current, view.Name)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Goal{}, tasks.Task{}, err
 		}
 		if err == nil {
-			valid, waiting, err := validGoal(task, waitAt, timeoutS, now)
+			valid, waiting, err := validGoal(task, waitAt, view.GoalWaitCustomerTimeoutS, now)
 			if err != nil {
 				return Goal{}, tasks.Task{}, err
 			}
@@ -301,13 +399,13 @@ func reconcileAgent(tx *sql.Tx, agent string, now time.Time) (Goal, tasks.Task, 
 					WHERE t.assignee='agent:' || ?
 					  AND t.status IN ('in_progress','open') AND t.priority < ?
 					  AND t.manual_block_reason = '' AND t.open_blockers = 0
-				)`, agent, task.Priority).Scan(&higherPriority)
+				)`, view.Name, task.Priority).Scan(&higherPriority)
 			}
 			if err != nil {
 				return Goal{}, tasks.Task{}, err
 			}
 			if valid && !higherPriority {
-				return Goal{Agent: agent, TaskKey: task.Key, Revision: task.Revision, Reason: "selected", Waiting: waiting}, task, nil
+				return Goal{Agent: view.Name, TaskKey: task.Key, Revision: task.Revision, Reason: "selected", Waiting: waiting}, task, nil
 			}
 		}
 	}
@@ -323,23 +421,25 @@ func reconcileAgent(tx *sql.Tx, agent string, now time.Time) (Goal, tasks.Task, 
 			ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
 			         CASE t.status WHEN 'in_progress' THEN 0 ELSE 1 END,
 			         t.created_at, t.task_key
-			LIMIT 1`, agent).Scan(&selected, &revision)
+			LIMIT 1`, view.Name).Scan(&selected, &revision)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Goal{}, tasks.Task{}, err
 	}
 
-	if _, err := tx.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name=?`, selected, agent); err != nil {
-		return Goal{}, tasks.Task{}, err
+	if write {
+		if _, err := tx.Exec(`UPDATE task_agent_goals SET current_task_key = ? WHERE agent = ?`, selected, view.Name); err != nil {
+			return Goal{}, tasks.Task{}, err
+		}
 	}
 	if selected == "" {
 		return Goal{}, tasks.Task{}, nil
 	}
 
-	task, _, err := readGoalTask(tx, selected, agent)
+	task, _, err := readGoalTask(tx, selected, view.Name)
 	if err != nil {
 		return Goal{}, tasks.Task{}, err
 	}
-	return Goal{Agent: agent, TaskKey: task.Key, Revision: task.Revision, Reason: "selected"}, task, nil
+	return Goal{Agent: view.Name, TaskKey: task.Key, Revision: task.Revision, Reason: "selected"}, task, nil
 }
 
 func readGoalTask(tx *sql.Tx, key, agent string) (tasks.Task, string, error) {

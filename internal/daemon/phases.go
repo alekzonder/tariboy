@@ -297,6 +297,9 @@ type taskParts struct {
 	publisher *tasknotify.Publisher
 	goal      *taskgoal.Reconciler
 	goalStore *taskgoal.Store
+	// goalProjection repairs the core's Goal projection after Tasks commits
+	// task_agent_goals; every Goal store write enqueues on it after commit.
+	goalProjection *taskgoal.ProjectionWorker
 	// mailroom is the tasks module's client of the module API the publisher,
 	// the Goal reconciler and the task service send, close and read mail
 	// through, and the task service registers its budgets as AI limits
@@ -375,8 +378,16 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	taskService.SetLedger(mailroom)
 	publisher.SetLimits(hookedLimits(taskService, proc.beforeLimitsSync))
 	taskService.SetOutboxSignal(publisher.Signal)
+	goalStore := taskgoal.NewStore(st)
+	// The worker reads agents and writes their Goal projection through the
+	// module API once startTasksModule binds the lateCore; until then its
+	// calls are unreachable and retried.
+	goalProjection := &taskgoal.ProjectionWorker{
+		Store: goalStore, Agents: mailroom, Project: mailroom.ProjectAgentField, Log: log,
+	}
+	goalStore.SetProjectionSink(goalProjection)
 	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: st, Mail: mailroom, Clock: time.Now, Log: log,
+		Store: st, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
 		Audit: func(a string) taskgoal.Recorder { return c.audit.For(a) },
 	})
 	// An intent the publisher ran may have closed a Goal letter an iteration
@@ -416,7 +427,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	return &taskParts{
 		service: taskService, hub: taskHub,
 		publisher: publisher,
-		goal:      goalReconciler, goalStore: taskgoal.NewStore(st), mailroom: mailroom,
+		goal:      goalReconciler, goalStore: goalStore, goalProjection: goalProjection, mailroom: mailroom,
 		dispatch:   workflowDispatch,
 		goalSignal: goalSignal, goalIterationCompleted: goalIterationCompleted,
 		images: imgStore, workflowImages: workflowImages, globalEnv: globalEnv,
@@ -945,6 +956,9 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	wg.Go(func() { followBudgetEvents(gctx, o, tk, log) })
 	wg.Go(func() { followIterationEvents(gctx, o, tk, log) })
 	wg.Go(func() { tk.goal.Run(gctx) })
+	if tk.goalProjection != nil {
+		wg.Go(func() { tk.goalProjection.Run(gctx) })
+	}
 	wg.Go(func() {
 		runWorkflowDispatcher(gctx, tk.service, tk.dispatch.C(), workflowDispatchInterval, log)
 	})

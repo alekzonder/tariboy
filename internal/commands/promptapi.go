@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/image"
@@ -116,7 +117,7 @@ func promptGet() registry.Command {
 			layers := promptLayers(man.Layers)
 			texts := previewTexts{mode: modproto.ModeRequest}
 			if a.ImageRef != image.BareRef.String() {
-				if texts, err = previewGoal(p.Ctx, c, a.Name); err != nil {
+				if texts, err = previewGoal(p.Ctx, c, a); err != nil {
 					return nil, err
 				}
 			}
@@ -191,13 +192,13 @@ type previewTexts struct {
 // iteration: the mode and the Goal text it would get, with nothing written.
 // Without a provider of the hook the iteration is a request iteration with
 // the core's texts.
-func previewGoal(ctx context.Context, c *registry.Ctx, agent string) (previewTexts, error) {
+func previewGoal(ctx context.Context, c *registry.Ctx, a agent.Agent) (previewTexts, error) {
 	request := previewTexts{mode: modproto.ModeRequest}
 	if c.PrepareIteration == nil {
 		return request, nil
 	}
 	resp, handled, err := c.PrepareIteration(ctx, modproto.IterationPrepareRequest{
-		Agent: agent, At: time.Now().UTC(), DryRun: true,
+		Agent: a.Name, At: time.Now().UTC(), DryRun: true, AgentConfig: a.ModuleView(),
 	})
 	if err != nil {
 		return previewTexts{}, err

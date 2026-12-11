@@ -53,6 +53,7 @@ var AgentTables = []AgentTable{
 	{Name: "secrets", Where: "agent = ?", AgentCol: "agent", OrderBy: "key", MaskCols: []string{"value"}, Phase: PhaseCore, BackupOrder: 4},
 	{Name: "agent_budgets", Where: "agent_name = ?", AgentCol: "agent_name", Phase: PhaseCore},
 	{Name: "agents", Where: "name = ?", AgentCol: "name", OrderBy: "name", Phase: PhaseCore, BackupOrder: 1},
+	{Name: "task_agent_goals", Where: "agent = ?", AgentCol: "agent", OrderBy: "agent", Phase: PhaseCore, BackupOrder: 5},
 	{Name: "schedules", Where: "agent = ?", AgentCol: "agent", OrderBy: "id", Phase: PhaseData, BackupOrder: 6},
 	// The scripts module owns the three script tables (store.LegacyModuleTables):
 	// it imports their rows once, and backs up and removes its own data. The

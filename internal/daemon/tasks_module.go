@@ -67,6 +67,12 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	events.Core = core
 	tk.iterationEvents = events
 	goalSet.Focus = core.SetIterationFocus
+	goalSet.Agents = core
+	// Projection repair captures each view/revision before this drain and
+	// never refreshes it afterwards (taskgoal.ProjectionWorker.Sync).
+	if tk.goalProjection != nil {
+		tk.goalProjection.BeforeSync = guardedDrain(events.Drain, proc.beforeDrain)
+	}
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -336,6 +342,34 @@ func (c *lateCore) AIUsageSum(ctx context.Context, label string, sets []modproto
 		return nil, err
 	}
 	return core.AIUsageSum(ctx, label, sets)
+}
+
+// Agent implements the narrow agent read of the Goal projection worker and
+// of GoalSetter.
+func (c *lateCore) Agent(ctx context.Context, name string) (modproto.AgentView, error) {
+	core, err := c.get()
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	return core.Agent(ctx, name)
+}
+
+// Agents implements the narrow agent list read of the Goal projection worker.
+func (c *lateCore) Agents(ctx context.Context) ([]modproto.AgentView, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.Agents(ctx)
+}
+
+// ProjectAgentField implements the Goal projection write of the worker.
+func (c *lateCore) ProjectAgentField(ctx context.Context, agent, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+	core, err := c.get()
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	return core.ProjectAgentField(ctx, agent, field, req)
 }
 
 // AIUsageByLabel implements tasks.Ledger.

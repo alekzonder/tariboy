@@ -95,6 +95,7 @@ var timeColumns = map[string][]string{
 	"script_result_outbox":         {"next_attempt_at", "published_at"},
 	"script_runs":                  {"created_at", "started_at", "finished_at"},
 	"scripts":                      {"created_at", "next_run_at"},
+	"task_agent_goals":             {"last_delivery_at"},
 	"task_agent_pools":             {"created_at", "updated_at"},
 	"task_artifacts":               {"created_at"},
 	"task_comments":                {"created_at", "updated_at"},

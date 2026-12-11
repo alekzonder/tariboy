@@ -138,6 +138,10 @@ func TestPromptPreviewAsksTheHookForADryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	provisionPromptImage(t, c, "dev", 2)
+	view, err := as.Get("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got []modproto.IterationPrepareRequest
 	c.PrepareIteration = func(_ context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
 		got = append(got, req)
@@ -156,6 +160,9 @@ func TestPromptPreviewAsksTheHookForADryRun(t *testing.T) {
 	req := got[0]
 	if req.Agent != "dev" || !req.DryRun || req.Iteration != "" || req.Letters != nil || req.LettersKnown || req.At.IsZero() {
 		t.Fatalf("request = %+v", req)
+	}
+	if req.AgentConfig != view.ModuleView() {
+		t.Fatalf("agent_config = %+v; want Agent.ModuleView %+v", req.AgentConfig, view.ModuleView())
 	}
 	if prompt := res.(AgentPromptPreview).Prompt; !strings.Contains(prompt, "HOOK GOAL") {
 		t.Fatalf("the hook's Goal slot is not rendered:\n%s", prompt)

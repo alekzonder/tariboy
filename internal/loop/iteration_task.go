@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -30,12 +31,13 @@ const maxPrepareLetters = 500
 // readPrepareInputs set. The call is bounded by prepareTimeout, by default
 // the same limit the host applies to the hook: the loop keeps its own bound
 // so it does not depend on the host's.
-func (r *ShimRunner) askPrepare(ctx context.Context, agentName, iterationID string, in *prepareInputs) error {
+func (r *ShimRunner) askPrepare(ctx context.Context, ag agent.Agent, iterationID string, in *prepareInputs) error {
 	if r.cfg.PrepareIteration == nil {
 		return nil
 	}
+	agentName := ag.Name
 	tidyMail(ctx, r.cfg.TidyMail, r.cfg.Logger, agentName)
-	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC()}
+	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC(), AgentConfig: ag.ModuleView()}
 	req.Letters, req.LettersKnown = r.prepareLetters(agentName)
 	timeout := r.prepareTimeout
 	if timeout <= 0 {

@@ -87,6 +87,9 @@ func TestMigrateLegacyKeysRewritesKeysAndKeepsOldOnesResolvable(t *testing.T) {
 		VALUES ('a', 'bare:latest', 'KEYS-17')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.db.Exec(`INSERT INTO task_agent_goals(agent, current_task_key) VALUES ('a', 'KEYS-17')`); err != nil {
+		t.Fatal(err)
+	}
 
 	now := func() time.Time { return time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC) }
 	if err := MigrateLegacyKeys(svc.db, now); err != nil {
@@ -108,11 +111,20 @@ func TestMigrateLegacyKeysRewritesKeysAndKeepsOldOnesResolvable(t *testing.T) {
 		t.Fatalf("old key resolved to %q, want %q", detail.Task.Key, migrated)
 	}
 	var goal string
-	if err := svc.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'a'`).Scan(&goal); err != nil {
+	if err := svc.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'a'`).Scan(&goal); err != nil {
 		t.Fatal(err)
 	}
 	if goal != migrated {
-		t.Fatalf("agent goal key = %q, want %q", goal, migrated)
+		t.Fatalf("Tasks-owned goal key = %q, want %q", goal, migrated)
+	}
+	// The core's field is only a projection. MigrateLegacyKeys performs no
+	// network; ProjectionWorker repairs it from the Tasks-owned row later.
+	var projected string
+	if err := svc.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'a'`).Scan(&projected); err != nil {
+		t.Fatal(err)
+	}
+	if projected != "KEYS-17" {
+		t.Fatalf("core projection changed synchronously to %q; want legacy key left for Sync", projected)
 	}
 
 	// Idempotent: a second run has nothing left to rewrite.

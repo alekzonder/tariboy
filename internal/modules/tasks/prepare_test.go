@@ -332,11 +332,16 @@ func (e *prepareEnv) open(t *testing.T, l mail.Letter) bool {
 	return got.AnsweredAt == "" && got.DeadAt == ""
 }
 
+func prepareAgentView() modproto.AgentView {
+	return modproto.AgentView{Name: prepareAgent, Enabled: true, Image: "basic:latest", GoalEnabled: true,
+		GoalWaitCustomerTimeoutS: 300, GoalDeliveryCooldownS: 60}
+}
+
 // request is the iteration.prepare request of dev-1 with letters as its
 // open letters, in that order. The letters of these tests carry a string
 // data.task_key or none, so it is their focus key.
 func request(letters ...mail.Letter) modproto.IterationPrepareRequest {
-	req := modproto.IterationPrepareRequest{Agent: prepareAgent, Iteration: "it-1", At: prepareAt, LettersKnown: true}
+	req := modproto.IterationPrepareRequest{Agent: prepareAgent, Iteration: "it-1", At: prepareAt, LettersKnown: true, AgentConfig: prepareAgentView()}
 	for _, l := range letters {
 		key, _ := l.Data["task_key"].(string)
 		req.Letters = append(req.Letters, modproto.IterationLetter{ID: l.ID, Kind: l.Kind, From: l.From, FocusKey: key, Data: l.Data})
@@ -420,7 +425,7 @@ func TestPrepareFailsWhenTheGoalCannotBeRead(t *testing.T) {
 // failingCandidate is the Goal store whose Candidate fails.
 type failingCandidate struct{ GoalSource }
 
-func (failingCandidate) Candidate(string, string, time.Time) (tasks.Task, bool, error) {
+func (failingCandidate) Candidate(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, bool, error) {
 	return tasks.Task{}, false, errors.New("candidate read failed")
 }
 
@@ -449,22 +454,39 @@ func TestPrepareMakesALetterTaskOnlyWhenTheCandidateFails(t *testing.T) {
 // assigned to the agent is not selected as one by the reconcile.
 type emptyGoal struct{ GoalSource }
 
-func (emptyGoal) Current(string, time.Time) (tasks.Task, bool, error) {
+func (emptyGoal) Current(context.Context, modproto.AgentView, time.Time) (tasks.Task, bool, error) {
 	return tasks.Task{}, false, nil
 }
 
 // countingGoals counts the calls of Current.
+type countingProjection struct {
+	mu     sync.Mutex
+	agents []string
+}
+
+func (p *countingProjection) Enqueue(agent string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.agents = append(p.agents, agent)
+}
+
+func (p *countingProjection) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.agents)
+}
+
 type countingGoals struct {
 	GoalSource
 	mu      sync.Mutex
 	current int
 }
 
-func (g *countingGoals) Current(agent string, now time.Time) (tasks.Task, bool, error) {
+func (g *countingGoals) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
 	g.mu.Lock()
 	g.current++
 	g.mu.Unlock()
-	return g.GoalSource.Current(agent, now)
+	return g.GoalSource.Current(ctx, view, now)
 }
 
 // snapshot is the state a dry run must leave as it is: the agents row, the
@@ -474,6 +496,7 @@ func (e *prepareEnv) snapshot(t *testing.T) string {
 	var b strings.Builder
 	for _, q := range []string{
 		`SELECT name || ':' || current_goal_task_key FROM agents ORDER BY name`,
+		`SELECT agent || ':' || current_task_key || ':' || last_delivery_at FROM task_agent_goals ORDER BY agent`,
 		`SELECT id || ':' || answered_at || ':' || close_note FROM mail ORDER BY id`,
 		`SELECT COUNT(*) FROM task_events`,
 	} {
@@ -502,10 +525,12 @@ func TestPrepareDryRunWritesNothing(t *testing.T) {
 	e := newPrepareEnv(t)
 	staleLetterOf(t, e)
 	e.task(t, "FLEX-next", tasks.CreateTaskInput{Title: "next", Assignee: prepareAgent, Priority: tasks.PriorityP2})
-	if goal, _, err := e.goals.Current(prepareAgent, prepareAt); err != nil || goal.Key != "FLEX-goal" {
+	if goal, _, err := e.goals.Current(context.Background(), prepareAgentView(), prepareAt); err != nil || goal.Key != "FLEX-goal" {
 		t.Fatalf("Goal = %q, %v", goal.Key, err)
 	}
 	e.exec(t, `UPDATE tasks SET status = 'done' WHERE task_key = 'FLEX-goal'`)
+	projection := &countingProjection{}
+	e.goals.SetProjectionSink(projection)
 	before := e.snapshot(t)
 
 	goals := &countingGoals{GoalSource: e.goals}
@@ -513,7 +538,7 @@ func TestPrepareDryRunWritesNothing(t *testing.T) {
 	p.Goals = goals
 	drains := 0
 	p.Drain = func(context.Context) error { drains++; return nil }
-	dry, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: prepareAgent, At: prepareAt, DryRun: true})
+	dry, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: prepareAgent, At: prepareAt, DryRun: true, AgentConfig: prepareAgentView()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,8 +549,8 @@ func TestPrepareDryRunWritesNothing(t *testing.T) {
 		t.Fatalf("dry answer = %+v; want FLEX-next, no letters by focus, no labels", dry)
 	}
 	closes, reads := e.core.calls()
-	if goals.current != 0 || closes != 0 || reads != 0 {
-		t.Fatalf("Current calls %d, core closes %d, reads %d; want none", goals.current, closes, reads)
+	if goals.current != 0 || closes != 0 || reads != 0 || projection.count() != 0 {
+		t.Fatalf("Current calls %d, core closes %d, reads %d, enqueues %d; want none", goals.current, closes, reads, projection.count())
 	}
 	if after := e.snapshot(t); after != before {
 		t.Fatalf("the dry run wrote:\nbefore\n%s\nafter\n%s", before, after)
@@ -621,9 +646,9 @@ type orderedGoals struct {
 	o *callOrder
 }
 
-func (g orderedGoals) Current(agent string, now time.Time) (tasks.Task, bool, error) {
+func (g orderedGoals) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
 	g.o.add("current")
-	return g.GoalSource.Current(agent, now)
+	return g.GoalSource.Current(ctx, view, now)
 }
 
 // orderedTasks records the close of the stale letters of mail.tidy.

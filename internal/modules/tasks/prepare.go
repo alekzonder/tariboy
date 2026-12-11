@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,16 +13,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-// GoalSource reads an agent's Goal: *taskgoal.Store.
+// GoalSource reads an agent's Goal from one core AgentView snapshot:
+// *taskgoal.Store. It never reads the agents table itself.
 type GoalSource interface {
 	// Current reconciles the agent's Goal, commits the result and returns
 	// the Goal task.
-	Current(agent string, now time.Time) (tasks.Task, bool, error)
+	Current(context.Context, modproto.AgentView, time.Time) (tasks.Task, bool, error)
 	// Candidate reports whether the agent may work key as a Goal now; it
 	// writes nothing.
-	Candidate(agent, key string, now time.Time) (tasks.Task, bool, error)
-	// Preview is Current without the commit.
-	Preview(agent string, now time.Time) (tasks.Task, bool, error)
+	Candidate(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, bool, error)
+	// Preview is Current without the commit, a write or an enqueue.
+	Preview(context.Context, modproto.AgentView, time.Time) (tasks.Task, bool, error)
 }
 
 // PrepareTasks is the task service a Preparer reads tasks and closes stale
@@ -85,7 +87,7 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 	if !req.DryRun {
 		p.drain(ctx)
 	}
-	in, err := p.readGoal(req)
+	in, err := p.readGoal(ctx, req)
 	if err != nil {
 		return modproto.IterationPrepareResponse{}, err
 	}
@@ -156,15 +158,30 @@ func (p *Preparer) log() *slog.Logger {
 	return p.Log
 }
 
-// readGoal reads the agent's Goal: reconciled and committed, or in a dry run
-// previewed without a write. It is the focus until the letters choose
-// another.
-func (p *Preparer) readGoal(req modproto.IterationPrepareRequest) (prepared, error) {
-	read := p.Goals.Current
-	if req.DryRun {
-		read = p.Goals.Preview
+// agentViewFor returns the snapshot carried by req, named for req.Agent. A
+// snapshot of another agent is not a read of this agent at all.
+func agentViewFor(req modproto.IterationPrepareRequest) (modproto.AgentView, bool) {
+	view := req.AgentConfig
+	if view.Name == "" {
+		view.Name = req.Agent
 	}
-	goal, ok, err := read(req.Agent, req.At)
+	return view, view.Name == req.Agent
+}
+
+// readGoal reads the agent's Goal: reconciled and committed, or in a dry run
+// previewed without a write. It is the focus until the letters choose another.
+func (p *Preparer) readGoal(ctx context.Context, req modproto.IterationPrepareRequest) (prepared, error) {
+	view, ok := agentViewFor(req)
+	if !ok {
+		return prepared{}, fmt.Errorf("read current agent goal: %w", sql.ErrNoRows)
+	}
+	var goal tasks.Task
+	var err error
+	if req.DryRun {
+		goal, ok, err = p.Goals.Preview(ctx, view, req.At)
+	} else {
+		goal, ok, err = p.Goals.Current(ctx, view, req.At)
+	}
 	if err != nil {
 		return prepared{}, fmt.Errorf("read current agent goal: %w", err)
 	}
@@ -198,7 +215,14 @@ func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepare
 	if key == "" {
 		return
 	}
-	task, ok, err := p.Goals.Candidate(req.Agent, key, req.At)
+	view, viewOK := agentViewFor(req)
+	if !viewOK {
+		p.log().Warn("read letter task as a goal", "agent", req.Agent, "task", key, "err", sql.ErrNoRows)
+		in.goal, in.hasGoal = tasks.Task{}, false
+		in.letterTaskOnly = true
+		return
+	}
+	task, ok, err := p.Goals.Candidate(ctx, view, key, req.At)
 	if err != nil {
 		p.log().Warn("read letter task as a goal", "agent", req.Agent, "task", key, "err", err)
 	}

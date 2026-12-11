@@ -252,6 +252,12 @@ func TestPrepareHookRequestCarriesTheIterationAndItsLetters(t *testing.T) {
 	plain := f.send(mail.Letter{Body: "plain"})
 	notice := f.send(mail.Letter{From: "system:tasks", Kind: "task.assigned", Body: "assigned", Data: aboutTask("DEV-1")})
 	request := f.send(mail.Letter{Body: "answer me", NeedsReply: true, Data: aboutTask("DEV-2")})
+	f.ag.GoalEnabled = true
+	f.ag.GoalWaitCustomerTimeoutS = 123
+	f.ag.GoalDeliveryCooldownS = 45
+	f.ag.CurrentGoalTaskKey = "TASK-snapshot"
+	f.ag.LastGoalDeliveryAt = "2026-12-11T10:00:00.000000000Z"
+	f.ag.GoalConfigRevision = 7
 	f.prepared()
 
 	reqs := f.requests()
@@ -261,6 +267,9 @@ func TestPrepareHookRequestCarriesTheIterationAndItsLetters(t *testing.T) {
 	req := reqs[0]
 	if req.Agent != "alice" || req.Iteration != "alice-1" || !req.At.Equal(f.now) || req.DryRun || !req.LettersKnown {
 		t.Fatalf("request = %+v", req)
+	}
+	if req.AgentConfig != f.ag.ModuleView() {
+		t.Fatalf("agent_config = %+v; want the existing Agent.ModuleView %+v", req.AgentConfig, f.ag.ModuleView())
 	}
 	want := []modproto.IterationLetter{
 		{ID: request.ID, Kind: "message", From: "user:customer", FocusKey: "DEV-2", Data: aboutTask("DEV-2")},

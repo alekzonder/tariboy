@@ -413,6 +413,7 @@
       "secrets",
       "agent_budgets",
       "agents",
+      "task_agent_goals",
       "schedules",
       "ai_requests",
       "retention_policies",

@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -34,9 +35,14 @@ var (
 // GoalStore checks and stores an agent's Goal (taskgoal.Store).
 type GoalStore interface {
 	// Check validates the selection Set would make and writes nothing.
-	Check(agent, key string, now time.Time) (tasks.Task, error)
+	Check(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, error)
 	// Set selects an active task assigned to agent as its sticky Goal.
-	Set(agent, key string, now time.Time) (tasks.Task, error)
+	Set(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, error)
+}
+
+// goalAgentReader is the narrow single-agent core reader of GoalSetter.
+type goalAgentReader interface {
+	Agent(context.Context, string) (modproto.AgentView, error)
 }
 
 // GoalSetter selects a task as the Goal of an agent in the middle of its
@@ -48,6 +54,8 @@ type GoalSetter struct {
 	// Tasks reads the task as the agent and its ancestors as the customer.
 	Tasks nativeTaskReader
 	Goals GoalStore
+	// Agents loads the one core AgentView snapshot Check and Set share.
+	Agents goalAgentReader
 	// Focus is POST iterations/focus of the core (modkit.Client).
 	Focus func(context.Context, modproto.IterationFocusRequest) (modproto.IterationFocusResponse, error)
 	// Now is the clock of the checks; nil means time.Now.
@@ -74,7 +82,16 @@ func (g *GoalSetter) Select(ctx context.Context, agent, iteration, key string) (
 	log := g.log()
 	attribution.warnPartial(log, agent)
 	taskID := attribution.TaskID
-	if _, err := g.Goals.Check(agent, taskID, g.now()); err != nil {
+	if g.Agents == nil {
+		return GoalSetResult{}, fmt.Errorf("goal selection for %s: no agent reader configured", agent)
+	}
+	// One loaded snapshot serves Check, the focus call and Set: reloading
+	// between them could mix two Goal generations in one selection.
+	view, err := g.Agents.Agent(ctx, agent)
+	if err != nil {
+		return GoalSetResult{}, err
+	}
+	if _, err := g.Goals.Check(ctx, view, taskID, g.now()); err != nil {
 		return GoalSetResult{}, err
 	}
 	focus, err := g.Focus(ctx, modproto.IterationFocusRequest{
@@ -88,7 +105,7 @@ func (g *GoalSetter) Select(ctx context.Context, agent, iteration, key string) (
 		g.takeBack(ctx, agent, iteration, taskID, focus.Set)
 		return GoalSetResult{}, errLeaseTaken
 	}
-	if _, err := g.Goals.Set(agent, taskID, g.now()); err != nil {
+	if _, err := g.Goals.Set(ctx, view, taskID, g.now()); err != nil {
 		g.takeBack(ctx, agent, iteration, taskID, focus.Set)
 		return GoalSetResult{}, err
 	}
