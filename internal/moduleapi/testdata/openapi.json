@@ -194,24 +194,52 @@
       "AgentView": {
         "additionalProperties": false,
         "properties": {
+          "current_goal_task_key": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
+          },
+          "goal_delivery_cooldown_s": {
+            "type": "integer"
+          },
+          "goal_enabled": {
+            "type": "boolean"
+          },
+          "goal_wait_customer_timeout_s": {
+            "type": "integer"
           },
           "group": {
             "type": "string"
           },
+          "halted": {
+            "type": "boolean"
+          },
           "image": {
+            "type": "string"
+          },
+          "last_goal_delivery_at": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "policy_halted": {
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "enabled",
           "group",
-          "image"
+          "image",
+          "goal_enabled",
+          "goal_wait_customer_timeout_s",
+          "goal_delivery_cooldown_s",
+          "current_goal_task_key",
+          "last_goal_delivery_at",
+          "policy_halted",
+          "halted"
         ],
         "type": "object"
       },
@@ -254,6 +282,18 @@
         },
         "required": [
           "events"
+        ],
+        "type": "object"
+      },
+      "GroupView": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -351,6 +391,26 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "IterationView": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "ended_at"
+        ],
         "type": "object"
       },
       "Letter": {
@@ -855,6 +915,178 @@
         "x-permission": "agents.read"
       }
     },
+    "/api/module/v1/agents/{name}/iterations": {
+      "get": {
+        "operationId": "agents.iterations.recent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "items": {
+                        "$ref": "#/components/schemas/IterationView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List recent agent iterations",
+        "x-permission": "agents.read"
+      }
+    },
+    "/api/module/v1/agents/{name}/iterations/terminal": {
+      "get": {
+        "operationId": "agents.iterations.terminal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "items": {
+                        "$ref": "#/components/schemas/IterationView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List terminal agent iterations",
+        "x-permission": "agents.read"
+      }
+    },
     "/api/module/v1/agents/{name}/runtime": {
       "post": {
         "operationId": "agents.runtime",
@@ -1334,6 +1566,82 @@
         ],
         "summary": "Read the event log after a cursor",
         "x-permission": "events.read"
+      }
+    },
+    "/api/module/v1/groups": {
+      "get": {
+        "operationId": "groups.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "items": {
+                        "$ref": "#/components/schemas/GroupView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List stored groups",
+        "x-permission": "agents.read"
       }
     },
     "/api/module/v1/handover/{table}": {

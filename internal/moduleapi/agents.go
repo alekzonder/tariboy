@@ -6,6 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 )
@@ -46,36 +47,56 @@ func (a *API) getAgent(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	api.WriteOK(w, view)
 }
 
-// storeReader adapts the agent store to AgentReader.
-type storeReader struct{ store *agent.Store }
+// storeReader adapts the agent and group stores to AgentReader.
+type storeReader struct {
+	agents *agent.Store
+	groups *groups.Store
+}
 
-// NewStoreReader returns the AgentReader over the agent store. Group is
-// agent.Agent.Group and Image is agent.Agent.ImageRef.
-func NewStoreReader(s *agent.Store) AgentReader { return storeReader{store: s} }
-
-func viewOf(a agent.Agent) modproto.AgentView {
-	return modproto.AgentView{Name: a.Name, Enabled: a.Enabled, Group: a.Group, Image: a.ImageRef}
+// NewStoreReader returns the AgentReader over the agent and group stores.
+func NewStoreReader(agents *agent.Store, groups *groups.Store) AgentReader {
+	return storeReader{agents: agents, groups: groups}
 }
 
 func (s storeReader) ListAgents() ([]modproto.AgentView, error) {
-	list, err := s.store.List()
+	list, err := s.agents.List()
 	if err != nil {
 		return nil, err
 	}
 	views := make([]modproto.AgentView, 0, len(list))
 	for _, a := range list {
-		views = append(views, viewOf(a))
+		views = append(views, a.ModuleView())
 	}
 	return views, nil
 }
 
 func (s storeReader) GetAgent(name string) (modproto.AgentView, bool, error) {
-	a, err := s.store.Get(name)
+	a, err := s.agents.ModuleAgent(name)
 	if errors.Is(err, agent.ErrNotFound) {
 		return modproto.AgentView{}, false, nil
 	}
 	if err != nil {
 		return modproto.AgentView{}, false, err
 	}
-	return viewOf(a), true, nil
+	return a.ModuleView(), true, nil
+}
+
+func (s storeReader) ListGroups() ([]modproto.GroupView, error) {
+	list, err := s.groups.List()
+	if err != nil {
+		return nil, err
+	}
+	views := make([]modproto.GroupView, 0, len(list))
+	for _, group := range list {
+		views = append(views, modproto.GroupView{Name: group.Name})
+	}
+	return views, nil
+}
+
+func (s storeReader) RecentIterations(name string) ([]modproto.IterationView, error) {
+	return s.agents.RecentModuleIterations(name)
+}
+
+func (s storeReader) TerminalIterations(name string) ([]modproto.IterationView, error) {
+	return s.agents.TerminalModuleIterations(name)
 }

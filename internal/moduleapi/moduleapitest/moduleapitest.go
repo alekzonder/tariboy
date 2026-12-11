@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -36,6 +39,7 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 		t.Fatal(err)
 	}
 	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
+		Agents:    moduleapi.NewStoreReader(agent.NewStore(st), groups.NewStore(st, time.Now)),
 		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
@@ -72,7 +76,7 @@ func TasksIdentity() plugins.Identity {
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-			modproto.PermIterationFocus,
+			modproto.PermIterationFocus, modproto.PermAgentsRead,
 		},
 		AddressSchemes:    []string{"queue"},
 		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},

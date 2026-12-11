@@ -214,6 +214,7 @@ type coreParts struct {
 	st            *store.Store
 	metrics       *telemetry.Metrics
 	agents        *agent.Store
+	groups        *groups.Store
 	mail          *mail.Mail
 	hub           *events.Hub
 	audit         *audit.Registry
@@ -266,6 +267,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	}
 
 	as := agent.NewStore(st)
+	gs := groups.NewStore(st, time.Now)
 	customerLogin, err := resolveCustomerLogin(st)
 	if err != nil {
 		return nil, fmt.Errorf("resolve customer login: %w", err)
@@ -282,7 +284,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	mailbox.SetAuditHook(rec.Record)
 
 	return &coreParts{
-		st: st, metrics: metrics, agents: as, mail: mailbox, hub: hub, audit: auditReg,
+		st: st, metrics: metrics, agents: as, groups: gs, mail: mailbox, hub: hub, audit: auditReg,
 		rec: rec, customerLogin: customerLogin, assessments: assessment.New(st.DB, time.Now),
 		limits: ailimits.New(st), events: modevents.New(st),
 	}, nil
@@ -639,7 +641,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	log, p, st := proc.log, proc.paths, c.st
 	schedStore := schedule.NewStore(st, time.Now)
 	groupProv := groups.NewProvisioner(groups.ProvisionerConfig{
-		Groups:    groups.NewStore(st, time.Now),
+		Groups:    c.groups,
 		Agents:    c.agents,
 		GroupsDir: filepath.Join(p.Base, "groups"),
 		Clock:     time.Now,

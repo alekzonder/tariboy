@@ -71,6 +71,13 @@ func (fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
 	}
 	return modproto.AgentView{Name: "alice", Enabled: true, Group: "g", Image: "img"}, true, nil
 }
+func (fakeAgents) ListGroups() ([]modproto.GroupView, error) { return nil, nil }
+func (fakeAgents) RecentIterations(string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
+func (fakeAgents) TerminalIterations(string) ([]modproto.IterationView, error) {
+	return nil, nil
+}
 
 // coreFixture is a real moduleapi.API with a real event log behind a unix
 // socket, and a Client of it.

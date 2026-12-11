@@ -214,7 +214,7 @@ func manifest(version string) modproto.Manifest {
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-			modproto.PermIterationFocus,
+			modproto.PermIterationFocus, modproto.PermAgentsRead,
 		},
 		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged},
 		Capabilities: []string{capability, goalCapability},

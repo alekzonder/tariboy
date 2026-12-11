@@ -531,6 +531,17 @@ func (a *Agent) HaltReason() (kind, reason string) {
 	}
 }
 
+// ModuleView returns the narrow read-only agent projection served to modules.
+func (a Agent) ModuleView() modproto.AgentView {
+	haltKind, _ := a.HaltReason()
+	return modproto.AgentView{
+		Name: a.Name, Enabled: a.Enabled, Group: a.Group, Image: a.ImageRef,
+		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS,
+		GoalDeliveryCooldownS: a.GoalDeliveryCooldownS, CurrentGoalTaskKey: a.CurrentGoalTaskKey,
+		LastGoalDeliveryAt: a.LastGoalDeliveryAt, PolicyHalted: a.ErrorReason != "", Halted: haltKind != "",
+	}
+}
+
 // SetError halts an agent's loop with a reason: a non-empty error_reason keeps
 // the engine from launching iterations until Start clears it. error_reason is owned solely by
 // SetError/ClearError (Update never touches it, mirroring SetGroup).
@@ -641,6 +652,18 @@ func (s *Store) SetColor(name, color string) error {
 
 func (s *Store) Get(name string) (Agent, error) {
 	row := s.db.QueryRow(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
+		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
+		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
+		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
+		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, schedule_rrule,
+		mail_instant_senders
+		FROM agents WHERE name=?`, name)
+	return scanAgent(row)
+}
+
+// ModuleAgent reads one agent through the read pool for the module projection.
+func (s *Store) ModuleAgent(name string) (Agent, error) {
+	row := s.read.QueryRow(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
@@ -1126,6 +1149,42 @@ func (s *Store) GetIteration(agentName, id string) (Iteration, error) {
 
 func (s *Store) ListIterations(agentName string) ([]Iteration, error) {
 	return s.FindIterations(agentName, IterationFilter{})
+}
+
+// RecentModuleIterations returns at most 64 iterations of any status in
+// insertion order, newest first, through the read pool.
+func (s *Store) RecentModuleIterations(agentName string) ([]modproto.IterationView, error) {
+	rows, err := s.read.Query(`SELECT id, status, ended_at FROM iterations
+		WHERE agent=? ORDER BY rowid DESC LIMIT 64`, agentName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanModuleIterations(rows)
+}
+
+// TerminalModuleIterations returns at most 64 ended iterations by their end
+// time and then id, newest first, through the read pool.
+func (s *Store) TerminalModuleIterations(agentName string) ([]modproto.IterationView, error) {
+	rows, err := s.read.Query(`SELECT id, status, ended_at FROM iterations
+		WHERE agent=? AND ended_at <> '' ORDER BY ended_at DESC, id DESC LIMIT 64`, agentName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanModuleIterations(rows)
+}
+
+func scanModuleIterations(rows *sql.Rows) ([]modproto.IterationView, error) {
+	out := make([]modproto.IterationView, 0)
+	for rows.Next() {
+		var view modproto.IterationView
+		if err := rows.Scan(&view.ID, &view.Status, &view.EndedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, view)
+	}
+	return out, rows.Err()
 }
 
 // IterationTimes are the start times of an agent's running iteration and of

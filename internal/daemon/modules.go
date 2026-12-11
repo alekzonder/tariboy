@@ -54,7 +54,7 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Tokens:    pl.tokens,
 		Mail:      c.mail,
 		Addresses: c.mail,
-		Agents:    moduleapi.NewStoreReader(c.agents),
+		Agents:    moduleapi.NewStoreReader(c.agents, c.groups),
 		Runtime:   runtime,
 		Events:    mods.events,
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
