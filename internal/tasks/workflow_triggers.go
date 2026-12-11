@@ -137,7 +137,7 @@ func workflowTargetEligible(eventSequence, createdAfterSequence int64, activatio
 }
 
 func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, in CreateQueueWorkflowTriggerInput) (QueueWorkflowTrigger, error) {
-	actor, err := s.requireOperator(ctx, actor)
+	actor, err := s.requireOperator(actor)
 	if err != nil {
 		return QueueWorkflowTrigger{}, err
 	}
@@ -184,7 +184,7 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 }
 
 func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Actor, queue string) ([]QueueWorkflowTrigger, error) {
-	actor, err := s.requireOperator(ctx, actor)
+	actor, err := s.requireOperator(actor)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (s *WorkflowEngine) ListQueueWorkflowTriggers(ctx context.Context, actor Ac
 }
 
 func (s *WorkflowEngine) DeleteQueueWorkflowTrigger(ctx context.Context, actor Actor, queue string, id int64) error {
-	actor, err := s.requireOperator(ctx, actor)
+	actor, err := s.requireOperator(actor)
 	if err != nil {
 		return err
 	}
@@ -271,10 +271,8 @@ func timestampNotBefore(eventAt, createdAt string) bool {
 	return eventErr == nil && createdErr == nil && !eventTime.Before(createdTime)
 }
 
-func (c *core) requireOperator(ctx context.Context, actor Actor) (Actor, error) {
-	var err error
-	actor, err = c.actor(ctx, actor)
-	if err != nil {
+func (c *core) requireOperator(actor Actor) (Actor, error) {
+	if err := validateActor(actor); err != nil {
 		return Actor{}, err
 	}
 	if !actor.IsCustomer {

@@ -87,6 +87,7 @@ func newIntentFixture(t *testing.T) *intentFixture {
 	f := &intentFixture{st: storetest.Open(t), now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return f.now }
 	f.svc = tasks.NewService(f.st.DB, "customer", clock)
+	f.svc.SetAgentSource(storetest.AgentSource(f.st.Reader()))
 	f.mail = mail.New(f.st, clock, intentDirectory{})
 	f.room = &closeRoom{Mailroom: moduleapitest.NewCore(t, f.st, f.mail, moduleapitest.TasksIdentity())}
 	f.svc.SetMailroom(f.room)
@@ -276,6 +277,7 @@ func TestCloseIntentRunsOnceAcrossRestart(t *testing.T) {
 	f := newIntentFixture(t)
 	comment := f.answerOffline(t, f.svc)
 	restarted := tasks.NewService(f.st.DB, "customer", func() time.Time { return f.now })
+	restarted.SetAgentSource(storetest.AgentSource(f.st.Reader()))
 	restarted.SetMailroom(f.room)
 	if n := f.flush(t, restarted); n != 1 {
 		t.Fatalf("the restarted service ran %d; want 1", n)

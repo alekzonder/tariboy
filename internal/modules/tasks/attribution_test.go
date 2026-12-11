@@ -128,6 +128,7 @@ func TestResolveNativeTaskAttributionUsesRealServiceAuthorization(t *testing.T) 
 	service := tasks.NewService(state.DB, "customer", func() time.Time {
 		return time.Date(2026, 8, 3, 6, 0, 0, 0, time.UTC)
 	})
+	service.SetAgentSource(storetest.AgentSource(state.Reader()))
 	service.SetMailroom(newCoreMail(t, state, nil)) // a core that listens: no log of the queue addresses
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
@@ -167,6 +168,7 @@ func TestResolveNativeTaskAttributionRefusesAFormerHolderOnly(t *testing.T) {
 	service := tasks.NewService(state.DB, "customer", func() time.Time {
 		return time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
 	})
+	service.SetAgentSource(storetest.AgentSource(state.Reader()))
 	service.SetMailroom(newCoreMail(t, state, nil))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
@@ -223,6 +225,7 @@ func newCrossQueueGoal(t *testing.T, agentName string) crossQueueGoal {
 	service := tasks.NewService(state.DB, "customer", func() time.Time {
 		return time.Date(2026, 11, 2, 6, 0, 0, 0, time.UTC)
 	})
+	service.SetAgentSource(storetest.AgentSource(state.Reader()))
 	service.SetMailroom(newCoreMail(t, state, nil)) // a core that listens: no log of the queue addresses
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")

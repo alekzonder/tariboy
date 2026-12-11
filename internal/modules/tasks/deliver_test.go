@@ -40,7 +40,9 @@ func (positionRoom) AddMailAddress(context.Context, string) error { return nil }
 // answers an error, so the core delivers it again.
 func TestDeliverRouteAppliesATrigger(t *testing.T) {
 	t.Parallel()
-	svc := tasks.NewService(storetest.Open(t).DB, "customer", nil)
+	st := storetest.Open(t)
+	svc := tasks.NewService(st.DB, "customer", nil)
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	svc.SetMailroom(positionRoom{})
 	h := New(Config{Version: "0.200.0", Control: svc, Letters: svc}).Handler()
 	mustCall(t, h, "tasks.queue.create", map[string]any{"prefix": "OPS", "name": "Ops"})

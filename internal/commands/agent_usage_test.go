@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -18,6 +19,7 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
+	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	c.Tasks = taskService
 	queue, err := taskService.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{
 		Prefix: "USE", Name: "Usage",
@@ -115,6 +117,7 @@ func TestAgentUsageGroupsCrossQueueGoalByTaskAndRealRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
+	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	c.Tasks = taskService
 	customer := tasks.CustomerActor("customer")
 	for _, prefix := range []string{"ROOTQ", "WORKQ"} {

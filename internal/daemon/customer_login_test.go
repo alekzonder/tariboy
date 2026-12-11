@@ -19,6 +19,7 @@ func TestResolveCustomerLoginFixesLoginAndReconcilesExistingState(t *testing.T) 
 	base := t.TempDir()
 	st := storetest.OpenAt(t, filepath.Join(base, "tariboyd.db"))
 	service := tasks.NewService(st.DB, "olduser", time.Now)
+	service.SetAgentSource(storetest.AgentSource(st.Reader()))
 	actor := tasks.CustomerActor("olduser")
 	ctx := context.Background()
 	if _, err := service.CreateQueue(ctx, actor, tasks.CreateQueueInput{Prefix: "OLD", Name: "Old"}); err != nil {
@@ -67,6 +68,7 @@ func TestAdoptCustomerRewritesMail(t *testing.T) {
 	t.Parallel()
 	st := storetest.OpenAt(t, filepath.Join(t.TempDir(), "tariboyd.db"))
 	service := tasks.NewService(st.DB, "olduser", time.Now)
+	service.SetAgentSource(storetest.AgentSource(st.Reader()))
 	ctx := context.Background()
 	if _, err := service.CreateQueue(ctx, tasks.CustomerActor("olduser"), tasks.CreateQueueInput{Prefix: "OLD", Name: "Old"}); err != nil {
 		t.Fatal(err)

@@ -13,10 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
-func (c *core) requireCustomer(ctx context.Context, actor Actor) (Actor, error) {
-	var err error
-	actor, err = c.actor(ctx, actor)
-	if err != nil {
+func (c *core) requireCustomer(actor Actor) (Actor, error) {
+	if err := validateActor(actor); err != nil {
 		return Actor{}, err
 	}
 	if !actor.IsCustomer || actor.Principal != userPrincipal(c.customer) {
@@ -130,7 +128,7 @@ func queueOwners(ctx context.Context, q queryer, prefix string) ([]string, error
 }
 
 func (s *Admin) UpdateQueue(ctx context.Context, actor Actor, prefix string, in UpdateQueueInput) (Queue, error) {
-	actor, err := s.requireCustomer(ctx, actor)
+	actor, err := s.requireCustomer(actor)
 	if err != nil {
 		return Queue{}, err
 	}

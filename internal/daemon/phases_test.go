@@ -148,6 +148,7 @@ func TestBuildTasksClosesWaitsOnMissingPrincipals(t *testing.T) {
 	proc, c, _ := phaseCore(t, phaseOptions(t))
 	ctx := context.Background()
 	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
 	customer := tasks.CustomerActor(c.customerLogin)
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
 		t.Fatal(err)
@@ -190,6 +191,7 @@ func TestBuildTasksOrphanSnapshotWithoutCoreCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
 	customer := tasks.CustomerActor(c.customerLogin)
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
 		t.Fatal(err)
@@ -240,6 +242,57 @@ func TestBuildTasksOrphanSnapshotWithoutCoreCalls(t *testing.T) {
 		if want == "kept" && closed {
 			t.Fatalf("wait on %s closed; want open", principal)
 		}
+	}
+}
+
+// When the startup snapshot cannot be built, no wait closes at all: an
+// empty substitute snapshot would orphan every legitimate agent wait, so
+// the cleanup is skipped and retried at the next start.
+func TestBuildTasksSkipsOrphanCleanupWhenSnapshotFails(t *testing.T) {
+	t.Parallel()
+	proc, c, _ := phaseCore(t, phaseOptions(t))
+	ctx := context.Background()
+	if err := c.agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
+	customer := tasks.CustomerActor(c.customerLogin)
+	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "ORP", Title: "orphans"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := svc.AddComment(ctx, customer, task.Key, tasks.AddCommentInput{Body: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, principal := range []string{"agent:worker", "agent:ghost"} {
+		if _, err := c.st.DB.Exec(`
+			INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
+				requesting_comment_id, requested_at)
+			VALUES (?, ?, 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
+			task.ID, principal, comment.Comment.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The agent store behind the startup snapshot fails every read.
+	broken := storetest.Open(t)
+	if err := broken.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.agents = agent.NewStore(broken)
+	if _, err := buildTasks(ctx, proc, c); err != nil {
+		t.Fatal(err)
+	}
+	var open int
+	if err := c.st.DB.QueryRow(`SELECT COUNT(*) FROM task_waiting_for WHERE resolved_at = ''`).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != 2 {
+		t.Fatalf("open waits after a failed snapshot = %d; want 2 (nothing closed)", open)
 	}
 }
 

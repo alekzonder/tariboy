@@ -19,7 +19,7 @@ type RequeueInput struct {
 // queue's workflow like any new task, and closes the source as cancelled,
 // stopping its workflow. Customer only: an agent cannot stop a workflow.
 func (s *TaskService) RequeueTask(ctx context.Context, actor Actor, key string, in RequeueInput) (Task, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return Task{}, err
 	}

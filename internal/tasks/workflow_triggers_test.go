@@ -305,6 +305,7 @@ func TestQueueWorkflowTriggerIsOperatorOnlyAndPersistent(t *testing.T) {
 		t.Fatalf("listed = %#v, %v", listed, err)
 	}
 	restarted := NewService(svc.db, "customer", svc.clock)
+	withDBAgentSource(restarted)
 	recovered, err := restarted.ListQueueWorkflowTriggers(context.Background(), operator, "DEV")
 	if err != nil || len(recovered) != 1 || recovered[0].ID != created.ID {
 		t.Fatalf("restart recovery = %#v, %v", recovered, err)

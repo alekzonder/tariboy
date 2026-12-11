@@ -17,6 +17,7 @@ func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 	st := storetest.Open(t)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	seedAgent(t, svc, "worker", "")

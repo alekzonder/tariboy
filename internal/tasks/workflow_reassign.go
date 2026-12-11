@@ -18,7 +18,7 @@ import (
 // prefers when the task comes back to the pool. Reassigning to the
 // current holder changes nothing.
 func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key, name string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return Task{}, err
 	}
