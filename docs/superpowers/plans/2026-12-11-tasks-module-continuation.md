@@ -1,0 +1,173 @@
+# Tasks Module: Continuation After Pull Request 4b
+
+> **For agentic workers:** this is the programme roadmap, not an implementation
+> plan. Execute one pull request at a time from its own detailed plan. The
+> current implementation plan is
+> [`2026-12-11-tasks-module-pr5-agents.md`](2026-12-11-tasks-module-pr5-agents.md).
+
+**Goal:** finish stage 2 of the core/modules split: Native Tasks, Goal and
+workflow run in a separate `tariboy-module-tasks` process with their own
+database, while the daemon without them keeps running agents, iterations and
+mail.
+
+**Architecture:** preserve the customer's chosen approach: seams first, the
+process and data move last. Tasks remains embedded while each remaining direct
+call, import and SQL crossing becomes a platform mechanism. Split the former
+PR 6 into 6a/6b/6c for the same reason PR 4 was split: independent reviewable
+boundaries and a working, releasable `main` after every pull request.
+
+**Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md`, with the
+stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
+
+## Starting point
+
+- Stage 1 and its follow-ups are merged: #375 and #376.
+- Tasks PR 1, 2, 3, 4a and 4b are merged: #377, #378, #379, #380 and #381.
+- The base of this roadmap is `de2e3d77`, the rebase-merge of #381.
+- The boundary after PR 4b is 23 family imports, 17 core imports and 39 SQL
+  crossings.
+
+The branch for the next pull request is `tasks-module-agents`.
+
+## Programme rules
+
+1. The operator OpenAPI snapshot and generated UI types do not change in stage
+   2. The module API snapshot only grows.
+2. Existing HTTP paths, response shapes, error codes and texts, prompt bytes,
+   tool routes, letter senders and idempotency keys stay unchanged unless the
+   stage-2 design explicitly names the difference.
+3. Neither side calls through the module boundary while holding a database
+   transaction or the single writer connection. Core reads happen before a
+   transaction; projection writes happen after commit and are retried.
+4. The three boundary lists only shrink. A new exception requires a stated
+   reason and review approval.
+5. Every behaviour change starts with a focused failing test and ends with the
+   affected package tests. Run `make check` at large integration boundaries and
+   before final handoff; use isolated daemon state everywhere.
+6. No version bump, no merge commits and no attribution trailers. Rebase onto
+   `origin/main`; never merge `main` into the branch.
+
+## Stages
+
+### 0. Land PR 4b
+
+PR 4b (#381) is merged. Start every later branch from fresh `origin/main`, not
+from an older local checkout.
+
+### 1. PR 5 — agents, Goal state and iteration history
+
+Implement `2026-12-11-tasks-module-pr5-agents.md`.
+
+- Expand read-only agent, group and iteration projections through `agents.read`.
+- Add `agent_fields`, `agents.fields` and a static, ownership-checked field
+  projection route.
+- Move the current Goal key and last delivery time to Tasks-owned state; keep
+  the core columns as eventually repaired projections for the unchanged
+  operator responses.
+- Remove every Tasks-family SQL read or write of `agents`, `groups` and
+  `iterations`; production code already has no `daemon_config` crossing.
+- Move pool-based removal refusal to `agent.remove.check`.
+- Move customer-login adoption to `customer.renamed`, including startup
+  ordering and cursor-expiry recovery.
+
+Expected boundary: about 21 family imports, 17 core imports and **19 SQL
+crossings**. The import count is secondary; the SQL removal is mandatory.
+
+### 2. PR 6a — service routes, metrics and assessments
+
+- Add `api.service_routes` for core-to-module calls, not operator gateway
+  routes and not the stage-3 `modules.call:<name>` permission.
+- Move metrics, the task-facing part of assessments and task titles in Usage to
+  those routes.
+- Put shared data types into neutral contract packages.
+- Specify snapshot consistency and per-route degradation before coding:
+  metrics no longer has one cross-domain SQL snapshot, and assessment
+  validation is no longer atomic with its insert.
+
+Expected boundary: core imports **16**, SQL **7**.
+
+### 3. PR 6b — nightly maintenance and neutral Compose contracts
+
+- Add the multi-provider `maintenance.nightly` hook after a successful core
+  backup. Tasks deletes its rows and task directories and returns the existing
+  deletion counts.
+- Move queue/workflow DTOs and the parsing, naming and archive-verification
+  algorithms used by Compose into neutral contract packages.
+
+Expected boundary: core imports **12**, SQL **0**.
+
+### 4. PR 6c — workflow images and thin embedded registration
+
+- Move `workflow.*` and raw export/import routes to the manifest without
+  changing the operator contract.
+- Add `operations.write` with operation ownership, logs, results, events and
+  lifecycle semantics.
+- Resolve Store workflow sources without a module importing `internal/stores`.
+- Preserve long `wait: true` behaviour without turning it into a 30-second
+  gateway request.
+- Move the Tasks composition root and workers out of `internal/daemon`.
+- Remove `registry.TaskControl`, `Ctx.Tasks` and the old core handlers.
+
+Expected boundary: one core import, only the embedded registration, and SQL 0.
+
+### 5. PR 7 — process, module database and handover
+
+- Add `cmd/tariboy-module-tasks` and a module database with one writer and a
+  separate read-only pool in WAL mode.
+- Hand over topologically ordered legacy tables with the PR 0 compaction
+  guard, stable ids, aliases, cursors, outbox keys and no id reuse.
+- Pass task/workflow filesystem roots explicitly.
+- Distinguish handoff from stop and adopt running workflows by their state and
+  result files.
+- Gate iterations and readiness on handover, queue addresses and AI limits.
+  Register bundled modules before sweeping ownerless data and reserve shipped
+  names even with modules off.
+- Remove embedded Tasks, move the family under `internal/modules/tasks`, link
+  `ttasks` through `agent_bins` and declare `data.snapshot`.
+- Update build, self-update, Desktop packaging, remote installation and release
+  contracts. Run `make check`, `make full-check`, the applicable packaging
+  gates and disposable-host checks where available.
+
+Expected boundary: **0 / 0 / 0**.
+
+## Boundary ledger
+
+| After | Family imports | Core imports | SQL crossings |
+| --- | ---: | ---: | ---: |
+| PR 4b (current base) | 23 | 17 | 39 |
+| PR 5 | about 21 | 17 | 19 |
+| PR 6a | shrink only | 16 | 7 |
+| PR 6b | shrink only | 12 | 0 |
+| PR 6c | shrink only | 1 | 0 |
+| PR 7 | 0 | 0 | 0 |
+
+Intermediate import targets are estimates from the code map and must be
+confirmed by the detailed plan and tests. The final targets and every SQL
+reduction are mandatory.
+
+## Later programme stages
+
+| Stage | Scope | Planning rule |
+| --- | --- | --- |
+| 3 | Assessments and metrics as a module; module-to-module calls through `modules.call:<name>` | New design and plan after stage 2 |
+| 4 | Stores, registry, image-creator and image export/import | New design and plan |
+| 5 | Compose and onboarding | New design and plan |
+| 6 | Telegram on the module API instead of the operator socket | New design and plan |
+| 7 | Core code under `internal/core`, including the location of shared contract packages | New design and plan |
+
+The module frontend is a separate parallel track and is not part of this
+backend roadmap. The stage-2 UI remains in the common bundle and shows the
+existing missing-module errors.
+
+## Deferred findings, not hidden blockers
+
+The deferred PR 4b findings do not block this sequence. Their durable state
+(cursors, outboxes, delivery timestamps and iteration dedupe state) must move
+correctly in PR 7, but unrelated behaviour changes stay out of these PRs.
+Examples of independent follow-ups are non-string `task_key` handling, event
+wakeup fan-out, drain latency and Goal-attribution races.
+
+Two earlier decisions need an explicit PR 7 review: permanently rejected close
+intents currently retry forever, and address delivery uses one cursor per
+module rather than per address. Decide their final module-database behaviour in
+the PR 7 design instead of changing them opportunistically in PR 5 or PR 6.
