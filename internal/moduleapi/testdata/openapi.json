@@ -191,6 +191,26 @@
         ],
         "type": "object"
       },
+      "AgentFieldProjectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "goal_config_revision": {
+            "type": "integer"
+          },
+          "last_delivery_at": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "last_delivery_at",
+          "goal_config_revision"
+        ],
+        "type": "object"
+      },
       "AgentView": {
         "additionalProperties": false,
         "properties": {
@@ -199,6 +219,9 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "goal_config_revision": {
+            "type": "integer"
           },
           "goal_delivery_cooldown_s": {
             "type": "integer"
@@ -238,6 +261,7 @@
           "goal_delivery_cooldown_s",
           "current_goal_task_key",
           "last_goal_delivery_at",
+          "goal_config_revision",
           "policy_halted",
           "halted"
         ],
@@ -913,6 +937,107 @@
         ],
         "summary": "Get one agent",
         "x-permission": "agents.read"
+      }
+    },
+    "/api/module/v1/agents/{name}/fields/{field}": {
+      "put": {
+        "operationId": "agents.fields.project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentFieldProjectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AgentView"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Project a declared agent field",
+        "x-permission": "agents.fields"
       }
     },
     "/api/module/v1/agents/{name}/iterations": {

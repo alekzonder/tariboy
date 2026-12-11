@@ -208,14 +208,16 @@ func manifest(version string) modproto.Manifest {
 		// its tasks (ai.usage), and it reads the event of a request the AI
 		// proxy refused for a spent limit (events.read), to pause or block
 		// the task, and the events of an iteration's end and of an agent's
-		// change, to record the end and wake the Goal reconciler. An agent's
+		// change, to record the end and wake the Goal reconciler. agents.read
+		// covers the narrow agent, group and iteration projections. An agent's
 		// Goal selection in the middle of an iteration (the capability goal)
 		// sets the iteration's lease labels and focus key (iteration.focus).
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-			modproto.PermIterationFocus, modproto.PermAgentsRead,
+			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 		},
+		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
 		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged},
 		Capabilities: []string{capability, goalCapability},
 		Mail: modproto.MailV2{

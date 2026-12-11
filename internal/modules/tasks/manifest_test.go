@@ -44,6 +44,18 @@ func parsedManifest(t *testing.T) plugins.Manifest {
 	return m
 }
 
+func TestTasksManifestDeclaresExactlyTheGoalAgentField(t *testing.T) {
+	t.Parallel()
+	m := Manifest("0.200.0")
+	want := []string{modproto.AgentFieldCurrentGoalTaskKey}
+	if !slices.Equal(m.AgentFields, want) {
+		t.Fatalf("agent_fields = %v; want %v", m.AgentFields, want)
+	}
+	if !slices.Contains(m.Permissions, modproto.PermAgentsFields) {
+		t.Fatalf("permissions = %v; want %s", m.Permissions, modproto.PermAgentsFields)
+	}
+}
+
 // The groups are the ones the daemon registered for the task commands before
 // they moved to this module; tariboy help lists the tasks group from here.
 func TestManifestGroupsKeepTheDaemonSummaries(t *testing.T) {

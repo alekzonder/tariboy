@@ -138,6 +138,7 @@ type Manifest struct {
 	// rejected in a protocol 1 manifest. Their JSON names equal modproto's.
 	Requires     modproto.Requires    `json:"requires,omitzero"`
 	Permissions  []string             `json:"permissions,omitempty"`
+	AgentFields  []string             `json:"agent_fields,omitempty"`
 	Capabilities []string             `json:"capabilities,omitempty"`
 	API          modproto.API         `json:"api,omitzero"`
 	AgentBins    []modproto.AgentBin  `json:"agent_bins,omitempty"`

@@ -51,14 +51,15 @@ func TestTasksManifestMailKinds(t *testing.T) {
 // (ai.limits), reads the AI usage of its tasks (ai.usage), and reads the
 // event ai.limit.exhausted of a refused request, the end of each iteration
 // (iteration.finished) and the changes of agents (agent.changed)
-// (events.read). An agent's Goal selection in the middle of an iteration sets
+// (events.read). agents.read covers the narrow agent, group and iteration
+// projections. An agent's Goal selection in the middle of an iteration sets
 // the iteration's lease labels and focus key (iteration.focus).
 func TestTasksManifestMailPermissions(t *testing.T) {
 	t.Parallel()
 	m := Manifest("0.200.0")
 	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 		modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-		modproto.PermIterationFocus, modproto.PermAgentsRead}
+		modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}

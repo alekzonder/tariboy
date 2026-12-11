@@ -267,10 +267,21 @@ type AgentView struct {
 	CurrentGoalTaskKey string `json:"current_goal_task_key"`
 	// LastGoalDeliveryAt is the stored time of the last Goal delivery.
 	LastGoalDeliveryAt string `json:"last_goal_delivery_at"`
+	// GoalConfigRevision changes whenever Goal is enabled or disabled.
+	GoalConfigRevision uint64 `json:"goal_config_revision"`
 	// PolicyHalted reports an error-reason halt only.
 	PolicyHalted bool `json:"policy_halted"`
 	// Halted reports either an error-reason or an idle-limit halt.
 	Halted bool `json:"halted"`
+}
+
+// AgentFieldProjectionRequest is the body of PUT agents/{name}/fields/{field}.
+// For current_goal_task_key it is one complete Goal projection: every write
+// carries the key, its delivery time and the configuration revision it read.
+type AgentFieldProjectionRequest struct {
+	Value              string `json:"value"`
+	LastDeliveryAt     string `json:"last_delivery_at"`
+	GoalConfigRevision uint64 `json:"goal_config_revision"`
 }
 
 // GroupView is the narrow stored-group projection of the module API.

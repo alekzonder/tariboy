@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,6 +27,30 @@ func TestIdentityForModuleReadsManifest(t *testing.T) {
 		LegacyTables: []string{"scripts", "script_runs", "script_result_outbox"}}
 	if !reflect.DeepEqual(id, want) {
 		t.Fatalf("identity = %+v, want %+v", id, want)
+	}
+}
+
+func TestAgentFieldIdentityComesFromManifest(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	manifest := Manifest{
+		Name: "tasks", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh",
+		Permissions: []string{modproto.PermAgentsFields},
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+	}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id, err := identityFor(Record{Name: "tasks", Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(id.AgentFields, []string{modproto.AgentFieldCurrentGoalTaskKey}) {
+		t.Fatalf("identity agent fields = %v", id.AgentFields)
 	}
 }
 

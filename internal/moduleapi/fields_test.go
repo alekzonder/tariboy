@@ -1,0 +1,223 @@
+package moduleapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/groups"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+)
+
+func newAgentFieldAPI(t *testing.T) (*API, *agent.Store, map[string]string) {
+	t.Helper()
+	st := storetest.Open(t)
+	as := agent.NewStore(st)
+	tokens := plugins.NewTokenRegistry(nil)
+	ids := map[string]plugins.Identity{
+		"full": {
+			Name: "tasks", Protocol: modproto.ProtocolV2,
+			Permissions: []string{modproto.PermAgentsFields},
+			AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+		},
+		"read_only": {
+			Name: "reader", Protocol: modproto.ProtocolV2,
+			Permissions: []string{modproto.PermAgentsRead},
+			AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+		},
+		"undeclared": {
+			Name: "other", Protocol: modproto.ProtocolV2,
+			Permissions: []string{modproto.PermAgentsFields},
+		},
+	}
+	tokensByName := make(map[string]string, len(ids))
+	for name, id := range ids {
+		tok, err := tokens.Mint(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokensByName[name] = tok
+	}
+	a := New(Config{
+		Tokens: tokens,
+		Agents: NewStoreReader(as, groups.NewStore(st, time.Now)),
+		Fields: as,
+		Log:    quiet(),
+	})
+	return a, as, tokensByName
+}
+
+func agentFieldBody(t *testing.T, req modproto.AgentFieldProjectionRequest) string {
+	t.Helper()
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func projectField(a *API, token, name, field string, body string) *httptest.ResponseRecorder {
+	return call(a, http.MethodPut, "/api/module/v1/agents/"+url.PathEscape(name)+"/fields/"+url.PathEscape(field), token, body)
+}
+
+func TestAgentFieldProjectionRequiresPermissionAndDeclaredField(t *testing.T) {
+	t.Parallel()
+	a, as, tokens := newAgentFieldAPI(t)
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	body := agentFieldBody(t, modproto.AgentFieldProjectionRequest{GoalConfigRevision: 0})
+	for _, tc := range []struct {
+		name, token, field string
+		status             int
+		code               string
+	}{
+		{name: "agents read only", token: tokens["read_only"], field: modproto.AgentFieldCurrentGoalTaskKey, status: http.StatusForbidden, code: "forbidden"},
+		{name: "field not declared", token: tokens["undeclared"], field: modproto.AgentFieldCurrentGoalTaskKey, status: http.StatusForbidden, code: "forbidden"},
+		{name: "unknown field", token: tokens["full"], field: "goal_enabled", status: http.StatusNotFound, code: "not_found"},
+		{name: "hostile field", token: tokens["full"], field: "current_goal_task_key=?, goal_enabled=0", status: http.StatusNotFound, code: "not_found"},
+		{name: "missing agent", token: tokens["full"], field: modproto.AgentFieldCurrentGoalTaskKey, status: http.StatusNotFound, code: "not_found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agentName := "alice"
+			if tc.name == "missing agent" {
+				agentName = "ghost"
+			}
+			rr := projectField(a, tc.token, agentName, tc.field, body)
+			if rr.Code != tc.status || errCode(t, rr) != tc.code {
+				t.Fatalf("PUT = %d %s; want %d %s", rr.Code, rr.Body, tc.status, tc.code)
+			}
+		})
+	}
+	got, err := as.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GoalEnabled || got.CurrentGoalTaskKey != "" || got.LastGoalDeliveryAt != "" {
+		t.Fatalf("refused or hostile request changed agent: %+v", got)
+	}
+}
+
+func TestAgentFieldProjectionRevisionValidationAndPairRoundTrip(t *testing.T) {
+	t.Parallel()
+	a, as, tokens := newAgentFieldAPI(t)
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		firstDelivery  = "2026-12-11T10:00:00.123456789Z"
+		secondDelivery = "2026-12-11T11:00:00.987654321Z"
+	)
+	initial := modproto.AgentFieldProjectionRequest{
+		Value: "TASK-old", LastDeliveryAt: firstDelivery, GoalConfigRevision: 0,
+	}
+	rr := projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, initial))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("initial projection = %d %s", rr.Code, rr.Body)
+	}
+	var out struct {
+		Result modproto.AgentView `json:"result"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Result.CurrentGoalTaskKey != "TASK-old" || out.Result.LastGoalDeliveryAt != firstDelivery || out.Result.GoalConfigRevision != 0 {
+		t.Fatalf("initial response = %+v", out.Result)
+	}
+
+	badTime := initial
+	badTime.LastDeliveryAt = "2026-12-11T10:00:00Z"
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, badTime))
+	if rr.Code != http.StatusBadRequest || errCode(t, rr) != "bad_request" {
+		t.Fatalf("malformed delivery time = %d %s; want 400 bad_request", rr.Code, rr.Body)
+	}
+	stale := initial
+	stale.GoalConfigRevision = 1
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, stale))
+	if rr.Code != http.StatusConflict || errCode(t, rr) != "projection_conflict" {
+		t.Fatalf("stale revision = %d %s; want 409 projection_conflict", rr.Code, rr.Body)
+	}
+
+	current, err := as.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.GoalEnabled = false
+	if err := as.Update(current); err != nil {
+		t.Fatal(err)
+	}
+	disabled := initial
+	disabled.GoalConfigRevision = 1
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, disabled))
+	if rr.Code != http.StatusConflict || errCode(t, rr) != "goal_disabled" {
+		t.Fatalf("non-empty value while disabled = %d %s; want 409 goal_disabled", rr.Code, rr.Body)
+	}
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, initial))
+	if rr.Code != http.StatusConflict || errCode(t, rr) != "projection_conflict" {
+		t.Fatalf("old revision after disable = %d %s; want 409 projection_conflict", rr.Code, rr.Body)
+	}
+
+	clear := modproto.AgentFieldProjectionRequest{
+		Value: "", LastDeliveryAt: secondDelivery, GoalConfigRevision: 1,
+	}
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, clear))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("current empty clear = %d %s", rr.Code, rr.Body)
+	}
+	current, err = as.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.CurrentGoalTaskKey != "" || current.LastGoalDeliveryAt != secondDelivery || current.GoalConfigRevision != 1 {
+		t.Fatalf("stored empty clear = %+v", current)
+	}
+
+	current.GoalEnabled = true
+	if err := as.Update(current); err != nil {
+		t.Fatal(err)
+	}
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, initial))
+	if rr.Code != http.StatusConflict || errCode(t, rr) != "projection_conflict" {
+		t.Fatalf("old revision after re-enable = %d %s; want 409 projection_conflict", rr.Code, rr.Body)
+	}
+	latest := modproto.AgentFieldProjectionRequest{
+		Value: "TASK-new", LastDeliveryAt: firstDelivery, GoalConfigRevision: 2,
+	}
+	rr = projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, agentFieldBody(t, latest))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("current pair projection = %d %s", rr.Code, rr.Body)
+	}
+	current, err = as.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.CurrentGoalTaskKey != "TASK-new" || current.LastGoalDeliveryAt != firstDelivery || current.GoalConfigRevision != 2 {
+		t.Fatalf("round-trip projection = %+v", current)
+	}
+	view, err := as.ModuleAgent("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := view.ModuleView(); got.CurrentGoalTaskKey != "TASK-new" || got.LastGoalDeliveryAt != firstDelivery || got.GoalConfigRevision != 2 {
+		t.Fatalf("module view after projection = %+v", got)
+	}
+}
+
+func TestAgentFieldProjectionRejectsMalformedJSON(t *testing.T) {
+	t.Parallel()
+	a, as, tokens := newAgentFieldAPI(t)
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	rr := projectField(a, tokens["full"], "alice", modproto.AgentFieldCurrentGoalTaskKey, `{`)
+	if rr.Code != http.StatusBadRequest || errCode(t, rr) != "bad_json" || !strings.Contains(rr.Body.String(), "not valid JSON") {
+		t.Fatalf("malformed JSON = %d %s", rr.Code, rr.Body)
+	}
+}

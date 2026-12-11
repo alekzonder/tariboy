@@ -302,6 +302,10 @@ func (f *fakeCore) TerminalAgentIterations(context.Context, string) ([]modproto.
 	return nil, errors.New("fakeCore: TerminalAgentIterations is not used")
 }
 
+func (f *fakeCore) ProjectAgentField(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+	return modproto.AgentView{}, errors.New("fakeCore: ProjectAgentField is not used")
+}
+
 func (f *fakeCore) Runtime(_ context.Context, agent string, req modproto.RuntimeRequest) (modproto.RuntimeResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

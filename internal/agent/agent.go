@@ -37,6 +37,12 @@ func ValidateCwd(path string) error {
 
 var ErrNotFound = errors.New("not found")
 
+// ErrProjectionConflict rejects a write against an older Goal configuration.
+var ErrProjectionConflict = errors.New("projection_conflict")
+
+// ErrGoalDisabled rejects a non-empty Goal projection while Goal is disabled.
+var ErrGoalDisabled = errors.New("goal_disabled")
+
 var ErrInvalidGoalWaitCustomerTimeout = errors.New("invalid_goal_wait_customer_timeout")
 
 // ErrTimeoutNotExtendable means an iteration is not the live, unexpired,
@@ -74,6 +80,7 @@ type Agent struct {
 	GoalDeliveryCooldownS    int
 	LastGoalDeliveryAt       string
 	CurrentGoalTaskKey       string
+	GoalConfigRevision       uint64
 	// Enabled is the agent's one on/off switch. When false the agent is fully
 	// inert (no loop iterations, channels, interactive session, or boot
 	// reconcile). Owned by Update.
@@ -485,12 +492,14 @@ func updateAgent(db execer, a Agent) error {
 		on_timeout=?, on_error=?, user_prompt=?, env=?, plugins=?,
 		messages_batch=?, messages_max_queue=?, max_idle_iterations=?,
 		goal_enabled=?, goal_wait_customer_timeout_s=?, goal_delivery_cooldown_s=?, ai_stall_timeout_s=?,
+		goal_config_revision=goal_config_revision+CASE WHEN goal_enabled<>? THEN 1 ELSE 0 END,
 		current_goal_task_key=CASE WHEN ? THEN current_goal_task_key ELSE '' END WHERE name=?`,
 		a.Cwd, a.HarnessType, a.Model, a.Effort,
 		b2i(a.Interactive), b2i(a.Enabled), a.IntervalS, a.TimeoutS, a.HardTimeoutS,
 		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(plugins),
 		a.MessagesBatch, a.MessagesMaxQueue, a.MaxIdleIterations,
-		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS, b2i(a.GoalEnabled), a.Name)
+		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
+		b2i(a.GoalEnabled), b2i(a.GoalEnabled), a.Name)
 	if err != nil {
 		return err
 	}
@@ -503,6 +512,55 @@ func (s *Store) SetCurrentGoal(name, key string) error {
 		return err
 	}
 	return affected(res)
+}
+
+// ProjectAgentField writes one complete module-owned agent projection. The
+// current Goal arm updates its key and delivery time together, and its WHERE
+// clause rejects a stale configuration revision or a non-empty Goal while
+// disabled. No request value is used as a SQL identifier.
+func (s *Store) ProjectAgentField(name, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+	switch field {
+	case modproto.AgentFieldCurrentGoalTaskKey:
+		if req.LastDeliveryAt != "" {
+			if _, err := store.ParseTime(req.LastDeliveryAt); err != nil {
+				return modproto.AgentView{}, err
+			}
+		}
+		res, err := s.db.Exec(`UPDATE agents SET current_goal_task_key=?, last_goal_delivery_at=?
+			WHERE name=? AND goal_config_revision=? AND (goal_enabled=1 OR ?='')`,
+			req.Value, req.LastDeliveryAt, name, req.GoalConfigRevision, req.Value)
+		if err != nil {
+			return modproto.AgentView{}, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return modproto.AgentView{}, err
+		}
+		if n == 1 {
+			a, err := s.Get(name)
+			if err != nil {
+				return modproto.AgentView{}, err
+			}
+			return a.ModuleView(), nil
+		}
+		var enabled, revision uint64
+		err = s.db.QueryRow(`SELECT goal_enabled, goal_config_revision FROM agents WHERE name=?`, name).Scan(&enabled, &revision)
+		if errors.Is(err, sql.ErrNoRows) {
+			return modproto.AgentView{}, ErrNotFound
+		}
+		if err != nil {
+			return modproto.AgentView{}, err
+		}
+		if revision != req.GoalConfigRevision {
+			return modproto.AgentView{}, ErrProjectionConflict
+		}
+		if enabled == 0 && req.Value != "" {
+			return modproto.AgentView{}, ErrGoalDisabled
+		}
+		return modproto.AgentView{}, ErrProjectionConflict
+	default:
+		return modproto.AgentView{}, fmt.Errorf("unknown agent field %q", field)
+	}
 }
 
 func (s *Store) SetImageIdentity(name, ref, digest string) error {
@@ -538,7 +596,8 @@ func (a Agent) ModuleView() modproto.AgentView {
 		Name: a.Name, Enabled: a.Enabled, Group: a.Group, Image: a.ImageRef,
 		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS,
 		GoalDeliveryCooldownS: a.GoalDeliveryCooldownS, CurrentGoalTaskKey: a.CurrentGoalTaskKey,
-		LastGoalDeliveryAt: a.LastGoalDeliveryAt, PolicyHalted: a.ErrorReason != "", Halted: haltKind != "",
+		LastGoalDeliveryAt: a.LastGoalDeliveryAt, GoalConfigRevision: a.GoalConfigRevision,
+		PolicyHalted: a.ErrorReason != "", Halted: haltKind != "",
 	}
 }
 
@@ -655,7 +714,7 @@ func (s *Store) Get(name string) (Agent, error) {
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, schedule_rrule,
+		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
 		mail_instant_senders
 		FROM agents WHERE name=?`, name)
 	return scanAgent(row)
@@ -667,7 +726,7 @@ func (s *Store) ModuleAgent(name string) (Agent, error) {
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, schedule_rrule,
+		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
 		mail_instant_senders
 		FROM agents WHERE name=?`, name)
 	return scanAgent(row)
@@ -678,7 +737,7 @@ func (s *Store) List() ([]Agent, error) {
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, schedule_rrule,
+		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
 		mail_instant_senders
 		FROM agents ORDER BY name`)
 	if err != nil {
@@ -854,7 +913,7 @@ func (s *Store) ListByGroup(group string) ([]Agent, error) {
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, schedule_rrule,
+		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
 		mail_instant_senders
 		FROM agents WHERE "group"=? ORDER BY name`, group)
 	if err != nil {
@@ -1319,7 +1378,7 @@ func scanAgent(row scanner) (Agent, error) {
 		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &plugins,
 		&a.MessagesBatch, &a.MessagesMaxQueue, &a.Group, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
 		&a.MaxIdleIterations, &goalEnabled, &a.GoalWaitCustomerTimeoutS, &a.GoalDeliveryCooldownS, &a.AIStallTimeoutS, &a.LastGoalDeliveryAt, &a.CurrentGoalTaskKey,
-		&a.ScheduleRRule, &instantSenders)
+		&a.GoalConfigRevision, &a.ScheduleRRule, &instantSenders)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}

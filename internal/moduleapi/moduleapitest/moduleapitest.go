@@ -38,8 +38,10 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 	if err != nil {
 		t.Fatal(err)
 	}
+	agents := agent.NewStore(st)
 	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
-		Agents:    moduleapi.NewStoreReader(agent.NewStore(st), groups.NewStore(st, time.Now)),
+		Agents:    moduleapi.NewStoreReader(agents, groups.NewStore(st, time.Now)),
+		Fields:    agents,
 		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
@@ -76,8 +78,9 @@ func TasksIdentity() plugins.Identity {
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-			modproto.PermIterationFocus, modproto.PermAgentsRead,
+			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 		},
+		AgentFields:       []string{modproto.AgentFieldCurrentGoalTaskKey},
 		AddressSchemes:    []string{"queue"},
 		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
 		LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
