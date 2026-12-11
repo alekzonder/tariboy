@@ -4,6 +4,9 @@
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
 > [`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md).
+> The complete programme handoff, including absolute host paths and the Task 2
+> resume procedure, is
+> [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
 
 **Goal:** finish stage 2 of the core/modules split: Native Tasks, Goal and
 workflow run in a separate `tariboy-module-tasks` process with their own
@@ -92,6 +95,10 @@ from the design in
   snapshot, and assessment validation is no longer atomic with its insert.
 
 Expected boundary: core imports **16**, SQL **7**.
+
+Progress paused by user request after Task 1: `1540dfc5` implemented and
+independently approved the generic manifest/SDK service routes. Resume from
+Task 2 (`gateway.CallService`); no PR has been opened.
 
 ### 3. PR 6b — nightly maintenance and neutral Compose contracts
 

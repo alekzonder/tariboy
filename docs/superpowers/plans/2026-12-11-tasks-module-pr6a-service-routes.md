@@ -78,11 +78,11 @@ func ServiceOf[Req, Resp any](name, summary string,
 
 `ServiceOf` derives request and result components through `apischema.ResultSchemas`, rejects conflicting component names, and serves the typed handler through the existing panic-safe `modkit.Error` envelope. `Module.Services []Service` feeds `FullManifest` sorted by name and `Handler` at `POST /services/<name>`. Empty service lists stay omitted.
 
-- [ ] **Step 1: Write failing manifest and SDK tests.** Cover a typed round trip; both schema `$ref`s and merged components; bad JSON as `400 bad_request`; handler status/code/message/details; panic as `500 internal`; sorted manifest parity; omitted empty list; external-module acceptance; protocol-1 rejection; duplicate names; invalid one-part/uppercase names; missing summary; and missing request/result `$ref`.
-- [ ] **Step 2: Verify RED.** Run `go test ./internal/modproto ./internal/modkit ./internal/plugins -run 'Service|Manifest' -count=1`; expect unknown types/fields and missing validation.
-- [ ] **Step 3: Implement declarations, validation and typed serving.** Reuse the `mail.kinds` name regexp. Add service routes to `hasV2Sections` and `validateV2API`; validate only per-manifest duplicates here. Use a 16 MiB service request limit and the existing `safely`/`WriteError` path.
-- [ ] **Step 4: Verify GREEN.** Re-run the same packages, then `go test ./internal/modproto ./internal/modkit ./internal/plugins ./internal/modules/scripts -count=1 -p 2`; existing script manifests and goldens must remain unchanged.
-- [ ] **Step 5: Commit.**
+- [x] **Step 1: Write failing manifest and SDK tests.** Cover a typed round trip; both schema `$ref`s and merged components; bad JSON as `400 bad_request`; handler status/code/message/details; panic as `500 internal`; sorted manifest parity; omitted empty list; external-module acceptance; protocol-1 rejection; duplicate names; invalid one-part/uppercase names; missing summary; and missing request/result `$ref`.
+- [x] **Step 2: Verify RED.** Run `go test ./internal/modproto ./internal/modkit ./internal/plugins -run 'Service|Manifest' -count=1`; expect unknown types/fields and missing validation.
+- [x] **Step 3: Implement declarations, validation and typed serving.** Reuse the `mail.kinds` name regexp. Add service routes to `hasV2Sections` and `validateV2API`; validate only per-manifest duplicates here. Use a 16 MiB service request limit and the existing `safely`/`WriteError` path.
+- [x] **Step 4: Verify GREEN.** Re-run the same packages, then `go test ./internal/modproto ./internal/modkit ./internal/plugins ./internal/modules/scripts -count=1 -p 2`; existing script manifests and goldens must remain unchanged.
+- [x] **Step 5: Commit.**
 
 ```bash
 git commit -F <<'EOF'
