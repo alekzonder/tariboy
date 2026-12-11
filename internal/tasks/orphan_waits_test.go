@@ -76,11 +76,27 @@ func (f orphanFixture) wait(t *testing.T, id int64) waitRow {
 	return row
 }
 
+// snapshot builds the explicit snapshot CloseOrphanWaits now takes, from
+// the fixture's agents and groups rows.
+func (f orphanFixture) snapshot(t *testing.T) AgentSnapshot {
+	t.Helper()
+	src := dbAgentSource{db: f.svc.db}
+	agents, err := src.Agents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := src.Groups(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewAgentSnapshot(agents, groups)
+}
+
 func (f orphanFixture) run(t *testing.T) (int, string) {
 	t.Helper()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, f.svc.customer, func() time.Time { return orphanStart }, log)
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.snapshot(t), nil, f.svc.customer, func() time.Time { return orphanStart }, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +126,7 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 	// question to it.
 	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
 	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, &mailRoom{m: m}, f.svc.customer,
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.snapshot(t), &mailRoom{m: m}, f.svc.customer,
 		func() time.Time { return orphanStart }, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +255,7 @@ func TestCloseOrphanWaitsIsIdempotent(t *testing.T) {
 	before := f.wait(t, id)
 	var buf bytes.Buffer
 	later := func() time.Time { return orphanStart.Add(time.Hour) }
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, "customer", later, slog.New(slog.NewTextHandler(&buf, nil)))
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.snapshot(t), nil, "customer", later, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +275,7 @@ func TestCloseOrphanWaitsKeepsUserWaitsWithoutCustomerLogin(t *testing.T) {
 	otherWait := f.insertWait(t, "user:bob")
 	agentWait := f.insertWait(t, "agent:worker")
 	var buf bytes.Buffer
-	n, err := CloseOrphanWaits(context.Background(), f.svc.db, nil, " ", func() time.Time { return orphanStart },
+	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.snapshot(t), nil, " ", func() time.Time { return orphanStart },
 		slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)

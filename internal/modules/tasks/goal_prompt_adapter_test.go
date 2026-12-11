@@ -45,6 +45,7 @@ func workflowGoalFixture(t *testing.T) (*tasks.Service, *workflowimage.Store, ta
 	st := storetest.Open(t)
 	svc := tasks.NewService(st.DB, "customer", func() time.Time { return time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC) })
 	svc.SetMailroom(newCoreMail(t, st, nil)) // a core that listens: no log of the queue addresses
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES ('dev-1', 'basic:latest', 'sha', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}

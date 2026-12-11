@@ -18,12 +18,17 @@ import (
 // prefers when the task comes back to the pool. Reassigning to the
 // current holder changes nothing.
 func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key, name string) (Task, error) {
-	if err := requireWorkflowOperator(actor); err != nil {
+	actor, err := s.requireWorkflowOperator(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	name = strings.TrimPrefix(strings.TrimSpace(name), "agent:")
 	if name == "" {
 		return Task{}, newError(http.StatusBadRequest, "invalid_agent", "reassign needs the name of an agent")
+	}
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return Task{}, err
 	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -35,7 +40,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	if err != nil {
 		return Task{}, err
 	}
-	status, err := reassignStatusTx(ctx, tx, task, manifest, name)
+	status, err := reassignStatusTx(ctx, tx, task, manifest, name, snap)
 	if err != nil {
 		return Task{}, err
 	}
@@ -94,7 +99,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 // reassignStatusTx returns the current status of task when name may take it
 // over: an open, unpaused pool status with no pending request, and a member of
 // its pool that can work by holderUnavailableCauseSQL.
-func reassignStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workflowimage.Manifest, name string) (workflowfile.Status, error) {
+func reassignStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workflowimage.Manifest, name string, snap AgentSnapshot) (workflowfile.Status, error) {
 	status, ok := taskStatus(manifest, task)
 	if !ok || status.Terminal || status.Owner.Kind != workflowfile.OwnerPool {
 		return workflowfile.Status{}, newError(http.StatusConflict, "invalid_status_owner",
@@ -112,6 +117,11 @@ func reassignStatusTx(ctx context.Context, tx *sql.Tx, task Task, manifest workf
 	if pending {
 		return workflowfile.Status{}, newError(http.StatusConflict, "transition_pending",
 			"a transition request of "+task.Key+" is still running")
+	}
+	if !snap.Exists(name) {
+		return workflowfile.Status{}, newError(http.StatusConflict, "agent_unavailable",
+			"agent "+name+" cannot take status "+status.ID+" of pool "+status.Owner.Pool+": "+causeDeleted).
+			WithData(map[string]any{"agent": name, "pool": status.Owner.Pool, "cause": causeDeleted})
 	}
 	var cause string
 	if err := tx.QueryRowContext(ctx, `

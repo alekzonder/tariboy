@@ -2,9 +2,11 @@ package commands
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -33,7 +35,8 @@ func (positionMailroom) AddMailAddress(context.Context, string) error { return n
 func (positionMailroom) MailPosition(context.Context) (int64, error) { return 0, nil }
 
 // withPosition sets a positionMailroom on svc and returns svc.
-func withPosition(svc *tasks.Service) *tasks.Service {
+func withPosition(svc *tasks.Service, db *sql.DB) *tasks.Service {
 	svc.SetMailroom(positionMailroom{})
+	svc.SetAgentSource(storetest.AgentSource(db))
 	return svc
 }

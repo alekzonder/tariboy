@@ -326,7 +326,7 @@ func taskWorkflowTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest) VALUES ('dev-a', 'basic:latest', 'digest')`); err != nil {
 		t.Fatal(err)
 	}
-	svc := withPosition(tasks.NewService(st.DB, "customer", time.Now))
+	svc := withPosition(tasks.NewService(st.DB, "customer", time.Now), st.DB)
 	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
 		t.Fatal(err)
 	}

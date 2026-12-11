@@ -56,6 +56,9 @@ func NormalizePullRequest(raw string) (string, error) {
 type Actor struct {
 	Principal  string
 	IsCustomer bool
+	// snapshot is the agent projection core.actor attached before any
+	// transaction; repository code reads its pure group value only.
+	snapshot *AgentSnapshot
 }
 
 // DefaultCustomerLogin is the customer principal every daemon uses unless an
@@ -475,13 +478,6 @@ func normalizeAssignee(value string) string {
 		return value
 	}
 	return agentPrincipal(value)
-}
-
-func validateActor(actor Actor) error {
-	if strings.TrimSpace(actor.Principal) == "" {
-		return newError(http.StatusForbidden, "forbidden", "actor identity is required")
-	}
-	return nil
 }
 
 func taskNotFound(key string) *Error {

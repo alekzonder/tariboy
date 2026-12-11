@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -54,6 +55,7 @@ func TestPromptPreviewShowsTheWorkflowGoalBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	svc.SetWorkflowResolver(func(string) (string, error) { return images.Resolve("demo", "latest") })
 	ctx, customer := context.Background(), tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "DEV", Name: "Development"}); err != nil {

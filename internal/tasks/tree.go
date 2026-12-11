@@ -10,7 +10,8 @@ import (
 )
 
 func (s *TaskService) MoveTask(ctx context.Context, actor Actor, key string, in MoveInput) (Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -280,7 +281,8 @@ func applySiblingOrder(ctx context.Context, tx *sql.Tx, queue string, parentID a
 }
 
 func (s *TaskService) Ready(ctx context.Context, actor Actor, filter ReadyFilter) ([]Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	return readyWith(ctx, s.db, actor, filter)
@@ -320,7 +322,8 @@ func readyWith(ctx context.Context, q queryer, actor Actor, filter ReadyFilter) 
 }
 
 func (s *TaskService) ClaimReady(ctx context.Context, actor Actor, filter ReadyFilter, idempotencyKey string) (Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	if actor.IsCustomer || !strings.HasPrefix(actor.Principal, "agent:") {

@@ -5,12 +5,15 @@
 package storetest
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -69,6 +72,53 @@ func Seed(t testing.TB, path string) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// DBAgentSource is an agent projection source over a test database: it
+// reads the agents and groups tables through the given pool, so a task
+// service under test can load its AgentSnapshot from the rows the test
+// seeded. Pass the store's read pool to mirror the production route.
+type DBAgentSource struct{ DB *sql.DB }
+
+// AgentSource returns the DBAgentSource over db.
+func AgentSource(db *sql.DB) DBAgentSource { return DBAgentSource{DB: db} }
+
+func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error) {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT name, enabled, "group", image_ref, goal_enabled, current_goal_task_key FROM agents ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []modproto.AgentView
+	for rows.Next() {
+		var v modproto.AgentView
+		var enabled, goalEnabled int
+		if err := rows.Scan(&v.Name, &enabled, &v.Group, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey); err != nil {
+			return nil, err
+		}
+		v.Enabled = enabled != 0
+		v.GoalEnabled = goalEnabled != 0
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s DBAgentSource) Groups(ctx context.Context) ([]modproto.GroupView, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT name FROM groups ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []modproto.GroupView
+	for rows.Next() {
+		var v modproto.GroupView
+		if err := rows.Scan(&v.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // Open returns a migrated database in a new temporary directory. It is closed

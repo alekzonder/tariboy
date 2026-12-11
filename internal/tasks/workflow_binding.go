@@ -24,14 +24,16 @@ type AgentPool struct {
 	UpdatedAt string   `json:"updated_at"`
 }
 
-func (s *WorkflowEngine) requireWorkflowAdmin(actor Actor) error {
-	if err := validateActor(actor); err != nil {
-		return err
+func (c *core) requireWorkflowAdmin(ctx context.Context, actor Actor) (Actor, error) {
+	var err error
+	actor, err = c.actor(ctx, actor)
+	if err != nil {
+		return Actor{}, err
 	}
-	if !actor.IsCustomer || actor.Principal != userPrincipal(s.customer) {
-		return newError(http.StatusForbidden, "forbidden", "only the daemon customer can administer workflows")
+	if !actor.IsCustomer || actor.Principal != userPrincipal(c.customer) {
+		return Actor{}, newError(http.StatusForbidden, "forbidden", "only the daemon customer can administer workflows")
 	}
-	return nil
+	return actor, nil
 }
 
 func (s *WorkflowEngine) RebindAgentPool(
@@ -43,7 +45,8 @@ func (s *WorkflowEngine) RebindAgentPool(
 	revision int64,
 	idempotencyKey string,
 ) (AgentPool, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return AgentPool{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -52,6 +55,10 @@ func (s *WorkflowEngine) RebindAgentPool(
 		return AgentPool{}, newError(http.StatusBadRequest, "missing_pool", "agent pool name is required")
 	}
 	agents = normalizePoolAgents(agents)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return AgentPool{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return AgentPool{}, err
@@ -67,7 +74,7 @@ func (s *WorkflowEngine) RebindAgentPool(
 	if err := requireQueueExists(ctx, tx, queue); err != nil {
 		return AgentPool{}, err
 	}
-	if err := requireAgentsExist(ctx, tx, agents); err != nil {
+	if err := requireAgentsExist(snap, agents); err != nil {
 		return AgentPool{}, err
 	}
 	if len(agents) == 0 {
@@ -162,7 +169,8 @@ func (s *WorkflowEngine) DeleteAgentPool(
 	revision int64,
 	idempotencyKey string,
 ) (AgentPoolDeleted, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return AgentPoolDeleted{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -245,7 +253,8 @@ func rebindPoolMembersTx(ctx context.Context, tx *sql.Tx, poolID int64, agents [
 }
 
 func (s *WorkflowEngine) GetAgentPool(ctx context.Context, actor Actor, queue, pool string) (AgentPool, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return AgentPool{}, err
 	}
 	item, found, err := agentPoolByName(ctx, s.db, strings.ToUpper(strings.TrimSpace(queue)), strings.TrimSpace(pool))
@@ -259,7 +268,8 @@ func (s *WorkflowEngine) GetAgentPool(ctx context.Context, actor Actor, queue, p
 }
 
 func (s *WorkflowEngine) ListAgentPools(ctx context.Context, actor Actor, queue string) ([]AgentPool, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -444,7 +454,8 @@ func workflowRefTag(ref string) string {
 // tag that are already bound changes nothing and keeps the revision. A binding
 // made by a tag follows it; see FollowQueueWorkflows.
 func (s *WorkflowEngine) SetQueueWorkflow(ctx context.Context, actor Actor, queue, ref string, revision int64) (QueueWorkflow, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return QueueWorkflow{}, err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -659,7 +670,8 @@ func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, 
 // ClearQueueWorkflow removes the binding of a queue. Tasks already created
 // keep the digest they are pinned to.
 func (s *WorkflowEngine) ClearQueueWorkflow(ctx context.Context, actor Actor, queue string, revision int64) error {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
@@ -706,7 +718,8 @@ func (s *WorkflowEngine) ClearQueueWorkflow(ctx context.Context, actor Actor, qu
 
 // GetQueueWorkflow returns the workflow image a queue is bound to.
 func (s *WorkflowEngine) GetQueueWorkflow(ctx context.Context, actor Actor, queue string) (QueueWorkflow, error) {
-	if err := s.requireWorkflowAdmin(actor); err != nil {
+	actor, err := s.requireWorkflowAdmin(ctx, actor)
+	if err != nil {
 		return QueueWorkflow{}, err
 	}
 	binding, bound, err := queueWorkflowTx(ctx, s.db, strings.ToUpper(strings.TrimSpace(queue)))
@@ -730,17 +743,13 @@ func requireQueueExists(ctx context.Context, q queryer, queue string) error {
 	return nil
 }
 
-func requireAgentsExist(ctx context.Context, q queryer, agents []string) error {
+func requireAgentsExist(snap AgentSnapshot, agents []string) error {
 	for _, agent := range agents {
-		var exists int
-		if err := q.QueryRowContext(ctx, `SELECT 1 FROM agents WHERE name = ?`, agent).Scan(&exists); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return &Error{
-					Status: http.StatusBadRequest, Code: "agent_not_found",
-					Msg: "agent pool member does not exist", Data: map[string]any{"agent": agent},
-				}
+		if !snap.Exists(agent) {
+			return &Error{
+				Status: http.StatusBadRequest, Code: "agent_not_found",
+				Msg: "agent pool member does not exist", Data: map[string]any{"agent": agent},
 			}
-			return err
 		}
 	}
 	return nil

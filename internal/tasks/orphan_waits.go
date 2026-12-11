@@ -36,7 +36,11 @@ type orphanWait struct {
 // not nil, runs the ones that name letters by id right after the commit, and
 // the notification worker runs the rest. The daemon passes nil, because it
 // runs this step before the module API listens.
-func CloseOrphanWaits(ctx context.Context, db *sql.DB, room Mailroom, customer string, now func() time.Time, log *slog.Logger) (int, error) {
+//
+// snap is the agent projection loaded before the transaction (at startup,
+// built directly from the core stores): existence is decided purely from
+// it, never from the agents table.
+func CloseOrphanWaits(ctx context.Context, db *sql.DB, snap AgentSnapshot, room Mailroom, customer string, now func() time.Time, log *slog.Logger) (int, error) {
 	customer = strings.TrimSpace(customer)
 	stamp := store.FormatTime(now())
 	ctx, eager := withEagerCloses(ctx)
@@ -45,7 +49,7 @@ func CloseOrphanWaits(ctx context.Context, db *sql.DB, room Mailroom, customer s
 		return 0, err
 	}
 	defer tx.Rollback()
-	orphans, err := findOrphanWaitsTx(ctx, tx, customer)
+	orphans, err := findOrphanWaitsTx(ctx, tx, snap, customer)
 	if err != nil {
 		return 0, err
 	}
@@ -66,7 +70,7 @@ func CloseOrphanWaits(ctx context.Context, db *sql.DB, room Mailroom, customer s
 	return len(orphans), nil
 }
 
-func findOrphanWaitsTx(ctx context.Context, tx *sql.Tx, customer string) ([]orphanWait, error) {
+func findOrphanWaitsTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, customer string) ([]orphanWait, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT w.id, w.task_id, t.task_key, w.expected_principal, w.requesting_principal
 		FROM task_waiting_for w JOIN tasks t ON t.id = w.task_id
@@ -90,11 +94,7 @@ func findOrphanWaitsTx(ctx context.Context, tx *sql.Tx, customer string) ([]orph
 	}
 	orphans := []orphanWait{}
 	for _, wait := range open {
-		reason, err := orphanReason(ctx, tx, customer, wait.principal)
-		if err != nil {
-			return nil, err
-		}
-		if reason != "" {
+		if reason := orphanReason(snap, customer, wait.principal); reason != "" {
 			wait.reason = reason
 			orphans = append(orphans, wait)
 		}
@@ -106,18 +106,17 @@ func findOrphanWaitsTx(ctx context.Context, tx *sql.Tx, customer string) ([]orph
 // The customer is checked first and existence before the name, so the
 // customer's login and a registered agent's name never close a wait even
 // when a mention cannot spell them.
-func orphanReason(ctx context.Context, q queryer, customer, principal string) (string, error) {
+func orphanReason(snap AgentSnapshot, customer, principal string) string {
 	if strings.HasPrefix(principal, "user:") && (customer == "" || principal == userPrincipal(customer)) {
-		return "", nil
+		return ""
 	}
-	exists, err := principalExists(ctx, q, customer, principal)
-	if err != nil || exists {
-		return "", err
+	if principalExistsSnapshot(snap, customer, principal) {
+		return ""
 	}
 	if !principalNameRE.MatchString(principal) {
-		return orphanReasonInvalidName, nil
+		return orphanReasonInvalidName
 	}
-	return orphanReasonNotFound, nil
+	return orphanReasonNotFound
 }
 
 func closeOrphanWaitsTx(ctx context.Context, tx *sql.Tx, orphans []orphanWait, now string) error {

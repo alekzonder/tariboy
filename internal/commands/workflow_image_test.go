@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 )
@@ -326,6 +327,7 @@ func TestWorkflowBuildMovesQueueBoundByTag(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
 	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	images := workflowImageStore(c)
 	svc.SetWorkflowResolver(func(ref string) (string, error) {
 		name, tag, _ := strings.Cut(ref, ":")

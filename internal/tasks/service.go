@@ -26,7 +26,8 @@ func newID(prefix string) string {
 }
 
 func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTaskInput) (Task, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	if strings.TrimSpace(in.Title) == "" {
@@ -375,7 +376,8 @@ func writeTaskIdempotency(
 }
 
 func (s *TaskService) GetTask(ctx context.Context, actor Actor, key string) (TaskDetail, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TaskDetail{}, err
 	}
 	task, err := taskByKey(ctx, s.db, strings.TrimSpace(key))
@@ -435,7 +437,8 @@ var listOrders = map[string]struct{ by, after string }{
 }
 
 func (s *TaskService) ListTasks(ctx context.Context, actor Actor, filter ListFilter) (TaskPage, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return TaskPage{}, err
 	}
 	plan, err := listFilterPlan(actor, filter)

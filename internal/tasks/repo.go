@@ -124,10 +124,7 @@ func visibleCTE(actor Actor) (string, []any) {
 			SELECT t.id, t.queue_prefix
 			FROM tasks t
 			WHERE t.group_name <> ''
-			  AND EXISTS (
-				SELECT 1 FROM agents ag
-				WHERE ag.name = ? AND ag."group" = t.group_name
-			)
+			  AND t.group_name = ?
 			UNION
 			SELECT child.id, child.queue_prefix
 			FROM tasks child
@@ -162,7 +159,7 @@ func visibleCTE(actor Actor) (string, []any) {
 		),
 		visible_access(id, access_rank) AS (
 			SELECT id, MAX(access_rank) FROM visible GROUP BY id
-		) `, []any{actor.Principal, actor.Principal, agent, agent, agent, actor.Principal, actor.Principal}
+		) `, []any{actor.Principal, actor.Principal, agent, agent, actor.actorGroup(), actor.Principal, actor.Principal}
 }
 
 // accessName names an access_rank of visible_access.

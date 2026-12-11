@@ -3,7 +3,6 @@ package tasks
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -23,12 +22,21 @@ var mentionRE = regexp.MustCompile(`@(` + principalPattern + `)`)
 var principalNameRE = regexp.MustCompile(`^` + principalPattern + `$`)
 
 func (s *TaskService) AddComment(ctx context.Context, actor Actor, key string, in AddCommentInput) (CommentResult, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return CommentResult{}, err
 	}
 	body := strings.TrimSpace(in.Body)
 	if body == "" {
 		return CommentResult{}, newError(http.StatusBadRequest, "missing_comment", "comment body is required")
+	}
+	snap := actor.snapshot
+	if snap == nil {
+		loaded, err := s.snapshot(ctx)
+		if err != nil {
+			return CommentResult{}, err
+		}
+		snap = &loaded
 	}
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -50,7 +58,7 @@ func (s *TaskService) AddComment(ctx context.Context, actor Actor, key string, i
 	if err := requireRespond(ctx, tx, actor, task); err != nil {
 		return CommentResult{}, err
 	}
-	mentions, err := s.commentMentionsTx(ctx, tx, body, in.askPrincipal)
+	mentions, err := s.commentMentions(*snap, body, in.askPrincipal)
 	if err != nil {
 		return CommentResult{}, err
 	}
@@ -278,18 +286,14 @@ func (s *TaskService) parseMentions(body string) []string {
 	return out
 }
 
-// commentMentionsTx returns the existing principals a comment asks: the
-// explicit question's principal first, then each existing principal the body
-// mentions. A missing explicit principal is an error; a missing mention is
-// plain text.
-func (s *TaskService) commentMentionsTx(ctx context.Context, tx *sql.Tx, body, ask string) ([]string, error) {
+// commentMentions returns the existing principals a comment asks, decided
+// purely from the snapshotted projection: the explicit question's principal
+// first, then each existing principal the body mentions. A missing explicit
+// principal is an error; a missing mention is plain text.
+func (s *TaskService) commentMentions(snap AgentSnapshot, body, ask string) ([]string, error) {
 	out := []string{}
 	if ask != "" {
-		exists, err := s.principalExistsTx(ctx, tx, ask)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
+		if !principalExistsSnapshot(snap, s.customer, ask) {
 			return nil, &Error{
 				Status: http.StatusBadRequest, Code: "principal_not_found",
 				Msg: "asked principal does not exist", Data: map[string]any{"principal": ask},
@@ -301,35 +305,11 @@ func (s *TaskService) commentMentionsTx(ctx context.Context, tx *sql.Tx, body, a
 		if principal == ask {
 			continue
 		}
-		exists, err := s.principalExistsTx(ctx, tx, principal)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
+		if principalExistsSnapshot(snap, s.customer, principal) {
 			out = append(out, principal)
 		}
 	}
 	return out, nil
-}
-
-// principalExistsTx reports whether an agent principal names a registered
-// agent, or a user principal names the customer.
-func (s *TaskService) principalExistsTx(ctx context.Context, tx *sql.Tx, principal string) (bool, error) {
-	return principalExists(ctx, tx, s.customer, principal)
-}
-
-// principalExists reports whether an agent principal names a registered
-// agent, or a user principal names customer.
-func principalExists(ctx context.Context, q queryer, customer, principal string) (bool, error) {
-	if name, ok := strings.CutPrefix(principal, "agent:"); ok {
-		var exists int
-		err := q.QueryRowContext(ctx, `SELECT 1 FROM agents WHERE name = ?`, name).Scan(&exists)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	return strings.HasPrefix(principal, "user:") && principal == userPrincipal(customer), nil
 }
 
 func upsertWait(

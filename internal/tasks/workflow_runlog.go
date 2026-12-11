@@ -80,7 +80,8 @@ func runLogInvalid(id int64) error {
 // only when it is exactly <base>/tasks/<KEY>/runs/<id>/run.log for this task
 // and run, with no symlink in it.
 func (s *RunService) ScriptRunLog(ctx context.Context, actor Actor, key string, id int64, maxBytes int) (string, bool, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return "", false, err
 	}
 	if maxBytes < 0 {

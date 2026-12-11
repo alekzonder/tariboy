@@ -162,7 +162,8 @@ func statusOwner(status workflowfile.Status) string {
 
 // GetWorkflow returns the workflow view of a task the actor may read.
 func (s *WorkflowEngine) GetWorkflow(ctx context.Context, actor Actor, key string) (WorkflowView, error) {
-	if err := validateActor(actor); err != nil {
+	actor, err := s.actor(ctx, actor)
+	if err != nil {
 		return WorkflowView{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

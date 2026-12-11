@@ -15,7 +15,8 @@ import (
 // a pending request, a pause, and the status's scripts end as a move ends
 // them; artifacts and pool holders stay. Customer only.
 func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, reason string) (Task, error) {
-	if err := requireWorkflowOperator(actor); err != nil {
+	actor, err := s.requireWorkflowOperator(ctx, actor)
+	if err != nil {
 		return Task{}, err
 	}
 	reason = strings.TrimSpace(reason)

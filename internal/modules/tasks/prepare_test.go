@@ -217,6 +217,7 @@ func newPrepareEnv(t testing.TB) *prepareEnv {
 	e.core = newCoreMail(t, st, clock)
 	e.mail = e.core.m
 	e.svc.SetMailroom(e.core)
+	e.svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	for _, name := range []string{prepareAgent, "dev-2"} {
 		if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES (?, 'basic:latest', 'sha', 1, 1)`, name); err != nil {
 			t.Fatal(err)
