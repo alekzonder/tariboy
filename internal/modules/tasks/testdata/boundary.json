@@ -42,8 +42,6 @@
     "internal/stores -> internal/workflowfile"
   ],
   "sql": [
-    "internal/agent/agent.go : task_agent_pool_members",
-    "internal/agent/agent.go : task_agent_pools",
     "internal/assessment/assessment.go : task_events",
     "internal/assessment/assessment.go : task_key_aliases",
     "internal/assessment/assessment.go : task_workflow_images",

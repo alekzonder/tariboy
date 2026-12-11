@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -131,6 +130,13 @@ type ManagerConfig struct {
 	// handled is false when no module provides the hook. An error is logged
 	// and the letters are counted as they are.
 	TidyMail func(ctx context.Context, agent string) (bool, error)
+	// RemoveCheck asks the modules whether an agent may be removed or purged
+	// (plugins.Host.CheckAgentRemoval): it is called after the agent is read
+	// and before its runtime is touched, for the remove and purge modes
+	// only. A refusal (Allow false) rejects the removal with its message; an
+	// error (a module is unavailable) rejects it unchanged. Nil skips the
+	// check.
+	RemoveCheck func(ctx context.Context, agent, mode string) (modproto.AgentRemoveCheckResponse, error)
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
 	PromptHint      func(mail.Letter) string
@@ -1332,10 +1338,18 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 		}
 		return err
 	}
-	if mode != store.RemoveModeKeep {
-		if err := m.checkNoPoolMemberships(name); err != nil {
+	if mode != store.RemoveModeKeep && m.cfg.RemoveCheck != nil {
+		resp, err := m.cfg.RemoveCheck(m.runtimes.baseContext(), name, string(mode))
+		if err != nil {
 			release()
 			return err
+		}
+		if !resp.Allow {
+			release()
+			if resp.Message != "" {
+				return errors.New(resp.Message)
+			}
+			return fmt.Errorf("removal of agent %s refused", name)
 		}
 	}
 	servers, err := m.runtimes.remove(name, ag.Enabled, force)
@@ -1401,26 +1415,6 @@ func (m *Manager) purgeLeftovers(name string, notFound error) error {
 		return notFound
 	}
 	return m.purgeAgent(name, l)
-}
-
-// checkNoPoolMemberships rejects a remove or purge of an agent that still belongs to a
-// task queue agent pool. The pool members table keeps ON DELETE RESTRICT so a
-// workflow pool never empties silently; checking first keeps the agent running
-// and names what the operator must change.
-func (m *Manager) checkNoPoolMemberships(name string) error {
-	pools, err := m.cfg.Store.PoolMemberships(name)
-	if err != nil {
-		return err
-	}
-	if len(pools) == 0 {
-		return nil
-	}
-	names := make([]string, len(pools))
-	for i, p := range pools {
-		names[i] = fmt.Sprintf("agent pool %s in queue %s", p.Pool, p.Queue)
-	}
-	return fmt.Errorf("agent %s is a member of %s; remove it from the pool in the queue settings, then delete the agent",
-		name, strings.Join(names, ", "))
 }
 
 // Reprovision re-unpacks image into an existing agent's rebuildable tree

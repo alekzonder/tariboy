@@ -20,6 +20,12 @@ func MailTidyHook(f func(context.Context, modproto.MailTidyRequest) (modproto.Ma
 	return typedHook(f)
 }
 
+// AgentRemoveCheckHook serves agent.remove.check with f. A body that does
+// not decode is answered 400 bad_request.
+func AgentRemoveCheckHook(f func(context.Context, modproto.AgentRemoveCheckRequest) (modproto.AgentRemoveCheckResponse, error)) HookFunc {
+	return typedHook(f)
+}
+
 // typedHook decodes the hook body into Req and calls f.
 func typedHook[Req, Resp any](f func(context.Context, Req) (Resp, error)) HookFunc {
 	return func(ctx context.Context, body json.RawMessage) (any, error) {

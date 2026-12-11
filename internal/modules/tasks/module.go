@@ -121,6 +121,9 @@ type Config struct {
 	// Prepare answers the hooks iteration.prepare and mail.tidy. Nil
 	// declares neither hook.
 	Prepare *Preparer
+	// RemoveCheck answers the hook agent.remove.check. Nil declares no
+	// such hook; it is composed independently of Prepare.
+	RemoveCheck *RemovalChecker
 	// GoalSet serves POST /tools/goal/set, an agent's Goal selection in the
 	// middle of its iteration. Nil makes the route answer 503
 	// module_unavailable.
@@ -149,13 +152,25 @@ func New(cfg Config) *Module {
 		Routes:   m.routes,
 		Deliver:  m.deliver,
 	}
+	hooks := map[string]modkit.HookFunc{}
 	if cfg.Prepare != nil {
-		m.Module.Hooks = map[string]modkit.HookFunc{
-			modproto.HookIterationPrepare: modkit.IterationPrepareHook(m.prepareIteration),
-			modproto.HookMailTidy:         modkit.MailTidyHook(m.tidyMail),
-		}
+		hooks[modproto.HookIterationPrepare] = modkit.IterationPrepareHook(m.prepareIteration)
+		hooks[modproto.HookMailTidy] = modkit.MailTidyHook(m.tidyMail)
+	}
+	if cfg.RemoveCheck != nil {
+		hooks[modproto.HookAgentRemoveCheck] = modkit.AgentRemoveCheckHook(m.checkAgentRemoval)
+	}
+	if len(hooks) > 0 {
+		m.Module.Hooks = hooks
 	}
 	return m
+}
+
+// checkAgentRemoval serves agent.remove.check; an error is answered with
+// its own text.
+func (m *Module) checkAgentRemoval(ctx context.Context, req modproto.AgentRemoveCheckRequest) (modproto.AgentRemoveCheckResponse, error) {
+	resp, err := m.cfg.RemoveCheck.Check(ctx, req)
+	return resp, hookError(err)
 }
 
 // prepareIteration serves iteration.prepare. An error is answered with its

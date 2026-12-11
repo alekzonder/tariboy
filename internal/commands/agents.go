@@ -855,6 +855,10 @@ func agentRm() registry.Command {
 				mode = store.RemoveModePurge
 			}
 			if err := c.Control.Remove(p.String("name"), p.Bool("force"), mode); err != nil {
+				var ue api.UserError
+				if errors.As(err, &ue) {
+					return nil, ue
+				}
 				return nil, api.UserError{Code: "rm_failed", Msg: err.Error()}
 			}
 			var modules []store.ModuleData

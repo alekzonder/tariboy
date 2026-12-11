@@ -27,6 +27,7 @@ type fakeControl struct {
 	stopped       string
 	removed       string
 	removeMode    store.RemoveMode
+	removeErr     error
 	reprovisioned string
 	reprovImage   string
 	itemsSent     []shim.KeyItem
@@ -58,7 +59,7 @@ func (f *fakeControl) Kill(string) error    { return nil }
 func (f *fakeControl) Remove(n string, _ bool, mode store.RemoveMode) error {
 	f.removed = n
 	f.removeMode = mode
-	return nil
+	return f.removeErr
 }
 func (f *fakeControl) Reprovision(n, img string) error {
 	f.reprovisioned = n
