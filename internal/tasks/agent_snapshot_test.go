@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -320,5 +321,117 @@ func TestSnapshotLoadsWhileWriterHeld(t *testing.T) {
 	if !snap.Exists("reader-agent") || snap.Group("reader-agent") != "dev-team" {
 		t.Fatalf("snapshot under held writer = exists %v group %q; want reader-agent/dev-team",
 			snap.Exists("reader-agent"), snap.Group("reader-agent"))
+	}
+}
+
+// errAgentSource fails every read and counts its calls.
+type errAgentSource struct {
+	err         error
+	agentsCalls int
+	groupsCalls int
+}
+
+func (f *errAgentSource) Agents(context.Context) ([]modproto.AgentView, error) {
+	f.agentsCalls++
+	return nil, f.err
+}
+
+func (f *errAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
+	f.groupsCalls++
+	return nil, f.err
+}
+
+func (f *errAgentSource) calls() int { return f.agentsCalls + f.groupsCalls }
+
+// A service with no agent source configured fails closed: explicit
+// consumers answer the configuration error instead of an empty registry,
+// and no transaction starts (nothing is written).
+func TestSnapshotNilSourceFailsClosed(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	svc := NewService(st.DB, "customer", nil)
+	seedAgent(t, svc, "worker", "")
+	ctx := context.Background()
+	customer := CustomerActor("customer")
+	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "NIL", Name: "Nil"}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "NIL", Title: "nil source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Principals(ctx, customer); !errors.Is(err, errNoAgentSource) {
+		t.Fatalf("Principals with no source = %v; want errNoAgentSource", err)
+	}
+	if _, err := svc.AddComment(ctx, customer, created.Key, AddCommentInput{Body: "ask @agent:worker"}); !errors.Is(err, errNoAgentSource) {
+		t.Fatalf("AddComment with no source = %v; want errNoAgentSource", err)
+	}
+	if _, err := svc.RebindAgentPool(ctx, customer, "NIL", "devs", []string{"worker"}, 0, "nil-pool"); !errors.Is(err, errNoAgentSource) {
+		t.Fatalf("RebindAgentPool with no source = %v; want errNoAgentSource (not agent_not_found)", err)
+	}
+	var comments, pools int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM task_comments`).Scan(&comments); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM task_agent_pools`).Scan(&pools); err != nil {
+		t.Fatal(err)
+	}
+	if comments != 0 || pools != 0 {
+		t.Fatalf("writes after nil-source failures: comments=%d pools=%d; want 0/0", comments, pools)
+	}
+}
+
+// The customer-only helpers authorize purely: a forbidden actor gets the
+// canonical 403 with zero source calls, even when the source is nil or
+// failing, and an empty principal gets the identity error.
+func TestRequireHelpersAuthorizePurely(t *testing.T) {
+	t.Parallel()
+	sources := map[string]agentSnapshotSource{
+		"nil":     nil,
+		"failing": &errAgentSource{err: errors.New("core down")},
+	}
+	for name, src := range sources {
+		t.Run(name, func(t *testing.T) {
+			svc := NewService(storetest.Open(t).DB, "customer", nil)
+			if src != nil {
+				svc.SetAgentSource(src)
+			}
+			calls := func() int {
+				if es, ok := src.(*errAgentSource); ok {
+					return es.calls()
+				}
+				return 0
+			}
+			agent := AgentActor("worker")
+			if _, err := svc.requireCustomer(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+				t.Fatalf("requireCustomer(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
+			}
+			if _, err := svc.requireWorkflowAdmin(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+				t.Fatalf("requireWorkflowAdmin(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
+			}
+			if _, err := svc.requireWorkflowOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+				t.Fatalf("requireWorkflowOperator(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
+			}
+			if _, err := svc.requireOperator(agent); ErrorCode(err) != "forbidden" || ErrorStatus(err) != 403 {
+				t.Fatalf("requireOperator(agent) = %v (%q/%d); want canonical 403 forbidden", err, ErrorCode(err), ErrorStatus(err))
+			}
+			if got := calls(); got != 0 {
+				t.Fatalf("source calls for forbidden actors = %d; want 0", got)
+			}
+			empty := Actor{}
+			if _, err := svc.requireCustomer(empty); err == nil || err.Error() != "actor identity is required" {
+				t.Fatalf("requireCustomer(empty) = %v; want actor identity is required", err)
+			}
+			if got := calls(); got != 0 {
+				t.Fatalf("source calls for empty actor = %d; want 0", got)
+			}
+			// The entry point agrees: a forbidden pool rebind loads nothing.
+			if _, err := svc.RebindAgentPool(context.Background(), agent, "DEV", "devs", []string{"worker"}, 0, "pure-pool"); ErrorCode(err) != "forbidden" {
+				t.Fatalf("RebindAgentPool(agent) = %v (%q); want forbidden", err, ErrorCode(err))
+			}
+			if got := calls(); got != 0 {
+				t.Fatalf("source calls for forbidden rebind = %d; want 0", got)
+			}
+		})
 	}
 }

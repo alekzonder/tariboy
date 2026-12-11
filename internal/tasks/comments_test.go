@@ -31,6 +31,7 @@ func TestAnswerSurvivesAFailedEagerClose(t *testing.T) {
 	st := storetest.Open(t)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
@@ -93,6 +94,7 @@ func TestAnswerWaitsForAHungEagerCloseOnlyItsBound(t *testing.T) {
 	st := storetest.Open(t)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
@@ -132,6 +134,7 @@ func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 	st := storetest.Open(t)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
@@ -583,6 +586,7 @@ func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 	st := storetest.Open(t)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	svc := NewService(st.DB, "customer", func() time.Time { return now })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {

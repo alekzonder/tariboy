@@ -2,7 +2,7 @@ package tasks
 
 import (
 	"context"
-	"net/http"
+	"errors"
 	"sort"
 	"strings"
 
@@ -120,8 +120,12 @@ func principalExistsSnapshot(snap AgentSnapshot, customer, principal string) boo
 	return strings.HasPrefix(principal, "user:") && principal == userPrincipal(customer)
 }
 
-// SetAgentSource sets the narrow agent read snapshots load from. A service
-// without one reads an empty snapshot (fail-closed visibility).
+// errNoAgentSource is the configuration error snapshot returns when no
+// agent source was installed: a wiring omission must never look like an
+// empty registry of agents.
+var errNoAgentSource = errors.New("tasks: no agent source configured")
+
+// SetAgentSource sets the narrow agent read snapshots load from.
 func (c *core) SetAgentSource(src agentSnapshotSource) { c.agentSource = src }
 
 // snapshot loads Agents and Groups once through the agent source. It is
@@ -129,7 +133,7 @@ func (c *core) SetAgentSource(src agentSnapshotSource) { c.agentSource = src }
 // from repository SQL helpers and never with the writer held.
 func (c *core) snapshot(ctx context.Context) (AgentSnapshot, error) {
 	if c.agentSource == nil {
-		return NewAgentSnapshot(nil, nil), nil
+		return AgentSnapshot{}, errNoAgentSource
 	}
 	agents, err := c.agentSource.Agents(ctx)
 	if err != nil {
@@ -146,8 +150,8 @@ func (c *core) snapshot(ctx context.Context) (AgentSnapshot, error) {
 // loaded now, before any transaction. A customer actor keeps full access
 // without a fetch. An actor already carrying a snapshot keeps it.
 func (c *core) actor(ctx context.Context, actor Actor) (Actor, error) {
-	if strings.TrimSpace(actor.Principal) == "" {
-		return Actor{}, newError(http.StatusForbidden, "forbidden", "actor identity is required")
+	if err := validateActor(actor); err != nil {
+		return Actor{}, err
 	}
 	if actor.IsCustomer || actor.snapshot != nil {
 		return actor, nil

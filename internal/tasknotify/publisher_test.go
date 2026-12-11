@@ -89,6 +89,7 @@ func newNotifyFixture(t *testing.T, dir notifyDirectory) *notifyFixture {
 	f := &notifyFixture{st: storetest.Open(t), now: time.Date(2026, 7, 31, 13, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
 	clock := func() time.Time { return f.now }
 	f.svc = tasks.NewService(f.st.DB, "customer", clock)
+	f.svc.SetAgentSource(storetest.AgentSource(f.st.Reader()))
 	f.mail = mail.New(f.st, clock, dir)
 	f.room = &recordingRoom{Mailroom: moduleapitest.NewCore(t, f.st, f.mail, moduleapitest.TasksIdentity())}
 	f.pub = New(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(f.logs, nil)))

@@ -155,6 +155,7 @@ func newGoalSetEnv(t *testing.T) *goalSetEnv {
 		t.Fatal(err)
 	}
 	svc := tasks.NewService(st.DB, "customer", func() time.Time { return goalSetNow })
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	svc.SetMailroom(newCoreMail(t, st, nil))
 	if _, err := svc.CreateQueue(context.Background(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "WQ", Name: "Work"}); err != nil {
 		t.Fatal(err)

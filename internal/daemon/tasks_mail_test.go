@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -144,6 +145,7 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	if _, err := svc.CreateTask(context.Background(), tasks.CustomerActor(tasks.DefaultCustomerLogin),
 		tasks.CreateTaskInput{Queue: "TN", Title: "second", Assignee: "worker"}); err != nil {
 		t.Fatal(err)
@@ -190,6 +192,7 @@ func TestAnswerOnTheTaskClosesTheLetterWhenItReturns(t *testing.T) {
 	}
 	defer st.Close()
 	svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
+	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	// A second connection to the daemon's database can meet SQLITE_BUSY while
 	// the daemon writes; the comment is idempotent, so it is repeated.
 	var askErr error

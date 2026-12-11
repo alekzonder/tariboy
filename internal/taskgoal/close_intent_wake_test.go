@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasknotify"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -50,6 +51,7 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	first := onlyGoalMessage(t, messageBus, "worker")
 
 	svc := tasks.NewService(base.DB, "customer", clock)
+	svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 	svc.SetMailroom(closeDownRoom{core})
 	seedTerminalIteration(t, base, "iter-1", "worker")
 	end := tasks.IterationEnd{Agent: "worker", IterationID: "iter-1", GoalTaskKey: "T-1",

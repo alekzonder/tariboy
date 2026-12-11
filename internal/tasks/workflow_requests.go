@@ -46,7 +46,7 @@ func (s *WorkflowEngine) Advance(ctx context.Context, actor Actor, key string, i
 // broken script or environment the customer may have fixed since, while a
 // rejection is the holder's to answer.
 func (s *WorkflowEngine) RetryTransitionRequest(ctx context.Context, actor Actor, key string, id int64) (TransitionRequest, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return TransitionRequest{}, err
 	}
@@ -350,7 +350,7 @@ func (s *WorkflowEngine) GetTransitionRequest(ctx context.Context, actor Actor, 
 
 // MoveWorkflow moves a task to any status without checks. Customer only.
 func (s *WorkflowEngine) MoveWorkflow(ctx context.Context, actor Actor, key, to, reason string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return Task{}, err
 	}
@@ -445,7 +445,7 @@ func recordOverrideResumeTx(ctx context.Context, tx *sql.Tx, task Task, actor Ac
 
 // CancelWorkflowTask closes a workflow task as cancelled. Customer only.
 func (s *WorkflowEngine) CancelWorkflowTask(ctx context.Context, actor Actor, key string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return Task{}, err
 	}
@@ -510,10 +510,8 @@ func cancelWorkflowTaskTx(ctx context.Context, tx *sql.Tx, actor Actor, task Tas
 
 // requireWorkflowOperator admits the customer and the operator, who act as the
 // customer; agents cannot override a workflow.
-func (c *core) requireWorkflowOperator(ctx context.Context, actor Actor) (Actor, error) {
-	var err error
-	actor, err = c.actor(ctx, actor)
-	if err != nil {
+func (c *core) requireWorkflowOperator(actor Actor) (Actor, error) {
+	if err := validateActor(actor); err != nil {
 		return Actor{}, err
 	}
 	if !actor.IsCustomer {

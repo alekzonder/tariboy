@@ -29,6 +29,7 @@ func newOrphanFixture(t *testing.T, customer string) orphanFixture {
 	t.Helper()
 	st := storetest.Open(t)
 	svc := NewService(st.DB, customer, func() time.Time { return orphanStart.Add(-time.Hour) })
+	withDBAgentSource(svc)
 	ctx := context.Background()
 	actor := CustomerActor(customer)
 	if _, err := svc.CreateQueue(ctx, actor, CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {

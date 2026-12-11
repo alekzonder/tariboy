@@ -341,6 +341,7 @@ func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 		s := NewStore(base)
 		seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 		svc := tasks.NewService(base.DB, "customer", func() time.Time { return goalNow })
+		svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 		actor := tasks.CustomerActor("customer")
 		if _, err := svc.CreateQueue(context.Background(), actor, tasks.CreateQueueInput{Prefix: "GOAL", Name: "Tasks"}); err != nil {
 			t.Fatal(err)
@@ -543,6 +544,7 @@ func TestRepeatedCustomerQuestionKeepsOldestWaitGraceBoundary(t *testing.T) {
 	now := askedAt
 	seedAgent(t, goals, "worker", askedAt.Add(-time.Hour))
 	svc := tasks.NewService(base.DB, "customer", func() time.Time { return now })
+	svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 	actor := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(context.Background(), actor, tasks.CreateQueueInput{Prefix: "GOAL", Name: "Tasks"}); err != nil {
 		t.Fatal(err)

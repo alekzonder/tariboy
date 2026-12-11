@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -24,6 +25,7 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since.Add(-time.Hour)
 	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
+	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
 	if _, err := taskService.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "ACT", Name: "Activity"}); err != nil {

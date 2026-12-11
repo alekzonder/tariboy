@@ -161,7 +161,7 @@ func quoteBlock(text string) string {
 // pool status, marks the holder released and dispatches the task again to
 // another member. Both reset the visit's counters and answer the pause wait.
 func (s *WorkflowEngine) ResumeWorkflow(ctx context.Context, actor Actor, key, decision string) (Task, error) {
-	actor, err := s.requireWorkflowOperator(ctx, actor)
+	actor, err := s.requireWorkflowOperator(actor)
 	if err != nil {
 		return Task{}, err
 	}

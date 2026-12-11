@@ -403,10 +403,11 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// letters on its first pass. No core call is made here.
 	orphanSnap, err := startupAgentSnapshot(c)
 	if err != nil {
-		log.Error("build startup agent snapshot", "err", err)
-		orphanSnap = tasks.NewAgentSnapshot(nil, nil)
-	}
-	if _, err := tasks.CloseOrphanWaits(ctx, st.DB, orphanSnap, nil, c.customerLogin, time.Now, log); err != nil {
+		// Without a snapshot nothing may close: an empty substitute would
+		// orphan every legitimate wait. Skip the cleanup; the next start
+		// retries it.
+		log.Error("build startup agent snapshot, skipping orphan wait cleanup", "err", err)
+	} else if _, err := tasks.CloseOrphanWaits(ctx, st.DB, orphanSnap, nil, c.customerLogin, time.Now, log); err != nil {
 		log.Error("close waits on missing principals", "err", err)
 	}
 	taskService := tasks.NewService(st.DB, c.customerLogin, time.Now)

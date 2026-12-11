@@ -480,6 +480,16 @@ func normalizeAssignee(value string) string {
 	return agentPrincipal(value)
 }
 
+// validateActor is the pure identity check: it loads nothing. The
+// customer-only require helpers authorize with it alone; agent-facing
+// operations go through core.actor, which validates and then snapshots.
+func validateActor(actor Actor) error {
+	if strings.TrimSpace(actor.Principal) == "" {
+		return newError(http.StatusForbidden, "forbidden", "actor identity is required")
+	}
+	return nil
+}
+
 func taskNotFound(key string) *Error {
 	return notFound("not_found", fmt.Sprintf("task %q not found", key))
 }
