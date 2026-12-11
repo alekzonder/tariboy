@@ -138,11 +138,14 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 }
 
 // newIterationEvents is the tasks module's reader of the events
-// iteration.finished and agent.changed, without its core client
+// iteration.finished, agent.changed and agent.config_changed, without its core client
 // (startTasksModule sets it): the end of an iteration is recorded, then the
 // Goal of the agent is reconciled and the workflow dispatcher woken; a change
 // of an agent, or a cursor the log moved past, wakes the Goal reconciler and
-// the dispatcher. Completed reconciles inline but never calls the module
+// the dispatcher; a Goal configuration transition resets the selection and
+// re-selects from current tasks. Prepare preloads each finished
+// iteration's Goal work before the application lock; its completion
+// reconciles inline under that lock but never calls the module
 // back: the Goal letter it sends reaches the core, and the core's wake of
 // the engine is a signal, so a drain of the next preparation waits for it
 // instead of running inside it. When the reconcile is slow, the drain returns
@@ -150,14 +153,71 @@ func followBudgetEvents(ctx context.Context, o Options, tk *taskParts, log *slog
 // the background under the reader's lifetime, the context of Run; Run, which
 // the "workers" step waits for, waits for it before it returns.
 func newIterationEvents(tk *taskParts, log *slog.Logger) *tasksmodule.IterationEvents {
-	return &tasksmodule.IterationEvents{
-		Cursor:    tk.service,
-		End:       tk.service.RecordIterationEnd,
-		Completed: tk.goalIterationCompleted,
-		Changed:   tk.goalSignal,
-		Resync:    tk.goalSignal,
-		Log:       log,
+	ev := &tasksmodule.IterationEvents{
+		Cursor:  tk.service,
+		End:     tk.service.RecordIterationEnd,
+		Changed: tk.goalSignal,
+		Resync:  tk.goalSignal,
+		Log:     log,
 	}
+	// Completed is the workflow dispatch wake of a finished iteration,
+	// after its reconcile. startTasksModule wraps it with the
+	// beforeIterationCompleted seam.
+	ev.Completed = func(agent, iterationID string) {
+		if tk.dispatch != nil {
+			tk.dispatch.Signal()
+		}
+	}
+	ev.Prepare = func(ctx context.Context, e modproto.Event, _ uint64) (func() error, error) {
+		switch e.Type {
+		case modproto.EventIterationFinished:
+			if tk.goal == nil {
+				return func() error { return nil }, nil
+			}
+			iterationID, _ := e.Data["iteration"].(string)
+			work, err := tk.goal.Prepare(ctx, e.Agent, iterationID)
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				err := tk.goal.Complete(ctx, work)
+				if ev.Completed != nil {
+					ev.Completed(e.Agent, iterationID)
+				}
+				return err
+			}, nil
+		case modproto.EventAgentConfigChanged:
+			if tk.goal == nil {
+				return func() error { return nil }, nil
+			}
+			enabled, ok := e.Data["enabled"].(bool)
+			if !ok {
+				return nil, fmt.Errorf("agent.config_changed for %s has no enabled value", e.Agent)
+			}
+			complete, err := tk.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled)
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				if err := complete(); err != nil {
+					return err
+				}
+				if tk.dispatch != nil {
+					tk.dispatch.Signal()
+				}
+				return nil
+			}, nil
+		case modproto.EventAgentChanged:
+			return func() error {
+				if tk.goalSignal != nil {
+					tk.goalSignal()
+				}
+				return nil
+			}, nil
+		}
+		return func() error { return nil }, nil
+	}
+	return ev
 }
 
 // followIterationEvents runs the reader of the iteration events
@@ -190,7 +250,8 @@ func guardedDrain(drain, before func(context.Context) error) func(context.Contex
 }
 
 // heldCompleted is completed, after before when it is set
-// (Options.beforeIterationCompleted).
+// (Options.beforeIterationCompleted). It wraps the dispatch wake that
+// follows the Goal reconcile of Task 4's preloaded completion.
 func heldCompleted(completed, before func(agent, iterationID string)) func(agent, iterationID string) {
 	if before == nil {
 		return completed
@@ -361,6 +422,26 @@ func (c *lateCore) Agents(ctx context.Context) ([]modproto.AgentView, error) {
 		return nil, err
 	}
 	return core.Agents(ctx)
+}
+
+// RecentAgentIterations forwards the recent history projection of the
+// Goal reconciler.
+func (c *lateCore) RecentAgentIterations(ctx context.Context, name string) ([]modproto.IterationView, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.RecentAgentIterations(ctx, name)
+}
+
+// TerminalAgentIterations forwards the terminal history projection of the
+// Goal reconciler.
+func (c *lateCore) TerminalAgentIterations(ctx context.Context, name string) ([]modproto.IterationView, error) {
+	core, err := c.get()
+	if err != nil {
+		return nil, err
+	}
+	return core.TerminalAgentIterations(ctx, name)
 }
 
 // ProjectAgentField implements the Goal projection write of the worker.

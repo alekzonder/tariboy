@@ -570,6 +570,17 @@ func refreshAgentGoal(c *registry.Ctx, name string) {
 	}
 }
 
+// refreshGoalConfig wakes the engine for a goal_enabled change through
+// RefreshGoalConfig only, for changed and unchanged values alike: the
+// agent store already wrote agent.config_changed in the update
+// transaction, so the generic refresh (which writes agent.changed) must
+// not run for this setting.
+func refreshGoalConfig(c *registry.Ctx, name string) {
+	if control, ok := c.Control.(registry.GoalConfigControl); ok {
+		control.RefreshGoalConfig(name)
+	}
+}
+
 func agentGoalEnabled() registry.Command {
 	return registry.WithResult[AgentGoalSettings](registry.Command{
 		Path: "agent.goal-enabled", Summary: "Enable or disable Native Task goal selection",
@@ -587,7 +598,7 @@ func agentGoalEnabled() registry.Command {
 			if err := agentStore(c).Update(a); err != nil {
 				return nil, err
 			}
-			refreshAgentGoal(c, a.Name)
+			refreshGoalConfig(c, a.Name)
 			return agentGoalSettingsView(a), nil
 		},
 	})

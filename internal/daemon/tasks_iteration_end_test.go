@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -26,8 +27,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -759,5 +764,160 @@ func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	if reasons := d.value(t, `SELECT group_concat(json_extract(data, '$.reason')) FROM module_events
 		WHERE type = ? AND agent = 'worker'`, modproto.EventAgentChanged); !slices.Contains(strings.Split(reasons, ","), "stop") {
 		t.Fatalf("agent.changed of worker = %q; want stop", reasons)
+	}
+}
+
+// Step 5 proof, without a daemon process: A is selected and its projection
+// write fails; Goal is disabled (revision rises, core key clears) and the
+// stale revision-0 write is rejected; B becomes the best task and Goal is
+// re-enabled. The held projection retry captures the new revision before
+// its drain, the drain applies disable (clear A, no send) before enable
+// (reset, select B from current tasks, send B), and the worker then
+// projects B with its delivery timestamp. No old key is resurrected.
+func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := storetest.Open(t)
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	agents := agent.NewStore(st)
+	if err := agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	ts := store.FormatTime(now)
+	for _, q := range []string{
+		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('T','Tasks','` + ts + `','` + ts + `')`,
+		`INSERT INTO tasks(task_key,queue_prefix,priority,title,status,author,customer,assignee,created_at,updated_at)
+			VALUES ('T-1','T','P1','a','open','user:customer','user:customer','agent:worker','2026-12-01T00:00:00Z','` + ts + `')`,
+	} {
+		if _, err := st.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mailSvc := mail.New(st, clock, storedir.New(st, "customer"))
+	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity())
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := tasks.NewService(st.DB, "customer", clock)
+	svc.SetMailroom(core)
+	goalStore := taskgoal.NewStore(st)
+	rec := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
+		Store: st, Agents: core, GoalStore: goalStore, Mail: core, Clock: clock, Log: log})
+	dispatch := newWorkflowIngressSignal()
+	goalSignal, _ := withWorkflowDispatch(rec, dispatch.Signal)
+	tk := &taskParts{service: svc, goal: rec, goalStore: goalStore, dispatch: dispatch, goalSignal: goalSignal}
+	events := newIterationEvents(tk, log)
+	events.Core = core
+
+	var failNext atomic.Bool
+	failNext.Store(true)
+	var projMu sync.Mutex
+	var projReqs []modproto.AgentFieldProjectionRequest
+	worker := &taskgoal.ProjectionWorker{
+		Store: goalStore, Agents: core, BeforeSync: events.Drain, Log: log,
+		Project: func(ctx context.Context, name, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+			projMu.Lock()
+			projReqs = append(projReqs, req)
+			projMu.Unlock()
+			if failNext.Swap(false) {
+				return modproto.AgentView{}, errors.New("injected projection failure")
+			}
+			return core.ProjectAgentField(ctx, name, field, req)
+		},
+	}
+	goalStore.SetProjectionSink(worker)
+
+	// A selected and delivered; its projection write fails.
+	if err := rec.Reconcile(ctx, "worker", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Sync(ctx, "worker"); err == nil {
+		t.Fatal("the first projection Sync succeeded; want the injected failure")
+	}
+	if got, _ := agents.Get("worker"); got.CurrentGoalTaskKey != "" || got.GoalConfigRevision != 0 {
+		t.Fatalf("core projection after the failed write = %+v; want empty at revision 0", got)
+	}
+	// The iteration end closes A's Goal letter, as it does in the loop, and
+	// time passes the delivery cooldown, so B can be delivered after the
+	// re-enable.
+	if n, err := core.CloseMail(ctx, modproto.MailCloseRequest{Kinds: []string{taskgoal.KindGoal},
+		To: "agent:worker", CreatedBefore: now.Format(time.RFC3339Nano), Note: "test-iteration-end"}); err != nil || n != 1 {
+		t.Fatalf("closed A letter = %d, %v; want 1", n, err)
+	}
+	now = now.Add(2 * time.Minute)
+
+	// Disable: revision 1, event written, core key already clear. The stale
+	// revision-0 write is rejected.
+	a, err := agents.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.GoalEnabled = false
+	if err := agents.Update(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ProjectAgentField(ctx, "worker", modproto.AgentFieldCurrentGoalTaskKey, modproto.AgentFieldProjectionRequest{
+		Value: "T-1", LastDeliveryAt: store.FormatTime(now), GoalConfigRevision: 0}); err == nil ||
+		!strings.Contains(err.Error(), "projection_conflict") {
+		t.Fatalf("stale write after disable = %v; want projection_conflict", err)
+	}
+	if got, _ := agents.Get("worker"); got.CurrentGoalTaskKey != "" {
+		t.Fatalf("core key after the stale write = %q; want empty", got.CurrentGoalTaskKey)
+	}
+
+	// B becomes the best task; re-enable (revision 2). The held retry runs
+	// only now: its drain applies disable before enable.
+	if _, err := st.DB.Exec(`INSERT INTO tasks(task_key,queue_prefix,priority,title,status,author,customer,assignee,created_at,updated_at)
+		VALUES ('T-2','T','P0','b','open','user:customer','user:customer','agent:worker','2026-12-02T00:00:00Z','` + ts + `')`); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = agents.Get("worker")
+	a.GoalEnabled = true
+	if err := agents.Update(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Sync(ctx, "worker"); err != nil {
+		t.Fatalf("retry Sync after re-enable = %v", err)
+	}
+
+	got, err := agents.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CurrentGoalTaskKey != "T-2" || got.LastGoalDeliveryAt != store.FormatTime(now) || got.GoalConfigRevision != 2 {
+		t.Fatalf("projected agent = %+v; want T-2 delivered at %s revision 2", got, store.FormatTime(now))
+	}
+	var ownedKey, ownedDelivery string
+	if err := st.DB.QueryRow(`SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent='worker'`).
+		Scan(&ownedKey, &ownedDelivery); err != nil {
+		t.Fatal(err)
+	}
+	if ownedKey != "T-2" || ownedDelivery != store.FormatTime(now) {
+		t.Fatalf("owned Goal = (%q,%q); want T-2 with its delivery", ownedKey, ownedDelivery)
+	}
+	projMu.Lock()
+	reqs := slices.Clone(projReqs)
+	projMu.Unlock()
+	if len(reqs) != 2 || reqs[0].Value != "T-1" || reqs[0].GoalConfigRevision != 0 ||
+		reqs[1].Value != "T-2" || reqs[1].GoalConfigRevision != 2 || reqs[1].LastDeliveryAt != store.FormatTime(now) {
+		t.Fatalf("projection requests = %+v; want the failed T-1@0 then T-2@2 with delivery", reqs)
+	}
+	// Letters newest first: B was sent by the enable completion, A before
+	// the disable -- nothing for A after it, no resurrection.
+	letters, _, err := mailSvc.List(mail.BoxAll, "agent:worker", 10, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(letters) != 2 || letters[0].Data["task_key"] != "T-2" || letters[1].Data["task_key"] != "T-1" {
+		t.Fatalf("Goal letters = %+v; want [T-2 T-1]", letters)
+	}
+	var seqs string
+	if err := st.DB.QueryRow(`SELECT group_concat(replace(data, ' ', '')) FROM module_events
+		WHERE type = ? AND agent = 'worker' ORDER BY seq`, modproto.EventAgentConfigChanged).Scan(&seqs); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(seqs, `"enabled":false`) || !strings.Contains(seqs, `"goal_config_revision":1`) ||
+		!strings.Contains(seqs, `"enabled":true`) || !strings.Contains(seqs, `"goal_config_revision":2`) ||
+		strings.Contains(seqs, "task_key") {
+		t.Fatalf("config events = %s; want disable@1 then enable@2, no task key", seqs)
 	}
 }

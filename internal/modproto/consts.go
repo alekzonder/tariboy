@@ -140,6 +140,11 @@ const (
 	// agent works on: start, stop, a loop configuration change, a restart or
 	// an image change. Its data is AgentChanged.
 	EventAgentChanged = "agent.changed"
+	// EventAgentConfigChanged is written in the same transaction as a
+	// goal_enabled transition and its configuration revision increment; its
+	// data is AgentConfigChanged and never carries a task key. Only a module
+	// shipped with tariboy may declare it.
+	EventAgentConfigChanged = "agent.config_changed"
 )
 
 // Reasons carried by AgentChanged.

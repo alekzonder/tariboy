@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -18,7 +19,7 @@ import (
 const iterationCursor = "iteration"
 
 // iterationEventTypes are the event types the iteration reader reads.
-var iterationEventTypes = []string{modproto.EventIterationFinished, modproto.EventAgentChanged}
+var iterationEventTypes = []string{modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged}
 
 // iterationHarnessError is the status of an iteration whose harness could
 // not run or died before it worked (agent.IterationHarnessError of the core).
@@ -30,23 +31,34 @@ type EventCursor interface {
 	SaveEventCursor(name string, seq int64) error
 }
 
-// IterationEvents applies the events iteration.finished and agent.changed
-// of the core's event log: the end of an iteration is recorded, then the Goal
-// of that agent is reconciled and the workflow dispatcher woken; a change of
-// an agent wakes the Goal reconciler and the dispatcher. The cursor is kept
-// under the name iteration.
+// IterationEvents applies the events iteration.finished, agent.changed and
+// agent.config_changed of the core's event log: the end of an iteration is
+// recorded, then the Goal of that agent is reconciled and the workflow
+// dispatcher woken; a change of an agent wakes the Goal reconciler and the
+// dispatcher; a Goal configuration transition resets and re-selects under
+// the rules of its completion. The cursor is kept under the name iteration.
 //
 // Run follows the log in the background; Drain applies what is pending now.
 // Both share one cursor under one lock held across every application, so an
 // event is applied once by this reader and in sequence order, whichever of
 // them reads it. Each waits for the lock only while its context lasts.
 //
-// A drain's context bounds only its wait: once it holds the lock, the
-// application runs in a goroutine that owns the lock, under the reader's
-// lifetime (the context Run was started with; context.Background() before
-// Run starts), and a drain whose context ends first returns while the
-// application goes on. At most one application runs at a time; Run, before
-// it returns, waits for the one in flight.
+// Preparation happens before that lock: Prepare loads every projection read
+// it needs and returns a completion that uses only preloaded state. After
+// acquiring the lock, a generation compare discards stale prepared work and
+// reprepares it when another Run or Drain advanced the generation (the
+// count of successfully applied events) since preparation; an event the
+// other application already applied is skipped by cursor. The completion
+// then runs under the lock in the End-to-completion-to-cursor-save order,
+// and the generation advances only after the cursor save. There is no
+// second cursor lock or sequencer.
+//
+// A drain's context bounds only its wait: the preparation and application
+// run in a goroutine under the reader's lifetime (the context Run was
+// started with; context.Background() before Run starts), and a drain whose
+// context ends first returns while the application goes on under the lock.
+// At most one application runs at a time; Run, before it returns, waits for
+// the one in flight.
 //
 // The saved cursor only moves forward. An event whose save failed, or whose
 // End saw the reader's lifetime end, is applied again by the next reader
@@ -57,11 +69,19 @@ type IterationEvents struct {
 	Cursor EventCursor
 	// End records one iteration's end (tasks.Service.RecordIterationEnd).
 	End func(context.Context, tasks.IterationEnd) error
-	// Completed runs after End for every finished iteration: the Goal
-	// reconcile of that agent, then the workflow dispatcher's wake.
+	// Prepare preloads one event's work before the application lock and
+	// returns its completion, to run under the lock after End. generation
+	// is the count of successfully applied events at preparation time.
+	// When Prepare is nil, Completed and Changed keep their pre-Task-4
+	// behaviour as the completion.
+	Prepare func(context.Context, modproto.Event, uint64) (func() error, error)
+	// Completed runs after End for every finished iteration when Prepare
+	// is nil (legacy): the Goal reconcile of that agent, then the workflow
+	// dispatcher's wake.
 	Completed func(agent, iterationID string)
-	// Changed runs for an agent.changed event: the Goal reconciler's
-	// signal, then the workflow dispatcher's wake.
+	// Changed runs for an agent.changed event when Prepare is nil
+	// (legacy): the Goal reconciler's signal, then the workflow
+	// dispatcher's wake.
 	Changed func()
 	// Resync runs after an expired cursor: one full Goal pass.
 	Resync func()
@@ -75,35 +95,40 @@ type IterationEvents struct {
 	lifeMu sync.Mutex
 	life   context.Context
 	loaded bool
-	// applied is the last event applied; saved the last one stored.
+	// applied is the last event applied; saved the last one stored. Both
+	// are guarded by the lock; appliedSeq mirrors applied for reads that
+	// prepare before the lock.
 	applied, saved int64
+	appliedSeq     atomic.Int64
+	// generation counts successfully applied events (cursor saved). It is
+	// read before the lock and advanced under it, only after a save.
+	generation atomic.Uint64
 }
 
 // Drain applies every event in the log after the cursor and returns after an
 // empty read. It returns the error of a read; an error of End is logged.
-// An expired cursor is returned as the read's error: Run resyncs it. When ctx
-// ends before the lock is free, Drain returns an error wrapping ctx.Err() and
-// has applied nothing.
+// An expired cursor is returned as the read's error: Run resyncs it.
 //
-// Once Drain holds the lock, the application runs in a goroutine under the
-// reader's lifetime, not under ctx: when ctx ends first, Drain returns an
-// error wrapping ctx.Err() and the application goes on, each event once and
-// in order, the cursor saved after each; it logs an error it meets then. When
-// the lifetime ends inside End, the event is not saved and the next reader
-// applies it again.
+// The preparation and application run in a goroutine under the reader's
+// lifetime, not under ctx: preparation reads projections before the lock,
+// then each application holds the lock. When ctx ends first, Drain returns
+// an error wrapping ctx.Err() -- the lock-wait form while the goroutine has
+// not taken the lock yet, the background form once it has -- and the
+// application goes on, each event once and in order, the cursor saved after
+// each; it logs an error it meets then. When the lifetime ends inside End,
+// the event is not saved and the next reader applies it again.
 func (p *IterationEvents) Drain(ctx context.Context) error {
-	if err := p.acquire(ctx); err != nil {
-		return err
-	}
 	life := p.lifetime()
 	// mu orders the hand-off: the result goes to a Drain still waiting, or
 	// to the log once it has left. done is buffered, so the goroutine never
-	// waits for a reader.
+	// waits for a reader. acquired is closed when the goroutine first
+	// takes the lock.
 	var mu sync.Mutex
 	left := false
 	done := make(chan error, 1)
+	acquired := make(chan struct{})
 	go func() {
-		err := p.drainHeld(life)
+		err := p.drainHeld(life, acquired)
 		mu.Lock()
 		defer mu.Unlock()
 		if !left {
@@ -127,19 +152,29 @@ func (p *IterationEvents) Drain(ctx context.Context) error {
 	default:
 	}
 	left = true
-	return fmt.Errorf("apply the iteration events; they go on in the background: %w", ctx.Err())
+	select {
+	case <-acquired:
+		return fmt.Errorf("apply the iteration events; they go on in the background: %w", ctx.Err())
+	default:
+		return fmt.Errorf("wait for the iteration events reader; they go on in the background: %w", ctx.Err())
+	}
 }
 
-// drainHeld is the body of Drain under the lock it took: it reads with no
-// wait and applies until an empty read, then frees the lock, also when it
-// panics.
-func (p *IterationEvents) drainHeld(ctx context.Context) error {
-	defer p.release()
-	if err := p.loadLocked(); err != nil {
+// drainHeld is the body of Drain: it loads the cursor under a brief lock,
+// then reads with no wait and applies each event (preparation before the
+// lock, application under it) until an empty read.
+func (p *IterationEvents) drainHeld(ctx context.Context, acquired chan struct{}) error {
+	if err := p.acquire(ctx); err != nil {
+		return err
+	}
+	signalAcquired(acquired)
+	err := p.loadLocked()
+	p.release()
+	if err != nil {
 		return err
 	}
 	for {
-		events, err := p.Core.Events(ctx, p.applied, iterationEventTypes, 0)
+		events, err := p.Core.Events(ctx, p.appliedSeq.Load(), iterationEventTypes, 0)
 		if err != nil {
 			return err
 		}
@@ -147,10 +182,21 @@ func (p *IterationEvents) drainHeld(ctx context.Context) error {
 			return nil
 		}
 		for _, e := range events {
-			if err := p.applyLocked(ctx, e); err != nil {
+			if err := p.applyEvent(ctx, e); err != nil {
 				return err
 			}
 		}
+	}
+}
+
+func signalAcquired(acquired chan struct{}) {
+	if acquired == nil {
+		return
+	}
+	select {
+	case <-acquired:
+	default:
+		close(acquired)
 	}
 }
 
@@ -187,11 +233,7 @@ func (p *IterationEvents) Run(ctx context.Context) error {
 		return p.applied, nil
 	}
 	handle := func(e modproto.Event) error {
-		if err := p.acquire(ctx); err != nil {
-			return err
-		}
-		defer p.release()
-		return p.applyLocked(ctx, e)
+		return p.applyEvent(ctx, e)
 	}
 	save := func(seq int64) error {
 		if err := p.acquire(ctx); err != nil {
@@ -246,21 +288,131 @@ func (p *IterationEvents) loadLocked() error {
 		return err
 	}
 	p.applied, p.saved, p.loaded = seq, seq, true
+	p.appliedSeq.Store(seq)
 	return nil
 }
 
-// applyLocked applies e unless an earlier read already did, then saves the
-// cursor. When ctx ends inside End, the event is neither counted as applied
-// nor saved.
-func (p *IterationEvents) applyLocked(ctx context.Context, e modproto.Event) error {
-	if e.Seq <= p.applied {
-		return nil
+// prepareEvent builds one event's completion. With Prepare set it runs the
+// caller's preload (every projection read) now, before the lock; without
+// one it keeps the legacy Completed/Changed behaviour.
+func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, generation uint64) (func() error, error) {
+	if p.Prepare != nil {
+		return p.Prepare(ctx, e, generation)
 	}
-	if err := p.apply(ctx, e); err != nil {
+	switch e.Type {
+	case modproto.EventIterationFinished:
+		end, ok := iterationEnd(e)
+		if !ok || p.Completed == nil {
+			return func() error { return nil }, nil
+		}
+		return func() error {
+			p.Completed(end.Agent, end.IterationID)
+			return nil
+		}, nil
+	case modproto.EventAgentChanged, modproto.EventAgentConfigChanged:
+		if p.Changed == nil {
+			return func() error { return nil }, nil
+		}
+		return func() error {
+			p.Changed()
+			return nil
+		}, nil
+	}
+	return func() error { return nil }, nil
+}
+
+// applyEvent prepares e before the lock, then applies it under the lock:
+// stale prepared work is discarded and reprepared when the generation
+// advanced meanwhile, and an already-applied event is skipped by cursor.
+// It returns an error only when ctx ended (inside End or while waiting for
+// the lock) or, for agent.config_changed, when preparation or completion
+// failed -- in every such case the cursor and generation do not advance.
+func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) error {
+	generation := p.generation.Load()
+	complete, prepareErr := p.prepareEvent(ctx, e, generation)
+	for {
+		if err := p.acquire(ctx); err != nil {
+			return err
+		}
+		if e.Seq <= p.applied {
+			p.release()
+			return nil
+		}
+		if p.generation.Load() != generation {
+			p.release()
+			generation = p.generation.Load()
+			complete, prepareErr = p.prepareEvent(ctx, e, generation)
+			continue
+		}
+		err := p.applyPreparedLocked(ctx, e, complete, prepareErr)
+		p.release()
 		return err
 	}
+}
+
+// applyPreparedLocked runs End, then the prepared completion, then saves
+// the cursor and advances the generation, all under the lock. Error rules
+// by type: for iteration.finished and agent.changed a preparation or
+// completion error is logged and the cursor still advances; for
+// agent.config_changed it is returned and nothing advances.
+func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Event, complete func() error, prepareErr error) error {
+	switch e.Type {
+	case modproto.EventIterationFinished:
+		end, ok := iterationEnd(e)
+		if !ok {
+			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
+			break
+		}
+		if err := p.recordEnd(ctx, end); err != nil {
+			return err
+		}
+		p.logCompletionError(e, prepareErr, complete)
+	case modproto.EventAgentChanged:
+		var data modproto.AgentChanged
+		if !decodeEvent(e, &data) {
+			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
+			break
+		}
+		p.logCompletionError(e, prepareErr, complete)
+	case modproto.EventAgentConfigChanged:
+		var data modproto.AgentConfigChanged
+		if !decodeEvent(e, &data) {
+			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
+			break
+		}
+		if prepareErr != nil {
+			return prepareErr
+		}
+		if complete != nil {
+			if err := complete(); err != nil {
+				return err
+			}
+		}
+	default:
+		p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
+	}
 	p.applied = e.Seq
-	return p.saveLocked(e.Seq)
+	p.appliedSeq.Store(e.Seq)
+	if err := p.saveLocked(e.Seq); err != nil {
+		return err
+	}
+	p.generation.Add(1)
+	return nil
+}
+
+// logCompletionError runs complete (unless preparation already failed) and
+// logs either error: the log-and-advance rule of iteration.finished and
+// agent.changed.
+func (p *IterationEvents) logCompletionError(e modproto.Event, prepareErr error, complete func() error) {
+	if prepareErr != nil {
+		p.logger().Warn("prepare an iteration event", "seq", e.Seq, "type", e.Type, "agent", e.Agent, "err", prepareErr)
+		return
+	}
+	if complete != nil {
+		if err := complete(); err != nil {
+			p.logger().Warn("complete an iteration event", "seq", e.Seq, "type", e.Type, "agent", e.Agent, "err", err)
+		}
+	}
 }
 
 // saveLocked stores seq when it is past the saved cursor.
@@ -273,36 +425,7 @@ func (p *IterationEvents) saveLocked(seq int64) error {
 	}
 	p.saved = seq
 	p.applied = max(p.applied, seq)
-	return nil
-}
-
-// apply runs the callbacks of one event. It returns an error only when ctx
-// ended inside End.
-func (p *IterationEvents) apply(ctx context.Context, e modproto.Event) error {
-	switch e.Type {
-	case modproto.EventIterationFinished:
-		end, ok := iterationEnd(e)
-		if !ok {
-			break
-		}
-		if err := p.recordEnd(ctx, end); err != nil {
-			return err
-		}
-		if p.Completed != nil {
-			p.Completed(end.Agent, end.IterationID)
-		}
-		return nil
-	case modproto.EventAgentChanged:
-		var data modproto.AgentChanged
-		if !decodeEvent(e, &data) {
-			break
-		}
-		if p.Changed != nil {
-			p.Changed()
-		}
-		return nil
-	}
-	p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
+	p.appliedSeq.Store(p.applied)
 	return nil
 }
 

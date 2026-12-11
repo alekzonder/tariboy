@@ -467,16 +467,42 @@ func instantSendersValue(senders []string) any {
 	return string(b)
 }
 
-func (s *Store) Update(a Agent) error { return updateAgent(s.db, a) }
-
-// execer is the Exec of a *sql.DB and a *sql.Tx.
-type execer interface {
-	Exec(query string, args ...any) (sql.Result, error)
+// Update writes the agent row in one transaction. A goal_enabled transition
+// appends agent.config_changed in that same transaction, so an event-insert
+// failure rolls the setting and its revision increment back together.
+func (s *Store) Update(a Agent) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	appended, err := updateAgentTx(tx, s.now, a)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if appended {
+		s.appended()
+	}
+	return nil
 }
 
-func updateAgent(db execer, a Agent) error {
+// updateAgentTx is the UPDATE of Update inside tx; it reports whether an
+// agent.config_changed event was appended.
+func updateAgentTx(tx *sql.Tx, now func() time.Time, a Agent) (bool, error) {
 	if a.GoalWaitCustomerTimeoutS < 1 || a.GoalDeliveryCooldownS < 1 {
-		return ErrInvalidGoalWaitCustomerTimeout
+		return false, ErrInvalidGoalWaitCustomerTimeout
+	}
+	var oldEnabled int
+	var oldRevision uint64
+	if err := tx.QueryRow(`SELECT goal_enabled, goal_config_revision FROM agents WHERE name=?`, a.Name).
+		Scan(&oldEnabled, &oldRevision); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrNotFound
+		}
+		return false, err
 	}
 	env, _ := json.Marshal(a.Env)
 	if a.Env == nil {
@@ -486,7 +512,7 @@ func updateAgent(db execer, a Agent) error {
 	if a.Plugins == nil {
 		plugins = []byte("[]")
 	}
-	res, err := db.Exec(`UPDATE agents SET
+	res, err := tx.Exec(`UPDATE agents SET
 		cwd=?, harness_type=?, model=?, effort=?,
 		interactive=?, enabled=?, interval_s=?, timeout_s=?, hard_timeout_s=?,
 		on_timeout=?, on_error=?, user_prompt=?, env=?, plugins=?,
@@ -501,9 +527,20 @@ func updateAgent(db execer, a Agent) error {
 		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
 		b2i(a.GoalEnabled), b2i(a.GoalEnabled), a.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return affected(res)
+	if err := affected(res); err != nil {
+		return false, err
+	}
+	if oldEnabled == b2i(a.GoalEnabled) {
+		return false, nil
+	}
+	data := map[string]any{"field": "goal_enabled", "enabled": a.GoalEnabled,
+		"goal_config_revision": oldRevision + 1}
+	if err := modevents.AppendTx(tx, modproto.EventAgentConfigChanged, a.Name, data, now()); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Store) SetCurrentGoal(name, key string) error {
@@ -820,7 +857,7 @@ func (s *Store) DisableKept(a Agent) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := updateAgent(tx, a); err != nil {
+	if _, err := updateAgentTx(tx, s.now, a); err != nil {
 		return err
 	}
 	if err := s.appendRemoved(tx, a.Name, "keep"); err != nil {

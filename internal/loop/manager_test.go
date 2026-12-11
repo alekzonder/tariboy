@@ -423,6 +423,26 @@ func TestLifecycleOperationsWriteAgentChanged(t *testing.T) {
 	}
 }
 
+// RefreshGoalConfig only wakes the engine: the goal_enabled transition
+// already wrote agent.config_changed in the agent store transaction, so no
+// second (open) agent.changed event may be written here.
+func TestRefreshGoalConfigWritesNoEvent(t *testing.T) {
+	t.Parallel()
+	m, as, _, s := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	m.RefreshGoalConfig("worker")
+	if got := changedReasons(t, s, "worker"); len(got) != 0 {
+		t.Fatalf("agent.changed reasons = %v; want none from RefreshGoalConfig", got)
+	}
+	// The generic refresh still writes its reason-only event.
+	m.RefreshLoopConfig("worker")
+	if got := changedReasons(t, s, "worker"); !slices.Equal(got, []string{"config"}) {
+		t.Fatalf("agent.changed reasons = %v; want [config] from the generic refresh", got)
+	}
+}
+
 // A failed event write is logged and the operation goes on.
 func TestAgentChangedWriteFailureDoesNotFailTheOperation(t *testing.T) {
 	t.Parallel()

@@ -218,7 +218,7 @@ func manifest(version string) modproto.Manifest {
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 		},
 		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
-		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged},
+		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged},
 		Capabilities: []string{capability, goalCapability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},

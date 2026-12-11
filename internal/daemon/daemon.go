@@ -112,9 +112,10 @@ type Options struct {
 	// iteration events by mail.tidy or iteration.prepare; an error is the
 	// drain's, which then does not run.
 	beforeDrain func(context.Context) error
-	// beforeIterationCompleted, a test-only seam, runs before the Goal
-	// reconcile of each iteration end the reader applies (its Completed),
-	// with the agent and the iteration: a test holds the reconcile there.
+	// beforeIterationCompleted, a test-only seam, runs before the workflow
+	// dispatch wake of each iteration end the reader applies (its
+	// Completed), with the agent and the iteration: a test holds the
+	// completion there, under the reader's lock and before its cursor save.
 	beforeIterationCompleted func(agent, iterationID string)
 	// beforePrepare, a test-only seam, gets each iteration.prepare request
 	// the loop sends, before the call.

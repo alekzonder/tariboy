@@ -1185,6 +1185,17 @@ const shimHarnessNotStarted = "harness not started yet"
 // persisted settings. A stopped or not-yet-started agent has nothing to wake.
 func (m *Manager) RefreshLoopConfig(name string) {
 	m.agentChanged(name, modproto.ChangedConfig)
+	m.wakeEngineConfig(name)
+}
+
+// RefreshGoalConfig asks a live engine to reload the persisted settings
+// without writing agent.changed: a goal_enabled transition already wrote
+// agent.config_changed in the agent store transaction.
+func (m *Manager) RefreshGoalConfig(name string) {
+	m.wakeEngineConfig(name)
+}
+
+func (m *Manager) wakeEngineConfig(name string) {
 	if rt := m.runtimes.runtime(name); rt != nil {
 		rt.engine.Wake(WakeConfig)
 	}
