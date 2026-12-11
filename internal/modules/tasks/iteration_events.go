@@ -294,7 +294,9 @@ func (p *IterationEvents) loadLocked() error {
 
 // prepareEvent builds one event's completion. With Prepare set it runs the
 // caller's preload (every projection read) now, before the lock; without
-// one it keeps the legacy Completed/Changed behaviour.
+// one it keeps the legacy Completed/Changed behaviour -- except for
+// agent.config_changed, which a legacy reader cannot apply and so returns
+// an error for, holding its cursor.
 func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, generation uint64) (func() error, error) {
 	if p.Prepare != nil {
 		return p.Prepare(ctx, e, generation)
@@ -309,7 +311,11 @@ func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, ge
 			p.Completed(end.Agent, end.IterationID)
 			return nil
 		}, nil
-	case modproto.EventAgentChanged, modproto.EventAgentConfigChanged:
+	case modproto.EventAgentConfigChanged:
+		// A legacy reader without Prepare cannot apply a Goal transition:
+		// hold the cursor instead of silently skipping it through Changed.
+		return nil, fmt.Errorf("apply %s event seq %d agent %q: no Prepare configured to apply the Goal transition", modproto.EventAgentConfigChanged, e.Seq, e.Agent)
+	case modproto.EventAgentChanged:
 		if p.Changed == nil {
 			return func() error { return nil }, nil
 		}
@@ -377,8 +383,10 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 	case modproto.EventAgentConfigChanged:
 		var data modproto.AgentConfigChanged
 		if !decodeEvent(e, &data) {
-			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
-			break
+			// Fail closed like every other config error: no cursor or
+			// generation advance, so BeforeSync fails and the transition
+			// is retried rather than silently skipped.
+			return fmt.Errorf("decode %s event seq %d agent %q: malformed data", modproto.EventAgentConfigChanged, e.Seq, e.Agent)
 		}
 		if prepareErr != nil {
 			return prepareErr
