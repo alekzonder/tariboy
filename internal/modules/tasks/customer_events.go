@@ -84,8 +84,11 @@ func (p *CustomerEvents) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Run follows the log until ctx ends. It returns an error of loading the
-// cursor (or of a missing core), and nil when ctx ends.
+// Run follows the log until ctx ends. The initial cursor load is retried
+// with the initial drain's backoff until it succeeds or ctx ends, so a
+// transient load failure cannot end the follower (and with it the adoption
+// barrier) for the daemon's whole life. Run returns an error of a missing
+// core or cursor store, and nil when ctx ends.
 func (p *CustomerEvents) Run(ctx context.Context) error {
 	if p.Core == nil {
 		return errors.New("customer events have no core to read")
@@ -93,8 +96,11 @@ func (p *CustomerEvents) Run(ctx context.Context) error {
 	if p.Cursor == nil {
 		return errors.New("customer events have no cursor store")
 	}
-	cursor, err := p.Cursor.EventCursor(customerCursor)
+	cursor, err := p.loadInitialCursor(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	if err := p.drainInitial(ctx, &cursor); err != nil {
@@ -114,6 +120,26 @@ func (p *CustomerEvents) Run(ctx context.Context) error {
 		return p.Resync(ctx)
 	}
 	return modkit.FollowEvents(ctx, p.Core, customerEventTypes, load, handle, save, onExpired)
+}
+
+// loadInitialCursor loads the saved cursor, retrying a failure with the
+// same doubling backoff the initial drain uses, until the load succeeds or
+// ctx ends. The barrier stays closed throughout.
+func (p *CustomerEvents) loadInitialCursor(ctx context.Context) (int64, error) {
+	backoff := customerRetryMin
+	for {
+		cursor, err := p.Cursor.EventCursor(customerCursor)
+		if err == nil {
+			return cursor, nil
+		}
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		p.logger().Warn("load the customer cursor; retrying", "err", err)
+		if !waitCustomerRetry(ctx, &backoff) {
+			return 0, ctx.Err()
+		}
+	}
 }
 
 // drainInitial applies every pending event until a read comes back empty,

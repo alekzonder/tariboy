@@ -150,6 +150,13 @@ func IsCursorExpired(err error) bool {
 	return errors.As(err, &ce) && ce.Status == http.StatusGone && ce.Code == modproto.CodeCursorExpired
 }
 
+// IsNotFound reports whether err is the daemon's 404 not_found, as opposed
+// to a transport failure or an answer of any other status or code.
+func IsNotFound(err error) bool {
+	var ce *CoreError
+	return errors.As(err, &ce) && ce.Status == http.StatusNotFound && ce.Code == modproto.CodeNotFound
+}
+
 // IsHandoverRestarted reports whether err is the daemon's 409
 // handover_restarted: the rowid cursor of a handover pass may point at another
 // row, and the table must be read again from the first page.

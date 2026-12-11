@@ -372,6 +372,29 @@ func TestClientHandoverRestarted(t *testing.T) {
 	}
 }
 
+// A 404 not_found answer is told apart by status and code together: the
+// same status with another code, the same code with another status, a
+// lookalike message and no error are none of it.
+func TestIsNotFound(t *testing.T) {
+	t.Parallel()
+	notFound := &CoreError{Status: http.StatusNotFound, Code: "not_found", Msg: "agent gone does not exist"}
+	wrapped := fmt.Errorf("get agent for task goals: %w", notFound)
+	if !IsNotFound(notFound) || !IsNotFound(wrapped) {
+		t.Fatalf("IsNotFound(%v) = false; want true for the 404 not_found answer and its wrapping", wrapped)
+	}
+	for _, err := range []error{
+		nil,
+		&CoreError{Status: http.StatusNotFound, Code: "plugin_disabled", Msg: "nope"},
+		&CoreError{Status: http.StatusConflict, Code: "not_found", Msg: "nope"},
+		errors.New("core answered 404 not_found: agent gone does not exist"),
+		ErrCoreNotReady,
+	} {
+		if IsNotFound(err) {
+			t.Fatalf("IsNotFound(%v) = true; want false", err)
+		}
+	}
+}
+
 // SendMail decodes the letters the core wrote.
 func TestClientSendMailReturnsLetters(t *testing.T) {
 	t.Parallel()

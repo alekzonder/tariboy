@@ -3,6 +3,7 @@ package taskgoal
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -263,6 +264,66 @@ func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 	latest := requests[1]
 	if latest.Value != "T-2" || latest.LastDeliveryAt != "2026-09-03T12:00:00.000000000Z" || latest.GoalConfigRevision != 7 {
 		t.Fatalf("latest projection = %+v; want T-2 with its delivery and captured revision", latest)
+	}
+}
+
+// stubAgentReader answers one configured Agent error, or a bare view.
+type stubAgentReader struct{ agentErr error }
+
+func (r stubAgentReader) Agent(_ context.Context, name string) (modproto.AgentView, error) {
+	if r.agentErr != nil {
+		return modproto.AgentView{}, r.agentErr
+	}
+	return modproto.AgentView{Name: name, Enabled: true, Image: "basic:latest", GoalEnabled: true}, nil
+}
+
+func (r stubAgentReader) Agents(context.Context) ([]modproto.AgentView, error) { return nil, nil }
+
+// A pending entry for a deleted agent is dropped on 404, not retried and
+// warned about every minute: whether the 404 comes from reading the agent
+// or from projecting onto it, the generation and its retry leave the
+// worker, and no warning is logged.
+func TestProjectionWorkerDropsDeletedAgentPending(t *testing.T) {
+	t.Parallel()
+	notFound := &modkit.CoreError{Status: 404, Code: "not_found", Msg: "agent gone does not exist"}
+	cases := []struct {
+		name    string
+		reader  stubAgentReader
+		project func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error)
+	}{
+		{"agent read answers 404", stubAgentReader{agentErr: notFound},
+			func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+				t.Fatal("Project was called for a deleted agent whose read already answered 404")
+				return modproto.AgentView{}, nil
+			}},
+		{"projection write answers 404", stubAgentReader{},
+			func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+				return modproto.AgentView{}, notFound
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := goalStore(t, goalNow)
+			var logs strings.Builder
+			worker := &ProjectionWorker{Store: s, Agents: tc.reader, Project: tc.project,
+				Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			worker.Enqueue("gone")
+			worker.syncReady(context.Background())
+			worker.mu.Lock()
+			_, pending := worker.pending["gone"]
+			_, retry := worker.retryAt["gone"]
+			worker.mu.Unlock()
+			if pending || retry {
+				t.Fatalf("pending=%v retry=%v after a 404; want the deleted agent's entry dropped", pending, retry)
+			}
+			if _, ok := worker.nextDelay(); ok {
+				t.Fatal("a retry is scheduled for a deleted agent")
+			}
+			if strings.Contains(logs.String(), "level=WARN") {
+				t.Fatalf("logs = %q; want no warning for a dropped deleted agent", logs.String())
+			}
+		})
 	}
 }
 

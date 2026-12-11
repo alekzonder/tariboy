@@ -181,6 +181,8 @@ const (
 	// daemon process: the rowid cursor may point at another row. The module
 	// drops what it read of the table and reads it again from after=0.
 	CodeHandoverRestarted = "handover_restarted"
+	// CodeNotFound is answered with 404 when the named resource does not exist.
+	CodeNotFound = "not_found"
 	// CodeInboxFull is answered with 409 by mail/send when the recipient's
 	// inbox is full: the letter is stored dead and error.details.letter
 	// carries it.

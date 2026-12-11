@@ -125,6 +125,12 @@ func (w *ProjectionWorker) SyncAll(ctx context.Context) error {
 			continue
 		}
 		if err := w.syncCaptured(ctx, view); err != nil {
+			if modkit.IsNotFound(err) {
+				// The agent was deleted after its view was captured:
+				// there is no projection left to repair.
+				w.Log.Debug("skip the Goal projection of a deleted agent", "agent", view.Name, "err", err)
+				continue
+			}
 			failures = append(failures, err)
 		}
 	}
@@ -190,12 +196,23 @@ func (w *ProjectionWorker) syncReady(ctx context.Context) {
 				delete(w.pending, job.agent)
 			}
 			delete(w.retryAt, job.agent)
+		} else if modkit.IsNotFound(err) {
+			// A deleted agent has no projection to repair: drop its
+			// pending entry instead of retrying and warning every minute.
+			if w.pending[job.agent] == job.generation {
+				delete(w.pending, job.agent)
+			}
+			delete(w.retryAt, job.agent)
 		} else {
 			w.retryAt[job.agent] = w.now().Add(projectionRetryDelay(err))
 		}
 		w.mu.Unlock()
 		if err != nil && ctx.Err() == nil {
-			w.logFailure("project agent Goal", err, "agent", job.agent)
+			if modkit.IsNotFound(err) {
+				w.Log.Debug("drop the Goal projection of a deleted agent", "agent", job.agent, "err", err)
+			} else {
+				w.logFailure("project agent Goal", err, "agent", job.agent)
+			}
 		}
 	}
 }

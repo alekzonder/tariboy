@@ -208,9 +208,20 @@ func (r *Reconciler) Complete(ctx context.Context, work goalWork) error {
 // caller holds its cursor and retries. The event value, not the preloaded
 // view, decides: a drain may apply a disable whose view already shows a
 // later re-enable.
+//
+// The single exception is a deleted agent: its preload answers 404
+// not_found because the agent row (and its PhaseCore Goal row) is already
+// gone, so nothing remains to reset. That case is logged here and returns
+// a no-op completion, letting the caller advance its cursor instead of
+// holding every later event behind a transition that can never apply.
+// Every other error still holds.
 func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName string, enabled bool) (func() error, error) {
 	work, err := r.Prepare(ctx, agentName, "")
 	if err != nil {
+		if modkit.IsNotFound(err) {
+			r.log.Warn("skip the Goal configuration change of a deleted agent", "agent", agentName, "err", err)
+			return func() error { return nil }, nil
+		}
 		return nil, err
 	}
 	return func() error {

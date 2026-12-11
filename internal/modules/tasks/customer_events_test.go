@@ -23,6 +23,8 @@ type customerCursorStore struct {
 	saves     []int64
 	failSave  int64
 	failTimes int
+	failLoads int
+	loadCalls int
 }
 
 func newCustomerCursorStore() *customerCursorStore {
@@ -35,7 +37,18 @@ func (m *customerCursorStore) EventCursor(name string) (int64, error) {
 	if name != "customer" {
 		return 0, fmt.Errorf("cursor %q; want customer", name)
 	}
+	m.loadCalls++
+	if m.failLoads > 0 {
+		m.failLoads--
+		return 0, errors.New("cursor load boom")
+	}
 	return m.seq[name], nil
+}
+
+func (m *customerCursorStore) loads() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadCalls
 }
 
 func (m *customerCursorStore) SaveEventCursor(name string, seq int64) error {
@@ -324,5 +337,52 @@ func TestCustomerEventsNoOpResyncChangesNothing(t *testing.T) {
 	}
 	if seq, saves := cursor.state(); seq != 0 || len(saves) != 0 {
 		t.Fatalf("cursor = %d, saves %v; want nothing saved", seq, saves)
+	}
+}
+
+// A failed initial cursor load is retried with the customer backoff instead
+// of ending Run: the follower never reaches its initial drain (so the
+// adoption barrier never opens and no gated worker proceeds) unless the
+// load eventually succeeds.
+func TestCustomerEventsInitialCursorLoadFailureRetries(t *testing.T) {
+	t.Parallel()
+	core := &scriptedEvents{}
+	core.add(renamed("user:olduser", "user:customer"))
+	cursor := newCustomerCursorStore()
+	cursor.failLoads = 1
+	r := &customerRecorder{}
+	p := customerFollower(core, cursor, r)
+	_, cancel, done := runCustomerFollower(p)
+	defer cancel()
+
+	proceeded := make(chan struct{})
+	go func() {
+		<-p.Adopted()
+		close(proceeded)
+	}()
+
+	if !testutil.WaitFor(10*time.Second, func() bool { return cursor.loads() >= 2 }) {
+		select {
+		case err := <-done:
+			t.Fatalf("Run returned %v after %d cursor loads; want the initial load retried", err, cursor.loads())
+		default:
+			t.Fatalf("cursor loads = %d; want the failed initial load retried", cursor.loads())
+		}
+	}
+	adopted(t, p)
+	select {
+	case <-proceeded:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a worker gated on Adopted never proceeded after the barrier opened")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	if applies, _ := r.snapshot(); !slices.Equal(applies, []string{"user:olduser->user:customer"}) {
+		t.Fatalf("applies = %v; want the pending rename applied after the retried load", applies)
+	}
+	if seq, _ := cursor.state(); seq != 1 {
+		t.Fatalf("cursor = %d; want 1", seq)
 	}
 }

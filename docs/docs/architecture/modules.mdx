@@ -592,7 +592,8 @@ guarded by the `goal_config_revision` the writer read. Every Tasks-owned Goal
 commit enqueues a projection repair after the commit; the worker sends the
 pair the local row holds under the captured revision (an unreachable core
 retries after 1 second, any other failure after 1 minute, other agents
-unaffected), and a stale revision is refused `409 projection_conflict` rather
+unaffected — except a deleted agent, whose pending projection is dropped
+on `404 not_found`), and a stale revision is refused `409 projection_conflict` rather
 than overwriting a newer configuration. A `goal_enabled` transition bumps the
 revision, clears the projected key and writes `agent.config_changed` in the
 same core transaction. Backup and restore carry the owned row; an old archive
@@ -608,7 +609,10 @@ principal; the module's follower (cursor `customer`) rewrites the task tables
 from each event — `tasks.customer`, `author` and `assignee`, the expected and
 requesting principals of waits, comment authors, event actors and the channel
 of notifications not sent yet — idempotently, saving the cursor only after a
-successful apply. Until the initial drain has read the log empty, the
+successful apply. The follower retries its initial cursor load with the same
+backoff as its initial drain until the load succeeds or the follower stops,
+so one load failure cannot leave the barrier closed for the daemon's whole
+life. Until the initial drain has read the log empty, the
 notification publisher and the Goal reconciler send nothing: a letter written
 under a previous principal would name the wrong customer. Task reads and
 writes are not gated that way — they commit with their notification intents
@@ -635,7 +639,7 @@ provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
 - `iteration.prepare` applies the pending iteration events (not in a dry
   run), reads the agent's Goal from the `agent_config` snapshot the core
   sends with the request — the module never reads the `agents` table itself,
-  and a snapshot naming another agent is refused as no row (in a dry
+  and a snapshot naming another agent (or naming none) is refused as no row (in a dry
   run, the reconcile without a commit, still from that snapshot and with no
   core call of its own), closes the stale notices among the
   letters it was sent, chooses the iteration task, resolves the lease labels

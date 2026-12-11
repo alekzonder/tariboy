@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"context"
+	"errors"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -20,7 +21,13 @@ type RemovalChecker struct {
 }
 
 // Check refuses the removal of a pool member and allows any other agent.
+// Without a pool source it answers an error -- never a panic and never an
+// allow: the host maps a hook error to 503 module_unavailable, so removal
+// stays fail-closed.
 func (c *RemovalChecker) Check(ctx context.Context, req modproto.AgentRemoveCheckRequest) (modproto.AgentRemoveCheckResponse, error) {
+	if c == nil || c.Pools == nil {
+		return modproto.AgentRemoveCheckResponse{}, errors.New("agent removal check has no pool source")
+	}
 	pools, err := c.Pools.PoolMemberships(ctx, req.Agent)
 	if err != nil {
 		return modproto.AgentRemoveCheckResponse{}, err
