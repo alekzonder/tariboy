@@ -58,6 +58,7 @@ func (m Manifest) hasV2Sections() bool {
 	return m.Requires.Core != "" || len(m.Requires.Modules) > 0 ||
 		len(m.Permissions) > 0 || len(m.AgentFields) > 0 || len(m.Capabilities) > 0 ||
 		len(api.Commands) > 0 || len(api.Groups) > 0 || len(api.RawRoutes) > 0 || len(api.AgentRoutes) > 0 ||
+		len(api.ServiceRoutes) > 0 ||
 		len(m.AgentBins) > 0 || len(m.Hooks) > 0 || len(m.Events) > 0 ||
 		len(m.AgentData) > 0 || len(m.LegacyTables) > 0 || len(m.UI) > 0 ||
 		len(m.Mail.Senders) > 0 || len(m.Mail.LegacyKeyPrefixes) > 0 ||
@@ -250,6 +251,12 @@ func (m Manifest) validateV2API() error {
 			return err
 		}
 	}
+	serviceSeen := map[string]bool{}
+	for _, s := range m.API.ServiceRoutes {
+		if err := m.validateV2ServiceRoute(s, serviceSeen); err != nil {
+			return err
+		}
+	}
 	for _, g := range m.API.Groups {
 		if g.Path == "" || g.Summary == "" {
 			return fmt.Errorf("module %s has a command group without path or summary", m.Name)
@@ -301,6 +308,26 @@ func (m Manifest) validateV2Command(c modproto.Command, seen map[string]bool) er
 		if arg.Name == "" || !slices.Contains(knownArgTypes, arg.Type) {
 			return fmt.Errorf("module %s command %q has argument %q of unknown type %q", m.Name, c.Path, arg.Name, arg.Type)
 		}
+	}
+	return nil
+}
+
+func (m Manifest) validateV2ServiceRoute(s modproto.ServiceRoute, seen map[string]bool) error {
+	if !mailKindRE.MatchString(s.Name) {
+		return fmt.Errorf("module %s has invalid service route name %q (want <domain>.<name> in lower case)", m.Name, s.Name)
+	}
+	if seen[s.Name] {
+		return fmt.Errorf("module %s declares service route %q more than once", m.Name, s.Name)
+	}
+	seen[s.Name] = true
+	if s.Summary == "" {
+		return fmt.Errorf("module %s service route %q has no summary", m.Name, s.Name)
+	}
+	if ref, _ := s.RequestSchema["$ref"].(string); ref == "" {
+		return fmt.Errorf("module %s service route %q needs a request_schema with $ref", m.Name, s.Name)
+	}
+	if ref, _ := s.ResultSchema["$ref"].(string); ref == "" {
+		return fmt.Errorf("module %s service route %q needs a result_schema with $ref", m.Name, s.Name)
 	}
 	return nil
 }

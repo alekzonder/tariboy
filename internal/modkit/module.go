@@ -30,17 +30,20 @@ const shutdownGrace = 2 * time.Second
 // hook's answer, wrapped by WriteOK.
 type HookFunc func(ctx context.Context, body json.RawMessage) (any, error)
 
-// Module describes a module: its manifest, commands, routes and hooks.
+// Module describes a module: its manifest, commands, services, routes and hooks.
 type Module struct {
 	// Name and Version fill the manifest and the handshake when the manifest
 	// function leaves them empty.
 	Name, Version string
 	// Manifest returns the manifest the module declares. FullManifest (the
-	// method) fills api.commands from Commands, hooks from Hooks and the
-	// protocol version, so the manifest cannot drift from the code.
+	// method) fills api.commands from Commands, api.service_routes from Services,
+	// hooks from Hooks and the protocol version, so the manifest cannot drift
+	// from the code.
 	Manifest func() modproto.Manifest
 	// Commands are the operator commands, served at POST /commands/<path>.
 	Commands []Command
+	// Services are the core-to-module services, served at POST /services/<name>.
+	Services []Service
 	// Routes registers the raw operator routes and the agent routes on mux,
 	// with the method and path the manifest declares for them.
 	Routes func(mux *http.ServeMux)
@@ -55,7 +58,8 @@ type Module struct {
 }
 
 // FullManifest returns the module's manifest: the user-supplied one with the name,
-// version, protocol, api.commands and hooks filled in from the module itself.
+// version, protocol, api.commands, api.service_routes and hooks filled in from
+// the module itself.
 func (m *Module) FullManifest() modproto.Manifest {
 	var mf modproto.Manifest
 	if m.Manifest != nil {
@@ -72,6 +76,13 @@ func (m *Module) FullManifest() modproto.Manifest {
 	for _, c := range m.Commands {
 		mf.API.Commands = append(mf.API.Commands, c.Command)
 	}
+	mf.API.ServiceRoutes = make([]modproto.ServiceRoute, 0, len(m.Services))
+	for _, s := range m.Services {
+		mf.API.ServiceRoutes = append(mf.API.ServiceRoutes, s.ServiceRoute)
+	}
+	slices.SortFunc(mf.API.ServiceRoutes, func(a, b modproto.ServiceRoute) int {
+		return strings.Compare(a.Name, b.Name)
+	})
 	mf.Hooks = make([]string, 0, len(m.Hooks))
 	for name := range m.Hooks {
 		mf.Hooks = append(mf.Hooks, name)
@@ -97,14 +108,17 @@ func nilToEmpty[T any](s *[]T) {
 }
 
 // Handler serves the module protocol: /health, POST /commands/<path> for each
-// command, the routes of Routes, POST /hooks/<name> for each hook and, with
-// Deliver, POST /deliver. A path nothing serves answers 404 not_found in the
-// operator envelope.
+// command, POST /services/<name> for each service, the routes of Routes,
+// POST /hooks/<name> for each hook and, with Deliver, POST /deliver. A path
+// nothing serves answers 404 not_found in the operator envelope.
 func (m *Module) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { WriteOK(w, map[string]any{}) })
 	for _, c := range m.Commands {
 		mux.HandleFunc("POST /commands/"+c.Path, commandHandler(c))
+	}
+	for _, s := range m.Services {
+		mux.HandleFunc("POST /services/"+s.Name, serviceHandler(s.Handler))
 	}
 	for name, h := range m.Hooks {
 		mux.HandleFunc("POST /hooks/"+name, hookHandler(h))

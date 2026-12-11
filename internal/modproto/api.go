@@ -10,6 +10,8 @@ type API struct {
 	RawRoutes []Route `json:"raw_routes"`
 	// AgentRoutes are the routes agent tools call.
 	AgentRoutes []AgentRoute `json:"agent_routes"`
+	// ServiceRoutes are typed services the core calls on the module socket.
+	ServiceRoutes []ServiceRoute `json:"service_routes,omitempty"`
 }
 
 // Command declares one operator command.
@@ -96,6 +98,20 @@ type AgentRoute struct {
 	Path string `json:"path"`
 	// Capability is the agent capability the route needs.
 	Capability string `json:"capability"`
+}
+
+// ServiceRoute declares one typed core-to-module service.
+type ServiceRoute struct {
+	// Name is the dotted service name, for example "metrics.snapshot".
+	Name string `json:"name"`
+	// Summary is the one-line description.
+	Summary string `json:"summary"`
+	// RequestSchema is the OpenAPI schema of the request.
+	RequestSchema map[string]any `json:"request_schema"`
+	// ResultSchema is the OpenAPI schema of the result.
+	ResultSchema map[string]any `json:"result_schema"`
+	// Schemas are the component schemas the request and result reach.
+	Schemas map[string]map[string]any `json:"schemas,omitempty"`
 }
 
 // MailSendRequest is the body of POST mail/send.
