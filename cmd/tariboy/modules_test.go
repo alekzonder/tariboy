@@ -78,3 +78,40 @@ func TestHelpListsTheTasksModuleGroup(t *testing.T) {
 		}
 	}
 }
+
+// Sequential because isolate changes the environment and Chdir changes the working directory.
+func TestWorkflowVersionOffline(t *testing.T) {
+	isolate(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("TARIBOY_MODULES", "off")
+	if err := os.WriteFile("Workflowfile.yaml", []byte("workflow_version: 1.2.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Workflowfile.yaml")
+	if err := os.WriteFile(path, []byte("workflow_version: 4.5.6\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"get"}, "1.2.3\n"},
+		{[]string{"update", "minor", "--path", path}, "4.6.0\n"},
+		{[]string{"get", "--path", path}, "4.6.0\n"},
+		{[]string{"update", "patch"}, "1.2.4\n"},
+	} {
+		out, errOut, code := runCLI(t, append([]string{"workflow", "version"}, tc.args...)...)
+		if code != 0 || errOut != "" || out != tc.want {
+			t.Fatalf("workflow version %v = %d %q %q, want %q", tc.args, code, out, errOut, tc.want)
+		}
+	}
+	for _, modules := range []string{"", "off"} {
+		t.Setenv("TARIBOY_MODULES", modules)
+		out, errOut, code := runCLI(t, "workflow", "--help")
+		for _, verb := range []string{"validate", "build", "ls", "inspect", "rm", "version"} {
+			if code != 0 || errOut != "" || !strings.Contains(out, "\n  "+verb+" ") {
+				t.Fatalf("workflow help with modules %q = %d %q %q", modules, code, out, errOut)
+			}
+		}
+	}
+}

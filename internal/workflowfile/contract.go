@@ -1,5 +1,4 @@
-// Package workflowfile edits Workflowfile.yaml versions and preserves the
-// original API for callers of the shared parser.
+// Package workflowfile preserves the original API for callers of the shared parser.
 package workflowfile
 
 import shared "github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"

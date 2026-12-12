@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -88,21 +87,6 @@ func parseWorkflowSource(path string) (*workflowfile.File, error) {
 		return nil, workflowInvalid(err.Error(), nil)
 	}
 	return f, nil
-}
-
-// invalidExitCode is 1 when a validate result says the source is invalid. The
-// route returns validation errors in its result, not as an HTTP error, so
-// without it a script could not gate on `image validate` or `workflow
-// validate`. Other commands with a `valid` field, such as `image source
-// validate`, keep exit 0.
-func invalidExitCode(raw json.RawMessage) int {
-	var result struct {
-		Valid *bool `json:"valid"`
-	}
-	if json.Unmarshal(raw, &result) == nil && result.Valid != nil && !*result.Valid {
-		return 1
-	}
-	return 0
 }
 
 func workflowValidate() registry.Command {

@@ -121,7 +121,7 @@ func registerTasksModule(reg *registry.Registry) error {
 	if err != nil {
 		return err
 	}
-	return cli.RegisterModule(reg, m)
+	return cli.RegisterModule(reg, m, commands.DecorateWorkflowCLI)
 }
 
 // tasksArgs reports whether argv's first word is tasks and returns argv

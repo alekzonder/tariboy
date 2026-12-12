@@ -42,7 +42,7 @@ func LoadModuleCommands(reg *registry.Registry, pluginsDir string) error {
 		}
 		m, ok, err := installedModule(filepath.Join(pluginsDir, e.Name()))
 		if err == nil && ok {
-			err = registerModule(reg, m)
+			err = RegisterModule(reg, m, nil)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("module %s: %w", e.Name(), err))
@@ -78,15 +78,9 @@ func installedModule(dir string) (plugins.Manifest, bool, error) {
 	return m, m.ProtocolVersion == modproto.ProtocolV2, nil
 }
 
-// RegisterModule registers the groups and commands of m, all or nothing. The
-// CLI registers a module the daemon serves in its own process (tasks), which
-// has no package on disk, this way.
-func RegisterModule(reg *registry.Registry, m plugins.Manifest) error {
-	return registerModule(reg, m)
-}
-
-// registerModule registers the groups and commands of m, all or nothing.
-func registerModule(reg *registry.Registry, m plugins.Manifest) error {
+// RegisterModule registers the groups and commands of m, all or nothing.
+// Only embedded modules receive a decorator for CLI behavior.
+func RegisterModule(reg *registry.Registry, m plugins.Manifest, decorate func(*registry.Command)) error {
 	cmds, groups, err := gateway.RegistryCommands(m)
 	if err != nil {
 		return err
@@ -108,6 +102,9 @@ func registerModule(reg *registry.Registry, m plugins.Manifest) error {
 		doneGroups = append(doneGroups, g.Path)
 	}
 	for _, c := range cmds {
+		if decorate != nil {
+			decorate(&c)
+		}
 		if err := reg.Register(c); err != nil {
 			undo()
 			return err

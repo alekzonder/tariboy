@@ -1,8 +1,9 @@
 package commands
 
 import (
+	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 func workflowVersionGet() registry.Command {
@@ -10,7 +11,7 @@ func workflowVersionGet() registry.Command {
 		Path: "workflow.version.get", Summary: "Print workflow_version from a local Workflowfile.yaml",
 		Args: []registry.Arg{{Name: "path", Flag: "path", Type: registry.String, Default: ".", Help: "Workflowfile.yaml or its directory"}},
 		Handler: func(_ *registry.Ctx, p registry.Request) (any, error) {
-			return workflowfile.GetVersion(p.String("path"))
+			return imagefile.GetVersionField(p.String("path"), "workflow_version", workflowfile.DefaultFilename)
 		},
 	}
 }
@@ -23,7 +24,7 @@ func workflowVersionUpdate() registry.Command {
 			{Name: "path", Flag: "path", Type: registry.String, Default: ".", Help: "Workflowfile.yaml or its directory"},
 		},
 		Handler: func(_ *registry.Ctx, p registry.Request) (any, error) {
-			return workflowfile.UpdateVersion(p.String("path"), p.String("part"))
+			return imagefile.UpdateVersionField(p.String("path"), "workflow_version", workflowfile.DefaultFilename, p.String("part"))
 		},
 	}
 }
