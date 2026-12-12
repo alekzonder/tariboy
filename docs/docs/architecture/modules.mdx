@@ -44,13 +44,13 @@ flowchart LR
   agent[Agent tool program] -->|per-agent tools socket| tools[tariboyd tools socket]
   api --> gw[Gateway]
   tools --> gw
-  gw -->|/commands, raw routes, /tools, /hooks| module[Module process]
+  gw -->|/commands, raw routes, /tools, /hooks, /services| module[Module]
   module -->|/api/module/v1/ with the module token| mapi[tariboyd module API]
 ```
 
 - The core creates the module's socket path and passes it in the environment.
   The module listens on it and serves `/health`, its commands, its routes and
-  its hooks.
+  its hooks and services.
 - The module calls the core on the daemon socket, under `/api/module/v1/`
   only, with the token it got at start.
 - The module process runs under the same account as the daemon.
@@ -182,6 +182,7 @@ shortened.
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
+| `api.service_routes` | Typed routes that the core can call on the module socket. See [Service routes](#service-routes). |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`, `iteration.prepare`, `mail.tidy`, `agent.remove.check`. `iteration.prepare` and `mail.tidy` are shipped modules only, and one module provides each; `agent.remove.check` is shipped modules only too, but every enabled module that declares it is consulted. See [Hooks](#hooks). |
 | `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
@@ -333,6 +334,7 @@ A module must also serve:
 | `POST /commands/<path>` | An operator command, see [Gateway](#gateway) |
 | Each `api.raw_routes` and `api.agent_routes` route | The same method and path |
 | `POST /hooks/<name>` | Each declared hook |
+| `POST /services/<name>` | Each declared service route |
 
 A protocol 2 module that also declares `mail.receive` gets its letters at
 `POST /deliver`, as a protocol 1 plugin does. A module that declares
@@ -343,8 +345,9 @@ see [Letters to a module address](#letters-to-a-module-address).
 
 When a module becomes `running`, the core registers its commands and groups in
 the command registry and adds its routes to the gateway. The commands then
-appear in `/api/openapi.json` and `/api/help.json`. Activation is refused,
-and nothing changes, when the manifest has:
+appear in `/api/openapi.json` and `/api/help.json`. The same activation
+makes the module's service declarations available to core callers. Activation
+is refused when the manifest has:
 
 - a command path or group that the core or another active module owns;
 - a command route, raw route or agent route that the core or another active
@@ -498,6 +501,18 @@ off and while the daemon is down. Every task command is `cli_hidden` and is
 left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
 client in operator mode, which builds its commands from the same code.
 
+The core uses three private Tasks service routes. Their typed request and
+result contracts live in `internal/taskproto`.
+
+| Service | Caller and purpose |
+| --- | --- |
+| `metrics.snapshot` | Metrics reads task history and workflow metadata for one key or a server report. |
+| `assessment.subject` | Assessment creation resolves a task and checks its link to the subject iteration's agent. |
+| `task.titles` | Agent Usage resolves titles that are visible to the reported agent. |
+
+The module serves these routes on its existing Unix socket and reads its task
+tables in `tariboyd.db`.
+
 Its manifest declares the mail and the AI spending of Tasks:
 
 - the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
@@ -622,14 +637,11 @@ queued in the outbox, and the sends go out once the barrier opens. See
 The rest of Native Tasks is still embedded core code: the `task_*` tables
 (including `task_agent_goals`) in `tariboyd.db` and the task service the
 module is handed in process, the workflow script worker and the other task
-workers, the budget rules of tasks, and workflow images. These move to the
-module's own process and database in later versions (PR6a/PR7); until then
-the first-run discovery of previous customer principals reads the task
-tables directly, and is replaced when a core route reports them. The core
-reads no task table for mail or AI spending or Goal state; the exceptions are
-that temporary discovery and the one-time migration that registered the
-queues of an existing installation as addresses, which read `task_queues`
-and the old ingress cursor once.
+workers, the budget rules of tasks, and workflow images. The process and
+database move is planned for PR 7. First-run adoption uses direct customer
+discovery until then because `openStore` resolves the customer login before
+the embedded module starts. The one-time queue-address migration also reads
+`task_queues` and the old ingress cursor.
 
 #### The iteration hooks of Tasks
 
@@ -769,6 +781,36 @@ the tools socket, `404 not_found`, `unknown agent route <METHOD> <path>`; while
 no such module is active it is `503 module_unavailable`: `capability scripts
 is provided by module scripts, which is not installed or not running`. An
 agent route of an external module that is not active is an unknown route.
+
+### Service routes
+
+Any protocol 2 module can declare `api.service_routes`. Each declaration
+needs a summary and references to its request and result schemas. Names use
+at least two dot-separated lowercase words, as in `mail.kinds`. A module can declare each
+name once, and other modules can use the same name. The Go SDK's
+`modkit.ServiceOf` derives schemas from named Go types, and the SDK builds
+the manifest from the handlers it serves. The socket uses the standard
+`ok` envelope with a typed `result` or an `error`.
+
+The gateway looks up the service on the active module and releases its lock
+before sending a JSON `POST /services/<name>` on the module socket. The
+request carries `X-Tariboy-Caller: core` and omits principal, agent,
+iteration, authorization and cookie headers. A service that needs a domain
+actor gets it as a field in the typed request. These routes are private to the
+core. The operator and agent routers and the module-to-core API have their
+own routes.
+
+The default 30-second deadline covers the entire response, including the body.
+The gateway makes one attempt and caps the request at 16 MiB, a successful
+response at 64 MiB and an error response at 64 KiB. A missing or inactive
+module or service, an unreachable socket, or a timeout yields
+`503 module_unavailable`. Typed error envelopes preserve the status, code,
+message and details. Malformed or oversized responses are protocol errors
+and reach public callers as `500 internal` if the caller propagates them.
+
+Callers release any SQL transaction or writer connection before the socket
+call. The service exchanges typed data and keeps SQL and table identifiers
+on the owning side of the boundary.
 
 ## Module API
 
@@ -1593,11 +1635,9 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   embedded module `tasks`, which also records the end of each iteration from
   the event `iteration.finished`, applies `agent.config_changed` transitions
   and `customer.renamed` adoptions, and holds the authoritative Goal rows;
-  the rest of Native Tasks (its tables in `tariboyd.db`, its service handed
-  to the module in process, its workers and budget rules) and workflow
-  images are still embedded core code — the module is not a separate process
-  and has no database of its own yet, and the temporary first-run customer
-  discovery from the task tables is replaced in PR6a/PR7 when it does. The
+  its workers and workflow images still run in the daemon, and its tables
+  are in `tariboyd.db`. Metrics, assessment creation and Usage call its
+  [service routes](#service-routes) over the embedded module socket. The
   iteration's focus, lease labels and Goal text come from the module through
   `iteration.prepare` from the core's `agent_config` snapshot, and the task
   letters go through the module API. Assessments, metrics, Stores,

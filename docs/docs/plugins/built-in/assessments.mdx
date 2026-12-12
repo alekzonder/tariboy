@@ -55,10 +55,13 @@ Give `iteration_id`, `task_key` or both. The evidence kind is `transcript`
 `sequence`) or `script_run` (with a `run_id` that starts with `srun-`).
 
 The daemon writes the assessor fields from the socket identity and the
-current iteration. It writes the image and workflow snapshots from the
-iteration and task rows. Fields of that kind in the request are discarded.
-The validation rules, the link rule for an iteration and a task, and the
-retention of assessments are in
+current iteration. It reads the image snapshots from the iteration rows
+and, when a task key is supplied, asks Tasks for the canonical key and
+workflow snapshot. Fields of that kind in the request are discarded. A
+task-bearing add returns `503 module_unavailable` if Tasks is unavailable.
+After validation passes, the daemon writes the assessment, axes and
+violations in one transaction. See the link rule, the validation window and
+retention in
 [State model](/docs/architecture/state-model#assessments).
 
 ## Latest assessment

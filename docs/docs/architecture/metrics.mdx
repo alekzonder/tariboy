@@ -34,9 +34,12 @@ for the flags and examples.
 
 ## Metrics of one task
 
-`metrics task` accepts the current key of a task or an old key. Old keys come
-from `task_key_aliases`. All metrics of the task use the current key and all
-old keys.
+`metrics task` trims the supplied key and requests an exact, case-sensitive
+lookup from `metrics.snapshot`. Tasks checks current keys first, then old
+keys from `task_key_aliases`. A valid empty snapshot yields `404 not_found`.
+If the service is unavailable, the command returns `503 module_unavailable`.
+After the Tasks read closes, the core reads lifetime AI usage and the latest
+assessment scores for the returned task's keys.
 
 | Field | Unit | Definition | Source |
 | --- | --- | --- | --- |
@@ -48,7 +51,7 @@ old keys.
 | `rework_rounds` | count | The number of visits that ended with `changes_requested`, `rework` or `conflict`. | `task_status_visits.outcome` |
 | `rework_by_outcome` | count per outcome | The same count for each of the three outcomes. | `task_status_visits.outcome` |
 | `rejected_advances` | count | The number of `advance` requests that a check rejected. | Sum of `task_status_visits.rejected_requests` |
-| `customer_questions` | count | The number of waits for an answer of the customer. | `task_waiting_for` rows with `expected_principal` equal to `tasks.customer` |
+| `customer_questions` | count | The number of customer waits, including resolved waits. | `task_waiting_for` rows with `expected_principal` equal to `tasks.customer` |
 | `quality` | score from 0 to 100 | For each axis `image_process`, `role`, `task_fit`: `avg`, `min` and `count` of the scores. An axis without scores is `null`. Without any score, `quality` is `null`. | `assessment_axes` with `verdict = scored` of the [latest assessment](#latest-assessment) of each iteration and task with the task's key |
 | `agents[]` | | For each agent: `usage` and `images[]`, the image versions of that agent's iterations. | `ai_requests.agent` |
 | `images[]` | | The iterations, tokens and cost on each image version: `image`, `image_ref`, `image_version`, `image_digest`. | See [Image version of an iteration](#image-version-of-an-iteration) |
@@ -76,9 +79,9 @@ in [State model](/docs/architecture/state-model#assessments).
 
 `ttasks ask` and a question of the workflow engine create a `task_waiting_for`
 row. The row names the principal who must answer. `customer_questions` counts
-the rows that wait for the customer of the task. Only one wait for each
-principal can be open on a task. A second question before the answer to the
-first one makes no new row, so it counts as one question. The table
+all rows addressed to the customer of the task, including resolved waits.
+Only one wait for each principal can be open on a task. A second question
+while that wait is open uses the same row, so both count as one question. The table
 `task_workflow_questions` is not a source: no code writes it.
 
 ## Image version of an iteration
@@ -154,6 +157,34 @@ column `NO_TASK_COST_USD`, after `COST_USD`.
 | `avg` | per task | The same values divided by `tasks_done`, rounded to 2 decimal places. Not in the response when `tasks_done` is 0. |
 | `quality` | score | Per axis: average, minimum and count of the scores of the slice's tasks, from the [latest assessment](#latest-assessment) of each object. `null` without scores. |
 
+### Report snapshots
+
+The report reads three snapshots in order, closing each transaction before
+the next step.
+
+1. Core snapshot A reads period AI rows and the image-version fallback map.
+2. Tasks snapshot B reads the tasks completed in the period and tasks
+   matching the distinct nonempty period keys, through current or old keys.
+   It returns task metadata, visits, status changes, customer-wait counts
+   and workflow versions in one read-only transaction.
+3. Core snapshot C reads lifetime AI usage and the latest assessment scores
+   for the keys from B. It reuses A's image-version fallback map and skips
+   the queries when B returns no keys.
+
+Period usage always comes from A. A task completed between A and B can
+appear in the done-task totals. Lifetime totals and quality use the later
+state visible in C. For both metrics commands, an exact current key
+suppresses the same old key for attribution, even when the current key's
+owner is outside the returned task set. Report selection considers both key
+classes.
+
+If B returns typed `503 module_unavailable`, the server report uses A alone.
+The task aggregates are empty and tagged rows go to workflow `none`.
+`usage_without_task` still counts only rows whose stored `task_id` is null
+or empty. Other service errors, including malformed or oversized responses,
+fail the report. With `--modules=off`, the embedded Tasks module still runs,
+so the report can still use all three snapshots.
+
 ### Tasks with several agents or versions
 
 - Agent slices: a task counts in the slice of each agent that made an
@@ -203,7 +234,6 @@ and `task_waiting_for` rows only with their task. As a result:
 
 ## Performance
 
-The metrics read the database in one read-only transaction. `ai_requests`
-has no index on `task_id`, so each request scans that table a small number of
-times. On a copy of a database with 67,832 AI requests, `metrics server` for
-30 days answered in less than 2 seconds.
+`ai_requests` has no index on `task_id`, so loading lifetime usage can
+scan that table. On a copy of a database with 67,832 AI requests,
+`metrics server` for 30 days answered in less than 2 seconds.

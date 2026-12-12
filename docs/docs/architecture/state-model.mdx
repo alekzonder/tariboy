@@ -354,7 +354,15 @@ the write fails with `409 no_iteration`. The subject snapshots are
 `subject_agent`, `image_ref`, `image_version` and `image_digest` from the
 `iterations` row of the subject iteration. For a task that follows a workflow,
 the snapshots also include `workflow_digest` and `workflow_version`, the tag
-of the workflow image. The daemon takes them when it writes the assessment.
+of the workflow image.
+
+When adding an assessment, the core first reads the iteration snapshots and
+closes its read transaction. For a task-bearing add, it then calls
+`assessment.subject`, which reads the canonical key and workflow metadata
+and checks the agent link in one Tasks snapshot. Tasks matches the exact
+trimmed key and checks current keys before aliases. The task can change or
+disappear before the insert, and the assessment keeps the validated task
+snapshot. An iteration-only add needs only the earlier core snapshot.
 
 The write fails with `400 invalid_assessment` in these cases:
 
@@ -374,6 +382,10 @@ assignee of the task, or when `task_events` of the task has an event with
 for a task that follows a workflow. After the agent leaves its status, the
 task goes to the customer or to another pool, but the events of the agent
 stay.
+
+A task-bearing write returns `503 module_unavailable` if Tasks is
+unavailable. Other service errors propagate and a malformed result fails
+validation before the write transaction opens.
 
 An assessment is immutable. No command changes or deletes one. A second
 assessment of the same iteration or task is a new row with a new id. The
@@ -528,12 +540,11 @@ whose archive fails stays untouched. Archives are not rotated. The legacy
 `tariboyd`. The adoption runs in two parts. Before its transaction opens, the
 daemon discovers the previous customer principals (the distinct
 `tasks.customer` values plus the account principal, excluding the current
-one, in sorted order) — a temporary discovery seam: while Tasks is embedded
-with its tables in `tariboyd.db` it reads the task tables itself, and it is
-replaced in PR6a/PR7, when the module owns its database and a core route
-reports the customer principals. The core transaction then touches only the
-core's part: it rewrites the sender and recipient of existing letters, writes
-the login and writes one `customer.renamed` event per previous principal —
+one, in sorted order). `openStore` resolves the login before starting the
+embedded Tasks module, so discovery reads the task tables in `tariboyd.db`
+directly until PR 7. The core transaction rewrites the sender and recipient
+of existing letters, writes the login and writes one `customer.renamed`
+event per previous principal —
 `{"previous", "current"}` with full `user:<login>` principals, in that sorted
 order — in the same transaction. The tasks module's follower (cursor
 `customer` in `task_event_cursor`) applies each event to the task tables in
