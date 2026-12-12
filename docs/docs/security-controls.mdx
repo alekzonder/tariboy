@@ -281,6 +281,12 @@ limit what it gets from the core and what reaches it.
   credential stripping below. Its stream route `GET /api/tasks/ws` is a
   stream route like any other: the core accepts the query token and checks
   the `Origin` before the module sees the request.
+- **Service routes.** The gateway calls a module's declared
+  [service routes](/docs/architecture/modules#service-routes) over its module
+  socket with `X-Tariboy-Caller: core`. It sends neither caller credentials
+  nor principal, agent or iteration identity headers. The routes are private
+  to the core and add no module permission. For Usage titles, Tasks applies
+  visibility using the reported agent in the typed request.
 - **Permissions.** Each module API route needs one permission from the
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`,

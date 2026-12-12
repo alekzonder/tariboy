@@ -449,6 +449,8 @@ registered the same way when the module is activated; the task commands are
 the commands of the [embedded module](/docs/architecture/modules#embedded-modules)
 `tasks` in `internal/modules/tasks`. The CLI parser, the daemon HTTP router,
 `--help-json` and `/api/openapi.json` are all derived from the registry.
+[Service routes](/docs/architecture/modules#service-routes) use the
+module socket and have a separate contract.
 
 - **Arguments are bound once.** `registry.Call` runs `registry.Bind` before a
   handler: a missing required argument is answered `400 missing_param`, and a
@@ -465,10 +467,11 @@ the commands of the [embedded module](/docs/architecture/modules#embedded-module
   `internal/commands`.
 - **Errors map once.** `internal/api/errors.go` maps a domain error to its
   HTTP answer for both the operator API and the per-agent capability socket:
-  `api.UserError`, `*tasks.Error`, `*mail.Error` and `*assessment.Error` carry
-  their own status, a parameter error
-  is `400`, not-found sentinels are `404`. A module's command answers with its
-  own status and code, which the gateway returns unchanged.
+  `api.UserError` and errors implementing `PublicError()`, including Tasks
+  domain errors and typed service errors, carry their own status, code,
+  message and details. Mail, assessments and metrics also carry their own
+  status and code. Parameter errors are `400` and not-found sentinels are
+  `404`. The gateway passes through a module command's status and code.
   Any other error is `500 internal` with a fixed text, and its detail goes only
   to the daemon log. Both servers decode JSON bodies with the same size limit
   and a fixed `bad_json` text.

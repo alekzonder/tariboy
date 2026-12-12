@@ -632,6 +632,13 @@ client and `tariboy tasks` build their operator commands from
   call to `tasksTypedCalls` in `internal/commands/tasks_openapi_test.go`.
   `internal/modules/tasks/manifest_test.go` pins the number of commands and
   the group summaries.
+- **Private service routes.** Declare them with `modkit.ServiceOf` in
+  `internal/modules/tasks/services.go` using the request and result types
+  in `internal/taskproto`. Regenerate the dedicated snapshot
+  `internal/modules/tasks/testdata/services.openapi.json` with
+  `go test ./internal/modules/tasks -run TestServiceOpenAPISnapshot -update-service-openapi`.
+  The operator and module-to-core OpenAPI contracts cover their own
+  routes. See [Service routes](/docs/architecture/modules#service-routes).
 - **Tests through the gateway.** The task command tests in `internal/commands`
   call the module over HTTP as a client does: `tasksServer(t, control, ...)`
   in `tasks_module_test.go` returns an `api.Server` whose gateway serves the
@@ -766,7 +773,8 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 21 family imports, 17 core imports and 19 SQL crossings;
+  The lists hold 21 family imports, 16 core imports and 7 SQL crossings.
+  All seven SQL crossings belong to nightly maintenance.
   `internal/loop` imports no package of the Tasks family.
 - **Goal configuration events and removal checks.** A `goal_enabled`
   transition writes `agent.config_changed` in the same transaction as the

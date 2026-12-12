@@ -264,6 +264,16 @@ identifier, and `__ungrouped__` selects null snapshots. Recent requests are
 bounded to 200 rows. The Desktop behavior is described in [Web UI
 architecture](/docs/architecture/web-ui#server-usage).
 
+For task and epic grouping, `agent.usage` asks the Tasks service
+`task.titles` for current titles visible to the reported agent. It sends
+sorted, distinct nonempty keys in batches of up to 500. Tasks resolves the
+keys with the agent's usual visibility rules and returns titles under their
+original stored AI keys, including old keys that resolve to renamed tasks.
+An unknown or inaccessible task, an empty title or a failed lookup leaves
+the bare key. If a batch fails, other batches can still supply titles.
+Untagged rows keep the label `untagged`, and iteration and model grouping
+need no title lookup.
+
 ## Keys never reach plugins
 
 Because the proxy is the only path to an LLM, plugins never receive the upstream
