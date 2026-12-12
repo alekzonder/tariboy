@@ -321,3 +321,42 @@ func TestPrivateAPIRejectsLongPath(t *testing.T) {
 		t.Errorf("private directory left after failure: %v %v", files, err)
 	}
 }
+
+type failingCloseListener struct {
+	net.Listener
+	err error
+}
+
+func (l failingCloseListener) Close() error {
+	return errors.Join(l.Listener.Close(), l.err)
+}
+
+func TestPrivateAPIReportsListenerCloseError(t *testing.T) {
+	t.Parallel()
+	dir := testutil.ShortDir(t)
+	socket := filepath.Join(dir, "api")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := errors.New("listener close failed")
+	p := &privateAPI{
+		listener: failingCloseListener{ln, want},
+		server:   &http.Server{Handler: http.NotFoundHandler()},
+		done:     make(chan struct{}),
+	}
+	go func() {
+		defer close(p.done)
+		if err := p.server.Serve(p.listener); err != http.ErrServerClosed {
+			t.Errorf("Serve = %v", err)
+		}
+	}()
+	// Shutdown must see the registered listener, even on a slow host.
+	checkModuleResponse(t, socket, "", "/", http.StatusNotFound)
+	if err := p.stop(); !errors.Is(err, want) {
+		t.Errorf("stop = %v, want listener close failure", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("private directory after listener close failure: %v", err)
+	}
+}
