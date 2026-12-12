@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,8 +16,7 @@ import (
 
 // fakeCore is an in-memory modkit.Core for the module tests. Handover rows are
 // passed through JSON when they are set, so the module sees what the real
-// client delivers (numbers as float64). Later tasks extend it with runtime,
-// mail, agents and event behaviour; keep every field behind mu.
+// client delivers (numbers as json.Number). Keep every field behind mu.
 type fakeCore struct {
 	mu sync.Mutex
 
@@ -142,7 +142,9 @@ func (f *fakeCore) setRows(t *testing.T, table string, rows []map[string]any) {
 		t.Fatal(err)
 	}
 	var decoded []map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&decoded); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -194,7 +196,7 @@ func (f *fakeCore) Handover(_ context.Context, table string, after int64, limit 
 	}
 	if f.done[table] {
 		// Like the daemon: a table that was handed over gives no rows.
-		return modproto.HandoverResponse{Rows: []map[string]any{}, Done: true, Next: after}, nil
+		return modproto.HandoverResponse{Rows: []map[string]any{}, Done: true}, nil
 	}
 	rows := f.rows[table]
 	start := min(int(after), len(rows))
