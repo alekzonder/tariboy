@@ -491,6 +491,14 @@ func (c *Client) openLease(ctx context.Context, path string, in, out any, valida
 		if err == nil {
 			err = validate()
 		}
+		if err == nil && path == workflowSourcePath {
+			// Check can run before the monitor. Inspect only bytes already read by the decoder.
+			var tail [2]byte
+			n, _ := io.ReadFull(dec.Buffered(), tail[:])
+			if n > 1 || n == 1 && tail[0] != '\n' {
+				err = errors.New("unexpected data after workflow source")
+			}
+		}
 	}
 	// The deadline covers the first complete envelope only, even on a quiet build.
 	if !timer.Stop() {

@@ -317,6 +317,12 @@ func TestWorkflowSourceClientProtocol(t *testing.T) {
 					return &http.Response{StatusCode: 200, Body: &body}, nil
 				})
 				lease, err := client.OpenWorkflowSource(t.Context(), "team/demo")
+				if end == "buffered data" {
+					if err == nil || lease != nil || body.closes != 1 {
+						t.Fatal("opening exposed a lease with buffered trailing data or failed to close it")
+					}
+					return
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
