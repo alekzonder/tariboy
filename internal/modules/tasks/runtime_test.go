@@ -314,11 +314,21 @@ func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 	drain := r.module.cfg.Prepare.Drain
 	done := make(chan error, 1)
 	go func() { done <- drain(ctx) }()
+	failDrain := func(reason string) {
+		t.Helper()
+		r.customerEvents.closeAdopted()
+		select {
+		case err := <-done:
+			t.Fatalf("%s: %v", reason, err)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s and did not stop after adoption", reason)
+		}
+	}
 	select {
 	case <-entered:
-		// Release the completion so the failing test joins its drain.
-		r.customerEvents.closeAdopted()
-		t.Fatalf("early drain entered the application lock and waited for adoption: %v", <-done)
+		failDrain("early drain entered the application lock and waited for adoption")
+	case <-time.After(5 * time.Second):
+		failDrain("early drain timed out")
 	case err := <-done:
 		if !errors.Is(err, modkit.ErrCoreNotReady) {
 			r.customerEvents.closeAdopted()

@@ -1059,7 +1059,13 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
-		return stop()
+		// If both signals arrived before this select, the API started
+		// and cancellation during registration still calls Ready.
+		select {
+		case <-apiStarted:
+		default:
+			return stop()
+		}
 	}
 	if err := waitTaskRegistrations(ctx, queuesSynced, errc, taskRegistrationsWait, log); err != nil {
 		return err
