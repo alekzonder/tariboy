@@ -182,7 +182,7 @@ func (done workflowCompletion) valid(kind tasks.RunKind) bool {
 	case tasks.VerdictOutcome:
 		return kind == tasks.RunKindWatch && *done.ExitCode == 0
 	case tasks.VerdictItems:
-		return kind == tasks.RunKindSource && *done.ExitCode == 0
+		return kind == tasks.RunKindSource && *done.ExitCode == 0 && checkSourceItems(done.Items, nil) == nil
 	}
 	return false
 }
