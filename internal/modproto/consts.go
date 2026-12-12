@@ -13,6 +13,14 @@ const ProtocolV2 = 2
 // APIPrefix is the path prefix of the module API the daemon serves.
 const APIPrefix = "/api/module/v1/"
 
+// OperatorDeadline selects a host-only exception to the gateway timeout.
+type OperatorDeadline string
+
+const (
+	DeadlineCaller OperatorDeadline = "caller"
+	DeadlineWait   OperatorDeadline = "wait"
+)
+
 // Headers the daemon sets on a request it proxies to a module. A client's own
 // values are removed first, so a module sees only the daemon's.
 const (

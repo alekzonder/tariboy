@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -37,7 +38,7 @@ type Gateway struct {
 	log      *slog.Logger
 	taken    func(method, path string) bool
 
-	// CommandTimeout bounds a command call and the wait for the response
+	// CommandTimeout normally bounds a command call and the wait for the response
 	// headers of a raw route; a raw route's body then streams without a limit.
 	// Set it before the gateway serves requests.
 	CommandTimeout time.Duration
@@ -155,6 +156,7 @@ func (g *Gateway) Activate(m plugins.Manifest) error {
 		g.unregister(old)
 		delete(g.active, m.Name)
 	}
+	m.OperatorDeadlines = maps.Clone(m.OperatorDeadlines)
 	next := &module{manifest: m, commands: cmds, groups: groups}
 	if err := g.register(next); err != nil {
 		if old != nil && g.register(old) == nil {
@@ -224,14 +226,18 @@ func (g *Gateway) rebuild() {
 	stream := map[string]bool{}
 	mux, err := buildMux(nil, func(handle func(pattern string, h http.Handler)) {
 		for _, name := range g.activeNames() {
+			m := g.active[name].manifest
 			for _, c := range g.active[name].commands {
 				if c.HTTP != nil {
-					handle(c.HTTP.Method+" "+c.HTTP.Path, &routeHandler{Handler: g.serveCommand(name, c)})
+					pattern := c.HTTP.Method + " " + c.HTTP.Path
+					policy := commandDeadline(m, pattern, c)
+					handle(pattern, &routeHandler{Handler: g.serveCommand(name, c, policy)})
 				}
 			}
-			for _, rt := range g.active[name].manifest.API.RawRoutes {
+			for _, rt := range m.API.RawRoutes {
 				pattern := rt.Method + " " + rt.Path
-				handle(pattern, &routeHandler{Handler: g.serveRaw(name), stream: rt.Stream})
+				caller := !rt.Stream && m.OperatorDeadlines[pattern] == modproto.DeadlineCaller
+				handle(pattern, &routeHandler{Handler: g.serveRaw(name, caller), stream: rt.Stream})
 				if rt.Stream {
 					stream[pattern] = true
 				}
@@ -321,10 +327,24 @@ func (g *Gateway) principal() string {
 	return g.operator()
 }
 
+func commandDeadline(m plugins.Manifest, pattern string, cmd registry.Command) modproto.OperatorDeadline {
+	policy := m.OperatorDeadlines[pattern]
+	if policy != modproto.DeadlineWait {
+		return policy
+	}
+	// Bind preserves undeclared fields, so a true value alone is insufficient.
+	if m.HasPermission(modproto.PermOperationsWrite) && slices.ContainsFunc(cmd.Args, func(arg registry.Arg) bool {
+		return arg.Name == "wait" && arg.Type == registry.Bool && arg.Schema == nil
+	}) {
+		return policy
+	}
+	return ""
+}
+
 // serveCommand validates the arguments as the daemon does for its own
 // commands, calls POST /commands/<path> on the module and copies its status,
 // Content-Type and body unchanged.
-func (g *Gateway) serveCommand(name string, cmd registry.Command) http.HandlerFunc {
+func (g *Gateway) serveCommand(name string, cmd registry.Command, policy modproto.OperatorDeadline) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// The query token may be the daemon's bearer token; it never becomes
 		// a parameter.
@@ -342,7 +362,14 @@ func (g *Gateway) serveCommand(name string, cmd registry.Command) http.HandlerFu
 			api.WriteError(w, g.log, cmd.Path, err)
 			return
 		}
-		status, header, out, err := g.callCommand(r.Context(), name, cmd.Path, body)
+		ctx := r.Context()
+		callerDeadline := policy == modproto.DeadlineCaller || policy == modproto.DeadlineWait && params.Bool("wait")
+		if !callerDeadline {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, g.CommandTimeout)
+			defer cancel()
+		}
+		status, header, out, err := g.callCommand(ctx, name, cmd.Path, body)
 		if err != nil {
 			g.log.Warn("module command failed", "module", name, "command", cmd.Path, "err", err)
 			api.WriteError(w, g.log, cmd.Path, unavailable(name))
@@ -356,11 +383,8 @@ func (g *Gateway) serveCommand(name string, cmd registry.Command) http.HandlerFu
 	}
 }
 
-// callCommand sends one command call and reads the whole answer within
-// CommandTimeout, so a module that stalls mid-body still yields 503.
+// callCommand sends one command call and reads the whole answer under ctx.
 func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byte) (int, http.Header, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, g.CommandTimeout)
-	defer cancel()
 	target := "http://" + moduleHost + "/commands/" + url.PathEscape(path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
@@ -382,7 +406,7 @@ func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byt
 
 // serveRaw reverse-proxies a raw route with the same method, path and query
 // (less the token parameter) and flushes the response as it streams.
-func (g *Gateway) serveRaw(name string) http.Handler {
+func (g *Gateway) serveRaw(name string, callerDeadline bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxy := &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
@@ -390,7 +414,7 @@ func (g *Gateway) serveRaw(name string) http.Handler {
 				dropQueryToken(pr.Out.URL)
 				setOperatorIdentity(pr.Out.Header, g.principal())
 			},
-			Transport:     backendTransport{backend: g.backend, module: name, timeout: g.CommandTimeout},
+			Transport:     backendTransport{backend: g.backend, module: name, timeout: g.CommandTimeout, callerDeadline: callerDeadline},
 			FlushInterval: -1,
 			ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
