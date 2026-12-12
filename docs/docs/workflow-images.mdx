@@ -317,7 +317,7 @@ A source may hold at most 256 files, at most 4 MiB per file, and at most 32 MiB
 in total. Symlinks and special files anywhere in the source are rejected.
 
 A published `workflow_version` is immutable. Rebuilding the same version with
-identical content is a no-op and reports `created: false`. Rebuilding it with
+identical content reuses the digest and reports `created: false`. Rebuilding it with
 different content fails with `workflow_version_published`. This is stricter
 than agent images, where a rebuild moves the ref, because a workflow must stay
 reproducible. To change a workflow, bump the version with
@@ -379,7 +379,8 @@ same rules, so a file of more than 500 characters fails the import.
 
 ## Commands
 
-The daemon commands act on the selected daemon. `STORE/NAME` selects a
+Embedded Tasks serves the seven HTTP routes below on the selected daemon,
+even with `--modules=off`. `STORE/NAME` selects a
 workflow source in a registered Store; `--path` selects a `Workflowfile.yaml` or
 its directory. A manifest file under any other name is refused. The two are
 mutually exclusive.
@@ -406,6 +407,11 @@ tariboy workflow version update major|minor|patch [--path DIR]
 | `workflow rm NAME TAG` | `DELETE /api/workflow-images/{name}/{tag}` | `name`, `tag`, `removed`, and `content_removed`. Removing the last tag that names a digest also deletes its content and database row. |
 | (Desktop) | `GET /api/workflow-images/{name}/{tag}/export` | A portable archive of the image; see [Copying to another server](#copying-to-another-server). |
 | (Desktop) | `POST /api/workflow-image-imports` | Imports such an archive; the same result as `workflow build`. |
+
+The CLI makes `--path` absolute before validation or build. Closing the
+client ends your wait while the build continues on the daemon. A daemon
+shutdown interrupts unfinished builds. Check the operation history before
+retrying if you lost the response.
 
 Removing the last tag that names a digest is refused with `workflow_in_use`
 (HTTP 409) while a queue is bound to that digest or any task, open or closed,
@@ -456,7 +462,8 @@ staged copy is always removed. The result is the `workflow build` result; an
 archive whose digest the daemon already holds reports `created: false`. A
 version already published there with other content is refused with
 `workflow_version_published`. `built_at` on the receiving daemon is the import
-time, and queue bindings do not move.
+time for new content. Import returns the result directly without opening a
+build operation.
 
 ## Desktop
 
@@ -546,8 +553,10 @@ Every agent of the `developers` pool must:
 A published image is bound to a queue with `ttasks queue workflow set`, or from
 Compose with `task_queues.<PREFIX>.workflow`; tasks created in that queue pin
 the version and follow its statuses. A queue bound by `NAME` or `NAME:latest`
-follows `latest`: after a new build, new tasks pin the new version, while
-existing tasks keep theirs. See [Task workflows](/docs/task-workflows)
+follows `latest`. A build or import that moves the tag updates eligible
+queues on that server. An empty pool or a missing required secret can block
+the move. New tasks pin the queue's current digest. Existing tasks and
+queues pinned by digest keep theirs. See [Task workflows](/docs/task-workflows)
 for binding, queue secrets, the [Desktop](/docs/task-workflows#desktop) panel,
 dispatch, artifacts, outcomes, scripts, and the operator commands, and
 [Compose](/docs/binaries/compose#queue-workflows) for the Compose form.

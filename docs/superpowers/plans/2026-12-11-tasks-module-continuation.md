@@ -30,10 +30,11 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6a is merged as [#383](https://github.com/alekzonder/tariboy/pull/383).
 - Tasks PR 6b is merged as [#384](https://github.com/alekzonder/tariboy/pull/384).
 - Tasks PR 6c.1 is merged as [#385](https://github.com/alekzonder/tariboy/pull/385).
-- The current base is `65db9412`, with 19 family imports, 11 core imports and
+- The PR 6c.2 base is `65db9412`, with 19 family imports, 11 core imports and
   no SQL crossings.
 
-PR 6c.2 is on `tasks-module-workflow-images`.
+PR 6c.2 on `tasks-module-workflow-images` reduces the measured boundary to
+18 family imports, 6 core imports and 0 SQL crossings.
 
 ## Programme rules
 
@@ -137,7 +138,7 @@ daemon cancellation and listener failure release open leases before HTTP
 shutdown completes.
 
 The measured boundary remains **19 family imports, 11 core imports and
-0 SQL crossings**. Tasks still uses the original core build handler.
+0 SQL crossings**. At that point Tasks still used the original core build handler.
 PR 6c.2 activates the permission and moves workflow commands, archives and
 Store access. PR 6c.3 moves service construction and workers.
 
@@ -148,14 +149,18 @@ and [design](../specs/2026-12-12-tasks-module-pr6c2-workflow-images-design.md).
 
 - Move workflow commands and raw export/import routes to the manifest.
   Keep local version commands available offline.
-- Activate the permission in Tasks. Preserve CLI log following, detach and
-  validation exit codes, as well as long `wait: true` requests and error details.
+- Activate `operations.write` and `stores.workflows.read` in Tasks. Preserve
+  CLI log following, detach and validation exit codes, as well as long
+  `wait: true` requests and error details.
 - Keep Store sources stable while the module reads them without importing
   `internal/stores`. Confirm the lease after capture and before publication.
 - Keep operator routes, schemas, archive checks and credentials unchanged.
 - Remove the old core handlers, `registry.TaskControl` and `Ctx.Tasks`.
 
-Expected boundary after these changes is **18 / 6 / 0**.
+The boundary tests measure **18 family imports, 6 core imports and 0 SQL
+crossings**. The module API adds two Store paths and four schemas. The
+operator snapshot, generated UI types, response goldens and command
+reference are unchanged.
 
 #### PR 6c.3 — thin embedded registration
 
@@ -196,8 +201,8 @@ Expected boundary: **0 / 0 / 0**.
 | PR 5 | 21 | 17 | 19 |
 | PR 6a | 21 | 16 | 7 |
 | PR 6b | 19 | 11 | 0 |
-| PR 6c.1 (current base) | 19 | 11 | 0 |
-| PR 6c.2 (target) | 18 | 6 | 0 |
+| PR 6c.1 | 19 | 11 | 0 |
+| PR 6c.2 (measured) | 18 | 6 | 0 |
 | PR 6c.3 | shrink only | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
