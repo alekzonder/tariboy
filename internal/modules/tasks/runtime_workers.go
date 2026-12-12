@@ -1,0 +1,161 @@
+package tasksmodule
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/tasks"
+)
+
+// StartWorkers adds each worker to the host's shutdown group. Only the
+// publisher and Goal reconciler must wait for initial customer adoption.
+func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptRuntime func(string) (string, []string, error)) {
+	launch(func() { r.followCustomerEvents(ctx) })
+	launch(func() { r.gatedTaskWorker(ctx, "publisher", r.publisher.Run) })
+	launch(func() { r.followBudgetEvents(ctx) })
+	launch(func() { r.followIterationEvents(ctx) })
+	launch(func() { r.gatedTaskWorker(ctx, "goal", r.goal.Run) })
+	launch(func() { r.goalProjection.Run(ctx) })
+	launch(func() { runWorkflowDispatcher(ctx, r.service, r.dispatch.C(), workflowDispatchInterval, r.cfg.Log) })
+
+	wake, unsubscribe := r.hub.Subscribe()
+	runner := &Supervisor{
+		Jobs: r.service, Sources: r.service, Images: r.module.cfg.WorkflowImages, BaseDir: r.cfg.BaseDir,
+		BaseEnv: r.cfg.GlobalEnv, AgentRuntime: scriptRuntime, Clock: time.Now, Wake: wake, Log: r.cfg.Log,
+	}
+	launch(func() {
+		defer unsubscribe()
+		runner.Run(ctx)
+	})
+}
+
+// QueueAddressesSynced closes after the initial address and budget sync.
+func (r *Runtime) QueueAddressesSynced() <-chan struct{} { return r.publisher.QueueAddressesSynced() }
+
+func (r *Runtime) followCustomerEvents(ctx context.Context) {
+	if before := r.cfg.Hooks.BeforeCustomerEvents; before != nil {
+		before(ctx)
+	}
+	if err := r.customerEvents.Run(ctx); err != nil {
+		r.cfg.Log.Error("customer events not followed", "err", err)
+	}
+}
+
+func (r *Runtime) gatedTaskWorker(ctx context.Context, name string, run func(context.Context)) {
+	select {
+	case <-r.customerEvents.Adopted():
+	case <-ctx.Done():
+		return
+	}
+	if before := r.cfg.Hooks.BeforeTaskWorker; before != nil {
+		before(name)
+	}
+	run(ctx)
+}
+
+func (r *Runtime) followIterationEvents(ctx context.Context) {
+	if r.iterationEvents == nil || r.iterationEvents.Core == nil {
+		r.cfg.Log.Error("iteration events not followed: the tasks module did not start")
+		return
+	}
+	if before := r.cfg.Hooks.BeforeIterationEvents; before != nil {
+		before(ctx)
+	}
+	if err := r.iterationEvents.Run(ctx); err != nil {
+		r.cfg.Log.Error("iteration events not followed", "err", err)
+	}
+}
+
+// Prepare preloads Goal work outside the application lock. The completion
+// runs inline after End and before cursor save. Never call back into the
+// module here: preparation can be waiting on this very drain.
+func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
+	ev := &IterationEvents{
+		Cursor: r.service, End: r.service.RecordIterationEnd, Changed: signal, Resync: signal, Log: r.cfg.Log,
+		Completed: func(agent, iterationID string) {
+			if before := r.cfg.Hooks.BeforeIterationCompleted; before != nil {
+				before(agent, iterationID)
+			}
+			r.dispatch.Signal()
+		},
+	}
+	ev.Prepare = func(ctx context.Context, e modproto.Event, _ uint64) (func() error, error) {
+		switch e.Type {
+		case modproto.EventIterationFinished:
+			iterationID, _ := e.Data["iteration"].(string)
+			work, err := r.goal.Prepare(ctx, e.Agent, iterationID)
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				err := r.goal.Complete(ctx, work)
+				ev.Completed(e.Agent, iterationID)
+				return err
+			}, nil
+		case modproto.EventAgentConfigChanged:
+			enabled, ok := e.Data["enabled"].(bool)
+			if !ok {
+				return nil, fmt.Errorf("agent.config_changed for %s has no enabled value", e.Agent)
+			}
+			complete, err := r.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled)
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				if err := complete(); err != nil {
+					return err
+				}
+				r.dispatch.Signal()
+				return nil
+			}, nil
+		case modproto.EventAgentChanged:
+			return func() error {
+				signal()
+				return nil
+			}, nil
+		}
+		return func() error { return nil }, nil
+	}
+	return ev
+}
+
+func (r *Runtime) followBudgetEvents(ctx context.Context) {
+	log := r.cfg.Log
+	core, err := r.mailroom.get()
+	if err != nil {
+		log.Error("task budget events not followed: the tasks module has no core client", "err", err)
+		return
+	}
+	svc := &budgetEventHandler{Service: r.service, hook: r.cfg.Hooks.BudgetEventHook, log: log}
+	if err := FollowBudgetEvents(ctx, core, svc, log); err != nil {
+		log.Error("task budget events not followed", "err", err)
+	}
+}
+
+// budgetEventHandler is the task service the budget follower calls. A
+// failed reaction the follower reads again (an unreachable core) is logged
+// here; the follower logs the one it skips. Nothing is logged once ctx
+// ended: the daemon is stopping.
+type budgetEventHandler struct {
+	*tasks.Service
+	hook func(key string) error
+	log  *slog.Logger
+}
+
+// HandleBudgetExhausted pauses or blocks the task key.
+func (h *budgetEventHandler) HandleBudgetExhausted(ctx context.Context, key string) error {
+	var err error
+	if h.hook != nil {
+		err = h.hook(key)
+	}
+	if err == nil {
+		err = h.Service.HandleBudgetExhausted(ctx, key)
+	}
+	if err != nil && ctx.Err() == nil && tasks.MailUnreachable(err) {
+		h.log.Warn("task budget exhausted: pause or block failed; the event is read again", "task", key, "err", err)
+	}
+	return err
+}
