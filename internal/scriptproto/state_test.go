@@ -1,6 +1,7 @@
 package scriptproto
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -99,5 +100,35 @@ func TestProbeScriptStateRejectsSymlink(t *testing.T) {
 	}
 	if _, err := CreateState(link); err == nil {
 		t.Fatal("state file was created through a symlink")
+	}
+}
+
+func TestOpenStateHeldPrefix(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "run.state")
+	writer, err := CreateState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	const prefix = "{\"pid\":13}\n"
+	if _, err := writer.WriteString(prefix); err != nil {
+		t.Fatal(err)
+	}
+	reader, held, err := OpenState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got, err := io.ReadAll(reader)
+	if err != nil || !held || string(got) != prefix {
+		t.Fatalf("held=%v prefix=%q err=%v", held, got, err)
+	}
+}
+
+func TestProbeStateRejectsNonregular(t *testing.T) {
+	t.Parallel()
+	if alive, state, err := ProbeState(t.TempDir()); err == nil || alive || state != nil {
+		t.Fatalf("alive=%v state=%+v err=%v, want an error for a directory", alive, state, err)
 	}
 }
