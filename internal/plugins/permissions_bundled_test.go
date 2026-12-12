@@ -61,7 +61,7 @@ var coreSenderRE = regexp.MustCompile(`"(system:[a-z0-9][a-z0-9_-]*)"`)
 // senders its manifest declares, through the module API.
 var tasksFamilyDirs = []string{
 	"internal/tasks", "internal/taskcli",
-	"internal/workflowrun", "internal/workflowfile", "internal/workflowimage",
+	"internal/workflowfile", "internal/workflowimage",
 }
 
 // CoreMailSenders lists every system:<component> name the core's own code

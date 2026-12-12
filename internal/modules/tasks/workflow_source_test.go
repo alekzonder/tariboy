@@ -1,4 +1,4 @@
-package workflowrun
+package tasksmodule
 
 import (
 	"fmt"
@@ -93,5 +93,25 @@ func TestClassifySourceRejectsInvalidResults(t *testing.T) {
 				t.Fatalf("message is %d bytes", len(v.Message))
 			}
 		})
+	}
+}
+
+func TestClassifySourceJSONErrors(t *testing.T) {
+	t.Parallel()
+	const items = `{"items":[{"key":"a","title":"t"}]`
+	const trailing = "the result file has data after the JSON object"
+	for raw, want := range map[string]string{
+		items + `,"extra":1}`: `the result file is not valid: json: unknown field "extra"`,
+		items + "} {}":        trailing,
+		items + "}!":          trailing,
+	} {
+		v := Classify(tasks.RunKindSource, ip(0), false, []byte(raw), nil, sourceDeclared)
+		if v.Kind != tasks.VerdictFailure || v.Message != want || len(v.Items) != 0 {
+			t.Errorf("%s: got %+v, want failure %q and no items", raw, v, want)
+		}
+	}
+	v := Classify(tasks.RunKindSource, ip(0), false, []byte(items+"} \n\t"), nil, sourceDeclared)
+	if v.Kind != tasks.VerdictItems || len(v.Items) != 1 || v.Items[0].Key != "a" {
+		t.Errorf("trailing whitespace: got %+v", v)
 	}
 }

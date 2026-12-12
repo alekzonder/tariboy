@@ -1,4 +1,4 @@
-package workflowrun
+package tasksmodule
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // Defaults of a Supervisor that leaves a field zero.
