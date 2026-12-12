@@ -74,3 +74,26 @@ func TestQualityAtEqualTimeTakesTheLatestRubricVersion(t *testing.T) {
 		dev2Assessment{11, "it-2a", "iteration-review/2", ts(3, 0, 0), 90})
 	wantDEV2Quality(t, r, MetricsAxisScore{Avg: 30, Min: 30, Count: 1})
 }
+
+func TestReportLifetimePrefersCurrentKeyOutsidePeriod(t *testing.T) {
+	t.Parallel()
+	r := newFixture(t, func(st *store.Store) {
+		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
+		// DEV-3 is in progress and has no usage in the report period.
+		exec(t, st, `UPDATE ai_requests SET ts = ? WHERE task_id = 'DEV-3'`, ts(11, 0, 0))
+		exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'dev3-score', ?, 'DEV-3')`, ts(11, 0, 0))
+		exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
+	})
+	rep, err := r.Report(t.Context(), period())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := findSlice(t, rep.Workflows, "none", "").Tasks
+	if s.Done != 1 || s.Sum.Tokens.Input != 30 || s.Quality.Role.Count != 0 {
+		t.Errorf("lifetime metrics for DEV-2 = %+v", s)
+	}
+	m, err := r.Task(t.Context(), "DEV-3")
+	if err != nil || m.Key != "DEV-3" || m.Usage.Tokens.Input != 5 || m.Quality.Role != (MetricsAxisScore{Avg: 70, Min: 70, Count: 1}) {
+		t.Fatalf("current key = %+v, %v", m, err)
+	}
+}
