@@ -932,6 +932,17 @@ func orphan(t *testing.T, env ...string) *exec.Cmd {
 	return cmd
 }
 
+func checkRecoveredOrphan(t *testing.T, pid int) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(procRoot, "self")); err == nil {
+		groupGone(t, pid)
+		return
+	}
+	if err := syscall.Kill(-pid, 0); err != nil {
+		t.Fatalf("orphan group %d should survive without process proof: %v", pid, err)
+	}
+}
+
 func TestSupervisorTerminatesOnlyProvenOrphans(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -945,7 +956,7 @@ func TestSupervisorTerminatesOnlyProvenOrphans(t *testing.T) {
 	}
 	h.start()
 	h.awaitRecovered()
-	groupGone(t, oursPID)
+	checkRecoveredOrphan(t, oursPID)
 	if err := syscall.Kill(strangerPID, 0); err != nil {
 		t.Fatalf("a process that is not the run's script was signalled: %v", err)
 	}

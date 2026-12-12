@@ -279,7 +279,7 @@ func TestSupervisorShutdownRecoversReleasedRecorder(t *testing.T) {
 	if _, ok := h.jobs.interrupted[id.ID]; !ok || h.jobs.pids[id.ID] != pid {
 		t.Error("shutdown missed the lost recorder")
 	}
-	groupGone(t, pid)
+	checkRecoveredOrphan(t, pid)
 }
 
 func TestSupervisorShutdownBeforeInitialEnumeration(t *testing.T) {
