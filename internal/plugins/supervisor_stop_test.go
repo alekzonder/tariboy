@@ -164,6 +164,22 @@ func (rig *supervisorRig) waitState(t *testing.T, want string) {
 	}
 }
 
+// The supervisor reports "running" before OnRunning records "serving".
+func (rig *supervisorRig) waitReactivation(t *testing.T) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for _, want := range []bool{true, false, true} {
+		select {
+		case got := <-rig.served:
+			if got != want {
+				t.Fatalf("OnRunning(%t), want %t; events %v", got, want, rig.log.get())
+			}
+		case <-deadline:
+			t.Fatalf("waiting for OnRunning(%t); events %v", want, rig.log.get())
+		}
+	}
+}
+
 func TestSupervisorDefaultHookTimeout(t *testing.T) {
 	t.Parallel()
 	if got := NewSupervisor(SupervisorConfig{}).cfg.HookTimeout; got != modproto.HookTimeout {
@@ -203,6 +219,7 @@ func TestSupervisorHealthRestartSendsHandoffBeforeSignal(t *testing.T) {
 	rig.waitState(t, "unhealthy")
 	rig.status.Store(200)
 	rig.waitState(t, "running")
+	rig.waitReactivation(t)
 	got := rig.log.get()
 	want := []string{"serving", "withdrawn", "hook module.stop handoff", "signal", "serving"}
 	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
@@ -221,6 +238,7 @@ func TestSupervisorCrashSendsNoHook(t *testing.T) {
 	close(rig.runner.handle().done) // the process exits on its own
 	rig.waitState(t, "unhealthy")
 	rig.waitState(t, "running")
+	rig.waitReactivation(t)
 	for _, e := range rig.log.get() {
 		if strings.HasPrefix(e, "hook") {
 			t.Fatalf("crash sent a hook: %v", rig.log.get())
