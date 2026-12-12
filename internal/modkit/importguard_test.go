@@ -24,7 +24,8 @@ var allowedInternal = map[string]bool{
 	"internal/migrate":     true,
 	"internal/version":     true,
 
-	"internal/workflowproto/workflowfile": true,
+	"internal/workflowproto/workflowfile":    true,
+	"internal/workflowproto/workflowarchive": true,
 }
 
 // allowedThirdParty are the modules of go.mod a module may import.
@@ -146,9 +147,12 @@ func TestModuleImportsStayInTheAllowList(t *testing.T) {
 func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]bool{
-		modulePath + "internal/workflowproto/workflowfile":     true,
-		modulePath + "internal/workflowproto/workflowfile/sub": false,
-		modulePath + "internal/workflowfile":                   false,
+		modulePath + "internal/workflowproto/workflowfile":        true,
+		modulePath + "internal/workflowproto/workflowfile/sub":    false,
+		modulePath + "internal/workflowfile":                      false,
+		modulePath + "internal/workflowproto/workflowarchive":     true,
+		modulePath + "internal/workflowproto/workflowarchive/sub": false,
+		modulePath + "internal/workflowimage":                     false,
 
 		"fmt":                                 true,
 		"net/http":                            true,

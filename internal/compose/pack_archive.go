@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
 )
 
 // A compose archive is a tariboy-portable archive of kind "compose": the
@@ -256,7 +256,7 @@ func (p *packed) verifyWorkflow(wf packWorkflow) error {
 		return err
 	}
 	defer tidy.RemoveAll(nil, tmp)
-	info, err := workflowimage.VerifyArchive(in, size, tmp)
+	info, err := workflowarchive.VerifyArchive(in, size, tmp)
 	if err != nil {
 		return err
 	}

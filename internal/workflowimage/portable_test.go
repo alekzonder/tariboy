@@ -1,13 +1,20 @@
 package workflowimage
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
 )
 
 func exportArchive(t *testing.T, r *Registry, name, tag string) []byte {
@@ -152,4 +159,104 @@ func TestImportRefusesOtherArchives(t *testing.T) {
 		t.Fatalf("staging left behind: %v, %v", entries, err)
 	}
 	noRefs(t, dst.Store)
+}
+
+func TestVerifyArchiveParity(t *testing.T) {
+	t.Parallel()
+	r, _ := newRegistry(t)
+	src := writeSource(t, "1.0.0")
+	m, _, err := r.Publish(src, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging := t.TempDir()
+	checkEmpty := func(t *testing.T) {
+		t.Helper()
+		if entries, err := os.ReadDir(staging); err != nil || len(entries) != 0 {
+			t.Fatalf("staging left behind: %v, %v", entries, err)
+		}
+	}
+	archive := exportArchive(t, r, m.Name, m.Version)
+	got, err := workflowarchive.VerifyArchive(bytes.NewReader(archive), int64(len(archive)), staging)
+	if err != nil || got != (ArchiveInfo{Name: m.Name, Version: m.Version, Digest: m.Digest}) {
+		t.Fatalf("verified = %+v, %v, want %s %s %s", got, err, m.Name, m.Version, m.Digest)
+	}
+	checkEmpty(t)
+
+	dst, _ := newRegistry(t)
+	// These cases share the staging directory and destination registry.
+	reject := func(name string, data []byte, want error, detail string) {
+		t.Run(name, func(t *testing.T) {
+			check := func(err error) {
+				t.Helper()
+				if !errors.Is(err, want) || !strings.Contains(err.Error(), detail) {
+					t.Fatalf("error = %v, want %v containing %q", err, want, detail)
+				}
+				if name == "lost executable" {
+					var invalid *InvalidError
+					if !errors.As(err, &invalid) || len(invalid.Errors) == 0 || invalid.Errors[0].Code != "script_not_executable" {
+						t.Fatalf("InvalidError = %+v", invalid)
+					}
+				}
+				checkEmpty(t)
+			}
+			_, err := workflowarchive.VerifyArchive(bytes.NewReader(data), int64(len(data)), staging)
+			check(err)
+			_, _, err = importArchive(dst, data, staging)
+			check(err)
+			noRefs(t, dst.Store)
+		})
+	}
+	meta := archiveMetadata{Name: m.Name, Version: m.Version, Digest: m.Digest, Executable: []string{"scripts/check.sh"}}
+	pack := func(kind string, metadata any, extra ...FileEntry) []byte {
+		t.Helper()
+		var buf bytes.Buffer
+		raw, err := json.Marshal(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writePortable(&buf, src.Dir, append(m.Files, extra...), kind, raw); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	bad := meta
+	bad.Digest = strings.Repeat("0", 64)
+	reject("false digest", pack("workflow-image", bad), ErrDigestMismatch, m.Digest)
+	bad = meta
+	bad.Executable = nil
+	reject("lost executable", pack("workflow-image", bad), ErrInvalid, "check.sh")
+	bad.Executable = []string{"absent.sh"}
+	reject("unlisted executable", pack("workflow-image", bad), ErrBadArchive, "absent.sh")
+	reject("wrong kind", pack("image-artifact", meta), ErrBadArchive, "archive kind")
+	unknown := struct {
+		archiveMetadata
+		Extra bool
+	}{meta, true}
+	reject("unknown metadata field", pack("workflow-image", unknown), ErrBadArchive, "invalid metadata")
+	extra := func(path, content string) FileEntry {
+		put(t, src.Dir, path, content, 0o600)
+		return FileEntry{Path: path, Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(content)))}
+	}
+	reject("invalid role", pack("workflow-image", meta, extra("ROLE.md", "\xff")), ErrInvalid, "ROLE.md")
+	reject("oversize", pack("workflow-image", meta, extra("big.bin", strings.Repeat("a", (4<<20)+1))), ErrInvalid, "big.bin")
+	reject("traversal", unsafeArchive(t, tar.Header{Name: "../outside", Typeflag: tar.TypeReg}), ErrBadArchive, "invalid path")
+	reject("symlink", unsafeArchive(t, tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "target"}), ErrBadArchive, "unsupported entry type")
+}
+
+func unsafeArchive(t *testing.T, header tar.Header) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&header); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
