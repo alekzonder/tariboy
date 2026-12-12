@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -104,7 +105,7 @@ func TestTaskWorkflowGoalsReadsTheViewAndTheInstructions(t *testing.T) {
 	src := taskWorkflowGoals{Tasks: svc, Images: images, Log: log}
 	ctx := context.Background()
 
-	got := runtimeGoal(ctx, src, task, "dev-1", log)
+	got := runtimeGoal(ctx, src, task, tasks.AgentActor("dev-1"), log)
 	for _, want := range []string{
 		"workflow: demo@0.1.0\nstatus: work\ncategory: in_progress\n",
 		"### Status instructions\n\nDo the work.\n",
@@ -129,7 +130,7 @@ func TestTaskWorkflowGoalsReadsTheViewAndTheInstructions(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	got = runtimeGoal(ctx, src, task, "dev-1", log)
+	got = runtimeGoal(ctx, src, task, tasks.AgentActor("dev-1"), log)
 	if !strings.Contains(got, "### Status instructions\n\nThe status instructions could not be read.\n") || !strings.Contains(got, "### Commands") {
 		t.Fatalf("missing file:\n%s", got)
 	}
@@ -138,8 +139,41 @@ func TestTaskWorkflowGoalsReadsTheViewAndTheInstructions(t *testing.T) {
 	if _, err := svc.AddComment(ctx, tasks.AgentActor("dev-1"), task.Key, tasks.AddCommentInput{Body: "@user:customer which API?"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := runtimeGoal(ctx, src, task, "dev-1", log); !strings.Contains(got, "\n\nYour question to the customer is open.") {
+	if got := runtimeGoal(ctx, src, task, tasks.AgentActor("dev-1"), log); !strings.Contains(got, "\n\nYour question to the customer is open.") {
 		t.Fatalf("holder question:\n%s", got)
+	}
+}
+
+func TestPrepareDryRunWorkflowVisibility(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	task := e.workflowTask(t, "DEV-work", "Add login", "Build the login form.")
+	e.exec(t, `UPDATE tasks SET group_name = 'team', assignee = '' WHERE id = ?`, task.ID)
+	e.exec(t, `UPDATE task_workflow_holders SET released = 1 WHERE task_id = ?`, task.ID)
+	source := &offlineAgentSource{}
+	e.svc.SetAgentSource(source)
+	for _, tc := range []struct {
+		name, group, access string
+	}{
+		{"dev-2", "team", "write"},
+		{"dev-2", "other", ""},
+		{prepareAgent, "", "context"},
+	} {
+		actor := tasks.WorkflowPreviewActor(modproto.AgentView{Name: tc.name, Group: tc.group})
+		_, viewErr := e.svc.GetWorkflow(t.Context(), actor, task.Key)
+		detail, taskErr := e.svc.GetTask(t.Context(), actor, task.Key)
+		if tc.access == "" {
+			for _, err := range []error{viewErr, taskErr} {
+				if e, ok := err.(*tasks.Error); !ok || e.Code != "not_found" {
+					t.Errorf("group %q: got %v, want not_found", tc.group, err)
+				}
+			}
+		} else if viewErr != nil || taskErr != nil || detail.Task.Access != tc.access || detail.HolderReadOnly != (tc.access == "context") {
+			t.Errorf("%+v: workflow %v, task %v, access %q, holder-only %v", tc, viewErr, taskErr, detail.Task.Access, detail.HolderReadOnly)
+		}
+	}
+	if source.reads != 0 {
+		t.Errorf("preview read the agent source %d times", source.reads)
 	}
 }
 
@@ -155,7 +189,7 @@ func TestWorkflowGoalLeavesOutRole(t *testing.T) {
 		t.Fatalf("fixture role = %+v, %v", m.Role, err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	got := runtimeGoal(context.Background(), taskWorkflowGoals{Tasks: svc, Images: images, Log: log}, task, "dev-1", log)
+	got := runtimeGoal(context.Background(), taskWorkflowGoals{Tasks: svc, Images: images, Log: log}, task, tasks.AgentActor("dev-1"), log)
 	if !strings.Contains(got, "Do the work.") || strings.Contains(got, goalRoleMarker) {
 		t.Fatalf("goal block:\n%s", got)
 	}

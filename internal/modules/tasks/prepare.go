@@ -105,7 +105,7 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 		Labels:         labels,
 		Slots: map[string]string{
 			modproto.SlotMode: iterationModeText[mode],
-			modproto.SlotGoal: goalSlot(p.goalText(ctx, req.Agent, in)),
+			modproto.SlotGoal: goalSlot(p.goalText(ctx, req, in)),
 		},
 	}, nil
 }
@@ -311,11 +311,15 @@ func (p *Preparer) labels(ctx context.Context, agent string, in prepared) (modpr
 
 // goalText is the Goal block of the iteration: the Goal's, the letter
 // task's, or none.
-func (p *Preparer) goalText(ctx context.Context, agent string, in prepared) string {
+func (p *Preparer) goalText(ctx context.Context, req modproto.IterationPrepareRequest, in prepared) string {
 	switch {
 	case in.hasGoal:
+		actor := tasks.AgentActor(req.Agent)
+		if req.DryRun && in.goal.WorkflowDigest != "" {
+			actor = tasks.WorkflowPreviewActor(req.AgentConfig)
+		}
 		src := taskWorkflowGoals{Tasks: p.Tasks, Images: p.Workflow, Log: p.log()}
-		return runtimeGoal(ctx, src, in.goal, agent, p.log())
+		return runtimeGoal(ctx, src, in.goal, actor, p.log())
 	case in.letterTaskOnly:
 		return letterTaskGoal(in.key)
 	}
