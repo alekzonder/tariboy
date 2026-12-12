@@ -66,10 +66,14 @@ func (p *privateAPI) stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var closeErr error
-	if err := p.server.Shutdown(ctx); err != nil {
+	shutdownErr := p.server.Shutdown(ctx)
+	if shutdownErr != nil {
 		closeErr = p.server.Close()
+		if shutdownErr == ctx.Err() {
+			shutdownErr = nil // The grace period expired, so forced closure was expected.
+		}
 	}
 	<-p.done
 	p.connections.Wait()
-	return errors.Join(closeErr, os.Remove(filepath.Dir(p.listener.Addr().String())))
+	return errors.Join(shutdownErr, closeErr, os.Remove(filepath.Dir(p.listener.Addr().String())))
 }
