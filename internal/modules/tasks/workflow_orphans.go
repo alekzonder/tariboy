@@ -2,7 +2,6 @@ package tasksmodule
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,63 +10,21 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // orphanPoll is how often the worker checks whether a terminated orphan's
 // process group is gone.
 const orphanPoll = 50 * time.Millisecond
 
-// terminateOrphans terminates the scripts a previous daemon left running: for
-// every running run with a recorded PID whose process is alive and provably
-// that run's script, its process group gets SIGTERM, the kill grace, and
-// SIGKILL. Proof is the run's own result file path in the process's
-// environment, read from /proc; without /proc nothing is signalled and each
-// such run is logged.
-func (w *worker) terminateOrphans(ctx context.Context) error {
-	runs, err := w.s.Jobs.RunningScriptRuns(ctx)
-	if err != nil {
-		return err
-	}
-	base, err := filepath.Abs(w.s.BaseDir)
-	if err != nil {
-		return err
-	}
-	_, procErr := os.Stat(filepath.Join(procRoot, "self"))
-	for _, run := range runs {
-		if run.PID == nil || *run.PID <= 0 || !tasks.IsTaskDirKey(run.TaskKey) {
-			continue
-		}
-		resultFile := filepath.Join(base, "tasks", run.TaskKey, "runs", strconv.FormatInt(run.ID, 10), "result.json")
-		w.terminateIfOrphan(*run.PID, resultFile, procErr, "run_id", run.ID, "task", run.TaskKey)
-	}
-	if w.s.Sources == nil {
-		return nil
-	}
-	sources, err := w.s.Sources.RunningSourceRuns(ctx)
-	if err != nil {
-		return err
-	}
-	for _, run := range sources {
-		if run.PID == nil || *run.PID <= 0 || !tasks.IsTaskDirKey(run.Queue) || !tasks.IsTaskDirKey(run.Source) {
-			continue
-		}
-		resultFile := filepath.Join(tasks.SourceRunDir(base, run.Queue, run.Source, run.ID), "result.json")
-		w.terminateIfOrphan(*run.PID, resultFile, procErr, "source_run_id", run.ID, "queue", run.Queue, "source", run.Source)
-	}
-	return nil
-}
-
 // terminateIfOrphan terminates the process pid when it is provably the script
-// whose result file is resultFile. procErr is why /proc cannot be read, if it
-// cannot; attrs name the run in the log.
-func (w *worker) terminateIfOrphan(pid int, resultFile string, procErr error, attrs ...any) {
+// whose result file is resultFile. The process environment must prove ownership.
+func (w *worker) terminateIfOrphan(pid int, resultFile string, attrs ...any) {
 	attrs = append(attrs, "pid", pid)
 	if protectedOrphanPID(pid) {
-		w.log.Warn("a recorded workflow script pid is init, the daemon, or in the daemon's process group; the worker never signals it", attrs...)
+		w.log.Warn("a recorded workflow script pid is protected; the worker never signals it", attrs...)
 		return
 	}
-	if procErr != nil {
+	if _, err := os.Stat(filepath.Join(procRoot, "self")); err != nil {
 		w.log.Warn("cannot prove a recorded workflow script process is the run's script without /proc; it is not signalled", attrs...)
 		return
 	}
@@ -83,7 +40,7 @@ func (w *worker) terminateIfOrphan(pid int, resultFile string, procErr error, at
 // daemon's process group, or any process in that group.
 func protectedOrphanPID(pid int) bool {
 	group := syscall.Getpgrp()
-	if pid == 1 || pid == os.Getpid() || pid == group {
+	if pid <= 1 || pid == os.Getppid() || pid == os.Getpid() || pid == group {
 		return true
 	}
 	pgid, err := syscall.Getpgid(pid)

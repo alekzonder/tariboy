@@ -2,8 +2,10 @@ package tasksmodule
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,20 +17,27 @@ import (
 // fakeSources is an in-memory SourceJobs. A due job runs once: starting it
 // clears its Due flag.
 type fakeSources struct {
-	mu        sync.Mutex
-	jobs      []tasks.SourceJob
-	nextID    int64
-	pids      map[int64]int
-	logs      map[int64]string
-	done      map[int64]tasks.SourceCompletion
-	completed chan int64
-	started   chan int64
-	recovered bool
-	early     bool // a run started before RecoverSourceRuns
+	mu           sync.Mutex
+	jobs         []tasks.SourceJob
+	nextID       int64
+	pids         map[int64]int
+	logs         map[int64]string
+	done         map[int64]tasks.SourceCompletion
+	completed    chan int64
+	started      chan int64
+	listed       bool
+	listFail     int
+	running      []tasks.SourceRun
+	interrupted  map[int64]time.Time
+	attempts     map[int64]int
+	completeFail map[int64]bool
+	early        bool // a run started before RunningSourceRuns
 }
 
 func newFakeSources(jobs ...tasks.SourceJob) *fakeSources {
-	return &fakeSources{jobs: jobs, pids: map[int64]int{}, logs: map[int64]string{}, done: map[int64]tasks.SourceCompletion{},
+	return &fakeSources{
+		interrupted: map[int64]time.Time{}, attempts: map[int64]int{}, completeFail: map[int64]bool{},
+		jobs: jobs, pids: map[int64]int{}, logs: map[int64]string{}, done: map[int64]tasks.SourceCompletion{},
 		completed: make(chan int64, 16), started: make(chan int64, 16)}
 }
 
@@ -47,7 +56,7 @@ func (f *fakeSources) QueueSourceJobs(context.Context, time.Time) ([]tasks.Sourc
 func (f *fakeSources) StartSourceRun(_ context.Context, job tasks.SourceJob, _ time.Time) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.early = f.early || !f.recovered
+	f.early = f.early || !f.listed
 	for i := range f.jobs {
 		if f.jobs[i].Key() == job.Key() {
 			f.jobs[i].Due = false
@@ -68,18 +77,32 @@ func (f *fakeSources) SetSourceRunPID(_ context.Context, id int64, pid int, logP
 
 func (f *fakeSources) CompleteSourceRun(_ context.Context, id int64, done tasks.SourceCompletion) error {
 	f.mu.Lock()
+	f.attempts[id]++
+	if f.completeFail[id] {
+		f.mu.Unlock()
+		return errors.New("locked")
+	}
 	f.done[id] = done
 	f.mu.Unlock()
 	f.completed <- id
 	return nil
 }
 
-func (f *fakeSources) RunningSourceRuns(context.Context) ([]tasks.SourceRun, error) { return nil, nil }
-
-func (f *fakeSources) RecoverSourceRuns(context.Context) error {
+func (f *fakeSources) RunningSourceRuns(context.Context) ([]tasks.SourceRun, error) {
 	f.mu.Lock()
-	f.recovered = true
-	f.mu.Unlock()
+	defer f.mu.Unlock()
+	if f.listFail > 0 {
+		f.listFail--
+		return nil, errors.New("list failed")
+	}
+	f.listed = true
+	return slices.Clone(f.running), nil
+}
+
+func (f *fakeSources) RecoverSourceRun(_ context.Context, id int64, finished time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.interrupted[id] = finished
 	return nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 )
@@ -20,18 +21,12 @@ type SourceJobs interface {
 	SetSourceRunPID(ctx context.Context, id int64, pid int, logPath string) error
 	CompleteSourceRun(ctx context.Context, id int64, done tasks.SourceCompletion) error
 	RunningSourceRuns(ctx context.Context) ([]tasks.SourceRun, error)
-	RecoverSourceRuns(ctx context.Context) error
+	RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time) error
 }
 
 // sourceNames are the TARIBOY_* names only a source run receives; with
 // protocolNames they are stripped from every layer of its environment.
 var sourceNames = []string{"TARIBOY_SOURCE_NAME", "TARIBOY_SOURCE_DIR"}
-
-// unrecordedSource is a finished source run whose completion failed.
-type unrecordedSource struct {
-	key  string
-	done tasks.SourceCompletion
-}
 
 // SourceEnv returns the TARIBOY_* entries of one source run, sorted by name.
 // A source run has no task, so it gets no task key, status, or snapshot.
@@ -48,13 +43,11 @@ func SourceEnv(job tasks.SourceJob, workflowDir, sourceDir, resultFile string) [
 	}
 }
 
-// passSources starts the due sources while a slot is free, and kills a running
-// source the queue's workflow no longer declares.
-func (w *worker) passSources(ctx context.Context) {
+// Check the binding even when there is no capacity for another process.
+func (w *worker) passSources(ctx context.Context, ready bool) {
 	if w.s.Sources == nil || ctx.Err() != nil {
 		return
 	}
-	w.recordUnrecordedSources(ctx)
 	jobs, err := w.s.Sources.QueueSourceJobs(ctx, w.clock())
 	if err != nil {
 		if ctx.Err() == nil {
@@ -66,143 +59,57 @@ func (w *worker) passSources(ctx context.Context) {
 	for _, job := range jobs {
 		live[job.Key()] = true
 	}
-	w.mu.Lock()
-	for key, active := range w.sources {
-		if !live[key] && !active.cancelRequested.Swap(true) {
-			w.log.Info("stop a workflow source the queue no longer binds", "source", key)
-			active.cancel()
+	for _, run := range w.runs {
+		if run.Kind == tasks.RunKindSource && !run.cancelled && !live[run.Queue+"/"+run.Source] {
+			run.cancelled = true
+			w.notify()
 		}
 	}
-	w.mu.Unlock()
+	if !ready {
+		return
+	}
 	for _, job := range jobs {
 		if !job.Due || ctx.Err() != nil {
 			continue
 		}
-		w.mu.Lock()
-		all, nonCheck := w.loadLocked()
-		_, active := w.sources[job.Key()]
-		w.mu.Unlock()
-		// Like a watch, a source leaves one slot for a check.
+		all, nonCheck := w.load()
 		if all >= w.parallel || (w.parallel > 1 && nonCheck >= w.parallel-1) {
 			return
 		}
-		if !active {
+		busy := false
+		for _, run := range w.runs {
+			if run.Queue == job.Queue && run.Source == job.Source {
+				busy = true
+				break
+			}
+		}
+		if !busy {
 			w.startSource(ctx, job)
 		}
 	}
 }
 
-// startSource records a running run of job and executes it in the background.
 func (w *worker) startSource(ctx context.Context, job tasks.SourceJob) {
-	key := job.Key()
-	id, err := w.s.Sources.StartSourceRun(ctx, job, w.clock())
+	started := w.clock()
+	id, err := w.s.Sources.StartSourceRun(ctx, job, started)
 	if err != nil {
 		if ctx.Err() == nil {
-			w.log.Error("start workflow source run", "source", key, "err", err)
+			w.log.Error("start workflow source run", "source", job.Key(), "err", err)
 		}
 		return
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	active := &activeRun{task: key, kind: tasks.RunKindSource, cancel: cancel}
-	w.mu.Lock()
-	w.sources[key] = active
-	w.mu.Unlock()
-	w.wg.Add(1)
-	go func() {
-		defer w.wg.Done()
-		defer cancel()
-		spec, reason := w.prepareSource(runCtx, job, id)
-		if ctx.Err() != nil {
-			return // Leave the claimed source for recovery.
-		}
-		if reason != "" {
-			reason = tasks.RedactSecrets(reason, secretValues(job.QueueSecrets))
-			w.log.Warn("workflow source run failed before it started", "run_id", id, "source", key, "reason", reason)
-			w.finishSource(ctx, id, key, tasks.SourceCompletion{
-				Verdict: tasks.VerdictFailure, Message: reason, FinishedAt: w.clock(),
-			}, "", false)
-			return
-		}
-		// The log path is recorded with the PID, so the log of a running
-		// source can be read; Execute writes the log at this path.
-		logPath, _ := filepath.Abs(filepath.Join(spec.RunDir, "run.log"))
-		spec.OnStart = func(pid int) {
-			if err := w.s.Sources.SetSourceRunPID(ctx, id, pid, logPath); err != nil && ctx.Err() == nil {
-				w.log.Error("record workflow source pid", "run_id", id, "source", key, "err", err)
-			}
-		}
-		w.log.Info("workflow source started", "run_id", id, "source", key, "script", job.Script)
-		res := Execute(runCtx, spec)
-		cancel()
-		if ctx.Err() != nil {
-			w.log.Info("workflow source killed at shutdown; left for recovery", "run_id", id, "source", key)
-			w.mu.Lock()
-			delete(w.sources, key)
-			w.mu.Unlock()
-			w.notify()
-			return
-		}
-		w.log.Info("workflow source finished", "run_id", id, "source", key, "verdict", res.Verdict.Kind,
-			"items", len(res.Verdict.Items), "exit_code", exitAttr(res.ExitCode), "log", res.LogPath)
-		done := redactSourceCompletion(tasks.SourceCompletion{
-			Verdict: res.Verdict.Kind, Message: res.Verdict.Message, Items: res.Verdict.Items,
-			ExitCode: res.ExitCode, LogPath: res.LogPath, FinishedAt: w.clock(),
-		}, job.QueueSecrets)
-		w.finishSource(ctx, id, key, done, spec.RunDir, active.cancelRequested.Load())
-	}()
+	identity := workflowIdentity{Kind: tasks.RunKindSource, ID: id, Queue: job.Queue, Source: job.Source, StartedAt: modkit.FormatTime(started)}
+	run := w.track(identity, "", nil)
+	w.launch(ctx, run, job.QueueSecrets, func(ctx context.Context) (Spec, string) { return w.prepareSource(ctx, job, id) })
 }
 
-// finishSource records a finished source run and frees its slot; a completion
-// that fails is kept and tried again on the next pass.
-func (w *worker) finishSource(ctx context.Context, id int64, key string, done tasks.SourceCompletion, runDir string, cancelled bool) {
-	err := w.completeSource(ctx, id, done)
-	w.mu.Lock()
-	delete(w.sources, key)
-	if err != nil && ctx.Err() == nil {
-		w.sourceRetry[id] = unrecordedSource{key: key, done: done}
-		w.mu.Unlock()
-		w.log.Error("record workflow source run; trying again on the next pass", "run_id", id, "source", key, "err", err)
-		return
+func (w *worker) finishSource(ctx context.Context, id int64, done workflowCompletion, logPath string) error {
+	if done.Interrupted {
+		return w.s.Sources.RecoverSourceRun(ctx, id, done.FinishedAt)
 	}
-	stale := ""
-	if err == nil && done.Verdict == tasks.VerdictQuiet && !cancelled && runDir != "" {
-		stale = w.ringLocked("source:"+key, runDir)
-	}
-	w.mu.Unlock()
-	w.removeRunDir(stale)
-	w.notify()
-}
-
-// recordUnrecordedSources tries the kept source completions once more and
-// stops at the first failure.
-func (w *worker) recordUnrecordedSources(ctx context.Context) {
-	w.mu.Lock()
-	pending := make(map[int64]unrecordedSource, len(w.sourceRetry))
-	for id, entry := range w.sourceRetry {
-		pending[id] = entry
-	}
-	w.mu.Unlock()
-	for id, entry := range pending {
-		if err := w.completeSource(ctx, id, entry.done); err != nil {
-			w.log.Error("record workflow source run", "run_id", id, "source", entry.key, "err", err)
-			return
-		}
-		w.mu.Lock()
-		delete(w.sourceRetry, id)
-		w.mu.Unlock()
-	}
-}
-
-// completeSource makes one attempt to record a finished source run. A run the
-// service no longer has counts as recorded.
-func (w *worker) completeSource(ctx context.Context, id int64, done tasks.SourceCompletion) error {
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), completeTimeout)
-	defer cancel()
-	err := w.s.Sources.CompleteSourceRun(cctx, id, done)
-	if tasks.ErrorCode(err) == "run_not_found" {
-		return nil
-	}
-	return err
+	return w.s.Sources.CompleteSourceRun(ctx, id, tasks.SourceCompletion{
+		Verdict: done.Kind, Message: done.Message, Items: done.Items, ExitCode: done.ExitCode, LogPath: logPath, FinishedAt: done.FinishedAt,
+	})
 }
 
 // prepareSource builds the Spec of a source run without touching the file

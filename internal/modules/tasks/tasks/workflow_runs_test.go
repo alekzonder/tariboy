@@ -681,7 +681,7 @@ func TestAdvanceWithChecksWaitsForAStoppingRun(t *testing.T) {
 	}
 }
 
-func TestRecoverScriptRuns(t *testing.T) {
+func TestRecoverScriptRun(t *testing.T) {
 	t.Parallel()
 	t.Run("an interrupted check fails its request", func(t *testing.T) {
 		svc, actor, task, _ := runFixture(t)
@@ -690,7 +690,7 @@ func TestRecoverScriptRuns(t *testing.T) {
 		if ok, err := svc.ClaimScriptRun(ctx, first.ID, svc.clock(), "/log"); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		if err := svc.RecoverScriptRuns(ctx); err != nil {
+		if err := svc.RecoverScriptRun(ctx, first.ID, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		if state, _, _ := runState(t, svc, task, first.ID); state != "interrupted" {
@@ -716,7 +716,7 @@ func TestRecoverScriptRuns(t *testing.T) {
 		if ok, err := svc.ClaimScriptRun(ctx, run.ID, svc.clock(), "/log"); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		if err := svc.RecoverScriptRuns(ctx); err != nil {
+		if err := svc.RecoverScriptRun(ctx, run.ID, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		if state, _, _ := runState(t, svc, task, run.ID); state != "interrupted" {
@@ -732,7 +732,7 @@ func TestRecoverScriptRuns(t *testing.T) {
 			t.Fatalf("scheduled = %d, %v", n, err)
 		}
 		pending := listRuns(t, svc, actor, task)[0]
-		if err := svc.RecoverScriptRuns(ctx); err != nil {
+		if err := svc.RecoverScriptRun(ctx, pending.ID, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		if state, _, _ := runState(t, svc, task, pending.ID); state != "pending" {
@@ -741,7 +741,7 @@ func TestRecoverScriptRuns(t *testing.T) {
 	})
 }
 
-func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
+func TestRecoverScriptRunFallback(t *testing.T) {
 	t.Parallel()
 	t.Run("check", func(t *testing.T) {
 		svc, actor, broken, _ := runFixture(t)
@@ -762,8 +762,11 @@ func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
 			BEGIN SELECT RAISE(ABORT, 'events are broken'); END`, broken.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if err := svc.RecoverScriptRuns(ctx); err != nil {
-			t.Fatalf("recovery failed for every run: %v", err)
+		if err := svc.RecoverScriptRun(ctx, brokenRun.ID, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RecoverScriptRun(ctx, healthyRun.ID, time.Time{}); err != nil {
+			t.Fatal(err)
 		}
 		got, err := svc.GetScriptRun(ctx, actor, broken.Key, brokenRun.ID)
 		if err != nil {
@@ -794,7 +797,8 @@ func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
 			t.Fatal(ok, err)
 		}
 		forceTask(t, svc, task, `workflow_digest = 'missing'`)
-		if err := svc.RecoverScriptRuns(ctx); err != nil {
+		finished := svc.clock().Add(-time.Hour)
+		if err := svc.RecoverScriptRun(ctx, run.ID, finished); err != nil {
 			t.Fatal(err)
 		}
 		// The read API needs the manifest; restore it to read what recovery stored.
@@ -802,7 +806,7 @@ func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
 		if state, _, _ := runState(t, svc, task, run.ID); state != "interrupted" {
 			t.Fatalf("run = %s", state)
 		}
-		if _, _, _, next := openVisit(t, svc, task); next != store.FormatTime(svc.clock().Add(workflowfile.MinWatchEvery).UTC()) {
+		if _, _, _, next := openVisit(t, svc, task); next != store.FormatTime(finished.Add(workflowfile.MinWatchEvery).UTC()) {
 			t.Fatalf("next_watch_at = %q", next)
 		}
 	})
@@ -814,7 +818,7 @@ func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if err := svc.RecoverScriptRuns(ctx); err == nil {
+		if err := svc.RecoverScriptRun(ctx, run.ID, time.Time{}); err == nil {
 			t.Fatal("recovery with a cancelled context succeeded")
 		}
 	})
@@ -832,13 +836,14 @@ func TestForceInterruptReschedulesAWatchOfAnOpenVisit(t *testing.T) {
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("running = %#v, %v", runs, err)
 	}
-	if err := svc.forceInterruptRun(ctx, runs[0], svc.clock(), errors.New("boom")); err != nil {
+	finished := svc.clock().Add(-time.Hour)
+	if err := svc.forceInterruptRun(ctx, runs[0], finished, errors.New("boom")); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _ := runState(t, svc, task, run.ID); state != "interrupted" {
 		t.Fatalf("run = %s", state)
 	}
-	if _, _, _, next := openVisit(t, svc, task); next != store.FormatTime(svc.clock().Add(workflowfile.MinWatchEvery).UTC()) {
+	if _, _, _, next := openVisit(t, svc, task); next != store.FormatTime(finished.Add(workflowfile.MinWatchEvery).UTC()) {
 		t.Fatalf("next_watch_at = %q; the watch must run again", next)
 	}
 }
@@ -876,7 +881,7 @@ func TestInterruptedCheckWithoutAManifestStillFailsItsRequest(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	forceTask(t, svc, task, `workflow_digest = 'missing'`)
-	if err := svc.RecoverScriptRuns(ctx); err != nil {
+	if err := svc.RecoverScriptRun(ctx, run.ID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	// The read API needs the manifest; restore it to read what recovery stored.
