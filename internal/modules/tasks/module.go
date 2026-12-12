@@ -123,6 +123,8 @@ type Config struct {
 	Metrics taskproto.MetricsSnapshots
 	// Assessment serves read-only task subjects for core assessments.
 	Assessment taskproto.AssessmentSubjects
+	// Titles serves task and epic titles for core usage reports.
+	Titles taskproto.TaskTitles
 	// Prepare answers the hooks iteration.prepare and mail.tidy. Nil
 	// declares neither hook.
 	Prepare *Preparer
