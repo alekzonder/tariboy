@@ -84,7 +84,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	goalSet.Focus = core.SetIterationFocus
 	goalSet.Agents = core
 	// Projection repair captures each view/revision before this drain and
-	// never refreshes it afterwards (taskgoal.ProjectionWorker.Sync).
+	// never refreshes it afterwards (tasksmodule.ProjectionWorker.Sync).
 	if tk.goalProjection != nil {
 		tk.goalProjection.BeforeSync = guardedDrain(events.Drain, proc.beforeDrain)
 	}

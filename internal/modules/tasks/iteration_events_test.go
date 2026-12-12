@@ -15,7 +15,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -1225,8 +1224,8 @@ func TestIterationEventsDeletedAgentConfigAdvancesCursor(t *testing.T) {
 		e.exec(t, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at)
 			VALUES (?, 'DEV-1', '2026-10-02T12:00:00.000000000Z')`, agent)
 	}
-	rec := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: e.st, GoalStore: e.goals, Agents: deletedAgentProjection{},
+	rec := NewReconciler(ReconcilerConfig{
+		GoalStore: e.goals, Agents: deletedAgentProjection{},
 		Clock: func() time.Time { return prepareAt }, Log: e.log,
 	})
 	core := &scriptedEvents{}

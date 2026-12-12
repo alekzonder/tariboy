@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -164,7 +164,7 @@ func TestProjectionSyncAllSeedsMissingRowsWithCapturedViews(t *testing.T) {
 	}
 }
 
-func assertGoalStateRowForProjection(t *testing.T, s *Store, wantKey, wantDelivery string) {
+func assertGoalStateRowForProjection(t *testing.T, s *GoalStore, wantKey, wantDelivery string) {
 	t.Helper()
 	var key, delivery string
 	if err := s.db.QueryRow(`SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key, &delivery); err != nil {

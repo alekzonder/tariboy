@@ -15,7 +15,6 @@ import (
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -36,7 +35,7 @@ type goalLoop struct {
 	st      *store.Store
 	as      *agent.Store
 	mail    *mail.Mail
-	goal    *taskgoal.Reconciler
+	goal    *tasksmodule.Reconciler
 	engine  *Engine
 	timers  *fakeTimerFactory // the engine's message retry
 	goalDue []time.Duration   // the reconciler's redelivery timers
@@ -122,11 +121,12 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	}
 	g.mail = mail.New(g.st, g.clock, agentStoreDirectory{g.as})
 	core := moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity())
-	g.goal = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: g.st, Agents: core, Mail: wakingSender{Mailroom: core, g: g},
+	goals := tasksmodule.NewGoalStore(g.st.DB, g.st.Reader())
+	g.goal = tasksmodule.NewReconciler(tasksmodule.ReconcilerConfig{
+		GoalStore: goals, Agents: core, Mail: wakingSender{Mailroom: core, g: g},
 		Clock: g.clock,
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		AfterFunc: func(d time.Duration, _ func()) taskgoal.Stopper {
+		AfterFunc: func(d time.Duration, _ func()) tasksmodule.Stopper {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.goalDue = append(g.goalDue, d)
@@ -145,7 +145,7 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	})
 	events := &tasksmodule.IterationEvents{Core: core, Cursor: taskService, End: taskService.RecordIterationEnd,
 		Completed: g.goal.IterationCompleted, Log: discard}
-	tidy := &tasksmodule.Preparer{Goals: taskgoal.NewStore(g.st), Tasks: taskService, Drain: events.Drain, Log: discard}
+	tidy := &tasksmodule.Preparer{Goals: goals, Tasks: taskService, Drain: events.Drain, Log: discard}
 	g.engine.SetMessagePeek(func() (bool, error) {
 		if _, err := tidy.Tidy(context.Background(), modproto.MailTidyRequest{Agent: "smoke"}); err != nil {
 			t.Error(err)

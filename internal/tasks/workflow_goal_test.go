@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -18,7 +17,7 @@ func TestHolderIsFreeOnceItsTaskWaitsInACustomerStatus(t *testing.T) {
 	ctx := context.Background()
 	svc, actor, task := tasks.RequestFixture(t)
 	db := tasks.ServiceDB(svc)
-	goals := taskgoal.NewStore(&basestore.Store{DB: db})
+	goals := tasksmodule.NewGoalStore(db, db)
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	view := modproto.AgentView{Name: "dev-1", Enabled: true, Image: "basic:latest", GoalEnabled: true, GoalWaitCustomerTimeoutS: 300, GoalDeliveryCooldownS: 60}
 	if goal, err := goals.ReconcileAgent(ctx, view, now); err != nil || goal.TaskKey != task.Key {

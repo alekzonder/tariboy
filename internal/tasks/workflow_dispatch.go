@@ -169,12 +169,11 @@ func pickHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task
 // The member rows, the released-holder test, the other-assigned-work test and
 // the least-recently-dispatched order are read from the Tasks tables in this
 // transaction; availability, the Goal-enabled setting and the current Goal
-// are decided purely from snap. The assigned-work test is the one taskgoal's
-// reconcileAgent selects a Goal by, read in this transaction: the current
-// Goal key is filled only after the reconciler runs, so without it one free
-// agent would collect every new task. A current Goal on this task itself
-// does not make its holder busy: the holder asked for a move between two
-// statuses of one pool.
+// are decided purely from snap. The assigned-work test matches Goal selection
+// in tasksmodule. The current Goal key is filled only after the reconciler
+// runs, so without the assigned-work test one free agent would collect
+// every new task. A current Goal on this task itself does not make its
+// holder busy. The holder asked for a move between two statuses of one pool.
 func freeMembersTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, pool string, busy map[string]bool) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT m.agent,

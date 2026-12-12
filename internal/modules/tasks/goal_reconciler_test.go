@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -55,7 +55,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 				if err := r.Reconcile(context.Background(), "", ""); err != nil {
 					return err
 				}
-				restarted := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow }})
+				restarted := NewReconciler(ReconcilerConfig{GoalStore: NewGoalStore(base.DB, base.Reader()), Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow }})
 				return restarted.Reconcile(context.Background(), "", "")
 			},
 		},
@@ -70,7 +70,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 		{
 			name: "waiting_customer", want: 0,
 			run: func(t *testing.T, r *Reconciler, _ *mail.Mail, base *basestore.Store) error {
-				s := NewStore(base)
+				s := r.store
 				if _, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil {
 					return err
 				}
@@ -82,7 +82,7 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 		{
 			name: "no_candidate", want: 0,
 			run: func(t *testing.T, r *Reconciler, _ *mail.Mail, base *basestore.Store) error {
-				updateTask(t, NewStore(base), "T-1", "status", "done")
+				updateTask(t, r.store, "T-1", "status", "done")
 				return r.Reconcile(context.Background(), "", "")
 			},
 		},
@@ -97,12 +97,12 @@ func TestReconcilerGoalGenerations(t *testing.T) {
 		},
 		{
 			name: "first_publish_fails", want: 1, wantReason: "selected",
-			run: func(t *testing.T, _ *Reconciler, messageBus *mail.Mail, base *basestore.Store) error {
-				s := NewStore(base)
+			run: func(t *testing.T, seeded *Reconciler, messageBus *mail.Mail, base *basestore.Store) error {
+				s := seeded.store
 				seedAgent(t, s, "broken", goalNow.Add(-time.Hour))
 				seedTask(t, s, "T-2", "agent:broken", "P0", "open", "2026-09-01T00:00:00Z")
 				failing := &failOncePublisher{Mailroom: goalCore(t, base, messageBus), to: "agent:broken"}
-				r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: failing, Clock: func() time.Time { return goalNow }})
+				r := NewReconciler(ReconcilerConfig{GoalStore: s, Agents: goalProjection(base), Mail: failing, Clock: func() time.Time { return goalNow }})
 				err := r.Reconcile(context.Background(), "", "")
 				if err == nil || !strings.Contains(err.Error(), "broken") {
 					t.Fatalf("Reconcile error = %v, want broken-agent publish error", err)
@@ -191,8 +191,8 @@ func TestGoalLetterSuppressedWhileOpen(t *testing.T) {
 
 func TestReconcilerDeliversNewGoalAfterDeadLetteredCooldown(t *testing.T) {
 	now := goalNow
-	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
+	r, messageBus, base := seededGoalReconciler(t)
+	r.clock = func() time.Time { return now }
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestReconcilerDeliversNewGoalAfterDeadLetteredCooldown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := NewStore(base)
+	s := r.store
 	updateTask(t, s, "T-1", "status", "done")
 	seedTask(t, s, "T-2", "agent:worker", "P0", "open", "2026-09-02T00:00:00Z")
 	if err := r.Reconcile(context.Background(), "worker", "next"); err != nil {
@@ -231,8 +231,8 @@ func TestReconcilerDeliversNewGoalAfterDeadLetteredCooldown(t *testing.T) {
 
 func TestReconcilerDeliversAgainAfterProcessedCooldown(t *testing.T) {
 	now := goalNow
-	_, messageBus, base := seededGoalReconciler(t)
-	r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return now }})
+	r, messageBus, _ := seededGoalReconciler(t)
+	r.clock = func() time.Time { return now }
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -260,9 +260,9 @@ func TestReconcilerDeliversAgainAfterProcessedCooldown(t *testing.T) {
 // fresh Goal letter from the next reconciliation after the cooldown.
 func TestReconcilerDeliversAgainAfterIterationEndClosedTheGoal(t *testing.T) {
 	now := goalNow
-	_, messageBus, base := seededGoalReconciler(t)
+	r, messageBus, base := seededGoalReconciler(t)
 	core := goalCore(t, base, messageBus)
-	r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: core, Clock: func() time.Time { return now }})
+	r.clock = func() time.Time { return now }
 	if err := r.Reconcile(context.Background(), "worker", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -281,12 +281,12 @@ func TestReconcilerDeliversAgainAfterIterationEndClosedTheGoal(t *testing.T) {
 func seededGoalReconciler(t *testing.T) (*Reconciler, *mail.Mail, *basestore.Store) {
 	t.Helper()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	messageBus := mail.New(base, func() time.Time { return goalNow }, goalDirectory{base})
 	r := NewReconciler(ReconcilerConfig{
-		Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow },
+		GoalStore: s, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus), Clock: func() time.Time { return goalNow },
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	return r, messageBus, base
@@ -476,7 +476,7 @@ func TestGoalRowEqualsTheInProcessSend(t *testing.T) {
 func TestGoalDeliveryAllowedReadsLettersThroughTheCore(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	execGoalSQL(t, s, `UPDATE agents SET goal_delivery_cooldown_s=60, last_goal_delivery_at='' WHERE name='worker'`)
 	sentAt := goalNow
@@ -594,12 +594,12 @@ func TestOnlyUnreachable(t *testing.T) {
 func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	timers := &fakeTimers{}
 	r := NewReconciler(ReconcilerConfig{
-		Store: base, Agents: unreachableProjection{}, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
+		GoalStore: s, Agents: unreachableProjection{}, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterFunc: timers.after,
 	})
 	err := r.Reconcile(context.Background(), "", "")
@@ -617,13 +617,13 @@ func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 func TestReconcileWaitsOnTheAdoptionBarrier(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	messageBus := mail.New(base, func() time.Time { return goalNow }, goalDirectory{base})
 	barrier := make(chan struct{})
 	r := NewReconciler(ReconcilerConfig{
-		Store: base, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus),
+		GoalStore: s, Agents: goalProjection(base), Mail: goalCore(t, base, messageBus),
 		Clock: func() time.Time { return goalNow }, Adopted: barrier,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -702,7 +702,7 @@ func (p configProjection) TerminalAgentIterations(context.Context, string) ([]mo
 func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	for _, agent := range []string{"gone", "worker"} {
 		if _, err := s.db.Exec(`INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at)
 			VALUES (?, 'T-1', '2026-09-03T12:00:00.000000000Z')`, agent); err != nil {
@@ -713,7 +713,7 @@ func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 	worker := modproto.AgentView{Name: "worker", Enabled: true, Image: "basic:latest", GoalEnabled: true}
 	var logs strings.Builder
 	r := NewReconciler(ReconcilerConfig{
-		Store: base, GoalStore: s, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
+		GoalStore: s, Mail: notReadyRoom{}, Clock: func() time.Time { return goalNow },
 		Agents: configProjection{
 			views: map[string]modproto.AgentView{"worker": worker},
 			errs: map[string]error{

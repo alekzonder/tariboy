@@ -37,7 +37,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
@@ -646,7 +645,7 @@ func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	tk := &taskParts{service: svc, goalSignal: func() {}, goalIterationCompleted: func(string, string) {}}
 	events := newIterationEvents(tk, log)
 	events.Core = modkit.NewClient(filepath.Join(testutil.ShortDir(t), "core.sock"), "token")
-	p := &tasksmodule.Preparer{Goals: taskgoal.NewStore(st), Tasks: svc, Drain: events.Drain, Log: log}
+	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(st.DB, st.Reader()), Tasks: svc, Drain: events.Drain, Log: log}
 	resp, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: "worker", Iteration: "worker-1",
 		At: time.Now().UTC(), LettersKnown: true,
 		AgentConfig: modproto.AgentView{Name: "worker", Enabled: true, Image: "basic:latest", GoalEnabled: true}})
@@ -854,9 +853,9 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := tasks.NewService(st.DB, "customer", clock)
 	svc.SetMailroom(core)
-	goalStore := taskgoal.NewStore(st)
-	rec := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: st, Agents: core, GoalStore: goalStore, Mail: core, Clock: clock, Log: log})
+	goalStore := tasksmodule.NewGoalStore(st.DB, st.Reader())
+	rec := tasksmodule.NewReconciler(tasksmodule.ReconcilerConfig{
+		Agents: core, GoalStore: goalStore, Mail: core, Clock: clock, Log: log})
 	dispatch := newWorkflowIngressSignal()
 	goalSignal, _ := withWorkflowDispatch(rec, dispatch.Signal)
 	tk := &taskParts{service: svc, goal: rec, goalStore: goalStore, dispatch: dispatch, goalSignal: goalSignal}
@@ -867,7 +866,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	failNext.Store(true)
 	var projMu sync.Mutex
 	var projReqs []modproto.AgentFieldProjectionRequest
-	worker := &taskgoal.ProjectionWorker{
+	worker := &tasksmodule.ProjectionWorker{
 		Store: goalStore, Agents: core, BeforeSync: events.Drain, Log: log,
 		Project: func(ctx context.Context, name, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
 			projMu.Lock()
@@ -894,7 +893,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	// The iteration end closes A's Goal letter, as it does in the loop, and
 	// time passes the delivery cooldown, so B can be delivered after the
 	// re-enable.
-	if n, err := core.CloseMail(ctx, modproto.MailCloseRequest{Kinds: []string{taskgoal.KindGoal},
+	if n, err := core.CloseMail(ctx, modproto.MailCloseRequest{Kinds: []string{tasksmodule.KindGoal},
 		To: "agent:worker", CreatedBefore: now.Format(time.RFC3339Nano), Note: "test-iteration-end"}); err != nil || n != 1 {
 		t.Fatalf("closed A letter = %d, %v; want 1", n, err)
 	}

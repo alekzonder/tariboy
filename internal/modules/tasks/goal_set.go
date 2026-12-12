@@ -32,8 +32,8 @@ var (
 		Msg: "current iteration already has a goal or no live proxy lease"}
 )
 
-// GoalStore checks and stores an agent's Goal (taskgoal.Store).
-type GoalStore interface {
+// goalSelectionStore checks and stores an agent's Goal (GoalStore).
+type goalSelectionStore interface {
 	// Check validates the selection Set would make and writes nothing.
 	Check(context.Context, modproto.AgentView, string, time.Time) (tasks.Task, error)
 	// Set selects an active task assigned to agent as its sticky Goal.
@@ -53,7 +53,7 @@ type goalAgentReader interface {
 type GoalSetter struct {
 	// Tasks reads the task as the agent and its ancestors as the customer.
 	Tasks nativeTaskReader
-	Goals GoalStore
+	Goals goalSelectionStore
 	// Agents loads the one core AgentView snapshot Check and Set share.
 	Agents goalAgentReader
 	// Focus is POST iterations/focus of the core (modkit.Client).

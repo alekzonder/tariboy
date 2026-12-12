@@ -13,13 +13,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // BenchmarkIterationEnd measures what the end of an iteration costs the
 // module: the end recorded (tasks.Service.RecordIterationEnd), then the Goal
-// reconcile of the agent (taskgoal.Reconciler.Reconcile). direct calls both
+// reconcile of the agent (Reconciler.Reconcile). direct calls both
 // as functions, as the loop did before the end became an event; event
 // applies one pending iteration.finished through IterationEvents.Drain, which
 // reads it from the real module API. Every core call of both cases (the close
@@ -81,7 +80,7 @@ func BenchmarkIterationEnd(b *testing.B) {
 type iterationEndBench struct {
 	e     *prepareEnv
 	core  modkit.Core
-	goals *taskgoal.Reconciler
+	goals *Reconciler
 	key   string
 	// step is the number of ends so far; the reconciler's clock is two
 	// minutes past the last one.
@@ -96,7 +95,7 @@ func newIterationEndBench(b *testing.B) *iterationEndBench {
 	env := &iterationEndBench{e: e, core: core}
 	env.key = e.task(b, "FLEX-goal", tasks.CreateTaskInput{Title: "Write the report",
 		Description: "Two pages on the release.", Assignee: prepareAgent}).Key
-	env.goals = taskgoal.NewReconciler(taskgoal.ReconcilerConfig{Store: e.st, Agents: core, Mail: core,
+	env.goals = NewReconciler(ReconcilerConfig{GoalStore: e.goals, Agents: core, Mail: core,
 		Clock: func() time.Time { return env.at(env.step) }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err := env.goals.Reconcile(context.Background(), prepareAgent, ""); err != nil {
 		b.Fatalf("first reconcile: %v", err)
@@ -152,7 +151,7 @@ func (env *iterationEndBench) checkSent(b *testing.B, n int) {
 func (env *iterationEndBench) goalLetters(b *testing.B, state string) int {
 	b.Helper()
 	q := `SELECT COUNT(*) FROM mail WHERE recipient = ? AND kind = ?`
-	args := []any{"agent:" + prepareAgent, taskgoal.KindGoal}
+	args := []any{"agent:" + prepareAgent, KindGoal}
 	if state == "open" {
 		q += ` AND answered_at = '' AND dead_at = ''`
 	}
