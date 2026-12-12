@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // withoutTaskRequests adds to the fixture, next to the request of it-x with
@@ -61,6 +63,33 @@ func TestReportUsageWithoutTask(t *testing.T) {
 			if s.UsageWithoutTask.CostUSD > s.Usage.CostUSD {
 				t.Fatalf("slice %s %s: %+v", s.Name, s.Version, s)
 			}
+		}
+	}
+}
+
+func TestReportCoreOnlyOnUnavailableTasks(t *testing.T) {
+	t.Parallel()
+	r := newFixture(t, withoutTaskRequests)
+	r.snapshots = metricsSnapshotFunc(func(context.Context, taskproto.MetricsSnapshotRequest) (taskproto.MetricsSnapshotResponse, error) {
+		if err := r.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return taskproto.MetricsSnapshotResponse{}, modproto.ModuleUnavailable("tasks")
+	})
+	rep, err := r.Report(t.Context(), period())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Workflows) != 1 || rep.Workflows[0].Name != "none" {
+		t.Fatalf("core-only workflows = %+v", rep.Workflows)
+	}
+	for _, s := range []MetricsSlice{rep.Total, rep.Workflows[0]} {
+		if s.Usage.Iterations != 6 || !near(s.Usage.CostUSD, 2.9) || s.Tasks != (MetricsTaskStats{}) {
+			t.Fatalf("core-only slice = %+v", s)
+		}
+		wantNoTask(t, s.Name, s, 2, 1.75)
+		if s.UsageWithoutTask.Tokens.Input != 7 {
+			t.Fatalf("core-only untagged tokens = %+v", s.UsageWithoutTask.Tokens)
 		}
 	}
 }

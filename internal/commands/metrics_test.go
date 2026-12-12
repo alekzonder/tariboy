@@ -2,7 +2,9 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -142,6 +144,78 @@ func TestMetricsServerCommand(t *testing.T) {
 		if status, _, _, _, ok := api.ErrorResponse(err); !ok || status != 400 {
 			t.Fatalf("%v: err = %v", bad, err)
 		}
+	}
+}
+
+type metricsServiceBackend func() *http.Response
+
+func (backend metricsServiceBackend) Do(string, *http.Request) (*http.Response, error) {
+	return backend(), nil
+}
+
+func TestMetricsServerReportSnapshotFailures(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, body, code, protocolError string
+		status                          int
+	}{
+		{"unavailable", "", "", "", 0},
+		{"typed failure", `{"ok":false,"error":{"code":"snapshot_failed","message":"snapshot failed"}}`, "snapshot_failed", "", 500},
+		{"other 503", `{"ok":false,"error":{"code":"snapshot_failed","message":"snapshot failed"}}`, "snapshot_failed", "", 503},
+		{"other status", `{"ok":false,"error":{"code":"module_unavailable","message":"snapshot failed"}}`, "module_unavailable", "", 500},
+		{"malformed envelope", `{"ok":true}`, "", "invalid service success envelope", 200},
+		{"malformed result", `{"ok":true,"result":{"workflows":[]}}`, "", "metrics snapshot requires tasks and workflows arrays", 200},
+		{"oversized result", `{"ok":true,"result":{"tasks":[],"workflows":[]}}`, "", "service response exceeds", 200},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := metricsFixture(t)
+			c.Log = slog.New(slog.DiscardHandler)
+			gw := gateway.New(registry.New(), nil, nil, nil, nil)
+			if tt.body != "" {
+				m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
+				backend := metricsServiceBackend(func() *http.Response {
+					length := int64(len(tt.body))
+					if tt.name == "oversized result" {
+						length = (64 << 20) + 1
+					}
+					return &http.Response{StatusCode: tt.status, ContentLength: length, Body: io.NopCloser(strings.NewReader(tt.body))}
+				})
+				gw = gateway.New(registry.New(), backend, nil, nil, nil)
+				if err := gw.Activate(tasksModuleManifest(t, m.FullManifest())); err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls := 0
+			c.TaskServices = taskproto.Services{Call: func(ctx context.Context, module, name string, in, out any) error {
+				calls++
+				// The core reader is no longer needed after a failed Tasks call.
+				if err := c.Store.Reader().Close(); err != nil {
+					t.Fatal(err)
+				}
+				return gw.CallService(ctx, module, name, in, out)
+			}}
+			res, err := h(t, "metrics.server")(c, registry.Params{})
+			if calls != 1 {
+				t.Fatalf("Tasks calls = %d, want 1", calls)
+			}
+			if tt.body == "" {
+				rep, ok := res.(metrics.MetricsReport)
+				if err != nil || !ok || rep.Total.Tasks.Done != 0 || rep.Total.Usage.CostUSD != 0.25 {
+					t.Fatalf("core-only response = %+v, %v", res, err)
+				}
+				return
+			}
+			if tt.protocolError != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.protocolError) {
+					t.Fatalf("snapshot failure = %v, want %q", err, tt.protocolError)
+				}
+				return
+			}
+			if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != tt.status || code != tt.code {
+				t.Fatalf("snapshot failure = %d %v, want %d %s", status, err, tt.status, tt.code)
+			}
+		})
 	}
 }
 

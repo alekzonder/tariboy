@@ -58,7 +58,9 @@ func snapshotData(snapshot taskproto.MetricsSnapshotResponse) *data {
 	}
 	for _, row := range snapshot.Tasks {
 		for _, key := range row.Aliases {
-			d.keys[key] = row.ID
+			if _, ok := d.keys[key]; !ok {
+				d.keys[key] = row.ID
+			}
 		}
 	}
 	return d

@@ -75,107 +75,12 @@ func parseTime(s string) time.Time {
 	return t
 }
 
-// load reads the tasks completed in the report period and the tasks of its
-// AI requests, whose visits give each iteration its workflow version.
-func load(ctx context.Context, tx *sql.Tx, since, until string, fallbackVersions map[string]string) (*data, error) {
-	const inPeriod = `SELECT task_id FROM ai_requests WHERE ts >= ? AND ts < ? AND task_id IS NOT NULL`
-	const cond = `(status = 'done' AND completed_at >= ? AND completed_at < ?) OR task_key IN (` + inPeriod + `)
-		OR id IN (SELECT task_id FROM task_key_aliases WHERE old_key IN (` + inPeriod + `))`
-	args := []any{since, until, since, until, since, until}
-	d := &data{tasks: map[int64]*taskRec{}, keys: map[string]int64{}, workflows: map[string]wfVer{}}
-	if err := query(ctx, tx, `SELECT digest, name, version FROM task_workflow_images`, nil, func(r *sql.Rows) error {
-		var v wfVer
-		if err := r.Scan(&v.digest, &v.name, &v.version); err != nil {
-			return err
-		}
-		d.workflows[v.digest] = v
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := query(ctx, tx, `SELECT id, task_key, title, status, customer, COALESCE(workflow_digest, ''), started_at, completed_at
-		FROM tasks WHERE `+cond, args, func(r *sql.Rows) error {
-		t := &taskRec{scores: map[string][]int64{}}
-		if err := r.Scan(&t.id, &t.key, &t.title, &t.status, &t.customer, &t.wfDigest, &t.startedAt, &t.completedAt); err != nil {
-			return err
-		}
-		d.tasks[t.id], d.keys[t.key] = t, t.id
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	// The ids and keys go to the later queries as lists: cond can scan
-	// ai_requests, which has no index by task, and must run once.
-	ids, idArgs := inList(slices.Collect(maps.Keys(d.tasks)))
-	if err := query(ctx, tx, `SELECT old_key, task_id FROM task_key_aliases WHERE task_id IN (`+ids+`)`, idArgs, func(r *sql.Rows) error {
-		var key string
-		var id int64
-		if err := r.Scan(&key, &id); err != nil {
-			return err
-		}
-		d.keys[key] = id
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	steps := []struct {
-		q    string
-		args []any
-		scan func(*sql.Rows) error
-	}{
-		{`SELECT task_id, status_id, outcome, workflow_digest, entered_at, left_at, rejected_requests FROM task_status_visits
-			WHERE task_id IN (` + ids + `) ORDER BY task_id, sequence`, idArgs, func(r *sql.Rows) error {
-			var id int64
-			var v visit
-			var entered, left string
-			if err := r.Scan(&id, &v.status, &v.outcome, &v.digest, &entered, &left, &v.rejected); err != nil {
-				return err
-			}
-			v.entered = parseTime(entered)
-			if left != "" {
-				v.left = parseTime(left)
-			}
-			d.tasks[id].visits = append(d.tasks[id].visits, v)
-			return nil
-		}},
-		{`SELECT task_id, CASE WHEN kind IN ('task.created', 'task.imported') THEN COALESCE(json_extract(payload, '$.status'), 'open')
-				ELSE json_extract(payload, '$.status') END, created_at
-			FROM task_events WHERE task_id IN (` + ids + `) AND json_valid(payload)
-				AND (kind IN ('task.created', 'task.imported') OR json_type(payload, '$.status') = 'text') ORDER BY sequence`, idArgs, func(r *sql.Rows) error {
-			var id int64
-			var c statusChange
-			var at string
-			if err := r.Scan(&id, &c.status, &at); err != nil {
-				return err
-			}
-			c.at = parseTime(at)
-			d.tasks[id].changes = append(d.tasks[id].changes, c)
-			return nil
-		}},
-		{`SELECT w.task_id, COUNT(*) FROM task_waiting_for w JOIN tasks t ON t.id = w.task_id
-			WHERE w.task_id IN (` + ids + `) AND w.expected_principal = t.customer GROUP BY w.task_id`, idArgs, func(r *sql.Rows) error {
-			var id, n int64
-			if err := r.Scan(&id, &n); err != nil {
-				return err
-			}
-			d.tasks[id].questions = n
-			return nil
-		}},
-	}
-	for _, s := range steps {
-		if err := query(ctx, tx, s.q, s.args, s.scan); err != nil {
-			return nil, err
-		}
-	}
-	if err := loadCore(ctx, tx, d, fallbackVersions); err != nil {
-		return nil, err
-	}
-	return d, nil
-}
-
 // loadCore reads lifetime AI usage and the latest assessment scores for the
 // current and old keys in d.
 func loadCore(ctx context.Context, tx *sql.Tx, d *data, fallback map[string]string) error {
+	if len(d.keys) == 0 {
+		return nil
+	}
 	keys, keyArgs := inList(slices.Collect(maps.Keys(d.keys)))
 	if err := query(ctx, tx, `SELECT a.task_key, x.axis, x.score FROM assessments a JOIN assessment_axes x ON x.assessment_seq = a.seq
 		WHERE x.verdict = 'scored' AND a.task_key IN (`+keys+`) AND `+assessment.IsLatest, keyArgs, func(r *sql.Rows) error {

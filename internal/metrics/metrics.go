@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
@@ -315,22 +316,37 @@ func (r *Reader) Report(ctx context.Context, f Filter) (MetricsReport, error) {
 		return MetricsReport{}, errInvalid("since must be before until")
 	}
 	since, until := store.FormatTime(f.Since), store.FormatTime(f.Until)
-	var out MetricsReport
-	err := r.read(ctx, func(tx *sql.Tx) error {
-		fallback, err := loadFallbackVersions(ctx, tx)
+	var fallback map[string]string
+	var rows []iterRow
+	if err := r.read(ctx, func(tx *sql.Tx) error {
+		var err error
+		fallback, err = loadFallbackVersions(ctx, tx)
 		if err != nil {
 			return err
 		}
-		rows, err := loadIterations(ctx, tx, `a.ts >= ? AND a.ts < ?`, []any{since, until}, fallback)
-		if err != nil {
-			return err
+		rows, err = loadIterations(ctx, tx, `a.ts >= ? AND a.ts < ?`, []any{since, until}, fallback)
+		return err
+	}); err != nil {
+		return MetricsReport{}, err
+	}
+	keys := map[string]struct{}{}
+	for _, row := range rows {
+		if row.taskKey != "" {
+			keys[row.taskKey] = struct{}{}
 		}
-		d, err := load(ctx, tx, since, until, fallback)
-		if err != nil {
-			return err
-		}
-		out = d.report(f, rows, since, until, now)
-		return nil
+	}
+	snapshot, err := r.readSnapshot(ctx, taskproto.MetricsSnapshotRequest{
+		Since: since, Until: until, TaskKeys: slices.Sorted(maps.Keys(keys)),
 	})
-	return out, err
+	if err != nil {
+		if modproto.IsModuleUnavailable(err) {
+			return snapshotData(taskproto.MetricsSnapshotResponse{}).report(f, rows, since, until, now), nil
+		}
+		return MetricsReport{}, err
+	}
+	d := snapshotData(snapshot)
+	if err := r.read(ctx, func(tx *sql.Tx) error { return loadCore(ctx, tx, d, fallback) }); err != nil {
+		return MetricsReport{}, err
+	}
+	return d.report(f, rows, since, until, now), nil
 }
