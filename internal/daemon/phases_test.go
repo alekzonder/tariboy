@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -125,6 +126,34 @@ func defaultQueueCount(t *testing.T, db *sql.DB) int {
 	return n
 }
 
+func TestWaitTaskRegistrationsTimeout(t *testing.T) {
+	t.Parallel()
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	if err := waitTaskRegistrations(t.Context(), make(chan struct{}), nil, time.Millisecond, log); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "task queue addresses and budget limits not registered yet") {
+		t.Fatalf("missing registration timeout warning in %q", logs.String())
+	}
+}
+
+func checkTasksBeforeRegistration(t *testing.T, tk *taskParts) {
+	t.Helper()
+	if tk.runtime == nil || tk.module == nil {
+		t.Fatal("task runtime or module missing")
+	}
+	synced := tk.runtime.QueueAddressesSynced()
+	if synced == nil {
+		t.Fatal("missing registration channel")
+	}
+	select {
+	case <-synced:
+		t.Fatal("task registration signaled during buildTasks")
+	default:
+	}
+}
+
 func TestBuildTasksSeedsDefaultQueueAndBareImage(t *testing.T) {
 	t.Parallel()
 	proc, c, _ := phaseCore(t, phaseOptions(t))
@@ -132,9 +161,7 @@ func TestBuildTasksSeedsDefaultQueueAndBareImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk.service == nil || tk.hub == nil {
-		t.Fatal("task service or hub missing")
-	}
+	checkTasksBeforeRegistration(t, tk)
 	if n := defaultQueueCount(t, c.st.DB); n != 1 {
 		t.Fatalf("default queues = %d, want 1", n)
 	}
@@ -225,11 +252,7 @@ func TestBuildTasksOrphanSnapshotWithoutCoreCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Zero core calls: the module client was never bound, so nothing could
-	// have been asked of the module API during startup.
-	if _, err := tk.mailroom.get(); err == nil {
-		t.Fatal("mailroom bound during buildTasks; startup must not call the core")
-	}
+	checkTasksBeforeRegistration(t, tk)
 	for principal, want := range waits {
 		var resolvedAt string
 		if err := c.st.DB.QueryRow(
@@ -466,15 +489,14 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(disk.ContentDir(second.Name, second.Digest), 0700) })
-	tk, err := buildTasks(ctx, proc, c)
-	if err != nil {
+	if _, err := buildTasks(ctx, proc, c); err != nil {
 		t.Fatal(err)
 	}
 	reg := workflowimage.Registry{Store: disk, DB: c.st.DB}
 	if got, err := reg.Get(second.Digest); err != nil || got.Digest != second.Digest {
 		t.Fatalf("recovered row = %s, %v", got.Digest, err)
 	}
-	if got, err := tk.service.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != second.Digest || got.Revision != 2 {
+	if got, err := svc.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != second.Digest || got.Revision != 2 {
 		t.Fatalf("recovered binding = %+v, %v", got, err)
 	}
 }

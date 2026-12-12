@@ -15,8 +15,7 @@
     "internal/workflowimage -> internal/tidy"
   ],
   "core_imports": [
-    "internal/daemon -> internal/modules/tasks",
-    "internal/daemon -> internal/tasks"
+    "internal/daemon -> internal/modules/tasks"
   ],
   "sql": []
 }

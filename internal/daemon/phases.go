@@ -46,7 +46,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 	"github.com/alekzonder/tariboy/internal/tidy"
@@ -69,19 +68,7 @@ type process struct {
 	modulesOff bool
 	// onTasksModule is Options.onTasksModule, a test-only seam.
 	onTasksModule func(plugins.EmbeddedEnv)
-	// beforeLimitsSync is Options.beforeLimitsSync, a test-only seam.
-	beforeLimitsSync func(context.Context)
-	// beforeDrain is Options.beforeDrain, a test-only seam.
-	beforeDrain func(context.Context) error
-	// beforeIterationCompleted is Options.beforeIterationCompleted, a
-	// test-only seam.
-	beforeIterationCompleted func(agent, iterationID string)
-	// beforeGoalReconcile is Options.beforeGoalReconcile, a test-only seam.
-	beforeGoalReconcile func()
-	// beforeCustomerEvents is Options.beforeCustomerEvents, a test-only seam.
-	beforeCustomerEvents func(context.Context)
-	// beforeTaskWorker is Options.beforeTaskWorker, a test-only seam.
-	beforeTaskWorker func(name string)
+	taskHooks     tasksmodule.RuntimeHooks
 }
 
 // setupProcess prepares the process: logger, PATH, base layout, the
@@ -180,10 +167,20 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			return nil, err
 		}
 	}
-	return &process{log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, onTasksModule: o.onTasksModule,
-		beforeLimitsSync: o.beforeLimitsSync, beforeDrain: o.beforeDrain, beforeIterationCompleted: o.beforeIterationCompleted,
-		beforeGoalReconcile:  o.beforeGoalReconcile,
-		beforeCustomerEvents: o.beforeCustomerEvents, beforeTaskWorker: o.beforeTaskWorker}, nil
+	return &process{
+		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff,
+		onTasksModule: o.onTasksModule,
+		taskHooks: tasksmodule.RuntimeHooks{
+			BeforeLimitsSync:         o.beforeLimitsSync,
+			BeforeDrain:              o.beforeDrain,
+			BeforeIterationCompleted: o.beforeIterationCompleted,
+			BeforeGoalReconcile:      o.beforeGoalReconcile,
+			BeforeCustomerEvents:     o.beforeCustomerEvents,
+			BeforeTaskWorker:         o.beforeTaskWorker,
+			BeforeIterationEvents:    o.beforeIterationEvents,
+			BudgetEventHook:          o.budgetEventHook,
+		},
+	}, nil
 }
 
 // daemonExeDir is the directory of the daemon executable, where it finds
@@ -296,59 +293,10 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	}, nil
 }
 
-// taskParts are the Tasks service and the goal and workflow machinery around it.
 type taskParts struct {
-	service   *tasks.Service
-	hub       *tasks.Hub
-	publisher *tasksmodule.Publisher
-	goal      *tasksmodule.Reconciler
-	goalStore *tasksmodule.GoalStore
-	// goalProjection repairs the core's Goal projection after Tasks commits
-	// task_agent_goals; every Goal store write enqueues on it after commit.
-	goalProjection *tasksmodule.ProjectionWorker
-	// mailroom is the tasks module's client of the module API the publisher,
-	// the Goal reconciler and the task service send, close and read mail
-	// through, and the task service registers its budgets as AI limits
-	// through (its Ledger); startTasksModule binds it once the module has
-	// its token.
-	mailroom *lateCore
-	// dispatch wakes the workflow dispatcher.
-	dispatch *workflowIngressSignal
-	// goalSignal and goalIterationCompleted wake the Goal reconciler, then
-	// the workflow dispatcher: on a task change (the task service), on an
-	// agent change and after an iteration's end (iterationEvents).
-	goalSignal             func()
-	goalIterationCompleted func(string, string)
-	// iterationEvents is the tasks module's reader of iteration.finished and
-	// agent.changed; startTasksModule builds it, startWorkers runs it.
-	iterationEvents *tasksmodule.IterationEvents
-	// customerEvents is the follower of customer.renamed; buildTasks builds
-	// it (without its core client, which startTasksModule binds), and
-	// startWorkers runs it. Its Adopted channel gates the publisher and
-	// the Goal reconciler.
-	customerEvents *tasksmodule.CustomerEvents
-	images         *image.Store
-	workflowImages *tasks.WorkflowImages
-	globalEnv      func() ([]string, error)
-}
-
-// limitsWithHook runs a test-only hook before each sync of the budget limits.
-type limitsWithHook struct {
-	tasksmodule.Limits
-	hook func(context.Context)
-}
-
-func (l limitsWithHook) SyncBudgetLimits(ctx context.Context) error {
-	l.hook(ctx)
-	return l.Limits.SyncBudgetLimits(ctx)
-}
-
-// hookedLimits is limits, with hook run before each sync when it is set.
-func hookedLimits(limits tasksmodule.Limits, hook func(context.Context)) tasksmodule.Limits {
-	if hook == nil {
-		return limits
-	}
-	return limitsWithHook{Limits: limits, hook: hook}
+	images  *image.Store
+	runtime *tasksmodule.Runtime
+	module  *tasksmodule.Module
 }
 
 // storeAgentSource is the agent projection source of the task service in
@@ -383,121 +331,23 @@ func (s storeAgentSource) Groups(context.Context) ([]modproto.GroupView, error) 
 	return views, nil
 }
 
-// startupAgentSnapshot builds the orphan-cleanup snapshot directly from
-// the core agent and group stores, before the module API exists.
-func startupAgentSnapshot(c *coreParts) (tasks.AgentSnapshot, error) {
-	src := storeAgentSource{agents: c.agents, groups: c.groups}
-	agents, err := src.Agents(context.Background())
-	if err != nil {
-		return tasks.AgentSnapshot{}, err
-	}
-	stored, err := src.Groups(context.Background())
-	if err != nil {
-		return tasks.AgentSnapshot{}, err
-	}
-	return tasks.NewAgentSnapshot(agents, stored), nil
-}
-
 // buildTasks builds the Tasks service, seeds the default queue and the bare
 // image, and reconciles workflow images.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
 	log, p, st := proc.log, proc.paths, c.st
-	if err := tasks.MigrateLegacyKeys(st.DB, time.Now); err != nil {
-		return nil, fmt.Errorf("migrate task keys: %w", err)
-	}
-	taskService := tasks.NewService(st.DB, c.customerLogin, time.Now)
-	taskService.SetReader(st.Reader())
-	taskHub := tasks.NewHub(taskService)
-	taskService.SetHub(taskHub)
-	taskService.SetRunBaseDir(p.Base)
-	globalEnv := func() ([]string, error) { return loop.GlobalShellEnv(p.Base) }
-	taskService.SetGlobalEnv(globalEnv)
-	taskService.SetLogger(log)
-	// openStore has resolved the customer login, no startup step changes the
-	// agents table, and nothing serves requests yet, so the waits on missing
-	// principals are known and no new wait can race with their closing. The
-	// module API does not listen yet: the snapshot is built directly from
-	// the core stores and the notification worker closes their question
-	// letters on its first pass. No core call is made here.
-	orphanSnap, err := startupAgentSnapshot(c)
-	// A wait on a principal whose customer.renamed event is still unapplied
-	// is renamed by the follower, not orphaned: while such a wait is open,
-	// this cleanup waits for a later start instead of closing it under its
-	// old principal.
-	cursor, cursorErr := taskService.EventCursor("customer")
-	previous, pendingErr := pendingCustomerRenames(st.DB, cursor)
-	var pendingRename bool
-	if pendingErr == nil {
-		pendingRename, pendingErr = tasksmodule.PendingCustomerWaits(ctx, st.DB, previous)
-	}
-	switch {
-	case err != nil:
-		// Without a snapshot nothing may close: an empty substitute would
-		// orphan every legitimate wait. Skip the cleanup; the next start
-		// retries it.
-		log.Error("build startup agent snapshot, skipping orphan wait cleanup", "err", err)
-	case cursorErr != nil:
-		log.Error("read the customer cursor, skipping orphan wait cleanup", "err", cursorErr)
-	case pendingErr != nil:
-		log.Error("read pending customer renames, skipping orphan wait cleanup", "err", pendingErr)
-	case pendingRename:
-		log.Info("skipping orphan wait cleanup until the customer adoption is applied")
-	default:
-		if _, err := tasks.CloseOrphanWaits(ctx, st.DB, orphanSnap, nil, c.customerLogin, time.Now, log); err != nil {
-			log.Error("close waits on missing principals", "err", err)
-		}
-	}
-	mailroom := &lateCore{}
-	// Snapshots of ordinary Tasks operations load Agents and Groups from
-	// the core stores through their read pools, before their transactions:
-	// the route works before the module API listens and while the daemon
-	// drains, and a held writer does not block it.
-	taskService.SetAgentSource(storeAgentSource{agents: c.agents, groups: c.groups})
-	// Tasks closes and reads letters through the module API; the closes its
-	// transactions decide run in the publisher's passes, which a commit wakes.
-	taskService.SetMailroom(mailroom)
-	// The customer follower applies the renames the core logged; its
-	// barrier gates the publisher and the Goal reconciler below, so neither
-	// sends under a previous principal. Its core client is bound by
-	// startTasksModule.
-	customerEvents := newCustomerEvents(taskService, log)
-	publisher := tasksmodule.NewPublisher(st.DB, mailroom, time.Now, log)
-	publisher.SetAdoptionBarrier(customerEvents.Adopted())
-	publisher.SetCloser(taskService)
-	// The task queues are addresses of the module: the publisher registers
-	// them all when it starts and again after a registration failed.
-	publisher.SetQueueAddresses(taskService)
-	// The task budgets are AI limits of the core the module registers: the
-	// publisher sends the set when it starts, after the queue addresses (the
-	// ready report waits for both), and on each pass after a change marked it.
-	taskService.SetLedger(mailroom)
-	publisher.SetLimits(hookedLimits(taskService, proc.beforeLimitsSync))
-	taskService.SetOutboxSignal(publisher.Signal)
-	goalStore := tasksmodule.NewGoalStore(st.DB, st.Reader())
-	// The worker reads agents and writes their Goal projection through the
-	// module API once startTasksModule binds the lateCore; until then its
-	// calls are unreachable and retried.
-	goalProjection := &tasksmodule.ProjectionWorker{
-		Store: goalStore, Agents: mailroom, Project: mailroom.ProjectAgentField, Log: log,
-	}
-	goalStore.SetProjectionSink(goalProjection)
-	goalReconciler := tasksmodule.NewReconciler(tasksmodule.ReconcilerConfig{
-		Agents: mailroom, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
-		Audit:   func(a string) tasksmodule.Recorder { return c.audit.For(a) },
-		Adopted: customerEvents.Adopted(),
-		// Test-only seam (nil in production): hold full-scan passes.
-		BeforeReconcile: proc.beforeGoalReconcile,
+	runtime, err := tasksmodule.NewRuntime(ctx, tasksmodule.RuntimeConfig{
+		DB: st.DB, Read: st.Reader(), Version: version.Version, BaseDir: p.Base, Log: log,
+		CustomerLogin: c.customerLogin, LegacyPrincipal: "user:" + accountCustomerLogin(),
+		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
+			return pendingCustomerRenames(st.DB, cursor)
+		},
+		Agents:    storeAgentSource{agents: c.agents, groups: c.groups},
+		GlobalEnv: func() ([]string, error) { return loop.GlobalShellEnv(p.Base) },
+		Audit:     func(a string) tasksmodule.Recorder { return c.audit.For(a) },
+		Hooks:     proc.taskHooks,
 	})
-	// An intent the publisher ran may have closed a Goal letter an iteration
-	// end could not: the next Goal letter does not wait for the tick.
-	publisher.SetAfterCloses(goalReconciler.Signal)
-	// A task change, an agent change, and a finished iteration wake both the
-	// goal reconciler and the workflow dispatcher.
-	workflowDispatch := newWorkflowIngressSignal()
-	goalSignal, goalIterationCompleted := withWorkflowDispatch(goalReconciler, workflowDispatch.Signal)
-	taskService.SetGoalSignal(goalSignal)
-	if err := taskService.EnsureDefaultQueue(ctx); err != nil {
-		log.Error("seed default task queue", "err", err)
+	if err != nil {
+		return nil, err
 	}
 	imgStore := &image.Store{Dir: p.ImagesDir()}
 	if err := image.WithStoreLock(imgStore.Migrate); err != nil {
@@ -506,16 +356,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
-	workflowImages := taskService.OpenWorkflowImages(ctx, p.WorkflowsDir())
-	return &taskParts{
-		service: taskService, hub: taskHub,
-		publisher: publisher,
-		goal:      goalReconciler, goalStore: goalStore, goalProjection: goalProjection, mailroom: mailroom,
-		dispatch:   workflowDispatch,
-		goalSignal: goalSignal, goalIterationCompleted: goalIterationCompleted,
-		customerEvents: customerEvents,
-		images:         imgStore, workflowImages: workflowImages, globalEnv: globalEnv,
-	}, nil
+	return &taskParts{images: imgStore, runtime: runtime, module: runtime.OpenModule(ctx, p.WorkflowsDir())}, nil
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -1038,24 +879,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 	wg.Go(func() { px.catalog.Run(gctx) })
 	wg.Go(func() { px.ingester.Run(gctx) })
-	// The customer follower runs first: its barrier gates the publisher and
-	// the Goal reconciler below, so neither starts before the adoption has
-	// been applied (both also wait inside Flush and Reconcile).
-	wg.Go(func() { followCustomerEvents(gctx, o, tk, log) })
-	wg.Go(func() {
-		gatedTaskWorker(gctx, tk, o, "publisher", func() { tk.publisher.Run(gctx) })
-	})
-	wg.Go(func() { followBudgetEvents(gctx, o, tk, log) })
-	wg.Go(func() { followIterationEvents(gctx, o, tk, log) })
-	wg.Go(func() {
-		gatedTaskWorker(gctx, tk, o, "goal", func() { tk.goal.Run(gctx) })
-	})
-	if tk.goalProjection != nil {
-		wg.Go(func() { tk.goalProjection.Run(gctx) })
-	}
-	wg.Go(func() {
-		runWorkflowDispatcher(gctx, tk.service, tk.dispatch.C(), workflowDispatchInterval, log)
-	})
+	tk.runtime.StartWorkers(gctx, wg.Go, mg.manager.ScriptRuntime)
 	wg.Go(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()
@@ -1083,20 +907,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// The first-run routine registers the default Store and builds basic in
 	// the background, so a slow network never delays readiness.
 	wg.Go(func() { mg.cctx.Onboarding.Start(gctx) })
-	// The workflow script worker runs checks, watches and sources. Before it
-	// starts any, it terminates the scripts a previous daemon left running and
-	// records their runs as interrupted. On cancel it kills its scripts; their
-	// rows stay running for the next start.
-	workflowRunWake, stopWorkflowRunWake := tk.hub.Subscribe()
-	workflowRunner := &tasksmodule.Supervisor{
-		Jobs: tk.service, Sources: tk.service, Images: tk.workflowImages, BaseDir: proc.paths.Base,
-		BaseEnv: tk.globalEnv, AgentRuntime: mg.manager.ScriptRuntime,
-		Clock: time.Now, Wake: workflowRunWake, Log: log,
-	}
-	wg.Go(func() {
-		defer stopWorkflowRunWake()
-		workflowRunner.Run(gctx)
-	})
 }
 
 // taskRegistrationsWait bounds how long serve holds the AI proxy and the

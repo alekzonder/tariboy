@@ -90,6 +90,9 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	if m != r.module || m.cfg.Control != r.service || p.Tasks != r.service || g.Tasks != r.service {
 		t.Fatal("module and hooks must share the runtime's service")
 	}
+	if r.hub == nil || m.cfg.Events != r.hub {
+		t.Fatal("module and workers must share the runtime's event hub")
+	}
 	if p.Goals != r.goalStore || g.Goals != r.goalStore || r.goal.store != r.goalStore || r.goalProjection.Store != r.goalStore {
 		t.Fatal("Goal handlers and workers must share the runtime's store")
 	}

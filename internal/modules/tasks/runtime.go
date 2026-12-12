@@ -129,7 +129,7 @@ func (r *Runtime) closeOrphanWaits(ctx context.Context) {
 	previous, err := cfg.PendingPrincipals(cursor)
 	var pending bool
 	if err == nil {
-		pending, err = PendingCustomerWaits(ctx, cfg.DB, previous)
+		pending, err = pendingCustomerWaits(ctx, cfg.DB, previous)
 	}
 	switch {
 	case err != nil:

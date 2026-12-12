@@ -13,9 +13,9 @@ func DiscoverCustomerPrincipals(ctx context.Context, db *sql.DB, current, accoun
 	return tasks.DiscoverCustomerPrincipals(ctx, db, current, account)
 }
 
-// PendingCustomerWaits reports whether a pending rename protects an open wait
+// pendingCustomerWaits reports whether a pending rename protects an open wait
 // from startup orphan cleanup.
-func PendingCustomerWaits(ctx context.Context, db *sql.DB, previous map[string]bool) (bool, error) {
+func pendingCustomerWaits(ctx context.Context, db *sql.DB, previous map[string]bool) (bool, error) {
 	if len(previous) == 0 {
 		return false, nil
 	}
