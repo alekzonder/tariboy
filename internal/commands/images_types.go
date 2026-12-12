@@ -6,6 +6,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentskills"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagesource"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/invopop/jsonschema"
 )
 
@@ -14,24 +15,8 @@ import (
 // schema from it. Types of other packages are copied under an Image prefix, so
 // their component names cannot collide with another domain's.
 
-// ImageBuilt is one ref an image build published.
-type ImageBuilt struct {
-	Name   string `json:"name"`
-	Tag    string `json:"tag"`
-	Digest string `json:"digest"`
-	Layers int    `json:"layers"`
-}
-
-// ImageBuildResult is the result of image.build. A build that publishes one
-// ref, or the default tags, returns that ref's keys; a build with several
-// explicit tags returns only images, one entry per tag.
-type ImageBuildResult struct {
-	Name   string       `json:"name,omitempty"`
-	Tag    string       `json:"tag,omitempty"`
-	Digest string       `json:"digest,omitempty"`
-	Layers *int         `json:"layers,omitempty"`
-	Images []ImageBuilt `json:"images,omitempty"`
-}
+type ImageBuilt = modproto.ImageBuilt
+type ImageBuildResult = modproto.ImageBuildResult
 
 // ImageDiagnostic is one validation problem or warning and the source
 // location it refers to.
