@@ -15,7 +15,13 @@ func (s *Service) TaskTitles(ctx context.Context, req taskproto.TaskTitlesReques
 			fmt.Sprintf("title lookup accepts at most %d keys", taskproto.MaxTaskTitleKeys))
 	}
 	out := taskproto.TaskTitlesResponse{Titles: make(map[string]string, len(req.Keys))}
-	actor := AgentActor(req.Agent)
+	if len(req.Keys) == 0 {
+		return out, nil
+	}
+	actor, err := s.actor(ctx, AgentActor(req.Agent))
+	if err != nil {
+		return out, nil
+	}
 	for _, key := range req.Keys {
 		detail, err := s.GetTask(ctx, actor, key)
 		if err == nil && detail.Task.Title != "" {

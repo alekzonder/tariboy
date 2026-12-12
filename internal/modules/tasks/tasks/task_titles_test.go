@@ -3,6 +3,7 @@ package tasks
 import (
 	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/taskproto"
@@ -32,20 +33,42 @@ func TestTaskTitlesUsesAgentVisibilityAndOriginalKeys(t *testing.T) {
 	if detail, err := svc.GetTask(t.Context(), actor, "DEV-empty"); err != nil || detail.Task.Title != "" {
 		t.Fatalf("empty title lookup = %q, %v", detail.Task.Title, err)
 	}
-	got, err := svc.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "dev", Keys: []string{
-		"DEV-epic", "DEV-broken", "DEV-hidden", "DEV-missing", "DEV-empty", " dev-OLD ", "DEV-task",
-	}})
+	source := &fakeAgentSource{}
+	svc.SetAgentSource(source)
+	keys := slices.Repeat([]string{"DEV-missing"}, 500)
+	copy(keys, []string{"DEV-epic", "DEV-broken", "DEV-hidden", "DEV-empty", " dev-OLD ", "DEV-epic"})
+	keys[len(keys)-1] = "DEV-task"
+	req := taskproto.TaskTitlesRequest{Agent: "dev", Keys: keys}
+	got, err := svc.TaskTitles(t.Context(), req)
 	want := map[string]string{"DEV-epic": "Epic", " dev-OLD ": "Task", "DEV-task": "Task"}
 	if err != nil || !maps.Equal(got.Titles, want) {
 		t.Fatalf("titles = %v, %v; want %v", got.Titles, err, want)
 	}
+	if source.agentsCalls != 1 || source.groupsCalls != 1 {
+		t.Errorf("Agents/Groups calls = %d/%d, want 1/1", source.agentsCalls, source.groupsCalls)
+	}
+
+	svc.SetAgentSource(nil)
+	got, err = svc.TaskTitles(t.Context(), req)
+	if err != nil || got.Titles == nil || len(got.Titles) != 0 {
+		t.Fatalf("titles without a directory = %v, %v; want empty map", got.Titles, err)
+	}
 }
 
-func TestTaskTitlesRejectsOversizedBatch(t *testing.T) {
+func TestTaskTitlesSkipsDirectoryForEmptyAndOversizedBatches(t *testing.T) {
 	t.Parallel()
-	var svc Service
-	_, err := svc.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "dev", Keys: make([]string, 501)})
+	svc := newTestService(t)
+	source := &fakeAgentSource{}
+	svc.SetAgentSource(source)
+	got, err := svc.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "dev"})
+	if err != nil || got.Titles == nil || len(got.Titles) != 0 {
+		t.Fatalf("empty batch = %v, %v; want empty map", got.Titles, err)
+	}
+	_, err = svc.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "dev", Keys: make([]string, 501)})
 	if err == nil || ErrorStatus(err) != http.StatusBadRequest {
 		t.Fatalf("oversized batch = %v, want bad request", err)
+	}
+	if source.agentsCalls != 0 || source.groupsCalls != 0 {
+		t.Fatalf("Agents/Groups calls = %d/%d, want 0/0", source.agentsCalls, source.groupsCalls)
 	}
 }
