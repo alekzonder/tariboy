@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -108,6 +109,10 @@ type Config struct {
 	// module that only declares its manifest, and its commands answer 503
 	// module_unavailable.
 	Control Control
+	// WorkflowImages is shared with the prompt preparer and script worker.
+	WorkflowImages *tasks.WorkflowImages
+	// BaseDir holds temporary workflow image uploads and exports.
+	BaseDir string
 	// Letters applies the letters the core delivers to the queues'
 	// addresses. Nil makes POST /deliver answer 503 module_unavailable, so
 	// the core keeps the letter.
@@ -146,7 +151,12 @@ type Config struct {
 // Module is the tasks module: the modkit description of its surface.
 type Module struct {
 	*modkit.Module
-	cfg Config
+	cfg            Config
+	workflowMu     sync.Mutex
+	workflowCtx    context.Context
+	workflowCancel context.CancelFunc
+	workflowCore   *modkit.Client
+	workflowWG     sync.WaitGroup
 }
 
 // New returns the module.

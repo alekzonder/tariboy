@@ -161,11 +161,7 @@ type ImageManifest struct {
 	Role                 *ManifestRole         `json:"role,omitempty"`
 }
 
-// ManifestRole is ROLE.md from the build context of an image or workflow
-// image. It is metadata only and never part of a prompt.
-type ManifestRole struct {
-	Text string `json:"text"`
-}
+type ManifestRole = modproto.ManifestRole
 
 // ImagePromptResult is an image's assembled prompt (image.prompt).
 type ImagePromptResult struct {

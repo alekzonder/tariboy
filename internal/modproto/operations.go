@@ -34,6 +34,12 @@ type WorkflowImageBuildResult struct {
 	Created bool     `json:"created"`
 }
 
+// ManifestRole is ROLE.md from the build context of an image or workflow
+// image. It is metadata only and never part of a prompt.
+type ManifestRole struct {
+	Text string `json:"text"`
+}
+
 // ImageBuilt is one ref an image build published.
 type ImageBuilt struct {
 	Name   string `json:"name"`

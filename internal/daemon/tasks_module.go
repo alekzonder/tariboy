@@ -34,15 +34,17 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// client, bound below before the module serves.
 	goalSet := &tasksmodule.GoalSetter{Tasks: tk.service, Goals: tk.goalStore, Log: proc.log}
 	m := tasksmodule.New(tasksmodule.Config{
-		Version:    version.Version,
-		Control:    tk.service,
-		Letters:    tk.service,
-		Events:     tk.hub,
-		Ledger:     tk.mailroom,
-		Metrics:    tk.service,
-		Assessment: tk.service,
-		Titles:     tk.service,
-		Nightly:    tk.service.CleanupExpired,
+		Version:        version.Version,
+		Control:        tk.service,
+		WorkflowImages: tk.workflowImages,
+		BaseDir:        proc.paths.Base,
+		Letters:        tk.service,
+		Events:         tk.hub,
+		Ledger:         tk.mailroom,
+		Metrics:        tk.service,
+		Assessment:     tk.service,
+		Titles:         tk.service,
+		Nightly:        tk.service.CleanupExpired,
 		// The hooks of an iteration's start: the loop asks mail.tidy before
 		// each message peek and before the letters of a preparation are
 		// read, then iteration.prepare; the prompt preview asks
@@ -88,9 +90,16 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	// The module outlives the daemon context: stop ends it, after the
 	// listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	m.BindWorkflowImages(sctx, core)
 	listening := make(chan struct{})
 	srv := runEmbeddedServer(func() error {
-		return modkit.Serve(sctx, m.Module, nil, modkit.ServeConfig{
+		defer m.StopWorkflowImages() // also covers failure before Serve starts the callback
+		return modkit.Serve(sctx, m.Module, func(ctx context.Context, _ modkit.Env) error {
+			// On listener loss Serve cancels this context before closing stalled connections.
+			<-ctx.Done()
+			m.StopWorkflowImages()
+			return nil
+		}, modkit.ServeConfig{
 			Name: env.Name, Socket: env.Socket, Workdir: env.Workdir,
 			DaemonSocket: env.DaemonSocket, Token: env.Token,
 			OnListening: func() { close(listening) },
