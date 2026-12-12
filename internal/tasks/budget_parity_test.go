@@ -94,11 +94,9 @@ func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 	childB := create(tasks.CreateTaskInput{ParentKey: keyOf(rootB), Title: "child B"})
 	rootC := create(tasks.CreateTaskInput{Queue: "TASK", Title: "root C"})
 	childC := create(tasks.CreateTaskInput{ParentKey: keyOf(rootC), Title: "child C"})
-	// The leaf gets an old key: a legacy numeric key the migration rewrites.
-	if _, err := db.Exec(`UPDATE tasks SET task_key = 'TASK-17' WHERE id = ?`, leafA); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasks.MigrateLegacyKeys(db, time.Now); err != nil {
+	// Seed one alias directly. Migration would also rewrite random all-digit suffixes.
+	if _, err := db.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at)
+		VALUES ('TASK-17', ?, '2026-12-09T12:00:00.000000000Z')`, leafA); err != nil {
 		t.Fatal(err)
 	}
 	requeued, err := svc.RequeueTask(ctx, customer, keyOf(childC), tasks.RequeueInput{Queue: "OPS"})
