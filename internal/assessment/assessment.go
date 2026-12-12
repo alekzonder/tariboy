@@ -241,6 +241,9 @@ func (s *Service) loadTaskSubject(ctx context.Context, key string, rec *Assessme
 		(subject.WorkflowDigest == "" && subject.WorkflowVersion != "") {
 		return errors.New("assessment subject response has an invalid task snapshot")
 	}
+	if rec.SubjectAgent == "" && subject.Linked {
+		return errors.New("assessment subject response reports a link without an agent")
+	}
 	if rec.IterationID != "" && !subject.Linked {
 		return errInvalid("iteration %s of agent %s is not linked to task %s: the agent neither holds the task nor wrote an event on it",
 			rec.IterationID, rec.SubjectAgent, subject.TaskKey)
