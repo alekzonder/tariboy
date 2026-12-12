@@ -166,7 +166,7 @@ func environmentFailure() error {
 // distinguishes completion from an early successful exit.
 const dumpExports = `set +x
 set -ef
-[[ -p /dev/fd/3 ]]
+[[ -p /dev/fd/3 && /dev/fd/3 -ef /dev/fd/9 ]]
 builtin printf '\0' >&3
 ( IFS= builtin read -r -t 2 -u 4 && [[ $REPLY == ok ]] )
 IFS=$'\n'
@@ -211,10 +211,11 @@ func agentShellEnv(parent context.Context, baseDir, agentScript, cwd string, env
 	}
 	ctx, cancel := context.WithTimeout(parent, shellEnvTimeout)
 	defer cancel()
-	// Reserve the dump and acknowledgement pipes before Bash runs BASH_ENV.
+	// A logger forwarding fd 3 can relay the acknowledgement probe too.
+	// Reserve a separate reference on fd 9 before Bash runs BASH_ENV.
 	// Keep stdin disconnected and let each profile use its own descriptors.
-	prelude := strings.Replace(agentShellPrelude, `source "$script"`, `source "$script" 3>&- 4>&-`, 1)
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec "$@" 3>&1 4<&0 >/dev/null </dev/null`, "tariboy-shell",
+	prelude := strings.Replace(agentShellPrelude, `source "$script"`, `source "$script" 3>&- 4>&- 9>&-`, 1)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec "$@" 3>&1 4<&0 9>&1 >/dev/null </dev/null`, "tariboy-shell",
 		bash, "-c", prelude, "tariboy-agent-shell", global, agentScript, bash, "-c", dumpExports)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -244,8 +245,8 @@ type environmentDump struct {
 }
 
 func (d *environmentDump) Write(p []byte) (int, error) {
-	// A startup logger can redirect both descriptors. Only the parent
-	// receiving the initial NUL on the actual dump pipe can authorize output.
+	// If a startup logger captures both fd 3 and its reference, require
+	// the initial NUL to reach the parent on the actual dump pipe too.
 	if d.ack != nil {
 		if len(p) != 1 || p[0] != 0 {
 			return 0, environmentFailure()
