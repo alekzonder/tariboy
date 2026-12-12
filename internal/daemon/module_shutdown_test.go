@@ -2,21 +2,32 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/modevents"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/operations"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -84,5 +95,143 @@ func TestStopAPIServersEndsModuleLongPoll(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("poll not answered after the stop")
+	}
+}
+
+func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (paths.Paths, *modkit.Client, func() error) {
+	t.Helper()
+	p := paths.Paths{Base: testutil.ShortDir(t), Runtime: testutil.ShortDir(t)}
+	storetest.Seed(t, p.DB())
+	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write"], "capabilities":`, 1)
+	mod, exeDir := writeBundledFakeModule(t, manifest)
+	opts.BaseDir, opts.runtimeDir, opts.exeDir = p.Base, p.Runtime, exeDir
+	opts.Listen, opts.LogLevel = "unix", "error"
+	done := startDaemon(t, ctx, opts)
+	wait := sync.OnceValue(func() error { return <-done })
+	t.Cleanup(func() { wait() })
+	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	token, err := os.ReadFile(mod.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, modkit.NewClient(p.Socket(), string(token)), wait
+}
+
+func openModuleBuild(t *testing.T, client *modkit.Client) *modkit.OperationLease {
+	t.Helper()
+	// The module outlives the daemon stop signal, so only the server can end the lease.
+	lease, err := client.OpenOperation(t.Context(), modproto.OperationCreateRequest{Kind: "workflow.build", Path: "/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lease.Close() })
+	return lease
+}
+
+func finishModuleBuild(t *testing.T, lease *modkit.OperationLease) modproto.Operation {
+	t.Helper()
+	reply, err := lease.Finish(t.Context(), modproto.OperationFinishRequest{WorkflowResult: &modproto.WorkflowImageBuildResult{
+		Name: "demo", Version: "1", Digest: "abc", Tags: []string{"latest"}, Created: true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply.Operation
+}
+
+func TestModuleOperationDaemon(t *testing.T) {
+	t.Parallel()
+	p, client, _ := startOperationDaemon(t, t.Context(), Options{})
+	lease := openModuleBuild(t, client)
+	started := lease.Started.Operation
+	path := fmt.Sprintf("/api/operations/%d", started.ID)
+	get := func(route string, out any) {
+		t.Helper()
+		code, body := unixCall(t, p.Socket(), "GET", route, "")
+		env := struct{ Result any }{out}
+		if code != 200 || json.Unmarshal([]byte(body), &env) != nil {
+			t.Fatalf("GET %s = %d %s", route, code, body)
+		}
+	}
+	var running modproto.Operation
+	get(path, &running)
+	if running.Status != operations.StatusRunning || !reflect.DeepEqual(running, started) {
+		t.Fatalf("running = %+v, want %+v", running, started)
+	}
+	const line = "published demo 100%"
+	if err := lease.Append(t.Context(), line); err != nil {
+		t.Fatal(err)
+	}
+	var log commands.OperationLog
+	get(path+"/log", &log)
+	if log.ID != started.ID || log.Finished || !strings.Contains(log.Content, line) {
+		t.Fatalf("log = %+v", log)
+	}
+	finished := finishModuleBuild(t, lease)
+	var got modproto.Operation
+	get(path, &got)
+	if got.Status != operations.StatusSucceeded || !reflect.DeepEqual(got, finished) {
+		t.Fatalf("finished = %+v, want %+v", got, finished)
+	}
+}
+
+func TestModuleOperationShutdown(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"cancel", "listener failure"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var opts Options
+			var wantErr error
+			fail := make(chan struct{})
+			if name == "listener failure" {
+				wantErr = errors.New("web listener broke")
+				opts.HTTPAddr = freeLoopbackAddr(t)
+				opts.serveHook = func(name string, serve func() error) func() error {
+					if name != "web" {
+						return serve
+					}
+					return func() error {
+						select {
+						case <-fail:
+							return wantErr
+						case <-ctx.Done():
+							return nil
+						}
+					}
+				}
+			}
+			p, client, wait := startOperationDaemon(t, ctx, opts)
+			finished := finishModuleBuild(t, openModuleBuild(t, client))
+			lease := openModuleBuild(t, client)
+			if wantErr != nil {
+				close(fail)
+			} else {
+				cancel()
+			}
+			select {
+			case <-lease.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("module lease blocked API shutdown")
+			}
+			if err := wait(); !errors.Is(err, wantErr) {
+				t.Fatalf("Run = %v, want %v", err, wantErr)
+			}
+			st, err := store.Open(p.DB())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			ops := operations.Store{DB: st.DB}
+			rec, ok, err := ops.Get(lease.Started.Operation.ID)
+			if err != nil || !ok || rec.Status != operations.StatusInterrupted || rec.FinishedAt == "" {
+				t.Fatalf("interrupted operation = %+v, %v, %v", rec, ok, err)
+			}
+			rec, ok, err = ops.Get(finished.ID)
+			if err != nil || !ok || !reflect.DeepEqual(operations.View(rec), finished) {
+				t.Fatalf("completed operation = %+v, %v, %v, want %+v", rec, ok, err, finished)
+			}
+		})
 	}
 }

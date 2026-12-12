@@ -78,6 +78,7 @@ type operationServer struct {
 	server        *http.Server
 	socket, token string
 	client        *http.Client
+	daemonDone    chan struct{}
 }
 
 func newOperationServer(t *testing.T, emit func(events.Event)) *operationServer {
@@ -90,7 +91,8 @@ func newOperationServer(t *testing.T, emit func(events.Event)) *operationServer 
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(Config{Tokens: reg, Operations: runner, Log: quiet()})
+	daemonDone := make(chan struct{})
+	a := New(Config{Tokens: reg, Operations: runner, DaemonDone: daemonDone, Log: quiet()})
 	socket := filepath.Join(testutil.ShortDir(t), "api.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
@@ -111,7 +113,7 @@ func newOperationServer(t *testing.T, emit func(events.Event)) *operationServer 
 			t.Error(err)
 		}
 	})
-	return &operationServer{a, st, srv, socket, tok, &http.Client{Transport: tr, Timeout: 15 * time.Second}}
+	return &operationServer{a, st, srv, socket, tok, &http.Client{Transport: tr, Timeout: 15 * time.Second}, daemonDone}
 }
 
 func (s *operationServer) request(t *testing.T, path, body string, chunked bool) *http.Request {
@@ -416,7 +418,7 @@ func (w lostOpening) FlushError() error {
 
 func TestOperationLeaseLoss(t *testing.T) {
 	t.Parallel()
-	for _, what := range []string{"encode", "flush", "unread", "close", "revoke", "stop"} {
+	for _, what := range []string{"encode", "flush", "unread", "close", "revoke", "stop", "daemon"} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			s := newOperationServer(t, nil)
@@ -452,6 +454,10 @@ func TestOperationLeaseLoss(t *testing.T) {
 					body.Close()
 				case "revoke":
 					s.cfg.Tokens.Revoke(s.token)
+				case "daemon":
+					close(s.daemonDone)
+					s.cfg.Tokens.Revoke(s.token)
+					status = "interrupted"
 				case "stop":
 					s.StopOperations()
 					status = "interrupted"
@@ -466,8 +472,12 @@ func TestOperationLeaseLoss(t *testing.T) {
 			rows, _, _ := s.store.List(1, 1)
 			id := rows[0].ID
 			s.stored(t, id, status)
-			if what != "stop" {
-				next, _ := s.cfg.Tokens.Mint(operationIdentity())
+			next, _ := s.cfg.Tokens.Mint(operationIdentity())
+			if status == "interrupted" {
+				if rr := call(s.API, "POST", opPath+"/1/log", next, opLog); rr.Code != 503 {
+					t.Fatalf("log during shutdown = %d", rr.Code)
+				}
+			} else {
 				s.rejectWrites(t, id, next)
 			}
 		})

@@ -1,10 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
@@ -33,7 +34,7 @@ type moduleParts struct {
 	gateway *gateway.Gateway
 	// api is the module API handler (/api/module/v1/); buildManager sets it
 	// once the manager, whose runtime it needs, exists.
-	api    http.Handler
+	api    *moduleapi.API
 	events *modevents.Log
 }
 
@@ -49,7 +50,7 @@ func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Re
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, log *slog.Logger) http.Handler {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, log *slog.Logger) *moduleapi.API {
 	return moduleapi.New(moduleapi.Config{
 		Tokens:    pl.tokens,
 		Mail:      c.mail,
@@ -61,9 +62,11 @@ func newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime modu
 		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
 		KindOwner: pl.host.MailKindOwner,
 		// The limits store the AI proxy checks, and the proxy's request log.
-		AI:    moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
-		Focus: focus,
-		Log:   log,
+		AI:         moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
+		Focus:      focus,
+		Operations: runner,
+		DaemonDone: ctx.Done(),
+		Log:        log,
 	})
 }
 

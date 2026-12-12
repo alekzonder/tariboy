@@ -125,16 +125,20 @@ transitive production dependencies of Compose and the three contracts.
 
 #### PR 6c.1 — operation writes
 
-Follow the [implementation plan](2026-12-12-tasks-module-pr6c1-operations.md)
+Implemented on `tasks-module-operations` from the
+[implementation plan](2026-12-12-tasks-module-pr6c1-operations.md)
 and [design](../specs/2026-12-12-tasks-module-pr6c1-operations-design.md).
 
-- Add `operations.write` for bundled modules. Reuse the core runner for
-  persistence, logs, results, events and interruption.
-- Bind each build to its opening connection and token lifetime. Verify that
-  a lost acknowledgement or a restarted module cannot orphan or take over
-  an operation.
-- Keep existing operator handlers and the Tasks manifest unchanged.
-  The expected boundary remains 19 / 11 / 0.
+Bundled modules can use `operations.write` through the Unix client. The
+core runner owns persistence, logs, results, events and interruption.
+Each build belongs to one opening connection and token lifetime. Both
+daemon cancellation and listener failure release open leases before HTTP
+shutdown completes.
+
+The measured boundary remains **19 family imports, 11 core imports and
+0 SQL crossings**. Tasks still uses the original core build handler.
+PR 6c.2 activates the permission and moves workflow commands, archives and
+Store access. PR 6c.3 moves service construction and workers.
 
 #### PR 6c.2 — workflow commands and archives
 
