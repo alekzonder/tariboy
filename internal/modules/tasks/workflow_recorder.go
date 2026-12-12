@@ -69,17 +69,15 @@ func (spec Spec) prepareSnapshot(state *os.File) error {
 	return nil
 }
 
-// startWorkflowRecorder consumes state. On error no script can start. After a
-// complete write the caller must only Wait to reap the recorder and notify.
+// A successful transfer closes the parent's copy of state. On error no
+// script can start and the caller still owns the lock to record the failure.
 func startWorkflowRecorder(ctx context.Context, state *os.File, spec Spec, secrets map[string]string) (*exec.Cmd, error) {
 	exe, err := os.Executable()
 	if err != nil || !filepath.IsAbs(exe) {
-		state.Close()
 		return nil, errRecorder
 	}
 	frame, err := recorderFrame(spec, secrets)
 	if err != nil || ctx.Err() != nil || spec.prepareSnapshot(state) != nil {
-		state.Close()
 		return nil, errRecorder
 	}
 	cmd := exec.Command(exe, workflowRecorderFlag)
@@ -95,22 +93,20 @@ func startWorkflowRecorder(ctx context.Context, state *os.File, spec Spec, secre
 func transferRecorder(ctx context.Context, cmd *exec.Cmd, state *os.File, frame []byte) error {
 	r, w, err := os.Pipe()
 	if err != nil {
-		state.Close()
 		return errRecorder
 	}
 	defer w.Close()
 	cmd.Stdin = r
 	if ctx.Err() != nil || cmd.Start() != nil {
 		r.Close()
-		state.Close()
 		return errRecorder
 	}
-	state.Close()
 	r.Close()
 	stop := context.AfterFunc(ctx, func() { w.Close() })
 	defer stop()
 	if w.SetWriteDeadline(time.Now().Add(5*time.Second)) == nil {
 		if n, _ := w.Write(frame); n == len(frame) {
+			state.Close()
 			return nil
 		}
 	}

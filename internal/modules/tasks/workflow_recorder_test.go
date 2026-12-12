@@ -397,7 +397,8 @@ func TestWorkflowRecorderAbortsPartialTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sleep", "30")
+	cmd := exec.Command("sh", "-c", ": > ready; exec sleep 30")
+	cmd.Dir = spec.BaseDir
 	cmd.Env = []string{}
 	cmd.ExtraFiles = []*os.File{state}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -405,10 +406,10 @@ func TestWorkflowRecorderAbortsPartialTransfer(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- transferRecorder(ctx, cmd, state, frame) }()
 	if !testutil.WaitFor(2*time.Second, func() bool {
-		_, err := state.Stat()
-		return errors.Is(err, os.ErrClosed)
+		_, err := os.Stat(filepath.Join(spec.BaseDir, "ready"))
+		return err == nil
 	}) {
-		t.Error("did not close launcher's descriptor")
+		t.Error("transfer did not start")
 	}
 	started := time.Now()
 	cancel()
@@ -416,6 +417,10 @@ func TestWorkflowRecorderAbortsPartialTransfer(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), recorderSecret) || cmd.ProcessState == nil || time.Since(started) > 2*time.Second {
 		t.Fatal("failed transfer leaked input, hung, or left the helper unreaped")
 	}
+	if got, err := id.probe(spec.BaseDir); err != nil || !got.Held {
+		t.Fatal("lost claim lock on transfer failure")
+	}
+	state.Close()
 	if got := releasedWorkflowRecord(t, spec.BaseDir, id); got.Done != nil || got.PID != 0 {
 		t.Fatal("partial transfer started a script")
 	}
@@ -464,6 +469,10 @@ func TestWorkflowRecorderFailedLaunch(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), recorderSecret) {
 		t.Fatal("expected a safe launcher error")
 	}
+	if got, err := id.probe(spec.BaseDir); err != nil || !got.Held {
+		t.Fatal("lost claim lock on preparation failure")
+	}
+	state.Close()
 	if got := releasedWorkflowRecord(t, spec.BaseDir, id); got.PID != 0 || got.Done != nil {
 		t.Fatal("unexpected launch")
 	}

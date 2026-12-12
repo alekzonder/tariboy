@@ -21,7 +21,7 @@ type SourceJobs interface {
 	SetSourceRunPID(ctx context.Context, id int64, pid int, logPath string) error
 	CompleteSourceRun(ctx context.Context, id int64, done tasks.SourceCompletion) error
 	RunningSourceRuns(ctx context.Context) ([]tasks.SourceRun, error)
-	RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time) error
+	RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time, logPath string) error
 }
 
 // sourceNames are the TARIBOY_* names only a source run receives; with
@@ -105,7 +105,10 @@ func (w *worker) startSource(ctx context.Context, job tasks.SourceJob) {
 
 func (w *worker) finishSource(ctx context.Context, id int64, done workflowCompletion, logPath string) error {
 	if done.Interrupted {
-		return w.s.Sources.RecoverSourceRun(ctx, id, done.FinishedAt)
+		if done.FinishedAt.IsZero() {
+			logPath = "" // No matching record for a lost run.
+		}
+		return w.s.Sources.RecoverSourceRun(ctx, id, done.FinishedAt, logPath)
 	}
 	return w.s.Sources.CompleteSourceRun(ctx, id, tasks.SourceCompletion{
 		Verdict: done.Kind, Message: done.Message, Items: done.Items, ExitCode: done.ExitCode, LogPath: logPath, FinishedAt: done.FinishedAt,

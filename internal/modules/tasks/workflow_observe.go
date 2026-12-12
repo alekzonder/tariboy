@@ -106,7 +106,7 @@ func (w *worker) launch(ctx context.Context, run *observedRun, secrets map[strin
 				}()
 				return
 			}
-			state, err = nil, startErr
+			err = startErr
 		}
 		if reason == "" {
 			reason = err.Error()

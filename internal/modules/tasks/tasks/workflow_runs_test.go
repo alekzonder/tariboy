@@ -1454,10 +1454,10 @@ func TestRecoverScriptRunAndRecoverSourceRunIsolatePeers(t *testing.T) {
 		}
 	}
 	for _, id := range []int64{lostSource, 999} {
-		if err := svc.RecoverSourceRun(ctx, id, finished); err != nil {
+		if err := svc.RecoverSourceRun(ctx, id, finished, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := svc.RecoverSourceRun(ctx, id, time.Time{}); err != nil {
+		if err := svc.RecoverSourceRun(ctx, id, time.Time{}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1492,7 +1492,7 @@ func TestRecoverScriptRunAndRecoverSourceRunIsolatePeers(t *testing.T) {
 		t.Fatalf("sources = %+v, %v", sources, err)
 	}
 	completeSource(t, svc, liveSource, SourceCompletion{Verdict: VerdictQuiet, FinishedAt: finished})
-	if err := svc.RecoverSourceRun(ctx, liveSource, time.Time{}); err != nil || storedSourceRunState(t, svc, liveSource) != "finished" {
+	if err := svc.RecoverSourceRun(ctx, liveSource, time.Time{}, "late"); err != nil || storedSourceRunState(t, svc, liveSource) != "finished" {
 		t.Fatalf("recover finished source = %v", err)
 	}
 }
