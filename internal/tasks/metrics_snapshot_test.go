@@ -141,7 +141,7 @@ func TestMetricsSnapshotReportUsesReader(t *testing.T) {
 	}
 	other := got.Tasks[1]
 	if !reflect.DeepEqual(other.Changes, []taskproto.MetricsStatusChange{{Status: "in_progress", CreatedAt: snapshotSince}}) ||
-		!reflect.DeepEqual(other.Aliases, []string{"DEV-current"}) || other.Visits == nil || other.WorkflowDigest != "" {
+		other.Aliases == nil || len(other.Aliases) != 0 || other.Visits == nil || other.WorkflowDigest != "" {
 		t.Errorf("report alias task = %#v", other)
 	}
 	tagged := got.Tasks[2]

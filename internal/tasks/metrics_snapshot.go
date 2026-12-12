@@ -98,7 +98,9 @@ func loadMetricsTaskHistory(ctx context.Context, tx *sql.Tx, tasks []taskproto.M
 		sql  string
 		scan func(*sql.Rows) error
 	}{
-		{`SELECT old_key, task_id FROM task_key_aliases WHERE task_id` + selected + ` ORDER BY old_key`,
+		// A current key shadows an alias even when its task is outside the snapshot.
+		{`SELECT a.old_key, a.task_id FROM task_key_aliases a WHERE a.task_id` + selected + `
+			AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.task_key = a.old_key) ORDER BY a.old_key`,
 			func(row *sql.Rows) error {
 				var key string
 				var id int64
