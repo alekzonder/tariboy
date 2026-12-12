@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -62,6 +63,46 @@ func TestIterationHooksRejectABadBody(t *testing.T) {
 			if e := decode(t, rr); rr.Code != http.StatusBadRequest || e.Error == nil || e.Error.Code != "bad_request" {
 				t.Errorf("%s with %q = %d %s, want 400 bad_request", path, body, rr.Code, rr.Body)
 			}
+		}
+	}
+}
+
+func TestMaintenanceNightlyHook(t *testing.T) {
+	t.Parallel()
+	var got modproto.MaintenanceNightlyRequest
+	calls := 0
+	m := &Module{Hooks: map[string]HookFunc{
+		modproto.HookMaintenanceNightly: MaintenanceNightlyHook(
+			func(_ context.Context, req modproto.MaintenanceNightlyRequest) (modproto.MaintenanceNightlyResponse, error) {
+				calls++
+				got = req
+				return modproto.MaintenanceNightlyResponse{Deleted: map[string]int64{"tasks": 2}, Error: "partial"}, nil
+			}),
+	}}
+	h := m.Handler()
+	const path = "/hooks/maintenance.nightly"
+	rr := do(h, "POST", path, `{"retention_days":90,"cutoff":"2026-09-13T03:00:00.123456789Z"}`, nil)
+	var resp modproto.MaintenanceNightlyResponse
+	if e := decode(t, rr); rr.Code != 200 || !e.OK || json.Unmarshal(e.Result, &resp) != nil ||
+		resp.Deleted["tasks"] != 2 || resp.Error != "partial" {
+		t.Fatalf("maintenance.nightly = %d %s", rr.Code, rr.Body)
+	}
+	if calls != 1 || got.RetentionDays != 90 || got.Cutoff != time.Date(2026, 9, 13, 3, 0, 0, 123456789, time.UTC) {
+		t.Fatalf("provider got %+v in %d calls", got, calls)
+	}
+
+	for _, body := range []string{
+		`{"retention_days":`,
+		`{"retention_days":90,"cutoff":"invalid"}`,
+		`{"retention_days":90}`,
+		`{"retention_days":90,"cutoff":"0001-01-01T00:00:00Z"}`,
+		`{"retention_days":0,"cutoff":"2026-09-13T03:00:00Z"}`,
+		`{"retention_days":-1,"cutoff":"2026-09-13T03:00:00Z"}`,
+		`null`,
+	} {
+		rr := do(h, "POST", path, body, nil)
+		if e := decode(t, rr); rr.Code != http.StatusBadRequest || e.Error == nil || e.Error.Code != "bad_request" || calls != 1 {
+			t.Errorf("with %q = %d %s, provider calls = %d", body, rr.Code, rr.Body, calls)
 		}
 	}
 }

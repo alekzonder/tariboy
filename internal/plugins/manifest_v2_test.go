@@ -529,3 +529,14 @@ func TestManifestExternalIterationHooksRefused(t *testing.T) {
 		t.Fatalf("Modules after the refused installs = %+v", mods)
 	}
 }
+
+func TestMaintenanceNightlyProviders(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, func(c *HostConfig) { c.ModulesOff = true })
+	for _, name := range []string{"first", "second"} {
+		manifest := fmt.Sprintf(`{"name":%q,"version":"1.0.0","protocol_version":2,"exec":"run.sh","hooks":["maintenance.nightly"]}`, name)
+		if _, err := h.Install(writeModuleSource(t, manifest)); err != nil {
+			t.Fatalf("install %s maintenance provider: %v", name, err)
+		}
+	}
+}

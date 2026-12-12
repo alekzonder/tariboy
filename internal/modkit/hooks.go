@@ -26,6 +26,18 @@ func AgentRemoveCheckHook(f func(context.Context, modproto.AgentRemoveCheckReque
 	return typedHook(f)
 }
 
+// MaintenanceNightlyHook rejects an absent cutoff or disabled retention before cleanup.
+func MaintenanceNightlyHook(f func(context.Context, modproto.MaintenanceNightlyRequest) (modproto.MaintenanceNightlyResponse, error)) HookFunc {
+	return typedHook(func(ctx context.Context, req modproto.MaintenanceNightlyRequest) (modproto.MaintenanceNightlyResponse, error) {
+		if req.RetentionDays <= 0 || req.Cutoff.IsZero() {
+			return modproto.MaintenanceNightlyResponse{}, Error{
+				Status: http.StatusBadRequest, Code: "bad_request", Msg: "positive retention_days and nonzero cutoff required",
+			}
+		}
+		return f(ctx, req)
+	})
+}
+
 // typedHook decodes the hook body into Req and calls f.
 func typedHook[Req, Resp any](f func(context.Context, Req) (Resp, error)) HookFunc {
 	return func(ctx context.Context, body json.RawMessage) (any, error) {
