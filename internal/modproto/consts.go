@@ -78,6 +78,8 @@ const (
 	HookAgentImport = "agent.import"
 	// HookDataSnapshot writes a consistent copy of the module's data.
 	HookDataSnapshot = "data.snapshot"
+	// HookMaintenanceNightly asks each provider to clean up its expired data.
+	HookMaintenanceNightly = "maintenance.nightly"
 	// HookModuleStop asks the module to stop.
 	HookModuleStop = "module.stop"
 	// HookIterationPrepare asks the module what an iteration works on: its

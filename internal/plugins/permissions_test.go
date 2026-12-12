@@ -38,7 +38,8 @@ func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) 
 			t.Errorf("%s: bundled manifest rejected: %v", tc.name, err)
 		}
 	}
-	plain := Manifest{Name: "x", Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRead}}
+	plain := Manifest{Name: "x", Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRead},
+		Hooks: []string{modproto.HookMaintenanceNightly}}
 	if err := CheckPermissions(plain, false); err != nil {
 		t.Errorf("ordinary external manifest rejected: %v", err)
 	}
