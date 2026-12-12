@@ -18,6 +18,7 @@ import (
 // moduleHost is the part of the plugin host the module data hooks use.
 type moduleHost interface {
 	Modules() []plugins.ModuleInfo
+	ModulesWithError() ([]plugins.ModuleInfo, error)
 	Hook(module, name string, in, out any, timeout time.Duration) error
 	ModulesOff() bool
 }
@@ -37,7 +38,10 @@ func newModuleData(host moduleHost) *moduleData { return &moduleData{host: host}
 
 // modules lists the installed modules by name.
 func (d *moduleData) modules() []plugins.ModuleInfo {
-	list := d.host.Modules()
+	return sortedModules(d.host.Modules())
+}
+
+func sortedModules(list []plugins.ModuleInfo) []plugins.ModuleInfo {
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
 }
@@ -141,8 +145,9 @@ func (d *moduleData) Nightly(days int, cutoff time.Time) (map[string]int64, erro
 	const hook = modproto.HookMaintenanceNightly
 	req := modproto.MaintenanceNightlyRequest{RetentionDays: days, Cutoff: cutoff}
 	deleted := make(map[string]int64)
-	var errs []error
-	for _, m := range d.modules() {
+	modules, err := d.host.ModulesWithError()
+	errs := []error{err}
+	for _, m := range sortedModules(modules) {
 		if !m.Enabled || !m.Manifest.HasHook(hook) {
 			continue
 		}

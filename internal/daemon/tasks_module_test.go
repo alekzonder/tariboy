@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -425,9 +426,8 @@ func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T) {
 	}
 }
 
-func TestMaintenanceNightlyWithModulesOff(t *testing.T) {
-	t.Parallel()
-	base := testutil.ShortDir(t)
+func seedExpiredTasks(t *testing.T, base string) *store.Store {
+	t.Helper()
 	st := storetest.OpenAt(t, paths.New(base).DB())
 	old := store.FormatTime(time.Now().AddDate(0, 0, -100))
 	if _, err := st.DB.Exec(`
@@ -438,6 +438,37 @@ func TestMaintenanceNightlyWithModulesOff(t *testing.T) {
 		INSERT INTO task_idempotency(actor,action,idempotency_key,response,created_at) VALUES ('a','x','old','{}',?1)`, old); err != nil {
 		t.Fatal(err)
 	}
+	return st
+}
+
+func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	st := seedExpiredTasks(t, base)
+	d := startModuleDaemon(t, base, "", Options{Modules: "off"})
+	if err := plugins.NewStore(st, nil).Upsert(plugins.Record{Name: "broken", Version: "1", ProtocolVersion: 2, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE plugins SET types='invalid' WHERE name='broken'`); err != nil {
+		t.Fatal(err)
+	}
+	res := runMaintenance(t, d.p.Socket())
+	if !strings.Contains(res.Error, "list installed modules") || res.Deleted["tasks"] != 2 || res.Deleted["task_idempotency"] != 1 {
+		t.Errorf("maintenance with an invalid plugin: %+v", res)
+	}
+	last, err := maintenance.New(st, "", nil, nil).LastResult()
+	if err != nil || last == nil || last.Error != res.Error || last.Deleted["tasks"] != 2 || last.Deleted["task_idempotency"] != 1 {
+		t.Errorf("persisted maintenance result = %+v, %v", last, err)
+	}
+	if got := tasksTitled(t, d.p.DB(), "OLD", "expired"); got != 0 {
+		t.Fatalf("database still has %d expired tasks", got)
+	}
+}
+
+func TestMaintenanceNightlyWithModulesOff(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	seedExpiredTasks(t, base)
 	dir := filepath.Join(base, "tasks", "OLD-root")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
