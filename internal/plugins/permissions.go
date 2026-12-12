@@ -32,7 +32,7 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
-// core may use: the agents.runtime, agents.fields, mail.send_as, mail.read,
+// core may use: the agents.runtime, runtime.environment, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write
 // permissions, agent_fields, the iteration.prepare, mail.tidy and agent.remove.check
 // hooks, the events iteration.finished (it carries the focus key of an
@@ -60,7 +60,7 @@ func CheckPermissions(m Manifest, bundled bool) error {
 	for _, permission := range []string{
 		modproto.PermAgentsRuntime, modproto.PermAgentsFields, modproto.PermMailSendAs, modproto.PermMailRead,
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus,
-		modproto.PermStoresWorkflowsRead, modproto.PermOperationsWrite,
+		modproto.PermStoresWorkflowsRead, modproto.PermOperationsWrite, modproto.PermRuntimeEnvironment,
 	} {
 		if m.HasPermission(permission) {
 			return permissionDenied(m.Name, "permission "+permission)

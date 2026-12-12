@@ -22,7 +22,8 @@ import (
 
 const operationIOTimeout = 4 * time.Second
 
-// StopOperations interrupts operation and Store leases before HTTP shutdown.
+// StopOperations interrupts operation and Store leases and environment
+// preparation before HTTP shutdown.
 // Core operations keep running until the runner itself shuts down.
 func (a *API) StopOperations() {
 	a.stopOperations.Do(func() { close(a.operationsStopped) })

@@ -129,3 +129,24 @@ func TestOperatorInstallRefusesAgentBins(t *testing.T) {
 		t.Fatalf("core module install: %v", err)
 	}
 }
+
+func TestRuntimeEnvironmentRequiresBundledInstall(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, func(cfg *HostConfig) { cfg.ModulesOff = true })
+	dir := fakeModuleSource(t, "demo", "1.0.0", filepath.Join(t.TempDir(), "module.log"), nil)
+	const manifest = `{"name":"demo","version":"1.0.0","protocol_version":2,"exec":"run.sh","permissions":["runtime.environment"]}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := h.Install(dir)
+	wantPermissionDenied(t, err, "runtime.environment")
+	// An external record remains external even if its on-disk manifest
+	// gains the permission after installation.
+	id, err := identityFor(Record{Name: "demo", ProtocolVersion: 2}, dir)
+	if err != nil || id.Bundled {
+		t.Fatal("external record did not keep its original identity")
+	}
+	if _, err := installCoreModule(h, dir); err != nil {
+		t.Fatal(err)
+	}
+}

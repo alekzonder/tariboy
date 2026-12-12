@@ -43,6 +43,10 @@ type AgentReader interface {
 // wrapping agent.ErrNotFound for an unknown agent.
 type RuntimeFunc func(agent string, argv []string, toolsSocket bool) (modproto.RuntimeResponse, error)
 
+// EnvironmentFunc prepares a script environment. An empty agent name
+// selects the global profile and returns an empty working directory.
+type EnvironmentFunc func(ctx context.Context, agent string) (cwd string, env []string, err error)
+
 // EventReader reads the event log.
 type EventReader interface {
 	Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error)
@@ -55,12 +59,13 @@ type Config struct {
 	Mail   Sender
 	// Addresses serves the mail/addresses and mail/position routes; the
 	// daemon fills it with the mail service, as Mail.
-	Addresses Addresses
-	Agents    AgentReader
-	Fields    AgentFieldWriter
-	Runtime   RuntimeFunc
-	Events    EventReader
-	Handover  Handover
+	Addresses   Addresses
+	Agents      AgentReader
+	Fields      AgentFieldWriter
+	Runtime     RuntimeFunc
+	Environment EnvironmentFunc
+	Events      EventReader
+	Handover    Handover
 	// KindOwner names the owner of a letter kind (plugins.Host.MailKindOwner):
 	// mail/send refuses a kind another module or the core owns. Nil lets
 	// every kind pass.
@@ -214,6 +219,9 @@ var routes = []route{
 	{method: http.MethodPost, path: "agents/{name}/runtime", permission: modproto.PermAgentsRuntime,
 		summary: "Get the launch environment of an agent", operation: "agents.runtime",
 		handler: (*API).agentRuntime, request: modproto.RuntimeRequest{}, result: modproto.RuntimeResponse{}},
+	{method: http.MethodPost, path: "runtime/environment", permission: modproto.PermRuntimeEnvironment,
+		summary: "Prepare a global or agent script environment", operation: "runtime.environment",
+		handler: (*API).postEnvironment, request: modproto.EnvironmentRequest{}, result: modproto.EnvironmentResponse{}},
 	{method: http.MethodPut, path: "ai/limits", permission: modproto.PermAILimits,
 		summary: "Replace the module's AI spending limits", operation: "ai.limits.set",
 		handler: (*API).putAILimits, request: modproto.AILimitsRequest{}, result: modproto.AILimitsResponse{}},
@@ -264,7 +272,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rt.permission == modproto.PermOperationsWrite || rt.permission == modproto.PermStoresWorkflowsRead {
+		switch rt.permission {
+		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment:
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)

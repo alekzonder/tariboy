@@ -340,6 +340,7 @@ func TestEveryRouteHasPermission(t *testing.T) {
 		"POST ai/usage/sum":                      modproto.PermAIUsage,
 		"GET ai/usage/by-label":                  modproto.PermAIUsage,
 		"POST iterations/focus":                  modproto.PermIterationFocus,
+		"POST runtime/environment":               "runtime.environment",
 		"POST stores/workflow-source":            modproto.PermStoresWorkflowsRead,
 		"POST stores/workflow-source/{id}/check": modproto.PermStoresWorkflowsRead,
 		"POST operations":                        modproto.PermOperationsWrite,

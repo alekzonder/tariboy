@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/loop"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -49,19 +50,30 @@ func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Re
 	return &moduleParts{gateway: gw, events: c.events}
 }
 
+func moduleEnvironment(manager *loop.Manager, base string) moduleapi.EnvironmentFunc {
+	return func(ctx context.Context, agent string) (string, []string, error) {
+		if agent != "" {
+			return manager.ScriptRuntime(ctx, agent)
+		}
+		env, err := loop.GlobalShellEnv(ctx, base)
+		return "", env, err
+	}
+}
+
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
 	return moduleapi.New(moduleapi.Config{
-		Tokens:    pl.tokens,
-		Mail:      c.mail,
-		Addresses: c.mail,
-		Agents:    moduleapi.NewStoreReader(c.agents, c.groups),
-		Fields:    c.agents,
-		Runtime:   runtime,
-		Events:    mods.events,
-		Handover:  moduleapi.NewStoreHandover(c.st.DB, time.Now),
-		KindOwner: pl.host.MailKindOwner,
+		Tokens:      pl.tokens,
+		Mail:        c.mail,
+		Addresses:   c.mail,
+		Agents:      moduleapi.NewStoreReader(c.agents, c.groups),
+		Fields:      c.agents,
+		Runtime:     runtime,
+		Environment: environment,
+		Events:      mods.events,
+		Handover:    moduleapi.NewStoreHandover(c.st.DB, time.Now),
+		KindOwner:   pl.host.MailKindOwner,
 		// The limits store the AI proxy checks, and the proxy's request log.
 		AI:         moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
 		Focus:      focus,

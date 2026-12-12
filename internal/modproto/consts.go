@@ -13,11 +13,12 @@ const ProtocolV2 = 2
 // APIPrefix is the path prefix of the module API the daemon serves.
 const APIPrefix = "/api/module/v1/"
 
-// Prepared environments are bounded before base64 encoding, including the
-// working directory and all NUL separators.
+// The binary limit includes the directory and all NUL separators. The
+// response limit includes the base64 encoding and the entire JSON envelope.
 const (
-	MaxEnvironmentBytes   = 8 << 20
-	MaxEnvironmentEntries = 1 << 16
+	MaxEnvironmentBytes         = 8 << 20
+	MaxEnvironmentEntries       = 1 << 16
+	MaxEnvironmentResponseBytes = 12 << 20
 )
 
 // OperatorDeadline selects a host-only exception to the gateway timeout.
@@ -52,6 +53,9 @@ const (
 	PermAgentsFields = "agents.fields"
 	// PermAgentsRuntime allows requesting a launch environment for an agent.
 	PermAgentsRuntime = "agents.runtime"
+	// PermRuntimeEnvironment allows a bundled module to obtain a prepared
+	// global or agent environment, including secrets, without daemon access.
+	PermRuntimeEnvironment = "runtime.environment"
 	// PermEventsRead allows reading the event log.
 	PermEventsRead = "events.read"
 	// PermMailSendAs allows sending letters as an agent or a user. Core
@@ -192,10 +196,11 @@ const (
 	CodeModuleUnavailable = "module_unavailable"
 	// CodeCursorExpired is answered with 410 when an event cursor is older than the kept log or ahead of the last issued seq.
 	CodeCursorExpired = "cursor_expired"
-	// CodeLaunchFailed is answered with 422 by agents/{name}/runtime when the
-	// agent exists but its launch cannot be built; error.details.agent_dir
-	// carries the agent directory.
+	// CodeLaunchFailed is answered with 422 when launch preparation fails.
+	// Only agents/{name}/runtime includes error.details.agent_dir.
 	CodeLaunchFailed = "launch_failed"
+	// CodeAgentNotFound confirms a missing agent to runtime/environment.
+	CodeAgentNotFound = "agent_not_found"
 	// CodeHandoverRestarted is answered with 409 by handover/{table} to a
 	// page after the first one when the database was compacted since the
 	// first page of the pass, or when no pass of the table began in this

@@ -2,21 +2,28 @@ package daemon
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/loop"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -358,5 +365,94 @@ func TestPrivateAPIReportsListenerCloseError(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("private directory after listener close failure: %v", err)
+	}
+}
+
+func TestRuntimeEnvironmentPrivateAPI(t *testing.T) {
+	// The global profile uses the process environment.
+	t.Setenv("BASH_ENV", "")
+	t.Setenv("PRIVATE_FIXTURE", "global")
+	base, runtime := t.TempDir(), testutil.ShortDir(t)
+	st := storetest.Open(t)
+	c := &coreParts{st: st, agents: agent.NewStore(st)}
+	if err := c.agents.Create(agent.Agent{Name: "alice", Cwd: base, ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.agents.SecretSet("alice", "PRIVATE_FIXTURE", "agent"); err != nil {
+		t.Fatal(err)
+	}
+	profile := `echo noise
+export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
+`
+	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte(profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manager := loop.NewManager(loop.ManagerConfig{
+		Store: c.agents, AgentsDir: filepath.Join(base, "agents"), RuntimeDir: runtime,
+		BaseEnv: []string{"PATH=/usr/bin:/bin"},
+	})
+	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
+	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, manager.ModuleRuntime, moduleEnvironment(manager, base), manager, nil, nil, nil)
+	p, err := startPrivateAPI(runtime, h, make(chan error, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := p.stop(); err != nil {
+			t.Error(err)
+		}
+	}()
+	socket := p.listener.Addr().String()
+	client := unixClient(socket)
+	defer client.CloseIdleConnections()
+	tok, err := pl.tokens.Mint(plugins.Identity{Name: "worker", Bundled: true, Protocol: 2,
+		Permissions: []string{modproto.PermRuntimeEnvironment, modproto.PermAgentsRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body, dir, entry string
+		want             int
+	}{
+		{`{"scope":"global"}`, "", "PROFILE_FIXTURE=global", 200},
+		{`{"scope":"agent","agent":"alice"}`, base, "PROFILE_FIXTURE=agent", 200},
+		{`{"scope":"global"}`, "", "", 503},
+	} {
+		if tc.want == 503 {
+			h.StopOperations()
+			checkModuleResponse(t, socket, tok, modproto.APIPrefix+"agents", 200)
+		}
+		req, err := http.NewRequestWithContext(t.Context(), "POST", "http://unix"+modproto.APIPrefix+"runtime/environment", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Plugin-Token", tok)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct{ Result modproto.EnvironmentResponse }
+		err = json.NewDecoder(res.Body).Decode(&reply)
+		res.Body.Close()
+		if err != nil || res.StatusCode != tc.want {
+			t.Fatalf("status %d, want valid JSON with status %d", res.StatusCode, tc.want)
+		}
+		if tc.want == 503 {
+			if reply.Result.Data != "" {
+				t.Error("got environment after stop")
+			}
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(reply.Result.Data)
+		fields := strings.Split(string(raw), "\x00")
+		if err != nil || fields[0] != tc.dir || !slices.Contains(fields, tc.entry) {
+			t.Error("wrong directory or profile exports")
+		}
+		for _, kv := range fields[1:] {
+			k, _, _ := strings.Cut(kv, "=")
+			if slices.Contains(scriptproto.DaemonAccessEnv, k) {
+				t.Error("reserved name reached the module")
+			}
+		}
 	}
 }
