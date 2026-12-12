@@ -60,7 +60,6 @@ const boundaryModulePath = "github.com/alekzonder/tariboy/"
 // them belongs to the family too.
 var familyDirs = []string{
 	"internal/tasks",
-	"internal/tasknotify",
 	"internal/workflowrun",
 	"internal/workflowfile",
 	"internal/workflowimage",

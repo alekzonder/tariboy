@@ -12,7 +12,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasknotify"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -69,7 +68,7 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	now = now.Add(2 * time.Minute) // past the delivery cooldown
 	mu.Unlock()
 	svc.SetMailroom(core)
-	pub := tasknotify.New(base.DB, core, clock, log)
+	pub := NewPublisher(base.DB, core, clock, log)
 	pub.SetCloser(svc)
 	pub.SetAfterCloses(r.Signal)
 	if err := pub.Flush(ctx); err != nil {

@@ -45,7 +45,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
-	"github.com/alekzonder/tariboy/internal/tasknotify"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
@@ -302,7 +301,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 type taskParts struct {
 	service   *tasks.Service
 	hub       *tasks.Hub
-	publisher *tasknotify.Publisher
+	publisher *tasksmodule.Publisher
 	goal      *tasksmodule.Reconciler
 	goalStore *tasksmodule.GoalStore
 	// goalProjection repairs the core's Goal projection after Tasks commits
@@ -336,7 +335,7 @@ type taskParts struct {
 
 // limitsWithHook runs a test-only hook before each sync of the budget limits.
 type limitsWithHook struct {
-	tasknotify.Limits
+	tasksmodule.Limits
 	hook func(context.Context)
 }
 
@@ -346,7 +345,7 @@ func (l limitsWithHook) SyncBudgetLimits(ctx context.Context) error {
 }
 
 // hookedLimits is limits, with hook run before each sync when it is set.
-func hookedLimits(limits tasknotify.Limits, hook func(context.Context)) tasknotify.Limits {
+func hookedLimits(limits tasksmodule.Limits, hook func(context.Context)) tasksmodule.Limits {
 	if hook == nil {
 		return limits
 	}
@@ -459,7 +458,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// sends under a previous principal. Its core client is bound by
 	// startTasksModule.
 	customerEvents := newCustomerEvents(taskService, log)
-	publisher := tasknotify.New(st.DB, mailroom, time.Now, log)
+	publisher := tasksmodule.NewPublisher(st.DB, mailroom, time.Now, log)
 	publisher.SetAdoptionBarrier(customerEvents.Adopted())
 	publisher.SetCloser(taskService)
 	// The task queues are addresses of the module: the publisher registers
