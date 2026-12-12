@@ -18,6 +18,14 @@ const (
 	openAPIRef        = "#/components/schemas/"
 )
 
+// Schema preserves the reflector's parameter type for JSONSchemaExtend methods.
+type Schema = jsonschema.Schema
+
+// TrueSchema returns the shared schema that accepts any JSON value.
+func TrueSchema() *Schema {
+	return jsonschema.TrueSchema
+}
+
 // ResultSchemas reflects the named struct t. It returns a reference to the
 // struct's component schema and the component schemas of the struct and every
 // named type it reaches. Field rules follow encoding/json: the json tag names a
