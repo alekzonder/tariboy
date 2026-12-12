@@ -12,7 +12,7 @@ import (
 
 // StartWorkers adds each worker to the host's shutdown group. Only the
 // publisher and Goal reconciler must wait for initial customer adoption.
-func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptRuntime func(string) (string, []string, error)) {
+func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptRuntime func(context.Context, string) (string, []string, error)) {
 	// Projection repair can drain events before the iteration follower runs.
 	if r.iterationEvents != nil {
 		r.iterationEvents.setLifetime(ctx)

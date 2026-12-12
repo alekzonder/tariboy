@@ -306,12 +306,12 @@ func newHarness(t *testing.T, jobs ...tasks.RunJob) *harness {
 	h.jobs = newFakeJobs(jobs...)
 	h.sup = &Supervisor{
 		Jobs: h.jobs, Images: store, BaseDir: h.base,
-		BaseEnv: func() ([]string, error) {
+		BaseEnv: func(context.Context) ([]string, error) {
 			return []string{"PATH=/usr/bin:/bin", "MARK_DIR=" + h.marks, "BASE_ONLY=base", "SHARED=base",
 				"TARIBOY_TOOLS_SOCKET=/run/tools.sock", "TARIBOY_DAEMON_SOCKET=/run/daemon.sock",
 				"TARIBOY_PLUGIN_SOCKET=/run/plugin.sock", "TARIBOY_PLUGIN_TOKEN=plugintoken"}, nil
 		},
-		AgentRuntime: func(string) (string, []string, error) {
+		AgentRuntime: func(context.Context, string) (string, []string, error) {
 			return "", nil, errors.New("no agent runtime in this test")
 		},
 		Wake: h.wake, Interval: 20 * time.Millisecond, Parallel: 4,
@@ -472,7 +472,7 @@ func TestSupervisorQueueModeEnvironmentAndCwd(t *testing.T) {
 	job.QueueEnv = map[string]string{"Q_ENV": "qe", "TARIBOY_TASK_QUEUE": "hijack"}
 	job.QueueSecrets = map[string]string{"SHARED": "queue-secret", "Q_SECRET": "qs", "TARIBOY_WORKFLOW_STATUS": "hijack"}
 	h := newHarness(t, job)
-	h.sup.AgentRuntime = func(string) (string, []string, error) {
+	h.sup.AgentRuntime = func(context.Context, string) (string, []string, error) {
 		t.Error("a queue run asked for an agent runtime")
 		return "", nil, errors.New("unexpected")
 	}
@@ -511,7 +511,7 @@ func TestSupervisorAgentModeEnvironmentAndCwd(t *testing.T) {
 	h := newHarness(t, job)
 	agentCwd := t.TempDir()
 	var asked string
-	h.sup.AgentRuntime = func(agent string) (string, []string, error) {
+	h.sup.AgentRuntime = func(_ context.Context, agent string) (string, []string, error) {
 		asked = agent
 		return agentCwd, []string{"PATH=/agent/bin:/usr/bin:/bin", "MARK_DIR=" + h.marks, "TOKEN=agent-token",
 			"AGENT_ONLY=a", "AGENT_WF=agent", "TARIBOY_TOOLS_SOCKET=/agent/tools.sock"}, nil
@@ -548,13 +548,62 @@ func TestSupervisorWatchRunIsAlwaysQueueMode(t *testing.T) {
 	job := checkJob(1, "DEV-1", "scripts/quiet.sh")
 	job.Run.Kind, job.Run.RunAs, job.Holder, job.Outcome = tasks.RunKindWatch, workflowfile.RunAsAgent, "worker", ""
 	h := newHarness(t, job)
-	h.sup.AgentRuntime = func(string) (string, []string, error) {
+	h.sup.AgentRuntime = func(context.Context, string) (string, []string, error) {
 		t.Error("a watch run asked for an agent runtime")
 		return "", nil, errors.New("unexpected")
 	}
 	h.start()
 	if done := h.awaitCompletion(1, 5*time.Second); done.Verdict != tasks.VerdictQuiet {
 		t.Fatalf("completion = %+v, want quiet", done)
+	}
+}
+
+func TestSupervisorStopsDuringWorkflowSetup(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"queue", "agent", "source"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			var jobs []tasks.RunJob
+			if mode != "source" {
+				job := checkJob(1, "DEV-1", "scripts/pass.sh")
+				if mode == "agent" {
+					job.Run.RunAs, job.Holder = workflowfile.RunAsAgent, "worker"
+				}
+				jobs = append(jobs, job)
+			}
+			h := newHarness(t, jobs...)
+			sources := newFakeSources()
+			if mode == "source" {
+				sources.setJobs(sourceJob(h, "scripts/items.sh"))
+				h.sup.Sources = sources
+			}
+			parent, release := context.WithTimeout(t.Context(), 3*time.Second)
+			defer release()
+			ctx, stop := context.WithCancelCause(parent)
+			defer stop(nil)
+			setup := func(setupCtx context.Context) ([]string, error) {
+				stop(workflowHandoff)
+				if context.Cause(setupCtx) != workflowHandoff {
+					t.Errorf("setup missed worker handoff: %v", context.Cause(setupCtx))
+				}
+				return nil, setupCtx.Err()
+			}
+			h.sup.BaseEnv = setup
+			h.sup.AgentRuntime = func(ctx context.Context, _ string) (string, []string, error) {
+				env, err := setup(ctx)
+				return "", env, err
+			}
+			h.sup.Run(ctx)
+			if context.Cause(ctx) != workflowHandoff {
+				t.Fatal("supervisor did not reach setup")
+			}
+			if len(h.jobs.claimed) != 0 || len(h.jobs.pids) != 0 || len(h.jobs.completions) != 0 {
+				t.Fatal("task claimed, started or completed after cancellation")
+			}
+			if len(sources.pids) != 0 || len(sources.done) != 0 {
+				t.Fatal("source started or completed after cancellation")
+			}
+		})
 	}
 }
 
@@ -575,7 +624,7 @@ func TestSupervisorPreExecutionFailures(t *testing.T) {
 		jobs[i].WorkflowEnv = map[string]string{"WF": secret}
 	}
 	h := newHarness(t, jobs...)
-	h.sup.AgentRuntime = func(agent string) (string, []string, error) {
+	h.sup.AgentRuntime = func(_ context.Context, agent string) (string, []string, error) {
 		return "", nil, errors.New("agent " + agent + " is not available")
 	}
 	h.start()
@@ -1183,13 +1232,13 @@ func TestPrepareGivesAQueueRunADefaultPath(t *testing.T) {
 	w := &worker{s: h.sup}
 	job := checkJob(1, "DEV-1", "scripts/env.sh")
 	job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
-	h.sup.BaseEnv = func() ([]string, error) { return []string{"MARK_DIR=" + h.marks}, nil }
-	spec, reason := w.prepare(job)
+	h.sup.BaseEnv = func(context.Context) ([]string, error) { return []string{"MARK_DIR=" + h.marks}, nil }
+	spec, reason := w.prepare(t.Context(), job)
 	if reason != "" || !slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
 		t.Fatalf("env = %v, reason %q", spec.Env, reason)
 	}
 	job.WorkflowEnv = map[string]string{"PATH": "/opt/bin"}
-	spec, reason = w.prepare(job)
+	spec, reason = w.prepare(t.Context(), job)
 	if reason != "" || !slices.Contains(spec.Env, "PATH=/opt/bin") || slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
 		t.Fatalf("env with a workflow PATH = %v, reason %q", spec.Env, reason)
 	}
@@ -1199,13 +1248,15 @@ func TestPrepareRefusesAQueueRunWhoseBaseEnvFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	w := &worker{s: h.sup}
-	h.sup.BaseEnv = func() ([]string, error) { return nil, errors.New("global agent shell script: exit status 3") }
+	h.sup.BaseEnv = func(context.Context) ([]string, error) {
+		return nil, errors.New("global agent shell script: exit status 3")
+	}
 	job := checkJob(1, "DEV-1", "scripts/env.sh")
 	job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
-	if _, reason := w.prepare(job); !strings.Contains(reason, "exit status 3") {
+	if _, reason := w.prepare(t.Context(), job); !strings.Contains(reason, "exit status 3") {
 		t.Fatalf("check reason = %q; want the global environment failure", reason)
 	}
-	if _, reason := w.prepareSource(sourceJob(h, "scripts/env.sh"), 1); !strings.Contains(reason, "exit status 3") {
+	if _, reason := w.prepareSource(t.Context(), sourceJob(h, "scripts/env.sh"), 1); !strings.Contains(reason, "exit status 3") {
 		t.Fatalf("source reason = %q; want the global environment failure", reason)
 	}
 }
@@ -1217,7 +1268,7 @@ func TestPrepareRefusesATaskKeyThatIsNotOneDirectory(t *testing.T) {
 	for _, key := range []string{"", ".", "..", "a/b", "../x"} {
 		job := checkJob(1, key, "scripts/pass.sh")
 		job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
-		if _, reason := w.prepare(job); reason == "" {
+		if _, reason := w.prepare(t.Context(), job); reason == "" {
 			t.Errorf("key %q was accepted", key)
 		}
 	}

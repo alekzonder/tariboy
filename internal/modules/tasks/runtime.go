@@ -17,7 +17,7 @@ type RuntimeConfig struct {
 	DB, Read                                         *sql.DB
 	Version, BaseDir, CustomerLogin, LegacyPrincipal string
 	Log                                              *slog.Logger
-	GlobalEnv                                        func() ([]string, error)
+	GlobalEnv                                        func(context.Context) ([]string, error)
 	Audit                                            func(string) Recorder
 	StopReason                                       func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
@@ -71,7 +71,10 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	svc.SetReader(cfg.Read)
 	svc.SetHub(r.hub)
 	svc.SetRunBaseDir(cfg.BaseDir)
-	svc.SetGlobalEnv(cfg.GlobalEnv)
+	if cfg.GlobalEnv != nil {
+		// Administrative calls keep their own shell timeout, independent of workers.
+		svc.SetGlobalEnv(func() ([]string, error) { return cfg.GlobalEnv(context.Background()) })
+	}
 	svc.SetLogger(cfg.Log)
 	svc.SetAgentSource(cfg.Agents)
 	r.closeOrphanWaits(ctx)

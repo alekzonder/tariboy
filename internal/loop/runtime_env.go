@@ -27,7 +27,10 @@ var shellEnvTimeout = 30 * time.Second
 // ScriptRuntime returns the working directory and environment a script run
 // "as the agent" uses: the daemon baseline, the agent's environment and
 // secrets, the agent bin directory on PATH, and no tools socket.
-func (m *Manager) ScriptRuntime(agentName string) (cwd string, env []string, err error) {
+func (m *Manager) ScriptRuntime(ctx context.Context, agentName string) (cwd string, env []string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	ag, err := m.cfg.Store.Get(agentName)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, agent.ErrNotFound) {
 		return "", nil, fmt.Errorf("agent %q not found", agentName)
@@ -35,13 +38,16 @@ func (m *Manager) ScriptRuntime(agentName string) (cwd string, env []string, err
 	if err != nil {
 		return "", nil, fmt.Errorf("load agent %q: %w", agentName, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	secrets, err := m.cfg.Store.SecretMap(ag.Name)
 	if err != nil {
 		return "", nil, fmt.Errorf("load secrets of agent %q: %w", agentName, err)
 	}
 	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
 	cwd = cwdOf(ag, l)
-	env, err = agentShellEnv(filepath.Dir(m.cfg.AgentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l, secrets, ""))
+	env, err = agentShellEnv(ctx, filepath.Dir(m.cfg.AgentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l, secrets, ""))
 	if err != nil {
 		return "", nil, fmt.Errorf("agent shell scripts of agent %q: %w", agentName, err)
 	}
@@ -133,13 +139,13 @@ func agentScriptEnv(base []string, ag agent.Agent, l agentdir.Layout, secrets ma
 
 // GlobalShellEnv returns the daemon environment as global-agent-shell.sh under
 // baseDir leaves it: the environment of workflow scripts that run as the queue.
-func GlobalShellEnv(baseDir string) ([]string, error) {
+func GlobalShellEnv(ctx context.Context, baseDir string) ([]string, error) {
 	// The script sees none of the variables that reach the daemon API.
 	base := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(scriptproto.DaemonAccessEnv, name)
 	})
-	env, err := agentShellEnv(baseDir, "", baseDir, base)
+	env, err := agentShellEnv(ctx, baseDir, "", baseDir, base)
 	if err != nil {
 		return nil, fmt.Errorf("global agent shell script: %w", err)
 	}
@@ -149,7 +155,10 @@ func GlobalShellEnv(baseDir string) ([]string, error) {
 // agentShellEnv returns env as the global and agent shell scripts leave it
 // after they are sourced the way a harness launch sources them. An empty
 // agentScript sources the global script only.
-func agentShellEnv(baseDir, agentScript, cwd string, env []string) ([]string, error) {
+func agentShellEnv(parent context.Context, baseDir, agentScript, cwd string, env []string) ([]string, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	_, globalErr := os.Stat(filepath.Join(baseDir, "global-agent-shell.sh"))
 	_, agentErr := os.Stat(agentScript)
 	if globalErr != nil && (agentScript == "" || agentErr != nil) {
@@ -161,16 +170,19 @@ func agentShellEnv(baseDir, agentScript, cwd string, env []string) ([]string, er
 	}
 	argv := []string{bash, "-c", agentShellPrelude, "tariboy-agent-shell", filepath.Join(baseDir, "global-agent-shell.sh"), agentScript,
 		bash, "-c", `for n in $(compgen -e); do printf '%s=%s\0' "$n" "${!n}"; done`}
-	ctx, cancel := context.WithTimeout(context.Background(), shellEnvTimeout)
+	ctx, cancel := context.WithTimeout(parent, shellEnvTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
-	// A timeout kills the scripts' children too, and stops waiting for a pipe
+	// Cancellation kills the scripts' children too, and stops waiting for a pipe
 	// one of them still holds.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("shell scripts did not finish within %v", shellEnvTimeout)
 	}
