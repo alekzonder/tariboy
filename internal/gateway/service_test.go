@@ -126,6 +126,43 @@ func TestCallServiceDialFailure(t *testing.T) {
 	requireServiceUnavailable(t, g.CallService(t.Context(), "one", testService, nil, nil), "one")
 }
 
+func TestCallServiceMalformedHTTPOverSocket(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, response string
+	}{
+		{"status line", "HTTP/1.1 broken status\r\n\r\n"},
+		{"header", "HTTP/1.1 503 Service Unavailable\r\nBroken Header\r\n\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sock, _ := unixModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Errorf("read request: %v", err)
+					return
+				}
+				conn, rw, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Errorf("hijack module connection: %v", err)
+					return
+				}
+				defer conn.Close()
+				_, _ = rw.WriteString(tc.response)
+				if err := rw.Flush(); err != nil {
+					t.Errorf("write module response: %v", err)
+				}
+			}))
+			g := serviceGateway(t, NewSocketBackend(func(string) (string, bool) { return sock, true }))
+			err := g.CallService(t.Context(), "one", testService, nil, nil)
+			rec := httptest.NewRecorder()
+			api.WriteError(rec, nil, "test", err)
+			if err == nil || modproto.IsModuleUnavailable(err) || rec.Code != http.StatusInternalServerError {
+				t.Errorf("malformed HTTP response = %v, public status = %d", err, rec.Code)
+			}
+		})
+	}
+}
+
 func TestCallServiceTimeout(t *testing.T) {
 	t.Parallel()
 	for _, phase := range []string{"headers", "body"} {
@@ -177,6 +214,8 @@ func TestCallServiceActivationDuringIO(t *testing.T) {
 			release := make(chan struct{})
 			backend := NewHandlerBackend(func(string) (http.Handler, bool) {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
 					close(started)
 					select {
 					case <-release:
@@ -237,7 +276,7 @@ func TestCallServiceTypedError(t *testing.T) {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			t.Parallel()
 			backend := serviceBackendFunc(func(string, *http.Request) (*http.Response, error) {
-				body := `{"ok":false,"error":{"code":"` + tc.code + `","message":"","details":{"current":"abc"}}}`
+				body := `{"ok":false,"error":{"code":"` + tc.code + `","message":"","details":{"current":"abc","revision":9007199254740993}}}`
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
 			g := serviceGateway(t, backend)
@@ -246,6 +285,11 @@ func TestCallServiceTypedError(t *testing.T) {
 			if !errors.As(err, &se) || se.Status != tc.status || se.Code != tc.code ||
 				se.Msg != "" || se.Data["current"] != "abc" || modproto.IsModuleUnavailable(err) != (tc.status == http.StatusServiceUnavailable) {
 				t.Fatalf("typed error = %#v", err)
+			}
+			rec := httptest.NewRecorder()
+			api.WriteError(rec, nil, "test", err)
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), `"revision":9007199254740993`) {
+				t.Errorf("public error details lost precision: %d %s", rec.Code, rec.Body.String())
 			}
 		})
 	}
