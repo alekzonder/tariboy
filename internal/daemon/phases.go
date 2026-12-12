@@ -844,7 +844,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 		},
 	})
-	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, manager, operationRunner, log)
+	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, manager, operationRunner, stores.New(st, p.Base), log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.

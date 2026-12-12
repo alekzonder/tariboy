@@ -62,6 +62,8 @@ const (
 	PermIterationFocus = "iteration.focus"
 	// PermOperationsWrite allows a core module to create, log and finish its own workflow builds.
 	PermOperationsWrite = "operations.write"
+	// PermStoresWorkflowsRead allows a bundled module to lease a Store workflow source.
+	PermStoresWorkflowsRead = "stores.workflows.read"
 )
 
 // Agent fields a shipped module may declare in agent_fields and project through

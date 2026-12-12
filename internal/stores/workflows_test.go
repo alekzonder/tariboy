@@ -9,6 +9,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func writeWorkflow(t *testing.T, root, name, body string) string {
@@ -84,7 +87,7 @@ func TestPrepareWorkflowBuild(t *testing.T) {
 		t.Fatalf("prepared = %#v, want %#v", prepared, want)
 	}
 	for _, bad := range []string{"x/../y", "team", "team/a/b", "team/missing"} {
-		if _, _, err := catalog.PrepareWorkflowBuild(bad); err == nil {
+		if _, unlock, err := catalog.PrepareWorkflowBuild(bad); err == nil || unlock != nil {
 			t.Fatalf("%q was accepted", bad)
 		}
 	}
@@ -94,5 +97,81 @@ func TestPrepareWorkflowBuild(t *testing.T) {
 	// The failed calls must have released the lock.
 	if _, err := catalog.Detail(context.Background(), "team"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Sequential because all catalogs share one lock.
+func TestPrepareWorkflowBuildContext(t *testing.T) {
+	c, db := openCatalog(t, t.TempDir())
+	defer db.Close()
+	root := t.TempDir()
+	writeWorkflow(t, root, "a", "")
+	if _, err := c.Add(t.Context(), "team", root, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, release, err := c.PrepareWorkflowBuild("team/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := make(chan error, 1)
+	go func() { _, err := c.Refresh(t.Context(), "team"); refresh <- err }()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, unlock, err := c.PrepareWorkflowBuildContext(ctx, "team/a", time.Second); !errors.Is(err, context.DeadlineExceeded) || unlock != nil {
+		t.Errorf("canceled wait = %v, release %t", err, unlock != nil)
+	}
+	if _, unlock, err := c.PrepareWorkflowBuildContext(t.Context(), "team/a", time.Millisecond); !errors.Is(err, ErrCatalogBusy) || unlock != nil {
+		t.Errorf("expired wait = %v, release %t", err, unlock != nil)
+	}
+	select {
+	case err := <-refresh:
+		release()
+		t.Fatalf("refresh ran during lease: %v", err)
+	default:
+	}
+	release()
+	select {
+	case err := <-refresh:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("refresh blocked")
+	}
+	_, release, err = c.PrepareWorkflowBuildContext(t.Context(), "team/a", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	c.DB.SetMaxOpenConns(1)
+	conn, err := c.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	waits := c.DB.Stats().WaitCount
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, unlock, err := c.PrepareWorkflowBuildContext(ctx, "team/a", time.Millisecond)
+		if unlock != nil {
+			unlock()
+			err = errors.New("unexpected release")
+		}
+		done <- err
+	}()
+	if !testutil.WaitFor(time.Second, func() bool { return c.DB.Stats().WaitCount > waits }) {
+		t.Fatal("not waiting for DB")
+	}
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("DB wait: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("DB wait ignored cancellation")
 	}
 }

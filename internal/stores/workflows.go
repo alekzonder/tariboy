@@ -1,12 +1,14 @@
 package stores
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -21,18 +23,41 @@ type StoreWorkflow struct {
 
 // PrepareWorkflowBuild resolves "store/workflow" to its source directory and
 // holds the catalog lock until release is called, like PrepareBuild.
-func (c *Catalog) PrepareWorkflowBuild(selector string) (prepared PreparedBuild, release func(), err error) {
-	catalogMu.Lock()
-	release = catalogMu.Unlock
+func (c *Catalog) PrepareWorkflowBuild(selector string) (PreparedBuild, func(), error) {
+	return c.PrepareWorkflowBuildContext(context.Background(), selector, 0)
+}
+
+var ErrCatalogBusy = errors.New("Store catalog is busy")
+
+// PrepareWorkflowBuildContext limits only the lock wait. Once acquired,
+// the caller owns the source until release, even if ctx is canceled.
+func (c *Catalog) PrepareWorkflowBuildContext(ctx context.Context, selector string, wait time.Duration) (PreparedBuild, func(), error) {
+	var timeout <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case <-ctx.Done():
+		return PreparedBuild{}, nil, ctx.Err()
+	case <-timeout:
+		return PreparedBuild{}, nil, ErrCatalogBusy
+	case catalogMu <- struct{}{}:
+	}
+	release := catalogMu.Unlock
 	fail := func(cause error) (PreparedBuild, func(), error) {
 		release()
 		return PreparedBuild{}, nil, cause
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err)
 	}
 	parts := strings.Split(selector, "/")
 	if len(parts) != 2 || validName(parts[0]) != nil || validName(parts[1]) != nil {
 		return fail(fmt.Errorf("%w selector %q (want store/workflow)", ErrInvalid, selector))
 	}
-	store, err := c.get(parts[0])
+	store, err := c.getContext(ctx, parts[0])
 	if err != nil {
 		return fail(err)
 	}

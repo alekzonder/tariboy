@@ -693,8 +693,9 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if s.access != nil {
 			s.access.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "dur_ms", dur)
 		}
-		// A successful module operation holds its opening response for the whole build.
-		lease := sw.status == http.StatusOK && r.Method == http.MethodPost && r.URL.Path == modproto.APIPrefix+"operations"
+		// Opening a lease can wait for the catalog or hold a reply until release.
+		lease := r.Method == http.MethodPost && (r.URL.Path == modproto.APIPrefix+"operations" && sw.status == http.StatusOK ||
+			r.URL.Path == modproto.APIPrefix+"stores/workflow-source" && (sw.status == http.StatusOK || sw.status == http.StatusConflict))
 		longLived := lease || r.Header.Get("Upgrade") != "" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 		if sw.status >= 500 || (!longLived && time.Duration(dur)*time.Millisecond >= slowRequest+longPollWait(r)) {
 			s.cctx.Log.Warn("slow or failed http request", "method", r.Method, "path", r.URL.Path,
