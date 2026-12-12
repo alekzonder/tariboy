@@ -216,6 +216,9 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 	if resp.StatusCode/100 != 2 {
 		return decodeCoreError(resp)
 	}
+	if path == "agents" || path == "groups" {
+		return decodeProjectionReply(json.NewDecoder(resp.Body), out)
+	}
 	var env struct {
 		Result json.RawMessage `json:"result"`
 	}
@@ -316,6 +319,48 @@ func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]mo
 	var out modproto.MailLettersResponse
 	err := c.do(ctx, callTimeout, http.MethodGet, "mail/letters?"+v.Encode(), nil, &out)
 	return out.Letters, err
+}
+
+// A second result could overwrite a populated list with [] and authorize cleanup.
+// Read the envelope keys individually, keeping ordinary typed decoding for rows.
+func decodeProjectionReply(dec *json.Decoder, out any) error {
+	invalid := errors.New("invalid projection reply")
+	start, err := dec.Token()
+	if err != nil {
+		return &transportError{err: err}
+	}
+	if start != json.Delim('{') {
+		return invalid
+	}
+	fields := make(map[string]json.RawMessage)
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return &transportError{err: err}
+		}
+		name, ok := key.(string)
+		if !ok || (name != "ok" && name != "result") || fields[name] != nil {
+			return invalid
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return &transportError{err: err}
+		}
+		fields[name] = value
+	}
+	if _, err := dec.Token(); err != nil {
+		return &transportError{err: err}
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		if err != nil {
+			return &transportError{err: err}
+		}
+		return invalid
+	}
+	if string(fields["ok"]) != "true" || fields["result"] == nil {
+		return invalid
+	}
+	return json.Unmarshal(fields["result"], out)
 }
 
 // Only an explicit empty list confirms that no entries remain.
