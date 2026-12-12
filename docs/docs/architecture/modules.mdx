@@ -1322,10 +1322,12 @@ Any protocol 2 module can declare this hook without an extra permission.
 After a successful core backup, module snapshots and iteration pruning,
 the core calls enabled providers one at a time in module-name order. It
 holds no transaction or writer connection during a call. With `--modules=off`
-it skips module processes and still calls embedded Tasks. An unavailable
-provider, a failed call or a timeout is a cleanup error. Each provider gets
-one attempt per run. The core never retries a timeout because the module
-may already have committed.
+it skips module processes and still calls embedded Tasks. If the core cannot
+list installed modules, it records a cleanup error and still calls embedded
+providers. With modules on, the core also reports unreadable manifests of
+enabled modules. An unavailable provider, a failed call or a timeout is a
+cleanup error. Each provider gets one attempt per run. The core never retries
+a timeout because the module may already have committed.
 
 The request contains only the general `retention_days` and its exact UTC
 `cutoff` (RFC 3339 with nanosecond precision). A run with zero general
@@ -1336,8 +1338,9 @@ days and missing or zero cutoffs with `400 bad_request` before cleanup.
 Return HTTP 200 with a `result.deleted` object of committed row counts,
 including zeros. Omit failed categories and put any cleanup errors in the
 optional `result.error` string so the core can keep the successful counts.
-An empty object is valid. A missing or null object, an empty category name
-or a negative count invalidates the provider's entire result.
+An empty object is valid. The core rejects the provider's entire result if
+the object is missing or null, a category name is empty, or a count is null
+or negative.
 
 The core records counts as `module:<provider>:<category>`. Only the bundled
 `tasks` module keeps the two names `tasks` and `task_idempotency` without

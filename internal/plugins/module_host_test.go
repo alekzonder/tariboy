@@ -390,6 +390,34 @@ func TestModuleRefusedActivationStopsWithError(t *testing.T) {
 	}
 }
 
+func TestModulesWithDiscoveryErrors(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	addEmbedded(t, h)
+	if err := h.cfg.Store.Upsert(Record{Name: "broken", Version: "1", ProtocolVersion: modproto.ProtocolV2, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	mods, err := h.ModulesWithError()
+	if err == nil || err.Error() != "module broken: manifest unreadable" || len(mods) != 1 || mods[0].Name != "demo" {
+		t.Fatalf("missing manifest: modules = %v, error = %v", mods, err)
+	}
+	if got := h.Modules(); len(got) != 1 || got[0].Name != "demo" {
+		t.Fatalf("ordinary listing with missing manifest = %v", got)
+	}
+	if err := h.cfg.Store.SetEnabled("broken", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ModulesWithError(); err != nil {
+		t.Fatalf("disabled module: %v", err)
+	}
+	if _, err := h.cfg.Store.db.Exec(`UPDATE plugins SET types='invalid' WHERE name='broken'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Modules(); got != nil {
+		t.Fatalf("ordinary listing with invalid record = %v", got)
+	}
+}
+
 func TestHostHookAndModules(t *testing.T) {
 	t.Parallel()
 	logPath := filepath.Join(t.TempDir(), "module.log")

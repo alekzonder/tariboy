@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,19 +22,32 @@ type ModuleInfo struct {
 	Bundled  bool
 }
 
+var errListModules = errors.New("cannot list installed modules")
+
 // Modules lists the installed protocol 2 modules by name, the embedded
 // modules included (enabled and bundled; a record of the same name is left
 // out). A module whose manifest cannot be read is logged and left out.
 func (h *Host) Modules() []ModuleInfo {
-	recs, err := h.cfg.Store.List()
-	if err != nil {
-		h.cfg.Log.Warn("list modules", "err", err)
+	out, err := h.ModulesWithError()
+	if errors.Is(err, errListModules) {
 		return nil
 	}
+	return out
+}
+
+// ModulesWithError keeps embedded modules on a store failure and reports
+// unreadable manifests of enabled modules without exposing their contents.
+func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 	var out []ModuleInfo
 	for _, e := range h.embeddedModules() {
 		out = append(out, ModuleInfo{Name: e.manifest.Name, Manifest: e.manifest, Enabled: true, Running: e.running, Bundled: true})
 	}
+	recs, err := h.cfg.Store.List()
+	if err != nil {
+		h.cfg.Log.Warn("list modules", "err", err)
+		return out, errListModules
+	}
+	var errs []error
 	for _, rec := range recs {
 		if rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
@@ -40,13 +55,16 @@ func (h *Host) Modules() []ModuleInfo {
 		m, err := LoadManifest(h.packageDir(rec))
 		if err != nil {
 			h.cfg.Log.Warn("module manifest unreadable", "plugin", rec.Name, "err", err)
+			if rec.Enabled && !h.cfg.ModulesOff {
+				errs = append(errs, fmt.Errorf("module %s: manifest unreadable", rec.Name))
+			}
 			continue
 		}
 		_, running := h.RunningSocket(rec.Name)
 		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled, Running: running, Bundled: rec.Bundled})
 	}
 	slices.SortStableFunc(out, func(a, b ModuleInfo) int { return strings.Compare(a.Name, b.Name) })
-	return out
+	return out, errors.Join(errs...)
 }
 
 // AgentPrograms returns the agent programs of the installed and enabled

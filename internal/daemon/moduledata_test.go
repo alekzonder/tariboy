@@ -26,8 +26,9 @@ type fakeModuleHost struct {
 	bodies  map[string]any
 }
 
-func (f *fakeModuleHost) Modules() []plugins.ModuleInfo { return f.modules }
-func (f *fakeModuleHost) ModulesOff() bool              { return f.off }
+func (f *fakeModuleHost) Modules() []plugins.ModuleInfo                   { return f.modules }
+func (f *fakeModuleHost) ModulesWithError() ([]plugins.ModuleInfo, error) { return f.modules, nil }
+func (f *fakeModuleHost) ModulesOff() bool                                { return f.off }
 
 func (f *fakeModuleHost) Hook(module, name string, in, out any, timeout time.Duration) error {
 	f.calls = append(f.calls, module+" "+name+" "+timeout.String())
@@ -267,10 +268,11 @@ func TestModuleDataNightlyInvalidResults(t *testing.T) {
 	t.Parallel()
 	const hook = modproto.HookMaintenanceNightly
 	for name, answer := range map[string]json.RawMessage{
-		"absent":   nil,
-		"null":     json.RawMessage(`{"deleted":null}`),
-		"empty":    json.RawMessage(`{"deleted":{"valid":1,"":2}}`),
-		"negative": json.RawMessage(`{"deleted":{"valid":1,"invalid":-1}}`),
+		"absent":     nil,
+		"null":       json.RawMessage(`{"deleted":null}`),
+		"null count": json.RawMessage(`{"deleted":{"valid":1,"jobs":null}}`),
+		"empty":      json.RawMessage(`{"deleted":{"valid":1,"":2}}`),
+		"negative":   json.RawMessage(`{"deleted":{"valid":1,"invalid":-1}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
