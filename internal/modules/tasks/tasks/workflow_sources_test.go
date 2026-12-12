@@ -272,7 +272,7 @@ func TestRecoverSourceRunInterruptsRunningRun(t *testing.T) {
 	if len(running) != 1 || running[0].PID == nil || *running[0].PID != 4242 || running[0].Queue != "DEV" || running[0].Source != "pull-requests" {
 		t.Fatalf("running = %+v", running)
 	}
-	if err := svc.RecoverSourceRun(context.Background(), id, time.Time{}); err != nil {
+	if err := svc.RecoverSourceRun(context.Background(), id, time.Time{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _, _ := sourceRunRow(t, svc, id); state != "interrupted" {
@@ -387,5 +387,42 @@ func TestQueueSourceRunLogReadsARunningRun(t *testing.T) {
 	}
 	if state, _, _, _ := sourceRunRow(t, svc, id); state != "running" {
 		t.Fatalf("state = %s", state)
+	}
+}
+
+func TestRecoverSourceRunPreservesLog(t *testing.T) {
+	t.Parallel()
+	svc, actor := sourceFixture(t)
+	base := t.TempDir()
+	svc.SetRunBaseDir(base)
+	ctx := t.Context()
+	now := svc.clock()
+	job := sourceJobs(t, svc, now)[0]
+	for _, published := range []bool{false, true} {
+		id := startSource(t, svc, job, now)
+		path := filepath.Join(SourceRunDir(base, job.Queue, job.Source, id), "run.log")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("polling"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recovered := path
+		if published {
+			if err := svc.SetSourceRunPID(ctx, id, 4242, path); err != nil {
+				t.Fatal(err)
+			}
+			recovered = "" // Legacy row without recorder state.
+		}
+		if err := svc.RecoverSourceRun(ctx, id, now, recovered); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RecoverSourceRun(ctx, id, now.Add(time.Hour), "late"); err != nil {
+			t.Fatal(err)
+		}
+		text, _, err := svc.QueueSourceRunLog(ctx, actor, job.Queue, id, 0)
+		if err != nil || text != "polling" {
+			t.Fatalf("published=%t, log %q, err %v", published, text, err)
+		}
 	}
 }

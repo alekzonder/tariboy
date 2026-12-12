@@ -359,6 +359,7 @@ func TestSupervisorShutdownPreservesSourceLogBeforeFirstObservation(t *testing.T
 	h.sup.BaseDir = spec.BaseDir
 	sources := newFakeSources()
 	h.sup.Sources = sources
+	sources.pidFail = true
 	sources.running = []tasks.SourceRun{{ID: id.ID, Queue: id.Queue, Source: id.Source, StartedAt: id.StartedAt}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -419,5 +420,69 @@ func TestSupervisorSourceSetupOwnsClaimThroughHandoff(t *testing.T) {
 		return ok
 	}) {
 		t.Fatal("successor failed to recover abandoned claim")
+	}
+}
+
+func TestSupervisorRecoversSourceLogAfterPIDWriteFailure(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sources := newFakeSources()
+	h.sup.Sources = sources
+	sources.pidFail = true
+	id := workflowIdentity{Kind: tasks.RunKindSource, ID: 1, Queue: "DEV", Source: "pull-requests", StartedAt: recordStart}
+	sources.running = []tasks.SourceRun{{ID: id.ID, Queue: id.Queue, Source: id.Source, StartedAt: id.StartedAt}}
+	state := holdWorkflow(t, h.base, id)
+	if err := recordWorkflowPID(state, 4242); err != nil {
+		t.Fatal(err)
+	}
+	finished := time.Now().UTC()
+	sealWorkflow(t, state, id.Kind, workflowCompletion{Interrupted: true, FinishedAt: finished})
+	h.start()
+	if !testutil.WaitFor(3*time.Second, func() bool {
+		sources.mu.Lock()
+		defer sources.mu.Unlock()
+		return sources.interrupted[id.ID] == finished
+	}) {
+		t.Fatal("failed to interrupt source after failed PID update")
+	}
+	h.stop()
+	if sources.logs[id.ID] != filepath.Join(filepath.Dir(state.Name()), "run.log") {
+		t.Fatal("source interrupted without its log")
+	}
+}
+
+func TestSupervisorStartupFailureSurvivesHandoff(t *testing.T) {
+	t.Parallel()
+	job := checkJob(1, "DEV-1", "scripts/pass.sh")
+	job.QueueSecrets["TOKEN"] = "workflow"
+	h := newHarness(t, job)
+	dir := filepath.Join(h.base, "tasks", "DEV-1", "runs", "1")
+	if err := os.MkdirAll(filepath.Join(dir, "task.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.jobs.completeBlock[1] = make(chan struct{})
+	h.startWithReason(workflowHandoff)
+	if !testutil.WaitFor(3*time.Second, func() bool {
+		h.jobs.mu.Lock()
+		defer h.jobs.mu.Unlock()
+		return h.jobs.attempts[1] == 1
+	}) {
+		t.Fatal("missing startup failure")
+	}
+	h.stop()
+	row := job.Run
+	row.StartedAt = modkit.FormatTime(h.jobs.claimedAt[1])
+	id := workflowIdentity{Kind: row.Kind, ID: row.ID, TaskKey: row.TaskKey, StartedAt: row.StartedAt}
+	recorded := releasedWorkflowRecord(t, h.base, id).Done
+	if recorded == nil || recorded.Kind != tasks.VerdictFailure || recorded.Message != "cannot start [redacted] recorder" {
+		t.Fatal("missing redacted startup failure")
+	}
+	h.jobs.running = []tasks.ScriptRun{row}
+	delete(h.jobs.completeBlock, 1)
+	h.start()
+	done := h.awaitCompletion(1, 3*time.Second)
+	h.stop()
+	if done.Verdict != recorded.Kind || done.Message != recorded.Message || done.FinishedAt != recorded.FinishedAt || len(h.jobs.interrupted) != 0 || len(h.jobs.pids) != 0 {
+		t.Fatalf("startup failure changed after handoff: %+v", done)
 	}
 }

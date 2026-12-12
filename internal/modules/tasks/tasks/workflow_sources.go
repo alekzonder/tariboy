@@ -297,15 +297,17 @@ func (s *RunService) RunningSourceRuns(ctx context.Context) ([]SourceRun, error)
 }
 
 // RecoverSourceRun interrupts one lost source, using the service clock only
-// when no recorded finish time is available.
-func (s *RunService) RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time) error {
+// when no recorded finish time is available. Backfill the recorded log if
+// the initial PID and log update did not reach the database.
+func (s *RunService) RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time, logPath string) error {
 	if finishedAt.IsZero() {
 		finishedAt = s.clock()
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE task_queue_source_runs SET state = 'interrupted', finished_at = ?,
+			log_path = COALESCE(NULLIF(log_path, ''), ?),
 			message = 'the daemon restarted during the run'
-		WHERE id = ? AND state = 'running'`, modkit.FormatTime(finishedAt), id)
+		WHERE id = ? AND state = 'running'`, modkit.FormatTime(finishedAt), logPath, id)
 	return err
 }
 

@@ -21,6 +21,7 @@ type fakeSources struct {
 	jobs         []tasks.SourceJob
 	nextID       int64
 	pids         map[int64]int
+	pidFail      bool
 	logs         map[int64]string
 	done         map[int64]tasks.SourceCompletion
 	completed    chan int64
@@ -68,6 +69,10 @@ func (f *fakeSources) StartSourceRun(_ context.Context, job tasks.SourceJob, _ t
 
 func (f *fakeSources) SetSourceRunPID(_ context.Context, id int64, pid int, logPath string) error {
 	f.mu.Lock()
+	if f.pidFail {
+		f.mu.Unlock()
+		return errors.New("PID update failed")
+	}
 	f.pids[id] = pid
 	f.logs[id] = logPath
 	f.mu.Unlock()
@@ -99,9 +104,12 @@ func (f *fakeSources) RunningSourceRuns(context.Context) ([]tasks.SourceRun, err
 	return slices.Clone(f.running), nil
 }
 
-func (f *fakeSources) RecoverSourceRun(_ context.Context, id int64, finished time.Time) error {
+func (f *fakeSources) RecoverSourceRun(_ context.Context, id int64, finished time.Time, logPath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.logs[id] == "" {
+		f.logs[id] = logPath
+	}
 	f.interrupted[id] = finished
 	return nil
 }
