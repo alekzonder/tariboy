@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
@@ -135,6 +137,75 @@ func TestWaitTaskRegistrationsTimeout(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "task queue addresses and budget limits not registered yet") {
 		t.Fatalf("missing registration timeout warning in %q", logs.String())
+	}
+}
+
+// Tasks can finish registering before the operator API starts serving.
+func TestServeWaitsForPrimaryAPIWithRegistrationsDone(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"failure", "cancel"} {
+		t.Run(outcome, func(t *testing.T) {
+			o := phaseOptions(t)
+			proc, c, stack := phaseCore(t, o)
+			tk, err := buildTasks(t.Context(), proc, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			px, err := buildProxy(t.Context(), o, proc, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack.push("ai-limit-events", px.limitEvents.Close)
+			pl := buildPlugins(proc, c)
+			mg := buildManager(t.Context(), o, proc, c, tk, px, pl)
+			stack.push("manager", mg.manager.Shutdown)
+			stack.push("operations", mg.cctx.Operations.Shutdown)
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				synced := make(chan struct{})
+				close(synced)
+				fail := make(chan struct{})
+				broken := errors.New("primary listener failed")
+				o.Ready = func() { t.Error("reported ready before the API served") }
+				o.serveHook = func(name string, serve func() error) func() error {
+					if name == "api" {
+						return func() error {
+							select {
+							case <-fail:
+								return broken
+							case <-ctx.Done():
+								return nil
+							}
+						}
+					}
+					t.Errorf("started %s before the API served", name)
+					return func() error { return nil }
+				}
+				var servers shutdownStack
+				defer servers.run(proc.log, nil)
+				done := make(chan error, 1)
+				go func() { done <- serve(ctx, o, proc, c, px, pl, mg, synced, &servers) }()
+				synctest.Wait()
+				var want error
+				if outcome == "cancel" {
+					cancel()
+				} else {
+					close(fail)
+					want = broken
+				}
+				select {
+				case err := <-done:
+					if !errors.Is(err, want) {
+						t.Errorf("serve = %v, want %v", err, want)
+					}
+				case <-time.After(time.Second):
+					cancel()
+					t.Fatal("serve did not return promptly")
+				}
+			})
+		})
 	}
 }
 

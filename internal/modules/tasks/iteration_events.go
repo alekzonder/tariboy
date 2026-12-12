@@ -55,7 +55,7 @@ type EventCursor interface {
 //
 // A drain's context bounds only its wait: the preparation and application
 // run in a goroutine under the reader's lifetime. StartWorkers sets it
-// before launching workers. A standalone reader uses context.Background()
+// before enabling drains. A standalone reader uses context.Background()
 // until Run starts. The application can outlive the caller's wait.
 // At most one application runs at a time; Run, before it returns, waits for
 // the one in flight.
@@ -119,6 +119,13 @@ type IterationEvents struct {
 // the event is not saved and the next reader applies it again.
 func (p *IterationEvents) Drain(ctx context.Context) error {
 	life := p.lifetime()
+	if life == nil {
+		life = context.Background()
+	}
+	return p.drain(ctx, life)
+}
+
+func (p *IterationEvents) drain(ctx, life context.Context) error {
 	// mu orders the hand-off: the result goes to a Drain still waiting, or
 	// to the log once it has left. done is buffered, so the goroutine never
 	// waits for a reader. acquired is closed when the goroutine first
@@ -209,9 +216,6 @@ func (p *IterationEvents) setLifetime(ctx context.Context) {
 func (p *IterationEvents) lifetime() context.Context {
 	p.lifeMu.Lock()
 	defer p.lifeMu.Unlock()
-	if p.life == nil {
-		return context.Background()
-	}
 	return p.life
 }
 

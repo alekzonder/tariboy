@@ -913,13 +913,11 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 // taskRegistrationsWait bounds how long serve holds the AI proxy and the
 // ready report for the start-up sync of the tasks module: the notification
 // worker registers the task queues as mail addresses and then the task
-// budgets as AI limits through the module API as soon as the listeners
-// serve.
+// budgets as AI limits through the module API.
 const taskRegistrationsWait = 10 * time.Second
 
 // waitTaskRegistrations waits until synced is closed, ctx ends, wait passes
-// or a listener fails; the timeout is logged, and the error of a listener,
-// which the registration needs, is returned at once.
+// or a listener fails. A timeout is logged and a listener error returned.
 func waitTaskRegistrations(ctx context.Context, synced <-chan struct{}, errc <-chan error, wait time.Duration, log *slog.Logger) error {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -1037,10 +1035,31 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 			}
 		})
 	}
-	start(&apiServe, "api", serveAPI, func(err error) { errc <- err })
+	// Tasks may already have registered. Signal from inside the hook so a
+	// failure before the bound API starts serving still aborts startup.
+	apiStarted := make(chan struct{})
+	start(&apiServe, "api", func() error {
+		if ctx.Err() != nil {
+			return nil
+		}
+		close(apiStarted)
+		return serveAPI()
+	}, func(err error) { errc <- err })
 	if serveWeb != nil {
 		start(&apiServe, "web", serveWeb, func(err error) { errc <- fmt.Errorf("http listener serve: %w", err) })
 		log.Info("http api listening", "addr", o.HTTPAddr)
+	}
+	stop := func() error {
+		c.rec.Record("", "daemon_stop", "{}")
+		log.Info("tariboyd stopping")
+		return stopAPI()
+	}
+	select {
+	case <-apiStarted:
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		return stop()
 	}
 	if err := waitTaskRegistrations(ctx, queuesSynced, errc, taskRegistrationsWait, log); err != nil {
 		return err
@@ -1064,8 +1083,6 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
-		c.rec.Record("", "daemon_stop", "{}")
-		log.Info("tariboyd stopping")
-		return stopAPI()
+		return stop()
 	}
 }

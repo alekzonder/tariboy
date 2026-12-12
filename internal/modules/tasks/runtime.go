@@ -168,23 +168,28 @@ func (r *Runtime) Bind(ctx context.Context, core *modkit.Client) {
 	r.iterationEvents.Core = core
 	r.module.cfg.GoalSet.Focus = core.SetIterationFocus
 	r.module.cfg.GoalSet.Agents = core
-	drain := guardedDrain(r.iterationEvents.Drain, r.cfg.Hooks.BeforeDrain)
-	r.module.cfg.Prepare.Drain = drain
+	r.module.cfg.Prepare.Drain = r.drainIterationEvents
 	// ProjectionWorker captures the view and revision before this drain.
-	r.goalProjection.BeforeSync = drain
+	r.goalProjection.BeforeSync = r.drainIterationEvents
 	r.module.BindWorkflowImages(ctx, core)
 }
 
-func guardedDrain(drain, before func(context.Context) error) func(context.Context) error {
-	if before == nil {
-		return drain
-	}
-	return func(ctx context.Context) error {
+func (r *Runtime) drainIterationEvents(ctx context.Context) error {
+	if before := r.cfg.Hooks.BeforeDrain; before != nil {
 		if err := before(ctx); err != nil {
 			return err
 		}
-		return drain(ctx)
 	}
+	// Reattached agents can prepare before StartWorkers. A completion
+	// waiting for customer adoption must have a cancellable worker lifetime.
+	life := r.iterationEvents.lifetime()
+	if life == nil {
+		return modkit.ErrCoreNotReady
+	}
+	if err := life.Err(); err != nil {
+		return err
+	}
+	return r.iterationEvents.drain(ctx, life)
 }
 
 // limitsWithHook runs a test-only hook before each sync of the budget limits.
