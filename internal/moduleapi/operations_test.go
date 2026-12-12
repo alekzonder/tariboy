@@ -294,6 +294,8 @@ func TestOperationPayloads(t *testing.T) {
 				`{"kind":"workflow.build","path":"p","source":"s"}`,
 				`{"kind":"workflow.build","path":"p","source":null}`,
 				`{"kind":"workflow.build","path":"p","initiator":null}`,
+				`{"kind":"workflow.build","path":"p","path":"q"}`,
+				`{"Kind":"workflow.build","path":"p"}`,
 			}
 			for _, key := range []string{"id", "owner", "title", "status", "params", "created_at", "finished_at"} {
 				invalid = append(invalid, opCreate[:len(opCreate)-1]+`,"`+key+`":"x"}`)
@@ -304,7 +306,7 @@ func TestOperationPayloads(t *testing.T) {
 			}
 			op, body := s.open(t, padded(opCreate), chunked)
 			base := fmt.Sprintf("%s/%d/", opPath, op.ID)
-			check(base+"log", opLog, `{"line":null}`, `{"line":42}`)
+			check(base+"log", opLog, `{"line":null}`, `{"line":42}`, `{"line":"x","line":"y"}`, `{"line":"x","LINE":"y"}`)
 			for _, id := range []string{"-1", "0", "abc", "9223372036854775808"} {
 				for action, b := range map[string]string{"log": opLog, "finish": opSuccess} {
 					rr := call(s.API, "POST", opPath+"/"+id+"/"+action, s.token, b)
@@ -672,6 +674,63 @@ func TestOperationFinishPersistence(t *testing.T) {
 					t.Fatalf("recovered %d rows: %v", n, err)
 				}
 				s.stored(t, op.ID, "interrupted")
+			}
+		})
+	}
+}
+
+type operationDeadlineWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *operationDeadlineWriter) SetWriteDeadline(d time.Time) error {
+	w.deadline = d
+	return nil
+}
+
+func TestOperationEarlyDeadline(t *testing.T) {
+	t.Parallel()
+	reg := plugins.NewTokenRegistry(nil)
+	a := New(Config{Tokens: reg})
+	valid, _ := reg.Mint(operationIdentity())
+	forbidden, _ := reg.Mint(module(modproto.PermOperationsWrite))
+	for _, path := range []string{opPath, opPath + "/1/log", opPath + "/1/finish"} {
+		for status, tok := range map[int]string{401: "", 403: forbidden, 503: valid} {
+			req := httptest.NewRequest("POST", path, nil)
+			req.Header.Set("X-Plugin-Token", tok)
+			w := &operationDeadlineWriter{ResponseRecorder: httptest.NewRecorder()}
+			before := time.Now()
+			a.ServeHTTP(w, req)
+			if w.Code != status || w.deadline.Before(before.Add(4*time.Second)) || w.deadline.After(time.Now().Add(4*time.Second)) {
+				t.Errorf("%s: status %d, want %d with four-second write deadline, got %v", path, w.Code, status, w.deadline)
+			}
+		}
+	}
+}
+
+func TestOperationDuplicateFields(t *testing.T) {
+	t.Parallel()
+	for name, invalid := range map[string]string{
+		"duplicate code":    `{"failure":{"code":"x","code":null,"message":"bad"}}`,
+		"nested alias":      `{"failure":{"code":"x","Code":null,"message":"bad"}}`,
+		"nested escaped":    `{"failure":{"code":"x","\u0063ode":null,"message":"bad"}}`,
+		"merged results":    `{"workflow_result":{"name":"n","version":"1"},"workflow_result":{"digest":"d","tags":[],"created":false}}`,
+		"duplicate created": strings.Replace(opSuccess, `"created":false`, `"created":true,"created":false`, 1),
+		"case alias":        strings.Replace(opSuccess, `"digest"`, `"Digest"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newOperationServer(t, nil)
+			op, _ := s.open(t, opCreate, false)
+			path := fmt.Sprintf("%s/%d/finish", opPath, op.ID)
+			rr := call(s.API, "POST", path, s.token, invalid)
+			if rr.Code != 400 || errCode(t, rr) != "bad_request" {
+				t.Errorf("status %d, want 400 bad_request", rr.Code)
+			}
+			s.stored(t, op.ID, "running")
+			if rr = call(s.API, "POST", path, s.token, opSuccess); rr.Code != 200 {
+				t.Fatal("valid finish refused")
 			}
 		})
 	}

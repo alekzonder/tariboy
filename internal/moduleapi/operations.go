@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func badOperation(w http.ResponseWriter) {
 
 // Read to EOF under the limit, including any bytes after the first object.
 // Retain the fields to distinguish absent, null and zero values.
-func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any) map[string]json.RawMessage {
+func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any, keys ...string) map[string]json.RawMessage {
 	if !id.Bundled {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "operation writes require a bundled module")
 		return nil
@@ -82,25 +83,40 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 		return nil
 	}
 	_ = ctrl.SetReadDeadline(time.Time{})
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var fields map[string]json.RawMessage
-	if dec.Decode(dst) != nil || json.Unmarshal(data, &fields) != nil || fields == nil {
+	fields := operationFields(data, keys...)
+	if fields == nil || json.Unmarshal(data, dst) != nil {
 		badOperation(w)
 		return nil
 	}
-	for _, value := range fields {
-		if string(value) == "null" {
-			badOperation(w)
+	return fields
+}
+
+// Struct decoding folds key case and merges repeated objects. Check exact
+// names and presence at each object level of the already valid JSON.
+func operationFields(data []byte, keys ...string) map[string]json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	fields := make(map[string]json.RawMessage)
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || !slices.Contains(keys, key) || fields[key] != nil {
 			return nil
 		}
+		var value json.RawMessage
+		if dec.Decode(&value) != nil || string(value) == "null" {
+			return nil
+		}
+		fields[key] = value
 	}
 	return fields
 }
 
 func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	var req modproto.OperationCreateRequest
-	if a.operationBody(w, r, id, &req) == nil {
+	if a.operationBody(w, r, id, &req, "kind", "initiator", "path", "source") == nil {
 		return
 	}
 	path, source := strings.TrimSpace(req.Path), strings.TrimSpace(req.Source)
@@ -239,7 +255,7 @@ func (a *API) dispatchOperation(w http.ResponseWriter, r *http.Request, id plugi
 
 func (a *API) postOperationLog(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	var req modproto.OperationAppendRequest
-	fields := a.operationBody(w, r, id, &req)
+	fields := a.operationBody(w, r, id, &req, "line")
 	if fields == nil {
 		return
 	}
@@ -257,31 +273,22 @@ func validFinish(req modproto.OperationFinishRequest, fields map[string]json.Raw
 		return false
 	}
 	if f := req.Failure; f != nil {
-		return strings.TrimSpace(f.Code) != "" && strings.TrimSpace(f.Message) != ""
+		return operationFields(fields["failure"], "code", "message") != nil &&
+			strings.TrimSpace(f.Code) != "" && strings.TrimSpace(f.Message) != ""
 	}
 	v := req.WorkflowResult
 	if v == nil || strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Version) == "" || strings.TrimSpace(v.Digest) == "" || v.Tags == nil {
 		return false
 	}
-	// encoding/json accepts null into bool and []string elements as their zero values.
-	var present struct {
-		Created *bool     `json:"created"`
-		Tags    []*string `json:"tags"`
-	}
-	if json.Unmarshal(fields["workflow_result"], &present) != nil || present.Created == nil {
-		return false
-	}
-	for _, tag := range present.Tags {
-		if tag == nil {
-			return false
-		}
-	}
-	return true
+	result := operationFields(fields["workflow_result"], "name", "version", "digest", "tags", "created")
+	// encoding/json accepts null into []string elements as empty strings.
+	var tags []*string
+	return result["created"] != nil && json.Unmarshal(result["tags"], &tags) == nil && !slices.Contains(tags, nil)
 }
 
 func (a *API) postOperationFinish(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
 	var req modproto.OperationFinishRequest
-	fields := a.operationBody(w, r, id, &req)
+	fields := a.operationBody(w, r, id, &req, "workflow_result", "failure")
 	if fields == nil {
 		return
 	}
