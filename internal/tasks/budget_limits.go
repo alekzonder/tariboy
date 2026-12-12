@@ -25,11 +25,7 @@ import (
 const LimitsRefusedRetry = time.Minute
 
 // LimitsResyncInterval is the age of the last successful sync after which
-// SyncBudgetLimits sends the set although nothing marked it. The known
-// writer that marks nothing is the nightly purge of internal/maintenance,
-// which deletes whole closed trees in the core's process; the resync also
-// covers any future unmarked writer. An unchanged set costs one PUT that
-// changes nothing.
+// SyncBudgetLimits sends the set even if no writer marked it changed.
 const LimitsResyncInterval = time.Hour
 
 // budgetLimitLabel is the lease label of the AI proxy the task limits are
@@ -142,7 +138,7 @@ func (s *Service) SyncBudgetLimits(ctx context.Context) error {
 }
 
 // markLimitsChanged records that a commit may have changed the set of
-// limits: a task created under a parent, a move, a requeue, an import or a
-// budget change. It is called after the commit, before signal, so the
+// limits: a task created under a parent, a move, a requeue, an import, a
+// purge or a budget change. It is called after the commit, before signal, so the
 // worker's pass the signal wakes sends the set.
 func (s *core) markLimitsChanged() { s.limitsChanged.Store(true) }

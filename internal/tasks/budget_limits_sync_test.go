@@ -316,8 +316,7 @@ func TestAnUnreachableCoreIsNotDelayed(t *testing.T) {
 }
 
 // TestBudgetLimitsAreResentHourly: an unchanged set is sent again once the
-// last successful sync is LimitsResyncInterval old, so a writer that marks
-// nothing (the nightly purge) does not leave the core stale for long.
+// last successful sync is LimitsResyncInterval old.
 func TestBudgetLimitsAreResentHourly(t *testing.T) {
 	t.Parallel()
 	f := newLedgerFixture(t)
@@ -330,4 +329,32 @@ func TestBudgetLimitsAreResentHourly(t *testing.T) {
 	f.wantPuts(t, "at the resync", 2)
 	f.sync(t)
 	f.wantPuts(t, "right after the resync", 2)
+}
+
+func TestCleanupExpiredSyncsBudgetLimits(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	f.sync(t)
+	if _, err := f.st.DB.Exec(`UPDATE tasks SET status='done', completed_at=? WHERE task_key=?`, store.FormatTime(f.now.Add(-time.Hour)), f.root.Key); err != nil {
+		t.Fatal(err)
+	}
+	signals := 0
+	f.svc.SetOutboxSignal(func() { signals++ })
+	if _, err := f.svc.CleanupExpired(t.Context(), f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.wantPuts(t, "before the worker pass", 1)
+	f.sync(t)
+	f.wantPuts(t, "after cleanup", 2)
+	if got := coreLimits(t, f.st); len(got) != 0 {
+		t.Errorf("stale limits after cleanup: %v", got)
+	}
+	if _, err := f.svc.CleanupExpired(t.Context(), f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.sync(t)
+	f.wantPuts(t, "after an empty cleanup", 2)
+	if signals != 1 {
+		t.Errorf("worker signals = %d, want 1", signals)
+	}
 }
