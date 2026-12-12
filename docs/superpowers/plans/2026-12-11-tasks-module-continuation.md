@@ -2,9 +2,8 @@
 
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
-> PR 7.3 follows
-> [`2026-12-12-tasks-module-pr73-workflow-handoff.md`](2026-12-12-tasks-module-pr73-workflow-handoff.md).
-> After it merges, design PR 7.4 (core services) against that merge.
+> The current implementation plan is
+> [`2026-12-12-tasks-module-pr741-read-boundaries.md`](2026-12-12-tasks-module-pr741-read-boundaries.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -35,7 +34,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6c.3 is merged as [#387](https://github.com/alekzonder/tariboy/pull/387).
 - Tasks PR 7.1 is merged as [#388](https://github.com/alekzonder/tariboy/pull/388).
 - Tasks PR 7.2 is merged as [#389](https://github.com/alekzonder/tariboy/pull/389).
-- The PR 7.3 base is `158cbfee`, with 0 family imports, 1 core import and
+- Tasks PR 7.3 is merged as [#390](https://github.com/alekzonder/tariboy/pull/390).
+- The PR 7.4.1 base is `e52ec185`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -201,7 +201,7 @@ Design and test each part against the preceding merge before moving on.
    root for embedded registration and first-run discovery. Its service and
    workflow image store remain linked under their new paths. Remove all three
    link exceptions at the process switch.
-3. **Workflow continuity.** See the [PR 7.3 plan](2026-12-12-tasks-module-pr73-workflow-handoff.md)
+3. **Workflow continuity.** Merged as #390 from the [PR 7.3 plan](2026-12-12-tasks-module-pr73-workflow-handoff.md)
    and [design](../specs/2026-12-12-tasks-module-pr73-workflow-handoff-design.md).
    Embedded Tasks launches one recorder per check, watch or queue source.
    A restart or update leaves it running. An ordinary stop interrupts active
@@ -209,9 +209,17 @@ Design and test each part against the preceding merge before moving on.
    Let older runs finish before upgrading and drain recorded runs before
    rolling back. The process switch must preserve the state format, file
    roots, stop and disable behavior and recovery before new claims.
-4. **Core services.** Provide the required agent and group projections,
-   environment, audit and explicit file roots over bounded module calls.
-   Keep the existing paths, visibility of secrets and host-approved deadlines.
+4. **Core services.** Move one service boundary at a time.
+   - Follow the [PR 7.4.1 plan](2026-12-12-tasks-module-pr741-read-boundaries.md)
+     and [design](../specs/2026-12-12-tasks-module-pr741-read-boundaries-design.md)
+     for offline previews, a single registry snapshot per title batch and
+     environment lookup outside the writer.
+   - In PR 7.4.2 keep the authenticated module API alive through the last
+     tool call and use it for agent and group projections.
+   - In PR 7.4.3 supply the prepared environment through a bounded call.
+     Preserve script credentials, directory selection and cancellation.
+   - In PR 7.4.4 move Goal audit, pass explicit file roots and keep
+     operator deadlines under host control.
 5. **Database and recovery.** Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
