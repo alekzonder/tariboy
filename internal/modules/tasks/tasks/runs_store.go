@@ -25,7 +25,9 @@ const scriptRunSelect = `
 	SELECT r.id, t.task_key, r.kind, r.script, r.run_as, r.state, r.verdict, r.exit_code, r.message,
 	       r.created_at, r.started_at, r.finished_at, r.log_path, r.holder, r.pid,
 	       r.task_id, r.visit_id, COALESCE(r.request_id, 0), r.check_index, r.cancel_requested, COALESCE(wi.name, '')
-	FROM task_script_runs r JOIN tasks t ON t.id = r.task_id` + TaskWorkflowJoin
+	FROM task_script_runs r JOIN tasks t ON t.id = r.task_id
+	LEFT JOIN task_status_visits v ON v.id = r.visit_id
+	LEFT JOIN task_workflow_images wi ON wi.digest = v.workflow_digest`
 
 func scanScriptRun(row interface{ Scan(...any) error }) (scriptRunRecord, error) {
 	var r scriptRunRecord

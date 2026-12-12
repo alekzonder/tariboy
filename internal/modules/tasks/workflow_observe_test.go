@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -261,6 +262,26 @@ func TestSupervisorDoesNotLoseNewWatchWhileRetryingBothTables(t *testing.T) {
 	}
 }
 
+func TestSupervisorShutdownRecoversReleasedRecorder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := workflowIdentity{Kind: tasks.RunKindWatch, ID: 1, TaskKey: "DEV-1", StartedAt: recordStart}
+	state := holdWorkflow(t, h.base, id)
+	pid := orphan(t, "TARIBOY_RESULT_FILE="+filepath.Join(filepath.Dir(state.Name()), "result.json")).Process.Pid
+	if err := recordWorkflowPID(state, pid); err != nil {
+		t.Fatal(err)
+	}
+	state.Close()
+	h.jobs.running = []tasks.ScriptRun{{Kind: id.Kind, ID: id.ID, TaskKey: id.TaskKey, StartedAt: id.StartedAt}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	h.sup.Run(ctx)
+	if _, ok := h.jobs.interrupted[id.ID]; !ok || h.jobs.pids[id.ID] != pid {
+		t.Error("shutdown missed the lost recorder")
+	}
+	groupGone(t, pid)
+}
+
 func TestSupervisorShutdownBeforeInitialEnumeration(t *testing.T) {
 	t.Parallel()
 	id, spec, state := recorderFixture(t, tasks.RunKindCheck, "echo ready > \"$FIXTURE_DIR/ready\"; exec sleep 15")
@@ -448,6 +469,35 @@ func TestSupervisorRecoversSourceLogAfterPIDWriteFailure(t *testing.T) {
 	h.stop()
 	if sources.logs[id.ID] != filepath.Join(filepath.Dir(state.Name()), "run.log") {
 		t.Fatal("source interrupted without its log")
+	}
+}
+
+func TestSupervisorHandoffDuringTransfer(t *testing.T) {
+	// Sequential because the recorder inherits the test's working directory.
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("block-transfer", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	job := watchJob(1, "DEV-1", "scripts/quiet.sh")
+	job.WorkflowEnv["LARGE"] = strings.Repeat("x", 2<<20)
+	h := newHarness(t, job)
+	h.startWithReason(workflowHandoff)
+	waitRecorderFile(t, "transferring")
+	h.stop()
+	row := job.Run
+	row.StartedAt = modkit.FormatTime(h.jobs.claimedAt[row.ID])
+	h.jobs.running = []tasks.ScriptRun{row}
+	h.start()
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		h.jobs.mu.Lock()
+		defer h.jobs.mu.Unlock()
+		return len(h.jobs.completions)+len(h.jobs.interrupted) > 0
+	}) {
+		t.Fatal("successor did not recover the abandoned transfer")
+	}
+	h.stop()
+	if _, ok := h.jobs.interrupted[row.ID]; !ok || len(h.jobs.completions)+len(h.jobs.pids) != 0 {
+		t.Fatalf("abandoned transfer became a script result: %+v", h.jobs.completions)
 	}
 }
 

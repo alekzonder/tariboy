@@ -21,6 +21,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Read one byte and stall the real pipe for TestSupervisorHandoffDuringTransfer.
+	if len(os.Args) == 2 && os.Args[1] == workflowRecorderFlag {
+		if _, err := os.Stat("block-transfer"); err == nil {
+			if _, err := os.Stdin.Read(make([]byte, 1)); err == nil && os.WriteFile("transferring", nil, 0600) == nil {
+				<-time.After(10 * time.Second)
+			}
+			os.Exit(1)
+		}
+	}
 	DispatchWorkflowRecorder()
 	os.Exit(m.Run())
 }

@@ -1525,6 +1525,29 @@ func TestRecoverScriptRunRetriesAfterFailedFallback(t *testing.T) {
 	}
 }
 
+func TestRunningScriptRunsKeepsWatchIdentityAcrossUpgrade(t *testing.T) {
+	t.Parallel()
+	svc, actor, task, _ := runFixture(t)
+	task = enter(t, svc, task.Key, "merge", "approved")
+	run := scheduleWatch(t, svc, actor, task)
+	if ok, err := svc.ClaimScriptRun(t.Context(), run.ID, svc.clock(), ""); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	def := runDefinition()
+	def.Name, def.WorkflowVersion = "replacement", "0.2.0"
+	seedEngineImage(t, svc, def)
+	if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "replacement:0.2.0", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpgradeWorkflow(t.Context(), actor, task.Key, ""); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := svc.RunningScriptRuns(t.Context())
+	if err != nil || len(runs) != 1 || runs[0].ID != run.ID || runs[0].WorkflowName != "development" || !runs[0].CancelRequested {
+		t.Fatalf("watch after upgrade = %+v, %v", runs, err)
+	}
+}
+
 func TestRunningScriptRunsAfterHolderRemoval(t *testing.T) {
 	t.Parallel()
 	svc, actor, task, _ := runFixture(t)
@@ -1550,7 +1573,9 @@ func TestRunningScriptRunsAfterHolderRemoval(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), "development") || strings.Contains(strings.ToLower(string(raw)), "cancel") {
 		t.Fatalf("run JSON = %s, %v", raw, err)
 	}
-	forceTask(t, svc, task, `workflow_digest='missing'`)
+	if _, err := svc.db.Exec(`UPDATE task_status_visits SET workflow_digest = 'missing' WHERE task_id = ?`, task.ID); err != nil {
+		t.Fatal(err)
+	}
 	runs, err = svc.RunningScriptRuns(t.Context())
 	if err != nil || len(runs) != 1 || runs[0].ID != run.ID || runs[0].WorkflowName != "" {
 		t.Fatalf("without manifest = %+v, %v", runs, err)

@@ -106,6 +106,14 @@ func (w *worker) launch(ctx context.Context, run *observedRun, secrets map[strin
 				}()
 				return
 			}
+			if startErr == ctx.Err() {
+				// Worker shutdown abandoned this claim before the recorder took ownership.
+				state.Close()
+				return
+			}
+			if startErr == setupCtx.Err() {
+				reason = "the run was cancelled"
+			}
 			err = startErr
 		}
 		if reason == "" {
@@ -155,19 +163,33 @@ func (w *worker) observe(ctx context.Context, run *observedRun) bool {
 	if seen.Held {
 		return true
 	}
-	run.done = seen.Done
-	if run.done == nil {
-		pid := run.pid
-		if seen.PID > 0 {
-			pid = seen.PID
-		}
-		if pid > 0 {
-			w.terminateIfOrphan(pid, filepath.Join(run.dir, "result.json"), "run_id", run.ID, "kind", run.Kind)
-		}
-		run.done = &workflowCompletion{Interrupted: true}
-	}
-	w.persist(ctx, run)
+	w.release(ctx, run, seen, time.Time{})
 	return true
+}
+
+func (w *worker) release(ctx context.Context, run *observedRun, seen workflowObservation, stopDeadline time.Time) {
+	run.done = seen.Done
+	if run.done != nil {
+		w.persist(ctx, run)
+		return
+	}
+	run.done = &workflowCompletion{Interrupted: true}
+	pid := run.pid
+	if seen.PID > 0 {
+		pid = seen.PID
+	}
+	recoverLost := func() {
+		if pid > 0 {
+			w.terminateIfOrphan(pid, filepath.Join(run.dir, "result.json"), stopDeadline, "run_id", run.ID, "kind", run.Kind)
+		}
+		w.persist(ctx, run)
+	}
+	if stopDeadline.IsZero() {
+		recoverLost()
+	} else {
+		// Stop all proven groups concurrently within the same grace period.
+		w.wg.Go(recoverLost)
+	}
 }
 
 func (w *worker) publishPID(ctx context.Context, run *observedRun, pid int) {
@@ -240,6 +262,7 @@ func (w *worker) shutdown(ctx context.Context) {
 		return
 	}
 	stop, cancel := context.WithTimeout(context.Background(), killGrace+time.Second)
+	deadline, _ := stop.Deadline()
 	defer cancel()
 	defer w.wg.Wait()
 	tick := time.NewTicker(orphanPoll)
@@ -248,6 +271,12 @@ func (w *worker) shutdown(ctx context.Context) {
 		w.enumerate(stop)
 		pending := !w.enumerated
 		for _, run := range w.runs {
+			if run.setup != nil {
+				run.done, run.setup = <-run.setup, nil
+				if run.done != nil {
+					w.persist(stop, run)
+				}
+			}
 			if run.done != nil {
 				continue
 			}
@@ -260,11 +289,10 @@ func (w *worker) shutdown(ctx context.Context) {
 				if err := run.requestStop(w.s.BaseDir, workflowShutdown); err != nil {
 					w.log.Warn("stop workflow run", "run_id", run.ID, "err", err)
 				}
-			case seen.Done != nil && seen.Done.Interrupted:
-				run.done = seen.Done
+			case seen.Done == nil || seen.Done.Interrupted:
 				run.dir, _ = run.runDir(w.s.BaseDir)
 				w.publishPID(stop, run, seen.PID)
-				w.persist(stop, run)
+				w.release(stop, run, seen, deadline)
 			}
 		}
 		if !pending {
