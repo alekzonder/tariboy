@@ -359,10 +359,12 @@ type HandoverResponse struct {
 	// Done tells that the table was handed over: it gives no rows any more.
 	Done bool `json:"done"`
 	// Next is the cursor of the next page (its after): the rowid of the last
-	// row of this page, or the requested after when the page has no rows.
+	// row of this page, the requested after for an empty page, or zero when done.
 	Next int64 `json:"next"`
 	// More tells that rows follow this page.
 	More bool `json:"more"`
+	// Sequence is the AUTOINCREMENT counter on a requested first page before completion.
+	Sequence *int64 `json:"sequence,omitempty"`
 }
 
 // Handover paging: the default and the largest page size of GET handover.

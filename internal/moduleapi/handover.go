@@ -26,6 +26,8 @@ type Handover interface {
 	// first page (after 0) begins a pass of the table; a later page fails
 	// with ErrHandoverRestarted unless it belongs to an unbroken pass.
 	Rows(table string, after int64, limit int) (store.HandoverPage, error)
+	// Sequence returns the table's AUTOINCREMENT counter.
+	Sequence(table string) (int64, error)
 	// Done reports whether the table was handed over.
 	Done(table string) (bool, error)
 	// MarkDone records that module took the table over; a repeat is a no-op.
@@ -87,6 +89,10 @@ func (h *storeHandover) Rows(table string, after int64, limit int) (store.Handov
 	return page, nil
 }
 
+func (h *storeHandover) Sequence(table string) (int64, error) {
+	return store.HandoverSequence(h.db, table)
+}
+
 func (h *storeHandover) Done(table string) (bool, error) { return store.HandoverDone(h.db, table) }
 
 func (h *storeHandover) MarkDone(table, module string) error {
@@ -103,7 +109,7 @@ func (a *API) handoverAllowed(w http.ResponseWriter, table string, id plugins.Id
 	return false
 }
 
-// getHandover is GET handover/{table}?after=&limit=: a page of rows after
+// getHandover is GET handover/{table}: a page of rows after
 // the rowid after, or no rows and done after the module marked the table
 // done.
 func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
@@ -124,6 +130,10 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 	if !ok {
 		return
 	}
+	includeSequence, ok := intParam(w, q.Get("include_sequence"), "include_sequence", 0, 0, 1)
+	if !ok {
+		return
+	}
 	done, err := a.cfg.Handover.Done(table)
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
@@ -133,7 +143,7 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		api.WriteOK(w, modproto.HandoverResponse{Rows: []map[string]any{}, Done: true})
 		return
 	}
-	page, err := a.cfg.Handover.Rows(table, after, limit)
+	resp, err := a.readHandoverPage(table, after, limit, includeSequence == 1)
 	if errors.Is(err, ErrHandoverRestarted) {
 		api.WriteErr(w, http.StatusConflict, modproto.CodeHandoverRestarted,
 			"table "+table+" changed its row order since the first page; read it again from the first page")
@@ -143,10 +153,27 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
 		return
 	}
+	api.WriteOK(w, resp)
+}
+
+func (a *API) readHandoverPage(table string, after int64, limit int, includeSequence bool) (modproto.HandoverResponse, error) {
+	var resp modproto.HandoverResponse
+	if after == 0 && includeSequence {
+		seq, err := a.cfg.Handover.Sequence(table)
+		if err != nil {
+			return resp, err
+		}
+		resp.Sequence = &seq
+	}
+	page, err := a.cfg.Handover.Rows(table, after, limit)
+	if err != nil {
+		return modproto.HandoverResponse{}, err
+	}
 	if page.Rows == nil {
 		page.Rows = []map[string]any{}
 	}
-	api.WriteOK(w, modproto.HandoverResponse{Rows: page.Rows, Next: page.Next, More: page.More})
+	resp.Rows, resp.Next, resp.More = page.Rows, page.Next, page.More
+	return resp, nil
 }
 
 // postHandoverDone is POST handover/{table}/done. It is idempotent.

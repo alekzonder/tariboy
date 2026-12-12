@@ -1,6 +1,7 @@
 package moduleapi
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -131,7 +132,7 @@ func TestHandoverRoutes(t *testing.T) {
 		tok, _ := reg.Mint(id)
 		return tok
 	}
-	tok := mint("scripts", "script_result_outbox", "agents")
+	tok := mint("scripts", "script_result_outbox", "agents", "sqlite_sequence")
 	const path = "/api/module/v1/handover/script_result_outbox"
 
 	rr := call(a, "GET", path, tok, "")
@@ -148,10 +149,12 @@ func TestHandoverRoutes(t *testing.T) {
 			t.Fatalf("done #%d = %d %s", i, rr.Code, rr.Body)
 		}
 	}
-	rr = call(a, "GET", path, tok, "")
-	resp, raw := decodeHandover(t, rr.Body.Bytes())
-	if rr.Code != http.StatusOK || !resp.Done || raw != `{"rows":[],"done":true,"next":0,"more":false}` {
-		t.Fatalf("after done = %d %s, want no rows and done", rr.Code, raw)
+	for _, q := range []string{"", "?after=7&include_sequence=1"} {
+		rr := call(a, "GET", path+q, tok, "")
+		resp, raw := decodeHandover(t, rr.Body.Bytes())
+		if rr.Code != http.StatusOK || !resp.Done || raw != `{"rows":[],"done":true,"next":0,"more":false}` {
+			t.Fatalf("after done %s = %d %s, want no rows and done", q, rr.Code, raw)
+		}
 	}
 
 	// A table outside the token's legacy tables, outside the core's list for
@@ -159,6 +162,9 @@ func TestHandoverRoutes(t *testing.T) {
 	other := mint("scripts", "script_runs")
 	foreign := mint("echo", "script_result_outbox")
 	cases := []struct{ name, method, path, token string }{
+		{"sequence without manifest entry", "GET", "/api/module/v1/handover/scripts?include_sequence=1", other},
+		{"sequence of another module", "GET", path + "?include_sequence=1", foreign},
+		{"sequence table", "GET", "/api/module/v1/handover/sqlite_sequence?include_sequence=1", tok},
 		{"not in manifest", "GET", "/api/module/v1/handover/scripts", other},
 		{"not in manifest done", "POST", "/api/module/v1/handover/scripts/done", other},
 		{"not in core list", "GET", "/api/module/v1/handover/agents", tok},
@@ -222,7 +228,8 @@ func TestHandoverRoutePages(t *testing.T) {
 	if len(all.Rows) != 2 || all.More || all.Next != second.Next {
 		t.Fatalf("default page = %+v, want both rows", all)
 	}
-	for _, q := range []string{"?limit=0", "?limit=5001", "?limit=x", "?after=-1", "?after=x"} {
+	for _, q := range []string{"?limit=0", "?limit=5001", "?limit=x", "?after=-1", "?after=x",
+		"?include_sequence=-1", "?include_sequence=2", "?include_sequence=x"} {
 		if rr := call(a, "GET", path+q, tok, ""); rr.Code != http.StatusBadRequest || errCode(t, rr) != "bad_request" {
 			t.Errorf("%s: %d %s, want 400 bad_request", q, rr.Code, rr.Body)
 		}
@@ -249,9 +256,79 @@ func TestOpenAPIDocumentsHandoverQuery(t *testing.T) {
 			got[p.Name] = true
 		}
 	}
-	for _, n := range []string{"after", "limit"} {
+	for _, n := range []string{"after", "limit", "include_sequence"} {
 		if !got[n] {
 			t.Errorf("query parameter %s is not documented", n)
 		}
+	}
+}
+
+func TestHandoverSequencePage(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE scripts(id INTEGER PRIMARY KEY AUTOINCREMENT);
+		CREATE TABLE module_handover(table_name TEXT)`)
+	reg := plugins.NewTokenRegistry(nil)
+	id := module()
+	id.LegacyTables = []string{"scripts"}
+	tok, _ := reg.Mint(id)
+	a := New(Config{Tokens: reg, Handover: NewStoreHandover(db, nil), Log: quiet()})
+	const path = "/api/module/v1/handover/scripts"
+	const query = "?limit=1&include_sequence=1"
+	get := func(q string) modproto.HandoverResponse {
+		t.Helper()
+		rr := call(a, "GET", path+q, tok, "")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", q, rr.Code, rr.Body)
+		}
+		resp, _ := decodeHandover(t, rr.Body.Bytes())
+		return resp
+	}
+	if empty := get(query); empty.Sequence == nil || *empty.Sequence != 0 || empty.Rows == nil || len(empty.Rows) != 0 {
+		t.Fatalf("untouched table = %+v", empty)
+	}
+	exec(`INSERT INTO scripts VALUES (7), (8), (9007199254740993);
+		DELETE FROM scripts WHERE id > 8`)
+	first := get(query)
+	if first.Sequence == nil || *first.Sequence != 9007199254740993 || first.Next != 7 || !first.More {
+		t.Fatalf("first page = %+v", first)
+	}
+	if second := get(query + "&after=7"); second.Sequence != nil || second.Next != 8 || second.More {
+		t.Fatalf("second page = %+v", second)
+	}
+
+	a = New(Config{Tokens: reg, Handover: NewStoreHandover(db, nil), Log: quiet()})
+	rr := call(a, "GET", path+query+"&after=7", tok, "")
+	if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+		t.Fatalf("continuation after restart = %d %s", rr.Code, rr.Body)
+	}
+	exec(`INSERT INTO scripts DEFAULT VALUES; DELETE FROM scripts`)
+	if replay := get(query); replay.Sequence == nil || *replay.Sequence != 9007199254740994 || replay.Next != 0 || len(replay.Rows) != 0 {
+		t.Fatalf("replayed empty table = %+v", replay)
+	}
+
+	exec(`UPDATE sqlite_sequence SET seq = '123'`)
+	if rr := call(a, "GET", path+query, tok, ""); rr.Code != http.StatusInternalServerError {
+		t.Fatalf("malformed sequence = %d %s", rr.Code, rr.Body)
+	}
+	for _, q := range []string{"", "?include_sequence=0"} {
+		if resp := get(q); resp.Sequence != nil || resp.Done {
+			t.Errorf("GET %s = %+v", q, resp)
+		}
+	}
+	exec(`INSERT INTO module_handover VALUES ('scripts')`)
+	if done := get(query); !done.Done || done.Sequence != nil || done.Next != 0 {
+		t.Fatalf("done = %+v", done)
 	}
 }
