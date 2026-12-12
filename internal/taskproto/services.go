@@ -26,3 +26,12 @@ func (s Services) call(ctx context.Context, name string, in, out any) error {
 	}
 	return s.Call(ctx, module, name, in, out)
 }
+
+// MetricsSnapshotService is the service name of a Tasks metrics snapshot.
+const MetricsSnapshotService = "metrics.snapshot"
+
+func (s Services) MetricsSnapshot(ctx context.Context, req MetricsSnapshotRequest) (MetricsSnapshotResponse, error) {
+	var out MetricsSnapshotResponse
+	err := s.call(ctx, MetricsSnapshotService, req, &out)
+	return out, err
+}

@@ -1,0 +1,266 @@
+{
+  "components": {
+    "schemas": {
+      "MetricsSnapshotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "task_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MetricsSnapshotResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsTaskSnapshot"
+            },
+            "type": "array"
+          },
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsWorkflowVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks",
+          "workflows"
+        ],
+        "type": "object"
+      },
+      "MetricsStatusChange": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MetricsTaskSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsStatusChange"
+            },
+            "type": "array"
+          },
+          "completed_at": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string"
+          },
+          "customer_questions": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/MetricsVisit"
+            },
+            "type": "array"
+          },
+          "workflow_digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "customer",
+          "workflow_digest",
+          "started_at",
+          "completed_at",
+          "aliases",
+          "visits",
+          "changes",
+          "customer_questions"
+        ],
+        "type": "object"
+      },
+      "MetricsVisit": {
+        "additionalProperties": false,
+        "properties": {
+          "entered_at": {
+            "type": "string"
+          },
+          "left_at": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "rejected_requests": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "workflow_digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "outcome",
+          "workflow_digest",
+          "entered_at",
+          "left_at",
+          "rejected_requests"
+        ],
+        "type": "object"
+      },
+      "MetricsWorkflowVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "digest"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Tasks service API",
+    "version": "v1"
+  },
+  "openapi": "3.0.3",
+  "paths": {
+    "/services/metrics.snapshot": {
+      "post": {
+        "operationId": "metrics.snapshot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricsSnapshotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/MetricsSnapshotResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "summary": "Read task and workflow data for metrics"
+      }
+    }
+  }
+}
