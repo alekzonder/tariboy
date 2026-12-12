@@ -147,9 +147,7 @@ func TestRunWebBindFailureShutsDownUnixServer(t *testing.T) {
 	}
 }
 
-// A listener that fails while the ready report waits for the registration of
-// the task queues ends Run at once: that registration cannot finish without
-// the listener, and the wait must not hold the error back.
+// A primary listener failure must end Run without waiting for registrations.
 func TestRunReturnsAListenerFailureDuringTheReadyWait(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -175,6 +173,61 @@ func TestRunReturnsAListenerFailureDuringTheReadyWait(t *testing.T) {
 	if ready {
 		t.Fatal("Run reported ready although a listener failed")
 	}
+}
+
+func TestRunCancelBeforeAPIStarts(t *testing.T) {
+	t.Parallel()
+	o := phaseOptions(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	o.HTTPAddr = "127.0.0.1:0"
+	o.Ready = func() { t.Error("reported ready after cancellation before the API started") }
+	o.serveHook = func(name string, serve func() error) func() error {
+		switch name {
+		case "api":
+			return func() error {
+				cancel()
+				return serve()
+			}
+		case "web":
+			// Let the primary hook cancel before serve enters its select.
+			<-ctx.Done()
+		}
+		return serve
+	}
+	if err := Run(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
+	t.Parallel()
+	o := phaseOptions(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	o.beforeCustomerEvents = func(ctx context.Context) { <-ctx.Done() }
+	ready := false
+	o.Ready = func() { ready = true }
+	o.serveHook = func(name string, serve func() error) func() error {
+		if name == "ai-proxy" {
+			t.Error("proxy started while registrations were pending")
+		}
+		return serve
+	}
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, o) }()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil || !ready {
+				t.Errorf("Run = %v, Ready = %t, want clean stop with Ready", err, ready)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("cancellation did not stop the daemon")
+		}
+	}()
+	waitAnswer(t, paths.New(o.BaseDir).Socket(), "GET", "/api/daemon/status", 200, `"ok":true`)
 }
 
 // ServeWeb failing after the unix listener already serves takes the same path:

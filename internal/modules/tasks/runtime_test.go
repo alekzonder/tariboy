@@ -165,6 +165,11 @@ func cancelRuntimeWorkers(t *testing.T, r *Runtime, ready <-chan struct{}) {
 		t.Error("workers did not reach the expected startup point")
 	}
 	cancel()
+	waitRuntimeWorkers(t, r, &wg)
+}
+
+func waitRuntimeWorkers(t *testing.T, r *Runtime, wg *sync.WaitGroup) {
+	t.Helper()
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
 	select {
@@ -273,13 +278,8 @@ func boundWorkerRuntime(t *testing.T, st *store.Store, cfg RuntimeConfig) *Runti
 	return r
 }
 
-func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
-	t.Parallel()
-	st := storetest.Open(t)
-	cfg := runtimeTestConfig(t, st)
-	cfg.Hooks.BeforeIterationEvents = func(ctx context.Context) { <-ctx.Done() }
-	cfg.Hooks.BeforeCustomerEvents = cfg.Hooks.BeforeIterationEvents
-	r := boundWorkerRuntime(t, st, cfg)
+func disableWorkerGoal(t *testing.T, st *store.Store, r *Runtime) <-chan struct{} {
+	t.Helper()
 	agents := agent.NewStore(st)
 	a, err := agents.Get("worker")
 	if err != nil {
@@ -289,10 +289,7 @@ func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
 	if err := agents.Update(a); err != nil {
 		t.Fatal(err)
 	}
-
-	// Only the projection drain can reach this completion before cancellation.
-	waiting := make(chan struct{})
-	var pending int64
+	entered := make(chan struct{})
 	prepare := r.iterationEvents.Prepare
 	r.iterationEvents.Prepare = func(ctx context.Context, e modproto.Event, generation uint64) (func() error, error) {
 		complete, err := prepare(ctx, e, generation)
@@ -300,14 +297,64 @@ func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
 			return complete, err
 		}
 		return func() error {
-			pending = e.Seq
-			close(waiting)
+			close(entered)
 			return complete()
 		}, nil
 	}
+	return entered
+}
+
+func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
+	entered := disableWorkerGoal(t, st, r)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	drain := r.module.cfg.Prepare.Drain
+	done := make(chan error, 1)
+	go func() { done <- drain(ctx) }()
+	select {
+	case <-entered:
+		// Release the completion so the failing test joins its drain.
+		r.customerEvents.closeAdopted()
+		t.Fatalf("early drain entered the application lock and waited for adoption: %v", <-done)
+	case err := <-done:
+		if !errors.Is(err, modkit.ErrCoreNotReady) {
+			r.customerEvents.closeAdopted()
+			t.Fatalf("early drain = %v, want core not ready", err)
+		}
+	}
+	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor != 0 {
+		t.Fatalf("early cursor = %d, %v", cursor, err)
+	}
+
+	var wg sync.WaitGroup
+	r.StartWorkers(ctx, wg.Go, nil)
+	defer func() {
+		cancel()
+		waitRuntimeWorkers(t, r, &wg)
+	}()
+	if err := drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor == 0 {
+		t.Fatalf("cursor after adoption = %d, %v", cursor, err)
+	}
+}
+
+func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	cfg := runtimeTestConfig(t, st)
+	cfg.Hooks.BeforeIterationEvents = func(ctx context.Context) { <-ctx.Done() }
+	cfg.Hooks.BeforeCustomerEvents = cfg.Hooks.BeforeIterationEvents
+	r := boundWorkerRuntime(t, st, cfg)
+	// Only the projection drain can reach this completion before cancellation.
+	waiting := disableWorkerGoal(t, st, r)
 	cancelRuntimeWorkers(t, r, waiting)
-	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor >= pending {
-		t.Fatalf("iteration cursor = %d, %v; want before pending config event %d", cursor, err, pending)
+	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor != 0 {
+		t.Fatalf("iteration cursor = %d, %v; want pending config event", cursor, err)
 	}
 }
 
@@ -368,6 +415,7 @@ func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	cfg.Log = log
 	r := openTestRuntime(t, cfg)
 	r.Bind(t.Context(), unreachableRuntimeClient(t))
+	r.iterationEvents.setLifetime(t.Context())
 	p := r.module.cfg.Prepare
 	resp, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: "worker", Iteration: "worker-1",
 		At: time.Now().UTC(), LettersKnown: true,
@@ -412,6 +460,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	mailSvc := mail.New(st, clock, storedir.New(st, "customer"))
 	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity())
 	r.Bind(ctx, core.(*modkit.Client))
+	r.iterationEvents.setLifetime(ctx)
 	r.customerEvents.closeAdopted()
 	rec := r.goal
 	rec.clock = clock
