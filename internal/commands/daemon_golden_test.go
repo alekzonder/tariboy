@@ -50,6 +50,9 @@ func daemonFixture(t *testing.T) *registry.Ctx {
 	// A default installation runs the scripts module, which links tscripts.
 	c.AgentPrograms = func(name string) bool { return name == "tscripts" }
 	c.Maintenance = maintenance.New(c.Store, filepath.Join(c.BaseDir, "maintenance-backups"), func() time.Time { return daemonFixedNow }, nil)
+	c.Maintenance.Nightly = func(int, time.Time) (map[string]int64, error) {
+		return map[string]int64{"tasks": 0, "task_idempotency": 0}, nil
+	}
 	pol := retention.NewStore(c.Store)
 	c.Retention = &retention.RetentionAPI{Policies: pol, Pruner: retention.NewPruner(c.Store, as, pol, agentsDir(c), func() time.Time { return daemonFixedNow }, nil)}
 	for _, name := range []string{"bot", "old"} {

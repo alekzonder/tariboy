@@ -2,8 +2,10 @@ package maintenance
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,14 +20,18 @@ import (
 // fakeSnapshots is a ModuleSnapshotter over fixed answers. A module in fail
 // answers with its error after writing a file, as a hook that broke half way.
 type fakeSnapshots struct {
-	modules []string
-	fail    map[string]error
-	calls   map[string]string // module -> dir
+	modules    []string
+	fail       map[string]error
+	calls      map[string]string // module -> dir
+	onSnapshot func()
 }
 
 func (f *fakeSnapshots) SnapshotModules() []string { return f.modules }
 
 func (f *fakeSnapshots) Snapshot(module, dir string) error {
+	if f.onSnapshot != nil {
+		f.onSnapshot()
+	}
 	if f.calls == nil {
 		f.calls = map[string]string{}
 	}
@@ -166,5 +172,112 @@ func TestRunWithoutModulesWritesNoModuleDirectory(t *testing.T) {
 				t.Fatalf("modules directory = %v", err)
 			}
 		})
+	}
+}
+
+func TestRunNightlyOrder(t *testing.T) {
+	t.Parallel()
+	now := testNow.Add(11).In(time.FixedZone("local", 3*3600))
+	mods := &fakeSnapshots{modules: []string{"broken"}, fail: map[string]error{"broken": errors.New("snapshot warning")}}
+	svc, backups, logs := openWithModules(t, func() time.Time { return now }, mods)
+	set := DefaultSettings()
+	set.RetentionDays = 60
+	set.CompactThresholdPct = 0
+	if err := svc.SetSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	mods.onSnapshot = func() {
+		if _, err := os.Stat(filepath.Join(backups, "tariboyd-"+now.UTC().Format(backupStamp)+".db")); err != nil {
+			t.Fatalf("snapshot before backup: %v", err)
+		}
+	}
+	pruned := false
+	svc.PruneIterations = func() (int64, error) {
+		if !strings.Contains(logs.String(), "snapshot warning") {
+			t.Fatal("pruning before module snapshots finished")
+		}
+		pruned = true
+		return 3, nil
+	}
+	calls := 0
+	svc.Nightly = func(days int, cutoff time.Time) (map[string]int64, error) {
+		calls++
+		if !pruned || days != 60 || cutoff != now.UTC().AddDate(0, 0, -60) {
+			t.Fatalf("pruned=%t days=%d cutoff=%v", pruned, days, cutoff)
+		}
+		// The hook needs the sole writer. Its expired row frees pages for compaction.
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		_, err := svc.st.DB.ExecContext(ctx, `
+			INSERT INTO ai_requests(id,ts) VALUES ('old',?1);
+			INSERT INTO events(ts,kind,data) VALUES (?1,'old',?2)`, ts(61), `"`+strings.Repeat("x", 65536)+`"`)
+		return nil, err
+	}
+	res, err := svc.run("scheduled")
+	if err != nil || calls != 1 || res.Deleted["iterations"] != 3 ||
+		res.Deleted["ai_requests"] != 1 || res.Deleted["events"] != 1 || !res.Compacted {
+		t.Fatalf("nightly calls=%d result=%+v err=%v", calls, res, err)
+	}
+}
+
+func TestRunNightlySkipped(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		days, chat int
+		failBackup bool
+		wantMail   int64
+	}{
+		{"failed backup", 90, 7, true, 0},
+		{"no retention", 0, 0, false, 0},
+		{"mail only", 0, 7, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc, st, _ := open(t)
+			set := DefaultSettings()
+			set.RetentionDays, set.ChatRetentionDays = tc.days, tc.chat
+			if err := svc.SetSettings(set); err != nil {
+				t.Fatal(err)
+			}
+			if tc.failBackup {
+				svc.backupDir = filepath.Join(t.TempDir(), "blocked")
+				if err := os.WriteFile(svc.backupDir, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			addChatMessages(t, st.DB)
+			svc.Nightly = func(int, time.Time) (map[string]int64, error) {
+				t.Fatal("unexpected nightly call")
+				return nil, nil
+			}
+			res, err := svc.Run()
+			if (err != nil) != tc.failBackup || res.Deleted["mail"] != tc.wantMail {
+				t.Fatalf("run: %+v %v", res, err)
+			}
+		})
+	}
+}
+
+func TestRunNightlyPartialResult(t *testing.T) {
+	t.Parallel()
+	svc, st, _ := open(t)
+	exec(t, st.DB, `INSERT INTO ai_requests(id,ts) VALUES ('old',?)`, ts(100))
+	pruneErr, hookErr := errors.New("prune failed"), errors.New("provider failed")
+	svc.PruneIterations = func() (int64, error) { return 1, pruneErr }
+	svc.Nightly = func(int, time.Time) (map[string]int64, error) {
+		if _, err := svc.run("scheduled"); !errors.Is(err, ErrBusy) {
+			t.Fatalf("concurrent run: %v, want ErrBusy", err)
+		}
+		return map[string]int64{"module:fake:rows": 2}, hookErr
+	}
+	res, err := svc.Run()
+	if !errors.Is(err, hookErr) || !errors.Is(err, pruneErr) || res.Deleted["module:fake:rows"] != 2 ||
+		res.Deleted["ai_requests"] != 1 || count(t, st.DB, `SELECT COUNT(*) FROM ai_requests`) != 0 {
+		t.Fatalf("partial run: %+v %v", res, err)
+	}
+	last, loadErr := svc.LastResult()
+	if loadErr != nil || last == nil || last.Error != err.Error() || !maps.Equal(last.Deleted, res.Deleted) {
+		t.Fatalf("last run: %+v %v", last, loadErr)
 	}
 }

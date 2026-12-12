@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,7 +23,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
@@ -95,10 +95,6 @@ const (
 )
 
 type Service struct {
-	// TasksDir is <base-dir>/tasks, where each task keeps its files under its
-	// key; the files of a purged task are removed after the purge commits.
-	// Empty leaves task files alone.
-	TasksDir string
 	// OperationsDir is <base-dir>/operations, where each operation keeps its
 	// log as <id>.log; the log of a purged operation is removed after the
 	// purge commits. Empty leaves operation logs alone.
@@ -110,6 +106,9 @@ type Service struct {
 	// Modules writes the modules' snapshots after the database backup; nil
 	// means no modules.
 	Modules ModuleSnapshotter
+	// Nightly runs module cleanup outside any core transaction. Providers
+	// may return committed counts alongside an error.
+	Nightly func(days int, cutoff time.Time) (map[string]int64, error)
 
 	st        *store.Store
 	backupDir string
@@ -162,8 +161,8 @@ func (s *Service) LastResult() (*Result, error) {
 	return &r, json.Unmarshal([]byte(v), &r)
 }
 
-// Run performs backup -> cleanup -> compaction now. The returned error is the
-// first failure; the persisted Result records it as well.
+// Run performs backup -> cleanup -> compaction now. The persisted result
+// records any failures of the run.
 func (s *Service) Run() (Result, error) { return s.run("manual") }
 
 func (s *Service) run(trigger string) (Result, error) {
@@ -217,6 +216,11 @@ func (s *Service) runLocked(res *Result) error {
 	}
 	if c := now.AddDate(0, 0, -set.ChatRetentionDays); set.ChatRetentionDays > 0 && c.After(msgCutoff) {
 		msgCutoff = c
+	}
+	if !cutoff.IsZero() && s.Nightly != nil {
+		deleted, err := s.Nightly(set.RetentionDays, cutoff)
+		maps.Copy(res.Deleted, deleted)
+		errs = append(errs, err)
 	}
 	if !msgCutoff.IsZero() {
 		errs = append(errs, s.cleanup(cutoff, msgCutoff, res.Deleted))
@@ -328,13 +332,6 @@ func (s *Service) cleanup(cutoffAt, msgCutoffAt time.Time, deleted map[string]in
 		step("mail", func(tx *sql.Tx) (int64, error) { return purgeMail(tx, msgCutoff) })
 		return errors.Join(errs...)
 	}
-	var purged []string
-	if step("tasks", func(tx *sql.Tx) (n int64, err error) {
-		n, purged, err = purgeTasks(tx, cutoff)
-		return n, err
-	}) {
-		errs = append(errs, s.removeTaskFiles(purged))
-	}
 	step("ai_requests", func(tx *sql.Tx) (int64, error) {
 		// A rolling budget sums spend over its own period, which may be
 		// longer than the retention period; keep what it can still count.
@@ -362,113 +359,8 @@ func (s *Service) cleanup(cutoffAt, msgCutoffAt time.Time, deleted map[string]in
 	}
 	step("events", simple(`DELETE FROM events WHERE ts < ?`))
 	step("module_events", simple(`DELETE FROM module_events WHERE ts < ?`))
-	step("task_idempotency", simple(`DELETE FROM task_idempotency WHERE created_at < ?`))
 	// Axes and violations go with their assessment by ON DELETE CASCADE.
 	step("assessments", simple(`DELETE FROM assessments WHERE created_at < ?`))
-	return errors.Join(errs...)
-}
-
-// purgeTasks removes whole task trees whose every node is done or cancelled
-// before cutoff, together with the rows that reference them, and returns the
-// keys of the removed tasks. A tree related to a task that is not being
-// removed is kept.
-func purgeTasks(tx *sql.Tx, cutoff string) (int64, []string, error) {
-	stmts := []string{
-		`CREATE TEMP TABLE IF NOT EXISTS purge_tasks(id INTEGER PRIMARY KEY, root INTEGER NOT NULL)`,
-		`DELETE FROM purge_tasks`,
-		`INSERT INTO purge_tasks(id, root)
-		 WITH RECURSIVE tree(id, root) AS (
-		   SELECT id, id FROM tasks WHERE parent_id IS NULL
-		   UNION ALL SELECT t.id, tree.root FROM tasks t JOIN tree ON t.parent_id = tree.id)
-		 SELECT tree.id, tree.root FROM tree WHERE tree.root NOT IN (
-		   SELECT tree.root FROM tree JOIN tasks t ON t.id = tree.id
-		   WHERE t.status NOT IN ('done','cancelled') OR t.completed_at = '' OR t.completed_at >= ?)`,
-	}
-	for _, q := range stmts {
-		args := []any{}
-		if strings.Contains(q, "?") {
-			args = append(args, cutoff)
-		}
-		if _, err := tx.Exec(q, args...); err != nil {
-			return 0, nil, err
-		}
-	}
-	// Drop trees linked to a kept task until stable: dropping one tree can
-	// strand another that was only linked to it.
-	for {
-		r, err := tx.Exec(`DELETE FROM purge_tasks WHERE root IN (
-			SELECT p.root FROM task_relations r
-			JOIN purge_tasks p ON p.id IN (r.source_id, r.target_id)
-			WHERE r.source_id NOT IN (SELECT id FROM purge_tasks) OR r.target_id NOT IN (SELECT id FROM purge_tasks))`)
-		if err != nil {
-			return 0, nil, err
-		}
-		if n, _ := r.RowsAffected(); n == 0 {
-			break
-		}
-	}
-	rows, err := tx.Query(`SELECT t.task_key FROM tasks t JOIN purge_tasks p ON p.id = t.id ORDER BY t.id`)
-	if err != nil {
-		return 0, nil, err
-	}
-	var keys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return 0, nil, err
-		}
-		keys = append(keys, key)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return 0, nil, err
-	}
-	const in = ` IN (SELECT id FROM purge_tasks)`
-	for _, q := range []string{
-		`DELETE FROM task_waiting_for WHERE task_id` + in,
-		`DELETE FROM task_comments WHERE task_id` + in,
-		`DELETE FROM task_notification_outbox WHERE event_sequence IN (SELECT sequence FROM task_events WHERE task_id` + in + `)`,
-		`DELETE FROM task_events WHERE task_id` + in,
-		`DELETE FROM task_relations WHERE source_id` + in + ` OR target_id` + in,
-	} {
-		if _, err := tx.Exec(q); err != nil {
-			return 0, nil, err
-		}
-	}
-	// parent_id is ON DELETE RESTRICT, which SQLite checks per row, so
-	// delete leaves first, one tree level per statement.
-	var total int64
-	for {
-		r, err := tx.Exec(`DELETE FROM tasks WHERE id` + in + ` AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = tasks.id)`)
-		if err != nil {
-			return 0, nil, err
-		}
-		n, _ := r.RowsAffected()
-		if n == 0 {
-			return total, keys, nil
-		}
-		total += n
-	}
-}
-
-// removeTaskFiles removes the directories of purged tasks. A key that is not a
-// single local path element is refused, never joined into a path.
-func (s *Service) removeTaskFiles(keys []string) error {
-	if s.TasksDir == "" {
-		return nil
-	}
-	var errs []error
-	for _, key := range keys {
-		if !tasks.IsTaskDirKey(key) {
-			s.log.Warn("maintenance keeps the files of a purged task whose key is not a directory name", "task", key)
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(s.TasksDir, key)); err != nil {
-			errs = append(errs, fmt.Errorf("task files of %s: %w", key, err))
-		}
-	}
 	return errors.Join(errs...)
 }
 

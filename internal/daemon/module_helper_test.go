@@ -78,6 +78,10 @@ func fakeModuleMain() {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		reason, _ := body["reason"].(string)
 		record(strings.TrimSpace("hook " + strings.TrimPrefix(r.URL.Path, "/hooks/") + " " + reason))
+		if r.URL.Path == "/hooks/maintenance.nightly" {
+			_, _ = io.WriteString(w, `{"ok":true,"result":{"deleted":{"rows":4},"error":"partial cleanup"}}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"ok":true,"result":{}}`)
 	})
 	_ = http.Serve(ln, mux)

@@ -424,3 +424,36 @@ func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T) {
 		t.Fatalf("leftover record = %+v %v %v, want it unchanged", rec, ok, err)
 	}
 }
+
+func TestMaintenanceNightlyWithModulesOff(t *testing.T) {
+	t.Parallel()
+	base := testutil.ShortDir(t)
+	st := storetest.OpenAt(t, paths.New(base).DB())
+	old := store.FormatTime(time.Now().AddDate(0, 0, -100))
+	if _, err := st.DB.Exec(`
+		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('OLD','Old',?1,?1);
+		INSERT INTO tasks(id,task_key,queue_prefix,parent_id,title,status,author,customer,created_at,updated_at,completed_at) VALUES
+			(1,'OLD-root','OLD',NULL,'expired','done','user:customer','user:customer',?1,?1,?1),
+			(2,'OLD-leaf','OLD',1,'expired','cancelled','user:customer','user:customer',?1,?1,?1);
+		INSERT INTO task_idempotency(actor,action,idempotency_key,response,created_at) VALUES ('a','x','old','{}',?1)`, old); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "tasks", "OLD-root")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := startModuleDaemon(t, base, "", Options{Modules: "off"})
+	res := runMaintenance(t, d.p.Socket())
+	if res.Error != "" || res.Deleted["tasks"] != 2 || res.Deleted["task_idempotency"] != 1 {
+		t.Fatalf("maintenance with modules off: %+v", res)
+	}
+	if got := tasksTitled(t, res.Backup, "OLD", "expired"); got != 2 {
+		t.Fatalf("backup has %d tasks, want 2", got)
+	}
+	if got := tasksTitled(t, d.p.DB(), "OLD", "expired"); got != 0 {
+		t.Fatalf("database still has %d expired tasks", got)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("purged task directory: %v", err)
+	}
+}

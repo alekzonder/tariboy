@@ -42,6 +42,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		Metrics:    tk.service,
 		Assessment: tk.service,
 		Titles:     tk.service,
+		Nightly:    tk.service.CleanupExpired,
 		// The hooks of an iteration's start: the loop asks mail.tidy before
 		// each message peek and before the letters of a preparation are
 		// read, then iteration.prepare; the prompt preview asks
