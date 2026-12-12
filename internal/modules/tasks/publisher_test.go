@@ -1,4 +1,4 @@
-package tasknotify
+package tasksmodule
 
 import (
 	"bytes"
@@ -92,7 +92,7 @@ func newNotifyFixture(t *testing.T, dir notifyDirectory) *notifyFixture {
 	f.svc.SetAgentSource(storetest.AgentSource(f.st.Reader()))
 	f.mail = mail.New(f.st, clock, dir)
 	f.room = &recordingRoom{Mailroom: moduleapitest.NewCore(t, f.st, f.mail, moduleapitest.TasksIdentity())}
-	f.pub = New(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(f.logs, nil)))
+	f.pub = NewPublisher(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(f.logs, nil)))
 	return f
 }
 
@@ -544,7 +544,7 @@ func TestPublisherUnreachableCoreIsNotAnAttempt(t *testing.T) {
 	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
 	late := &lateRoom{Mailroom: f.room}
 	var logs bytes.Buffer
-	f.pub = New(f.st.DB, late, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	f.pub = NewPublisher(f.st.DB, late, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "LATE", Name: "Late"}); err != nil {
@@ -1151,5 +1151,28 @@ func TestRunSyncWaitsOnTheAdoptionBarrier(t *testing.T) {
 	}
 	if syncs, _ := addresses.counts(); syncs != 1 {
 		t.Fatalf("syncs after adoption = %d; want 1", syncs)
+	}
+}
+
+func TestPublisherWarnsAndDeliversMalformedData(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
+	customer := tasks.CustomerActor("customer")
+	if _, err := f.svc.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "NOTE", Name: "Notify"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateTask(t.Context(), customer, tasks.CreateTaskInput{Queue: "NOTE", Title: "t", Assignee: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := f.st.DB.QueryRow(`UPDATE task_notification_outbox SET data = '{' WHERE published_at = '' RETURNING notification_id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	f.flush(t)
+	if !strings.Contains(f.logs.String(), `level=WARN msg="notification data is not valid JSON" row=`+id) {
+		t.Fatalf("missing warning for %s: %s", id, f.logs.String())
+	}
+	if letters := storedLetters(t, f.st); len(letters) != 1 || letters[0].Key != id || letters[0].From != SenderTasks {
+		t.Fatalf("letters = %+v; want one from %s keyed %q", letters, SenderTasks, id)
 	}
 }

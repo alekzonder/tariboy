@@ -1,6 +1,4 @@
-// Package tasknotify sends native Task notification outbox rows as letters
-// from the principal that caused them, through the module API of the core.
-package tasknotify
+package tasksmodule
 
 import (
 	"context"
@@ -14,9 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
 // SenderTasks sends a notification whose causing principal is not known or
@@ -45,6 +41,8 @@ type Limits interface {
 	SyncBudgetLimits(ctx context.Context) error
 }
 
+// Publisher sends task notifications as letters from the causing principal
+// through the core module API.
 type Publisher struct {
 	db        *sql.DB
 	mail      tasks.Mailroom
@@ -79,7 +77,7 @@ type Publisher struct {
 // as a transport error, would otherwise never show.
 const limitsUnreachableWarn = time.Minute
 
-func New(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.Logger) *Publisher {
+func NewPublisher(db *sql.DB, mailroom tasks.Mailroom, clock func() time.Time, log *slog.Logger) *Publisher {
 	if clock == nil {
 		clock = time.Now
 	}
@@ -244,7 +242,7 @@ func (p *Publisher) due(ctx context.Context, now time.Time) ([]outboxRow, error)
 		FROM task_notification_outbox
 		WHERE published_at = '' AND next_attempt_at <= ?
 		ORDER BY event_sequence, notification_id
-		LIMIT 100`, store.FormatTime(now))
+		LIMIT 100`, formatStoredTime(now))
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +265,7 @@ func (p *Publisher) due(ctx context.Context, now time.Time) ([]outboxRow, error)
 // publish sends one row and records the outcome; stop ends the pass.
 func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (stop bool, err error) {
 	data := map[string]any{}
-	tidy.Log(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
+	warnCleanup(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
 	req := notificationRequest(row, data)
 	res, publishErr := p.send(ctx, req)
 	if senderRefused(publishErr) {
@@ -289,7 +287,7 @@ func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (
 			UPDATE task_notification_outbox
 			SET attempts = attempts + 1, published_at = ?, last_error = ?
 			WHERE notification_id = ? AND published_at = ''`,
-			store.FormatTime(now), errText(publishErr), row.id); err != nil {
+			formatStoredTime(now), errText(publishErr), row.id); err != nil {
 			return true, err
 		}
 		p.log.Warn("task notification dropped", "notification", row.id, "to", row.channel, "err", publishErr)
@@ -304,7 +302,7 @@ func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (
 		SET attempts = attempts + 1, published_message = ?, published_at = ?,
 		    last_error = ''
 		WHERE notification_id = ? AND published_at = ''`,
-		letterID, store.FormatTime(now), row.id)
+		letterID, formatStoredTime(now), row.id)
 	return err != nil, err
 }
 
@@ -319,7 +317,7 @@ func (p *Publisher) send(ctx context.Context, req modproto.MailSendRequest) (mod
 func (p *Publisher) backOff(ctx context.Context, row outboxRow, now time.Time, publishErr error) error {
 	attempts := row.attempt + 1
 	delay := time.Second * time.Duration(1<<min(attempts, 8))
-	next := store.FormatTime(now.Add(delay))
+	next := formatStoredTime(now.Add(delay))
 	if _, err := p.db.ExecContext(ctx, `
 		UPDATE task_notification_outbox
 		SET attempts = ?, next_attempt_at = ?, last_error = ?
@@ -422,7 +420,7 @@ func notificationSubject(kind, key string) string {
 // ends.
 func (p *Publisher) Run(ctx context.Context) {
 	p.syncQueueAddresses(ctx)
-	tidy.Log(p.log, "task notification flush failed", p.Flush(ctx))
+	warnCleanup(p.log, "task notification flush failed", p.Flush(ctx))
 	ticker := time.NewTicker(p.tick)
 	defer ticker.Stop()
 	for {

@@ -1,4 +1,4 @@
-package tasknotify
+package tasksmodule
 
 import (
 	"context"
@@ -57,7 +57,7 @@ func BenchmarkNotificationSend(b *testing.B) {
 	for _, c := range cases {
 		b.Run(c.name, func(b *testing.B) {
 			f := newBenchNotify(b)
-			pub := New(f.st.DB, c.room(b, f), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			pub := NewPublisher(f.st.DB, c.room(b, f), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			ctx := context.Background()
 			customer := tasks.CustomerActor("customer")
 			b.ReportAllocs()

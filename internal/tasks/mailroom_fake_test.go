@@ -108,7 +108,7 @@ func (r *mailRoom) SendMail(context.Context, modproto.MailSendRequest) (modproto
 // to the unpublished task.question rows about key: it sends each as a letter
 // with m, from sender (data.from when sender is ""), and records the letter
 // id on the row. It returns the letters in the order the rows were enqueued.
-// The real worker (internal/tasknotify) imports this package, so the
+// The real worker (internal/modules/tasks) imports this package, so the
 // in-package tests use this stand-in.
 func deliverQuestions(t *testing.T, db *sql.DB, m *mail.Mail, key, sender string) []mail.Letter {
 	t.Helper()

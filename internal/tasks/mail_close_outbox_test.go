@@ -16,9 +16,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasknotify"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -77,7 +77,7 @@ type intentFixture struct {
 	svc      *tasks.Service
 	mail     *mail.Mail
 	room     *closeRoom
-	pub      *tasknotify.Publisher
+	pub      *tasksmodule.Publisher
 	task     tasks.Task
 	question string // the id of the question letter
 }
@@ -105,7 +105,7 @@ func newIntentFixture(t *testing.T) *intentFixture {
 		tasks.AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
 		t.Fatal(err)
 	}
-	f.pub = tasknotify.New(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	f.pub = tasksmodule.NewPublisher(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := f.pub.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}

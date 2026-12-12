@@ -60,7 +60,7 @@ var coreSenderRE = regexp.MustCompile(`"(system:[a-z0-9][a-z0-9_-]*)"`)
 // internal/modules: the code of the core module tasks, which sends as the
 // senders its manifest declares, through the module API.
 var tasksFamilyDirs = []string{
-	"internal/tasks", "internal/tasknotify", "internal/taskcli",
+	"internal/tasks", "internal/taskcli",
 	"internal/workflowrun", "internal/workflowfile", "internal/workflowimage",
 }
 
