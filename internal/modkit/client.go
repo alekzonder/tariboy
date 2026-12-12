@@ -318,11 +318,29 @@ func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]mo
 	return out.Letters, err
 }
 
+// Only an explicit empty list confirms that no entries remain.
+func projectionList[T any](ctx context.Context, c *Client, path string, name func(*T) string) ([]T, error) {
+	var out []T
+	if err := c.do(ctx, callTimeout, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, fmt.Errorf("missing %s list", path)
+	}
+	seen := make(map[string]bool, len(out))
+	for i := range out {
+		n := name(&out[i])
+		if n == "" || seen[n] {
+			return nil, fmt.Errorf("missing or duplicate name in %s list", path)
+		}
+		seen[n] = true
+	}
+	return out, nil
+}
+
 // Agents implements Core.
 func (c *Client) Agents(ctx context.Context) ([]modproto.AgentView, error) {
-	var out []modproto.AgentView
-	err := c.do(ctx, callTimeout, http.MethodGet, "agents", nil, &out)
-	return out, err
+	return projectionList(ctx, c, "agents", func(a *modproto.AgentView) string { return a.Name })
 }
 
 // Agent implements Core.
@@ -334,9 +352,7 @@ func (c *Client) Agent(ctx context.Context, name string) (modproto.AgentView, er
 
 // Groups implements Core.
 func (c *Client) Groups(ctx context.Context) ([]modproto.GroupView, error) {
-	var out []modproto.GroupView
-	err := c.do(ctx, callTimeout, http.MethodGet, "groups", nil, &out)
-	return out, err
+	return projectionList(ctx, c, "groups", func(g *modproto.GroupView) string { return g.Name })
 }
 
 // RecentAgentIterations implements Core.
