@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -746,27 +747,40 @@ func (s *Store) SetColor(name, color string) error {
 	return affected(res)
 }
 
-func (s *Store) Get(name string) (Agent, error) {
-	row := s.db.QueryRow(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
+const getAgentSQL = `SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
 		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
 		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
 		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
 		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
 		mail_instant_senders
-		FROM agents WHERE name=?`, name)
-	return scanAgent(row)
+		FROM agents WHERE name=?`
+
+func (s *Store) Get(name string) (Agent, error) {
+	return scanAgent(s.db.QueryRow(getAgentSQL, name))
 }
 
 // ModuleAgent reads one agent through the read pool for the module projection.
 func (s *Store) ModuleAgent(name string) (Agent, error) {
-	row := s.read.QueryRow(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
-		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
-		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
-		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
-		mail_instant_senders
-		FROM agents WHERE name=?`, name)
-	return scanAgent(row)
+	return scanAgent(s.read.QueryRow(getAgentSQL, name))
+}
+
+// RuntimeSnapshot keeps agent settings and secrets from the same generation
+// even if the agent is replaced between reads.
+func (s *Store) RuntimeSnapshot(ctx context.Context, name string) (Agent, map[string]string, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Agent{}, nil, err
+	}
+	defer tx.Rollback()
+	ag, err := scanAgent(tx.QueryRowContext(ctx, getAgentSQL, name))
+	if err != nil {
+		return Agent{}, nil, err
+	}
+	secrets, err := readSecrets(tx.QueryContext(ctx, secretMapSQL, name))
+	if err != nil {
+		return Agent{}, nil, err
+	}
+	return ag, secrets, tx.Commit()
 }
 
 func (s *Store) List() ([]Agent, error) {
@@ -1350,8 +1364,13 @@ func (s *Store) SecretKeys(agentName string) ([]string, error) {
 	return out, rows.Err()
 }
 
+const secretMapSQL = `SELECT key, value FROM secrets WHERE agent=?`
+
 func (s *Store) SecretMap(agentName string) (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT key, value FROM secrets WHERE agent=?`, agentName)
+	return readSecrets(s.db.Query(secretMapSQL, agentName))
+}
+
+func readSecrets(rows *sql.Rows, err error) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}

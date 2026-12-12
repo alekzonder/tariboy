@@ -31,25 +31,32 @@ func (m *Manager) ScriptRuntime(ctx context.Context, agentName string) (cwd stri
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
-	ag, err := m.cfg.Store.Get(agentName)
-	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, agent.ErrNotFound) {
-		return "", nil, fmt.Errorf("agent %q not found", agentName)
+	ag, secrets, err := m.cfg.Store.RuntimeSnapshot(ctx, agentName)
+	if ctx.Err() != nil {
+		return "", nil, ctx.Err()
+	}
+	if errors.Is(err, agent.ErrNotFound) {
+		return "", nil, fmt.Errorf("agent %q: %w", agentName, agent.ErrNotFound)
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("load agent %q: %w", agentName, err)
+		return "", nil, errors.New("agent environment unavailable")
 	}
-	if err := ctx.Err(); err != nil {
+	// Reject NUL before filepath.Abs can clean away a component.
+	if strings.ContainsRune(ag.Cwd, 0) || strings.ContainsRune(m.cfg.AgentsDir, 0) {
+		return "", nil, environmentFailure()
+	}
+	agentsDir, err := filepath.Abs(m.cfg.AgentsDir)
+	if err != nil {
+		return "", nil, environmentFailure()
+	}
+	l := agentdir.New(agentsDir, ag.Name)
+	cwd, err = filepath.Abs(cwdOf(ag, l))
+	if err != nil {
+		return "", nil, environmentFailure()
+	}
+	env, err = agentShellEnv(ctx, filepath.Dir(agentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l, secrets, ""))
+	if err != nil {
 		return "", nil, err
-	}
-	secrets, err := m.cfg.Store.SecretMap(ag.Name)
-	if err != nil {
-		return "", nil, fmt.Errorf("load secrets of agent %q: %w", agentName, err)
-	}
-	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
-	cwd = cwdOf(ag, l)
-	env, err = agentShellEnv(ctx, filepath.Dir(m.cfg.AgentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l, secrets, ""))
-	if err != nil {
-		return "", nil, fmt.Errorf("agent shell scripts of agent %q: %w", agentName, err)
 	}
 	return cwd, env, nil
 }
@@ -125,32 +132,47 @@ func agentScriptEnv(base []string, ag agent.Agent, l agentdir.Layout, secrets ma
 	if toolsSock != "" {
 		return env
 	}
-	// A script without the tools socket gets none of the variables that reach
-	// the socket or the daemon API.
-	out := env[:0]
-	for _, kv := range env {
+	return withoutDaemonAccess(env)
+}
+
+func withoutDaemonAccess(env []string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(scriptproto.DaemonAccessEnv, name) {
-			out = append(out, kv)
-		}
-	}
-	return out
+		return slices.Contains(scriptproto.DaemonAccessEnv, name)
+	})
 }
 
 // GlobalShellEnv returns the daemon environment as global-agent-shell.sh under
 // baseDir leaves it: the environment of workflow scripts that run as the queue.
 func GlobalShellEnv(ctx context.Context, baseDir string) ([]string, error) {
-	// The script sees none of the variables that reach the daemon API.
-	base := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(scriptproto.DaemonAccessEnv, name)
-	})
-	env, err := agentShellEnv(ctx, baseDir, "", baseDir, base)
-	if err != nil {
-		return nil, fmt.Errorf("global agent shell script: %w", err)
+	if strings.ContainsRune(baseDir, 0) {
+		return nil, environmentFailure()
 	}
-	return env, nil
+	baseDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return nil, environmentFailure()
+	}
+	return agentShellEnv(ctx, baseDir, "", baseDir, withoutDaemonAccess(os.Environ()))
 }
+
+func environmentFailure() error {
+	return &modproto.LaunchError{Msg: "could not prepare script environment"}
+}
+
+// The dump uses positional parameters so an exported variable cannot collide
+// with its loop variable. Disable startup tracing and verify fd 3 still
+// points at the original pipe before writing any values. The extra NUL
+// distinguishes completion from an early successful exit.
+const dumpExports = `set +x
+set -ef
+[[ -p /dev/fd/3 && /dev/fd/3 -ef /dev/fd/4 ]]
+set -- $(builtin compgen -e)
+(( $# > 0 ))
+while (( $# )); do
+  builtin printf '%s=%s\0' "$1" "${!1}" >&3
+  shift
+done
+builtin printf '\0' >&3`
 
 // agentShellEnv returns env as the global and agent shell scripts leave it
 // after they are sourced the way a harness launch sources them. An empty
@@ -159,39 +181,75 @@ func agentShellEnv(parent context.Context, baseDir, agentScript, cwd string, env
 	if err := parent.Err(); err != nil {
 		return nil, err
 	}
-	_, globalErr := os.Stat(filepath.Join(baseDir, "global-agent-shell.sh"))
+	limit := modproto.MaxEnvironmentBytes - 1
+	if agentScript != "" {
+		limit -= len(cwd)
+	}
+	if strings.ContainsRune(cwd, 0) || len(env) > modproto.MaxEnvironmentEntries || limit < 0 {
+		return nil, environmentFailure()
+	}
+	remaining := limit
+	for _, kv := range env {
+		remaining -= len(kv) + 1
+		if remaining < 0 || strings.IndexByte(kv, '=') <= 0 || strings.ContainsRune(kv, 0) {
+			return nil, environmentFailure()
+		}
+	}
+	global := filepath.Join(baseDir, "global-agent-shell.sh")
+	_, globalErr := os.Stat(global)
 	_, agentErr := os.Stat(agentScript)
-	if globalErr != nil && (agentScript == "" || agentErr != nil) {
+	if os.IsNotExist(globalErr) && (agentScript == "" || os.IsNotExist(agentErr)) {
 		return env, nil
 	}
 	bash, err := harness.FindExecutable("bash", env, cwd)
 	if err != nil {
-		return nil, errors.New("bash is required for agent shell scripts")
+		return nil, environmentFailure()
 	}
-	argv := []string{bash, "-c", agentShellPrelude, "tariboy-agent-shell", filepath.Join(baseDir, "global-agent-shell.sh"), agentScript,
-		bash, "-c", `for n in $(compgen -e); do printf '%s=%s\0' "$n" "${!n}"; done`}
 	ctx, cancel := context.WithTimeout(parent, shellEnvTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	// Reserve the os/exec-managed pipe and a reference to it before Bash
+	// can run BASH_ENV. WaitDelay covers inherited descriptors. A profile
+	// can use either descriptor for its own files inside the source.
+	prelude := strings.Replace(agentShellPrelude, `source "$script"`, `source "$script" 3>&- 4>&-`, 1)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec "$@" 3>&1 4>&1 >/dev/null`, "tariboy-shell",
+		bash, "-c", prelude, "tariboy-agent-shell", global, agentScript, bash, "-c", dumpExports)
 	cmd.Dir, cmd.Env = cwd, env
-	// Cancellation kills the scripts' children too, and stops waiting for a pipe
-	// one of them still holds.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	out := &environmentDump{limit: limit + 1}
+	cmd.Stdout = out
+	err = cmd.Run()
 	if err := parent.Err(); err != nil {
 		return nil, err
 	}
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("shell scripts did not finish within %v", shellEnvTimeout)
+	if err != nil || ctx.Err() != nil {
+		return nil, environmentFailure()
 	}
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+	return out.exports()
+}
+
+type environmentDump struct {
+	buf   strings.Builder
+	limit int
+}
+
+func (d *environmentDump) Write(p []byte) (int, error) {
+	if len(p) > d.limit-d.buf.Len() {
+		return 0, environmentFailure()
+	}
+	return d.buf.Write(p)
+}
+
+func (d *environmentDump) exports() ([]string, error) {
+	data, complete := strings.CutSuffix(d.buf.String(), "\x00\x00")
+	if !complete || strings.Count(data, "\x00") >= modproto.MaxEnvironmentEntries {
+		return nil, environmentFailure()
+	}
+	for kv := range strings.SplitSeq(data, "\x00") {
+		if strings.IndexByte(kv, '=') <= 0 {
+			return nil, environmentFailure()
 		}
-		return nil, err
 	}
-	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+	return withoutDaemonAccess(strings.Split(data, "\x00")), nil
 }
