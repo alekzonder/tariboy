@@ -281,6 +281,15 @@ limit what it gets from the core and what reaches it.
   credential stripping below. Its stream route `GET /api/tasks/ws` is a
   stream route like any other: the core accepts the query token and checks
   the `Origin` before the module sees the request.
+- **Private module API.** For calls from Tasks to the core, the daemon
+  creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
+  `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
+  It serves only the existing `/api/module/v1/` handler with the same token,
+  protocol and permission checks. It exposes no operator routes or TCP port.
+  Only embedded Tasks receives this address. Installed modules and plugins
+  keep their existing configuration. The daemon removes its own socket and
+  directory on shutdown or failed startup. A new start leaves directories
+  from crashed processes alone.
 - **Service routes.** The gateway calls a module's declared
   [service routes](/docs/architecture/modules#service-routes) over its module
   socket with `X-Tariboy-Caller: core`. It sends neither caller credentials
@@ -304,7 +313,7 @@ limit what it gets from the core and what reaches it.
   the token's lifetime signal and keeps the token out of operation records,
   logs and events. Revocation ends the lease, and restarting under the same
   name grants no access to earlier operations. The SDK sends the module
-  token only to the daemon socket and follows no redirects. Keep credentials
+  token only to the configured core socket and follows no redirects. Keep credentials
   out of build metadata, log lines and failure messages that operators read.
   The source route accepts only a registered Store workflow selector. The
   random source ID contains no token and only the opening token can confirm

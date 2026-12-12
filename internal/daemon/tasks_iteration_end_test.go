@@ -582,11 +582,9 @@ func TestARunnerErrorEndRedeliversTheGoal(t *testing.T) {
 	}
 }
 
-// Review Focus 3: the daemon stops after the terminal write and before
-// anything applied the end: the reader is held and every drain fails as
-// before the module API listens (the preparation of the iteration goes on
-// without it). The event stays in the log, and the next daemon over the same
-// base applies it once.
+// Hold the reader and fail every drain so the daemon stops after the
+// terminal write but before applying the end. Preparation continues and
+// the next daemon over the same base applies the logged event once.
 func TestAnEndWrittenBeforeAStopIsAppliedAfterTheRestart(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	base := newWorkflowBase(t, 3)

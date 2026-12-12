@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 func TestDispatchPendingAssignsOnceAMemberBecomesEligible(t *testing.T) {
@@ -78,7 +80,13 @@ func TestDispatchPendingLocalGoalOverridesStaleCoreProjection(t *testing.T) {
 			setAgent(t, svc, "dev-1", `enabled = 0`)
 			setAgent(t, svc, "dev-2", `enabled = 0`)
 			task := mustCreateDev(t, svc, actor, "t")
-			setAgent(t, svc, "dev-2", `enabled = 1, current_goal_task_key = '`+tc.coreKey+`'`)
+			// Only the authenticated registry has an enabled dev-2.
+			registry := storetest.Open(t)
+			if _, err := registry.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled, current_goal_task_key)
+				VALUES ('dev-2', 'basic:latest', 'digest', 1, 1, ?)`, tc.coreKey); err != nil {
+				t.Fatal(err)
+			}
+			svc.SetAgentSource(moduleapitest.NewCore(t, registry, nil, moduleapitest.TasksIdentity()))
 			if tc.hasLocal {
 				setLocalGoalKey(t, svc, "dev-2", tc.localKey)
 			}

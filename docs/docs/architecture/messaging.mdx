@@ -293,12 +293,10 @@ close with `task-wait-dismissed`, and each asker gets a `task.answered`
 letter that says no answer is needed.
 
 A `task.question` goes only to a principal that exists: a registered agent, or
-the customer login. The check decides from an agent/group snapshot loaded
-before the transaction, from the core's read-pool agent and group projections
-(the same reads `GET agents` and `GET groups` serve), never from the core's
-tables inside the transaction, and snapshot setup fails closed: with no
-source configured or a failed load the operation errors before writing
-anything, rather than treating every principal as missing. A mention ends at the last letter or digit of the name,
+the customer login. Tasks loads `GET agents` and `GET groups` through the
+authenticated module API before the transaction. If either projection is
+unavailable or malformed, the operation fails before writing anything.
+A mention ends at the last letter or digit of the name,
 so punctuation after it is not part of the principal. A comment that mentions
 a missing principal sends no letter, and `ttasks ask` on a missing principal
 fails with `principal_not_found`. See
@@ -340,13 +338,14 @@ hook `mail.tidy`, and before a prompt inside `iteration.prepare`, over the
 open letters the daemon sends with the request (see
 [The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus)).
 The check before a wake reads at most 500 open notices, the oldest, and
-the 500 newest too when more are open; the rest wait for a later check. At
-startup the daemon resumes the agents' loops before the module API listens,
-so until the core first answers, a check waits up to 5 seconds for it. The
-check reads the notices through the module API (`GET mail/letters`), decides
-them on the task tables and closes them with one `POST mail/close` by id; a
-check that cannot reach the core closes nothing and is logged at debug
-level, and the next peek checks again.
+the 500 newest too when more are open. The rest wait for a later check.
+The private module API listens before agents resume. Until the first
+successful read, a check retries an unreachable core for up to 5 seconds.
+A refusal returns immediately. After the first success, unreachable reads
+also return immediately. The check reads the notices with `GET mail/letters`,
+identifies stale ones from the task tables and closes them by id with one
+`POST mail/close`. An unreachable core leaves all notices open and produces
+a debug log entry. The next peek checks again.
 
 ## Groups
 

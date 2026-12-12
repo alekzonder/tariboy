@@ -388,9 +388,8 @@ func TestPrepareDoesNotCountALetterTheCloseClosed(t *testing.T) {
 	}
 }
 
-// Review Focus 5: before the daemon's socket serves the module API the close
-// cannot reach the core. The hook still answers, the unclosed letter stays
-// in the choice, and the failure is one Debug line, no Warn.
+// An unreachable core leaves the unclosed letter in the choice. The hook
+// still answers and logs a single Debug line without a warning.
 func TestPrepareKeepsTheLettersWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)
@@ -686,9 +685,8 @@ func TestTidyClosesTheStaleNotices(t *testing.T) {
 	}
 }
 
-// Tidy that cannot reach the core (at startup, before the module API serves)
-// logs at Debug, as the stale close of a preparation does, and answers
-// nothing closed without an error.
+// When the core is unreachable, Tidy logs at Debug like preparation and
+// reports nothing closed without an error.
 func TestTidyWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	e := newPrepareEnv(t)

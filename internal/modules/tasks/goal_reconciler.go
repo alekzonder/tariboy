@@ -21,9 +21,8 @@ const SenderGoal = "system:goal"
 // KindGoal is the kind of every Goal letter.
 const KindGoal = "task.goal"
 
-// unreachableRetry is how soon a pass runs again after the core could not be
-// reached: the workers start before the core listens, and the first Goal
-// letter after a start must not wait for the next tick.
+// unreachableRetry lets a Goal letter go out promptly after the core
+// becomes reachable again, before the next regular tick.
 const unreachableRetry = time.Second
 
 // AgentProjection is the narrow core read the reconciler needs: agent views

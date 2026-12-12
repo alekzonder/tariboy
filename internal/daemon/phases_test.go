@@ -6,8 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,11 +18,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
@@ -241,12 +246,9 @@ func TestBuildTasksSeedsDefaultQueueAndBareImage(t *testing.T) {
 	}
 }
 
-// Startup closes the waits an older daemon opened on a principal that does
-// not exist, such as a mention that kept the sentence's closing dot.
-func TestBuildTasksClosesWaitsOnMissingPrincipals(t *testing.T) {
-	t.Parallel()
-	proc, c, _ := phaseCore(t, phaseOptions(t))
-	ctx := context.Background()
+func seedStartupWaits(t *testing.T, c *coreParts, principals []string) {
+	t.Helper()
+	ctx := t.Context()
 	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
 	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
 	customer := tasks.CustomerActor(c.customerLogin)
@@ -261,134 +263,117 @@ func TestBuildTasksClosesWaitsOnMissingPrincipals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.st.DB.Exec(`
-		INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
-			requesting_comment_id, requested_at)
-		VALUES (?, 'agent:tariboy-pm.', 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
-		task.ID, comment.Comment.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := buildTasks(ctx, proc, c); err != nil {
-		t.Fatal(err)
-	}
-	var open int
-	if err := c.st.DB.QueryRow(`SELECT COUNT(*) FROM task_waiting_for WHERE resolved_at = ''`).Scan(&open); err != nil {
-		t.Fatal(err)
-	}
-	if open != 0 {
-		t.Fatalf("open waits after start = %d, want 0", open)
-	}
-}
 
-// Startup before the module API exists builds its orphan snapshot directly
-// from the core stores: registered agents and the customer keep their waits,
-// a missing principal's wait closes, and no core call was needed to know.
-func TestBuildTasksOrphanSnapshotWithoutCoreCalls(t *testing.T) {
-	t.Parallel()
-	proc, c, _ := phaseCore(t, phaseOptions(t))
-	ctx := context.Background()
-	if err := c.agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
-		t.Fatal(err)
-	}
-	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
-	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
-	customer := tasks.CustomerActor(c.customerLogin)
-	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
-		t.Fatal(err)
-	}
-	task, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "ORP", Title: "orphans"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	comment, err := svc.AddComment(ctx, customer, task.Key, tasks.AddCommentInput{Body: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waits := map[string]string{
-		"agent:worker":   "kept",
-		"agent:ghost":    "closed",
-		"user:customer":  "kept",
-		"agent:worker-.": "closed",
-	}
-	for principal := range waits {
-		if _, err := c.st.DB.Exec(`
-			INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
-				requesting_comment_id, requested_at)
-			VALUES (?, ?, 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
+	for _, principal := range principals {
+		if _, err := c.st.DB.Exec(`INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
+			requesting_comment_id, requested_at) VALUES (?, ?, 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
 			task.ID, principal, comment.Comment.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	tk, err := buildTasks(ctx, proc, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkTasksBeforeRegistration(t, tk)
-	for principal, want := range waits {
-		var resolvedAt string
-		if err := c.st.DB.QueryRow(
-			`SELECT resolved_at FROM task_waiting_for WHERE expected_principal = ?`, principal).
-			Scan(&resolvedAt); err != nil {
-			t.Fatal(err)
-		}
-		closed := resolvedAt != ""
-		if want == "closed" && !closed {
-			t.Fatalf("wait on %s open; want closed", principal)
-		}
-		if want == "kept" && closed {
-			t.Fatalf("wait on %s closed; want open", principal)
-		}
-	}
 }
 
-// When the startup snapshot cannot be built, no wait closes at all: an
-// empty substitute snapshot would orphan every legitimate agent wait, so
-// the cleanup is skipped and retried at the next start.
-func TestBuildTasksSkipsOrphanCleanupWhenSnapshotFails(t *testing.T) {
+// No wait can close before the authenticated snapshot and pending rename
+// checks. The module must finish cleanup before workers or agents start.
+func TestTasksStartupOrphanCleanup(t *testing.T) {
 	t.Parallel()
-	proc, c, _ := phaseCore(t, phaseOptions(t))
-	ctx := context.Background()
-	if err := c.agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
-		t.Fatal(err)
-	}
-	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
-	svc.SetAgentSource(storetest.AgentSource(c.st.Reader()))
-	customer := tasks.CustomerActor(c.customerLogin)
-	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
-		t.Fatal(err)
-	}
-	task, err := svc.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "ORP", Title: "orphans"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	comment, err := svc.AddComment(ctx, customer, task.Key, tasks.AddCommentInput{Body: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, principal := range []string{"agent:worker", "agent:ghost"} {
-		if _, err := c.st.DB.Exec(`
-			INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal,
-				requesting_comment_id, requested_at)
-			VALUES (?, ?, 'agent:asker', ?, '2026-11-03T09:00:00Z')`,
-			task.ID, principal, comment.Comment.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The agent store behind the startup snapshot fails every read.
-	broken := storetest.Open(t)
-	if err := broken.Close(); err != nil {
-		t.Fatal(err)
-	}
-	c.agents = agent.NewStore(broken)
-	if _, err := buildTasks(ctx, proc, c); err != nil {
-		t.Fatal(err)
-	}
-	var open int
-	if err := c.st.DB.QueryRow(`SELECT COUNT(*) FROM task_waiting_for WHERE resolved_at = ''`).Scan(&open); err != nil {
-		t.Fatal(err)
-	}
-	if open != 2 {
-		t.Fatalf("open waits after a failed snapshot = %d; want 2 (nothing closed)", open)
+	for _, tc := range []struct {
+		name   string
+		closed []string
+	}{
+		{"registered", []string{"agent:ghost", "agent:worker-.", "user:previous"}},
+		{"empty", []string{"agent:worker", "agent:ghost", "agent:worker-.", "user:previous"}},
+		{"agents unavailable", nil},
+		{"incomplete groups", nil},
+		{"pending rename", nil},
+		{"canceled", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := phaseOptions(t)
+			o.runtimeDir = testutil.ShortDir(t)
+			proc, c, stack := phaseCore(t, o)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			waits := []string{"agent:worker", "agent:ghost", "agent:worker-.", "user:customer", "user:previous"}
+			seedStartupWaits(t, c, waits)
+			if tc.name == "pending rename" {
+				if _, err := c.st.DB.Exec(`INSERT INTO module_events(type, agent, ts, data) VALUES
+					('customer.renamed', '', '2026-12-01T00:00:00Z', '{"previous":"user:previous","current":"user:customer"}')`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tk, err := buildTasks(ctx, proc, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkTasksBeforeRegistration(t, tk)
+			var open int
+			if err := c.st.DB.QueryRow(`SELECT COUNT(*) FROM task_waiting_for WHERE resolved_at = ''`).Scan(&open); err != nil || open != len(waits) {
+				t.Errorf("before binding: %d open waits, %v; want all %d", open, err, len(waits))
+			}
+			// Only the core's projection can see this disabled agent. The
+			// database used for task state has no agents.
+			c.agents = agent.NewStore(storetest.Open(t))
+			if tc.name != "empty" {
+				if err := c.agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			px, err := buildProxy(ctx, o, proc, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stack.push("ai-limit-events", px.limitEvents.Close)
+			pl := buildPlugins(proc, c)
+			mg := buildManager(ctx, o, proc, c, tk, px, pl)
+			stack.push("manager", mg.manager.Shutdown)
+			stack.push("operations", mg.cctx.Operations.Shutdown)
+			handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				switch {
+				case tc.name == "agents unavailable" && req.URL.Path == modproto.APIPrefix+"agents":
+					w.WriteHeader(http.StatusServiceUnavailable)
+				case tc.name == "incomplete groups" && req.URL.Path == modproto.APIPrefix+"groups":
+					_, _ = w.Write([]byte(`{"ok":true,"result":null}`))
+				default:
+					pl.modules.api.ServeHTTP(w, req)
+				}
+			})
+			private, err := startPrivateAPI(o.runtimeDir, handler, make(chan error, 1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := private.stop(); err != nil {
+					t.Error(err)
+				}
+			}()
+			activated := false
+			proc.onTasksModule = func(plugins.EmbeddedEnv) {
+				activated = true
+				for _, principal := range waits {
+					var closed bool
+					if err := c.st.DB.QueryRow(`SELECT resolved_at <> '' FROM task_waiting_for WHERE expected_principal = ?`, principal).Scan(&closed); err != nil {
+						t.Error(err)
+						continue
+					}
+					want := slices.Contains(tc.closed, principal)
+					if closed != want {
+						t.Errorf("wait on %s closed = %v, want %v", principal, closed, want)
+					}
+				}
+			}
+			if tc.name == "canceled" {
+				cancel()
+			}
+			stop, err := startTasksModule(ctx, proc, tk, pl, private.listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stop()
+			if !activated {
+				t.Error("Tasks did not activate")
+			}
+		})
 	}
 }
 

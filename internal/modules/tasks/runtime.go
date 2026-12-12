@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
@@ -22,11 +21,7 @@ type RuntimeConfig struct {
 	StopReason                                       func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
 	PendingPrincipals func(int64) (map[string]bool, error)
-	Agents            interface {
-		Agents(context.Context) ([]modproto.AgentView, error)
-		Groups(context.Context) ([]modproto.GroupView, error)
-	}
-	Hooks RuntimeHooks
+	Hooks             RuntimeHooks
 }
 
 // RuntimeHooks are optional test callbacks for the embedded worker lifecycle.
@@ -73,8 +68,6 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	svc.SetRunBaseDir(cfg.BaseDir)
 	svc.SetGlobalEnv(cfg.GlobalEnv)
 	svc.SetLogger(cfg.Log)
-	svc.SetAgentSource(cfg.Agents)
-	r.closeOrphanWaits(ctx)
 	svc.SetMailroom(&r.mailroom)
 	svc.SetLedger(&r.mailroom)
 	r.customerEvents = &CustomerEvents{
@@ -110,14 +103,14 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 
 // A failed projection cannot stand in for an empty registry. A pending
 // rename protects any open wait that the customer follower must adopt.
-func (r *Runtime) closeOrphanWaits(ctx context.Context) {
+func (r *Runtime) closeOrphanWaits(ctx context.Context, core *modkit.Client) {
 	cfg := r.cfg
-	agents, err := cfg.Agents.Agents(ctx)
+	agents, err := core.Agents(ctx)
 	if err != nil {
 		cfg.Log.Error("build startup agent snapshot, skipping orphan wait cleanup", "err", err)
 		return
 	}
-	groups, err := cfg.Agents.Groups(ctx)
+	groups, err := core.Groups(ctx)
 	if err != nil {
 		cfg.Log.Error("build startup agent snapshot, skipping orphan wait cleanup", "err", err)
 		return
@@ -162,7 +155,11 @@ func (r *Runtime) OpenModule(ctx context.Context, workflowsDir string) *Module {
 }
 
 // Bind attaches the authenticated client once, before the module serves.
-func (r *Runtime) Bind(ctx context.Context, core *modkit.Client) {
+// Only synchronous cleanup uses the startup context. The module stays
+// available to accepted tool calls until the manager has closed.
+func (r *Runtime) Bind(startup, lifetime context.Context, core *modkit.Client) {
+	r.service.SetAgentSource(core)
+	r.closeOrphanWaits(startup, core)
 	r.mailroom.bind(core)
 	r.customerEvents.Core = core
 	r.iterationEvents.Core = core
@@ -171,7 +168,7 @@ func (r *Runtime) Bind(ctx context.Context, core *modkit.Client) {
 	r.module.cfg.Prepare.Drain = r.drainIterationEvents
 	// ProjectionWorker captures the view and revision before this drain.
 	r.goalProjection.BeforeSync = r.drainIterationEvents
-	r.module.BindWorkflowImages(ctx, core)
+	r.module.BindWorkflowImages(lifetime, core)
 }
 
 func (r *Runtime) drainIterationEvents(ctx context.Context) error {

@@ -113,8 +113,8 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 // Tidy answers mail.tidy: it applies the pending iteration events, then
 // closes the agent's stale task notices and reports how many it closed. A
 // failed close is logged as the stale close of a preparation is
-// (logStaleClose). A core it cannot reach (at startup, before the module API
-// serves) answers nothing closed; another error is the answer.
+// (logStaleClose). An unreachable core counts as nothing closed. Tidy
+// returns any other error.
 func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
 	p.drain(ctx)
 	n, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent)
@@ -129,9 +129,9 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 }
 
 // drain applies the pending iteration events within its own deadline. A
-// failed drain is logged and the answer goes on without it: at Debug when
-// the core is unreachable (at startup, before the module API serves), at
-// Warn otherwise, a drain past its deadline included.
+// failed drain logs at Debug if the core is unreachable or the reader
+// has no worker lifetime yet, and at Warn otherwise, including timeouts.
+// Preparation continues in either case.
 func (p *Preparer) drain(ctx context.Context) {
 	if p.Drain == nil {
 		return
@@ -266,9 +266,8 @@ func chooseIterationTask(goal string, hasGoal bool, keys []string) string {
 	return keys[0]
 }
 
-// logStaleClose logs a failed close of stale task letters: at Debug when the
-// core is not listening (at startup, before the module API serves), which
-// the next preparation repeats; at Warn otherwise.
+// logStaleClose logs an unreachable core at Debug and other errors at Warn.
+// The next preparation repeats the check.
 func (p *Preparer) logStaleClose(agent string, err error) {
 	level := slog.LevelWarn
 	if tasks.MailUnreachable(err) {

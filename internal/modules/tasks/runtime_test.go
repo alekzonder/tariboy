@@ -14,12 +14,15 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	coregroups "github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -28,7 +31,7 @@ import (
 func runtimeTestConfig(t *testing.T, st *store.Store) RuntimeConfig {
 	t.Helper()
 	return RuntimeConfig{
-		DB: st.DB, Read: st.Reader(), Agents: storetest.AgentSource(st.Reader()),
+		DB: st.DB, Read: st.Reader(),
 		BaseDir: t.TempDir(), Version: "test", CustomerLogin: tasks.DefaultCustomerLogin, LegacyPrincipal: "user:legacy",
 		Log:               slog.New(slog.DiscardHandler),
 		PendingPrincipals: func(int64) (map[string]bool, error) { return nil, nil },
@@ -98,8 +101,8 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !checked {
-		t.Fatal("pending principals were not checked")
+	if checked {
+		t.Fatal("checked waits before binding the core")
 	}
 	if _, err := r.service.GetQueue(ctx, tasks.CustomerActor(cfg.CustomerLogin), "TASK"); err != nil {
 		t.Fatal(err)
@@ -130,7 +133,10 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	}
 	mailSvc := mail.New(st, time.Now, storedir.New(st, cfg.CustomerLogin))
 	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity()).(*modkit.Client)
-	r.Bind(ctx, core)
+	r.Bind(ctx, ctx, core)
+	if !checked {
+		t.Fatal("pending principals were not checked at binding")
+	}
 	if got, err := r.mailroom.get(); err != nil || got != core ||
 		r.customerEvents.Core != core || r.iterationEvents.Core != core ||
 		g.Agents != core || g.Focus == nil || m.workflowCore != core {
@@ -141,6 +147,54 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	}
 	if err := r.goalProjection.SyncAll(ctx); !errors.Is(err, modkit.ErrCoreNotReady) || drains != 2 {
 		t.Fatalf("projection sync: %v, drains: %d", err, drains)
+	}
+}
+
+func TestRuntimeAuthenticatedRegistry(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	local := storetest.Open(t)
+	if err := agent.NewStore(local).Create(agent.Agent{Name: "local", Group: "team"}); err != nil {
+		t.Fatal(err)
+	}
+	r := openTestRuntime(t, runtimeTestConfig(t, local))
+	remote := storetest.Open(t)
+	agents := agent.NewStore(remote)
+	if err := agents.Create(agent.Agent{Name: "worker", Group: "team"}); err != nil {
+		t.Fatal(err)
+	}
+	gs := coregroups.NewStore(remote, time.Now)
+	if err := gs.Upsert(coregroups.Group{Name: "vacant"}); err != nil {
+		t.Fatal(err)
+	}
+	tokens := plugins.NewTokenRegistry(nil)
+	token, err := tokens.Mint(moduleapitest.TasksIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, gs)})
+	defer api.StopOperations()
+	core := moduleapitest.Serve(t, api, token)
+	r.Bind(ctx, ctx, core)
+	customer := tasks.CustomerActor(tasks.DefaultCustomerLogin)
+	info, err := r.service.Principals(ctx, customer)
+	if err != nil || !slices.Equal(info.Agents, []string{"worker"}) || !slices.Equal(info.Groups, []string{"team", "vacant"}) {
+		t.Errorf("principals = %+v, %v; want only the authenticated registry", info, err)
+	}
+	task, err := r.service.CreateTask(ctx, customer, tasks.CreateTaskInput{Queue: "TASK", Title: "group task", Group: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := tasks.AgentActor("worker")
+	if detail, err := r.service.GetTask(ctx, worker, task.Key); err != nil || detail.Task.Access != "write" {
+		t.Errorf("group member access = %q, %v; want write", detail.Task.Access, err)
+	}
+	if _, err := r.service.GetTask(ctx, tasks.AgentActor("local"), task.Key); tasks.ErrorCode(err) != "not_found" {
+		t.Errorf("local-only member access = %v; want not_found", err)
+	}
+	tokens.Revoke(token)
+	if _, err := r.service.Principals(ctx, customer); err == nil {
+		t.Error("registry still available after token revocation")
 	}
 }
 
@@ -207,7 +261,7 @@ func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 	cfg.Hooks.BeforeCustomerEvents = func(ctx context.Context) { close(held); <-ctx.Done() }
 	cfg.Hooks.BeforeTaskWorker = func(name string) { started <- name }
 	r := openTestRuntime(t, cfg)
-	r.Bind(t.Context(), unreachableRuntimeClient(t))
+	r.Bind(t.Context(), t.Context(), unreachableRuntimeClient(t))
 	cancelRuntimeWorkers(t, r, held)
 	if stops.Load() != 1 {
 		t.Fatalf("stop reason read %d times", stops.Load())
@@ -274,7 +328,7 @@ func boundWorkerRuntime(t *testing.T, st *store.Store, cfg RuntimeConfig) *Runti
 	}
 	r := openTestRuntime(t, cfg)
 	mailSvc := mail.New(st, time.Now, storedir.New(st, cfg.CustomerLogin))
-	r.Bind(t.Context(), moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity()).(*modkit.Client))
+	r.Bind(t.Context(), t.Context(), moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity()).(*modkit.Client))
 	return r
 }
 
@@ -410,9 +464,8 @@ func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
 	}
 }
 
-// Review Focus 3: a preparation whose drain cannot reach the core (before
-// the module API listens) answers as without the drain and logs the failure
-// at Debug. The reader runs over the real task service.
+// When a drain cannot reach the core, preparation continues and logs the
+// failure at Debug. The reader runs over the real task service.
 func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
@@ -424,7 +477,7 @@ func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	cfg := runtimeTestConfig(t, st)
 	cfg.Log = log
 	r := openTestRuntime(t, cfg)
-	r.Bind(t.Context(), unreachableRuntimeClient(t))
+	r.Bind(t.Context(), t.Context(), unreachableRuntimeClient(t))
 	r.iterationEvents.setLifetime(t.Context())
 	p := r.module.cfg.Prepare
 	resp, err := p.Prepare(context.Background(), modproto.IterationPrepareRequest{Agent: "worker", Iteration: "worker-1",
@@ -469,7 +522,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	}
 	mailSvc := mail.New(st, clock, storedir.New(st, "customer"))
 	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity())
-	r.Bind(ctx, core.(*modkit.Client))
+	r.Bind(ctx, ctx, core.(*modkit.Client))
 	r.iterationEvents.setLifetime(ctx)
 	r.customerEvents.closeAdopted()
 	rec := r.goal

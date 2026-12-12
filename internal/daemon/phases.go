@@ -32,7 +32,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/modevents"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
@@ -299,38 +298,6 @@ type taskParts struct {
 	module  *tasksmodule.Module
 }
 
-// storeAgentSource is the agent projection source of the task service in
-// the daemon: it reads the core agent and group stores through their read
-// pools, so a snapshot load needs neither the module API nor the writer.
-type storeAgentSource struct {
-	agents *agent.Store
-	groups *groups.Store
-}
-
-func (s storeAgentSource) Agents(context.Context) ([]modproto.AgentView, error) {
-	agents, err := s.agents.List()
-	if err != nil {
-		return nil, err
-	}
-	views := make([]modproto.AgentView, 0, len(agents))
-	for _, a := range agents {
-		views = append(views, a.ModuleView())
-	}
-	return views, nil
-}
-
-func (s storeAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
-	stored, err := s.groups.List()
-	if err != nil {
-		return nil, err
-	}
-	views := make([]modproto.GroupView, 0, len(stored))
-	for _, g := range stored {
-		views = append(views, modproto.GroupView{Name: g.Name})
-	}
-	return views, nil
-}
-
 // buildTasks builds the Tasks service, seeds the default queue and the bare
 // image, and reconciles workflow images.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
@@ -341,7 +308,6 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
 			return pendingCustomerRenames(st.DB, cursor)
 		},
-		Agents:     storeAgentSource{agents: c.agents, groups: c.groups},
 		GlobalEnv:  func(ctx context.Context) ([]string, error) { return loop.GlobalShellEnv(ctx, p.Base) },
 		Audit:      func(a string) tasksmodule.Recorder { return c.audit.For(a) },
 		StopReason: moduleStopReason(p),

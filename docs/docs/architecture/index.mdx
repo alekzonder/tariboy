@@ -69,7 +69,7 @@ flowchart LR
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
-| Module API | A running module | `/api/module/v1/` on the daemon socket, authenticated by a token that is valid for one module process and limited to the manifest's permissions. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for embedded Tasks. The module token lasts for one start and grants only the manifest's permissions. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -163,7 +163,8 @@ sequenceDiagram
   D->>D: read and validate local model-price cache
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
-  D->>D: build manager and API, then activate embedded Tasks
+  D->>D: build manager and API, then serve the private module API
+  D->>D: bind the Tasks client, check orphaned waits and activate embedded Tasks
   D->>M: refresh shims and reconcile live iterations
   D->>P: install bundled plugins, then start installed plugins and modules
   D->>D: refresh stale prices without blocking clients; run background workers
@@ -173,7 +174,7 @@ sequenceDiagram
   D->>C: stop API listeners, then the proxy, and wait for them
   D->>D: cancel and drain background workers
   D->>M: stop plugins, then managed loops and capability servers
-  D->>D: stop embedded Tasks
+  D->>D: stop embedded Tasks, then its private module API
   D->>S: flush and close durable state
 ```
 
@@ -195,16 +196,21 @@ a resource always stops before the resources it uses. The order is:
    runner. Each records the status `interrupted`.
 6. Plugins and module processes in parallel. Each module process first gets
    its `module.stop` hook, then `SIGTERM`.
-7. The loop manager, then embedded Tasks, then the AI proxy listener.
+7. The loop manager, embedded Tasks, the private module API and the AI proxy listener.
 8. Telemetry flush, then the SQLite store, then the PID file.
 
 All listeners bind before the daemon reports itself started, so a busy HTTP
-port fails startup synchronously. If any API listener fails later, the daemon
-takes the same path as a controlled stop: every server is shut down and its
-goroutine awaited before the manager and the store stop. An embedder or an
-in-process test can pass `Options.Ready`. Before serving the AI proxy and
-calling `Ready`, the daemon waits up to ten seconds for the initial
-[Tasks registrations](/docs/architecture/modules#tasks-startup).
+port fails startup synchronously. A later API listener failure follows the
+same shutdown order. During a controlled stop the private module API remains
+available until the manager has closed the agents' tools sockets and Tasks
+has stopped.
+
+An embedder or an in-process test can pass `Options.Ready`. Before serving
+the AI proxy and calling `Ready`, the daemon waits for the primary API to
+start serving and then up to ten seconds for the initial
+[Tasks registrations](/docs/architecture/modules#tasks-startup). Cancellation
+before serving skips both. Cancellation during the registration wait skips
+the proxy and still calls `Ready`.
 
 A listener can fail while the daemon's parent context is still live.
 The API shutdown step calls `StopOperations` before HTTP shutdown so that
@@ -424,13 +430,14 @@ observable.
 The daemon writes two logs in its runtime directory (`~/.tariboyd` by
 default). `tariboyd.log` is the application log: the launcher sends the
 daemon's stdout and stderr to it. It has startup lines, warnings and errors,
-and one `WARN` line `slow or failed http request` for each API request that
-takes 500 ms or more or ends with a 5xx status. WebSockets, SSE requests
-and successful `POST /api/module/v1/operations` responses stay open by
-design and are exempt from the slow request warning. A long poll, such as a module's
+and one `WARN` line `slow or failed http request` for each request on an
+operator listener that takes 500 ms or more or ends with a 5xx status.
+WebSockets, SSE requests and successful `POST /api/module/v1/operations`
+responses stay open by design and are exempt from the slow request warning. A long poll, such as a module's
 `GET /api/module/v1/events?wait_s=25`, is slow only when it takes 500 ms more
 than the `wait_s` it asked for. `tariboyd.access.log` has one JSON
-line for every API request: method, path, status and `dur_ms`. The daemon
+line per request on those listeners with the method, path, status and
+`dur_ms`. Calls over the private module API bypass the access log. The daemon
 rotates the access log at 50 MB and keeps three old copies
 (`tariboyd.access.log.1` is the newest). The CLI and Desktop launchers move a
 `tariboyd.log` that is larger than 50 MB to `tariboyd.log.1` before they start

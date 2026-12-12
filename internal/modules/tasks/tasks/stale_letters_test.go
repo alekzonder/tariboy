@@ -341,10 +341,8 @@ func (r *lettersRoom) readCalls() int {
 	return r.reads
 }
 
-// The daemon reattaches the loops before the module API listens: until the
-// core first answers, a read that finds it unreachable is tried again, for up
-// to mailStartWait; once it has answered, a read is never tried again, and a
-// refusal is never tried again either.
+// Only an unreachable core before the first successful read gets retries,
+// for up to mailStartWait. A refusal always returns immediately.
 func TestCloseStaleTaskLettersWaitsForTheCoreOnlyAtStart(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := requestFixture(t)

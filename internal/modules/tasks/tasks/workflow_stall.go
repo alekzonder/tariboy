@@ -133,10 +133,8 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 // (modproto.MailLettersQuery.Limit).
 const staleLettersLimit = 500
 
-// mailStartWait bounds how long a read of letters waits, until the core
-// first answers, for a core that does not listen yet: the daemon reattaches
-// the agents' loops before its socket serves the module API. mailStartPoll
-// is the pause between tries.
+// mailStartWait bounds retries when the core is unreachable before the
+// first successful read. mailStartPoll is the pause between tries.
 const (
 	mailStartWait = 5 * time.Second
 	mailStartPoll = 100 * time.Millisecond

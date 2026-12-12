@@ -589,8 +589,7 @@ func TestOnlyUnreachable(t *testing.T) {
 	}
 }
 
-// The workers start before the core listens: a pass that cannot reach the
-// core arms a pass a second later instead of waiting for the next tick.
+// A pass that cannot reach the core arms another pass a second later.
 func TestReconcilerRetriesSoonWhenTheCoreIsUnreachable(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)

@@ -215,10 +215,15 @@ Design and test each part against the preceding merge before moving on.
      and [design](../specs/2026-12-12-tasks-module-pr741-read-boundaries-design.md)
      for offline previews, a single registry snapshot per title batch and
      environment lookup outside the writer.
-   - Follow the [PR 7.4.2 plan](2026-12-12-tasks-module-pr742-core-projections.md)
+   - The [PR 7.4.2 plan](2026-12-12-tasks-module-pr742-core-projections.md)
      and [design](../specs/2026-12-12-tasks-module-pr742-core-projections-design.md)
-     to serve the authenticated module API through the last tool call
-     and use it for agent and group projections.
+     move agent and group reads to the authenticated module API. Its private
+     Unix listener serves embedded Tasks from startup cleanup through the last
+     accepted tool call. Keep it available before data transfer when switching
+     to a separate process. Environment and audit callbacks stay in process.
+     To roll back this step, stop the daemon and restart the PR 7.4.1 build
+     (#391) on the same base. There is no schema change or data restore.
+     `--modules=off` still runs embedded Tasks and uses the private listener.
    - In PR 7.4.3 supply the prepared environment through a bounded call.
      Preserve script credentials, directory selection and cancellation.
    - In PR 7.4.4 move Goal audit, pass explicit file roots and keep
@@ -264,6 +269,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.1 (measured) | 13 | 1 | 0 |
 | PR 7.2 (measured) | 0 | 1 | 0 |
 | PR 7.3 (measured) | 0 | 1 | 0 |
+| PR 7.4.2 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
