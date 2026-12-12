@@ -32,7 +32,7 @@ func TestScriptRuntimeUsesConfiguredBaseEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, env, err := m.ScriptRuntime("worker")
+	_, env, err := m.ScriptRuntime(t.Context(), "worker")
 	if err != nil {
 		t.Fatal(err)
 	}

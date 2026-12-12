@@ -342,7 +342,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 			return pendingCustomerRenames(st.DB, cursor)
 		},
 		Agents:     storeAgentSource{agents: c.agents, groups: c.groups},
-		GlobalEnv:  func() ([]string, error) { return loop.GlobalShellEnv(p.Base) },
+		GlobalEnv:  func(ctx context.Context) ([]string, error) { return loop.GlobalShellEnv(ctx, p.Base) },
 		Audit:      func(a string) tasksmodule.Recorder { return c.audit.For(a) },
 		StopReason: moduleStopReason(p),
 		Hooks:      proc.taskHooks,

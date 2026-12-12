@@ -71,8 +71,8 @@ type Supervisor struct {
 	Sources      SourceJobs // optional; nil runs no workflow sources
 	Images       ImageFiles
 	BaseDir      string
-	BaseEnv      func() ([]string, error) // daemon baseline after global-agent-shell.sh
-	AgentRuntime func(agent string) (cwd string, env []string, err error)
+	BaseEnv      func(context.Context) ([]string, error) // daemon baseline after global-agent-shell.sh
+	AgentRuntime func(ctx context.Context, agent string) (cwd string, env []string, err error)
 	Clock        func() time.Time
 	Wake         <-chan struct{} // optional nudge
 	Interval     time.Duration   // poll fallback, default 2s
@@ -156,7 +156,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	wake := s.Wake
-	for {
+	for ctx.Err() == nil {
 		if w.ensureRecovered(ctx) {
 			w.pass(ctx)
 		}
@@ -310,7 +310,10 @@ func (w *worker) releaseLocked(id int64) {
 // failure without running anything.
 func (w *worker) start(ctx context.Context, job tasks.RunJob) {
 	id := job.Run.ID
-	spec, reason := w.prepare(job)
+	spec, reason := w.prepare(ctx, job)
+	if ctx.Err() != nil {
+		return
+	}
 	logPath := ""
 	if reason == "" {
 		logPath = filepath.Join(spec.RunDir, "run.log")
@@ -514,7 +517,7 @@ func (w *worker) notify() {
 
 // prepare builds the Spec of a job without touching the file system. A
 // non-empty reason says why the job cannot run; it names no environment value.
-func (w *worker) prepare(job tasks.RunJob) (Spec, string) {
+func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, string) {
 	run := job.Run
 	key := run.TaskKey
 	if !tasks.IsTaskDirKey(key) {
@@ -547,14 +550,14 @@ func (w *worker) prepare(job tasks.RunJob) (Spec, string) {
 		if w.s.AgentRuntime == nil {
 			return Spec{}, fmt.Sprintf("check %s runs as agent %s, but no agent runtime is configured", run.Script, job.Holder)
 		}
-		cwd, baseline, err = w.s.AgentRuntime(job.Holder)
+		cwd, baseline, err = w.s.AgentRuntime(ctx, job.Holder)
 		if err != nil {
 			return Spec{}, fmt.Sprintf("cannot prepare the runtime of agent %s for check %s: %v", job.Holder, run.Script, err)
 		}
 	} else {
 		cwd = stateDir
 		if w.s.BaseEnv != nil {
-			if baseline, err = w.s.BaseEnv(); err != nil {
+			if baseline, err = w.s.BaseEnv(ctx); err != nil {
 				return Spec{}, fmt.Sprintf("cannot prepare the environment of check %s: %v", run.Script, err)
 			}
 		}

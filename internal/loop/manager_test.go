@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -135,7 +136,7 @@ func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T
 		t.Fatal(err)
 	}
 
-	cwd, env, err := m.ScriptRuntime("worker")
+	cwd, env, err := m.ScriptRuntime(t.Context(), "worker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +169,14 @@ func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T
 		t.Fatalf("PATH = %q, want the agent bin directory %q first", values["PATH"], bin)
 	}
 
-	cwd, _, err = m.ScriptRuntime("nocwd")
+	cwd, _, err = m.ScriptRuntime(t.Context(), "nocwd")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := agentdir.New(agentsDir, "nocwd").WithRuntime(m.cfg.RuntimeDir).Workdir(); cwd != want {
 		t.Fatalf("cwd without an agent cwd = %q, want the agent workdir %q", cwd, want)
 	}
-	if _, _, err := m.ScriptRuntime("ghost"); err == nil || !strings.Contains(err.Error(), "ghost") {
+	if _, _, err := m.ScriptRuntime(t.Context(), "ghost"); err == nil || !strings.Contains(err.Error(), "ghost") {
 		t.Fatalf("unknown agent error = %v, want one naming the agent", err)
 	}
 }
@@ -3214,7 +3215,7 @@ func TestScriptRuntimeSourcesAgentShellScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAgentShellScripts(t, agentsDir, "worker", "export FROM_GLOBAL=g SHARED=global\n", "export SHARED=agent\n")
-	_, env, err := m.ScriptRuntime("worker")
+	_, env, err := m.ScriptRuntime(t.Context(), "worker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3223,7 +3224,7 @@ func TestScriptRuntimeSourcesAgentShellScripts(t *testing.T) {
 	}
 
 	writeAgentShellScripts(t, agentsDir, "worker", "", "exit 3\n")
-	if _, _, err := m.ScriptRuntime("worker"); err == nil {
+	if _, _, err := m.ScriptRuntime(t.Context(), "worker"); err == nil {
 		t.Fatal("a failing agent shell script did not fail the runtime")
 	}
 }
@@ -3231,7 +3232,7 @@ func TestScriptRuntimeSourcesAgentShellScripts(t *testing.T) {
 func TestGlobalShellEnvSourcesOnlyTheGlobalScript(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("GLOBAL_SHELL_BASELINE", "base")
-	env, err := GlobalShellEnv(base)
+	env, err := GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "GLOBAL_SHELL_BASELINE=base") {
 		t.Fatalf("without a global script env = %v, err = %v; want the daemon environment", env, err)
 	}
@@ -3243,15 +3244,77 @@ func TestGlobalShellEnvSourcesOnlyTheGlobalScript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(base, "agent-shell.sh"), []byte("exit 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env, err = GlobalShellEnv(base)
+	env, err = GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "FROM_GLOBAL=g") || !slices.Contains(env, "GLOBAL_SHELL_BASELINE=base") {
 		t.Fatalf("env = %v, err = %v; want the global script exports over the daemon environment", env, err)
 	}
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte("exit 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GlobalShellEnv(base); err == nil {
+	if _, err := GlobalShellEnv(t.Context(), base); err == nil {
 		t.Fatal("a failing global shell script did not fail")
+	}
+}
+
+func TestWorkflowSetupStopsShellAndChild(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"global", "agent"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+			base := filepath.Dir(agentsDir)
+			if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: base}); err != nil {
+				t.Fatal(err)
+			}
+			gate := filepath.Join(base, "gate")
+			if err := syscall.Mkfifo(gate, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// Only the child holds the FIFO. Its read times out even on a broken build.
+			const script = `( exec 3<>gate; : > ready; read -t 5 -u 3 || :; : > late ) &
+wait
+`
+			if mode == "agent" {
+				writeAgentShellScripts(t, agentsDir, "worker", "", script)
+			} else {
+				writeAgentShellScripts(t, agentsDir, "worker", script, "")
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ready := make(chan bool, 1)
+			go func() {
+				ready <- testutil.WaitFor(3*time.Second, func() bool {
+					_, err := os.Stat(filepath.Join(base, "ready"))
+					return err == nil
+				})
+				cancel()
+			}()
+			var err error
+			if mode == "agent" {
+				_, _, err = m.ScriptRuntime(ctx, "worker")
+			} else {
+				_, err = GlobalShellEnv(ctx, base)
+			}
+			if !<-ready {
+				t.Fatalf("shell never reached the barrier: %v", err)
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("setup returned %v, want cancellation", err)
+			}
+			if !testutil.WaitFor(time.Second, func() bool {
+				fd, err := syscall.Open(gate, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+				if err == nil {
+					_ = syscall.Close(fd)
+				}
+				return err == syscall.ENXIO
+			}) {
+				t.Error("shell child still holds the FIFO")
+			}
+			if _, err := os.Stat(filepath.Join(base, "late")); !os.IsNotExist(err) {
+				t.Errorf("shell child continued after cancellation: %v", err)
+			}
+		})
 	}
 }
 
@@ -3264,7 +3327,7 @@ func TestGlobalShellEnvStopsAHangingScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if _, err := GlobalShellEnv(base); err == nil {
+	if _, err := GlobalShellEnv(t.Context(), base); err == nil {
 		t.Fatal("a hanging global shell script did not fail")
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
@@ -3281,7 +3344,7 @@ func TestGlobalShellEnvHidesDaemonAccessFromTheScript(t *testing.T) {
 		[]byte("export SEEN=\"${TARIBOY_DAEMON_SOCKET:-none}\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env, err := GlobalShellEnv(base)
+	env, err := GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "SEEN=none") {
 		t.Fatalf("env = %v, err = %v; the script saw the daemon socket", env, err)
 	}

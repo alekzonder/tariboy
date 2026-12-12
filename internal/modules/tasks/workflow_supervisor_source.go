@@ -51,7 +51,7 @@ func SourceEnv(job tasks.SourceJob, workflowDir, sourceDir, resultFile string) [
 // passSources starts the due sources while a slot is free, and kills a running
 // source the queue's workflow no longer declares.
 func (w *worker) passSources(ctx context.Context) {
-	if w.s.Sources == nil {
+	if w.s.Sources == nil || ctx.Err() != nil {
 		return
 	}
 	w.recordUnrecordedSources(ctx)
@@ -111,7 +111,10 @@ func (w *worker) startSource(ctx context.Context, job tasks.SourceJob) {
 	go func() {
 		defer w.wg.Done()
 		defer cancel()
-		spec, reason := w.prepareSource(job, id)
+		spec, reason := w.prepareSource(runCtx, job, id)
+		if ctx.Err() != nil {
+			return // Leave the claimed source for recovery.
+		}
 		if reason != "" {
 			reason = tasks.RedactSecrets(reason, secretValues(job.QueueSecrets))
 			w.log.Warn("workflow source run failed before it started", "run_id", id, "source", key, "reason", reason)
@@ -205,7 +208,7 @@ func (w *worker) completeSource(ctx context.Context, id int64, done tasks.Source
 // prepareSource builds the Spec of a source run without touching the file
 // system. A non-empty reason says why it cannot run; it names no environment
 // value.
-func (w *worker) prepareSource(job tasks.SourceJob, id int64) (Spec, string) {
+func (w *worker) prepareSource(ctx context.Context, job tasks.SourceJob, id int64) (Spec, string) {
 	if !tasks.IsTaskDirKey(job.Queue) || !tasks.IsTaskDirKey(job.Source) {
 		return Spec{}, fmt.Sprintf("queue %q or source %q is not a valid directory name", job.Queue, job.Source)
 	}
@@ -225,7 +228,7 @@ func (w *worker) prepareSource(job tasks.SourceJob, id int64) (Spec, string) {
 	runDir := tasks.SourceRunDir(base, job.Queue, job.Source, id)
 	var baseline []string
 	if w.s.BaseEnv != nil {
-		if baseline, err = w.s.BaseEnv(); err != nil {
+		if baseline, err = w.s.BaseEnv(ctx); err != nil {
 			return Spec{}, fmt.Sprintf("cannot prepare the environment of source %s: %v", job.Source, err)
 		}
 	}
