@@ -1,11 +1,5 @@
 {
-  "family_imports": [
-    "internal/taskcli -> internal/cli",
-    "internal/taskcli -> internal/client",
-    "internal/taskcli -> internal/gateway",
-    "internal/taskcli -> internal/paths",
-    "internal/taskcli -> internal/registry"
-  ],
+  "family_imports": [],
   "core_imports": [
     "internal/daemon -> internal/modules/tasks"
   ],

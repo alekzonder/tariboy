@@ -35,6 +35,11 @@ type APIError struct {
 
 func (e *APIError) Error() string { return e.Code + ": " + e.Msg }
 
+// APIErrorDetails exposes a daemon refusal to module clients through errors.As.
+func (e *APIError) APIErrorDetails() (code, message string, details map[string]any) {
+	return e.Code, e.Msg, e.Details
+}
+
 func New(sock string) *Client {
 	return &Client{
 		sock: sock,

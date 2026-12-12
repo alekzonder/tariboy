@@ -7,8 +7,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/version"
+)
+
+type testHost struct{ cli.ModuleHost }
+
+func (testHost) NewCaller(socket string) Caller { return newCaller(socket) }
+
+var (
+	newCaller            = cli.ModuleHost{}.NewCaller
+	testRunner           = Runner{Host: testHost{}}
+	Run                  = testRunner.Run
+	RunOperator          = testRunner.RunOperator
+	taskOperatorRegistry = testRunner.taskOperatorRegistry
 )
 
 type call struct {
@@ -219,13 +232,22 @@ func TestAgentAPIErrorsAndOperatorAdministrationJSON(t *testing.T) {
 func TestRunJSONAndVersion(t *testing.T) {
 	old := newCaller
 	defer func() { newCaller = old }()
+	newCaller = func(string) Caller { t.Fatal("version constructed a transport"); return nil }
+	getenv := func(key string) string {
+		if key != "TARIBOY_TOOLS_SOCKET" {
+			t.Fatalf("version read %s", key)
+		}
+		return ""
+	}
+	for _, argv := range [][]string{{"--version"}, {"--json", "--version"}} {
+		var out, errOut strings.Builder
+		if code := Run(t.Context(), argv, getenv, &out, &errOut); code != 0 || out.String() != version.Version+"\n" || errOut.Len() != 0 {
+			t.Fatalf("%q: code %d stdout %q stderr %q", argv, code, &out, &errOut)
+		}
+	}
 	recorded := &recorder{result: json.RawMessage(`{"ok":true}`)}
 	newCaller = func(string) Caller { return recorded }
 	var out strings.Builder
-	if code := Run(context.Background(), []string{"--version"}, mapEnv(), &out, io.Discard); code != 0 || strings.TrimSpace(out.String()) != version.Version {
-		t.Fatalf("version = %d %q, want 0 %q", code, out.String(), version.Version)
-	}
-	out.Reset()
 	if code := Run(context.Background(), []string{"mine", "--json"}, mapEnv("TARIBOY_TOOLS_SOCKET", "/agent.sock"), &out, io.Discard); code != 0 || strings.TrimSpace(out.String()) != `{"ok":true}` {
 		t.Fatalf("json = %d %q", code, out.String())
 	}

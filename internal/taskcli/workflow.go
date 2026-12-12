@@ -10,7 +10,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -179,22 +178,22 @@ func resolveQueueSecretValue(args []string, stderr io.Writer) ([]string, int) {
 
 // printWorkflowManagedHint explains a workflow_managed refusal: the workflow
 // status, the outcomes it offers, and the exact advance command.
-func printWorkflowManagedHint(apiErr *client.APIError, key string, stderr io.Writer) {
-	if apiErr.Code != "workflow_managed" {
+func printWorkflowManagedHint(code string, details map[string]any, key string, stderr io.Writer) {
+	if code != "workflow_managed" {
 		return
 	}
 	if key == "" {
 		key = "KEY"
 	}
 	var outcomes []string
-	if list, ok := apiErr.Details["outcomes"].([]any); ok {
+	if list, ok := details["outcomes"].([]any); ok {
 		for _, item := range list {
 			if name, ok := item.(string); ok {
 				outcomes = append(outcomes, fmt.Sprintf("%q", name))
 			}
 		}
 	}
-	status, _ := apiErr.Details["status"].(string)
+	status, _ := details["status"].(string)
 	fmt.Fprintf(stderr, "hint: %s is in workflow status %q; its workflow decides what happens next.\n", key, status)
 	if len(outcomes) > 0 {
 		fmt.Fprintf(stderr, "hint: available outcomes: %s\n", strings.Join(outcomes, ", "))

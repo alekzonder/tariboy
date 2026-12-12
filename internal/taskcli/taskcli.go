@@ -11,16 +11,26 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-type Caller interface {
-	Call(method, route string, body any) (json.RawMessage, error)
+type Caller = modkit.CLICaller
+
+// Host supplies the shared CLI facilities used by both entry points.
+type Host interface {
+	Socket(getenv func(string) string) (string, error)
+	NewCaller(socket string) modkit.CLICaller
+	IsDaemonDown(err error) bool
+	Commands(module string, commands []modproto.Command, roots map[string]bool, help map[string]string) (modkit.CLICommands, error)
 }
 
-var newCaller = func(socket string) Caller { return client.New(socket) }
+type Runner struct{ Host }
+
+type apiError interface {
+	APIErrorDetails() (code, message string, details map[string]any)
+}
 
 // stdin is where "artifacts set", "comment" and "ask" read text that is not
 // given as an argument.
@@ -37,20 +47,19 @@ type mode struct {
 
 // Run dispatches task commands to the identity-bound agent socket when one is
 // present, otherwise to the operator daemon socket.
-func Run(ctx context.Context, argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	return run(ctx, argv, mode{prog: "ttasks", toolsSocket: getenv("TARIBOY_TOOLS_SOCKET"), socket: func() (string, error) {
-		resolved, err := paths.Resolve(getenv)
-		return resolved.Socket(), err
+func (r Runner) Run(ctx context.Context, argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	return r.run(ctx, argv, mode{prog: "ttasks", toolsSocket: getenv("TARIBOY_TOOLS_SOCKET"), socket: func() (string, error) {
+		return r.Socket(getenv)
 	}}, stdout, stderr)
 }
 
 // RunOperator runs the commands of Run in operator mode on socket whatever
 // TARIBOY_TOOLS_SOCKET holds, so tariboy tasks sees every task even for an agent.
-func RunOperator(ctx context.Context, argv []string, socket string, stdout, stderr io.Writer) int {
-	return run(ctx, argv, mode{prog: "tariboy tasks", socket: func() (string, error) { return socket, nil }}, stdout, stderr)
+func (r Runner) RunOperator(ctx context.Context, argv []string, socket string, stdout, stderr io.Writer) int {
+	return r.run(ctx, argv, mode{prog: "tariboy tasks", socket: func() (string, error) { return socket, nil }}, stdout, stderr)
 }
 
-func run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) int {
+func (r Runner) run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) int {
 	jsonOut := false
 	args := make([]string, 0, len(argv))
 	for _, arg := range argv {
@@ -65,9 +74,9 @@ func run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) i
 		return 0
 	}
 	if len(args) == 1 && args[0] == "--help-json" {
-		return runHelpJSON(ctx, stdout, stderr)
+		return r.runHelpJSON(stdout, stderr)
 	}
-	if code, handled := runTextHelp(args, m.prog, stdout, stderr); handled {
+	if code, handled := r.runTextHelp(args, m.prog, stdout, stderr); handled {
 		return code
 	}
 	parsed, err := parse(args)
@@ -81,7 +90,7 @@ func run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) i
 				return code
 			}
 			args = resolvedArgs
-			return runOperatorCommand(ctx, args, m, stdout, stderr)
+			return r.runOperatorCommand(ctx, args, m, stdout, stderr)
 		}
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -94,7 +103,7 @@ func run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) i
 		if code := resolveTextInput(&parsed, stderr); code != 0 {
 			return code
 		}
-		return runAgent(ctx, parsed, newCaller(toolsSocket), jsonOut, stdout, stderr)
+		return runAgent(ctx, parsed, r.NewCaller(toolsSocket), jsonOut, stdout, stderr)
 	}
 	socket, err := m.socket()
 	if err != nil {
@@ -104,7 +113,7 @@ func run(ctx context.Context, argv []string, m mode, stdout, stderr io.Writer) i
 	if code := resolveTextInput(&parsed, stderr); code != 0 {
 		return code
 	}
-	return runOperator(ctx, parsed, newCaller(socket), jsonOut, stdout, stderr)
+	return r.runOperator(ctx, parsed, r.NewCaller(socket), jsonOut, stdout, stderr)
 }
 
 func runAgent(ctx context.Context, parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
@@ -133,10 +142,11 @@ func runAgent(ctx context.Context, parsed request, caller Caller, jsonOut bool, 
 // agentFailure reports a failed agent socket call: a refusal by the daemon
 // exits 1, an unreachable socket 2.
 func agentFailure(err error, key string, stderr io.Writer) int {
-	var apiErr *client.APIError
+	var apiErr apiError
 	if errors.As(err, &apiErr) {
-		fmt.Fprintf(stderr, "error (%s): %s\n", apiErr.Code, apiErr.Msg)
-		printWorkflowManagedHint(apiErr, key, stderr)
+		code, message, details := apiErr.APIErrorDetails()
+		fmt.Fprintf(stderr, "error (%s): %s\n", code, message)
+		printWorkflowManagedHint(code, details, key, stderr)
 		return 1
 	}
 	fmt.Fprintln(stderr, "tools: agent socket is not reachable")

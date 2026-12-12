@@ -351,15 +351,31 @@ func productionDeps(t *testing.T, root, pkg string) []string {
 }
 
 func forbiddenContractDependency(dep string) bool {
-	if isFamily(dep) {
-		return true
-	}
-	for _, dir := range []string{"internal/daemon", "internal/commands", "internal/registry", "internal/store"} {
+	return isFamily(dep) || coreDependency(dep)
+}
+
+func coreDependency(dep string) bool {
+	for _, dir := range []string{
+		"internal/daemon", "internal/commands", "internal/registry", "internal/store",
+		"internal/cli", "internal/client", "internal/gateway", "internal/paths",
+	} {
 		if dep == dir || strings.HasPrefix(dep, dir+"/") {
 			return true
 		}
 	}
 	return false
+}
+
+func TestTasksFamilyProductionDependencies(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	for _, pkg := range []string{"internal/modules/tasks", "internal/taskcli"} {
+		for _, dep := range productionDeps(t, root, pkg) {
+			if coreDependency(dep) {
+				t.Errorf("%s depends on %s", pkg, dep)
+			}
+		}
+	}
 }
 
 func TestContractDependencies(t *testing.T) {

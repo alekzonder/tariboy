@@ -28,6 +28,10 @@ func TestTasksRunsTaskClientInOperatorMode(t *testing.T) {
 		routes = append(routes, r.Method+" "+r.URL.Path)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/task-queues" {
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"queues":[],"count":0}}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"ok":true,"result":{"tasks":[]}}`))
 	})}
 	go func() { _ = server.Serve(listener) }()
@@ -37,10 +41,18 @@ func TestTasksRunsTaskClientInOperatorMode(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
+	out, errOut, code = runCLI(t, "--socket", sock, "tasks", "queue", "list", "--json")
+	if code != 0 || out != `{"queues":[],"count":0}`+"\n" || errOut != "" {
+		t.Fatalf("queue list code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	out, errOut, code = runCLI(t, "--socket", sock+".missing", "tasks", "list")
+	if code != 2 || out != "" || errOut != "tariboyd is not running (start it with: tariboyd)\n" {
+		t.Fatalf("missing daemon code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(routes) != 1 || routes[0] != "GET /api/tasks" {
-		t.Fatalf("routes = %q, want the operator list route", routes)
+	if len(routes) != 2 || routes[0] != "GET /api/tasks" || routes[1] != "GET /api/task-queues" {
+		t.Fatalf("routes = %q, want the operator task and queue list routes", routes)
 	}
 }
 

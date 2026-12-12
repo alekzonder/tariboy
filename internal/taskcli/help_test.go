@@ -23,11 +23,16 @@ func TestDetailedHelpIsLocalForEveryCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	groups := map[string]bool{}
 	for _, c := range reg.Commands() {
-		paths = append(paths, strings.ReplaceAll(c.Path, ".", " "))
+		parts := strings.Split(c.Path, ".")
+		paths = append(paths, strings.Join(parts, " "))
+		for i := 1; i < len(parts); i++ {
+			groups[strings.Join(parts[:i], " ")] = true
+		}
 	}
-	for _, g := range reg.Groups() {
-		paths = append(paths, strings.ReplaceAll(g.Path, ".", " "))
+	for group := range groups {
+		paths = append(paths, group)
 	}
 	for _, socket := range []string{"", "/missing/agent.sock"} {
 		for _, path := range paths {

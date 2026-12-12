@@ -1,0 +1,73 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/registry"
+)
+
+// ModuleHost supplies the CLI transport and command registry to module clients.
+type ModuleHost struct{}
+
+func (ModuleHost) Socket(getenv func(string) string) (string, error) {
+	resolved, err := paths.Resolve(getenv)
+	return resolved.Socket(), err
+}
+
+func (ModuleHost) NewCaller(socket string) modkit.CLICaller { return client.New(socket) }
+
+func (ModuleHost) IsDaemonDown(err error) bool { return client.IsDaemonDown(err) }
+
+// Commands validates the complete manifest before selecting the roots exposed
+// under short names in the module's own CLI.
+func (ModuleHost) Commands(module string, commands []modproto.Command, roots map[string]bool, help map[string]string) (modkit.CLICommands, error) {
+	converted, err := gateway.CommandsOf(module, commands)
+	if err != nil {
+		return nil, err
+	}
+	set := &moduleCommands{Registry: registry.New()}
+	groups := map[string]bool{}
+	for i, command := range converted {
+		command.Path = strings.TrimPrefix(command.Path, module+".")
+		parts := strings.Split(command.Path, ".")
+		if !roots[parts[0]] {
+			continue
+		}
+		command.CLIHidden = false
+		if err := set.Register(command); err != nil {
+			return nil, err
+		}
+		meta := commands[i]
+		meta.Path, meta.CLIHidden = command.Path, false
+		set.commands = append(set.commands, meta)
+		for j := 1; j < len(parts); j++ {
+			groups[strings.Join(parts[:j], ".")] = true
+		}
+	}
+	for group := range groups {
+		if err := set.RegisterGroup(group, help[group]); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(set.commands, func(a, b modproto.Command) int { return strings.Compare(a.Path, b.Path) })
+	return set, nil
+}
+
+type moduleCommands struct {
+	*registry.Registry
+	commands []modproto.Command
+}
+
+func (m *moduleCommands) Commands() []modproto.Command { return m.commands }
+
+func (m *moduleCommands) Run(ctx context.Context, args []string, caller modkit.CLICaller, stdout, stderr io.Writer) int {
+	return Run(ctx, m.Registry, args, caller, nil, stdout, stderr)
+}

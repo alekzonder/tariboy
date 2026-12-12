@@ -12,11 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -24,13 +21,13 @@ import (
 // runOperator calls the operator HTTP route of a command, taken from the
 // tasks.Specs table: the path parameters come from the payload and the rest is
 // the body, or the query of a GET.
-func runOperator(ctx context.Context, parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
+func (r Runner) runOperator(ctx context.Context, parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
 	if parsed.action == "ready" {
 		if claim, _ := parsed.payload["claim"].(bool); claim {
 			fmt.Fprintln(stderr, "tasks ready --claim requires agent mode")
 			return 2
 		}
-		return runReady(parsed, caller, jsonOut, stdout, stderr)
+		return r.runReady(parsed, caller, jsonOut, stdout, stderr)
 	}
 	route := parsed.spec
 	if route.Via != "" {
@@ -38,7 +35,7 @@ func runOperator(ctx context.Context, parsed request, caller Caller, jsonOut boo
 	}
 	key, _ := parsed.payload["key"].(string)
 	body := operatorBody(parsed)
-	if code := fillOperatorBody(parsed, caller, body, stderr); code != 0 {
+	if code := r.fillOperatorBody(parsed, caller, body, stderr); code != 0 {
 		return code
 	}
 	path := route.Path
@@ -55,12 +52,12 @@ func runOperator(ctx context.Context, parsed request, caller Caller, jsonOut boo
 	}
 	raw, err := caller.Call(route.Method, path, requestBody)
 	if err != nil {
-		return operatorErrorFor(err, key, stderr)
+		return r.operatorErrorFor(err, key, stderr)
 	}
 	if (parsed.action == "advance" || parsed.action == "workflow_retry") && !parsed.noWait {
 		return waitForAdvance(ctx, parsed, raw, func(id int64) (json.RawMessage, error) {
 			return caller.Call("GET", "/api/tasks/"+url.PathEscape(key)+"/workflow/requests/"+strconv.FormatInt(id, 10), map[string]string{})
-		}, func(err error) int { return operatorErrorFor(err, key, stderr) }, jsonOut, stdout, stderr)
+		}, func(err error) int { return r.operatorErrorFor(err, key, stderr) }, jsonOut, stdout, stderr)
 	}
 	return printResult(parsed, raw, jsonOut, stdout, stderr)
 }
@@ -89,10 +86,10 @@ func operatorBody(parsed request) map[string]any {
 // fillOperatorBody adds what the daemon needs and the command left out: the
 // current revision of the task the route names, and the latest transition
 // request of a retry.
-func fillOperatorBody(parsed request, caller Caller, body map[string]any, stderr io.Writer) int {
+func (r Runner) fillOperatorBody(parsed request, caller Caller, body map[string]any, stderr io.Writer) int {
 	key, _ := body["key"].(string)
 	if _, given := body["revision"]; !given && hasRevision(parsed.spec) {
-		revision, code := revisionFor(caller, key, stderr)
+		revision, code := r.revisionFor(caller, key, stderr)
 		if code != 0 {
 			return code
 		}
@@ -105,7 +102,7 @@ func fillOperatorBody(parsed request, caller Caller, body map[string]any, stderr
 	// refuses it unless it failed.
 	raw, err := caller.Call("GET", "/api/tasks/"+url.PathEscape(key)+"/workflow", map[string]string{})
 	if err != nil {
-		return operatorErrorFor(err, key, stderr)
+		return r.operatorErrorFor(err, key, stderr)
 	}
 	var view tasks.WorkflowView
 	if json.Unmarshal(raw, &view) != nil || view.LastRequest == nil {
@@ -134,10 +131,10 @@ func query(body map[string]any) map[string]string {
 	return out
 }
 
-func revisionFor(caller Caller, key string, stderr io.Writer) (int64, int) {
+func (r Runner) revisionFor(caller Caller, key string, stderr io.Writer) (int64, int) {
 	raw, err := caller.Call("GET", "/api/tasks/"+key, nil)
 	if err != nil {
-		return 0, operatorError(err, stderr)
+		return 0, r.operatorErrorFor(err, "", stderr)
 	}
 	var value struct {
 		Task struct {
@@ -151,7 +148,7 @@ func revisionFor(caller Caller, key string, stderr io.Writer) (int64, int) {
 	return value.Task.Revision, 0
 }
 
-func runReady(parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
+func (r Runner) runReady(parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
 	limit := 50
 	if n, _ := parsed.payload["limit"].(int); n > 0 && n <= 200 {
 		limit = n
@@ -164,7 +161,7 @@ func runReady(parsed request, caller Caller, jsonOut bool, stdout, stderr io.Wri
 	for {
 		raw, err := caller.Call("GET", "/api/tasks", readyQuery)
 		if err != nil {
-			return operatorError(err, stderr)
+			return r.operatorErrorFor(err, "", stderr)
 		}
 		var page struct {
 			Tasks      []json.RawMessage `json:"tasks"`
@@ -206,19 +203,16 @@ func runReady(parsed request, caller Caller, jsonOut bool, stdout, stderr io.Wri
 	return printResult(parsed, result, jsonOut, stdout, stderr)
 }
 
-func operatorError(err error, stderr io.Writer) int { return operatorErrorFor(err, "", stderr) }
-
-// operatorErrorFor is operatorError for a command on task key, so a
-// workflow_managed refusal can name the exact advance command.
-func operatorErrorFor(err error, key string, stderr io.Writer) int {
-	if client.IsDaemonDown(err) {
+func (r Runner) operatorErrorFor(err error, key string, stderr io.Writer) int {
+	if r.IsDaemonDown(err) {
 		fmt.Fprintln(stderr, "tariboyd is not running (start it with: tariboyd)")
 		return 2
 	}
 	fmt.Fprintf(stderr, "error: %v\n", err)
-	var apiErr *client.APIError
+	var apiErr apiError
 	if errors.As(err, &apiErr) {
-		printWorkflowManagedHint(apiErr, key, stderr)
+		code, _, details := apiErr.APIErrorDetails()
+		printWorkflowManagedHint(code, details, key, stderr)
 	}
 	return 1
 }
@@ -229,29 +223,30 @@ func isOperatorCommand(args []string) bool {
 
 var operatorRoots = map[string]bool{"queue": true, "events": true, "principals": true, "activity": true}
 
-func runOperatorCommand(ctx context.Context, args []string, m mode, stdout, stderr io.Writer) int {
+func (r Runner) runOperatorCommand(ctx context.Context, args []string, m mode, stdout, stderr io.Writer) int {
 	socket, err := m.socket()
 	if err != nil {
 		fmt.Fprintf(stderr, "tariboy-tasks: %v\n", err)
 		return 2
 	}
-	reg, err := taskOperatorRegistry()
+	reg, err := r.taskOperatorRegistry()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	return cli.Run(ctx, reg, args, newCaller(socket), nil, stdout, stderr)
+	return reg.Run(ctx, args, r.NewCaller(socket), stdout, stderr)
 }
 
-func runHelpJSON(_ context.Context, stdout, stderr io.Writer) int {
-	reg, err := taskOperatorRegistry()
+func (r Runner) runHelpJSON(stdout, stderr io.Writer) int {
+	reg, err := r.taskOperatorRegistry()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	tree := reg.Tree()
-	entries := taskHelpEntries(reg)
-	for _, command := range reg.Commands() {
+	commands := reg.Commands()
+	entries := taskHelpEntries(commands)
+	for _, command := range commands {
 		node := tree
 		for _, part := range strings.Split(command.Path, ".") {
 			node = node[part].(map[string]any)
@@ -307,31 +302,6 @@ func insertSharedHelp(tree map[string]any, path []string, flags map[string]bool,
 // the commands of the tasks module under queue, events, principals and
 // activity, without the "tasks." prefix. Only their definitions are used: a
 // command is sent to its HTTP route, never run in process.
-func taskOperatorRegistry() (*registry.Registry, error) {
-	reg := registry.New()
-	groups := map[string]bool{}
-	commands, err := gateway.CommandsOf(tasksmodule.Name, tasksmodule.Commands(version.Version))
-	if err != nil {
-		return nil, err
-	}
-	for _, command := range commands {
-		command.Path = strings.TrimPrefix(command.Path, "tasks.")
-		if !operatorRoots[strings.Split(command.Path, ".")[0]] {
-			continue
-		}
-		command.CLIHidden = false
-		if err := reg.Register(command); err != nil {
-			return nil, err
-		}
-		parts := strings.Split(command.Path, ".")
-		for i := 1; i < len(parts); i++ {
-			groups[strings.Join(parts[:i], ".")] = true
-		}
-	}
-	for group := range groups {
-		if err := reg.RegisterGroup(group, helpGroups[group]); err != nil {
-			return nil, err
-		}
-	}
-	return reg, nil
+func (r Runner) taskOperatorRegistry() (modkit.CLICommands, error) {
+	return r.Commands(tasksmodule.Name, tasksmodule.Commands(version.Version), operatorRoots, helpGroups)
 }
