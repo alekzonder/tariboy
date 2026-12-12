@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -300,6 +302,54 @@ func period() Filter {
 	return Filter{Since: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}
 }
 
+func TestReportReadsPeriodThenTasksThenLifetime(t *testing.T) {
+	t.Parallel()
+	var st *store.Store
+	r := newFixture(t, func(s *store.Store) { st = s })
+	provider := r.snapshots
+	f := period()
+	calls := 0
+	r.snapshots = metricsSnapshotFunc(func(ctx context.Context, req taskproto.MetricsSnapshotRequest) (taskproto.MetricsSnapshotResponse, error) {
+		calls++
+		if req.Key != "" || req.Since != store.FormatTime(f.Since) || req.Until != store.FormatTime(f.Until) ||
+			!slices.Equal(req.TaskKeys, []string{"DEV-1", "DEV-2", "DEV-3", "OLD-7"}) {
+			t.Fatalf("report snapshot request = %+v", req)
+		}
+		if inUse := r.db.Stats().InUse; inUse != 0 {
+			t.Fatalf("Tasks invoked with %d core connections in use", inUse)
+		}
+		exec(t, st, `UPDATE tasks SET status = 'done', completed_at = ? WHERE id = 4`, ts(5, 3, 0))
+		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-4', 4, ?)`, ts(5, 3, 0))
+		snapshot, err := provider.MetricsSnapshot(ctx, req)
+		if err != nil {
+			return taskproto.MetricsSnapshotResponse{}, err
+		}
+		// Only C can see these writes. OLD-4 was absent from the period keys.
+		exec(t, st, `UPDATE tasks SET status = 'cancelled' WHERE id = 4`)
+		exec(t, st, `UPDATE iterations SET image_version = '9.0.0' WHERE id = 'it-x'`)
+		exec(t, st, `INSERT INTO ai_requests(id, ts, agent, iteration, input_tokens, status, task_id)
+			VALUES ('late-ai', ?, 'alice', 'late-it', 11, 'ok', 'OLD-4')`, ts(5, 3, 0))
+		exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'late-score', ?, 'OLD-4')`, ts(5, 3, 0))
+		exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
+		return snapshot, nil
+	})
+	rep, err := r.Report(t.Context(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || rep.Total.Usage.Iterations != 6 || rep.Total.Usage.Tokens.Input != 436 {
+		t.Fatalf("Tasks calls = %d, period usage = %+v", calls, rep.Total.Usage)
+	}
+	if got := rep.Total.Tasks; got.Done != 3 || got.Sum.Iterations != 5 || got.Sum.Tokens.Input != 441 ||
+		got.Quality.Role != (MetricsAxisScore{Avg: 80, Min: 70, Count: 2}) {
+		t.Fatalf("lifetime task data = %+v", got)
+	}
+	v2 := findSlice(t, rep.Images, "developer", "2.0.0")
+	if v2.Usage.Iterations != 2 || v2.Tasks.Mixed != 1 {
+		t.Fatalf("retained iteration split across image versions: %+v", rep.Images)
+	}
+}
+
 func TestReportTotalsAndSlices(t *testing.T) {
 	t.Parallel()
 	rep, err := newFixture(t).Report(context.Background(), period())
@@ -344,6 +394,21 @@ func TestReportTotalsAndSlices(t *testing.T) {
 	if alice.Usage.Iterations != 3 || !near(alice.Usage.CostUSD, 0.8) || alice.Tasks.Done != 2 ||
 		bob.Usage.Iterations != 2 || bob.Tasks.Done != 1 || carol.Usage.Iterations != 1 || carol.Tasks.Done != 0 {
 		t.Fatalf("agents = %+v", rep.Agents)
+	}
+}
+
+func TestReportPrefersCurrentKeyToAlias(t *testing.T) {
+	t.Parallel()
+	r := newFixture(t, func(st *store.Store) {
+		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
+	})
+	rep, err := r.Report(t.Context(), period())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := findSlice(t, rep.Workflows, "development", "0.10.1")
+	if s.Usage.Iterations != 1 || s.Usage.Tokens.Input != 5 {
+		t.Fatalf("current key workflow = %+v", s)
 	}
 }
 

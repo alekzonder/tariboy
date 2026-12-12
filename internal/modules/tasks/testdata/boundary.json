@@ -51,12 +51,6 @@
     "internal/maintenance/maintenance.go : task_notification_outbox",
     "internal/maintenance/maintenance.go : task_relations",
     "internal/maintenance/maintenance.go : task_waiting_for",
-    "internal/maintenance/maintenance.go : tasks",
-    "internal/metrics/load.go : task_events",
-    "internal/metrics/load.go : task_key_aliases",
-    "internal/metrics/load.go : task_status_visits",
-    "internal/metrics/load.go : task_waiting_for",
-    "internal/metrics/load.go : task_workflow_images",
-    "internal/metrics/load.go : tasks"
+    "internal/maintenance/maintenance.go : tasks"
   ]
 }
