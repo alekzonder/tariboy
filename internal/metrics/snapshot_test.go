@@ -30,7 +30,11 @@ func TestTaskMetricsReadsSnapshotBeforeCore(t *testing.T) {
 			t.Fatalf("snapshot still running with %d core connections in use", inUse)
 		}
 		return taskproto.MetricsSnapshotResponse{
-			Tasks: []taskproto.MetricsTaskSnapshot{{ID: 1, Key: "DEV-1"}}, Workflows: []taskproto.MetricsWorkflowVersion{},
+			Tasks: []taskproto.MetricsTaskSnapshot{{
+				ID: 1, Key: "DEV-1", Aliases: []string{},
+				Visits: []taskproto.MetricsVisit{}, Changes: []taskproto.MetricsStatusChange{},
+			}},
+			Workflows: []taskproto.MetricsWorkflowVersion{},
 		}, nil
 	})
 	m, err := New(db, snapshot, nil).Task(t.Context(), " DEV-1 ")

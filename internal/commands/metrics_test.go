@@ -57,15 +57,20 @@ func fmtTime(t time.Time) string { return t.Format("2006-01-02T15:04:05.00000000
 func TestMetricsTaskCommand(t *testing.T) {
 	t.Parallel()
 	c := metricsFixture(t)
-	res, err := h(t, "metrics.task")(c, registry.Params{"key": "DEV-1"})
-	if err != nil {
+	if _, err := c.Store.DB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-1', 1, ?)`, fmtTime(time.Now().UTC())); err != nil {
 		t.Fatal(err)
 	}
-	m := res.(metrics.TaskMetrics)
-	if m.LeadTimeS.Value != 5400 || m.Usage.Iterations != 1 || m.Usage.CostUSD != 0.25 {
-		t.Fatalf("metrics = %+v", m)
+	for _, key := range []string{"DEV-1", "OLD-1"} {
+		res, err := h(t, "metrics.task")(c, registry.Params{"key": key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := res.(metrics.TaskMetrics)
+		if m.Key != "DEV-1" || m.LeadTimeS.Value != 5400 || m.Usage.Iterations != 1 || m.Usage.CostUSD != 0.25 {
+			t.Fatalf("%s: metrics = %+v", key, m)
+		}
 	}
-	_, err = h(t, "metrics.task")(c, registry.Params{"key": "DEV-9"})
+	_, err := h(t, "metrics.task")(c, registry.Params{"key": "DEV-9"})
 	if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != 404 || code != "not_found" {
 		t.Fatalf("unknown task: %v", err)
 	}
@@ -85,6 +90,14 @@ func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
 		{"null tasks", `{"ok":true,"result":{"tasks":null,"workflows":[]}}`, 500, "internal"},
 		{"missing workflows", `{"ok":true,"result":{"tasks":[]}}`, 500, "internal"},
 		{"multiple tasks", `{"ok":true,"result":{"tasks":[{},{}],"workflows":[]}}`, 500, "internal"},
+		{"empty task", `{"ok":true,"result":{"tasks":[{}],"workflows":[]}}`, 500, "internal"},
+		{"null task", `{"ok":true,"result":{"tasks":[null],"workflows":[]}}`, 500, "internal"},
+		{"missing task id", `{"ok":true,"result":{"tasks":[{"key":"DEV-1","aliases":[],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing task key", `{"ok":true,"result":{"tasks":[{"id":1,"aliases":["DEV-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing aliases", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"null visits", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","aliases":[],"visits":null,"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing changes", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","aliases":[],"visits":[]}],"workflows":[]}}`, 500, "internal"},
+		{"unrelated task", `{"ok":true,"result":{"tasks":[{"id":2,"key":"DEV-2","aliases":["Dev-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
 		{"empty snapshot", `{"ok":true,"result":{"tasks":[],"workflows":[]}}`, 404, "not_found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
