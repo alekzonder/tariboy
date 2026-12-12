@@ -4,8 +4,8 @@
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
 > [`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md).
-> The complete programme handoff, including absolute host paths and the Task 2
-> resume procedure, is
+> The historical programme handoff, including host paths and the earlier
+> pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
 
 **Goal:** finish stage 2 of the core/modules split: Native Tasks, Goal and
@@ -94,11 +94,10 @@ from the design in
   window and per-route degradation: metrics no longer has one cross-domain SQL
   snapshot, and assessment validation is no longer atomic with its insert.
 
-Expected boundary: core imports **16**, SQL **7**.
-
-Progress paused by user request after Task 1: `1540dfc5` implemented and
-independently approved the generic manifest/SDK service routes. Resume from
-Task 2 (`gateway.CallService`); no PR has been opened.
+PR 6a is implemented on `tasks-module-service-routes`. The final boundary is
+**21 family imports, 16 core imports and 7 SQL crossings**. All seven SQL
+crossings belong to nightly maintenance. After PR 6a merges, start PR 6b
+from fresh `origin/main`.
 
 ### 3. PR 6b — nightly maintenance and neutral Compose contracts
 
