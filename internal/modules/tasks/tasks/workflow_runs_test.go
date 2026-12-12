@@ -776,6 +776,9 @@ func TestRecoverScriptRunsToleratesARunItCannotInterrupt(t *testing.T) {
 		if state, result := requestRow(t, svc, broken, brokenRequest.ID); state != "failed" || !strings.Contains(result, "events are broken") {
 			t.Fatalf("broken request = %s %q", state, result)
 		}
+		if _, _, failures, _ := openVisit(t, svc, broken); failures != 1 {
+			t.Fatalf("fallback failures = %d", failures)
+		}
 		if state, _, _ := runState(t, svc, healthy, healthyRun.ID); state != "interrupted" {
 			t.Fatalf("healthy run = %s", state)
 		}
@@ -829,7 +832,7 @@ func TestForceInterruptReschedulesAWatchOfAnOpenVisit(t *testing.T) {
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("running = %#v, %v", runs, err)
 	}
-	if err := svc.forceInterruptRun(ctx, runs[0], errors.New("boom")); err != nil {
+	if err := svc.forceInterruptRun(ctx, runs[0], svc.clock(), errors.New("boom")); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _ := runState(t, svc, task, run.ID); state != "interrupted" {
@@ -853,7 +856,7 @@ func TestForceInterruptLeavesAClosedVisitUnscheduled(t *testing.T) {
 		t.Fatalf("running = %#v, %v", runs, err)
 	}
 	enter(t, svc, task.Key, "done", "merged")
-	if err := svc.forceInterruptRun(ctx, runs[0], errors.New("boom")); err != nil {
+	if err := svc.forceInterruptRun(ctx, runs[0], svc.clock(), errors.New("boom")); err != nil {
 		t.Fatal(err)
 	}
 	if n := scheduledVisits(t, svc, task); n != 0 {
@@ -1357,5 +1360,194 @@ func TestHoldersKeepReadAccessToTheirTask(t *testing.T) {
 	}
 	if _, err := svc.GetTask(ctx, stranger, task.Key); ErrorCode(err) != "not_found" {
 		t.Fatalf("stranger GetTask: %v", err)
+	}
+}
+
+func TestForceInterruptRunLeavesCompletedRunAlone(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []RunKind{RunKindCheck, RunKindWatch} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			svc, actor, task, _ := runFixture(t)
+			var run ScriptRun
+			verdict := VerdictPass
+			if kind == RunKindCheck {
+				_, run = advanceApprove(t, svc, actor, task)
+			} else {
+				task = enter(t, svc, task.Key, "merge", "approved")
+				run = scheduleWatch(t, svc, actor, task)
+				verdict = VerdictQuiet
+			}
+			if ok, err := svc.ClaimScriptRun(t.Context(), run.ID, svc.clock(), ""); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			runs, err := queryScriptRuns(t.Context(), svc.db, runningRunsWhere)
+			if err != nil || len(runs) != 1 {
+				t.Fatalf("running = %#v, %v", runs, err)
+			}
+			// A real completion wins between the first transaction and its fallback.
+			complete(t, svc, run.ID, RunCompletion{Verdict: verdict})
+			if err := svc.forceInterruptRun(t.Context(), runs[0], svc.clock(), errors.New("boom")); err != nil {
+				t.Fatal(err)
+			}
+			if kind == RunKindCheck {
+				if state := requestState(t, svc, task, run.RequestID); state != "pending" {
+					t.Fatalf("request for next check = %s", state)
+				}
+			} else if _, _, _, next := openVisit(t, svc, task); next != store.FormatTime(svc.clock().Add(5*time.Minute)) {
+				t.Fatalf("next watch after completion = %q", next)
+			}
+		})
+	}
+}
+
+func TestRecoverScriptRunAndRecoverSourceRunIsolatePeers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	def := runDefinition()
+	def.Statuses[0].Transitions[0].Checks = def.Statuses[1].Transitions[0].Checks
+	def.Statuses[0].Transitions[0].Requires = nil
+	def.Sources = sourceDefinition().Sources
+	def.Sources = append(def.Sources, workflowfile.Source{Name: "other", Script: sourceScript, Every: "2m"})
+	svc, actor, _ := engineFixtureWith(t, def)
+	started := svc.clock().Add(123 * time.Nanosecond)
+	finished := started.Add(time.Minute)
+	jobs := sourceJobs(t, svc, started)
+	liveSource := startSource(t, svc, jobs[0], started)
+	lostSource := startSource(t, svc, jobs[1], started)
+	newCheck := func(title string) (Task, ScriptRun) {
+		task := mustCreateDev(t, svc, actor, title)
+		if _, err := svc.Advance(ctx, AgentActor(strings.TrimPrefix(task.Assignee, "agent:")), task.Key, AdvanceInput{Outcome: "ready"}); err != nil {
+			t.Fatal(err)
+		}
+		return task, listRuns(t, svc, actor, task)[0]
+	}
+	lost, check := newCheck("lost")
+	live, peer := newCheck("live")
+	if check.ID != liveSource || peer.ID != lostSource {
+		t.Fatal("fixture requires overlapping script and source IDs")
+	}
+	newWatch := func(title string) (Task, ScriptRun) {
+		task := enter(t, svc, mustCreateDev(t, svc, actor, title).Key, "merge", "approved")
+		return task, scheduleWatch(t, svc, actor, task)
+	}
+	watched, watch := newWatch("lost watch")
+	_, liveWatch := newWatch("live watch")
+	pendingTask, pending := newWatch("pending")
+	for _, id := range []int64{check.ID, peer.ID, watch.ID, liveWatch.ID} {
+		if ok, err := svc.ClaimScriptRun(ctx, id, started, ""); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+	}
+
+	for _, id := range []int64{check.ID, watch.ID, pending.ID, 999} {
+		if err := svc.RecoverScriptRun(ctx, id, finished); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RecoverScriptRun(ctx, id, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []int64{lostSource, 999} {
+		if err := svc.RecoverSourceRun(ctx, id, finished); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.RecoverSourceRun(ctx, id, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running, err := svc.RunningScriptRuns(ctx)
+	if err != nil || len(running) != 2 || running[0].ID != peer.ID || running[1].ID != liveWatch.ID {
+		t.Fatalf("running scripts = %+v, %v", running, err)
+	}
+	if state := requestState(t, svc, live, peer.RequestID); state != "pending" {
+		t.Fatalf("live request = %s", state)
+	}
+	if state, _, _ := runState(t, svc, pendingTask, pending.ID); state != "pending" {
+		t.Fatalf("pending run = %s", state)
+	}
+	if n := countRows(t, svc, `SELECT COUNT(*) FROM task_transition_requests WHERE id = ? AND state = 'failed' AND finished_at = ?`, check.RequestID, store.FormatTime(finished)); n != 1 {
+		t.Fatal("lost request did not fail at the recorded finish time")
+	}
+	if _, _, failures, _ := openVisit(t, svc, lost); failures != 1 || countEvents(t, svc, lost, "workflow.transition_failed") != 1 {
+		t.Fatalf("interrupted check failures = %d", failures)
+	}
+	if _, _, _, next := openVisit(t, svc, watched); next != store.FormatTime(finished.Add(5*time.Minute)) {
+		t.Fatalf("next watch = %q", next)
+	}
+	for _, task := range []Task{lost, watched} {
+		if got := listRuns(t, svc, actor, task)[0]; got.State != RunStateInterrupted || got.FinishedAt != store.FormatTime(finished) {
+			t.Fatalf("interrupted run = %+v", got)
+		}
+	}
+	sources, err := svc.ListQueueSources(ctx, actor, "DEV")
+	if err != nil || len(sources) != 2 || sources[0].LastRun.State != RunStateRunning ||
+		sources[0].LastRun.StartedAt != store.FormatTime(started) || sources[1].Failures != 1 ||
+		sources[1].NextRunAt != store.FormatTime(finished.Add(2*time.Minute)) {
+		t.Fatalf("sources = %+v, %v", sources, err)
+	}
+	completeSource(t, svc, liveSource, SourceCompletion{Verdict: VerdictQuiet, FinishedAt: finished})
+	if err := svc.RecoverSourceRun(ctx, liveSource, time.Time{}); err != nil || storedSourceRunState(t, svc, liveSource) != "finished" {
+		t.Fatalf("recover finished source = %v", err)
+	}
+}
+
+func TestRecoverScriptRunRetriesAfterFailedFallback(t *testing.T) {
+	t.Parallel()
+	svc, actor, task, _ := runFixture(t)
+	request, run := advanceApprove(t, svc, actor, task)
+	if ok, err := svc.ClaimScriptRun(t.Context(), run.ID, svc.clock(), ""); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := svc.db.Exec(`CREATE TRIGGER broken_run BEFORE UPDATE ON task_script_runs
+		BEGIN SELECT RAISE(ABORT,'cannot write run'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RecoverScriptRun(t.Context(), run.ID, time.Time{}); err == nil {
+		t.Fatal("failed fallback must retry")
+	}
+	if state := requestState(t, svc, task, request.ID); state != "pending" {
+		t.Fatalf("request changed after failed write: %s", state)
+	}
+	if _, err := svc.db.Exec(`DROP TRIGGER broken_run`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RecoverScriptRun(t.Context(), run.ID, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listRuns(t, svc, actor, task)[0]; got.State != RunStateInterrupted || got.FinishedAt != svc.now() {
+		t.Fatalf("run after retry = %+v", got)
+	}
+}
+
+func TestRunningScriptRunsAfterHolderRemoval(t *testing.T) {
+	t.Parallel()
+	svc, actor, task, _ := runFixture(t)
+	_, first := advanceApprove(t, svc, actor, task)
+	complete(t, svc, first.ID, RunCompletion{Verdict: VerdictPass})
+	run := listRuns(t, svc, actor, task)[0]
+	start := svc.clock().Add(7 * time.Nanosecond)
+	if ok, err := svc.ClaimScriptRun(t.Context(), run.ID, start, ""); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	dropPoolMember(t, svc, run.Holder)
+	deleteAgent(t, svc, run.Holder)
+	forceRun(t, svc, run.ID, `cancel_requested=1`)
+	if err := svc.RecoverScriptRun(t.Context(), first.ID, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := svc.RunningScriptRuns(t.Context())
+	if err != nil || len(runs) != 1 || runs[0].WorkflowName != "development" || !runs[0].CancelRequested ||
+		runs[0].Holder != "reviewer-1" || runs[0].StartedAt != store.FormatTime(start) {
+		t.Fatalf("running = %+v, %v", runs, err)
+	}
+	raw, err := json.Marshal(runs[0])
+	if err != nil || strings.Contains(string(raw), "development") || strings.Contains(strings.ToLower(string(raw)), "cancel") {
+		t.Fatalf("run JSON = %s, %v", raw, err)
+	}
+	forceTask(t, svc, task, `workflow_digest='missing'`)
+	runs, err = svc.RunningScriptRuns(t.Context())
+	if err != nil || len(runs) != 1 || runs[0].ID != run.ID || runs[0].WorkflowName != "" {
+		t.Fatalf("without manifest = %+v, %v", runs, err)
 	}
 }

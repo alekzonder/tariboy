@@ -327,3 +327,62 @@ func TestCleanupExpiredPartialFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanupExpiredKeepsRunningScriptTreeUntilCompletionCommits(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"check", "watch"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			svc, db := cleanupService(t)
+			base := t.TempDir()
+			svc.SetRunBaseDir(base)
+			addTask(t, db, 1, nil, "cancelled", 120)
+			addTask(t, db, 2, 1, "cancelled", 120)
+			addWorkflowRows(t, db, 2)
+			addTask(t, db, 3, nil, "done", 100)
+			cleanupExec(t, db, `INSERT INTO task_relations(source_id,target_id,type,created_by,created_at)
+				VALUES (1,3,'related','user:c',?)`, cleanupTime(140))
+			cleanupExec(t, db, `INSERT INTO task_script_runs(id,task_id,visit_id,kind,script,run_as,state,cancel_requested,created_at,started_at)
+				SELECT 1,task_id,id,?,'test.sh','queue','running',1,?,? FROM task_status_visits WHERE task_id=2`,
+				kind, cleanupTime(130), cleanupTime(130))
+			dir := filepath.Join(base, "tasks", "T-c", "runs", "1")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "run.state")
+			if err := os.WriteFile(path, []byte("result"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			cleanupExec(t, db, `CREATE TRIGGER fail_completion BEFORE UPDATE ON task_script_runs
+				BEGIN SELECT RAISE(ABORT,'completion failed'); END`)
+			done := tasks.RunCompletion{Verdict: tasks.VerdictFailure, FinishedAt: cleanupNow}
+			if err := svc.CompleteScriptRun(t.Context(), 1, done); err == nil {
+				t.Fatal("completion committed")
+			}
+			if got, err := svc.CleanupExpired(t.Context(), cleanupCutoff); err != nil || got["tasks"] != 0 {
+				t.Fatalf("cleanup before retry = %v, %v", got, err)
+			}
+			if n := cleanupCount(t, db, `SELECT COUNT(*) FROM task_script_runs WHERE id=1 AND state='running'`); n != 1 {
+				t.Fatal("lost the running row")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "result" {
+				t.Fatalf("state before retry = %q, %v", data, err)
+			}
+
+			cleanupExec(t, db, `DROP TRIGGER fail_completion`)
+			if err := svc.CompleteScriptRun(t.Context(), 1, done); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := svc.CleanupExpired(t.Context(), cleanupCutoff); err != nil || got["tasks"] != 3 {
+				t.Fatalf("cleanup after retry = %v, %v", got, err)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("purged run state = %v", err)
+			}
+			if n := cleanupCount(t, db, `SELECT COUNT(*) FROM task_script_runs`); n != 0 {
+				t.Fatalf("runs after purge = %d", n)
+			}
+		})
+	}
+}

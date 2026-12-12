@@ -298,7 +298,7 @@ func TestScriptFailuresPauseAtTheLimit(t *testing.T) {
 		if ok, err := svc.ClaimScriptRun(context.Background(), run.ID, svc.clock(), "/runs/1/run.log"); err != nil || !ok {
 			t.Fatalf("claim = %v, %v", ok, err)
 		}
-		if err := svc.RecoverScriptRuns(context.Background()); err != nil {
+		if err := svc.RecoverScriptRun(context.Background(), run.ID, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		requirePaused(t, svc, task, "review")

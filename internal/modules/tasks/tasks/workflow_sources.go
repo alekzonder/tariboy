@@ -299,10 +299,28 @@ func (s *RunService) RunningSourceRuns(ctx context.Context) ([]SourceRun, error)
 // RecoverSourceRuns records every running source run as interrupted; the source
 // runs next after every, as after any finished run.
 func (s *RunService) RecoverSourceRuns(ctx context.Context) error {
+	runs, err := s.RunningSourceRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if err := s.RecoverSourceRun(ctx, run.ID, time.Time{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RecoverSourceRun interrupts one lost source, using the service clock only
+// when no recorded finish time is available.
+func (s *RunService) RecoverSourceRun(ctx context.Context, id int64, finishedAt time.Time) error {
+	if finishedAt.IsZero() {
+		finishedAt = s.clock()
+	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE task_queue_source_runs SET state = 'interrupted', finished_at = ?,
 			message = 'the daemon restarted during the run'
-		WHERE state = 'running'`, s.now())
+		WHERE id = ? AND state = 'running'`, modkit.FormatTime(finishedAt), id)
 	return err
 }
 

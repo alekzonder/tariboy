@@ -61,9 +61,8 @@ func (s *TaskService) CleanupExpired(ctx context.Context, cutoff time.Time) (map
 }
 
 // purgeTasks removes whole task trees whose every node is done or cancelled
-// before cutoff, together with the rows that reference them, and returns the
-// keys of the removed tasks. A tree related to a task that is not being
-// removed is kept.
+// before cutoff and has no running script. A tree related to a retained
+// task is kept. The returned keys identify the directories to remove.
 func purgeTasks(ctx context.Context, tx *sql.Tx, cutoff string) ([]string, error) {
 	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS purge_tasks(id INTEGER PRIMARY KEY, root INTEGER NOT NULL)`); err != nil {
 		return nil, err
@@ -77,7 +76,9 @@ func purgeTasks(ctx context.Context, tx *sql.Tx, cutoff string) ([]string, error
 		   UNION ALL SELECT t.id, tree.root FROM tasks t JOIN tree ON t.parent_id = tree.id)
 		 SELECT tree.id, tree.root FROM tree WHERE tree.root NOT IN (
 		   SELECT tree.root FROM tree JOIN tasks t ON t.id = tree.id
-		   WHERE t.status NOT IN ('done','cancelled') OR t.completed_at = '' OR t.completed_at >= ?)`, cutoff); err != nil {
+		   WHERE t.status NOT IN ('done','cancelled') OR t.completed_at = '' OR t.completed_at >= ?
+		      OR EXISTS (SELECT 1 FROM task_script_runs r WHERE r.task_id = t.id
+		                 AND r.state IN ('pending', 'running') AND r.state = 'running'))`, cutoff); err != nil {
 		return nil, err
 	}
 	// Drop trees linked to a kept task until stable: dropping one tree can
