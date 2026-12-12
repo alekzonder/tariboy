@@ -276,7 +276,11 @@ func (e *execution) judge(runCtx context.Context, cmd *exec.Cmd, killed bool) Re
 	var raw []byte
 	var resultErr error
 	if !e.res.TimedOut {
-		raw, resultErr = readResultFile(e.resultPath())
+		limit := MaxResultBytes
+		if e.spec.Kind == tasks.RunKindSource {
+			limit = MaxSourceResultBytes
+		}
+		raw, resultErr = readResultFile(e.resultPath(), limit)
 	}
 	e.res.Verdict = Classify(e.spec.Kind, e.res.ExitCode, e.res.TimedOut, raw, resultErr, e.spec.Declared)
 	return e.res
@@ -362,8 +366,8 @@ func writeOwnerFile(path string, data []byte) error {
 }
 
 // readResultFile reads the result a script wrote. A missing file is no result;
-// a symlink, a non-regular file, or one larger than MaxResultBytes is an error.
-func readResultFile(path string) ([]byte, error) {
+// a symlink, a non-regular file, or one larger than the limit is an error.
+func readResultFile(path string, limit int) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -379,12 +383,12 @@ func readResultFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("result file is not a regular file (%v)", info.Mode().Type())
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, MaxResultBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > MaxResultBytes {
-		return nil, fmt.Errorf("result file is larger than %d bytes", MaxResultBytes)
+	if len(raw) > limit {
+		return nil, fmt.Errorf("result file is larger than %d bytes", limit)
 	}
 	return raw, nil
 }
