@@ -81,16 +81,24 @@ func TestWorkflowBuildLifecycle(t *testing.T) {
 	}
 }
 
-func workflowRequest(ctx context.Context, h http.Handler, method, path, body string) <-chan *httptest.ResponseRecorder {
+func startWorkflowBuild(t *testing.T, ctx context.Context, h http.Handler, milestone <-chan struct{}) <-chan *httptest.ResponseRecorder {
+	t.Helper()
 	out := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
+		req := httptest.NewRequestWithContext(ctx, "POST", "/commands/workflow.build", strings.NewReader(waitingBuild))
 		req.Header.Set(modproto.HeaderCaller, "operator")
 		req.Header.Set(modproto.HeaderPrincipal, "user:customer")
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, req)
 		out <- rr
 	}()
+	select {
+	case <-milestone:
+	case rr := <-out:
+		t.Fatalf("build returned before milestone: %d %s", rr.Code, rr.Body)
+	case <-time.After(5 * time.Second):
+		t.Fatal("build did not reach milestone")
+	}
 	return out
 }
 
@@ -98,13 +106,15 @@ const waitingBuild = `{"params":{"wait":true,"source":"team/flow"}}`
 
 func TestWorkflowBuildLifecycleDisconnect(t *testing.T) {
 	t.Parallel()
-	opened, release := make(chan struct{}), make(chan struct{})
+	opened := make(chan struct{})
+	hold, release := context.WithCancel(t.Context())
+	defer release()
 	f := newWorkflowFixture(t, nil, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/workflow-source") {
 				close(opened)
 				select {
-				case <-release:
+				case <-hold.Done():
 				case <-r.Context().Done():
 					return
 				}
@@ -114,15 +124,14 @@ func TestWorkflowBuildLifecycleDisconnect(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	reply := workflowRequest(ctx, f.Handler, "POST", "/commands/workflow.build", waitingBuild)
-	<-opened
+	reply := startWorkflowBuild(t, ctx, f.Handler, opened)
 	cancel()
 	select {
 	case <-reply:
 	case <-time.After(5 * time.Second):
 		t.Fatal("waiter did not leave")
 	}
-	close(release)
+	release()
 	rec := f.completed(t, 1)
 	if rec.Status != "succeeded" || rec.Title != "workflow build team/flow" || len(rec.Params) != 1 || rec.Params["source"] != "team/flow" {
 		t.Fatal(rec)
@@ -231,8 +240,7 @@ func TestWorkflowBuildShutdown(t *testing.T) {
 				next.ServeHTTP(w, r)
 			})
 		})
-		reply := workflowRequest(t.Context(), f.Handler, "POST", "/commands/workflow.build", waitingBuild)
-		<-entered
+		reply := startWorkflowBuild(t, t.Context(), f.Handler, entered)
 		var group sync.WaitGroup
 		for range 8 {
 			group.Go(func() { call(t, f.Handler, "user:customer", "workflow.build", map[string]any{"path": f.dir}) })
@@ -327,8 +335,7 @@ func TestWorkflowBuildShutdownRevoke(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	})
-	reply := workflowRequest(t.Context(), f.Handler, "POST", "/commands/workflow.build", waitingBuild)
-	<-entered
+	reply := startWorkflowBuild(t, t.Context(), f.Handler, entered)
 	f.revoke()
 	select {
 	case <-released:

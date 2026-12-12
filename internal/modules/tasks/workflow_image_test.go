@@ -223,14 +223,16 @@ func TestWorkflowCommandsStoreLease(t *testing.T) {
 	})
 	t.Run("hold through tag lookup", func(t *testing.T) {
 		t.Parallel()
-		finalLog, release := make(chan struct{}), make(chan struct{})
+		finalLog := make(chan struct{})
+		hold, release := context.WithCancel(t.Context())
+		defer release()
 		f := newWorkflowFixture(t, nil, func(next http.Handler) http.Handler {
 			var lines atomic.Int32
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/log") && lines.Add(1) == 3 {
 					close(finalLog)
 					select {
-					case <-release:
+					case <-hold.Done():
 					case <-r.Context().Done():
 						return
 					}
@@ -238,15 +240,14 @@ func TestWorkflowCommandsStoreLease(t *testing.T) {
 				next.ServeHTTP(w, r)
 			})
 		})
-		reply := workflowRequest(t.Context(), f.Handler, "POST", "/commands/workflow.build", waitingBuild)
-		<-finalLog
+		reply := startWorkflowBuild(t, t.Context(), f.Handler, finalLog)
 		refreshed := make(chan error, 1)
 		go func() { _, err := f.catalog.Refresh(t.Context(), "team"); refreshed <- err }()
 		_, unlock, err := f.catalog.PrepareWorkflowBuildContext(t.Context(), "team/flow", 20*time.Millisecond)
 		if err == nil {
 			unlock()
 		}
-		close(release)
+		release()
 		if err != stores.ErrCatalogBusy {
 			t.Fatalf("catalog available before publication log: %v", err)
 		}
