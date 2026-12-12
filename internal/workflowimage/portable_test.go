@@ -185,17 +185,17 @@ func TestVerifyArchiveParity(t *testing.T) {
 
 	dst, _ := newRegistry(t)
 	// These cases share the staging directory and destination registry.
-	reject := func(name string, data []byte, want error, detail string) {
+	reject := func(name string, data []byte, want error, detail, wantCode string) {
 		t.Run(name, func(t *testing.T) {
 			check := func(err error) {
 				t.Helper()
 				if !errors.Is(err, want) || !strings.Contains(err.Error(), detail) {
 					t.Fatalf("error = %v, want %v containing %q", err, want, detail)
 				}
-				if name == "lost executable" {
+				if wantCode != "" {
 					var invalid *InvalidError
-					if !errors.As(err, &invalid) || len(invalid.Errors) == 0 || invalid.Errors[0].Code != "script_not_executable" {
-						t.Fatalf("InvalidError = %+v", invalid)
+					if !errors.As(err, &invalid) || len(invalid.Errors) == 0 || invalid.Errors[0].Code != wantCode {
+						t.Fatalf("InvalidError = %+v, want code %q", invalid, wantCode)
 					}
 				}
 				checkEmpty(t)
@@ -222,26 +222,26 @@ func TestVerifyArchiveParity(t *testing.T) {
 	}
 	bad := meta
 	bad.Digest = strings.Repeat("0", 64)
-	reject("false digest", pack("workflow-image", bad), ErrDigestMismatch, m.Digest)
+	reject("false digest", pack("workflow-image", bad), ErrDigestMismatch, m.Digest, "")
 	bad = meta
 	bad.Executable = nil
-	reject("lost executable", pack("workflow-image", bad), ErrInvalid, "check.sh")
+	reject("lost executable", pack("workflow-image", bad), ErrInvalid, "check.sh", "script_not_executable")
 	bad.Executable = []string{"absent.sh"}
-	reject("unlisted executable", pack("workflow-image", bad), ErrBadArchive, "absent.sh")
-	reject("wrong kind", pack("image-artifact", meta), ErrBadArchive, "archive kind")
+	reject("unlisted executable", pack("workflow-image", bad), ErrBadArchive, "absent.sh", "")
+	reject("wrong kind", pack("image-artifact", meta), ErrBadArchive, "archive kind", "")
 	unknown := struct {
 		archiveMetadata
 		Extra bool
 	}{meta, true}
-	reject("unknown metadata field", pack("workflow-image", unknown), ErrBadArchive, "invalid metadata")
+	reject("unknown metadata field", pack("workflow-image", unknown), ErrBadArchive, "invalid metadata", "")
 	extra := func(path, content string) FileEntry {
 		put(t, src.Dir, path, content, 0o600)
 		return FileEntry{Path: path, Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(content)))}
 	}
-	reject("invalid role", pack("workflow-image", meta, extra("ROLE.md", "\xff")), ErrInvalid, "ROLE.md")
-	reject("oversize", pack("workflow-image", meta, extra("big.bin", strings.Repeat("a", (4<<20)+1))), ErrInvalid, "big.bin")
-	reject("traversal", unsafeArchive(t, tar.Header{Name: "../outside", Typeflag: tar.TypeReg}), ErrBadArchive, "invalid path")
-	reject("symlink", unsafeArchive(t, tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "target"}), ErrBadArchive, "unsupported entry type")
+	reject("invalid role", pack("workflow-image", meta, extra("ROLE.md", "\xff")), ErrInvalid, "ROLE.md", "")
+	reject("oversize", pack("workflow-image", meta, extra("big.bin", strings.Repeat("a", (4<<20)+1))), ErrInvalid, "big.bin", "")
+	reject("traversal", unsafeArchive(t, tar.Header{Name: "../outside", Typeflag: tar.TypeReg}), ErrBadArchive, "invalid path", "")
+	reject("symlink", unsafeArchive(t, tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "target"}), ErrBadArchive, "unsupported entry type", "")
 }
 
 func unsafeArchive(t *testing.T, header tar.Header) []byte {
