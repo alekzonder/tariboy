@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,7 +166,10 @@ func environmentFailure() error {
 // distinguishes completion from an early successful exit.
 const dumpExports = `set +x
 set -ef
-[[ -p /dev/fd/3 && /dev/fd/3 -ef /dev/fd/4 ]]
+[[ -p /dev/fd/3 ]]
+builtin printf '\0' >&3
+( IFS= builtin read -r -t 2 -u 4 && [[ $REPLY == ok ]] )
+IFS=$'\n'
 set -- $(builtin compgen -e)
 (( $# > 0 ))
 while (( $# )); do
@@ -207,17 +211,21 @@ func agentShellEnv(parent context.Context, baseDir, agentScript, cwd string, env
 	}
 	ctx, cancel := context.WithTimeout(parent, shellEnvTimeout)
 	defer cancel()
-	// Reserve the os/exec-managed pipe and a reference to it before Bash
-	// can run BASH_ENV. WaitDelay covers inherited descriptors. A profile
-	// can use either descriptor for its own files inside the source.
+	// Reserve the dump and acknowledgement pipes before Bash runs BASH_ENV.
+	// Keep stdin disconnected and let each profile use its own descriptors.
 	prelude := strings.Replace(agentShellPrelude, `source "$script"`, `source "$script" 3>&- 4>&-`, 1)
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec "$@" 3>&1 4>&1 >/dev/null`, "tariboy-shell",
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `exec "$@" 3>&1 4<&0 >/dev/null </dev/null`, "tariboy-shell",
 		bash, "-c", prelude, "tariboy-agent-shell", global, agentScript, bash, "-c", dumpExports)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	out := &environmentDump{limit: limit + 1}
+	ack, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, environmentFailure()
+	}
+	defer ack.Close()
+	out := &environmentDump{ack: ack, limit: limit + 1}
 	cmd.Stdout = out
 	err = cmd.Run()
 	if err := parent.Err(); err != nil {
@@ -230,11 +238,22 @@ func agentShellEnv(parent context.Context, baseDir, agentScript, cwd string, env
 }
 
 type environmentDump struct {
+	ack   io.Writer
 	buf   strings.Builder
 	limit int
 }
 
 func (d *environmentDump) Write(p []byte) (int, error) {
+	// A startup logger can redirect both descriptors. Only the parent
+	// receiving the initial NUL on the actual dump pipe can authorize output.
+	if d.ack != nil {
+		if len(p) != 1 || p[0] != 0 {
+			return 0, environmentFailure()
+		}
+		_, err := io.WriteString(d.ack, "ok\n")
+		d.ack = nil
+		return 1, err
+	}
 	if len(p) > d.limit-d.buf.Len() {
 		return 0, environmentFailure()
 	}

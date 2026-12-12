@@ -337,3 +337,37 @@ func TestWorkflowShellDumpIsPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowShellStartupRedirection(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "global-agent-shell.sh"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	startup := filepath.Join(dir, "startup")
+	// One logger for each Bash invocation. Wait for both to drain before checking.
+	script := `exec 3> >(cat >>debug; printf x >>done) 4>&3`
+	if err := os.WriteFile(startup, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"PATH=/usr/bin:/bin", "BASH_ENV=" + startup, "SYNTHETIC=fixture"}
+	env, err := agentShellEnv(t.Context(), dir, "", dir, base)
+	checkSetupFailure(t, env, err)
+	if !testutil.WaitFor(3*time.Second, func() bool {
+		info, err := os.Stat(filepath.Join(dir, "done"))
+		return err == nil && info.Size() == 2
+	}) {
+		t.Fatal("startup loggers did not finish")
+	}
+	if log, err := os.ReadFile(filepath.Join(dir, "debug")); err != nil || strings.Contains(string(log), "fixture") {
+		t.Error("startup logger received the dump")
+	}
+
+	if err := os.WriteFile(startup, []byte("IFS=' '"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env, err = agentShellEnv(t.Context(), dir, "", dir, base)
+	if err != nil || !slices.Contains(env, "SYNTHETIC=fixture") {
+		t.Error("startup IFS corrupted the dump")
+	}
+}
