@@ -20,7 +20,7 @@ func newImportStore(t *testing.T) *Store {
 
 // legacyFixture sets one script, two runs and two outbox rows on the fake core,
 // shaped like the daemon's rows: quiet_exit is a column the module lacks,
-// NULLs are nil, numbers are float64 after the JSON round trip.
+// NULLs are nil, numbers are json.Number after the JSON round trip.
 func legacyFixture(t *testing.T, core *fakeCore) {
 	t.Helper()
 	core.setRows(t, "scripts", []map[string]any{{
@@ -268,7 +268,7 @@ func TestImportLegacyIntegerConversion(t *testing.T) {
 		"id": "s", "agent": "a", "name": "n", "description": "d", "command": "c", "mode": "once",
 		"state": "active", "created_at": "t",
 	}})
-	const bigPID = 9007199254740991 // 2^53-1, the largest exact float64 integer
+	const bigPID = 9007199254740993 // 2^53+1 rounds down in float64
 	core.setRows(t, "script_runs", []map[string]any{{
 		"id": "r", "script_id": "s", "agent": "a", "status": "running", "created_at": "t", "pid": bigPID, "cancel_requested": 1,
 	}})

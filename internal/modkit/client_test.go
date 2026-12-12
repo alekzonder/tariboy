@@ -2,6 +2,7 @@ package modkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -523,4 +524,72 @@ func TestClientSetIterationFocus(t *testing.T) {
 	if q := <-got; q != want {
 		t.Fatalf("request = %s; want %s", q, want)
 	}
+}
+
+func TestClientHandoverNumbers(t *testing.T) {
+	t.Parallel()
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("after") != "0" || q.Get("include_sequence") != "1" {
+			t.Errorf("first page query = %s", r.URL.RawQuery)
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"rows":[{"id":9007199254740993,"fraction":-1.25,"text":"123","missing":null}],"next":9007199254740993,"sequence":9007199254740993}}`)
+	}))
+	page, err := NewClient(sock, "t").Handover(t.Context(), "scripts", 0, 1)
+	want := []map[string]any{{"id": json.Number("9007199254740993"), "fraction": json.Number("-1.25"), "text": "123", "missing": nil}}
+	if err != nil || !reflect.DeepEqual(page.Rows, want) || page.Next != 9007199254740993 || page.Sequence == nil || *page.Sequence != 9007199254740993 {
+		t.Fatalf("page = %#v, %v", page, err)
+	}
+}
+
+func TestClientHandoverResult(t *testing.T) {
+	t.Parallel()
+	fetch := func(t *testing.T, status int, body string) (modproto.HandoverResponse, error) {
+		t.Helper()
+		sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}))
+		return NewClient(sock, "t").Handover(t.Context(), "scripts", 0, 1)
+	}
+	empty := []map[string]any{}
+	zero := int64(0)
+	for _, tc := range []struct {
+		name, body string
+		want       modproto.HandoverResponse
+	}{
+		{"old core", `{"ok":true,"result":{"rows":[{"id":"a"}],"next":1}}`, modproto.HandoverResponse{Rows: []map[string]any{{"id": "a"}}, Next: 1}},
+		{"zero", `{"ok":true,"result":{"rows":[],"sequence":0}}`, modproto.HandoverResponse{Rows: empty, Sequence: &zero}},
+		{"done", `{"ok":true,"result":{"rows":[],"done":true,"next":0,"more":false}}`, modproto.HandoverResponse{Rows: empty, Done: true}},
+		{"empty", `{"ok":true,"result":{"rows":[]}}`, modproto.HandoverResponse{Rows: empty}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := fetch(t, http.StatusOK, tc.body)
+			if err != nil || !reflect.DeepEqual(page, tc.want) {
+				t.Fatalf("page = %#v, %v", page, err)
+			}
+		})
+	}
+	for name, body := range map[string]string{
+		"missing result": `{"ok":true}`,
+		"null result":    `{"ok":true,"result":null}`,
+		"missing rows":   `{"ok":true,"result":{"next":42}}`,
+		"null rows":      `{"ok":true,"result":{"rows":null,"done":true}}`,
+		"object rows":    `{"ok":true,"result":{"rows":{"id":"sentinel"}}}`,
+		"bad sequence":   `{"ok":true,"result":{"rows":[{"id":"sentinel"}],"sequence":"sentinel"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			page, err := fetch(t, http.StatusOK, body)
+			if err == nil || strings.Contains(err.Error(), "sentinel") || !reflect.DeepEqual(page, modproto.HandoverResponse{}) {
+				t.Fatal("expected a zero page and an error without payload data")
+			}
+		})
+	}
+	t.Run("forbidden", func(t *testing.T) {
+		_, err := fetch(t, http.StatusForbidden, `{"ok":false,"error":{"code":"forbidden","message":"denied"}}`)
+		var ce *CoreError
+		if !errors.As(err, &ce) || ce.Status != http.StatusForbidden || ce.Code != "forbidden" {
+			t.Fatalf("err = %#v", err)
+		}
+	})
 }

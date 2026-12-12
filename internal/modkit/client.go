@@ -382,14 +382,25 @@ func (c *Client) Events(ctx context.Context, after int64, types []string, wait t
 	return out.Events, err
 }
 
-// Handover implements Core.
+// Handover returns numeric cells as json.Number to preserve SQLite integers.
 func (c *Client) Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
 	q := url.Values{}
 	q.Set("after", strconv.FormatInt(after, 10))
 	q.Set("limit", strconv.Itoa(limit))
+	if after == 0 {
+		q.Set("include_sequence", "1")
+	}
+	var raw json.RawMessage
+	if err := c.do(ctx, callTimeout, http.MethodGet, "handover/"+url.PathEscape(table)+"?"+q.Encode(), nil, &raw); err != nil {
+		return modproto.HandoverResponse{}, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var out modproto.HandoverResponse
-	err := c.do(ctx, callTimeout, http.MethodGet, "handover/"+url.PathEscape(table)+"?"+q.Encode(), nil, &out)
-	return out, err
+	if err := dec.Decode(&out); err != nil || out.Rows == nil {
+		return modproto.HandoverResponse{}, errors.New("invalid handover page")
+	}
+	return out, nil
 }
 
 // HandoverDone implements Core.

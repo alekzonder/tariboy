@@ -1507,7 +1507,16 @@ advance the cursor.
 
 The default `include_sequence=0` skips the lookup and omits the field.
 Values other than 0 and 1 return `400 bad_request`. Later pages and completed
-handovers always omit `sequence`. Older cores may omit it even when requested.
+handovers always omit `sequence`.
+
+The Go SDK's `modkit.Client.Handover` requests the counter only for
+`after=0`. Older cores ignore the option, leaving `Sequence` nil. A
+non-nil pointer to zero means the core returned zero. Scripts can import
+without the counter.
+
+The SDK decodes numeric cells as `json.Number` to preserve 64-bit integers.
+An empty `rows` array is valid. If `result` or `rows` is missing or null,
+the client returns an error without exposing page data.
 
 The legacy tables have a text primary key, so their `rowid` is not a stable
 column: SQLite permits a `VACUUM` to renumber it. A page with `after=0`

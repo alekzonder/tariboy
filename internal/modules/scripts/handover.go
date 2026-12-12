@@ -33,9 +33,8 @@ const handoverMetaPrefix = "handover:"
 // pass is rolled back and the table is read again from the first page, at
 // most handoverPasses times.
 //
-// The core answers with JSON decoded by modkit.Client into float64 numbers, so
-// an integer above 2^53 is rejected rather than rounded; the script tables
-// hold only small integers (text ids, pids, exit codes, counters).
+// modkit.Client preserves numeric cells as json.Number so toInt can check
+// the full int64 range before insertion.
 func (s *Store) ImportLegacy(ctx context.Context, core modkit.Core, opts ImportOptions) error {
 	log := opts.Log
 	if log == nil {
