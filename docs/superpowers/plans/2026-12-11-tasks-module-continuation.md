@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr6b-maintenance-compose.md`](2026-12-12-tasks-module-pr6b-maintenance-compose.md).
+> [`2026-12-12-tasks-module-pr6c1-operations.md`](2026-12-12-tasks-module-pr6c1-operations.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -28,10 +28,11 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 1, 2, 3, 4a and 4b are merged: #377, #378, #379, #380 and #381.
 - Tasks PR 5 is merged as #382; its rebase-merge is `86ea6bb0`.
 - Tasks PR 6a is merged as [#383](https://github.com/alekzonder/tariboy/pull/383).
-- The current base is `c9c8f6d4`, with 21 family imports, 16 core imports and
-  7 SQL crossings.
+- Tasks PR 6b is merged as [#384](https://github.com/alekzonder/tariboy/pull/384).
+- The current base is `cac7e642`, with 19 family imports, 11 core imports and
+  no SQL crossings.
 
-PR 6b is on `tasks-module-maintenance-compose`.
+PR 6c.1 is on `tasks-module-operations`.
 
 ## Programme rules
 
@@ -101,7 +102,7 @@ crossings belong to nightly maintenance.
 
 ### 3. PR 6b — nightly maintenance and neutral Compose contracts
 
-The branch implements the [PR 6b plan](2026-12-12-tasks-module-pr6b-maintenance-compose.md)
+Merged as #384 from the [PR 6b plan](2026-12-12-tasks-module-pr6b-maintenance-compose.md)
 and [design](../specs/2026-12-12-tasks-module-pr6b-maintenance-compose-design.md).
 
 - After backup, snapshots and iteration pruning, the core dispatches
@@ -117,19 +118,39 @@ and [design](../specs/2026-12-12-tasks-module-pr6b-maintenance-compose-design.md
   Store source resolution remains in PR 6c.
 
 The boundary tests measure **19 family imports, 11 core imports and 0 SQL
-crossings** on this branch. `TestContractDependencies` also checks the
+crossings** after PR 6b. `TestContractDependencies` also checks the
 transitive production dependencies of Compose and the three contracts.
 
 ### 4. PR 6c — workflow images and thin embedded registration
 
-- Move `workflow.*` and raw export/import routes to the manifest without
-  changing the operator contract.
-- Add `operations.write` with operation ownership, logs, results, events and
-  lifecycle semantics.
-- Resolve Store workflow sources without a module importing `internal/stores`.
-- Preserve long `wait: true` behaviour without turning it into a 30-second
-  gateway request.
+#### PR 6c.1 — operation writes
+
+Follow the [implementation plan](2026-12-12-tasks-module-pr6c1-operations.md)
+and [design](../specs/2026-12-12-tasks-module-pr6c1-operations-design.md).
+
+- Add `operations.write` for bundled modules. Reuse the core runner for
+  persistence, logs, results, events and interruption.
+- Bind each build to its opening connection and token lifetime. Verify that
+  a lost acknowledgement or a restarted module cannot orphan or take over
+  an operation.
+- Keep existing operator handlers and the Tasks manifest unchanged.
+  The expected boundary remains 19 / 11 / 0.
+
+#### PR 6c.2 — workflow commands and archives
+
+- Move workflow commands and raw export/import routes to the manifest.
+  Keep local version commands available offline.
+- Activate the permission in Tasks. Preserve CLI log following, detach and
+  validation exit codes, as well as long `wait: true` requests and error details.
+- Keep Store sources stable while the module reads them without importing
+  `internal/stores`. Specify the lifetime and release path in this PR's design.
+- Keep operator routes, schemas, archive checks and credentials unchanged.
+
+#### PR 6c.3 — thin embedded registration
+
 - Move the Tasks composition root and workers out of `internal/daemon`.
+  Preserve startup ordering, readiness, shutdown and embedded operation
+  with external modules disabled.
 - Remove `registry.TaskControl`, `Ctx.Tasks` and the old core handlers.
 
 Expected boundary: one core import, only the embedded registration, and SQL 0.
@@ -160,9 +181,10 @@ Expected boundary: **0 / 0 / 0**.
 | --- | ---: | ---: | ---: |
 | PR 4b | 23 | 17 | 39 |
 | PR 5 | 21 | 17 | 19 |
-| PR 6a (current base) | 21 | 16 | 7 |
-| PR 6b (measured on branch) | 19 | 11 | 0 |
-| PR 6c | shrink only | 1 | 0 |
+| PR 6a | 21 | 16 | 7 |
+| PR 6b (current base) | 19 | 11 | 0 |
+| PR 6c.1 | 19 | 11 | 0 |
+| PR 6c.3 | shrink only | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 Remaining intermediate import targets are estimates from the code map and must be
