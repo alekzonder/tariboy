@@ -13,6 +13,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
+// DispatchWorkflowRecorder handles the private Tasks invocation before daemon startup.
+func DispatchWorkflowRecorder() { tasksmodule.DispatchWorkflowRecorder() }
+
 // startTasksModule serves the Native Tasks module inside the daemon process:
 // it registers the module with the plugin host (before StartAll, so an
 // operator plugin of the same name never starts), serves it on its socket and

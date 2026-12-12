@@ -19,6 +19,7 @@ type RuntimeConfig struct {
 	Log                                              *slog.Logger
 	GlobalEnv                                        func() ([]string, error)
 	Audit                                            func(string) Recorder
+	StopReason                                       func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
 	PendingPrincipals func(int64) (map[string]bool, error)
 	Agents            interface {

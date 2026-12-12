@@ -69,6 +69,7 @@ func parseFlags(args []string) (daemon.Options, bool, error) {
 }
 
 func main() {
+	daemon.DispatchWorkflowRecorder()
 	opts, showVer, err := parseFlags(os.Args[1:])
 	if err != nil {
 		// -h/--help is a successful request for usage, not a usage error. The

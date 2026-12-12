@@ -341,10 +341,11 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
 			return pendingCustomerRenames(st.DB, cursor)
 		},
-		Agents:    storeAgentSource{agents: c.agents, groups: c.groups},
-		GlobalEnv: func() ([]string, error) { return loop.GlobalShellEnv(p.Base) },
-		Audit:     func(a string) tasksmodule.Recorder { return c.audit.For(a) },
-		Hooks:     proc.taskHooks,
+		Agents:     storeAgentSource{agents: c.agents, groups: c.groups},
+		GlobalEnv:  func() ([]string, error) { return loop.GlobalShellEnv(p.Base) },
+		Audit:      func(a string) tasksmodule.Recorder { return c.audit.For(a) },
+		StopReason: moduleStopReason(p),
+		Hooks:      proc.taskHooks,
 	})
 	if err != nil {
 		return nil, err

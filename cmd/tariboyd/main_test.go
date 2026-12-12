@@ -1,10 +1,69 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/version"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("TARIBOY_TEST_RUN_TARIBOYD") == "1" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestWorkflowRecorderEntry(t *testing.T) {
+	t.Parallel()
+	const mode = "--workflow-recorder"
+	for _, tc := range []struct {
+		args   []string
+		exit   int
+		output string
+	}{
+		{[]string{mode}, 1, ""}, // No inherited state descriptor.
+		{[]string{mode, "extra"}, 1, ""},
+		{[]string{"--version", mode}, 1, ""},
+		{[]string{"--http-addr", "", "--", mode}, 1, ""},
+		{[]string{"--http-addr", "", "junk", mode}, 1, ""},
+		{[]string{"--help"}, 0, "Usage of tariboyd"},
+		{[]string{"--version"}, 0, version.Version},
+		{[]string{mode + "-other"}, 2, "flag provided but not defined"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			root := testutil.ShortDir(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], tc.args...)
+			cmd.Env = []string{
+				"TARIBOY_TEST_RUN_TARIBOYD=1", "HOME=" + root, "PATH=/usr/bin:/bin",
+				"TARIBOY_BASE_DIR=" + filepath.Join(root, "base"), "TARIBOY_RUNTIME_DIR=" + filepath.Join(root, "runtime"),
+				"TARIBOY_HTTP_ADDR=127.0.0.1:0", "TARIBOY_MODULES=off", "TARIBOY_ONBOARDING=off",
+			}
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.exit {
+				t.Errorf("got %v (%v), want exit %d", cmd.ProcessState, err, tc.exit)
+			}
+			if !strings.Contains(string(out), tc.output) || (tc.output == "" && len(out) != 0) {
+				t.Errorf("unexpected output %q", out)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("unexpected daemon startup: %v, %v", entries, err)
+			}
+		})
+	}
+}
 
 // resolveHTTPAddr is the whole point of keeping the deprecated alias: smoke runs
 // pass `--web-addr ""` to DISABLE the listener, so "flag absent" and "flag set to
