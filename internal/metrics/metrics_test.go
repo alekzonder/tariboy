@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // fixtureNow is the reader clock: open visits and open status intervals run
@@ -139,7 +141,9 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	for _, add := range extra {
 		add(st)
 	}
-	return New(st.Reader(), func() time.Time { return fixtureNow })
+	svc := tasks.NewService(st.DB, "customer", nil)
+	svc.SetReader(st.Reader())
+	return New(st.Reader(), svc, func() time.Time { return fixtureNow })
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
@@ -246,10 +250,38 @@ func TestTaskMetricsImportedTaskStartsAtImport(t *testing.T) {
 
 func TestTaskMetricsUnknownTask(t *testing.T) {
 	t.Parallel()
-	_, err := newFixture(t).Task(context.Background(), "DEV-404")
-	var e *Error
-	if !errors.As(err, &e) || e.Code != "not_found" {
-		t.Fatalf("err = %v", err)
+	r := newFixture(t)
+	for _, key := range []string{"DEV-404", "DeV-1"} {
+		_, err := r.Task(t.Context(), key)
+		var e *Error
+		if !errors.As(err, &e) || e.Status != 404 || e.Code != "not_found" || e.Msg != fmt.Sprintf("task %q not found", key) {
+			t.Errorf("%s: err = %v", key, err)
+		}
+	}
+}
+
+func TestTaskMetricsQualityAcrossCurrentAndOldKeys(t *testing.T) {
+	t.Parallel()
+	r := newFixture(t, func(st *store.Store) {
+		for i, item := range []struct {
+			key, iteration string
+			score          int
+		}{
+			{"DEV-2", "it-2a", 30},
+			{"DEV-2", "it-2a", 60},
+			{"OLD-7", "it-2b", 80},
+		} {
+			exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id) VALUES (?, ?, ?, ?, ?)`,
+				i+3, fmt.Sprintf("extra-%d", i), ts(2, 6, i), item.key, item.iteration)
+			exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, 'role', 'scored', ?)`, i+3, item.score)
+		}
+	})
+	m, err := r.Task(t.Context(), "OLD-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Key != "DEV-2" || m.Usage.Tokens.Input != 30 || m.Quality.Role != (MetricsAxisScore{Avg: 70, Min: 60, Count: 2}) {
+		t.Fatalf("old key metrics = %+v", m)
 	}
 }
 

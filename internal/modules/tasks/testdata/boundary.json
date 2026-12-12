@@ -57,8 +57,6 @@
     "internal/metrics/load.go : task_status_visits",
     "internal/metrics/load.go : task_waiting_for",
     "internal/metrics/load.go : task_workflow_images",
-    "internal/metrics/load.go : tasks",
-    "internal/metrics/metrics.go : task_key_aliases",
-    "internal/metrics/metrics.go : tasks"
+    "internal/metrics/load.go : tasks"
   ]
 }

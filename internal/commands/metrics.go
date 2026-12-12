@@ -30,7 +30,7 @@ func metricsCommands() []registry.Command {
 			HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/metrics/tasks/{key}"},
 			Local:   metricsTaskLocal,
 			Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
-				return metrics.New(c.Store.Reader(), time.Now).Task(p.Ctx, p.Trimmed("key"))
+				return metrics.New(c.Store.Reader(), c.TaskServices, time.Now).Task(p.Ctx, p.Trimmed("key"))
 			},
 		}),
 		registry.WithResult[metrics.MetricsReport](registry.Command{
@@ -50,7 +50,7 @@ func metricsCommands() []registry.Command {
 				if err != nil {
 					return nil, err
 				}
-				return metrics.New(c.Store.Reader(), time.Now).Report(p.Ctx, f)
+				return metrics.New(c.Store.Reader(), c.TaskServices, time.Now).Report(p.Ctx, f)
 			},
 		}),
 	}

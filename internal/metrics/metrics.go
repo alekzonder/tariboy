@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 var axes = []string{"image_process", "role", "task_fit"}
@@ -22,19 +23,23 @@ var axes = []string{"image_process", "role", "task_fit"}
 // DefaultPeriod is the report period when Since is not given.
 const DefaultPeriod = 30 * 24 * time.Hour
 
-// Reader computes metrics from the database.
+// Reader computes metrics from Tasks snapshots and the core database.
 type Reader struct {
-	db  *sql.DB
-	now func() time.Time
+	db        *sql.DB
+	snapshots taskproto.MetricsSnapshots
+	now       func() time.Time
 }
 
-// New returns a Reader over db; now is the clock for open intervals and the
-// default period.
-func New(db *sql.DB, now func() time.Time) *Reader {
+// New returns a Reader over the core database and Tasks snapshots.
+// The clock is used for open intervals and the default period.
+func New(db *sql.DB, snapshots taskproto.MetricsSnapshots, now func() time.Time) *Reader {
+	if snapshots == nil {
+		snapshots = taskproto.Services{}
+	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, now: now}
+	return &Reader{db: db, snapshots: snapshots, now: now}
 }
 
 // Filter selects the period and the data of a server report. Empty fields
@@ -75,29 +80,25 @@ func (r *Reader) read(ctx context.Context, fn func(*sql.Tx) error) error {
 
 // Task returns the metrics of the task with the current or an old key.
 func (r *Reader) Task(ctx context.Context, key string) (TaskMetrics, error) {
-	var out TaskMetrics
-	err := r.read(ctx, func(tx *sql.Tx) error {
-		var id int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE task_key = ?
-			UNION ALL SELECT task_id FROM task_key_aliases WHERE old_key = ? LIMIT 1`, key, key).Scan(&id)
-		if err == sql.ErrNoRows {
-			return &Error{Status: http.StatusNotFound, Code: "not_found", Msg: fmt.Sprintf("task %q not found", key)}
-		}
-		if err != nil {
-			return err
-		}
+	key = strings.TrimSpace(key)
+	snapshot, err := r.readSnapshot(ctx, taskproto.MetricsSnapshotRequest{Key: key})
+	if err != nil {
+		return TaskMetrics{}, err
+	}
+	if len(snapshot.Tasks) == 0 {
+		return TaskMetrics{}, &Error{Status: http.StatusNotFound, Code: "not_found", Msg: fmt.Sprintf("task %q not found", key)}
+	}
+	d := snapshotData(snapshot)
+	if err := r.read(ctx, func(tx *sql.Tx) error {
 		fallback, err := loadFallbackVersions(ctx, tx)
 		if err != nil {
 			return err
 		}
-		d, err := load(ctx, tx, `id = ?`, []any{id}, fallback)
-		if err != nil {
-			return err
-		}
-		out = d.taskMetrics(d.tasks[id], r.now())
-		return nil
-	})
-	return out, err
+		return loadCore(ctx, tx, d, fallback)
+	}); err != nil {
+		return TaskMetrics{}, err
+	}
+	return d.taskMetrics(d.tasks[snapshot.Tasks[0].ID], r.now()), nil
 }
 
 // usageAcc accumulates the usage of iterations.
@@ -324,12 +325,7 @@ func (r *Reader) Report(ctx context.Context, f Filter) (MetricsReport, error) {
 		if err != nil {
 			return err
 		}
-		// The tasks done in the period, and the tasks of the period's
-		// iterations, whose visits give an iteration its workflow version.
-		inPeriod := `SELECT task_id FROM ai_requests WHERE ts >= ? AND ts < ? AND task_id IS NOT NULL`
-		d, err := load(ctx, tx, `(status = 'done' AND completed_at >= ? AND completed_at < ?) OR task_key IN (`+inPeriod+`)
-			OR id IN (SELECT task_id FROM task_key_aliases WHERE old_key IN (`+inPeriod+`))`,
-			[]any{since, until, since, until, since, until}, fallback)
+		d, err := load(ctx, tx, since, until, fallback)
 		if err != nil {
 			return err
 		}

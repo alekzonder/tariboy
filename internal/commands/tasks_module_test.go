@@ -35,7 +35,12 @@ import (
 // embedded module has no executable; every other rule of Validate holds.
 func tasksManifest(t *testing.T) plugins.Manifest {
 	t.Helper()
-	m, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	return tasksModuleManifest(t, tasksmodule.Manifest(version.Version))
+}
+
+func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manifest {
+	t.Helper()
+	m, err := plugins.ManifestOf(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,16 +105,22 @@ func tasksServer(t *testing.T, control tasksmodule.Control, opts ...tasksServerO
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: control, Ledger: cfg.ledger, Log: log})
 	reg := BuildRegistry()
-	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
-		return m.Handler(), name == tasksmodule.Name
-	})
-	gw := gateway.New(reg, backend, func() string { return "user:customer" }, log, nil)
-	if err := gw.Activate(tasksManifest(t)); err != nil {
-		t.Fatal(err)
-	}
+	gw := tasksModuleGateway(t, reg, tasksManifest(t), m.Handler())
 	server := api.NewServer(reg, &registry.Ctx{Log: log})
 	server.SetGateway(gw)
 	return server
+}
+
+func tasksModuleGateway(t *testing.T, reg *registry.Registry, manifest plugins.Manifest, handler http.Handler) *gateway.Gateway {
+	t.Helper()
+	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
+		return handler, name == tasksmodule.Name
+	})
+	gw := gateway.New(reg, backend, func() string { return "user:customer" }, nil, nil)
+	if err := gw.Activate(manifest); err != nil {
+		t.Fatal(err)
+	}
+	return gw
 }
 
 // tasksHTTPServer is tasksServer behind an httptest server.

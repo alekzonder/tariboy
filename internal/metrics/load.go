@@ -60,7 +60,7 @@ type taskRec struct {
 	scores                                 map[string][]int64
 }
 
-// data is one consistent read of the tasks in scope and their sources.
+// data holds the records and indexes used to calculate metrics.
 type data struct {
 	tasks     map[int64]*taskRec
 	keys      map[string]int64 // current and old task keys
@@ -75,9 +75,13 @@ func parseTime(s string) time.Time {
 	return t
 }
 
-// load reads the tasks matching cond (a condition on tasks, with args) and
-// everything their metrics need, in one read transaction.
-func load(ctx context.Context, tx *sql.Tx, cond string, args []any, fallbackVersions map[string]string) (*data, error) {
+// load reads the tasks completed in the report period and the tasks of its
+// AI requests, whose visits give each iteration its workflow version.
+func load(ctx context.Context, tx *sql.Tx, since, until string, fallbackVersions map[string]string) (*data, error) {
+	const inPeriod = `SELECT task_id FROM ai_requests WHERE ts >= ? AND ts < ? AND task_id IS NOT NULL`
+	const cond = `(status = 'done' AND completed_at >= ? AND completed_at < ?) OR task_key IN (` + inPeriod + `)
+		OR id IN (SELECT task_id FROM task_key_aliases WHERE old_key IN (` + inPeriod + `))`
+	args := []any{since, until, since, until, since, until}
 	d := &data{tasks: map[int64]*taskRec{}, keys: map[string]int64{}, workflows: map[string]wfVer{}}
 	if err := query(ctx, tx, `SELECT digest, name, version FROM task_workflow_images`, nil, func(r *sql.Rows) error {
 		var v wfVer
@@ -114,7 +118,6 @@ func load(ctx context.Context, tx *sql.Tx, cond string, args []any, fallbackVers
 	}); err != nil {
 		return nil, err
 	}
-	keys, keyArgs := inList(slices.Collect(maps.Keys(d.keys)))
 	steps := []struct {
 		q    string
 		args []any
@@ -158,36 +161,46 @@ func load(ctx context.Context, tx *sql.Tx, cond string, args []any, fallbackVers
 			d.tasks[id].questions = n
 			return nil
 		}},
-		// Only the latest assessment of each iteration and task counts: a
-		// reassessment replaces the earlier record (assessment.IsLatest).
-		{`SELECT a.task_key, x.axis, x.score FROM assessments a JOIN assessment_axes x ON x.assessment_seq = a.seq
-			WHERE x.verdict = 'scored' AND a.task_key IN (` + keys + `) AND ` + assessment.IsLatest, keyArgs, func(r *sql.Rows) error {
-			var key, axis string
-			var score int64
-			if err := r.Scan(&key, &axis, &score); err != nil {
-				return err
-			}
-			if t := d.task(key); t != nil {
-				t.scores[axis] = append(t.scores[axis], score)
-			}
-			return nil
-		}},
 	}
 	for _, s := range steps {
 		if err := query(ctx, tx, s.q, s.args, s.scan); err != nil {
 			return nil, err
 		}
 	}
-	iters, err := loadIterations(ctx, tx, `a.task_id IN (`+keys+`)`, keyArgs, fallbackVersions)
-	if err != nil {
+	if err := loadCore(ctx, tx, d, fallbackVersions); err != nil {
 		return nil, err
+	}
+	return d, nil
+}
+
+// loadCore reads lifetime AI usage and the latest assessment scores for the
+// current and old keys in d.
+func loadCore(ctx context.Context, tx *sql.Tx, d *data, fallback map[string]string) error {
+	keys, keyArgs := inList(slices.Collect(maps.Keys(d.keys)))
+	if err := query(ctx, tx, `SELECT a.task_key, x.axis, x.score FROM assessments a JOIN assessment_axes x ON x.assessment_seq = a.seq
+		WHERE x.verdict = 'scored' AND a.task_key IN (`+keys+`) AND `+assessment.IsLatest, keyArgs, func(r *sql.Rows) error {
+		var key, axis string
+		var score int64
+		if err := r.Scan(&key, &axis, &score); err != nil {
+			return err
+		}
+		if t := d.task(key); t != nil {
+			t.scores[axis] = append(t.scores[axis], score)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	iters, err := loadIterations(ctx, tx, `a.task_id IN (`+keys+`)`, keyArgs, fallback)
+	if err != nil {
+		return err
 	}
 	for _, it := range iters {
 		if t := d.task(it.taskKey); t != nil {
 			t.iters = append(t.iters, it)
 		}
 	}
-	return d, nil
+	return nil
 }
 
 func (d *data) task(key string) *taskRec {
