@@ -84,21 +84,33 @@ test("portable image export, source states, and import retag work in a real brow
   await expect(page.getByText("context")).toBeVisible();
 
   await page.goto("/tests/images-fixture.html?mode=agent");
-  // The fixture agent is stopped: its current image is the Activated version.
-  const activated = page.getByRole("group", { name: "Activated version" });
-  const currentBasic = activated.getByRole("link", { name: "basic:latest" });
+  const about = page.getByRole("region", { name: "About" });
+  const currentBasic = about.getByRole("link", { name: "basic:latest" });
   await expect(currentBasic).toHaveAttribute("href", "/library/images/basic/latest");
+  const advanced = page.getByRole("button", { name: "Advanced", exact: true });
+  await advanced.click();
   const imageSelector = page.getByRole("combobox", { name: "Agent image" });
+  await expect(imageSelector).toContainText("basic:latest");
   await imageSelector.click();
   const builtOption = page.getByRole("option", { name: "browser-built:latest" });
   await expect(builtOption).toBeVisible();
   await builtOption.dispatchEvent("pointerdown", { pointerType: "mouse", button: 0 });
   await builtOption.dispatchEvent("pointerup", { pointerType: "mouse", button: 0 });
   await expect(imageSelector).toContainText("browser-built:latest");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Pending:").locator("..")).toContainText("browser-built:latest");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  const pending = page.getByText("Pending:").locator("..");
+  await expect(pending.getByRole("link", { name: "browser-built:latest" })).toHaveAttribute(
+    "href",
+    "/library/images/browser-built/latest",
+  );
+  await expect(currentBasic).toBeVisible();
   await page.getByRole("button", { name: "Simulate next iteration" }).click();
-  await expect(activated).toContainText("browser-built:latest");
+  await expect(about.getByRole("link", { name: "browser-built:latest" })).toHaveAttribute(
+    "href",
+    "/library/images/browser-built/latest",
+  );
+  await advanced.click();
+  await expect(imageSelector).toContainText("browser-built:latest");
   await expect(page.getByText("Pending:")).toHaveCount(0);
 });
 
