@@ -275,12 +275,17 @@ func TestOperationPayloads(t *testing.T) {
 			padded := func(body string) string { return body + strings.Repeat(" ", maxBodyBytes-len(body)) }
 			check := func(path, valid string, invalid ...string) {
 				t.Helper()
-				for _, body := range append(invalid, "", " ", "null", "[]", "{}", "{", valid+"{}", valid+"?", valid[:len(valid)-1]+`,"extra":1}`) {
-					resp := s.post(t, path, body, chunked, 400)
-					data, err := io.ReadAll(resp.Body)
-					resp.Body.Close()
-					if err != nil || bytes.Contains(data, []byte(s.token)) || (!bytes.Contains(data, []byte("bad_json")) && !bytes.Contains(data, []byte("bad_request"))) {
-						t.Errorf("unexpected error for %s: %v", path, err)
+				malformed := []string{"", " ", "{", valid + "{}", valid + "?", strings.Replace(valid, `":"`, `":"`+"\xff", 1)}
+				invalid = append(invalid, "null", "[]", "{}", valid[:len(valid)-1]+`,"extra":1}`)
+				for want, bodies := range map[string][]string{"bad_json": malformed, "bad_request": invalid} {
+					for _, body := range bodies {
+						resp := s.post(t, path, body, chunked, 400)
+						data, err := io.ReadAll(resp.Body)
+						resp.Body.Close()
+						var env struct{ Error struct{ Code string } }
+						if err != nil || bytes.Contains(data, []byte(s.token)) || json.Unmarshal(data, &env) != nil || env.Error.Code != want {
+							t.Errorf("%s body %q: expected %s without credentials, got %q (read error %v)", path, body, want, env.Error.Code, err)
+						}
 					}
 				}
 				resp := s.post(t, path, padded(valid)+" ", chunked, 413)
@@ -509,9 +514,61 @@ func (s *operationServer) rawPost(t *testing.T, path, body string, n int) net.Co
 	return c
 }
 
+type operationPipeListener struct {
+	conn     net.Conn
+	accepted bool
+}
+
+func (l *operationPipeListener) Accept() (net.Conn, error) {
+	if l.accepted {
+		return nil, net.ErrClosed
+	}
+	l.accepted = true
+	return l.conn, nil
+}
+
+func (l *operationPipeListener) Addr() net.Addr { return l.conn.LocalAddr() }
+func (l *operationPipeListener) Close() error   { return nil }
+
+func (s *operationServer) stopReadingAfterOpeningChunk(t *testing.T) {
+	t.Helper()
+	// An unbuffered pipe blocks even the five-byte final HTTP chunk.
+	client, server := net.Pipe()
+	t.Cleanup(func() { client.Close(); server.Close() })
+	if err := s.server.Serve(&operationPipeListener{conn: server}); err != net.ErrClosed {
+		t.Fatal(err)
+	}
+	if err := client.SetDeadline(time.Now().Add(12 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	req := s.request(t, opPath, opCreate, false)
+	if err := req.Write(client); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(client)
+	resp, err := http.ReadResponse(r, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || !reflect.DeepEqual(resp.TransferEncoding, []string{"chunked"}) {
+		t.Fatalf("expected chunked opening, got %s %v", resp.Status, resp.TransferEncoding)
+	}
+	var n int
+	if _, err := fmt.Fscanf(r, "%x\n", &n); err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, n+2)
+	if _, err := io.ReadFull(r, chunk); err != nil || string(chunk[n:]) != "\r\n" {
+		t.Fatalf("incomplete opening chunk: %v", err)
+	}
+	if readOperation(t, chunk[:n]).Status != operations.StatusRunning {
+		t.Fatal("expected running operation")
+	}
+}
+
 func TestOperationBlockedIO(t *testing.T) {
 	t.Parallel()
-	for _, what := range []string{"body", "opening", "finish"} {
+	for _, what := range []string{"body", "opening", "closing", "finish"} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			s := newOperationServer(t, nil)
@@ -519,6 +576,8 @@ func TestOperationBlockedIO(t *testing.T) {
 			switch what {
 			case "body":
 				s.rawPost(t, path, "{", len(body))
+			case "closing":
+				s.stopReadingAfterOpeningChunk(t)
 			case "opening", "finish":
 				large := strings.Repeat("<", 512<<10)
 				if what == "opening" {
@@ -549,7 +608,7 @@ func TestOperationBlockedIO(t *testing.T) {
 				if n != 0 {
 					t.Fatal("partial body created a row")
 				}
-			case "opening":
+			case "opening", "closing":
 				if n != 1 || rows[0].Status != "interrupted" {
 					t.Fatal("expected interrupted opening")
 				}
