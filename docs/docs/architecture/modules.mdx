@@ -84,7 +84,7 @@ from the repository to `internal/modproto`, `internal/modkit`,
 `internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
 `internal/version` and other packages under `internal/modules/`. While Tasks
 is embedded, the files of `internal/modules/tasks` may also import
-`internal/tasks`, the task service the daemon hands it.
+`internal/tasks`, the domain package that implements its task service.
 
 ## Manifest protocol 2
 
@@ -414,12 +414,9 @@ How it differs from a module process:
   goes on refusing under them, but no budget change reaches the core and no
   refused task is paused or blocked. It is not restarted on its own: restart
   the daemon.
-- It is handed core code in process: `tasks` calls the daemon's task service
-  directly, not through the module API, and its `task_*` tables are still in
-  `tariboyd.db` — the embedded module is not a separate process and has no
-  database of its own yet. Mail, AI spending, agent/group/iteration
-  projections, the Goal field projection and agent removal checks are the
-  exceptions: the task service and its workers send, read and close letters,
+- The module builds its own task service over the daemon's database pools.
+  Its `task_*` tables still live in `tariboyd.db`.
+  The task service and its workers send, read and close letters,
   register the queue addresses and the task budgets, and read the AI
   spending of the budgets and the AI usage of `tasks.activity` through the
   module API, with the module's token, over the daemon socket; the Goal
@@ -649,12 +646,42 @@ bindings and handles archives. It declares [`stores.workflows.read`](#store-work
 for Store selectors and [`operations.write`](#workflow-build-operations)
 for builds. The core owns the Store catalog and the operation runner.
 
-The task service, budget rules and workers still run in the daemon process.
-The `task_*` tables (including `task_agent_goals`) stay in `tariboyd.db`.
-The process and database move is planned for PR 7. First-run adoption uses
-direct customer discovery until then because `openStore` resolves the customer login before
-the embedded module starts. The one-time queue-address migration also reads
-`task_queues` and the old ingress cursor.
+#### Tasks startup
+
+The daemon owns the database pools, agent and group data, customer login,
+event log, audit, environment, module host and sockets. The embedded
+`tasksmodule.Runtime` owns the service and its workers. The process and
+database move is planned for PR 7.
+
+1. `openStore` resolves the customer login before registration. On first run
+   it calls `tasksmodule.DiscoverCustomerPrincipals` for previous names before
+   opening the transaction that updates mail, records `customer.renamed` and
+   saves the login. The one-time queue-address migration also reads
+   `task_queues` and the old ingress cursor.
+2. `NewRuntime` migrates task keys, builds the service and checks for orphaned
+   waits. The core reads pending renames after the customer cursor and releases
+   the connection. Tasks skips cleanup if any previous name still has an open
+   wait or if it cannot complete the checks. After the daemon prepares the
+   bare image, `OpenModule` opens the workflow image store shared by commands,
+   archives, iteration preparation and scripts.
+3. Once the manager and API exist, the host sets the operator deadlines and
+   registers Tasks. `Bind` connects the runtime to the core with the module
+   token. The daemon waits for the module socket to listen and activates the
+   routes before cleaning up data of missing modules, reattaching agents or
+   starting installed plugins.
+4. `StartWorkers` adds the event readers, publisher, Goal reconciler and
+   projection worker, workflow dispatcher and script supervisor to the daemon's
+   worker group. The publisher and Goal reconciler wait for initial customer
+   adoption. The publisher registers queue addresses, then syncs budget limits.
+5. With the API listeners serving, the daemon waits for this first pass to
+   finish, even if a registration fails. After ten seconds it warns and
+   continues. A listener error aborts startup immediately. Cancellation during
+   the wait skips proxy serving. The daemon still calls the optional `Ready`
+   callback before shutting down.
+
+On shutdown the daemon cancels and joins the workers before stopping operations.
+The embedded server stays available through manager shutdown. On cancellation
+or listener loss it drains workflow image handlers and stops active builds.
 
 #### The iteration hooks of Tasks
 

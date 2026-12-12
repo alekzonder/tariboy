@@ -156,7 +156,7 @@ runner does not ask: that task would come first again.
 
 The Goal block depends on the iteration task:
 
-- If the agent may take the task as a Goal now (`taskgoal.Store.Candidate`,
+- If the agent may take the task as a Goal now (`tasksmodule.GoalStore.Candidate`,
   the rules of `goal.sh set`), the Goal block shows that task. The mode is
   `workflow` or `flexible` by that task. The sticky Goal of the agent does not
   change.
@@ -404,7 +404,7 @@ capability `goal`. The module answers as follows:
 2. It reads the task with the rights of the agent and its ancestors with the
    rights of the customer, to find the root of the tree; see
    [Root of a Goal in another queue](/docs/architecture/ai-proxy#root-of-a-goal-in-another-queue).
-3. It checks the selection with reads only (`taskgoal.Store.Check`): every
+3. `tasksmodule.GoalStore.Check` checks the selection with reads only. Every
    refusal the Goal transaction would give is answered here, and nothing is
    written.
 4. It asks the core, with `POST iterations/focus`, to set the `task_id` and
@@ -413,7 +413,7 @@ capability `goal`. The module answers as follows:
    [Module API](/docs/architecture/modules#module-api). When the labels
    matched other than exactly one live lease, the answer is `400 goal_failed`,
    `current iteration already has a goal or no live proxy lease`.
-5. It stores the Goal in one transaction (`taskgoal.Store.Set`).
+5. It stores the Goal in one transaction (`tasksmodule.GoalStore.Set`).
 
 When step 4 refuses or step 5 fails, the module takes back the parts that
 step 4 set, with the same route and `clear`, and answers the refusal. A take

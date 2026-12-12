@@ -37,9 +37,8 @@ var allowedThirdParty = []string{
 // dirExceptions are the further repository packages the files of one
 // directory under internal/modules (not its subdirectories) may import.
 //
-// Transitional: the tasks module runs inside the daemon in stage 2 and is
-// handed the live task service; the list only shrinks and goes away when the
-// module becomes a process (stage 2, PR 7).
+// Embedded Tasks builds its service from internal/tasks. This list only
+// shrinks and goes away when the module becomes a process (stage 2, PR 7).
 var dirExceptions = map[string][]string{
 	"tasks": {"internal/tasks"},
 }

@@ -158,18 +158,22 @@ sequenceDiagram
   O->>D: start with paths and listener options
   D->>D: resolve PATH, paths, socket guard, and PID file
   D->>S: open database and run migrations
-  D->>D: rebuild the bare image for this release and ensure proxy defaults
+  D->>D: resolve customer login and construct the Tasks runtime
+  D->>D: prepare the bare image, open Tasks and ensure proxy defaults
   D->>D: read and validate local model-price cache
   D->>S: replace managed price rows when the cache is valid
-  D->>M: refresh shims; adopt and reconcile live iterations
   D->>P: bind proxy and prepare plugin host
+  D->>D: build manager and API, then activate embedded Tasks
+  D->>M: refresh shims and reconcile live iterations
   D->>P: start installed plugins and modules, then install the bundled ones
   D->>D: refresh stale prices without blocking clients; run background workers
   D->>C: bind the API listener and optional HTTP/WS listener, then serve them
+  D->>D: wait for queue addresses and budget limits, then serve proxy and report ready
   O->>D: cancellation, controlled stop, or a listener failure
   D->>C: stop API listeners, then the proxy, and wait for them
   D->>D: cancel and drain background workers
   D->>M: stop plugins, then managed loops and capability servers
+  D->>D: stop embedded Tasks
   D->>S: flush and close durable state
 ```
 
@@ -189,16 +193,18 @@ a resource always stops before the resources it uses. The order is:
 4. Background workers, canceled and awaited.
 5. Cancel and await the remaining image and workflow builds in the shared
    runner. Each records the status `interrupted`.
-6. Plugins and modules, all at once: each module first gets its `module.stop`
-   hook, then `SIGTERM`. Then the loop manager.
-7. Telemetry flush, then the SQLite store, then the PID file.
+6. Plugins and module processes in parallel. Each module process first gets
+   its `module.stop` hook, then `SIGTERM`.
+7. The loop manager, then embedded Tasks, then the AI proxy listener.
+8. Telemetry flush, then the SQLite store, then the PID file.
 
 All listeners bind before the daemon reports itself started, so a busy HTTP
 port fails startup synchronously. If any API listener fails later, the daemon
 takes the same path as a controlled stop: every server is shut down and its
 goroutine awaited before the manager and the store stop. An embedder or an
-in-process test can pass `Options.Ready`; the daemon calls it once all
-listeners are bound and the workers run.
+in-process test can pass `Options.Ready`. Before serving the AI proxy and
+calling `Ready`, the daemon waits up to ten seconds for the initial
+[Tasks registrations](/docs/architecture/modules#tasks-startup).
 
 A listener can fail while the daemon's parent context is still live.
 The API shutdown step calls `StopOperations` before HTTP shutdown so that
@@ -220,9 +226,10 @@ maintenance (backup, iteration pruning, cleanup, compaction; see
 [State model](/docs/architecture/state-model#nightly-backup-and-data-retention)),
 loop engines, and plugin supervisors.
 
-The workflow script worker (`internal/workflowrun`) executes the check and
-watch scripts of workflow tasks. Before it starts, the daemon records every run
-that was still `running` as `interrupted`. The worker wakes on task changes,
+The embedded Tasks module runs check, watch and queue source scripts through
+`tasksmodule.Supervisor` in `internal/modules/tasks/workflow_supervisor.go`.
+Before claiming work it terminates orphaned scripts and records interrupted
+runs, retrying recovery on failure. The worker wakes on task changes,
 when a run finishes, and every two seconds; it schedules due watches, kills runs
 whose cancellation was requested, and starts pending runs, at most four at once
 and never two of one task. Each run is its own process group under the daemon
@@ -445,7 +452,7 @@ transcripts are sensitive data and support bundles intentionally exclude them.
 - `--auth-token-file` — required for non-loopback TCP.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
-- `--modules=off` — run the core alone: no plugin or module process starts.
+- `--modules=off` — skip plugin and module processes. Embedded Tasks still runs.
   `TARIBOY_MODULES=off` does the same; the flag wins. See
   [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.

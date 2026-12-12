@@ -563,8 +563,8 @@ contracts shared with the code that applies the changes.
 
 Workflow changes can also reach
 `internal/tasks` (the engine, run records, queue secrets, and the
-run log route), `internal/workflowrun` (the script protocol, process execution,
-and the daemon worker), `internal/taskcli` (`ttasks advance` and the workflow
+run log route), `internal/modules/tasks` (the script protocol, process execution
+and supervision), `internal/taskcli` (`ttasks advance` and the workflow
 commands), and `internal/compose` (binding from Compose). Their focused tests
 live in those packages. The isolated product path is
 `scripts/workflow-e2e.sh` with its fixture under
@@ -588,7 +588,7 @@ modules](/docs/architecture/modules). The core modules live under
   `TestDaemonDoesNotLinkModules` in `cmd/tariboyd` fails when the daemon links
   a package under `internal/modules/` other than `internal/modules/tasks`, the
   [embedded module](/docs/architecture/modules#embedded-modules) the daemon
-  serves in its own process.
+  serves in its own process even with `--modules=off`.
 - **Import guard.** A test in `internal/modkit` fails when a non-test file of a
   package under `internal/modules/` imports a repository package other than
   `internal/modproto`, `internal/modkit`, `internal/scriptproto`, `internal/taskproto`,
@@ -661,6 +661,12 @@ The daemon starts it in `internal/daemon/tasks_module.go`, and the `ttasks`
 client and `tariboy tasks` build their operator commands from
 the `tasks.*` subset of `tasksmodule.Commands`.
 
+- **Runtime.** `tasksmodule.NewRuntime` in `internal/modules/tasks/runtime.go`
+  builds the service, event hub, Goal store and notification publisher.
+  `OpenModule` shares one workflow image store across handlers, iteration
+  preparation and scripts. After registration, `Bind` connects one authenticated
+  core client and `StartWorkers` in `runtime_workers.go` adds the workers to
+  the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   Only the embedded CLI registration applies `DecorateWorkflowCLI` for
@@ -764,8 +770,8 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   keep it green.
 - **The iteration hooks.** `tasksmodule.Preparer`
   (`internal/modules/tasks/prepare.go`) answers `iteration.prepare` and
-  `mail.tidy`; the daemon builds it in `internal/daemon/tasks_module.go` over
-  the Goal store, the task service and the workflow image store. It builds the
+  `mail.tidy`. `Runtime.OpenModule` gives it the Goal store, task service
+  and workflow image store. The preparer builds the
   Goal and mode texts the loop places as the slots `goal` and `mode`
   (`goal_prompt.go`, `goal_prompt_workflow.go`) and the lease labels
   (`attribution.go`). `TestPrepareMatchesTheGoldenBlocks` in
@@ -788,10 +794,11 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   once a drain holds the reader's lock, the application runs in a goroutine
   under the reader's lifetime (the context of `Run`), and a drain past its
   deadline returns while it goes on; `Run` waits for it before it returns.
-  The daemon wires its callbacks (`End`, `Completed`, `Changed`, `Resync`) in
-  `newIterationEvents` in `internal/daemon/tasks_module.go`. `Completed` runs
-  the Goal reconcile inline under the reader's lock: it must never call the
-  module back, or the application would wait for itself. The test seams of
+  `Runtime.newIterationEvents` in `internal/modules/tasks/runtime_workers.go`
+  preloads Goal work before taking the reader's lock. Under the lock the
+  reader records the iteration end, reconciles the Goal and wakes the workflow
+  dispatcher, in that order. A callback into the module here could deadlock
+  with preparation waiting for the same drain. The test seams of
   `daemon.Options` for this path are `beforeIterationEvents`, `beforeDrain`,
   `beforePrepare`, `onPrepare` and `beforeIterationCompleted`. The reader's
   tests are in
@@ -806,15 +813,15 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   change of an answer, with
   `go test ./internal/daemon -run TestGoalSetGolden -update-goalset-golden`.
 - **Nightly cleanup.** The daemon wires `maintenance.Service.Nightly` to
-  `moduleData.Nightly` and the embedded module's `Config.Nightly` to
-  `TaskService.CleanupExpired`. Release the core writer before dispatch.
+  `moduleData.Nightly`. `Runtime.OpenModule` sets `Config.Nightly` to
+  `Service.CleanupExpired`. Release the core writer before dispatch.
   Tasks needs it for its own transactions. Return partial failures in
   `MaintenanceNightlyResponse.Error` with a nil Go error so the typed
   [hook](/docs/architecture/modules#maintenancenightly) keeps committed counts.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
-  family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
-  `workflowfile`, `workflowimage`, `taskcli` and `internal/modules/tasks`) and
+  family (`internal/tasks`, `internal/workflowfile`, `internal/workflowimage`,
+  `internal/taskcli` and `internal/modules/tasks`) and
   the core against the lists in `internal/modules/tasks/testdata/boundary.json`:
   `TestTasksFamilyImports` (repository packages the family imports beyond what
   modules may import), `TestCoreImportsOfTasksFamily` (core packages the daemon
@@ -828,7 +835,9 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 18 family imports, 6 core imports and 0 SQL crossings.
+  The lists hold 13 family imports, 1 core import and 0 SQL crossings.
+  Only `internal/daemon` imports `internal/modules/tasks` in the core,
+  for first-run customer discovery and embedded registration.
   `internal/loop` imports no package of the Tasks family.
   `TestContractDependencies` checks the production graph with `go list -deps`.
   Compose and its [shared contracts](#shared-compose-contracts) must stay free
@@ -859,7 +868,7 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   number, no access log is written and the socket authentication is not
   exercised. Two benchmarks measure the mail of Tasks against what it did in
   process before: `BenchmarkNotificationSend` in
-  `internal/tasknotify/bench_test.go` (one outbox row to a stored letter,
+  `internal/modules/tasks/publisher_bench_test.go` (one outbox row to a stored letter,
   through `mail.Send` and through the module API) and
   `BenchmarkCloseStaleTaskLetters` in
   `internal/tasks/stale_close_bench_test.go` (the stale-notice check of an
