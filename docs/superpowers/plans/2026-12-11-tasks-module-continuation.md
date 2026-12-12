@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr6c1-operations.md`](2026-12-12-tasks-module-pr6c1-operations.md).
+> [`2026-12-12-tasks-module-pr6c2-workflow-images.md`](2026-12-12-tasks-module-pr6c2-workflow-images.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -29,10 +29,11 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 5 is merged as #382; its rebase-merge is `86ea6bb0`.
 - Tasks PR 6a is merged as [#383](https://github.com/alekzonder/tariboy/pull/383).
 - Tasks PR 6b is merged as [#384](https://github.com/alekzonder/tariboy/pull/384).
-- The current base is `cac7e642`, with 19 family imports, 11 core imports and
+- Tasks PR 6c.1 is merged as [#385](https://github.com/alekzonder/tariboy/pull/385).
+- The current base is `65db9412`, with 19 family imports, 11 core imports and
   no SQL crossings.
 
-PR 6c.1 is on `tasks-module-operations`.
+PR 6c.2 is on `tasks-module-workflow-images`.
 
 ## Programme rules
 
@@ -125,7 +126,7 @@ transitive production dependencies of Compose and the three contracts.
 
 #### PR 6c.1 — operation writes
 
-Implemented on `tasks-module-operations` from the
+Merged as #385 from the
 [implementation plan](2026-12-12-tasks-module-pr6c1-operations.md)
 and [design](../specs/2026-12-12-tasks-module-pr6c1-operations-design.md).
 
@@ -142,20 +143,26 @@ Store access. PR 6c.3 moves service construction and workers.
 
 #### PR 6c.2 — workflow commands and archives
 
+[Implementation plan](2026-12-12-tasks-module-pr6c2-workflow-images.md)
+and [design](../specs/2026-12-12-tasks-module-pr6c2-workflow-images-design.md).
+
 - Move workflow commands and raw export/import routes to the manifest.
   Keep local version commands available offline.
 - Activate the permission in Tasks. Preserve CLI log following, detach and
   validation exit codes, as well as long `wait: true` requests and error details.
 - Keep Store sources stable while the module reads them without importing
-  `internal/stores`. Specify the lifetime and release path in this PR's design.
+  `internal/stores`. Confirm the lease after capture and before publication.
 - Keep operator routes, schemas, archive checks and credentials unchanged.
+- Remove the old core handlers, `registry.TaskControl` and `Ctx.Tasks`.
+
+Expected boundary after these changes is **18 / 6 / 0**.
 
 #### PR 6c.3 — thin embedded registration
 
 - Move the Tasks composition root and workers out of `internal/daemon`.
   Preserve startup ordering, readiness, shutdown and embedded operation
   with external modules disabled.
-- Remove `registry.TaskControl`, `Ctx.Tasks` and the old core handlers.
+- Remove the remaining core imports of Tasks types outside embedded registration.
 
 Expected boundary: one core import, only the embedded registration, and SQL 0.
 
@@ -166,6 +173,8 @@ Expected boundary: one core import, only the embedded registration, and SQL 0.
 - Hand over topologically ordered legacy tables with the PR 0 compaction
   guard, stable ids, aliases, cursors, outbox keys and no id reuse.
 - Pass task/workflow filesystem roots explicitly.
+- Preserve the host-approved workflow deadlines and CLI behavior when
+  activating the verified bundled process.
 - Distinguish handoff from stop and adopt running workflows by their state and
   result files.
 - Gate iterations and readiness on handover, queue addresses and AI limits.
@@ -186,8 +195,9 @@ Expected boundary: **0 / 0 / 0**.
 | PR 4b | 23 | 17 | 39 |
 | PR 5 | 21 | 17 | 19 |
 | PR 6a | 21 | 16 | 7 |
-| PR 6b (current base) | 19 | 11 | 0 |
-| PR 6c.1 | 19 | 11 | 0 |
+| PR 6b | 19 | 11 | 0 |
+| PR 6c.1 (current base) | 19 | 11 | 0 |
+| PR 6c.2 (target) | 18 | 6 | 0 |
 | PR 6c.3 | shrink only | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
