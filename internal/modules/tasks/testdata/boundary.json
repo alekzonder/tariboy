@@ -41,10 +41,6 @@
     "internal/stores -> internal/workflowfile"
   ],
   "sql": [
-    "internal/assessment/assessment.go : task_events",
-    "internal/assessment/assessment.go : task_key_aliases",
-    "internal/assessment/assessment.go : task_workflow_images",
-    "internal/assessment/assessment.go : tasks",
     "internal/maintenance/maintenance.go : task_comments",
     "internal/maintenance/maintenance.go : task_events",
     "internal/maintenance/maintenance.go : task_idempotency",

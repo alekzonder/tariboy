@@ -897,6 +897,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,
 	}
+	c.assessments.SetSubjects(cctx.TaskServices)
 	cctx.Onboarding = &onboarding.Service{
 		DB: st, Catalog: stores.New(st, p.Base), Images: &image.Store{Dir: p.ImagesDir()},
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
