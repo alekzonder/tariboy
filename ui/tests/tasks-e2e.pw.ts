@@ -1162,8 +1162,8 @@ test("Agent Work tab dispatches a bound-queue task to its workflow and approves 
   const card = drawer.getByRole("region", { name: "Workflow decision" });
   await expect(card).toContainText("Waiting for your decision");
   await card.getByRole("button", { name: "View plan" }).click();
-  const plan = detailsSection(drawer, "plan");
-  await expect(plan).toHaveAttribute("open", "");
+  const plan = drawer.locator("#task-artifact-plan");
+  await expect(plan).toBeFocused();
   await expect(plan.getByRole("heading", { name: "Plan" })).toBeVisible();
   await expect(plan.getByText("Publish the notes")).toBeVisible();
   await expect(card.getByRole("button", { name: "rework → draft" })).toBeEnabled();
@@ -1178,5 +1178,7 @@ test("Agent Work tab dispatches a bound-queue task to its workflow and approves 
     view.visits.find((visit) => visit.status === "approval" && visit.left_at)?.message,
     "step 4: the message is the transition message",
   ).toBe("Go ahead");
-  await expect(card).toContainText("The agent continues");
+  await expect(card).toBeHidden();
+  await expandSection(drawer, "Workflow");
+  await expect(drawer.getByText("status build")).toBeVisible();
 });

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
 import BuiltImages from "@/pages/images/BuiltImages";
 import { ImageArchiveImport } from "@/pages/images/built/ImageArchiveImport";
 import LibraryImagesPage from "@/pages/images/LibraryImagesPage";
@@ -404,7 +406,12 @@ if (mode === "detail")
       </Route>
     </Routes>
   );
-if (mode === "agent") content = <AgentFixture />;
+if (mode === "agent")
+  content = (
+    <QueryClientProvider client={queryClient}>
+      <AgentFixture />
+    </QueryClientProvider>
+  );
 if (mode === "transfer" || mode === "transfer-cancel")
   content = (
     <DaemonProvider>
