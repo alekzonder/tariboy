@@ -13,7 +13,7 @@ import (
 	"unicode"
 
 	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -206,11 +206,11 @@ func dash(value string) string {
 // runDuration is how long a finished run took; "-" for one that has not both
 // started and finished.
 func runDuration(run tasks.ScriptRun) string {
-	started, err := store.ParseInputTime(run.StartedAt)
+	started, err := modkit.ParseInputTime(run.StartedAt)
 	if err != nil {
 		return "-"
 	}
-	finished, err := store.ParseInputTime(run.FinishedAt)
+	finished, err := modkit.ParseInputTime(run.FinishedAt)
 	if err != nil || finished.Before(started) {
 		return "-"
 	}

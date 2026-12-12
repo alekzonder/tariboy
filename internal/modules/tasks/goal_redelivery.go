@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -86,7 +87,7 @@ func failureStreak(view modproto.AgentView, recent []modproto.IterationView) (Fa
 			// Only a failed newest iteration needs its end time: the pause
 			// runs from it.
 			if isFailure(st) && it.EndedAt != "" {
-				endedAt, err := parseTimestamp(it.EndedAt)
+				endedAt, err := modkit.ParseStoredTime(it.EndedAt)
 				if err != nil {
 					return FailureStreak{}, fmt.Errorf("iteration %s ended_at: %w", it.ID, err)
 				}

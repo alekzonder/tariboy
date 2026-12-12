@@ -89,7 +89,7 @@ func TestScriptStoreWritesCanonicalTimes(t *testing.T) {
 			if err := rows.Scan(&v); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := parseStoredTime(v); err != nil {
+			if _, err := modkit.ParseStoredTime(v); err != nil {
 				t.Errorf("%s: %v", q, err)
 			}
 			n++

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 // Service is the facade the daemon and its API use while the task code is
@@ -157,5 +157,5 @@ func (s *core) signalOutbox() {
 }
 
 func (s *core) now() string {
-	return store.FormatTime(s.clock())
+	return modkit.FormatTime(s.clock())
 }

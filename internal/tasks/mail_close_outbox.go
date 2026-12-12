@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store"
 )
 
 // A close of letters that a task transaction decides cannot call the core
@@ -174,7 +174,7 @@ func (s *TaskService) FlushMailCloses(ctx context.Context) (int, error) {
 func (s *TaskService) dueMailCloses(ctx context.Context, now time.Time) ([]mailCloseIntent, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, request, attempts FROM task_mail_close_outbox
-		WHERE next_attempt_at <= ? ORDER BY id LIMIT ?`, store.FormatTime(now), flushMailClosesLimit)
+		WHERE next_attempt_at <= ? ORDER BY id LIMIT ?`, modkit.FormatTime(now), flushMailClosesLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (s *TaskService) backOffMailClose(ctx context.Context, intent mailCloseInte
 	next := now.Add(time.Second * time.Duration(1<<min(attempts, 8)))
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE task_mail_close_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`,
-		attempts, store.FormatTime(next), mailErrorText(callErr), intent.id); err != nil {
+		attempts, modkit.FormatTime(next), mailErrorText(callErr), intent.id); err != nil {
 		return err
 	}
 	s.logger().Warn("task mail close failed", "intent", intent.id, "attempts", attempts, "err", callErr)

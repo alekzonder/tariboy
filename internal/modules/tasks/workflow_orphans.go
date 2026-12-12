@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -112,7 +113,7 @@ func isRunScript(pid int, resultFile string) bool {
 // environment, or the leader is gone while the group lives on, which keeps its
 // id from being reused.
 func terminateOrphan(pid int, resultFile string) {
-	warnCleanup(nil, "terminate orphaned script group", syscall.Kill(-pid, syscall.SIGTERM), "pid", pid)
+	modkit.WarnCleanup(nil, "terminate orphaned script group", syscall.Kill(-pid, syscall.SIGTERM), "pid", pid)
 	deadline := time.Now().Add(killGrace)
 	for time.Now().Before(deadline) {
 		if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
@@ -125,6 +126,6 @@ func terminateOrphan(pid int, resultFile string) {
 	}
 	leaderGone := errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 	if leaderGone || isRunScript(pid, resultFile) {
-		warnCleanup(nil, "kill orphaned script group", syscall.Kill(-pid, syscall.SIGKILL), "pid", pid)
+		modkit.WarnCleanup(nil, "kill orphaned script group", syscall.Kill(-pid, syscall.SIGKILL), "pid", pid)
 	}
 }

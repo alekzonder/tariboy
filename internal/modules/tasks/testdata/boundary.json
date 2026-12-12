@@ -5,14 +5,9 @@
     "internal/taskcli -> internal/gateway",
     "internal/taskcli -> internal/paths",
     "internal/taskcli -> internal/registry",
-    "internal/taskcli -> internal/store",
-    "internal/tasks -> internal/store",
-    "internal/tasks -> internal/tidy",
     "internal/workflowimage -> internal/portablearchive",
     "internal/workflowimage -> internal/refstore",
-    "internal/workflowimage -> internal/rolefile",
-    "internal/workflowimage -> internal/store",
-    "internal/workflowimage -> internal/tidy"
+    "internal/workflowimage -> internal/rolefile"
   ],
   "core_imports": [
     "internal/daemon -> internal/modules/tasks"

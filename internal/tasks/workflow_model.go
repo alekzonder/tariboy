@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
 
@@ -129,7 +129,7 @@ func WorkflowScanTargets(t *Task) ([]any, func()) {
 		finishWorkflowFields(t, owner)
 		var step scannedStep
 		if position.Valid {
-			tidy.Log(nil, "workflow position is not valid JSON", json.Unmarshal([]byte(position.String), &step), "workflow", t.WorkflowName)
+			modkit.WarnCleanup(nil, "workflow position is not valid JSON", json.Unmarshal([]byte(position.String), &step), "workflow", t.WorkflowName)
 		}
 		if position.Valid && step.Total > 0 {
 			t.WorkflowStep = &WorkflowStep{Index: step.Index + 1, Total: step.Total}
@@ -141,7 +141,7 @@ func WorkflowScanTargets(t *Task) ([]any, func()) {
 		}
 		var open scannedVisit
 		if visit.Valid {
-			tidy.Log(nil, "workflow visit is not valid JSON", json.Unmarshal([]byte(visit.String), &open), "workflow", t.WorkflowName)
+			modkit.WarnCleanup(nil, "workflow visit is not valid JSON", json.Unmarshal([]byte(visit.String), &open), "workflow", t.WorkflowName)
 		}
 		t.workflowOwnerPool = open.OwnerPool
 		t.WorkflowAttention = workflowAttention(t, open)

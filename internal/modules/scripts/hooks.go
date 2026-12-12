@@ -353,7 +353,7 @@ func (s *Store) importAgent(in agentImport) (ImportResult, []runRename, error) {
 		}
 		for i, row := range plan.tables[table] {
 			if err := insertRow(tx, table, cols, row, false); err != nil {
-				if isUniqueViolation(err) {
+				if modkit.IsUniqueViolation(err) {
 					return ImportResult{}, nil, errImportConflict(in.newName)
 				}
 				return ImportResult{}, nil, fmt.Errorf("import %s row %d: %w", table, i, err)

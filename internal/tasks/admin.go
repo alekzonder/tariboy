@@ -9,8 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tidy"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 func (c *core) requireCustomer(actor Actor) error {
@@ -330,7 +329,7 @@ func (s *Admin) ListEvents(ctx context.Context, actor Actor, key string, after i
 			return nil, err
 		}
 		event.Payload = map[string]any{}
-		tidy.Log(nil, "task event payload is not valid JSON", json.Unmarshal([]byte(payload), &event.Payload), "task", event.TaskKey, "sequence", event.Sequence)
+		modkit.WarnCleanup(nil, "task event payload is not valid JSON", json.Unmarshal([]byte(payload), &event.Payload), "task", event.TaskKey, "sequence", event.Sequence)
 		out = append(out, event)
 	}
 	return out, rows.Err()
@@ -364,7 +363,7 @@ func (s *Admin) CreateQueue(ctx context.Context, actor Actor, in CreateQueueInpu
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		in.Prefix, in.Name, strings.TrimSpace(in.Description),
 		strings.TrimPrefix(normalizeAssignee(in.ResponsibleAgent), "agent:"), now, now); err != nil {
-		if store.IsUniqueViolation(err) {
+		if modkit.IsUniqueViolation(err) {
 			return Queue{}, newError(http.StatusConflict, "queue_exists", "queue prefix already exists")
 		}
 		return Queue{}, err

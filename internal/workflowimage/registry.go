@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 )
 
@@ -38,7 +38,7 @@ func (r *Registry) insert(m Manifest) error {
 	}
 	// A manifest built by an older version carries another RFC 3339 form; the
 	// manifest JSON keeps it, because the digest does not cover built_at.
-	builtAt, _ := store.NormalizeTimeValue(m.BuiltAt)
+	builtAt, _ := modkit.NormalizeTimeValue(m.BuiltAt)
 	_, err = r.DB.Exec(
 		`INSERT INTO task_workflow_images (digest, name, version, manifest, built_at) VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(digest) DO UPDATE SET manifest = json_set(task_workflow_images.manifest, '$.role', json_extract(excluded.manifest, '$.role'))

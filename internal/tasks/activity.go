@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 // ActivityFilter selects task events in [Since, Until). Both bounds are
-// optional store.TimeLayout text; another RFC 3339 form is normalized. Agent
+// optional canonical UTC text; another RFC 3339 form is normalized. Agent
 // keeps only that agent's own events; Keys adds tasks the caller already knows
 // had work in the window, such as AI requests.
 type ActivityFilter struct {
@@ -21,7 +21,7 @@ type ActivityFilter struct {
 }
 
 // TaskActivity is what happened to one task in an activity window. FirstAt and
-// LastAt bound the selected events as store.TimeLayout text and stay
+// LastAt bound the selected events as canonical UTC text and stay
 // empty for a task listed only through ActivityFilter.Keys.
 type TaskActivity struct {
 	Task            Task
@@ -35,7 +35,7 @@ type TaskActivity struct {
 }
 
 // activityWindow returns the SQL condition bounding col to the window. The
-// column and the bounds are store.TimeLayout text, so they compare in time
+// column and the bounds are canonical UTC text, so they compare in time
 // order as strings.
 func activityWindow(col string, f ActivityFilter) (string, []any) {
 	conds, args := []string{"1=1"}, []any{}
@@ -58,8 +58,8 @@ func (s *TaskService) TaskActivity(ctx context.Context, actor Actor, f ActivityF
 	}
 	// The command layer passes canonical bounds; older RFC 3339 forms are
 	// normalized so they still compare in time order.
-	f.Since, _ = store.NormalizeTimeValue(f.Since)
-	f.Until, _ = store.NormalizeTimeValue(f.Until)
+	f.Since, _ = modkit.NormalizeTimeValue(f.Since)
+	f.Until, _ = modkit.NormalizeTimeValue(f.Until)
 	q := s.reader()
 	cte, cteArgs := visibleCTE(actor)
 	byID := activityRows{}

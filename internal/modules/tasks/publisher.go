@@ -242,7 +242,7 @@ func (p *Publisher) due(ctx context.Context, now time.Time) ([]outboxRow, error)
 		FROM task_notification_outbox
 		WHERE published_at = '' AND next_attempt_at <= ?
 		ORDER BY event_sequence, notification_id
-		LIMIT 100`, formatStoredTime(now))
+		LIMIT 100`, modkit.FormatTime(now))
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (p *Publisher) due(ctx context.Context, now time.Time) ([]outboxRow, error)
 // publish sends one row and records the outcome; stop ends the pass.
 func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (stop bool, err error) {
 	data := map[string]any{}
-	warnCleanup(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
+	modkit.WarnCleanup(p.log, "notification data is not valid JSON", json.Unmarshal([]byte(row.data), &data), "row", row.id)
 	req := notificationRequest(row, data)
 	res, publishErr := p.send(ctx, req)
 	if senderRefused(publishErr) {
@@ -287,7 +287,7 @@ func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (
 			UPDATE task_notification_outbox
 			SET attempts = attempts + 1, published_at = ?, last_error = ?
 			WHERE notification_id = ? AND published_at = ''`,
-			formatStoredTime(now), errText(publishErr), row.id); err != nil {
+			modkit.FormatTime(now), errText(publishErr), row.id); err != nil {
 			return true, err
 		}
 		p.log.Warn("task notification dropped", "notification", row.id, "to", row.channel, "err", publishErr)
@@ -302,7 +302,7 @@ func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (
 		SET attempts = attempts + 1, published_message = ?, published_at = ?,
 		    last_error = ''
 		WHERE notification_id = ? AND published_at = ''`,
-		letterID, formatStoredTime(now), row.id)
+		letterID, modkit.FormatTime(now), row.id)
 	return err != nil, err
 }
 
@@ -317,7 +317,7 @@ func (p *Publisher) send(ctx context.Context, req modproto.MailSendRequest) (mod
 func (p *Publisher) backOff(ctx context.Context, row outboxRow, now time.Time, publishErr error) error {
 	attempts := row.attempt + 1
 	delay := time.Second * time.Duration(1<<min(attempts, 8))
-	next := formatStoredTime(now.Add(delay))
+	next := modkit.FormatTime(now.Add(delay))
 	if _, err := p.db.ExecContext(ctx, `
 		UPDATE task_notification_outbox
 		SET attempts = ?, next_attempt_at = ?, last_error = ?
@@ -420,7 +420,7 @@ func notificationSubject(kind, key string) string {
 // ends.
 func (p *Publisher) Run(ctx context.Context) {
 	p.syncQueueAddresses(ctx)
-	warnCleanup(p.log, "task notification flush failed", p.Flush(ctx))
+	modkit.WarnCleanup(p.log, "task notification flush failed", p.Flush(ctx))
 	ticker := time.NewTicker(p.tick)
 	defer ticker.Stop()
 	for {

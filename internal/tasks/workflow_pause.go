@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -263,7 +263,7 @@ func (s *WorkflowEngine) scheduleResumedWatchTx(ctx context.Context, tx *sql.Tx,
 	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE task_status_visits SET next_watch_at = ? WHERE task_id = ? AND left_at = ''`,
-		store.FormatTime(s.clock()), task.ID)
+		modkit.FormatTime(s.clock()), task.ID)
 	return err
 }
 

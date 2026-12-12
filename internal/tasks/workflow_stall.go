@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -116,7 +116,7 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 			WHERE published_at = '' AND channel = ? AND message_type IN ('task.assigned', 'task.answered')
 			AND json_extract(data, '$.task_key') = ?
 			AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
-			store.FormatTime(s.clock()), recipient, key, store.FormatTime(end.FinishedAt)); err != nil {
+			modkit.FormatTime(s.clock()), recipient, key, modkit.FormatTime(end.FinishedAt)); err != nil {
 			return closeErr, err
 		}
 	}
@@ -437,7 +437,7 @@ func iterationEndVisitTx(ctx context.Context, tx *sql.Tx, task Task, end Iterati
 		task.ID).Scan(&visitID, &enteredAt, &resumedAt, &idle); err != nil {
 		return 0, 0, false, err
 	}
-	entered, err := store.ParseTime(enteredAt)
+	entered, err := modkit.ParseStoredTime(enteredAt)
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("visit %d entered_at: %w", visitID, err)
 	}
@@ -447,7 +447,7 @@ func iterationEndVisitTx(ctx context.Context, tx *sql.Tx, task Task, end Iterati
 	// An iteration that started while the task was paused belongs to the
 	// pause, not to the resumed visit.
 	if resumedAt != "" {
-		resumed, err := store.ParseTime(resumedAt)
+		resumed, err := modkit.ParseStoredTime(resumedAt)
 		if err != nil {
 			return 0, 0, false, fmt.Errorf("visit %d resumed_at: %w", visitID, err)
 		}
@@ -461,10 +461,10 @@ func iterationEndVisitTx(ctx context.Context, tx *sql.Tx, task Task, end Iterati
 // requestedDuringTx reports whether a transition request of the visit kept
 // the iteration from start to finish (both included) busy: a request was made
 // during it, was still pending at its finish, or was cancelled or applied
-// during it. Stored times are store.TimeLayout text, so they compare in time
+// during it. Stored times are canonical UTC text, so they compare in time
 // order as strings.
 func requestedDuringTx(ctx context.Context, tx *sql.Tx, visitID int64, start, finish time.Time) (bool, error) {
-	from, to := store.FormatTime(start), store.FormatTime(finish)
+	from, to := modkit.FormatTime(start), modkit.FormatTime(finish)
 	var busy bool
 	err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(SELECT 1 FROM task_transition_requests
@@ -478,7 +478,7 @@ func requestedDuringTx(ctx context.Context, tx *sql.Tx, visitID int64, start, fi
 // customer a question, or had such a question answered, from start to finish,
 // both included.
 func askedCustomerDuringTx(ctx context.Context, tx *sql.Tx, task Task, start, finish time.Time) (bool, error) {
-	from, to := store.FormatTime(start), store.FormatTime(finish)
+	from, to := modkit.FormatTime(start), modkit.FormatTime(finish)
 	var asked bool
 	err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(SELECT 1 FROM task_waiting_for
@@ -673,11 +673,11 @@ func (s *WorkflowEngine) checkHolder(ctx context.Context, snap AgentSnapshot, id
 	}
 	start := now
 	if since == "" {
-		since = store.FormatTime(now)
+		since = modkit.FormatTime(now)
 		if _, err := tx.ExecContext(ctx, setSince, since, task.ID, status.Owner.Pool); err != nil {
 			return false, err
 		}
-	} else if start, err = store.ParseTime(since); err != nil {
+	} else if start, err = modkit.ParseStoredTime(since); err != nil {
 		return false, fmt.Errorf("holder unavailable_since: %w", err)
 	}
 	if now.Sub(start) >= manifest.Definition.StatusLimits(status.ID).UnavailableGrace {

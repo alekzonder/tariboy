@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
@@ -218,11 +218,11 @@ func (s *WorkflowEngine) ApplyWorkflowObservation(ctx context.Context, in ApplyW
 	if in.EventAt == "" {
 		in.EventAt = s.now()
 	}
-	eventAt, err := store.ParseInputTime(in.EventAt)
+	eventAt, err := modkit.ParseInputTime(in.EventAt)
 	if err != nil {
 		return newError(http.StatusBadRequest, "invalid_observation", "event_at must be an RFC 3339 time")
 	}
-	in.EventAt = store.FormatTime(eventAt)
+	in.EventAt = modkit.FormatTime(eventAt)
 	return s.applyQueueWorkflowTriggers(ctx, in)
 }
 
@@ -252,8 +252,8 @@ func senderPatternMatches(pattern, sender string) bool {
 }
 
 func timestampNotBefore(eventAt, createdAt string) bool {
-	eventTime, eventErr := store.ParseTime(eventAt)
-	createdTime, createdErr := store.ParseTime(createdAt)
+	eventTime, eventErr := modkit.ParseStoredTime(eventAt)
+	createdTime, createdErr := modkit.ParseStoredTime(createdAt)
 	return eventErr == nil && createdErr == nil && !eventTime.Before(createdTime)
 }
 

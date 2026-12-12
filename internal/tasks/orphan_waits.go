@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 // Reasons CloseOrphanWaits gives for closing a wait.
@@ -42,7 +42,7 @@ type orphanWait struct {
 // it, never from the agents table.
 func CloseOrphanWaits(ctx context.Context, db *sql.DB, snap AgentSnapshot, room Mailroom, customer string, now func() time.Time, log *slog.Logger) (int, error) {
 	customer = strings.TrimSpace(customer)
-	stamp := store.FormatTime(now())
+	stamp := modkit.FormatTime(now())
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

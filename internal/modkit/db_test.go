@@ -1,6 +1,8 @@
 package modkit
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -67,5 +69,73 @@ func TestOpenDBPragmasAndMigrations(t *testing.T) {
 	}
 	if _, err := OpenDB(path, migrations, "missing"); err == nil {
 		t.Fatal("OpenDB with a missing migrations directory succeeded")
+	}
+}
+
+func TestTimeHelpersMatchStore(t *testing.T) {
+	t.Parallel()
+	const earlier = "2026-07-06T09:00:00.000000010Z"
+	const later = "2026-07-06T09:00:00.000000011Z"
+	for _, in := range []string{
+		earlier, later, "2026-07-06T09:00:00.00000001Z",
+		"2026-07-06T09:00:00Z", "2026-07-06T09:00:00+03:00", "2026-07-06T09:00:00.5-07:30",
+		"2026-07-06T09:00:00.123456789Z", "2026-07-06T09:00:00.000000000Z",
+		"2026-09-03T12:00:00.123Z", "2026-09-03T12:00:00.123456789+01:00", "2026-02-30T12:00:00.123456789Z",
+		"2026-07-06", "2026-07-06 09:00:00Z", "2026-07-06T09:00:00", "yesterday", " 2026-07-06T09:00:00Z", "",
+	} {
+		got, err := ParseStoredTime(in)
+		want, wantErr := store.ParseTime(in)
+		if got != want || got.Location() != time.UTC || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+			t.Errorf("ParseStoredTime(%q) = %v, %v, want %v, %v", in, got, err, want, wantErr)
+		}
+		got, err = ParseInputTime(in)
+		want, wantErr = store.ParseInputTime(in)
+		if got != want || got.Location() != time.UTC || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+			t.Errorf("ParseInputTime(%q) = %v, %v, want %v, %v", in, got, err, want, wantErr)
+		}
+		value, ok := NormalizeTimeValue(in)
+		expected, wantOK := store.NormalizeTimeValue(in)
+		if value != expected || ok != wantOK {
+			t.Errorf("NormalizeTimeValue(%q) = %q, %t, want %q, %t", in, value, ok, expected, wantOK)
+		}
+	}
+	a, _ := ParseStoredTime(earlier)
+	b, _ := ParseStoredTime(later)
+	if b.Sub(a) != time.Nanosecond || FormatTime(a) >= FormatTime(b) {
+		t.Errorf("lost nanosecond ordering of %v and %v", a, b)
+	}
+}
+
+func TestIsUniqueViolation(t *testing.T) {
+	t.Parallel()
+	if IsUniqueViolation(nil) || IsUniqueViolation(errors.New("UNIQUE constraint failed")) {
+		t.Fatal("classified a non-SQLite error as a uniqueness violation")
+	}
+	migrations := fstest.MapFS{
+		"migrations/001_init.sql": {Data: []byte(`CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL UNIQUE CHECK(v <> ''));`)},
+	}
+	db, err := OpenDB(filepath.Join(t.TempDir(), "m.db"), migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO t VALUES (1, 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		constraint string
+		id         int
+		value      any
+		unique     bool
+	}{
+		{"UNIQUE", 2, "x", true},
+		{"PRIMARY KEY", 1, "y", true},
+		{"CHECK", 2, "", false},
+		{"NOT NULL", 2, nil, false},
+	} {
+		_, err := db.Exec(`INSERT INTO t VALUES (?, ?)`, tc.id, tc.value)
+		if err == nil || IsUniqueViolation(fmt.Errorf("insert: %w", err)) != tc.unique {
+			t.Errorf("%s: expected uniqueness violation = %t for %v", tc.constraint, tc.unique, err)
+		}
 	}
 }

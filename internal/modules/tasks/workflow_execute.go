@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -80,7 +81,7 @@ func Execute(ctx context.Context, spec Spec) Result {
 	}
 	killed := awaitProcessExit(runCtx, proc)
 	e.reap(cmd, proc)
-	warnCleanup(nil, "cleanup: close", e.logFile.Close())
+	modkit.WarnCleanup(nil, "cleanup: close", e.logFile.Close())
 	return e.judge(ctx, runCtx, cmd, killed)
 }
 
@@ -107,7 +108,7 @@ func (e *execution) fail(format string, args ...any) Result {
 	e.res.Finished = now
 	if e.logFile != nil {
 		_, _ = fmt.Fprintf(e.logFile, "error: %s\n", e.res.Verdict.Message)
-		warnCleanup(nil, "cleanup: close", e.logFile.Close())
+		modkit.WarnCleanup(nil, "cleanup: close", e.logFile.Close())
 	}
 	return e.res
 }
@@ -222,7 +223,7 @@ func (e *execution) abandon(cmd *exec.Cmd, proc *process) Result {
 	proc.signal(syscall.SIGKILL)
 	e.reap(cmd, proc)
 	_, _ = fmt.Fprintln(e.logFile, "error: run bookkeeping failed")
-	warnCleanup(nil, "cleanup: close", e.logFile.Close())
+	modkit.WarnCleanup(nil, "cleanup: close", e.logFile.Close())
 	e.res.Verdict = failure("run bookkeeping failed")
 	return e.res
 }
@@ -305,7 +306,7 @@ func (p *process) signal(sig syscall.Signal) bool {
 	if p.done {
 		return false
 	}
-	warnCleanup(nil, "signal script group", syscall.Kill(-p.pid, sig), "pid", p.pid, "signal", sig.String())
+	modkit.WarnCleanup(nil, "signal script group", syscall.Kill(-p.pid, sig), "pid", p.pid, "signal", sig.String())
 	return true
 }
 
@@ -338,11 +339,11 @@ func writeOwnerFile(path string, data []byte) error {
 		return err
 	}
 	if err := f.Chmod(0o600); err != nil {
-		warnCleanup(nil, "cleanup: close", f.Close())
+		modkit.WarnCleanup(nil, "cleanup: close", f.Close())
 		return err
 	}
 	if _, err := f.Write(data); err != nil {
-		warnCleanup(nil, "cleanup: close", f.Close())
+		modkit.WarnCleanup(nil, "cleanup: close", f.Close())
 		return err
 	}
 	return f.Close()
