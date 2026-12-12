@@ -151,8 +151,7 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 	}
 }
 
-// The daemon runs the cleanup before the module API listens, with no
-// Mailroom: the notification worker closes the letter on its first pass.
+// Startup defers close intents to the notification worker's first pass.
 func TestCloseOrphanWaitsWithoutAMailroomLeavesTheCloseToTheWorker(t *testing.T) {
 	t.Parallel()
 	f := newOrphanFixture(t, "customer")

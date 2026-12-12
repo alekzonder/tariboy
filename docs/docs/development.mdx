@@ -633,7 +633,7 @@ modules](/docs/architecture/modules). The core modules live under
   operator and Tasks service snapshots, command reference and generated UI
   types stay unchanged.
 - **Module operation leases.** Use `(*modkit.Client).OpenOperation` on the
-  daemon Unix socket with the module's lifetime context. Defer `lease.Close()`
+  configured core socket with the module's lifetime context. Defer `lease.Close()`
   immediately, including on paths that can panic. Monitor `lease.Done()`
   during the build and use `Append` and `Finish` with independent contexts.
   Only the `Finish` reply confirms the recorded outcome. Release any
@@ -683,9 +683,11 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
 - **Runtime.** `tasksmodule.NewRuntime` in `internal/modules/tasks/runtime.go`
   builds the service, event hub, Goal store and notification publisher.
   `OpenModule` shares one workflow image store across handlers, iteration
-  preparation and scripts. After registration, `Bind` connects one authenticated
-  core client and `StartWorkers` in `runtime_workers.go` adds the workers to
-  the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
+  preparation and scripts. After registration and before serving, `Bind` uses
+  one authenticated client for startup cleanup and subsequent registry reads.
+  Pass the startup context for cleanup and the embedded module's longer
+  lifetime for workflow images. `StartWorkers` in `runtime_workers.go` adds
+  the workers to the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   Only the embedded CLI registration applies `DecorateWorkflowCLI` for
@@ -805,9 +807,11 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   cursor, `iteration`. `Run` follows the log and `Drain` applies pending events.
   `Preparer` calls `Drain` inside `mail.tidy` and `iteration.prepare` with a
   5-second deadline that bounds only the caller's wait. `StartWorkers`
-  sets the reader's lifetime before launching any workers, so even a projection
-  drain that starts before `Run` uses the worker context. Cancellation releases
-  a Goal completion waiting for customer adoption. `Run` waits for the
+  launches the customer follower, then sets the reader's lifetime before
+  starting projection repair and the remaining workers. Earlier drains return
+  `modkit.ErrCoreNotReady` and preparation continues. Once enabled, even a
+  drain before `Run` uses the worker context. Cancellation releases a Goal
+  completion waiting for customer adoption. `Run` waits for the
   application in flight before it returns.
   `Runtime.newIterationEvents` in `internal/modules/tasks/runtime_workers.go`
   preloads Goal work before taking the reader's lock. Under the lock the

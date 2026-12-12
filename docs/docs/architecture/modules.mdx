@@ -51,8 +51,9 @@ flowchart LR
 - The core creates the module's socket path and passes it in the environment.
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
-- The module calls the core on the daemon socket, under `/api/module/v1/`
-  only, with the token it got at start.
+- The module calls the core under `/api/module/v1/` with the token it got at
+  start. Module processes use the daemon socket. Embedded Tasks gets a
+  [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
 ### Ownership
@@ -392,15 +393,15 @@ How it differs from a module process:
 
 - There is no executable, handshake, health check or restart. The daemon
   serves the module after the operator API server exists and before the
-  listeners bind, so no request finds its routes missing. A failed activation
-  is a daemon start error, not a module state.
+  operator listeners bind, so no request finds its routes missing. Failed
+  activation aborts daemon startup.
 - At daemon stop the steps run in this order: the operator API servers, the
   access log, the AI proxy, the workers, the operations, the plugins and
   module processes, the agent manager, which closes the agents' tools sockets,
-  then the embedded module, then the AI proxy listener, telemetry, the store
-  and the PID file. The module therefore stops after every listener that
-  reaches it has closed and before the store closes; its stop withdraws its
-  routes and revokes its token.
+  then the embedded module, the private module API, the AI proxy listener,
+  telemetry, the store and the PID file. The module stops after all its
+  callers have closed and before the store closes. Stopping the module
+  withdraws its routes and revokes its token.
 - If the module's server ends on its own while the daemon runs, the daemon
   logs the error `embedded module server stopped`, revokes the module's
   token and marks it not running: `tariboy plugin ls` shows it as `stopped`.
@@ -420,11 +421,10 @@ How it differs from a module process:
   The task service and its workers send, read and close letters,
   register the queue addresses and the task budgets, and read the AI
   spending of the budgets and the AI usage of `tasks.activity` through the
-  module API, with the module's token, over the daemon socket; the Goal
-  store reads agents and both iteration histories through the same API and
-  writes the Goal projection back with a revision-guarded field PUT; and
-  pool membership is answered to the core's removal check from the module's
-  own tables.
+  module API with the module's token. Tasks uses the same client for agent
+  and group projections, both iteration histories and revision-guarded
+  Goal field updates. It answers the core's pool membership check from
+  its own tables.
 - A stale socket file that a crashed daemon left at the module's socket path
   is removed by the module's server once it holds the module lock
   (`module.lock` in its working directory), never before: a daemon that
@@ -659,30 +659,51 @@ database move is planned for PR 7.
    opening the transaction that updates mail, records `customer.renamed` and
    saves the login. The one-time queue-address migration also reads
    `task_queues` and the old ingress cursor.
-2. `NewRuntime` migrates task keys, builds the service and checks for orphaned
-   waits. The core reads pending renames after the customer cursor and releases
-   the connection. Tasks skips cleanup if any previous name still has an open
-   wait or if it cannot complete the checks. After the daemon prepares the
-   bare image, `OpenModule` opens the workflow image store shared by commands,
-   archives, iteration preparation and scripts.
-3. Once the manager and API exist, the host sets the operator deadlines and
-   registers Tasks. `Bind` connects the runtime to the core with the module
-   token. The daemon waits for the module socket to listen and activates the
-   routes before cleaning up data of missing modules, reattaching agents or
+2. `NewRuntime` migrates task keys, builds the service and seeds the default
+   queue. After the daemon prepares the bare image, `OpenModule` opens the
+   workflow image store shared by commands, archives, iteration preparation
+   and scripts. These local steps need no registry data.
+3. After building the manager and API, the daemon serves the module API on
+   a [private socket](/docs/security-controls) even with a custom Unix or
+   TCP-only operator listener or `--modules=off`. The host sets the operator
+   deadlines and registers Tasks. `Bind` attaches one `modkit.Client` with
+   this socket and the module token. Using the startup context, Tasks reads
+   both projections and checks for [orphaned waits](/docs/architecture/state-model).
+   The daemon then starts the embedded server and activates its routes
+   before cleaning up data of missing modules, reattaching agents or
    starting installed plugins.
-4. `StartWorkers` adds the event readers, publisher, Goal reconciler and
-   projection worker, workflow dispatcher and script supervisor to the daemon's
-   worker group. The publisher and Goal reconciler wait for initial customer
-   adoption. The publisher registers queue addresses, then syncs budget limits.
-5. With the API listeners serving, the daemon waits for this first pass to
-   finish, even if a registration fails. After ten seconds it warns and
-   continues. A listener error aborts startup immediately. Cancellation during
-   the wait skips proxy serving. The daemon still calls the optional `Ready`
-   callback before shutting down.
+4. `StartWorkers` launches the customer follower, enables iteration drains
+   with the worker context and starts the other readers, publisher, Goal
+   reconciler and projection worker, workflow dispatcher and script supervisor.
+   Earlier preparations can proceed without a drain. The publisher and Goal
+   reconciler wait for initial customer adoption. The publisher registers queue
+   addresses, then syncs budget limits before its first flush.
+5. Registration can finish before the operator listeners bind. The daemon
+   waits independently for the primary API to start serving, then up to ten
+   seconds for the first registration pass. A failed registration still counts
+   as an attempt. A timeout warns and startup continues. A listener error
+   during startup or cancellation before primary serving skips both proxy
+   serving and `Ready`. Cancellation during the registration wait skips proxy
+   serving and still calls the optional `Ready` once before shutdown.
 
-On shutdown the daemon cancels and joins the workers before stopping operations.
-The embedded server stays available through manager shutdown. On cancellation
-or listener loss it drains workflow image handlers and stops active builds.
+Tasks loads the registry with `GET agents` and `GET groups` under `agents.read`
+before a write transaction. The core serves these as two separate read-pool
+queries, so they can observe different instants. An explicit empty list is
+valid. Missing or null lists, unnamed entries and duplicate names fail the
+read. Only the core can guarantee that a well-formed list omits no rows.
+Tasks has no fallback to direct store reads. A local Goal row takes precedence
+over the projection even when its task key is empty. Dry-run previews stay
+offline.
+
+On shutdown the daemon stops operation leases and event long polls with the
+operator API, cancels and joins the workers, then stops the operation runner.
+The embedded server and private module API remain available through manager
+shutdown, including when an accepted agent call delivers its body late.
+On cancellation or listener loss the embedded server drains workflow image
+handlers and stops active builds. After Tasks stops and its token is revoked,
+the daemon gives the private server one second to drain, closes remaining
+connections and waits for handlers before closing the store. A failure of
+the private listener ends the daemon with an error.
 
 #### Workflow script handoff
 
@@ -1119,9 +1140,9 @@ labels.
 
 ### Store workflow sources
 
-For a `store/workflow` selector, Tasks opens a source over the daemon Unix
-socket. The core locks the Store catalog, checks the registered Store, the
-directories and the regular `Workflowfile.yaml`, then flushes a random ID
+For a `store/workflow` selector, Tasks opens a source over the private
+module API socket. The core locks the Store catalog, checks the registered
+Store, the directories and the regular `Workflowfile.yaml`, then flushes a random ID
 and the absolute directory path. The open response holds the lock against
 refresh and removal. Direct edits to the files remain possible. Tasks
 handles a local `--path` itself.

@@ -34,12 +34,11 @@ type orphanWait struct {
 //
 // The question letters of the closed waits are closed by intents: room, when
 // not nil, runs the ones that name letters by id right after the commit, and
-// the notification worker runs the rest. The daemon passes nil, because it
-// runs this step before the module API listens.
+// the notification worker runs the rest. Startup passes nil so all closes
+// wait for the worker.
 //
-// snap is the agent projection loaded before the transaction (at startup,
-// built directly from the core stores): existence is decided purely from
-// it, never from the agents table.
+// snap is the authenticated agent projection loaded before the transaction.
+// The transaction decides existence without calling the core.
 func CloseOrphanWaits(ctx context.Context, db *sql.DB, snap AgentSnapshot, room Mailroom, customer string, now func() time.Time, log *slog.Logger) (int, error) {
 	customer = strings.TrimSpace(customer)
 	stamp := modkit.FormatTime(now())

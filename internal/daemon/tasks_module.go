@@ -42,7 +42,7 @@ func startTasksModule(ctx context.Context, proc *process, tk *taskParts, pl *plu
 	// The module outlives the daemon context: stop ends it, after the
 	// operator and agent listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	tk.runtime.Bind(sctx, modkit.NewClient(env.DaemonSocket, env.Token))
+	tk.runtime.Bind(ctx, sctx, modkit.NewClient(env.DaemonSocket, env.Token))
 	listening := make(chan struct{})
 	srv := runEmbeddedServer(func() error {
 		defer m.StopWorkflowImages() // also covers failure before Serve starts the callback

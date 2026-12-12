@@ -414,10 +414,9 @@ func notificationSubject(kind, key string) string {
 	return kind + " " + key
 }
 
-// Run registers every queue address and the budget limits, waiting for a
-// core that does not listen yet (the workers start before the module API),
-// then makes a pass at once, then on every tick and every Signal until ctx
-// ends.
+// Run registers every queue address and the budget limits, retrying an
+// unreachable core. It flushes immediately after registration and on
+// every tick and Signal until ctx ends.
 func (p *Publisher) Run(ctx context.Context) {
 	p.syncQueueAddresses(ctx)
 	modkit.WarnCleanup(p.log, "task notification flush failed", p.Flush(ctx))

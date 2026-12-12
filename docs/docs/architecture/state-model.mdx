@@ -599,13 +599,17 @@ no event. Read state is the letter's own `read_at`: opening a letter in the
 Desktop or `tariboy mail read` sets it. A read notice to an agent closes; a
 read notice to the customer stays in the inbox until the customer archives it.
 
-At startup the orphan-wait cleanup closes waits on missing principals from a
-snapshot taken directly from the core stores, before the module API exists.
-While a `customer.renamed` event past the saved `customer` cursor still names
-the expected principal of an open wait, that cleanup is skipped whole — the
-wait is renamed by the follower, not orphaned under its old principal — and
-retries on a later start; it is likewise skipped, never run on an empty
-substitute, when the snapshot, the cursor or the pending-rename read fails.
+At [startup](/docs/architecture/modules#tasks-startup), after binding its
+authenticated client and before serving requests, Tasks reads the agent and
+group projections over the private module API. The core reads pending
+renames past the saved `customer` cursor and releases the writer connection.
+If a previous name still has an open wait, Tasks skips cleanup until a later
+start so the follower can adopt that wait. A failed projection,
+cursor or rename check also skips the entire cleanup. A valid empty registry
+allows cleanup. The transaction closes waits on missing principals, keeps
+waits on the customer and registered agents (including disabled agents) and
+records question-letter close intents for the notification worker.
+
 The follower's initial drain (every pending rename applied, then an empty
 read) is also the startup barrier for sends: the task notification publisher
 and the Goal reconciler wait on it before they send anything, so no letter

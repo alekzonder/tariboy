@@ -52,8 +52,7 @@ func assignedLetters(t *testing.T, db string) []assignedLetter {
 // TestTaskNotificationSentThroughTheModuleAPI: the publisher of the embedded
 // tasks module sends a notification through the module API as the customer
 // who caused it, under the outbox id. A notification waiting in the outbox
-// when the daemon starts arrives promptly, although the workers start before
-// the module API listens.
+// when the daemon starts arrives promptly on the first pass.
 func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 	t.Parallel()
 	base := newModuleBase(t)
