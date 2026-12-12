@@ -211,7 +211,9 @@ func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 	s.SetProjectionSink(worker)
 
 	retry := make(chan time.Time, 1)
-	after := make(chan time.Duration, 1)
+	armed := make(chan struct{})
+	var firstArm sync.Once
+	var delay time.Duration
 	var clockMu sync.Mutex
 	current := goalNow
 	worker.now = func() time.Time {
@@ -219,13 +221,29 @@ func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 		defer clockMu.Unlock()
 		return current
 	}
-	// time.After is injected below so the test controls the one-second retry.
+	// Committing a new Goal can rearm the retry before the clock advances.
 	worker.after = func(d time.Duration) <-chan time.Time {
-		after <- d
+		firstArm.Do(func() {
+			delay = d
+			close(armed)
+		})
 		return retry
+	}
+	wait := func(ch <-chan struct{}, event string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for %s", event)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	stop := func() {
+		cancel()
+		wait(done, "projection worker shutdown")
+	}
+	t.Cleanup(stop)
 	go func() {
 		defer close(done)
 		worker.Run(ctx)
@@ -233,8 +251,9 @@ func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 	if goal, err := s.ReconcileAgent(ctx, view, goalNow); err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("initial Goal = %#v, %v", goal, err)
 	}
-	<-core.notify
-	if delay := <-after; delay != time.Second {
+	wait(core.notify, "initial projection")
+	wait(armed, "retry timer")
+	if delay != time.Second {
 		t.Fatalf("unreachable retry delay = %s; want 1s", delay)
 	}
 	_, first, _, _, _ := core.snapshot()
@@ -253,9 +272,8 @@ func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 	current = current.Add(time.Second)
 	clockMu.Unlock()
 	retry <- current
-	<-core.notify
-	cancel()
-	<-done
+	wait(core.notify, "retried projection")
+	stop()
 
 	_, requests, _, _, _ := core.snapshot()
 	if len(requests) != 2 {
