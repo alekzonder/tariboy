@@ -340,9 +340,13 @@ func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.customerLogin = " user:shared "
 	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
 	if mg.manager == nil || mg.reg == nil {
 		t.Fatal("manager parts missing")
+	}
+	if mg.cctx.Operator != "shared" {
+		t.Fatalf("registry operator = %q, want shared", mg.cctx.Operator)
 	}
 	if mg.cctx.Control != mg.manager || mg.cctx.TaskServices.Call == nil || mg.cctx.Store != c.st {
 		t.Fatal("registry context not wired to the built parts")
@@ -472,5 +476,20 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 	}
 	if got, err := tk.service.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != second.Digest || got.Revision != 2 {
 		t.Fatalf("recovered binding = %+v, %v", got, err)
+	}
+}
+
+func TestOperatorLogin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ input, login, principal string }{
+		{" shared ", "shared", "user:shared"},
+		{" user:shared ", "shared", "user:shared"},
+		{"user:user:shared", "user:shared", "user:user:shared"},
+		{"", "", "user:"},
+	} {
+		login, principal := operatorLogin(tc.input)
+		if login != tc.login || principal != tc.principal {
+			t.Errorf("operatorLogin(%q) = %q, %q, want %q, %q", tc.input, login, principal, tc.login, tc.principal)
+		}
 	}
 }

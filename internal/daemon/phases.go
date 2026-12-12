@@ -425,7 +425,11 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	// this cleanup waits for a later start instead of closing it under its
 	// old principal.
 	cursor, cursorErr := taskService.EventCursor("customer")
-	pendingRename, pendingErr := pendingCustomerWaits(st.DB, cursor)
+	previous, pendingErr := pendingCustomerRenames(st.DB, cursor)
+	var pendingRename bool
+	if pendingErr == nil {
+		pendingRename, pendingErr = tasksmodule.PendingCustomerWaits(ctx, st.DB, previous)
+	}
 	switch {
 	case err != nil:
 		// Without a snapshot nothing may close: an empty substitute would
@@ -746,7 +750,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	serverRoutes := &lateRouteTaken{}
 	// The operator's principal is the customer login the core resolved at
 	// start; the tasks module takes the customer from it.
-	operator := tasks.CustomerActor(c.customerLogin).Principal
+	login, operator := operatorLogin(c.customerLogin)
 	pl.modules = buildModules(proc, c, pl, reg, func() string { return operator }, serverRoutes.taken)
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
@@ -869,7 +873,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Modules:       modData,
 		Groups:        groupProv,
 		Assessments:   c.assessments,
-		Operator:      tk.service.CustomerLogin(),
+		Operator:      login,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
