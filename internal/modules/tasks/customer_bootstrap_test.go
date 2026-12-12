@@ -33,20 +33,20 @@ func TestPendingCustomerWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := map[string]bool{"user:absent": true, "user:resolved": true}
-	if pending, err := PendingCustomerWaits(ctx, st.DB, previous); err != nil || pending {
+	if pending, err := pendingCustomerWaits(ctx, st.DB, previous); err != nil || pending {
 		t.Fatalf("no matching open wait = %v, %v", pending, err)
 	}
 	previous["user:matching"] = true
-	if pending, err := PendingCustomerWaits(ctx, st.DB, previous); err != nil || !pending {
+	if pending, err := pendingCustomerWaits(ctx, st.DB, previous); err != nil || !pending {
 		t.Fatalf("one matching open wait = %v, %v", pending, err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err := PendingCustomerWaits(ctx, st.DB, nil); err != nil || pending {
+	if pending, err := pendingCustomerWaits(ctx, st.DB, nil); err != nil || pending {
 		t.Fatalf("empty set on closed DB = %v, %v", pending, err)
 	}
-	if _, err := PendingCustomerWaits(ctx, st.DB, previous); err == nil {
+	if _, err := pendingCustomerWaits(ctx, st.DB, previous); err == nil {
 		t.Fatal("expected query error on closed DB")
 	}
 }
