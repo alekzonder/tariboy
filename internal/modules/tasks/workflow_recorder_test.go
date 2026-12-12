@@ -3,11 +3,14 @@ package tasksmodule
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -185,6 +188,50 @@ func TestWorkflowRecorderCompletion(t *testing.T) {
 			if done.Kind != tc.want || (tc.want == tasks.VerdictOutcome && done.Artifacts["notes"] != "[redacted]") ||
 				(tc.want == tasks.VerdictItems && (len(done.Items) != 1 || done.Items[0].Title != "[redacted]")) {
 				t.Fatalf("unexpected verdict %s", done.Kind)
+			}
+		})
+	}
+}
+
+func TestWorkflowRecorderResultLimits(t *testing.T) {
+	t.Parallel()
+	var batch sourceResult
+	for i := range 16 {
+		batch.Items = append(batch.Items, tasks.SourceItem{
+			Key: "issue#" + strconv.Itoa(i), Title: `Review "export"`, Priority: "P1",
+			Description: "first\nsecond", Artifacts: map[string]string{"notes": strings.Repeat("<", 63<<10)},
+		})
+	}
+	var source bytes.Buffer
+	enc := json.NewEncoder(&source)
+	enc.SetEscapeHTML(false) // The recorder must preserve items even when escaping expands them.
+	if err := enc.Encode(batch); err != nil {
+		t.Fatal(err)
+	}
+	source.WriteString(strings.Repeat(" ", MaxSourceResultBytes-source.Len()))
+	for _, tc := range []struct {
+		name    string
+		kind    tasks.RunKind
+		raw     string
+		wantErr string
+	}{
+		{"source at limit", tasks.RunKindSource, source.String(), ""},
+		{"source over limit", tasks.RunKindSource, source.String() + " ", "larger than 1048576 bytes"},
+		{"check over limit", tasks.RunKindCheck, "{}" + strings.Repeat(" ", MaxResultBytes-1), "larger than 65536 bytes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			id, spec, state := recorderFixture(t, tc.kind, `cat "$FIXTURE_DIR/input" > "$TARIBOY_RESULT_FILE"`)
+			if err := os.WriteFile(filepath.Join(spec.BaseDir, "input"), []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			done := awaitRecorder(t, launchRecorder(t, spec, state), id, spec)
+			if tc.wantErr != "" {
+				if done.Kind != tasks.VerdictFailure || !strings.Contains(done.Message, tc.wantErr) || len(done.Items) != 0 {
+					t.Fatalf("got %s, %q, %d items", done.Kind, done.Message, len(done.Items))
+				}
+			} else if done.Kind != tasks.VerdictItems || !reflect.DeepEqual(done.Items, batch.Items) {
+				t.Fatalf("source batch changed: %s, %q, %d items", done.Kind, done.Message, len(done.Items))
 			}
 		})
 	}
