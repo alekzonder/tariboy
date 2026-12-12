@@ -203,9 +203,10 @@ test in `internal/store` fails.
 
 ## Modules
 
-Protocol 2 modules (see [Core and modules](/docs/architecture/modules)) keep
-their data in their own storage, outside `tariboyd.db`. The core keeps only
-the bookkeeping of the module platform, added by migration `0081_modules.sql`:
+Protocol 2 module processes (see [Core and modules](/docs/architecture/modules))
+keep their data outside `tariboyd.db`. Embedded Tasks still uses its tables in
+`tariboyd.db`. Migration `0081_modules.sql` introduced the core's bookkeeping
+for modules.
 
 | Table | Holds |
 | --- | --- |
@@ -451,18 +452,38 @@ rotated. **If the backup fails, nothing is deleted.** After the copy, each
 enabled module that declares `data.snapshot` writes its own copy into
 `<base-dir>/backups/db/modules/<module>-<UTC time>/`, with the time of the
 core copy; the newest configured number of these directories is kept per
-module. A module that fails or is not running is a warning in the daemon log;
-the run goes on. The run then prunes agent
-iterations (see [Iteration retention](#iteration-retention)) and removes data
-older than the retention period, each category in its own transaction. Mail
-uses the mail history period instead when it is shorter, and is deleted even
-when retention is `0`:
+module. A snapshot failure or an unavailable snapshot provider only produces
+a warning in the daemon log. The run continues with
+[iteration pruning](#iteration-retention).
 
-- **Native Tasks** — only whole trees whose every task is `done` or
-  `cancelled` with `completed_at` before the cutoff, with their comments,
-  waits, events, notifications, relations, and outbox rows. A tree related to a task that stays is kept.
-  After the deletion commits, each deleted task's `<base-dir>/tasks/<KEY>/`
-  directory is removed; a key that is not a single path element is skipped.
+The core computes both cutoffs from the same UTC instant. The general
+cutoff is that instant minus `retention_days` days. Mail uses the same
+cutoff unless a positive `chat_retention_days` gives a more recent one.
+With general retention at `0`, the core skips module cleanup and expires
+only mail, and only if `chat_retention_days` is positive.
+
+With general retention enabled, the core sends the same cutoff to every
+[`maintenance.nightly` provider](/docs/architecture/modules#maintenancenightly)
+before cleaning up its own categories. Embedded Tasks runs two independent
+transactions in order.
+
+1. **`tasks`** counts individual tasks deleted in whole trees. Every task must
+   be `done` or `cancelled` with a nonempty `completed_at` strictly before
+   the cutoff. A task completed exactly at the cutoff keeps its whole tree.
+   Tasks also keeps trees linked by any chain of relations to a retained tree.
+   It deletes waits, comments, notification outbox rows, events and relations,
+   then removes tasks from the leaves up. Only after commit does it remove
+   each deleted task's `<base-dir>/tasks/<KEY>/` directory. It logs and skips
+   a key that is not a single local path element.
+   A rollback leaves files untouched. A file removal error leaves the
+   committed count intact.
+2. **`task_idempotency`** counts task mutation idempotency records with
+   `created_at` strictly before the same cutoff. This step runs even if
+   tree or file cleanup failed.
+
+The core continues with its own categories in order, each in a separate
+transaction.
+
 - **AI proxy Usage** — `ai_requests` rows. Retention is `0` (keep everything)
   or at least 31 days, so the calendar-month budget window never loses rows,
   and rows inside the longest rolling `budgets` period are kept even when it
@@ -470,15 +491,12 @@ when retention is `0`:
   rows from retained transcripts; the next run deletes them again.
 - **Mail** — closed letters: answered, archived, read or dead. Open letters,
   and letters to a module address (such as a task queue) that the module has
-  not received yet, are never deleted. The cutoff is the more recent of the retention period and
-  `chat_retention_days` (any value `>= 0`; `0` leaves mail to the retention
-  period), which covers every mailbox at once. Old mail therefore ends at that
-  cutoff and stays only in the database backups.
+  not received yet, are never deleted. The mail cutoff covers every mailbox.
 - **Operations** — `operations` rows of builds that finished before the
   cutoff. A `running` operation is never deleted. After the deletion commits,
   the log file `<base-dir>/operations/<id>.log` of each deleted operation is
   removed.
-- **Daemon events** (`events`) and task mutation idempotency records.
+- **Daemon events** (`events`).
 - **Module events** — `module_events` rows older than the cutoff. This is the
   event log modules read with a cursor, not the `events` audit table. A row
   is written in the same transaction as the state change it describes
@@ -491,6 +509,13 @@ when retention is `0`:
   axes and violations by cascade. The run counts them as `assessments`. The
   category uses the general retention period and has no separate setting.
   When retention is `0`, every assessment stays.
+
+Cleanup errors do not stop later providers, core categories or optional
+compaction. The core saves the errors with the reported counts in
+`maintenance_last_run`. For a run that started, `POST /api/maintenance/run`
+returns HTTP 200 even on a partial failure. Check `result.error` alongside
+`result.deleted`. A successful Tasks category reports zero when it deleted
+nothing. A failed transaction has no count.
 
 When compaction is on and at least the threshold share of pages is free, a
 full `VACUUM` plus `wal_checkpoint(TRUNCATE)` returns the space to the file

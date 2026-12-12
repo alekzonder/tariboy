@@ -80,10 +80,11 @@ to this repository: an external module, in Go or any other language,
 implements the wire protocol on this page directly. A test in
 `internal/modkit` limits what a package under `internal/modules/` may import
 from the repository to `internal/modproto`, `internal/modkit`,
-`internal/scriptproto`, `internal/apischema`, `internal/migrate`, `internal/version` and other
-packages under `internal/modules/`. While it is embedded, the files of
-`internal/modules/tasks` may also import `internal/tasks`, the task service
-the daemon hands it.
+`internal/scriptproto`, `internal/taskproto`, `internal/workflowproto/workflowfile`,
+`internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
+`internal/version` and other packages under `internal/modules/`. While Tasks
+is embedded, the files of `internal/modules/tasks` may also import
+`internal/tasks`, the task service the daemon hands it.
 
 ## Manifest protocol 2
 
@@ -184,7 +185,7 @@ shortened.
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `api.service_routes` | Typed routes that the core can call on the module socket. See [Service routes](#service-routes). |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
-| `hooks` | Any of `agent.export`, `agent.import`, `data.snapshot`, `module.stop`, `iteration.prepare`, `mail.tidy`, `agent.remove.check`. `iteration.prepare` and `mail.tidy` are shipped modules only, and one module provides each; `agent.remove.check` is shipped modules only too, but every enabled module that declares it is consulted. See [Hooks](#hooks). |
+| `hooks` | Any module can declare `agent.export`, `agent.import`, `data.snapshot`, `maintenance.nightly` and `module.stop`. Only shipped modules can declare `iteration.prepare` and `mail.tidy` (one provider each) or `agent.remove.check` (all enabled providers). See [Hooks](#hooks). |
 | `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
@@ -491,10 +492,13 @@ It also reads the events `iteration.finished`, `agent.changed` and
 reconciler and applies Goal configuration transitions (see
 [The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)),
 and follows `customer.renamed` with its own cursor. It declares the hook
-`agent.remove.check` for its pool memberships.
+`agent.remove.check` for its pool memberships and
+[`maintenance.nightly`](#maintenancenightly) for expired task trees, their
+files and task mutation idempotency records. The core database backup
+includes the embedded module's rows, so Tasks has no separate `data.snapshot`.
 
-Their paths, arguments, results and errors are the ones described in
-[Native Tasks](/docs/tasks); the operator OpenAPI spec includes them. The
+The operator OpenAPI spec includes the command paths, arguments, results
+and errors described in [Native Tasks](/docs/tasks). The
 `tariboy` CLI registers the `tasks` group, its subgroups and their summaries
 from the module's code, so `tariboy help` lists the `tasks` group with modules
 off and while the daemon is down. Every task command is `cli_hidden` and is
@@ -1209,6 +1213,7 @@ core calls a hook only when the manifest declares it.
 | `agent.export` | Agent backup | `{"agent"}` | `{"data"}`, any JSON | 60 s | The backup fails |
 | `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables"}` | Ignored | 60 s | The restore fails |
 | `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
+| `maintenance.nightly` | Scheduled or manual cleanup with general retention enabled | `{"retention_days", "cutoff"}` | `deleted` and optional `error` | 5 min per provider | The run records the error and continues |
 | `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `modproto.IterationPrepareRequest` | `modproto.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
 | `mail.tidy` | Before the core counts an agent's open letters to decide whether the letters need an iteration | `{"agent"}` | `{"closed"}` | 10 s | Logged; the check of the letters goes on |
 | `agent.remove.check` | Before the core tears down an agent on `remove` or `purge` | `{"agent", "mode"}` | `{"allow", "message"}` | 10 s per provider | Fail-closed: a down or failing provider refuses the removal with `503 module_unavailable` |
@@ -1310,6 +1315,34 @@ name. On a restore with `--force`, the module replaces the data it holds for
 `dir` is an absolute, empty directory that the core created with mode `0700`:
 `<base-dir>/backups/db/modules/<module>-<UTC time>/`. The module writes a
 consistent copy of its data into it.
+
+### `maintenance.nightly`
+
+Any protocol 2 module can declare this hook without an extra permission.
+After a successful core backup, module snapshots and iteration pruning,
+the core calls enabled providers one at a time in module-name order. It
+holds no transaction or writer connection during a call. With `--modules=off`
+it skips module processes and still calls embedded Tasks. An unavailable
+provider, a failed call or a timeout is a cleanup error. Each provider gets
+one attempt per run. The core never retries a timeout because the module
+may already have committed.
+
+The request contains only the general `retention_days` and its exact UTC
+`cutoff` (RFC 3339 with nanosecond precision). A run with zero general
+retention skips the hook even when mail expires. The SDK's
+`modkit.MaintenanceNightlyHook` rejects malformed requests, nonpositive
+days and missing or zero cutoffs with `400 bad_request` before cleanup.
+
+Return HTTP 200 with a `result.deleted` object of committed row counts,
+including zeros. Omit failed categories and put any cleanup errors in the
+optional `result.error` string so the core can keep the successful counts.
+An empty object is valid. A missing or null object, an empty category name
+or a negative count invalidates the provider's entire result.
+
+The core records counts as `module:<provider>:<category>`. Only the bundled
+`tasks` module keeps the two names `tasks` and `task_idempotency` without
+a prefix. See [Nightly backup and data retention](/docs/architecture/state-model#nightly-backup-and-data-retention)
+for the deletion rules and run result.
 
 ## Legacy table handover
 

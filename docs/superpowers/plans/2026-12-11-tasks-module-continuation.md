@@ -31,7 +31,7 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - The current base is `c9c8f6d4`, with 21 family imports, 16 core imports and
   7 SQL crossings.
 
-The branch for the next pull request is `tasks-module-maintenance-compose`.
+PR 6b is on `tasks-module-maintenance-compose`.
 
 ## Programme rules
 
@@ -101,18 +101,24 @@ crossings belong to nightly maintenance.
 
 ### 3. PR 6b — nightly maintenance and neutral Compose contracts
 
-Follow the [PR 6b plan](2026-12-12-tasks-module-pr6b-maintenance-compose.md)
+The branch implements the [PR 6b plan](2026-12-12-tasks-module-pr6b-maintenance-compose.md)
 and [design](../specs/2026-12-12-tasks-module-pr6b-maintenance-compose-design.md).
 
-- Add the multi-provider `maintenance.nightly` hook after a successful core
-  backup. Tasks deletes its rows and task directories and returns the existing
-  deletion counts.
-- Move queue/workflow DTOs and the parsing, naming and archive-verification
-  algorithms used by Compose into neutral contract packages.
+- After backup, snapshots and iteration pruning, the core dispatches
+  `maintenance.nightly` outside its transactions. Embedded Tasks owns both
+  cleanup transactions and post-commit file removal. The hook preserves
+  committed counts alongside cleanup errors.
+- Compose uses `internal/taskproto` for queue types and the shared
+  `workflowfile` and `workflowarchive` packages under `internal/workflowproto`
+  for parsing and offline verification.
+- One Store import moved forward from PR 6c. The inventory in
+  `internal/stores/workflows.go` imports the shared parser so Compose can
+  use `stores.ValidName` without linking the Tasks family indirectly.
+  Store source resolution remains in PR 6c.
 
-Switch the Store inventory to the same neutral parser so Compose also drops
-its indirect dependency through Stores. The resulting estimate is **19 family
-imports, 11 core imports and 0 SQL crossings**.
+The boundary tests measure **19 family imports, 11 core imports and 0 SQL
+crossings** on this branch. `TestContractDependencies` also checks the
+transitive production dependencies of Compose and the three contracts.
 
 ### 4. PR 6c — workflow images and thin embedded registration
 
@@ -155,11 +161,11 @@ Expected boundary: **0 / 0 / 0**.
 | PR 4b | 23 | 17 | 39 |
 | PR 5 | 21 | 17 | 19 |
 | PR 6a (current base) | 21 | 16 | 7 |
-| PR 6b | 19 | 11 | 0 |
+| PR 6b (measured on branch) | 19 | 11 | 0 |
 | PR 6c | shrink only | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
-Intermediate import targets are estimates from the code map and must be
+Remaining intermediate import targets are estimates from the code map and must be
 confirmed by the detailed plan and tests. The final targets and every SQL
 reduction are mandatory.
 
