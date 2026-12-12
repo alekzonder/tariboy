@@ -74,25 +74,36 @@ func readSourceResult(raw []byte, readErr error, declared Declared) ([]tasks.Sou
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("the result file has data after the JSON object")
 	}
-	if len(res.Items) > MaxSourceItems {
-		return nil, fmt.Errorf("the result reports %d items, at most %d", len(res.Items), MaxSourceItems)
-	}
-	seen := map[string]bool{}
-	for i := range res.Items {
-		item := &res.Items[i]
-		item.Title = strings.TrimSpace(item.Title)
-		if err := checkSourceItem(*item, declared); err != nil {
-			return nil, fmt.Errorf("item %d: %w", i, err)
-		}
-		if seen[item.Key] {
-			return nil, fmt.Errorf("item %d: key %q is repeated", i, item.Key)
-		}
-		seen[item.Key] = true
+	if err := checkSourceItems(res.Items, &declared); err != nil {
+		return nil, err
 	}
 	return res.Items, nil
 }
 
-func checkSourceItem(item tasks.SourceItem, declared Declared) error {
+// Recorded items have already been trimmed and redacted. Their original
+// declarations are unavailable and redaction may have expanded text values.
+func checkSourceItems(items []tasks.SourceItem, declared *Declared) error {
+	if len(items) > MaxSourceItems {
+		return fmt.Errorf("the result reports %d items, at most %d", len(items), MaxSourceItems)
+	}
+	seen := map[string]bool{}
+	for i := range items {
+		item := &items[i]
+		if declared != nil {
+			item.Title = strings.TrimSpace(item.Title)
+		}
+		if err := checkSourceItem(*item, declared); err != nil {
+			return fmt.Errorf("item %d: %w", i, err)
+		}
+		if seen[item.Key] {
+			return fmt.Errorf("item %d: key %q is repeated", i, item.Key)
+		}
+		seen[item.Key] = true
+	}
+	return nil
+}
+
+func checkSourceItem(item tasks.SourceItem, declared *Declared) error {
 	switch {
 	case item.Key == "":
 		return errors.New("key is required")
@@ -104,12 +115,12 @@ func checkSourceItem(item tasks.SourceItem, declared Declared) error {
 		return errors.New("title is required")
 	case strings.ContainsAny(item.Title, "\r\n"):
 		return errors.New("title must be one line")
-	case len(item.Title) > MaxSourceTitleBytes:
+	case declared != nil && len(item.Title) > MaxSourceTitleBytes:
 		return fmt.Errorf("title is longer than %d bytes", MaxSourceTitleBytes)
-	case len(item.Description) > MaxSourceDescriptionBytes:
+	case declared != nil && len(item.Description) > MaxSourceDescriptionBytes:
 		return fmt.Errorf("description is longer than %d bytes", MaxSourceDescriptionBytes)
 	}
-	if _, err := tasks.NormalizePriority(item.Priority); err != nil {
+	if _, err := tasks.NormalizePriority(item.Priority); err != nil || declared == nil {
 		return err
 	}
 	return checkArtifacts(item.Artifacts, declared.Artifacts)

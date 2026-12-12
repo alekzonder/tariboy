@@ -2,9 +2,11 @@ package tasksmodule
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +47,7 @@ func TestWorkflowRecordRoundTrip(t *testing.T) {
 		{workflowIdentity{Kind: tasks.RunKindWatch, TaskKey: "A-1", ID: 2, StartedAt: recordStart}, "tasks/A-1/runs/2",
 			workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictOutcome, Outcome: "done"}, ExitCode: new(0), FinishedAt: now}},
 		{workflowIdentity{Kind: tasks.RunKindSource, Queue: "A", Source: "in", ID: 1, StartedAt: recordStart}, "task-queues/A/sources/in/runs/1",
-			workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictItems, Items: []tasks.SourceItem{{Key: "k", Title: "task", Description: large}}}, ExitCode: new(0), FinishedAt: now}},
+			workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictItems, Items: []tasks.SourceItem{{Key: "k", Title: strings.Repeat("[redacted]a", 120), Description: large}}}, ExitCode: new(0), FinishedAt: now}},
 	} {
 		f, err := tc.id.create(base)
 		if err != nil {
@@ -243,5 +245,37 @@ func TestWorkflowRecordUnsafePaths(t *testing.T) {
 	}
 	if _, err := id.probe(alias); err == nil {
 		t.Fatal("read a directory")
+	}
+}
+
+func TestWorkflowRecordSourceItems(t *testing.T) {
+	t.Parallel()
+	id := workflowIdentity{Kind: tasks.RunKindSource, Queue: "A", Source: "in", ID: 1, StartedAt: recordStart}
+	many := make([]tasks.SourceItem, MaxSourceItems+1)
+	for i := range many {
+		many[i] = tasks.SourceItem{Key: strconv.Itoa(i), Title: "task"}
+	}
+	for name, items := range map[string][]tasks.SourceItem{
+		"too many":    many,
+		"duplicate":   {many[0], many[0]},
+		"missing key": {many[0], {Title: "task"}},
+		"bad key":     {{Key: "a b", Title: "task"}},
+		"long key":    {{Key: strings.Repeat("x", MaxSourceKeyBytes+1), Title: "task"}},
+	} {
+		base := t.TempDir()
+		f, err := id.create(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictItems, Items: items}, ExitCode: new(0), FinishedAt: time.Now().UTC()}
+		// Encode directly to exercise the reader independently of writer validation.
+		err = json.NewEncoder(f).Encode(done)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := releasedWorkflowRecord(t, base, id); got.Done != nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }
