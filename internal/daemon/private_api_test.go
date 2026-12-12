@@ -1,0 +1,323 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/testutil"
+)
+
+func TestTasksCoreAPILifetime(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"unix", "custom", "tcp", "modules-off"} {
+		t.Run(name, func(t *testing.T) {
+			o := phaseOptions(t)
+			dir := testutil.ShortDir(t)
+			o.runtimeDir = filepath.Join(dir, strings.Repeat("r", paths.MaxSockPath-len(dir)-1-len("/modules/tasks.sock")))
+			switch name {
+			case "custom":
+				o.Listen = "unix:" + filepath.Join(dir, "operator.sock")
+			case "tcp":
+				o.Listen = "tcp:127.0.0.1:0"
+				o.AuthTokenFile = filepath.Join(dir, "operator-token")
+				if err := os.WriteFile(o.AuthTokenFile, []byte("operator-fixture"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "modules-off":
+				o.Modules = "off"
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var env plugins.EmbeddedEnv
+			var probes int
+			probe := func(phase string) {
+				probes++
+				callCtx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+				defer stop()
+				agents, err := modkit.NewClient(env.DaemonSocket, env.Token).Agents(callCtx)
+				if err != nil || agents == nil || len(agents) != 0 {
+					t.Errorf("%s: expected authenticated empty list, got %d agents, err %v", phase, len(agents), err)
+				}
+			}
+			o.onTasksModule = func(e plugins.EmbeddedEnv) {
+				env = e
+				probe("before operator listen")
+			}
+			o.Ready = func() {
+				probe("serving")
+				dir := filepath.Dir(env.DaemonSocket)
+				if filepath.Dir(dir) != o.runtimeDir || len(env.DaemonSocket) > paths.MaxSockPath {
+					t.Errorf("unexpected private socket %s", env.DaemonSocket)
+				}
+				for path, mode := range map[string]os.FileMode{dir: os.ModeDir | 0700, env.DaemonSocket: os.ModeSocket | 0600} {
+					if fi, err := os.Stat(path); err != nil || fi.Mode() != mode {
+						t.Errorf("%s: expected mode %v, got %v (%v)", path, mode, fi, err)
+					}
+				}
+				checkModuleResponse(t, env.DaemonSocket, env.Token, "/api/daemon/status", http.StatusNotFound)
+				cancel()
+			}
+			o.onShutdownStep = func(step string) {
+				switch step {
+				case "manager":
+					probe("after operator close")
+				case "module-api":
+					checkModuleResponse(t, env.DaemonSocket, env.Token, modproto.APIPrefix+"agents", http.StatusUnauthorized)
+				}
+			}
+			if err := Run(ctx, o); err != nil {
+				t.Fatal(err)
+			}
+			if probes != 3 {
+				t.Fatalf("got %d probes, want 3", probes)
+			}
+			if _, err := modkit.NewClient(env.DaemonSocket, env.Token).Agents(t.Context()); err == nil {
+				t.Error("the private API still answers after shutdown")
+			}
+			if _, err := os.Stat(filepath.Dir(env.DaemonSocket)); !os.IsNotExist(err) {
+				t.Errorf("private directory after shutdown: %v", err)
+			}
+		})
+	}
+}
+
+func checkModuleResponse(t *testing.T, socket, token, route string, want int) {
+	t.Helper()
+	client := unixClient(socket)
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix"+route, nil)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode != want {
+		t.Errorf("%s: status %d, want %d", route, res.StatusCode, want)
+	}
+}
+
+func TestPrivateAPITokenScope(t *testing.T) {
+	t.Parallel()
+	tokens := plugins.NewTokenRegistry(nil)
+	dir := testutil.ShortDir(t)
+	start := func(registry *plugins.TokenRegistry) string {
+		p, err := startPrivateAPI(dir, moduleapi.New(moduleapi.Config{Tokens: registry}), make(chan error, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := p.stop(); err != nil {
+				t.Error(err)
+			}
+		})
+		return p.listener.Addr().String()
+	}
+	one := start(tokens)
+	two := start(plugins.NewTokenRegistry(nil))
+	if one == two {
+		t.Fatal("listener reused private socket")
+	}
+	const route = modproto.APIPrefix + "agents"
+	checkModuleResponse(t, one, "", route, 401)
+	checkModuleResponse(t, one, "invalid", route, 401)
+	for _, id := range []plugins.Identity{
+		{Name: "legacy", Protocol: 1, Permissions: []string{modproto.PermAgentsRead}},
+		{Name: "restricted", Protocol: 2},
+	} {
+		token, err := tokens.Mint(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkModuleResponse(t, one, token, route, 403)
+		checkModuleResponse(t, two, token, route, 401)
+		tokens.Revoke(token)
+		checkModuleResponse(t, one, token, route, 401)
+	}
+}
+
+func TestPrivateAPIFailure(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"before-tasks", "before-ready", "after-ready", "tasks-serve"} {
+		t.Run(phase, func(t *testing.T) {
+			o := phaseOptions(t)
+			o.runtimeDir = testutil.ShortDir(t)
+			var p *privateAPI
+			var env plugins.EmbeddedEnv
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			fail := func() {
+				if err := p.listener.Close(); err != nil {
+					t.Error(err)
+				}
+				select {
+				case <-p.done:
+				case <-ctx.Done():
+					t.Error("private server did not exit")
+				}
+			}
+			o.onPrivateAPI = func(api *privateAPI) {
+				p = api
+				if phase == "before-tasks" {
+					fail()
+				}
+			}
+			o.onTasksModule = func(e plugins.EmbeddedEnv) {
+				env = e
+				if phase == "before-ready" {
+					fail()
+				}
+			}
+			ready := false
+			o.Ready = func() {
+				ready = true
+				if phase == "after-ready" {
+					fail()
+				} else {
+					cancel()
+				}
+			}
+			if phase == "tasks-serve" {
+				path := filepath.Join(o.runtimeDir, "modules", "tasks.sock")
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(path, "keep"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := Run(ctx, o)
+			if phase == "tasks-serve" {
+				if err == nil || !strings.Contains(err.Error(), "tasks module") {
+					t.Fatalf("Run = %v, want Tasks serve error", err)
+				}
+			} else if !errors.Is(err, net.ErrClosed) {
+				t.Fatalf("Run = %v, want private listener error", err)
+			}
+			if phase == "before-tasks" && env.Socket != "" {
+				t.Error("activated Tasks after listener failure")
+			}
+			if ready != (phase == "after-ready") {
+				t.Errorf("Ready = %t", ready)
+			}
+			if env.Socket != "" && socketAnswers(env.Socket) {
+				t.Error("Tasks module still serving")
+			}
+			if _, err := os.Stat(filepath.Dir(p.listener.Addr().String())); !os.IsNotExist(err) {
+				t.Errorf("private directory after failure: %v", err)
+			}
+		})
+	}
+}
+
+func TestPrivateAPIJoinsStalledHandler(t *testing.T) {
+	t.Parallel()
+	started, returned := make(chan struct{}), make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Error(err)
+		}
+		close(started)
+		defer close(returned)
+		if _, err := io.Copy(io.Discard, r.Body); os.IsTimeout(err) {
+			t.Error("shutdown left the handler blocked until its own deadline")
+		}
+	})
+	p, err := startPrivateAPI(testutil.ShortDir(t), handler, make(chan error, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := p.stop(); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-returned:
+		default:
+			t.Error("stop returned before the handler finished")
+		}
+	}()
+	conn, err := net.DialTimeout("unix", p.listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: unix\r\nContent-Length: 2\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not start")
+	}
+}
+
+func TestPrivateAPIRestart(t *testing.T) {
+	t.Parallel()
+	o := phaseOptions(t)
+	o.runtimeDir = testutil.ShortDir(t)
+	var old plugins.EmbeddedEnv
+	for range 2 {
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		o.onTasksModule = func(env plugins.EmbeddedEnv) {
+			if old.DaemonSocket != "" {
+				if env.DaemonSocket == old.DaemonSocket || env.Token == old.Token {
+					t.Error("reused the previous private API socket or credential")
+				}
+				checkModuleResponse(t, env.DaemonSocket, old.Token, modproto.APIPrefix+"agents", 401)
+			}
+			old = env
+		}
+		o.Ready = cancel
+		err := Run(ctx, o)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Dir(old.DaemonSocket)); !os.IsNotExist(err) {
+			t.Errorf("private directory after restart: %v", err)
+		}
+	}
+}
+
+func TestPrivateAPIRejectsLongPath(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(testutil.ShortDir(t), strings.Repeat("x", paths.MaxSockPath))
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := startPrivateAPI(dir, http.NotFoundHandler(), make(chan error, 1))
+	if err == nil {
+		p.stop()
+		t.Fatal("started an overlong socket")
+	}
+	if !strings.Contains(err.Error(), "over the OS limit") {
+		t.Errorf("path was not checked before bind: %v", err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Errorf("private directory left after failure: %v %v", files, err)
+	}
+}

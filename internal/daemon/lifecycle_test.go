@@ -88,7 +88,7 @@ func TestRunShutdownOrder(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v", err)
 	}
-	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "plugins", "manager", "tasks-module",
+	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "plugins", "manager", "tasks-module", "module-api",
 		"ai-proxy-listener", "ai-limit-events", "telemetry", "store", "pidfile"}
 	got := rec.get()
 	if !slices.Equal(got, want) {

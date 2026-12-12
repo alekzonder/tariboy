@@ -89,6 +89,8 @@ type Options struct {
 	// serve function of a server ("ai-proxy", "api", "web").
 	onShutdownStep func(name string)
 	serveHook      func(name string, serve func() error) func() error
+	// onPrivateAPI lets tests interrupt the private listener at startup or later.
+	onPrivateAPI func(*privateAPI)
 	// onTasksModule, a test-only seam, gets the environment the embedded tasks
 	// module is served with, once it serves.
 	onTasksModule func(plugins.EmbeddedEnv)
@@ -180,12 +182,31 @@ func Run(ctx context.Context, o Options) error {
 	}
 	pl := buildPlugins(proc, c)
 	mg := buildManager(ctx, o, proc, c, tk, px, pl)
+	// The callback API must outlive Tasks and use its own listener regardless
+	// of the operator address. Each listener can report one failure.
+	failures := make(chan error, 3)
+	private, err := startPrivateAPI(proc.paths.RuntimeDir(), pl.modules.api, failures)
+	if err != nil {
+		return fmt.Errorf("private module API: %w", err)
+	}
+	stack.push("module-api", func() {
+		if err := private.stop(); err != nil {
+			log.Warn("private module API stop", "err", err)
+		}
+	})
+	if o.onPrivateAPI != nil {
+		o.onPrivateAPI(private)
+	}
+	select {
+	case err := <-failures:
+		return err
+	default:
+	}
 	// The tasks module is registered before the plugins start and serves
-	// before the listeners bind. It serves the operator listeners and the
+	// before the operator listeners bind. It serves the operator listeners and the
 	// agents' tools sockets, which the manager closes, so its stop goes on
-	// the stack before the manager's: it runs after every listener has
-	// closed and before the store closes.
-	stopTasks, err := startTasksModule(ctx, proc, tk, pl)
+	// the stack before the manager's and after the callback API's.
+	stopTasks, err := startTasksModule(ctx, proc, tk, pl, private.listener.Addr().String())
 	if err != nil {
 		return err
 	}
@@ -197,7 +218,7 @@ func Run(ctx context.Context, o Options) error {
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
-	return serve(ctx, o, proc, c, px, pl, mg, tk.runtime.QueueAddressesSynced(), &stack)
+	return serve(ctx, o, proc, c, px, pl, mg, tk.runtime.QueueAddressesSynced(), failures, &stack)
 }
 
 const maxPricingDiagnosticSourceBytes = 256

@@ -954,7 +954,7 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 // on. A registration that has not ended within taskRegistrationsWait does
 // not hold either longer.
 func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts,
-	queuesSynced <-chan struct{}, stack *shutdownStack) error {
+	queuesSynced <-chan struct{}, errc chan error, stack *shutdownStack) error {
 	log, p := proc.log, proc.paths
 	var proxyServe, apiServe sync.WaitGroup
 	stack.push("ai-proxy", func() {
@@ -1024,7 +1024,6 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 
 	c.rec.Record("", "daemon_start", fmt.Sprintf(`{"pid":%d,"version":%q}`, os.Getpid(), version.Version))
 	log.Info("tariboyd starting", "version", version.Version, "base", p.Base, "listen", o.Listen)
-	errc := make(chan error, 2)
 	start := func(wg *sync.WaitGroup, name string, fn func() error, onErr func(error)) {
 		if o.serveHook != nil {
 			fn = o.serveHook(name, fn)
@@ -1069,6 +1068,12 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 	}
 	if err := waitTaskRegistrations(ctx, queuesSynced, errc, taskRegistrationsWait, log); err != nil {
 		return err
+	}
+	// A listener may have failed while registration was also ready.
+	select {
+	case err := <-errc:
+		return err
+	default:
 	}
 	// The proxy serves only now: its listener has been bound since
 	// listenProxy, so the requests of iterations adopted after a restart wait
