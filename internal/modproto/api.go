@@ -332,6 +332,19 @@ type RuntimeResponse struct {
 	AgentDir string `json:"agent_dir"`
 }
 
+// EnvironmentRequest selects a global or agent environment. Agent is
+// required only for the agent scope and forbidden for the global scope.
+type EnvironmentRequest struct {
+	Scope string `json:"scope" jsonschema:"enum=global,enum=agent"`
+	Agent string `json:"agent,omitempty"`
+}
+
+// EnvironmentResponse carries standard base64 of the working directory
+// (empty for global) followed by NAME=value entries, each terminated by NUL.
+type EnvironmentResponse struct {
+	Data string `json:"data"`
+}
+
 // Event is one entry of the event log.
 type Event struct {
 	// Seq is the sequence number.
