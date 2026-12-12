@@ -684,6 +684,29 @@ On shutdown the daemon cancels and joins the workers before stopping operations.
 The embedded server stays available through manager shutdown. On cancellation
 or listener loss it drains workflow image handlers and stops active builds.
 
+#### Workflow script handoff
+
+The Tasks supervisor uses the daemon's stop reason before
+cancelling its worker context. Embedded Tasks gets that reason directly.
+It runs even with `--modules=off`. Each check, watch or queue source gets a
+private `tariboyd --workflow-recorder` process. This mode starts no services,
+opens no database and needs no module token. The recorder and script each
+have their own process group.
+
+The worker claims a row, locks a new `run.state` beside its log and passes
+the open file as descriptor 3. It writes the task snapshot for a check or
+watch and transfers the prepared launch through a private pipe. Only a
+complete transfer can start a script. The recorder retains the lock, runs
+the usual executor and syncs the classified result before releasing the
+lock. The worker reaps its child separately.
+
+On handoff the worker joins launch preparation and database writes, then
+leaves active recorders alone. A crash can also leave a recorder running.
+A regular stop requests interruption and waits for recorders within a shared
+three-second window. A result still awaiting a database write can be
+recovered on the next start. See the [run records](/docs/architecture/state-model#workflow-run-recovery)
+and [upgrade limits](/docs/task-workflows#restarts-and-upgrades).
+
 #### The iteration hooks of Tasks
 
 The module declares `iteration.prepare` and `mail.tidy`, and is their only

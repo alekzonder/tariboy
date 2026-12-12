@@ -1,9 +1,10 @@
 # Tasks Module: Continuation After Pull Request 4b
 
 > **For agentic workers:** this is the programme roadmap, not an implementation
-> plan. Execute one pull request at a time from its own detailed plan. The
-> current implementation plan is
+> plan. Execute one pull request at a time from its own detailed plan.
+> PR 7.3 follows
 > [`2026-12-12-tasks-module-pr73-workflow-handoff.md`](2026-12-12-tasks-module-pr73-workflow-handoff.md).
+> After it merges, design PR 7.4 (core services) against that merge.
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -202,12 +203,12 @@ Design and test each part against the preceding merge before moving on.
    link exceptions at the process switch.
 3. **Workflow continuity.** See the [PR 7.3 plan](2026-12-12-tasks-module-pr73-workflow-handoff.md)
    and [design](../specs/2026-12-12-tasks-module-pr73-workflow-handoff-design.md).
-   Give workflow checks, watches and source runs
-   durable state and results before changing their owner. Stop and disable
-   must interrupt work. Restart and upgrade must allow the next instance to
-   adopt it. Runs started by older binaries without result files cannot
-   provide this guarantee. Continuous upgrades need a compatible launcher
-   installed before starting those runs.
+   Embedded Tasks launches one recorder per check, watch or queue source.
+   A restart or update leaves it running. An ordinary stop interrupts active
+   work. Only launches made with recorder support can cross the handoff.
+   Let older runs finish before upgrading and drain recorded runs before
+   rolling back. The process switch must preserve the state format, file
+   roots, stop and disable behavior and recovery before new claims.
 4. **Core services.** Provide the required agent and group projections,
    environment, audit and explicit file roots over bounded module calls.
    Keep the existing paths, visibility of secrets and host-approved deadlines.
@@ -251,6 +252,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 6c.3 (measured) | 13 | 1 | 0 |
 | PR 7.1 (measured) | 13 | 1 | 0 |
 | PR 7.2 (measured) | 0 | 1 | 0 |
+| PR 7.3 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

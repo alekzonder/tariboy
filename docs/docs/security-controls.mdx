@@ -501,6 +501,12 @@ as the customer. Run workflows only with agents you trust that far.
   also receives the holder's environment and agent secrets, plus the exports of
   the global and agent shell scripts, and runs in the holder's working
   directory.
+- Each script has a [recorder](/docs/architecture/modules#workflow-script-handoff)
+  with an empty inherited environment. The prepared launch, including queue
+  secrets, goes through a private pipe. The recorder passes neither the pipe
+  nor the locked state descriptor to the script. The recorder arguments and
+  state contain no launch environment. Other processes under the same account
+  remain trusted.
 - The files of a task under `<base-dir>/tasks/<KEY>/` are owner-only:
   directories `0700`, files `0600`. The run log on disk is not redacted. The
   nightly database cleanup removes the directory of every task it deletes.
@@ -512,25 +518,29 @@ as the customer. Run workflows only with agents you trust that far.
   log is readable only by the customer.
 
 Queue secrets are stored per queue in `tariboyd.db` in plaintext, like agent
-secrets. Plain queue env vars share the table but are not secret: their routes
-and `ttasks queue env ls` return the values, and nothing redacts them. They are set only by the operator (`ttasks queue secret set`, value
-from stdin preferred; the route accepts a body of at most 512 KiB). Removing a
+secrets. Plain queue env vars share the table. Their routes and
+`ttasks queue env ls` return the values, and nothing redacts them. Only the
+operator sets secrets with `ttasks queue secret set` (value from stdin
+preferred). The route accepts a body of at most 512 KiB. Removing a
 secret is refused while the workflow bound to the queue requires its key; older
 workflow versions still pinned by unfinished tasks are not checked, and a
-script of such a task that misses its secret fails. No read route, event, task
-snapshot, artifact, or result file carries a value, and Compose never handles
-one. Queue secret values of at least 6 bytes are replaced with `[redacted]` in
-a script's message and returned artifact values, and in the titles and
-descriptions a source reports, before they are stored, and in
-run log text served by the log route; every match is found before any is
-replaced, so overlapping or adjacent values leave no part of either. When the
-read window does not start at the beginning of the file, the daemon reads 64 KiB
-more ahead of it so a secret the window start would cut is still matched, and
+script of such a task that misses its secret fails. Secret reads return keys
+and timestamps only.
+
+Compose never handles secret values. The recorder filters queue secrets of at
+least 6 bytes using the values supplied at launch before saving messages,
+artifact values and source titles and descriptions. Matches become
+`[redacted]`. A matching source key fails the run. The script's own
+`result.json` and `run.log` can still contain raw values. The log route
+filters the queue's current values on each read. Both filters find all matches
+before replacing any, so overlapping or adjacent values leave no part of either.
+When the read window starts partway through the file, the daemon reads 64 KiB
+ahead of it so a secret the window start would cut is still matched, and
 returns nothing from that 64 KiB lead, even where a redaction shortened the
 window. A file shorter than the window plus 64 KiB is read whole, so text before
-the requested window, fully redacted, may appear in it. This filter uses the queue's current values only: a
-rotated or removed secret is no longer redacted in an old log, and encoded
-forms are never redacted. Script authors must not print secrets. A run log is
+the requested window, fully redacted, may appear in it. A rotated or removed
+secret is no longer redacted in an old log, and encoded forms are never
+redacted. Script authors must not print secrets. A run log is
 readable only by the customer and a holder of the task, and the log of a
 `run_as: agent` check only by the customer and the holder it ran as, because it
 may hold that agent's own secrets, which are not redacted; an agent check

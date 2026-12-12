@@ -395,19 +395,20 @@ VB="$(op show "$KEY_B" --json)"
 wait_for 20 "the cancelled task's watch run to be cancelled" run_cancelled "$KEY_B" "$SLEEP_RUN"
 wait_for 10 "the cancelled task's watch process to exit" pid_gone "$SLEEP_PID"
 
-step "a daemon restart during a long watch records it as interrupted, and the watch runs again after every"
+step "a plain daemon stop interrupts a long watch, and the next start resumes the watch schedule"
 op artifacts set "$KEY" finish_mode sleep >/dev/null
 wait_for 30 "a running finish watch on $KEY" sleeping "$KEY"
 LONG_RUN="$(run_where "$KEY" 'r["state"]=="running"')"
 LONG_PID="$(tail -n1 "$STATE/finish.pids")"
-# The next run, after the restart, finds done and reports finished.
+# The next run, after the daemon starts again, finds done and reports finished.
 op artifacts set "$KEY" finish_mode done >/dev/null
 stop_daemon
 pid_gone "$LONG_PID" || fail "the watch process outlived the daemon"
-[ "$(db "SELECT state FROM task_script_runs WHERE id=$LONG_RUN")" = running ] || fail "the run was not left running for recovery"
+INTERRUPTED_AT="$(db "SELECT finished_at FROM task_script_runs WHERE id=$LONG_RUN AND state='interrupted' AND finished_at<>''")"
+[ -n "$INTERRUPTED_AT" ] || fail "ordinary stop did not record the interruption and finish time"
 start_daemon
-interrupted() { [ "$(run_field "$KEY" "$LONG_RUN" state)" = interrupted ]; }
-wait_for 30 "the run in progress to be recorded as interrupted" interrupted
+[ "$(run_field "$KEY" "$LONG_RUN" state)" = interrupted ] || fail "startup changed the interrupted run"
+[ "$(run_field "$KEY" "$LONG_RUN" finished_at)" = "$INTERRUPTED_AT" ] || fail "startup changed the interruption time"
 wait_for 30 "the rescheduled watch to finish the task" status_is "$KEY" done
 [ "$(op show "$KEY" --json | field task.category)" = done ] || fail "the finished task's category is not done"
 has_run "$KEY" "r[\"id\"]>$LONG_RUN and r[\"script\"]==\"./scripts/watch-finish.sh\" and r.get(\"verdict\")==\"outcome\"" \

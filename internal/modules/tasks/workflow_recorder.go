@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 )
@@ -178,7 +176,7 @@ func (spec Spec) matchesState(state *os.File, info os.FileInfo) bool {
 	defer file.Close()
 	other, err := file.Stat()
 	return err == nil && held && os.SameFile(info, other) &&
-		unix.Flock(int(state.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
+		syscall.Flock(int(state.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
 }
 
 func (launch workflowLaunch) run(state *os.File) bool {

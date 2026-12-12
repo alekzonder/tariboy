@@ -176,8 +176,10 @@ name, and the agent's Goal block names each check with it, so write it for the
 reader who sees the script fail: "The pull request exists and is open", not
 "runs pr-open.py".
 
-How scripts are run, their exit codes, result file, environment, and run modes
-are described under [Script protocol](/docs/task-workflows#script-protocol).
+Checks, watches and sources keep their original timeout across a daemon
+handoff. Existing workflow images need no rebuild or manifest change.
+See [Script protocol](/docs/task-workflows#script-protocol) and
+[Restarts and upgrades](/docs/task-workflows#restarts-and-upgrades).
 
 ### Sources
 

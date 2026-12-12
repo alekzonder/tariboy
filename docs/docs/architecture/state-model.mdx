@@ -483,7 +483,9 @@ transactions in order.
    be `done` or `cancelled` with a nonempty `completed_at` strictly before
    the cutoff. A task completed exactly at the cutoff keeps its whole tree.
    Tasks also keeps trees linked by any chain of relations to a retained tree.
-   It deletes waits, comments, notification outbox rows, events and relations,
+   A `running` script run keeps its entire tree, even after task cancellation,
+   until the worker records the result.
+   Cleanup deletes waits, comments, notification outbox rows, events and relations,
    then removes tasks from the leaves up. Only after commit does it remove
    each deleted task's `<base-dir>/tasks/<KEY>/` directory. It logs and skips
    a key that is not a single local path element.
@@ -785,13 +787,7 @@ counters. Script runs append `workflow.script_run`,
 `workflow.transition_rejected`, `workflow.transition_failed`, and
 `workflow.script_failed` events; a quiet watch run appends none, and only the
 newest 20 quiet runs of a visit are kept. Closing a visit by any route cancels
-its pending transition request. When the worker starts, before it starts any
-run, it terminates a script a crashed daemon left running when `/proc` proves
-the recorded PID is that run's script, then records every run still `running`
-as `interrupted`. Run files live under `<base-dir>/tasks/<KEY>/` (`state/` and
-`runs/<run-id>/`), owner-only; only the newest 20 quiet watch runs of a task
-keep their run directories, counted by the running worker, and nightly
-retention removes the directory of every task it deletes.
+its pending transition request. See [Workflow run recovery](#workflow-run-recovery).
 
 Migration `0060` adds `task_workflow_holders.released` (default `0`): the
 customer's `release` decision sets it on the holder's row, which makes that
@@ -836,10 +832,32 @@ queue, source, and key. A source run creates its tasks, their artifacts, and
 their keys in the transaction that records it, so a crash never repeats a task;
 keys are never deleted, so a removed task is not created again. A quiet run
 leaves no event and only the newest 20 quiet runs of a source are kept; a failed
-run appends the queue event `queue.source_failed`. At startup the worker
-terminates a proven orphan of a source run as for a task run, then records
-every `running` source run as `interrupted`. See
+run appends the queue event `queue.source_failed`. See
 [Task workflows](/docs/task-workflows#sources).
+
+### Workflow run recovery
+
+The worker enumerates `running` rows of both run tables before scheduling.
+A directory alone cannot create a run. It derives the [run directory](/docs/task-workflows#stored-state)
+from the owner and ID even if the PID or log path is missing. The owner-only
+`run.state` holds a versioned identity (kind, task key or queue and source,
+ID and stored start time), the script PID if launched, and a final record
+with the finish time, exit information and sanitized result.
+
+- A held lock means the worker must wait. A `run.stop` marker requests
+  cancellation or service shutdown. The first request wins.
+- A released lock and complete, matching record let the worker apply the
+  original result. It rechecks task cancellation or source binding inside
+  the transaction. If the write fails it retries, even across another restart.
+- Missing, incomplete or incompatible evidence after lock release means
+  interruption. The worker signals a leftover script only after proving
+  ownership from its environment. A PID or `result.json` alone proves
+  neither liveness nor completion.
+- A database listing or file inspection error blocks new claims until the
+  worker can account for the outstanding work.
+
+The database backup contains the rows. It does not copy recorder files or
+live processes. See [Restarts and upgrades](/docs/task-workflows#restarts-and-upgrades).
 
 ## Image assignment state
 

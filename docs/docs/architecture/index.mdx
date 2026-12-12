@@ -92,7 +92,7 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
 | Assessments | Immutable assessments of iterations and tasks with their image and workflow snapshots. Agents write them through `POST /tools/assessment/add` (capability `assessments`). Operators read them through `assessment.ls` and `assessment.show` | Updates, deletes, or a write through the operator API |
 | Native Tasks service | Queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or running script processes |
-| Workflow script worker | Executing pending check and watch runs: environment, working directory, process group, timeout, run log, and result parsing | What a verdict means for the task |
+| Workflow supervisor and recorders | Scheduling checks, watches and queue sources, supervising their process groups, recording exits and recovering unfinished runs | Applying verdicts to task and queue state |
 | Plugin host | Plugin and module process lifecycle, plugin tokens, bundled discovery, leftover-process eviction, module agent program links, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
 | Module gateway (`internal/gateway`) | Activating a module's commands and routes, forwarding operator and agent requests with identity headers, and `503 module_unavailable` while a module is down | What a module's command does |
 | Module API and event log (`internal/moduleapi`, `internal/modevents`) | The routes a module calls, their permissions, the one-time legacy table handover, and the durable `module_events` log | A module's own database |
@@ -228,15 +228,13 @@ loop engines, and plugin supervisors.
 
 The embedded Tasks module runs check, watch and queue source scripts through
 `tasksmodule.Supervisor` in `internal/modules/tasks/workflow_supervisor.go`.
-Before claiming work it terminates orphaned scripts and records interrupted
-runs, retrying recovery on failure. The worker wakes on task changes,
-when a run finishes, and every two seconds; it schedules due watches, kills runs
-whose cancellation was requested, and starts pending runs, at most four at once
-and never two of one task. Each run is its own process group under the daemon
-account, with no agent tools socket. The tasks service decides what a finished
-run means in one transaction. On shutdown the worker kills its scripts and
-leaves their records `running` for the next start to mark `interrupted`. See
-[Task workflows](/docs/task-workflows#script-protocol).
+Each script runs under a separate recorder that enforces the timeout even
+while the daemon is down. On restart or update the worker detaches. On a
+plain stop it asks the recorders to interrupt their scripts. The next worker
+accounts for both tables of running jobs before claiming new work. It follows
+live runs and commits recorded results through the task service. A lost
+run is interrupted individually. See
+[Workflow script handoff](/docs/architecture/modules#workflow-script-handoff).
 
 ### Background operations
 
