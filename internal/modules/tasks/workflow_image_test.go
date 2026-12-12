@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/operations"
@@ -40,12 +39,6 @@ type workflowFixture struct {
 	ops     *operations.Store
 	catalog *stores.Catalog
 	revoke  func()
-}
-
-func workflowHandler(m *Module) http.Handler {
-	m.Commands = append(m.Commands, m.workflowCommands()...)
-	m.Routes = m.workflowArchiveRoutes
-	return m.Handler()
 }
 
 func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(http.Handler) http.Handler) *workflowFixture {
@@ -77,7 +70,6 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 	t.Cleanup(runner.Shutdown)
 	cfg := moduleapi.Config{Stores: catalog, Operations: runner, Tokens: plugins.NewTokenRegistry(nil)}
 	id := moduleapitest.TasksIdentity()
-	id.Permissions = append(id.Permissions, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead)
 	var client *modkit.Client
 	var revoke func()
 	if intercept == nil {
@@ -95,7 +87,7 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 	m := New(Config{WorkflowImages: images, BaseDir: base, Control: svc})
 	m.BindWorkflowImages(t.Context(), client)
 	t.Cleanup(m.StopWorkflowImages)
-	return &workflowFixture{m, workflowHandler(m), dir, ops, catalog, revoke}
+	return &workflowFixture{m, m.Handler(), dir, ops, catalog, revoke}
 }
 
 func writeFlow(t *testing.T, dir, body string) {
@@ -134,7 +126,7 @@ func (f *workflowFixture) bindQueue(t *testing.T) {
 
 func TestWorkflowCommands(t *testing.T) {
 	t.Parallel()
-	h := workflowHandler(New(Config{}))
+	h := New(Config{}).Handler()
 	for _, cmd := range []string{"validate", "build", "ls", "inspect", "rm"} {
 		workflowError(t, h, cmd, map[string]any{"path": "x"}, 503, "module_unavailable")
 	}

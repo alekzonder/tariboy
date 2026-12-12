@@ -13,8 +13,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/commands"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
 type fakeCaller struct {
@@ -202,6 +204,14 @@ func TestRunJSONFlag(t *testing.T) {
 // can gate on it; the HTTP result itself is not an error.
 func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 	t.Parallel()
+	reg := commands.BuildRegistry()
+	manifest, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterModule(reg, manifest, commands.DecorateWorkflowCLI); err != nil {
+		t.Fatal(err)
+	}
 	src := t.TempDir()
 	commandArgs := map[string][]string{
 		"workflow validate": {"workflow", "validate", "--path", src},
@@ -216,12 +226,12 @@ func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 					args = append(args, "--json")
 				}
 				var out, errOut bytes.Buffer
-				code := Run(context.Background(), commands.BuildRegistry(), args, &fakeCaller{result: json.RawMessage(invalid)}, nil, &out, &errOut)
+				code := Run(context.Background(), reg, args, &fakeCaller{result: json.RawMessage(invalid)}, nil, &out, &errOut)
 				if code != 1 || !strings.Contains(out.String(), "transition_target_unknown") {
 					t.Fatalf("invalid: exit=%d out=%s err=%s", code, out.String(), errOut.String())
 				}
 				out.Reset()
-				code = Run(context.Background(), commands.BuildRegistry(), args, &fakeCaller{result: json.RawMessage(`{"valid":true,"errors":[]}`)}, nil, &out, &errOut)
+				code = Run(context.Background(), reg, args, &fakeCaller{result: json.RawMessage(`{"valid":true,"errors":[]}`)}, nil, &out, &errOut)
 				if code != 0 || !strings.Contains(out.String(), "true") {
 					t.Fatalf("valid: exit=%d out=%s err=%s", code, out.String(), errOut.String())
 				}

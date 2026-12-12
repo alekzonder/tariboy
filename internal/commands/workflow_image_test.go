@@ -11,10 +11,15 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const workflowTestManifest = `schema_version: 1
@@ -54,11 +59,18 @@ func writeWorkflowSource(t *testing.T, dir, version string) string {
 	return dir
 }
 
-// workflowCtx returns a command context whose stored workflow trees are made
-// writable again before cleanup.
-func workflowCtx(t *testing.T) *registry.Ctx {
+// workflowFixture serves core and module commands against the same state.
+type workflowFixture struct {
+	*registry.Ctx
+	service *tasks.Service
+	server  *api.Server
+	call    func(string, registry.Params) (any, error)
+}
+
+func workflowCtx(t *testing.T) *workflowFixture {
 	t.Helper()
 	c := localCtx(t)
+	c.Operator = "customer"
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(filepath.Join(c.BaseDir, "workflows"), func(p string, d os.DirEntry, err error) error {
 			if d != nil && d.IsDir() {
@@ -67,7 +79,33 @@ func workflowCtx(t *testing.T) *registry.Ctx {
 			return nil
 		})
 	})
-	return c
+	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
+	images := svc.OpenWorkflowImages(t.Context(), filepath.Join(c.BaseDir, "workflows"))
+	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: images, BaseDir: c.BaseDir, Log: c.Log})
+	client := moduleapitest.NewClient(t, moduleapi.Config{Stores: storeCatalog(c), Operations: c.Operations}, moduleapitest.TasksIdentity())
+	m.BindWorkflowImages(t.Context(), client)
+	t.Cleanup(m.StopWorkflowImages)
+	reg := BuildRegistry()
+	server := api.NewServer(reg, c)
+	server.SetGateway(tasksModuleGateway(t, reg, tasksModuleManifest(t, m.FullManifest()), m.Handler()))
+	return &workflowFixture{c, svc, server, taskCaller(t, server)}
+}
+
+// The workflow goldens compare the build payload, without the operation envelope.
+func (f *workflowFixture) result(t *testing.T, path string, p registry.Params) (any, error) {
+	t.Helper()
+	if path != "workflow.build" {
+		return f.call(path, p)
+	}
+	p["wait"] = true
+	value, err := f.call(path, p)
+	if err != nil {
+		return nil, err
+	}
+	var started modproto.OperationStarted
+	decodeInto(t, value, &started)
+	return started.Operation.WorkflowResult, nil
 }
 
 func userError(t *testing.T, err error, code string, status int) api.UserError {
@@ -92,17 +130,34 @@ func TestWorkflowImageCommandsRegisteredWithRoutes(t *testing.T) {
 		"workflow.rm":       {Method: http.MethodDelete, Path: "/api/workflow-images/{name}/{tag}"},
 	}
 	reg := BuildRegistry()
-	for path, route := range want {
-		command, ok := reg.Get(path)
-		if !ok {
-			t.Fatalf("missing %s", path)
-		}
-		if command.HTTP == nil || *command.HTTP != route {
-			t.Fatalf("%s route = %#v, want %#v", path, command.HTTP, route)
+	for _, group := range []string{"workflow", "workflow.version"} {
+		if _, ok := reg.Group(group); !ok {
+			t.Fatalf("missing group %s", group)
 		}
 	}
-	if _, ok := reg.Group("workflow"); !ok {
-		t.Fatal("missing workflow group")
+	for _, path := range []string{"workflow.version.get", "workflow.version.update"} {
+		if cmd, ok := reg.Get(path); !ok || cmd.HTTP != nil {
+			t.Fatalf("missing local command %s", path)
+		}
+	}
+	for path := range want {
+		if _, ok := reg.Get(path); ok {
+			t.Errorf("core still registers %s", path)
+		}
+	}
+	tasksModuleGateway(t, reg, tasksManifest(t), http.NotFoundHandler())
+	for _, cmd := range reg.Commands() {
+		if !strings.HasPrefix(cmd.Path, "workflow.") || cmd.HTTP == nil {
+			continue
+		}
+		route, ok := want[cmd.Path]
+		if !ok || cmd.Module != tasksmodule.Name || cmd.HTTP.Method != route.Method || cmd.HTTP.Path != route.Path {
+			t.Fatalf("unexpected or repeated %s route %#v", cmd.Path, cmd.HTTP)
+		}
+		delete(want, cmd.Path)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing Tasks routes %v", want)
 	}
 }
 
@@ -110,7 +165,7 @@ func TestWorkflowValidateReportsResultWithoutWriting(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
 	src := writeWorkflowSource(t, t.TempDir(), "1.0.0")
-	got, err := cmdHandler(t, "workflow.validate")(c, registry.Params{"path": src})
+	got, err := c.call("workflow.validate", registry.Params{"path": src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +183,7 @@ func TestWorkflowValidateReportsResultWithoutWriting(t *testing.T) {
 	if err := os.Remove(filepath.Join(src, "statuses", "work.md")); err != nil {
 		t.Fatal(err)
 	}
-	got, err = cmdHandler(t, "workflow.validate")(c, registry.Params{"path": filepath.Join(src, "Workflowfile.yaml")})
+	got, err = c.call("workflow.validate", registry.Params{"path": filepath.Join(src, "Workflowfile.yaml")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,9 +220,9 @@ func TestWorkflowValidateReportsWhatBuildRefuses(t *testing.T) {
 			c := workflowCtx(t)
 			src := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 			breakSource(t, src)
-			_, buildErr := cmdHandler(t, "workflow.build")(c, registry.Params{"path": src})
+			_, buildErr := c.result(t, "workflow.build", registry.Params{"path": src})
 			userError(t, buildErr, "workflow_invalid", http.StatusBadRequest)
-			got, err := cmdHandler(t, "workflow.validate")(c, registry.Params{"path": src})
+			got, err := c.call("workflow.validate", registry.Params{"path": src})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +242,7 @@ func TestWorkflowValidateUnparsableManifestIsWorkflowInvalid(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Workflowfile.yaml"), []byte("bogus: 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := cmdHandler(t, "workflow.validate")(c, registry.Params{"path": dir})
+	_, err := c.call("workflow.validate", registry.Params{"path": dir})
 	userError(t, err, "workflow_invalid", http.StatusBadRequest)
 }
 
@@ -195,9 +250,9 @@ func TestWorkflowSourceSelection(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
 	for _, path := range []string{"workflow.validate", "workflow.build"} {
-		_, err := cmdHandler(t, path)(c, registry.Params{"source": "team/demo", "path": "/x"})
+		_, err := c.call(path, registry.Params{"source": "team/demo", "path": "/x"})
 		userError(t, err, "bad_source", http.StatusBadRequest)
-		_, err = cmdHandler(t, path)(c, registry.Params{})
+		_, err = c.call(path, registry.Params{})
 		userError(t, err, "missing_path", http.StatusBadRequest)
 	}
 }
@@ -207,17 +262,17 @@ func TestWorkflowBuildFromStoreSelector(t *testing.T) {
 	c := workflowCtx(t)
 	root := t.TempDir()
 	writeWorkflowSource(t, filepath.Join(root, "workflows", "demo"), "2.0.0")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": root}); err != nil {
+	if _, err := cmdHandler(t, "store.add")(c.Ctx, registry.Params{"name": "team", "source": root}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := cmdHandler(t, "workflow.build")(c, registry.Params{"source": "team/demo"})
+	got, err := c.result(t, "workflow.build", registry.Params{"source": "team/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if obj := jsonObject(t, got); obj["name"] != "demo" || obj["version"] != "2.0.0" || obj["created"] != true {
 		t.Fatalf("build = %#v", obj)
 	}
-	_, err = cmdHandler(t, "workflow.build")(c, registry.Params{"source": "team/missing"})
+	_, err = c.result(t, "workflow.build", registry.Params{"source": "team/missing"})
 	if err == nil {
 		t.Fatal("missing Store workflow was built")
 	}
@@ -228,7 +283,7 @@ func TestWorkflowBuildLsInspectRm(t *testing.T) {
 	c := workflowCtx(t)
 	src := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 
-	built, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": src})
+	built, err := c.result(t, "workflow.build", registry.Params{"path": src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +294,7 @@ func TestWorkflowBuildLsInspectRm(t *testing.T) {
 		t.Fatalf("build = %#v", obj)
 	}
 
-	again, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": src})
+	again, err := c.result(t, "workflow.build", registry.Params{"path": src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +302,7 @@ func TestWorkflowBuildLsInspectRm(t *testing.T) {
 		t.Fatalf("rebuild = %#v", obj)
 	}
 
-	listed, err := cmdHandler(t, "workflow.ls")(c, registry.Params{})
+	listed, err := c.call("workflow.ls", registry.Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,18 +320,20 @@ func TestWorkflowBuildLsInspectRm(t *testing.T) {
 	}
 
 	for _, tag := range []string{"1.0.0", digest, ""} {
-		got, err := cmdHandler(t, "workflow.inspect")(c, registry.Params{"name": "demo", "tag": tag})
+		got, err := c.call("workflow.inspect", registry.Params{"name": "demo", "tag": tag})
 		if err != nil {
 			t.Fatalf("inspect %q: %v", tag, err)
 		}
-		if m, ok := got.(WorkflowImageManifest); !ok || m.Digest != digest {
+		var m tasksmodule.WorkflowImageManifest
+		decodeInto(t, got, &m)
+		if m.Digest != digest {
 			t.Fatalf("inspect %q = %#v", tag, got)
 		}
 	}
-	_, err = cmdHandler(t, "workflow.inspect")(c, registry.Params{"name": "demo", "tag": "9.9.9"})
+	_, err = c.call("workflow.inspect", registry.Params{"name": "demo", "tag": "9.9.9"})
 	userError(t, err, "not_found", http.StatusNotFound)
 
-	removed, err := cmdHandler(t, "workflow.rm")(c, registry.Params{"name": "demo", "tag": "latest"})
+	removed, err := c.call("workflow.rm", registry.Params{"name": "demo", "tag": "latest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,16 +341,16 @@ func TestWorkflowBuildLsInspectRm(t *testing.T) {
 	if got := jsonObject(t, removed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("rm = %#v, want %#v", got, want)
 	}
-	removed, err = cmdHandler(t, "workflow.rm")(c, registry.Params{"name": "demo", "tag": "1.0.0"})
+	removed, err = c.call("workflow.rm", registry.Params{"name": "demo", "tag": "1.0.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := jsonObject(t, removed); got["content_removed"] != true {
 		t.Fatalf("rm = %#v", got)
 	}
-	_, err = cmdHandler(t, "workflow.rm")(c, registry.Params{"name": "demo", "tag": "1.0.0"})
+	_, err = c.call("workflow.rm", registry.Params{"name": "demo", "tag": "1.0.0"})
 	userError(t, err, "not_found", http.StatusNotFound)
-	listed, _ = cmdHandler(t, "workflow.ls")(c, registry.Params{})
+	listed, _ = c.call("workflow.ls", registry.Params{})
 	if lobj := jsonObject(t, listed); lobj["count"] != float64(0) || len(lobj["workflows"].([]any)) != 0 {
 		t.Fatalf("ls = %#v", lobj)
 	}
@@ -303,21 +360,23 @@ func TestWorkflowBuildErrors(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
 	src := writeWorkflowSource(t, t.TempDir(), "1.0.0")
-	if _, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": src}); err != nil {
+	if _, err := c.result(t, "workflow.build", registry.Params{"path": src}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(src, "statuses", "work.md"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": src})
+	_, err := c.result(t, "workflow.build", registry.Params{"path": src})
 	userError(t, err, "workflow_version_published", http.StatusConflict)
 
 	if err := os.Remove(filepath.Join(src, "scripts", "check.sh")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = cmdHandler(t, "workflow.build")(c, registry.Params{"path": src})
+	_, err = c.result(t, "workflow.build", registry.Params{"path": src})
 	ue := userError(t, err, "workflow_invalid", http.StatusBadRequest)
-	if errs, ok := ue.Data["errors"].([]workflowfile.ValidationError); !ok || len(errs) == 0 {
+	var errs []workflowfile.ValidationError
+	decodeInto(t, ue.Data["errors"], &errs)
+	if len(errs) == 0 || errs[0].Code == "" || errs[0].Message == "" {
 		t.Fatalf("details = %#v", ue.Data)
 	}
 }
@@ -326,14 +385,7 @@ func TestWorkflowBuildErrors(t *testing.T) {
 func TestWorkflowBuildMovesQueueBoundByTag(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
-	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
-	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
-	images := workflowImageStore(c)
-	svc.SetWorkflowResolver(func(ref string) (string, error) {
-		name, tag, _ := strings.Cut(ref, ":")
-		return images.Resolve(name, tag)
-	})
-	c.Tasks = svc
+	svc := c.service
 	customer := tasks.CustomerActor("customer")
 	ctx := t.Context()
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "DEV", Name: "Dev"}); err != nil {
@@ -345,13 +397,13 @@ func TestWorkflowBuildMovesQueueBoundByTag(t *testing.T) {
 	if _, err := svc.RebindAgentPool(ctx, customer, "DEV", "devs", []string{"dev-1"}, 0, "devs"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.0")}); err != nil {
+	if _, err := c.result(t, "workflow.build", registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.0")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetQueueWorkflow(ctx, customer, "DEV", "demo", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cmdHandler(t, "workflow.build")(c, registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.1")}); err != nil {
+	if _, err := c.result(t, "workflow.build", registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.1")}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.GetQueueWorkflow(ctx, customer, "DEV")

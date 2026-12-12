@@ -223,7 +223,9 @@ func TestMetricsServerReportSnapshotFailures(t *testing.T) {
 					}
 					return &http.Response{StatusCode: tt.status, ContentLength: length, Body: io.NopCloser(strings.NewReader(tt.body))}
 				})
-				gw = gateway.New(registry.New(), backend, nil, nil, nil)
+				reg := registry.New()
+				mustGroup(reg, "workflow", "Build and inspect workflow images")
+				gw = gateway.New(reg, backend, nil, nil, nil)
 				if err := gw.Activate(tasksModuleManifest(t, m.FullManifest())); err != nil {
 					t.Fatal(err)
 				}

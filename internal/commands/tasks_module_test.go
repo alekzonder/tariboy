@@ -27,9 +27,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-// The task operator commands belong to the tasks module, which the daemon
-// serves in its own process. The tests of those commands serve the module
-// in-process through the gateway, as the daemon does, and call it over HTTP.
+// These tests serve the embedded Tasks module through the gateway and
+// call its operator commands over HTTP.
 
 // tasksManifest is the tasks module's manifest as the daemon reads it. The
 // embedded module has no executable; every other rule of Validate holds.
@@ -52,6 +51,7 @@ func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manif
 	if err := checked.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	m.OperatorDeadlines = tasksmodule.OperatorDeadlines()
 	return m
 }
 
@@ -113,6 +113,9 @@ func tasksServer(t *testing.T, control tasksmodule.Control, opts ...tasksServerO
 
 func tasksModuleGateway(t *testing.T, reg *registry.Registry, manifest plugins.Manifest, handler http.Handler) *gateway.Gateway {
 	t.Helper()
+	if _, ok := reg.Group("workflow"); !ok {
+		mustGroup(reg, "workflow", "Build and inspect workflow images")
+	}
 	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
 		return handler, name == tasksmodule.Name
 	})
@@ -150,6 +153,9 @@ func taskCaller(t *testing.T, server *api.Server) func(path string, params regis
 		route := routes[path]
 		if route == nil {
 			t.Fatalf("task command %s has no HTTP route", path)
+		}
+		if path == "workflow.inspect" && params.String("tag") == "" {
+			params["tag"] = "latest"
 		}
 		req := taskCommandRequest(t, route, params)
 		rec := httptest.NewRecorder()

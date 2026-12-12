@@ -12,9 +12,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
-// queuesPhase creates and updates the task queues through the typed native
-// Tasks REST commands, whose daemon handlers are backed by
-// registry.TaskControl. Compose never reaches into task persistence directly.
+// queuesPhase creates and updates queues through the Tasks module's REST
+// commands. Compose never reaches into task persistence directly.
 // It sets the name, description, owners, plain env and secrets; pools,
 // CUSTOMER_AGENT_POOL, the responsible agent, the workflow binding and the
 // triggers follow in the queue bindings phase, once the agents exist.

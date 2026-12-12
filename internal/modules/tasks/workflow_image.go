@@ -38,6 +38,8 @@ func (m *Module) admitWorkflow() bool {
 	return true
 }
 
+const workflowBuildCommand = "workflow.build"
+
 func (m *Module) workflowCommands() []modkit.Command {
 	source := []modproto.Arg{
 		{Name: "source", Type: modproto.ArgString, Help: "Store selector (store/workflow)"},
@@ -52,7 +54,7 @@ func (m *Module) workflowCommands() []modkit.Command {
 			Args:    source,
 		}, Handler: m.workflowHandler("workflow.validate", m.workflowValidate)}),
 		modkit.WithResult[modproto.OperationStarted](modkit.Command{Command: modproto.Command{
-			Path:    "workflow.build",
+			Path:    workflowBuildCommand,
 			Summary: "Start a background build of a workflow image from a Workflowfile.yaml",
 			Help:    "The daemon builds the workflow image as an operation. The CLI prints the operation log until the build ends, then the result; --detach prints only the operation id. An optional ROLE.md next to Workflowfile.yaml goes into the manifest field role (up to 500 characters; a longer file fails the build). It never enters the Goal block or a prompt.",
 			HTTP:    &modproto.HTTPRoute{Method: http.MethodPost, Path: "/api/workflow-images/build"},
@@ -60,7 +62,7 @@ func (m *Module) workflowCommands() []modkit.Command {
 				modproto.Arg{Name: "wait", Flag: "wait", Type: modproto.ArgBool, Help: "answer only when the operation ends; a failed build answers with its error"},
 				modproto.Arg{Name: "initiator", Flag: "initiator", Type: modproto.ArgString, Help: "who started the operation, as the operations list shows it: ui, cli, compose, auto or onboarding"},
 				modproto.Arg{Name: "detach", Flag: "detach", Type: modproto.ArgBool, Help: "CLI: print only the operation id and do not follow its log"}),
-		}, Handler: m.workflowHandler("workflow.build", m.workflowBuild)}),
+		}, Handler: m.workflowHandler(workflowBuildCommand, m.workflowBuild)}),
 		modkit.WithResult[WorkflowImageList](modkit.Command{Command: modproto.Command{
 			Path:    "workflow.ls",
 			Summary: "List built workflow images",
@@ -117,7 +119,7 @@ func workflowImageError(err error) error {
 }
 
 func workflowTarget(p modkit.Params) (modproto.OperationCreateRequest, error) {
-	req := modproto.OperationCreateRequest{Kind: "workflow.build", Source: p.Trimmed("source"), Path: p.Trimmed("path"), Initiator: p.String("initiator")}
+	req := modproto.OperationCreateRequest{Kind: workflowBuildCommand, Source: p.Trimmed("source"), Path: p.Trimmed("path"), Initiator: p.String("initiator")}
 	switch {
 	case req.Source != "" && req.Path != "":
 		return req, modkit.Error{Status: 400, Code: "bad_source", Msg: "source and path are mutually exclusive"}

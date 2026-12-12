@@ -344,7 +344,7 @@ func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	if mg.manager == nil || mg.reg == nil {
 		t.Fatal("manager parts missing")
 	}
-	if mg.cctx.Control != mg.manager || mg.cctx.Tasks != tk.service || mg.cctx.Store != c.st {
+	if mg.cctx.Control != mg.manager || mg.cctx.TaskServices.Call == nil || mg.cctx.Store != c.st {
 		t.Fatal("registry context not wired to the built parts")
 	}
 }

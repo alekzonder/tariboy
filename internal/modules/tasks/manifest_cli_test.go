@@ -8,8 +8,8 @@ import (
 // The CLI-only facets of the manifest's commands that the ttasks golden
 // (internal/taskcli/testdata/operator-tree.json) cannot show: every task
 // command is hidden from the tariboy command line, where ttasks is its CLI,
-// and only the two queue secret writes take a body above the default bound.
-func TestManifestHidesTheCommandsAndBoundsTheSecretBodies(t *testing.T) {
+// and only the queue secret and env writes take a body above the default bound.
+func TestManifestVisibleCommandsAndBodyBounds(t *testing.T) {
 	t.Parallel()
 	var visible, bounded []string
 	for _, cmd := range Commands("0.200.0") {
@@ -23,7 +23,8 @@ func TestManifestHidesTheCommandsAndBoundsTheSecretBodies(t *testing.T) {
 			bounded = append(bounded, cmd.Path)
 		}
 	}
-	if len(visible) != 0 {
+	slices.Sort(visible)
+	if !slices.Equal(visible, []string{"workflow.build", "workflow.inspect", "workflow.ls", "workflow.rm", "workflow.validate"}) {
 		t.Errorf("commands shown on the tariboy command line: %v", visible)
 	}
 	slices.Sort(bounded)

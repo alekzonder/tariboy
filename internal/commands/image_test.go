@@ -95,7 +95,7 @@ func cmdHandler(t *testing.T, path string) func(*registry.Ctx, registry.Params) 
 		t.Fatalf("command %s not registered", path)
 	}
 	return func(c *registry.Ctx, p registry.Params) (any, error) {
-		if path != "image.build" && path != "workflow.build" {
+		if path != "image.build" {
 			return registry.Call(c, context.Background(), cmd, p)
 		}
 		// A build answers with its operation; these tests check the build
@@ -109,9 +109,6 @@ func cmdHandler(t *testing.T, path string) func(*registry.Ctx, registry.Params) 
 			return nil, err
 		}
 		op := result.(OperationStarted).Operation
-		if op.WorkflowResult != nil {
-			return *op.WorkflowResult, nil
-		}
 		return *op.ImageResult, nil
 	}
 }

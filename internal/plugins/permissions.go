@@ -33,8 +33,8 @@ var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, agents.fields, mail.send_as, mail.read,
-// ai.limits, ai.usage, iteration.focus and operations.write permissions,
-// agent_fields, the iteration.prepare, mail.tidy and agent.remove.check
+// ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write
+// permissions, agent_fields, the iteration.prepare, mail.tidy and agent.remove.check
 // hooks, the events iteration.finished (it carries the focus key of an
 // iteration), agent.config_changed and customer.renamed, mail.senders,
 // mail.legacy_key_prefixes, legacy_tables and agent_bins.
@@ -57,25 +57,16 @@ func CheckPermissions(m Manifest, bundled bool) error {
 	if bundled {
 		return nil
 	}
+	for _, permission := range []string{
+		modproto.PermAgentsRuntime, modproto.PermAgentsFields, modproto.PermMailSendAs, modproto.PermMailRead,
+		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus,
+		modproto.PermStoresWorkflowsRead, modproto.PermOperationsWrite,
+	} {
+		if m.HasPermission(permission) {
+			return permissionDenied(m.Name, "permission "+permission)
+		}
+	}
 	switch {
-	case m.HasPermission(modproto.PermAgentsRuntime):
-		return permissionDenied(m.Name, "permission "+modproto.PermAgentsRuntime)
-	case m.HasPermission(modproto.PermAgentsFields):
-		return permissionDenied(m.Name, "permission "+modproto.PermAgentsFields)
-	case m.HasPermission(modproto.PermMailSendAs):
-		return permissionDenied(m.Name, "permission "+modproto.PermMailSendAs)
-	case m.HasPermission(modproto.PermMailRead):
-		return permissionDenied(m.Name, "permission "+modproto.PermMailRead)
-	case m.HasPermission(modproto.PermAILimits):
-		return permissionDenied(m.Name, "permission "+modproto.PermAILimits)
-	case m.HasPermission(modproto.PermAIUsage):
-		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
-	case m.HasPermission(modproto.PermIterationFocus):
-		return permissionDenied(m.Name, "permission "+modproto.PermIterationFocus)
-	case m.HasPermission(modproto.PermStoresWorkflowsRead):
-		return permissionDenied(m.Name, "permission "+modproto.PermStoresWorkflowsRead)
-	case m.HasPermission(modproto.PermOperationsWrite):
-		return permissionDenied(m.Name, "permission "+modproto.PermOperationsWrite)
 	case len(m.AgentFields) > 0:
 		return permissionDenied(m.Name, "agent_fields")
 	case m.HasHook(modproto.HookIterationPrepare):

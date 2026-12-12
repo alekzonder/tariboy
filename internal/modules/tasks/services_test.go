@@ -80,7 +80,12 @@ func startMetricsSnapshotSocket(t *testing.T, m *tasksmodule.Module) *gateway.Ga
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := gateway.New(registry.New(), gateway.NewSocketBackend(func(name string) (string, bool) {
+	manifest.OperatorDeadlines = tasksmodule.OperatorDeadlines()
+	reg := registry.New()
+	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
+		t.Fatal(err)
+	}
+	g := gateway.New(reg, gateway.NewSocketBackend(func(name string) (string, bool) {
 		return sock, name == tasksmodule.Name
 	}), nil, nil, nil)
 	if err := g.Activate(manifest); err != nil {

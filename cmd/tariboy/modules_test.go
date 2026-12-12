@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,5 +116,76 @@ func TestWorkflowVersionOffline(t *testing.T) {
 				t.Fatalf("workflow help with modules %q = %d %q %q", modules, code, out, errOut)
 			}
 		}
+	}
+}
+
+// Sequential because the CLI reads its socket and working directory from the process.
+func TestWorkflowBuildCLI(t *testing.T) {
+	runtime := isolate(t)
+	t.Setenv("TARIBOY_MODULES", "off")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, tc := range []struct {
+		name         string
+		args         []string
+		path, source string
+		fail, detach bool
+	}{
+		{name: "follow", args: []string{"--path", "./demo", "--json"}, path: filepath.Join(dir, "demo")},
+		{name: "detach", args: []string{"team/demo", "--detach"}, source: "team/demo", detach: true},
+		{name: "failed", args: []string{"team/demo"}, source: "team/demo", fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := net.Listen("unix", filepath.Join(runtime, "tariboyd.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var result string
+				switch r.Method + " " + r.URL.Path {
+				case "POST /api/workflow-images/build":
+					var body struct {
+						Path, Source, Initiator string
+						Detach, Wait            bool
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Initiator != "cli" || body.Path != tc.path || body.Source != tc.source || body.Detach || body.Wait {
+						t.Errorf("post: %+v, %v", body, err)
+					}
+					result = `{"operation":{"id":7,"status":"running","title":"workflow build demo"}}`
+				case "GET /api/operations/7/log":
+					if tc.detach {
+						t.Error("detached CLI followed log")
+					}
+					result = `{"content":"parse demo\n","finished":true}`
+				case "GET /api/operations/7":
+					result = `{"id":7,"status":"succeeded","workflow_result":{"name":"demo","version":"1.0.0","digest":"abc"}}`
+					if tc.fail {
+						result = `{"id":7,"status":"failed","error_code":"workflow_invalid","error_message":"bad workflow source"}`
+					}
+				default:
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprintf(w, `{"ok":true,"result":%s}`, result)
+			})}
+			go func() { _ = srv.Serve(ln) }()
+			defer srv.Close()
+			out, stderr, code := runCLI(t, append([]string{"workflow", "build"}, tc.args...)...)
+			switch {
+			case tc.detach:
+				if code != 0 || out != "operation: 7\n" || stderr != "" {
+					t.Fatal(code, out, stderr)
+				}
+			case tc.fail:
+				if code == 0 || out != "" || !strings.Contains(stderr, "parse demo\n") || !strings.Contains(stderr, "bad workflow source") {
+					t.Fatal(code, out, stderr)
+				}
+			default:
+				var result struct{ Name, Digest string }
+				if code != 0 || json.Unmarshal([]byte(out), &result) != nil || result.Name != "demo" || result.Digest != "abc" || stderr != "operation 7: workflow build demo\nparse demo\n" {
+					t.Fatal(code, out, stderr)
+				}
+			}
+		})
 	}
 }

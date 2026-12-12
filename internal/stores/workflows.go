@@ -21,16 +21,10 @@ type StoreWorkflow struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// PrepareWorkflowBuild resolves "store/workflow" to its source directory and
-// holds the catalog lock until release is called, like PrepareBuild.
-func (c *Catalog) PrepareWorkflowBuild(selector string) (PreparedBuild, func(), error) {
-	return c.PrepareWorkflowBuildContext(context.Background(), selector, 0)
-}
-
 var ErrCatalogBusy = errors.New("Store catalog is busy")
 
-// PrepareWorkflowBuildContext limits only the lock wait. Once acquired,
-// the caller owns the source until release, even if ctx is canceled.
+// PrepareWorkflowBuildContext resolves store/workflow and limits only the lock wait.
+// The caller owns the source until release, even if ctx is canceled.
 func (c *Catalog) PrepareWorkflowBuildContext(ctx context.Context, selector string, wait time.Duration) (PreparedBuild, func(), error) {
 	var timeout <-chan time.Time
 	if wait > 0 {

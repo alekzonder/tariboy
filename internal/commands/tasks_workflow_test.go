@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/registry"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // workflowStub records the calls the workflow routes make. It embeds the
 // interface so only the methods under test need bodies.
 type workflowStub struct {
-	registry.TaskControl
+	tasksmodule.Control
 	calls []string
 	err   error
 }

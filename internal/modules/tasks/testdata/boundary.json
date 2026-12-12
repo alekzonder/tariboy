@@ -20,16 +20,12 @@
     "internal/workflowrun -> internal/tidy"
   ],
   "core_imports": [
-    "internal/api -> internal/workflowimage",
     "internal/commands -> internal/tasks",
-    "internal/commands -> internal/workflowfile",
-    "internal/commands -> internal/workflowimage",
     "internal/daemon -> internal/modules/tasks",
     "internal/daemon -> internal/taskgoal",
     "internal/daemon -> internal/tasknotify",
     "internal/daemon -> internal/tasks",
-    "internal/daemon -> internal/workflowrun",
-    "internal/registry -> internal/tasks"
+    "internal/daemon -> internal/workflowrun"
   ],
   "sql": []
 }
