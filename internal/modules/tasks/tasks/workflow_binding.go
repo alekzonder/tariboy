@@ -564,7 +564,7 @@ func (s *WorkflowEngine) FollowQueueWorkflows(ctx context.Context, name string) 
 	}
 	var errs []error
 	for _, queue := range queues {
-		moved, err := s.followQueueWorkflow(ctx, queue)
+		moved, err := s.followQueueWorkflow(ctx, queue, name)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("follow workflow of queue %s: %w", queue, err))
 		} else if moved {
@@ -574,20 +574,20 @@ func (s *WorkflowEngine) FollowQueueWorkflows(ctx context.Context, name string) 
 	return errors.Join(errs...)
 }
 
-func (s *WorkflowEngine) followQueueWorkflow(ctx context.Context, queue string) (bool, error) {
+func (s *WorkflowEngine) followQueueWorkflow(ctx context.Context, queue, name string) (bool, error) {
 	return writeWithWorkflowEnv(ctx, s.admin, func(global map[string]bool) (bool, error) {
-		return s.followQueueWorkflowAttempt(ctx, queue, global)
+		return s.followQueueWorkflowAttempt(ctx, queue, name, global)
 	})
 }
 
-func (s *WorkflowEngine) followQueueWorkflowAttempt(ctx context.Context, queue string, global map[string]bool) (bool, error) {
+func (s *WorkflowEngine) followQueueWorkflowAttempt(ctx context.Context, queue, name string, global map[string]bool) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
 	current, bound, err := queueWorkflowTx(ctx, tx, queue)
-	if err != nil || !bound {
+	if err != nil || !bound || (name != "" && current.Name != name) {
 		return false, err
 	}
 	next, err := s.followQueueWorkflowTx(ctx, tx, current, global)

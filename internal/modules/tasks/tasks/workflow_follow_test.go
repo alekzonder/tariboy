@@ -217,6 +217,43 @@ func TestFollowQueueWorkflowsMovesOnlyBindingsOfTheName(t *testing.T) {
 	}
 }
 
+func TestFollowRechecksWorkflowNameAfterRebind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		label, name, wantVersion string
+		pools                    []string
+		wantBlocked              int
+	}{
+		{"publication", "flow", "1", nil, 0},
+		{"publication blocked", "flow", "1", []string{"reviewers"}, 0},
+		{"startup", "", "2", nil, 0},
+		{"startup blocked", "", "1", []string{"reviewers"}, 1},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
+			svc, actor := workflowFixture(t)
+			moveFlowTag(t, svc, actor)
+			seedBindingImage(t, svc, "next", "1")
+			probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+				svc.SetGlobalEnv(nil) // The concurrent bind has its own preflight.
+				if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "next", 1); err != nil {
+					t.Fatal(err)
+				}
+				seedBindingImage(t, svc, "next", "2", tc.pools...)
+				return nil, nil
+			})
+			if err := svc.FollowQueueWorkflows(t.Context(), tc.name); err != nil {
+				t.Fatal(err)
+			}
+			got, err := svc.GetQueueWorkflow(t.Context(), actor, "DEV")
+			blocked := len(queueWorkflowEvents(t, svc, "queue.workflow_follow_blocked"))
+			if err != nil || got.Name != "next" || got.Version != tc.wantVersion || blocked != tc.wantBlocked {
+				t.Fatalf("binding = %s:%s, %v, blocked events = %d, want next:%s and %d events", got.Name, got.Version, err, blocked, tc.wantVersion, tc.wantBlocked)
+			}
+		})
+	}
+}
+
 func TestFollowSkipsEnvironmentWithoutANewManifest(t *testing.T) {
 	t.Parallel()
 	svc, actor := workflowFixture(t)
