@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -52,6 +54,31 @@ func TestErrorResponseMapsDomainErrors(t *testing.T) {
 	_, _, _, data, _ := ErrorResponse(&tasks.Error{Status: 409, Code: "c", Data: map[string]any{"k": "v"}})
 	if data["k"] != "v" {
 		t.Fatalf("tasks error data = %v", data)
+	}
+}
+
+func TestErrorResponseMapsPublicServiceErrors(t *testing.T) {
+	t.Parallel()
+	details := map[string]any{"revision": 2}
+	for _, tc := range []struct {
+		name      string
+		err       error
+		status    int
+		code, msg string
+		data      map[string]any
+	}{
+		{"wrapped remote", fmt.Errorf("outer: %w", &modproto.ServiceError{Status: 409, Code: "stale", Msg: "revision changed", Data: details}), 409, "stale", "revision changed", details},
+		{"empty remote message", &modproto.ServiceError{Code: "invalid"}, 400, "invalid", "", nil},
+		{"empty task message", fmt.Errorf("outer: %w", &tasks.Error{Code: "invalid", Data: details}), 400, "invalid", "", details},
+		{"user error priority", errors.Join(&modproto.ServiceError{Status: 409, Code: "stale"}, UserError{Status: 403, Code: "forbidden", Msg: "no", Data: details}), 403, "forbidden", "no", details},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status, code, msg, data, ok := ErrorResponse(tc.err)
+			if !ok || status != tc.status || code != tc.code || msg != tc.msg || !reflect.DeepEqual(data, tc.data) {
+				t.Errorf("ErrorResponse = %d %q %q %v ok=%v; want %d %q %q %v", status, code, msg, data, ok, tc.status, tc.code, tc.msg, tc.data)
+			}
+		})
 	}
 }
 
