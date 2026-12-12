@@ -1,6 +1,7 @@
 package workflowimage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
@@ -620,5 +622,67 @@ func TestRegistryOnPublishedRunsAfterPublishAndImport(t *testing.T) {
 	}
 	if !reflect.DeepEqual(names, []string{"demo", "imported demo"}) {
 		t.Fatalf("OnPublished names after import = %v", names)
+	}
+}
+
+func TestPublishChecked(t *testing.T) {
+	t.Parallel()
+	r, db := newRegistry(t)
+	src := sourceWithRole(t, "# Role\n")
+	first, _, err := r.Publish(src, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripStoredRole(t, r, first)
+	r.OnPublished = func(name string) { t.Errorf("unexpected publication of %s", name) }
+	next := writeSource(t, "1.1.0")
+	lost := errors.New("source lost")
+	for _, f := range []*workflowfile.File{next, src} {
+		calls := 0
+		_, created, err := r.PublishChecked(f, t0, func() error {
+			calls++
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := db.PingContext(ctx); err != nil {
+				t.Fatalf("writer unavailable: %v", err)
+			}
+			return lost
+		})
+		if err != lost || created || calls != 1 {
+			t.Fatalf("version %s: created=%v err=%v checks=%d", f.WorkflowVersion, created, err, calls)
+		}
+	}
+	if refs, err := os.ReadDir(r.Store.refs().RefsDir("demo")); err != nil || len(refs) != 1 || refs[0].Name() != first.Digest {
+		t.Fatalf("refs = %v, %v", refs, err)
+	}
+	if _, err := r.Store.Resolve("demo", "1.1.0"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("new tag survived: %v", err)
+	}
+	for _, tag := range []string{"1.0.0", "latest"} {
+		if m, err := r.Store.Inspect("demo", tag); err != nil || m.Digest != first.Digest || m.Role != nil {
+			t.Fatalf("%s changed: digest=%s role=%v err=%v", tag, m.Digest, m.Role, err)
+		}
+	}
+	if m, err := r.Get(first.Digest); err != nil || m.Role != nil || rowCount(t, db) != 1 {
+		t.Fatalf("records changed: role=%v err=%v", m.Role, err)
+	}
+}
+
+func TestPublishCheckedUsesCapturedFiles(t *testing.T) {
+	t.Parallel()
+	r, _ := newRegistry(t)
+	src := sourceWithRole(t, "# Role\n")
+	want := publish(t, newStore(t), src)
+	calls := 0
+	m, created, err := r.PublishChecked(src, t0, func() error {
+		calls++
+		put(t, src.Dir, "ROLE.md", "replacement", 0o644)
+		return nil
+	})
+	if err != nil || !created || calls != 1 || !reflect.DeepEqual(m, want) {
+		t.Fatalf("publish = %+v, created=%v checks=%d err=%v, want %+v", m, created, calls, err, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(r.Store.ContentDir(m.Name, m.Digest), "ROLE.md")); err != nil || string(data) != "# Role\n" {
+		t.Fatalf("stored role = %q, %v", data, err)
 	}
 }

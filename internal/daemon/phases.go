@@ -54,7 +54,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/userpath"
 	"github.com/alekzonder/tariboy/internal/version"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowrun"
 
 	"go.opentelemetry.io/otel"
@@ -332,7 +331,7 @@ type taskParts struct {
 	// the Goal reconciler.
 	customerEvents *tasksmodule.CustomerEvents
 	images         *image.Store
-	workflowImages *workflowimage.Registry
+	workflowImages *tasks.WorkflowImages
 	globalEnv      func() ([]string, error)
 }
 
@@ -506,22 +505,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
-	workflowImages := &workflowimage.Registry{Store: &workflowimage.Store{Dir: p.WorkflowsDir()}, DB: st.DB}
-	if err := workflowImages.Reconcile(); err != nil {
-		log.Warn("reconcile workflow images", "err", err)
-	}
-	taskService.SetWorkflowResolver(func(ref string) (string, error) {
-		name, tag := ref, ""
-		if i := strings.LastIndex(ref, ":"); i >= 0 {
-			name, tag = ref[:i], ref[i+1:]
-		}
-		return workflowImages.Store.Resolve(name, tag)
-	})
-	// A queue bound by a tag follows it. Builds and imports move bindings
-	// through registry.Ctx; startup catches a move a crash interrupted.
-	if err := taskService.FollowQueueWorkflows(ctx, ""); err != nil {
-		log.Warn("follow queue workflows", "err", err)
-	}
+	workflowImages := taskService.OpenWorkflowImages(ctx, p.WorkflowsDir())
 	return &taskParts{
 		service: taskService, hub: taskHub,
 		publisher: publisher,
@@ -1105,7 +1089,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// rows stay running for the next start.
 	workflowRunWake, stopWorkflowRunWake := tk.hub.Subscribe()
 	workflowRunner := &workflowrun.Supervisor{
-		Jobs: tk.service, Sources: tk.service, Images: tk.workflowImages.Store, BaseDir: proc.paths.Base,
+		Jobs: tk.service, Sources: tk.service, Images: tk.workflowImages, BaseDir: proc.paths.Base,
 		BaseEnv: tk.globalEnv, AgentRuntime: mg.manager.ScriptRuntime,
 		Clock: time.Now, Wake: workflowRunWake, Log: log,
 	}

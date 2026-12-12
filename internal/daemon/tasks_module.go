@@ -48,7 +48,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		// read, then iteration.prepare; the prompt preview asks
 		// iteration.prepare with dry_run. Both apply the pending iteration
 		// events first (a dry run does not).
-		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages.Store,
+		Prepare: &tasksmodule.Preparer{Goals: tk.goalStore, Tasks: tk.service, Workflow: tk.workflowImages,
 			Drain: guardedDrain(events.Drain, proc.beforeDrain), Log: proc.log},
 		// The removal check: the core asks it, before a remove or purge,
 		// whether the agent still belongs to a task queue pool.

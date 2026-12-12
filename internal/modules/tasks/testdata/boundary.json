@@ -28,7 +28,6 @@
     "internal/daemon -> internal/taskgoal",
     "internal/daemon -> internal/tasknotify",
     "internal/daemon -> internal/tasks",
-    "internal/daemon -> internal/workflowimage",
     "internal/daemon -> internal/workflowrun",
     "internal/registry -> internal/tasks"
   ],

@@ -17,6 +17,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
 
 // phaseOptions are daemon options for a phase test rooted in a seeded base.
@@ -410,5 +412,65 @@ func TestStartWorkersShutdownWaitsForWorkers(t *testing.T) {
 	stack.run(proc.log, nil)
 	if !finished {
 		t.Fatal("workers step returned before the scheduler finished")
+	}
+}
+
+func phaseWorkflowSource(t *testing.T, version string) *workflowfile.File {
+	t.Helper()
+	dir := t.TempDir()
+	body := `schema_version: 1
+name: demo
+workflow_version: ` + version + `
+initial_status: work
+statuses:
+  - id: work
+    owner: customer
+    transitions: [{ on: done, to: finished }]
+  - { id: finished, terminal: true }
+`
+	if err := os.WriteFile(filepath.Join(dir, workflowfile.DefaultFilename), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := workflowfile.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	proc, c, _ := phaseCore(t, phaseOptions(t))
+	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
+	if err := svc.EnsureDefaultQueue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	disk := &workflowimage.Store{Dir: proc.paths.WorkflowsDir()}
+	images := svc.OpenWorkflowImages(ctx, disk.Dir)
+	first, _, err := images.PublishChecked(phaseWorkflowSource(t, "1.0.0"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(disk.ContentDir(first.Name, first.Digest), 0700) })
+	customer := tasks.CustomerActor(c.customerLogin)
+	if _, err := svc.SetQueueWorkflow(ctx, customer, "TASK", "demo", 0); err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := disk.Publish(phaseWorkflowSource(t, "1.1.0"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(disk.ContentDir(second.Name, second.Digest), 0700) })
+	tk, err := buildTasks(ctx, proc, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := workflowimage.Registry{Store: disk, DB: c.st.DB}
+	if got, err := reg.Get(second.Digest); err != nil || got.Digest != second.Digest {
+		t.Fatalf("recovered row = %s, %v", got.Digest, err)
+	}
+	if got, err := tk.service.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != second.Digest || got.Revision != 2 {
+		t.Fatalf("recovered binding = %+v, %v", got, err)
 	}
 }
