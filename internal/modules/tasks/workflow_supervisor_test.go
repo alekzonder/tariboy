@@ -944,8 +944,8 @@ func TestSupervisorTerminatesOnlyProvenOrphans(t *testing.T) {
 		{ID: 8, TaskKey: "DEV-8", Kind: tasks.RunKindWatch, State: "running", PID: &strangerPID},
 	}
 	h.start()
-	groupGone(t, oursPID)
 	h.awaitRecovered()
+	groupGone(t, oursPID)
 	if err := syscall.Kill(strangerPID, 0); err != nil {
 		t.Fatalf("a process that is not the run's script was signalled: %v", err)
 	}

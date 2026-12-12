@@ -147,9 +147,17 @@ func (f *handoffFixture) waitExit(kinds ...string) {
 			if os.IsNotExist(err) {
 				return true
 			}
-			var script, recorder int
-			n, _ := fmt.Sscan(string(raw), &script, &recorder)
-			return n == 2 && script > 1 && recorder > 1 && syscall.Kill(-script, 0) == syscall.ESRCH && syscall.Kill(recorder, 0) == syscall.ESRCH
+			if err != nil || len(raw) == 0 || raw[len(raw)-1] != '\n' {
+				return false
+			}
+			for line := range strings.Lines(string(raw)) {
+				var script, recorder int
+				if _, err := fmt.Sscanln(line, &script, &recorder); err != nil || script <= 1 || recorder <= 1 ||
+					syscall.Kill(-script, 0) != syscall.ESRCH || syscall.Kill(recorder, 0) != syscall.ESRCH {
+					return false
+				}
+			}
+			return true
 		}) {
 			f.t.Errorf("%s group or recorder still present", kind)
 		}

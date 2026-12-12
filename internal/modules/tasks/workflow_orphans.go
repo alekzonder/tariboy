@@ -18,7 +18,7 @@ const orphanPoll = 50 * time.Millisecond
 
 // terminateIfOrphan terminates the process pid when it is provably the script
 // whose result file is resultFile. The process environment must prove ownership.
-func (w *worker) terminateIfOrphan(pid int, resultFile string, attrs ...any) {
+func (w *worker) terminateIfOrphan(pid int, resultFile string, stopDeadline time.Time, attrs ...any) {
 	attrs = append(attrs, "pid", pid)
 	if protectedOrphanPID(pid) {
 		w.log.Warn("a recorded workflow script pid is protected; the worker never signals it", attrs...)
@@ -32,7 +32,7 @@ func (w *worker) terminateIfOrphan(pid int, resultFile string, attrs ...any) {
 		return
 	}
 	w.log.Warn("terminate a workflow script left running by a previous daemon", attrs...)
-	terminateOrphan(pid, resultFile)
+	terminateOrphan(pid, resultFile, stopDeadline)
 }
 
 // protectedOrphanPID reports whether pid must never be signalled as an
@@ -69,14 +69,17 @@ func isRunScript(pid int, resultFile string) bool {
 // group is still the script's: either the leader still carries the run's
 // environment, or the leader is gone while the group lives on, which keeps its
 // id from being reused.
-func terminateOrphan(pid int, resultFile string) {
+func terminateOrphan(pid int, resultFile string, stopDeadline time.Time) {
 	modkit.WarnCleanup(nil, "terminate orphaned script group", syscall.Kill(-pid, syscall.SIGTERM), "pid", pid)
 	deadline := time.Now().Add(killGrace)
+	if !stopDeadline.IsZero() && stopDeadline.Before(deadline) {
+		deadline = stopDeadline
+	}
 	for time.Now().Before(deadline) {
 		if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
 			return
 		}
-		time.Sleep(orphanPoll)
+		time.Sleep(min(orphanPoll, time.Until(deadline)))
 	}
 	if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
 		return

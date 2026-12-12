@@ -75,8 +75,14 @@ func startWorkflowRecorder(ctx context.Context, state *os.File, spec Spec, secre
 		return nil, errRecorder
 	}
 	frame, err := recorderFrame(spec, secrets)
-	if err != nil || ctx.Err() != nil || spec.prepareSnapshot(state) != nil {
-		return nil, errRecorder
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := spec.prepareSnapshot(state); err != nil {
+		return nil, err
 	}
 	cmd := exec.Command(exe, workflowRecorderFlag)
 	cmd.Env = []string{}
@@ -95,15 +101,21 @@ func transferRecorder(ctx context.Context, cmd *exec.Cmd, state *os.File, frame 
 	}
 	defer w.Close()
 	cmd.Stdin = r
-	if ctx.Err() != nil || cmd.Start() != nil {
+	if err := ctx.Err(); err != nil {
+		r.Close()
+		return err
+	}
+	if cmd.Start() != nil {
 		r.Close()
 		return errRecorder
 	}
 	r.Close()
 	stop := context.AfterFunc(ctx, func() { w.Close() })
 	defer stop()
-	if w.SetWriteDeadline(time.Now().Add(5*time.Second)) == nil {
-		if n, _ := w.Write(frame); n == len(frame) {
+	err = w.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if err == nil {
+		var n int
+		if n, err = w.Write(frame); n == len(frame) {
 			state.Close()
 			return nil
 		}
@@ -111,6 +123,9 @@ func transferRecorder(ctx context.Context, cmd *exec.Cmd, state *os.File, frame 
 	// The incomplete frame cannot launch anything, even after EOF.
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
+	if errors.Is(err, os.ErrClosed) && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	return errRecorder
 }
 
