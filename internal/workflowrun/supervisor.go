@@ -17,7 +17,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
 
 // Defaults of a Supervisor that leaves a field zero.
@@ -60,11 +59,17 @@ type Jobs interface {
 	RecoverScriptRuns(ctx context.Context) error
 }
 
+// ImageFiles locates the pinned workflow files used by scripts.
+type ImageFiles interface {
+	FilePath(name, digest, rel string) (string, error)
+	ContentDir(name, digest string) string
+}
+
 // Supervisor is the daemon worker that executes pending workflow script runs.
 type Supervisor struct {
 	Jobs         Jobs
 	Sources      SourceJobs // optional; nil runs no workflow sources
-	Images       *workflowimage.Store
+	Images       ImageFiles
 	BaseDir      string
 	BaseEnv      func() ([]string, error) // daemon baseline after global-agent-shell.sh
 	AgentRuntime func(agent string) (cwd string, env []string, err error)

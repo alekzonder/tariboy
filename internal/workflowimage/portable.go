@@ -58,7 +58,7 @@ func (r *Registry) Import(archive io.Reader, size int64, stagingRoot string, now
 		return Manifest{}, false, err
 	}
 	defer cleanup()
-	return r.published(r.publish(src, meta.Digest, now))
+	return r.published(r.publish(src, meta.Digest, now, nil))
 }
 
 // VerifyArchive verifies a workflow image without publishing it.

@@ -52,7 +52,13 @@ func (r *Registry) insert(m Manifest) error {
 // under the package lock, so no other publication or removal can interleave
 // with the rollback.
 func (r *Registry) Publish(src *workflowfile.File, now time.Time) (Manifest, bool, error) {
-	return r.published(r.publish(src, "", now))
+	return r.PublishChecked(src, now, nil)
+}
+
+// PublishChecked confirms ownership after capture, before even a duplicate
+// can backfill role metadata. The check runs under mu without a DB connection.
+func (r *Registry) PublishChecked(src *workflowfile.File, now time.Time, check func() error) (Manifest, bool, error) {
+	return r.published(r.publish(src, "", now, check))
 }
 
 // published runs OnPublished after a successful publication.
@@ -65,7 +71,7 @@ func (r *Registry) published(m Manifest, created bool, err error) (Manifest, boo
 
 // publish is Publish that, with a non-empty want, refuses content whose
 // digest differs.
-func (r *Registry) publish(src *workflowfile.File, want string, now time.Time) (Manifest, bool, error) {
+func (r *Registry) publish(src *workflowfile.File, want string, now time.Time, check func() error) (Manifest, bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -85,7 +91,7 @@ func (r *Registry) publish(src *workflowfile.File, want string, now time.Time) (
 			}
 		}
 	}
-	m, created, err := r.Store.publishLocked(src, want, now)
+	m, created, err := r.Store.publishLocked(src, want, now, check)
 	if err != nil {
 		return Manifest{}, false, err
 	}
