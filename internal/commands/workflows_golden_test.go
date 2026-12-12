@@ -2,6 +2,7 @@ package commands
 
 import (
 	"flag"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -133,9 +134,9 @@ func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c := workflowCtx(t)
 	recorder := newGoldenRecorder(t, workflowsGoldenVolatile, c.BaseDir, "$BASE")
-	call := func(c *registry.Ctx, label, path string, params registry.Params) {
+	call := func(label, path string, params registry.Params) {
 		t.Helper()
-		value, err := h(t, path)(c, params)
+		value, err := c.result(t, path, params)
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
@@ -143,48 +144,56 @@ func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 	}
 	demo := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	rich := writeRichWorkflowSource(t)
-	call(c, "workflow.validate valid", "workflow.validate", registry.Params{"path": demo})
-	call(c, "workflow.validate rich", "workflow.validate", registry.Params{"path": rich})
-	call(c, "workflow.ls empty", "workflow.ls", registry.Params{})
-	call(c, "workflow.build created", "workflow.build", registry.Params{"path": demo})
-	call(c, "workflow.build again", "workflow.build", registry.Params{"path": demo})
-	call(c, "workflow.build rich", "workflow.build", registry.Params{"path": rich})
-	call(c, "workflow.ls", "workflow.ls", registry.Params{})
-	call(c, "workflow.inspect demo", "workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
-	call(c, "workflow.inspect rich", "workflow.inspect", registry.Params{"name": "rich", "tag": "0.1.0"})
-	call(c, "workflow.rm latest", "workflow.rm", registry.Params{"name": "demo", "tag": "latest"})
-	call(c, "workflow.rm last tag", "workflow.rm", registry.Params{"name": "demo", "tag": "1.0.0"})
+	call("workflow.validate valid", "workflow.validate", registry.Params{"path": demo})
+	call("workflow.validate rich", "workflow.validate", registry.Params{"path": rich})
+	call("workflow.ls empty", "workflow.ls", registry.Params{})
+	call("workflow.build created", "workflow.build", registry.Params{"path": demo})
+	call("workflow.build again", "workflow.build", registry.Params{"path": demo})
+	call("workflow.build rich", "workflow.build", registry.Params{"path": rich})
+	call("workflow.ls", "workflow.ls", registry.Params{})
+	call("workflow.inspect demo", "workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
+	call("workflow.inspect rich", "workflow.inspect", registry.Params{"name": "rich", "tag": "0.1.0"})
+	call("workflow.rm latest", "workflow.rm", registry.Params{"name": "demo", "tag": "latest"})
+	call("workflow.rm last tag", "workflow.rm", registry.Params{"name": "demo", "tag": "1.0.0"})
 	if err := os.Remove(filepath.Join(demo, "statuses", "work.md")); err != nil {
 		t.Fatal(err)
 	}
-	call(c, "workflow.validate invalid", "workflow.validate", registry.Params{"path": demo})
+	call("workflow.validate invalid", "workflow.validate", registry.Params{"path": demo})
 
 	// The script.* answers are the scripts module's; its own golden test
 	// (internal/modules/scripts) keeps the entries this file had.
 	sc := aliceFixture(t)
-	call(sc, "schedule.ls empty", "schedule.ls", registry.Params{"name": "alice"})
+	schedule := func(label string) {
+		t.Helper()
+		value, err := h(t, "schedule.ls")(sc, registry.Params{"name": "alice"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder.record(label, value)
+	}
+	schedule("schedule.ls empty")
 	addGoldenSchedule(t, sc)
-	call(sc, "schedule.ls", "schedule.ls", registry.Params{"name": "alice"})
+	schedule("schedule.ls")
 	recorder.check("workflows_responses.golden.json", *updateWorkflowsGolden)
 }
 
-func init() { typedCallSets["workflows"] = workflowsTypedCalls }
+func init() { typedModuleCallSets["workflows"] = workflowsTypedCalls }
 
 // workflowsTypedCalls serves two workflow sources and one cron schedule of
 // alice.
-func workflowsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func workflowsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	c := workflowCtx(t)
 	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	addGoldenSchedule(t, c)
+	addGoldenSchedule(t, c.Ctx)
 	demo := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	rich := writeRichWorkflowSource(t)
 	broken := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	if err := os.Remove(filepath.Join(broken, "statuses", "work.md")); err != nil {
 		t.Fatal(err)
 	}
-	return c, []typedCall{
+	return c.server.Handler(), []typedCall{
 		{"POST", "/api/workflow-images/validate", "/api/workflow-images/validate", map[string]any{"path": rich}},
 		{"POST", "/api/workflow-images/validate", "/api/workflow-images/validate", map[string]any{"path": broken}},
 		{"GET", "/api/workflow-images", "/api/workflow-images", nil},

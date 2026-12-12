@@ -59,7 +59,7 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 	m := Manifest("0.200.0")
 	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 		modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
-		modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields}
+		modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}

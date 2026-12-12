@@ -143,8 +143,6 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/images/{ref}/export", s.serveImageExport, true},
 		{"POST /api/image-imports", s.serveImageImportPreview, true},
 		{"POST /api/image-imports/{id}/apply", s.serveImageImportApply, true},
-		{"GET /api/workflow-images/{name}/{tag}/export", s.serveWorkflowImageExport, true},
-		{"POST /api/workflow-image-imports", s.serveWorkflowImageImport, true},
 		{"GET /api/groups/{name}/export", s.serveTeamExport, true},
 		{"POST /api/team-imports", s.serveTeamImportPreview, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},

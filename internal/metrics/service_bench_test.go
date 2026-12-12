@@ -63,7 +63,12 @@ func benchmarkTaskSocket(b *testing.B, provider taskproto.MetricsSnapshots) task
 		b.Fatal(err)
 	}
 	sock := filepath.Join(testutil.ShortDir(b), "metrics.sock")
-	g := gateway.New(registry.New(), gateway.NewSocketBackend(func(name string) (string, bool) {
+	manifest.OperatorDeadlines = tasksmodule.OperatorDeadlines()
+	reg := registry.New()
+	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
+		b.Fatal(err)
+	}
+	g := gateway.New(reg, gateway.NewSocketBackend(func(name string) (string, bool) {
 		return sock, name == tasksmodule.Name
 	}), nil, nil, nil)
 	if err := g.Activate(manifest); err != nil {

@@ -1,4 +1,4 @@
-package api
+package api_test
 
 import (
 	"bytes"
@@ -12,9 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -51,7 +60,24 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 	})
 	reg := &workflowimage.Registry{Store: &workflowimage.Store{Dir: dir}, DB: db.DB}
 	cctx := &registry.Ctx{Store: db, BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	return NewServer(registry.New(), cctx).Handler(), reg, base
+	svc := tasks.NewService(db.DB, "customer", time.Now)
+	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: svc.OpenWorkflowImages(t.Context(), dir), BaseDir: base})
+	m.BindWorkflowImages(t.Context(), moduleapitest.NewClient(t, moduleapi.Config{}, moduleapitest.TasksIdentity()))
+	t.Cleanup(m.StopWorkflowImages)
+	manifest, err := plugins.ManifestOf(m.FullManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.OperatorDeadlines = tasksmodule.OperatorDeadlines()
+	core := commands.BuildRegistry()
+	handler := m.Handler()
+	gw := gateway.New(core, gateway.NewHandlerBackend(func(name string) (http.Handler, bool) { return handler, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, nil)
+	if err := gw.Activate(manifest); err != nil {
+		t.Fatal(err)
+	}
+	server := api.NewServer(core, cctx)
+	server.SetGateway(gw)
+	return server.Handler(), reg, base
 }
 
 func decodeEnvelope(t *testing.T, body io.Reader, result any) (ok bool, code string) {

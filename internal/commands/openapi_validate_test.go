@@ -330,7 +330,7 @@ func taskWorkflowTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
 		t.Fatal(err)
 	}
-	return tasksServer(t, &workflowStub{TaskControl: svc}).Handler(), []typedCall{
+	return tasksServer(t, &workflowStub{Control: svc}).Handler(), []typedCall{
 		{"PATCH", "/api/task-queues/{queue}/pools/{pool}", "/api/task-queues/FLOW/pools/developers", map[string]any{"agents": []string{"dev-a"}, "revision": 0, "idempotency_key": "pool"}},
 		{"GET", "/api/task-queues/{queue}/pools/{pool}", "/api/task-queues/FLOW/pools/developers", nil},
 		{"GET", "/api/task-queues/{queue}/pools", "/api/task-queues/FLOW/pools", nil},

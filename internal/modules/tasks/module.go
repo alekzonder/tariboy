@@ -26,9 +26,7 @@ const Name = "tasks"
 // capability is the agent capability the module provides.
 const capability = "tasks"
 
-// Control is the task service the module serves: the method set of
-// registry.TaskControl, declared here so that the module does not import
-// internal/registry.
+// Control is the task service the module serves.
 type Control interface {
 	CustomerLogin() string
 	CreateQueue(context.Context, tasks.Actor, tasks.CreateQueueInput) (tasks.Queue, error)
@@ -168,7 +166,7 @@ func New(cfg Config) *Module {
 	m.Module = &modkit.Module{
 		Name: Name, Version: cfg.Version,
 		Manifest: func() modproto.Manifest { return manifest(cfg.Version) },
-		Commands: m.commands(),
+		Commands: append(m.commands(), m.workflowCommands()...),
 		Services: m.services(),
 		Routes:   m.routes,
 		Deliver:  m.deliver,
@@ -224,8 +222,7 @@ func Manifest(version string) modproto.Manifest {
 	return New(Config{Version: version}).FullManifest()
 }
 
-// Commands returns the operator commands of the manifest at version, for the
-// ttasks client.
+// Commands returns the operator commands of the manifest at version.
 func Commands(version string) []modproto.Command {
 	return Manifest(version).API.Commands
 }
@@ -251,10 +248,12 @@ func manifest(version string) modproto.Manifest {
 		// covers the narrow agent, group and iteration projections. An agent's
 		// Goal selection in the middle of an iteration (the capability goal)
 		// sets the iteration's lease labels and focus key (iteration.focus).
+		// Workflow builds use core operations and read locked Store sources.
 		Permissions: []string{
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
+			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
 		},
 		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
 		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged, modproto.EventCustomerRenamed},
@@ -332,4 +331,17 @@ func actorOf(principal string) (tasks.Actor, error) {
 		return tasks.AgentActor(name), nil
 	}
 	return tasks.Actor{}, errUnknownPrincipal
+}
+
+// OperatorDeadlines is host policy for embedded Tasks. Disk manifests cannot set it.
+func OperatorDeadlines() map[string]modproto.OperatorDeadline {
+	return map[string]modproto.OperatorDeadline{
+		"POST /api/workflow-images/validate":           modproto.DeadlineCaller,
+		"POST /api/workflow-images/build":              modproto.DeadlineWait,
+		"GET /api/workflow-images":                     modproto.DeadlineCaller,
+		"GET /api/workflow-images/{name}/{tag}":        modproto.DeadlineCaller,
+		"DELETE /api/workflow-images/{name}/{tag}":     modproto.DeadlineCaller,
+		"GET /api/workflow-images/{name}/{tag}/export": modproto.DeadlineCaller,
+		"POST /api/workflow-image-imports":             modproto.DeadlineCaller,
+	}
 }

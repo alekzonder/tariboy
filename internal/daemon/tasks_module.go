@@ -62,6 +62,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
+	manifest.OperatorDeadlines = tasksmodule.OperatorDeadlines()
 	env, err := pl.host.AddEmbedded(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)

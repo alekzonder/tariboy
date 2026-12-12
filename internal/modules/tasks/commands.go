@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
-// The 58 task operator commands are the only copy: the daemon serves them
+// The task operator commands are the only copy: the daemon serves them
 // from this module through the gateway, and ttasks builds its operator CLI
 // from them. The OpenAPI snapshot (internal/commands/testdata/openapi.json)
 // pins their routes, arguments and result types, the ttasks golden

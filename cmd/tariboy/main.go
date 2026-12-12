@@ -88,9 +88,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
 	reg := commands.BuildRegistry()
-	// The task commands belong to the tasks module, which the daemon serves
-	// in its own process, with modules off too; they are CLI-hidden (tariboy
-	// tasks runs ttasks), so this adds their routes and the tasks groups.
+	// Embedded Tasks also serves workflow image commands with disk modules
+	// off. Its tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	if err := registerTasksModule(reg); err != nil {
 		fmt.Fprintln(errOut, "tariboy: warning:", err)
 	}

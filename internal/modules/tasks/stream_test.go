@@ -254,7 +254,9 @@ func TestManifestDeclaresTheStreamAndTheAgentRoute(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"raw_routes": api.RawRoutes, "agent_routes": api.AgentRoutes})
 	want := `{"agent_routes":[{"method":"POST","path":"/tools/tasks/{action}","capability":"tasks"},` +
 		`{"method":"POST","path":"/tools/goal/set","capability":"goal"}],` +
-		`"raw_routes":[{"method":"GET","path":"/api/tasks/ws","stream":true}]}`
+		`"raw_routes":[{"method":"GET","path":"/api/tasks/ws","stream":true},` +
+		`{"method":"GET","path":"/api/workflow-images/{name}/{tag}/export"},` +
+		`{"method":"POST","path":"/api/workflow-image-imports"}]}`
 	if string(raw) != want {
 		t.Fatalf("routes = %s", raw)
 	}

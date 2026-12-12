@@ -27,7 +27,7 @@ var tasksGoldenClock = time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)
 type claimingStub struct{ *workflowStub }
 
 func (s claimingStub) ClaimTask(ctx context.Context, _ tasks.Actor, key string, revision int64) (tasks.Task, error) {
-	return s.TaskControl.ClaimTask(ctx, tasks.AgentActor("dev-a"), key, revision)
+	return s.Control.ClaimTask(ctx, tasks.AgentActor("dev-a"), key, revision)
 }
 
 // tasksGoldenCall is one task command call of the golden fixture.
@@ -37,8 +37,7 @@ type tasksGoldenCall struct {
 }
 
 // tasksFixture returns a context backed by the native Tasks service on a
-// fresh store, with agent dev-a, the workflow stub in front of the service,
-// and claims made as dev-a.
+// fresh store, with agent dev-a.
 func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
@@ -47,7 +46,6 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 	}
 	svc := withPosition(tasks.NewService(c.Store.DB, "customer", func() time.Time { return tasksGoldenClock }), c.Store.Reader())
 	svc.SetLedger(storeLedger{st: c.Store})
-	c.Tasks = claimingStub{&workflowStub{TaskControl: svc}}
 	return c, svc
 }
 
@@ -59,7 +57,7 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 func TestTasksResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c, svc := tasksFixture(t)
-	callTask := taskCaller(t, tasksServer(t, c.Tasks, withTaskUsage(c.Store)))
+	callTask := taskCaller(t, tasksServer(t, claimingStub{&workflowStub{Control: svc}}, withTaskUsage(c.Store)))
 	recorder := newGoldenRecorder(t, tasksGoldenVolatile)
 	run := func(call tasksGoldenCall) any {
 		t.Helper()
@@ -172,7 +170,7 @@ func TestTasksResponsesMatchGolden(t *testing.T) {
 	if err := json.Unmarshal(raw, &bundleParam); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := taskCaller(t, tasksServer(t, target.Tasks, withTaskUsage(target.Store)))("tasks.import", registry.Params{"bundle": bundleParam})
+	imported, err := taskCaller(t, tasksServer(t, claimingStub{&workflowStub{Control: targetSvc}}, withTaskUsage(target.Store)))("tasks.import", registry.Params{"bundle": bundleParam})
 	if err != nil {
 		t.Fatalf("tasks.import: %v", err)
 	}

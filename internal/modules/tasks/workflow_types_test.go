@@ -1,16 +1,16 @@
-package commands
+package tasksmodule
 
 import (
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 func TestWorkflowManifestFromKeepsStickyHolder(t *testing.T) {
 	t.Parallel()
 	no := false
-	view, err := workflowManifestFrom(workflowimage.Manifest{Definition: workflowfile.File{
+	view, err := workflowManifestFrom(tasks.WorkflowImageManifest{Definition: workflowfile.File{
 		StickyHolder: true,
 		Statuses: []workflowfile.Status{
 			{ID: "plan", Owner: workflowfile.Owner{Kind: workflowfile.OwnerPool, Pool: "developers"}, StickyHolder: &no},

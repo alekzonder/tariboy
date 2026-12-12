@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/compose"
 )
@@ -43,7 +42,7 @@ func composeSourcesDaemon(t *testing.T) *countingCaller {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewUnstartedServer(api.NewServer(BuildRegistry(), c).Handler())
+	server := httptest.NewUnstartedServer(c.server.Handler())
 	server.Listener.Close()
 	server.Listener = listener
 	server.Start()

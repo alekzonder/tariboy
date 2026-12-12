@@ -79,7 +79,7 @@ func tasksTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	}
 	window := url.Values{"since": {tasksGoldenClock.Add(-time.Hour).Format(time.RFC3339)}, "until": {tasksGoldenClock.Add(time.Hour).Format(time.RFC3339)}}
 	agentWindow := url.Values{"since": window["since"], "until": window["until"], "agent": {"dev-a"}}
-	return tasksServer(t, c.Tasks, withTaskUsage(c.Store)).Handler(), []typedCall{
+	return tasksServer(t, claimingStub{&workflowStub{Control: svc}}, withTaskUsage(c.Store)).Handler(), []typedCall{
 		{"GET", "/api/task-queues", "/api/task-queues", nil},
 		{"POST", "/api/task-queues", "/api/task-queues", map[string]any{"prefix": "NEW", "name": "New"}},
 		{"GET", "/api/task-queues/{prefix}", "/api/task-queues/TYP", nil},

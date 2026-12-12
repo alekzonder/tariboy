@@ -343,7 +343,7 @@ func TestWorkflowSourceQueued(t *testing.T) {
 	for _, end := range []string{"disconnect", "stop", "revoke", "daemon", "busy"} {
 		t.Run(end, func(t *testing.T) {
 			a, tok, _, done := sourceFixture(t)
-			_, unlock, err := a.cfg.Stores.PrepareWorkflowBuild("team/demo")
+			_, unlock, err := a.cfg.Stores.PrepareWorkflowBuildContext(t.Context(), "team/demo", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

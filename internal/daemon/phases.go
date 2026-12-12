@@ -875,7 +875,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Operator:      tk.service.CustomerLogin(),
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
-		Tasks:         tk.service,
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
 		// The prompt preview asks the module of the hook for a dry run.
 		PrepareIteration: pl.host.PrepareIteration,

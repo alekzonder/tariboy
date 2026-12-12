@@ -78,7 +78,7 @@ func TestPrepareWorkflowBuild(t *testing.T) {
 	if _, err := catalog.Add(context.Background(), "team", source, ""); err != nil {
 		t.Fatal(err)
 	}
-	prepared, release, err := catalog.PrepareWorkflowBuild("team/a")
+	prepared, release, err := catalog.PrepareWorkflowBuildContext(t.Context(), "team/a", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +87,11 @@ func TestPrepareWorkflowBuild(t *testing.T) {
 		t.Fatalf("prepared = %#v, want %#v", prepared, want)
 	}
 	for _, bad := range []string{"x/../y", "team", "team/a/b", "team/missing"} {
-		if _, unlock, err := catalog.PrepareWorkflowBuild(bad); err == nil || unlock != nil {
+		if _, unlock, err := catalog.PrepareWorkflowBuildContext(t.Context(), bad, 0); err == nil || unlock != nil {
 			t.Fatalf("%q was accepted", bad)
 		}
 	}
-	if _, _, err := catalog.PrepareWorkflowBuild("x/../y"); !errors.Is(err, ErrInvalid) {
+	if _, _, err := catalog.PrepareWorkflowBuildContext(t.Context(), "x/../y", 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
 	}
 	// The failed calls must have released the lock.
@@ -109,7 +109,7 @@ func TestPrepareWorkflowBuildContext(t *testing.T) {
 	if _, err := c.Add(t.Context(), "team", root, ""); err != nil {
 		t.Fatal(err)
 	}
-	_, release, err := c.PrepareWorkflowBuild("team/a")
+	_, release, err := c.PrepareWorkflowBuildContext(t.Context(), "team/a", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

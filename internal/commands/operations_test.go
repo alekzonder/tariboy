@@ -136,15 +136,17 @@ func TestWorkflowBuildLogsValidationErrors(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "statuses", "work.md")); err != nil {
 		t.Fatal(err)
 	}
-	result, err := callCommand(t, c, "workflow.build", registry.Params{"path": dir})
+	result, err := c.call("workflow.build", registry.Params{"path": dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	op := finishedOperation(t, c, result.(OperationStarted).Operation.ID)
+	var started OperationStarted
+	decodeInto(t, result, &started)
+	op := finishedOperation(t, c.Ctx, started.Operation.ID)
 	if op.Status != operations.StatusFailed || op.ErrorCode != "workflow_invalid" || op.Title != "workflow build "+dir {
 		t.Fatalf("operation = %+v", op)
 	}
-	if log := operationLogText(t, c, op.ID); !strings.Contains(log, "invalid: ") || !strings.Contains(log, "work.md") {
+	if log := operationLogText(t, c.Ctx, op.ID); !strings.Contains(log, "invalid: ") || !strings.Contains(log, "work.md") {
 		t.Fatalf("log:\n%s", log)
 	}
 }

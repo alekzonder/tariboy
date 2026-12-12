@@ -88,7 +88,12 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *registry
 	if err != nil {
 		b.Fatal(err)
 	}
+	manifest.OperatorDeadlines = tasksmodule.OperatorDeadlines()
 	reg := registry.New()
+	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
+		b.Fatal(err)
+	}
+
 	backend := gateway.NewSocketBackend(func(name string) (string, bool) {
 		return sock, name == tasksmodule.Name
 	})

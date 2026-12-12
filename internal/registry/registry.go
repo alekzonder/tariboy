@@ -28,7 +28,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 type ArgType string
@@ -91,7 +90,6 @@ type Ctx struct {
 	Operator     string
 	Retention    *retention.RetentionAPI
 	Maintenance  *maintenance.Service
-	Tasks        TaskControl
 	TaskServices taskproto.Services
 	// PrepareIteration calls the hook iteration.prepare
 	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
@@ -109,85 +107,6 @@ type Ctx struct {
 	// output.
 	Out, ErrOut io.Writer
 	JSON        bool
-}
-
-// FollowQueueWorkflows moves the queue bindings that follow a tag of the
-// workflow image name. A workflow build or import runs it after its tags moved.
-func (c *Ctx) FollowQueueWorkflows(name string) {
-	if c.Tasks == nil {
-		return
-	}
-	if err := c.Tasks.FollowQueueWorkflows(context.Background(), name); err != nil && c.Log != nil {
-		c.Log.Warn("follow queue workflows", "workflow", name, "err", err)
-	}
-}
-
-// TaskControl is the daemon-owned native Tasks surface consumed by typed HTTP
-// commands and identity-bound agent adapters.
-type TaskControl interface {
-	CustomerLogin() string
-	CreateQueue(context.Context, tasks.Actor, tasks.CreateQueueInput) (tasks.Queue, error)
-	ListQueues(context.Context, tasks.Actor) ([]tasks.Queue, error)
-	GetQueue(context.Context, tasks.Actor, string) (tasks.Queue, error)
-	UpdateQueue(context.Context, tasks.Actor, string, tasks.UpdateQueueInput) (tasks.Queue, error)
-	CreateTask(context.Context, tasks.Actor, tasks.CreateTaskInput) (tasks.Task, error)
-	GetTask(context.Context, tasks.Actor, string) (tasks.TaskDetail, error)
-	ListTasks(context.Context, tasks.Actor, tasks.ListFilter) (tasks.TaskPage, error)
-	UpdateTask(context.Context, tasks.Actor, string, tasks.UpdateTaskInput) (tasks.Task, error)
-	MoveTask(context.Context, tasks.Actor, string, tasks.MoveInput) (tasks.Task, error)
-	CompleteTask(context.Context, tasks.Actor, string, tasks.CompleteInput) (tasks.Task, error)
-	ClaimTask(context.Context, tasks.Actor, string, int64) (tasks.Task, error)
-	ExportTask(context.Context, tasks.Actor, string) (tasks.TransferBundle, error)
-	ImportTask(context.Context, tasks.Actor, tasks.TransferBundle) (tasks.Task, error)
-	Ready(context.Context, tasks.Actor, tasks.ReadyFilter) ([]tasks.Task, error)
-	ClaimReady(context.Context, tasks.Actor, tasks.ReadyFilter, string) (tasks.Task, error)
-	AddComment(context.Context, tasks.Actor, string, tasks.AddCommentInput) (tasks.CommentResult, error)
-	DismissWaits(context.Context, tasks.Actor, string) (tasks.DismissWaitsResult, error)
-	AddRelation(context.Context, tasks.Actor, string, tasks.RelationInput) (tasks.Relation, error)
-	DeleteRelation(context.Context, tasks.Actor, string, tasks.DeleteRelationInput) error
-	ListEvents(context.Context, tasks.Actor, string, int64, int) ([]tasks.Event, error)
-	TaskActivity(context.Context, tasks.Actor, tasks.ActivityFilter) ([]tasks.TaskActivity, error)
-	Principals(context.Context, tasks.Actor) (tasks.PrincipalInfo, error)
-	AgentAction(context.Context, tasks.Actor, string, map[string]any) (any, error)
-	RebindAgentPool(context.Context, tasks.Actor, string, string, []string, int64, string) (tasks.AgentPool, error)
-	DeleteAgentPool(context.Context, tasks.Actor, string, string, int64, string) (tasks.AgentPoolDeleted, error)
-	GetAgentPool(context.Context, tasks.Actor, string, string) (tasks.AgentPool, error)
-	ListAgentPools(context.Context, tasks.Actor, string) ([]tasks.AgentPool, error)
-	CreateQueueWorkflowTrigger(context.Context, tasks.Actor, string, tasks.CreateQueueWorkflowTriggerInput) (tasks.QueueWorkflowTrigger, error)
-	ListQueueWorkflowTriggers(context.Context, tasks.Actor, string) ([]tasks.QueueWorkflowTrigger, error)
-	DeleteQueueWorkflowTrigger(context.Context, tasks.Actor, string, int64) error
-	Advance(context.Context, tasks.Actor, string, tasks.AdvanceInput) (tasks.TransitionRequest, error)
-	SetArtifact(context.Context, tasks.Actor, string, string, string) (tasks.Artifact, error)
-	ListArtifacts(context.Context, tasks.Actor, string) ([]tasks.Artifact, error)
-	GetArtifact(context.Context, tasks.Actor, string, string) (tasks.Artifact, []tasks.Artifact, error)
-	GetWorkflow(context.Context, tasks.Actor, string) (tasks.WorkflowView, error)
-	TaskBudget(context.Context, tasks.Actor, string) (tasks.TaskBudget, error)
-	GetTransitionRequest(context.Context, tasks.Actor, string, int64) (tasks.TransitionRequest, error)
-	RetryTransitionRequest(context.Context, tasks.Actor, string, int64) (tasks.TransitionRequest, error)
-	ListScriptRuns(context.Context, tasks.Actor, string) ([]tasks.ScriptRun, error)
-	GetScriptRun(context.Context, tasks.Actor, string, int64) (tasks.ScriptRun, error)
-	ScriptRunLog(context.Context, tasks.Actor, string, int64, int) (string, bool, error)
-	MoveWorkflow(context.Context, tasks.Actor, string, string, string) (tasks.Task, error)
-	UpgradeWorkflow(context.Context, tasks.Actor, string, string) (tasks.Task, error)
-	CancelWorkflowTask(context.Context, tasks.Actor, string) (tasks.Task, error)
-	RequeueTask(context.Context, tasks.Actor, string, tasks.RequeueInput) (tasks.Task, error)
-	ResumeWorkflow(context.Context, tasks.Actor, string, string) (tasks.Task, error)
-	ReassignWorkflow(context.Context, tasks.Actor, string, string) (tasks.Task, error)
-	RunWatchNow(context.Context, tasks.Actor, string) (tasks.ScriptRun, error)
-	SetQueueWorkflow(context.Context, tasks.Actor, string, string, int64) (tasks.QueueWorkflow, error)
-	FollowQueueWorkflows(context.Context, string) error
-	GetQueueWorkflow(context.Context, tasks.Actor, string) (tasks.QueueWorkflow, error)
-	ClearQueueWorkflow(context.Context, tasks.Actor, string, int64) error
-	SetQueueSecret(context.Context, tasks.Actor, string, string, string) error
-	SetQueueSecretInfo(context.Context, tasks.Actor, string, string, string) (tasks.QueueSecretInfo, error)
-	ListQueueSecrets(context.Context, tasks.Actor, string) ([]tasks.QueueSecretInfo, error)
-	QueueSecretsInGlobalEnv(context.Context, tasks.Actor, string) ([]string, error)
-	RemoveQueueSecret(context.Context, tasks.Actor, string, string) error
-	SetQueueEnvInfo(context.Context, tasks.Actor, string, string, string) (tasks.QueueEnvVar, error)
-	ListQueueEnv(context.Context, tasks.Actor, string) ([]tasks.QueueEnvVar, error)
-	RemoveQueueEnv(context.Context, tasks.Actor, string, string) error
-	ListQueueSources(context.Context, tasks.Actor, string) ([]tasks.QueueSource, error)
-	QueueSourceRunLog(context.Context, tasks.Actor, string, int64, int) (string, bool, error)
 }
 
 // RunSpec is the create+start request for an agent service.

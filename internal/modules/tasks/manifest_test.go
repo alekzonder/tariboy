@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,8 +90,8 @@ func TestManifestGroupsKeepTheDaemonSummaries(t *testing.T) {
 			t.Errorf("group %s = %q, want %q", g.Path, g.Summary, want[g.Path])
 		}
 	}
-	if n := len(Commands("0.200.0")); n != 58 {
-		t.Errorf("commands = %d, want 58", n)
+	if n := len(Commands("0.200.0")); n != 63 {
+		t.Errorf("commands = %d, want 63", n)
 	}
 }
 
@@ -209,5 +210,40 @@ func TestMaintenanceNightlyManifest(t *testing.T) {
 	if calls != 1 || code != http.StatusOK || out["ok"] != true || deleted["tasks"] != float64(2) ||
 		len(deleted) != 1 || result["error"] != "task_idempotency: failed" {
 		t.Fatalf("nightly = %d %v, calls = %d", code, out, calls)
+	}
+}
+
+func TestManifestWorkflowImageDeadlines(t *testing.T) {
+	t.Parallel()
+	rules := OperatorDeadlines()
+	if len(rules) != 7 {
+		t.Fatalf("deadlines: %v", rules)
+	}
+	for _, cmd := range Commands("0.200.0") {
+		if !strings.HasPrefix(cmd.Path, "workflow.") {
+			continue
+		}
+		pattern := cmd.HTTP.Method + " " + cmd.HTTP.Path
+		want := modproto.DeadlineCaller
+		if cmd.Path == "workflow.build" {
+			want = modproto.DeadlineWait
+		}
+		if rules[pattern] != want {
+			t.Errorf("%s deadline = %s, want %s", pattern, rules[pattern], want)
+		}
+		delete(rules, pattern)
+	}
+	for _, route := range Manifest("0.200.0").API.RawRoutes {
+		if route.Stream {
+			continue
+		}
+		pattern := route.Method + " " + route.Path
+		if rules[pattern] != modproto.DeadlineCaller {
+			t.Errorf("%s deadline = %s", pattern, rules[pattern])
+		}
+		delete(rules, pattern)
+	}
+	if len(rules) != 0 || len(OperatorDeadlines()) != 7 {
+		t.Fatalf("unexpected or shared deadlines: %v", rules)
 	}
 }

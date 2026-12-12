@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/rolefile"
 )
@@ -103,23 +104,25 @@ func TestWorkflowInspectReturnsRole(t *testing.T) {
 	c := workflowCtx(t)
 	dir := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	writeRole(t, dir, "# Flow\n")
-	if _, err := callCommand(t, c, "workflow.build", registry.Params{"path": dir, "wait": true}); err != nil {
+	if _, err := c.call("workflow.build", registry.Params{"path": dir, "wait": true}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := callCommand(t, c, "workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
+	result, err := c.call("workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := ManifestRole{Text: "# Flow\n"}
-	if got := result.(WorkflowImageManifest).Role; got == nil || *got != want {
+	var manifest tasksmodule.WorkflowImageManifest
+	decodeInto(t, result, &manifest)
+	if got := manifest.Role; got == nil || *got != want {
 		t.Fatalf("role = %+v", got)
 	}
 
 	plain := workflowCtx(t)
-	if _, err := callCommand(t, plain, "workflow.build", registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.0"), "wait": true}); err != nil {
+	if _, err := plain.call("workflow.build", registry.Params{"path": writeWorkflowSource(t, t.TempDir(), "1.0.0"), "wait": true}); err != nil {
 		t.Fatal(err)
 	}
-	result, err = callCommand(t, plain, "workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
+	result, err = plain.call("workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +136,7 @@ func TestWorkflowBuildRejectsRoleOverLimit(t *testing.T) {
 	c := workflowCtx(t)
 	dir := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	writeRole(t, dir, strings.Repeat("я", rolefile.LimitChars+1))
-	_, err := callCommand(t, c, "workflow.build", registry.Params{"path": dir, "wait": true})
+	_, err := c.call("workflow.build", registry.Params{"path": dir, "wait": true})
 	if err == nil || !strings.Contains(err.Error(), "501 characters") || !strings.Contains(err.Error(), "500") {
 		t.Fatalf("err = %v", err)
 	}
@@ -148,27 +151,29 @@ func TestStoreBuildsCarryRole(t *testing.T) {
 	writeRole(t, imageDir, "# Store image role\n")
 	workflowDir := writeWorkflowSource(t, filepath.Join(source, "workflows", "demo"), "1.0.0")
 	writeRole(t, workflowDir, "# Store workflow role\n")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
+	if _, err := cmdHandler(t, "store.add")(c.Ctx, registry.Params{"name": "team", "source": source}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/reviewer"}); err != nil {
+	if _, err := cmdHandler(t, "image.build")(c.Ctx, registry.Params{"source": "team/reviewer"}); err != nil {
 		t.Fatal(err)
 	}
-	image, err := callCommand(t, c, "image.inspect", registry.Params{"ref": "reviewer:1.2.3"})
+	image, err := callCommand(t, c.Ctx, "image.inspect", registry.Params{"ref": "reviewer:1.2.3"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if role := image.(ImageManifest).Role; role == nil || role.Text != "# Store image role\n" {
 		t.Fatalf("image role = %+v", role)
 	}
-	if _, err := callCommand(t, c, "workflow.build", registry.Params{"source": "team/demo", "wait": true}); err != nil {
+	if _, err := c.call("workflow.build", registry.Params{"source": "team/demo", "wait": true}); err != nil {
 		t.Fatal(err)
 	}
-	workflow, err := callCommand(t, c, "workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
+	workflow, err := c.call("workflow.inspect", registry.Params{"name": "demo", "tag": "latest"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if role := workflow.(WorkflowImageManifest).Role; role == nil || role.Text != "# Store workflow role\n" {
+	var manifest tasksmodule.WorkflowImageManifest
+	decodeInto(t, workflow, &manifest)
+	if role := manifest.Role; role == nil || role.Text != "# Store workflow role\n" {
 		t.Fatalf("workflow role = %+v", role)
 	}
 }
