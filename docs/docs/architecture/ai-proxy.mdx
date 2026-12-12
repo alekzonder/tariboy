@@ -124,10 +124,12 @@ set again; once that has lasted a minute, the pass logs
 `task budget limits not synced: the core cannot be reached` at Warn with the
 error and since when, at most once a minute while it lasts), or when the core
 refused the set (it is sent again no sooner than a minute later, and the pass
-logs `task notification flush failed` with `sync budget limits`). The nightly
-purge of closed task trees marks nothing,
-so the limits of the deleted tasks stay until the module sends its set again,
-which it does at least once an hour.
+logs `task notification flush failed` with `sync budget limits`).
+
+When nightly cleanup deletes at least one task, Tasks marks the limits
+changed and wakes the notification worker after commit. The next successful
+sync removes the deleted tasks' limits. As a fallback, the worker resends
+the set once an hour even without a change.
 
 At a daemon start the proxy's listener is bound early, but the proxy serves
 only after the worker's first sync of the limits ended or after 10 seconds,

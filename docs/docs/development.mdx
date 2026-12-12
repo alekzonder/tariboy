@@ -540,8 +540,27 @@ When you rebase such a branch and the snapshot or the generated file
 conflicts, resolve the conflicts in the code, then run steps 2 and 3 again
 instead of merging the generated lines.
 
-Workflow changes span `internal/workflowfile` and `internal/workflowimage`
-(the image), `internal/tasks` (the engine, run records, queue secrets, and the
+#### Shared Compose contracts
+
+Compose parses workflow files, plans queue changes from supplied state and
+verifies workflow archives locally without calling a module. Keep these
+contracts shared with the code that applies the changes.
+
+- `internal/taskproto` defines the queue, pool, binding, trigger, environment
+  and secret metadata types and `CustomerAgentPoolEnv`. Tasks aliases the
+  types. Secret metadata carries only `key` and `updated_at`.
+- `internal/workflowproto/workflowfile` owns strict YAML parsing, name
+  checks, validation and limits. Compose and the Store inventory import it
+  directly. `internal/workflowfile` keeps version editing and forwards the
+  parser API.
+- `internal/workflowproto/workflowarchive` stages and verifies an archive,
+  including paths, executable flags, source limits and the digest.
+  `VerifyArchive` removes its staging directory on success and failure.
+  `internal/workflowimage` shares the source checks and digest calculation,
+  publishes the same bytes it checked and owns storage, locking and export.
+
+Workflow changes can also reach
+`internal/tasks` (the engine, run records, queue secrets, and the
 run log route), `internal/workflowrun` (the script protocol, process execution,
 and the daemon worker), `internal/taskcli` (`ttasks advance` and the workflow
 commands), and `internal/compose` (binding from Compose). Their focused tests
@@ -570,7 +589,8 @@ modules](/docs/architecture/modules). The core modules live under
   serves in its own process.
 - **Import guard.** A test in `internal/modkit` fails when a non-test file of a
   package under `internal/modules/` imports a repository package other than
-  `internal/modproto`, `internal/modkit`, `internal/scriptproto`,
+  `internal/modproto`, `internal/modkit`, `internal/scriptproto`, `internal/taskproto`,
+  `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
   `internal/apischema`, `internal/migrate`, `internal/version` and other
   packages under `internal/modules/`. A module talks to the core only through
   the module API. The files directly in `internal/modules/tasks` may also
@@ -756,6 +776,12 @@ client and `tariboy tasks` build their operator commands from
   daemon's handler before the route moved; rewrite them only for an intended
   change of an answer, with
   `go test ./internal/daemon -run TestGoalSetGolden -update-goalset-golden`.
+- **Nightly cleanup.** The daemon wires `maintenance.Service.Nightly` to
+  `moduleData.Nightly` and the embedded module's `Config.Nightly` to
+  `TaskService.CleanupExpired`. Release the core writer before dispatch.
+  Tasks needs it for its own transactions. Return partial failures in
+  `MaintenanceNightlyResponse.Error` with a nil Go error so the typed
+  [hook](/docs/architecture/modules#maintenancenightly) keeps committed counts.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/tasks`, `taskgoal`, `tasknotify`, `workflowrun`,
@@ -773,9 +799,13 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 21 family imports, 16 core imports and 7 SQL crossings.
-  All seven SQL crossings belong to nightly maintenance.
+  The lists hold 19 family imports, 11 core imports and 0 SQL crossings.
   `internal/loop` imports no package of the Tasks family.
+  `TestContractDependencies` checks the production graph with `go list -deps`.
+  Compose and its [shared contracts](#shared-compose-contracts) must stay free
+  of Tasks-family dependencies, including indirect ones. The contracts also
+  exclude `internal/daemon`, `internal/commands`, `internal/registry` and
+  `internal/store` and their subpackages.
 - **Goal configuration events and removal checks.** A `goal_enabled`
   transition writes `agent.config_changed` in the same transaction as the
   `goal_config_revision` increment; its data is exactly
