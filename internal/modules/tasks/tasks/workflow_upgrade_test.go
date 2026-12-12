@@ -5,6 +5,20 @@ import (
 	"testing"
 )
 
+func TestUpgradeWorkflowReusesGlobalEnvWhenFollowing(t *testing.T) {
+	t.Parallel()
+	svc, actor, task := requestFixture(t)
+	next := requestDefinition()
+	next.WorkflowVersion = "0.2.0"
+	next.RequiresSecrets = []string{"GH_TOKEN"}
+	digest := seedEngineImage(t, svc, next)
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) { return []string{"GH_TOKEN=x"}, nil })
+	got, err := svc.UpgradeWorkflow(t.Context(), actor, task.Key, "")
+	if err != nil || got.WorkflowDigest != digest {
+		t.Fatalf("upgrade = %+v, %v, want %s", got, err, digest)
+	}
+}
+
 // upgradeFixture is requestFixture with version 0.2.0 of the same workflow
 // published and bound to DEV, so the task stays pinned to 0.1.0.
 func upgradeFixture(t *testing.T) (*Service, Actor, Task, string) {

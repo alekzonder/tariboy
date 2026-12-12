@@ -575,6 +575,12 @@ func (s *WorkflowEngine) FollowQueueWorkflows(ctx context.Context, name string) 
 }
 
 func (s *WorkflowEngine) followQueueWorkflow(ctx context.Context, queue string) (bool, error) {
+	return writeWithWorkflowEnv(ctx, s.admin, func(global map[string]bool) (bool, error) {
+		return s.followQueueWorkflowAttempt(ctx, queue, global)
+	})
+}
+
+func (s *WorkflowEngine) followQueueWorkflowAttempt(ctx context.Context, queue string, global map[string]bool) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -584,7 +590,7 @@ func (s *WorkflowEngine) followQueueWorkflow(ctx context.Context, queue string) 
 	if err != nil || !bound {
 		return false, err
 	}
-	next, err := s.followQueueWorkflowTx(ctx, tx, current)
+	next, err := s.followQueueWorkflowTx(ctx, tx, current, global)
 	if err != nil {
 		return false, err
 	}
@@ -596,7 +602,7 @@ func (s *WorkflowEngine) followQueueWorkflow(ctx context.Context, queue string) 
 // keeps the binding. When a pool of the new version is empty or a secret it
 // requires is missing, the binding stays and a queue.workflow_follow_blocked
 // event records why; the next task, publication or daemon start retries.
-func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, current QueueWorkflow) (QueueWorkflow, error) {
+func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, current QueueWorkflow, global map[string]bool) (QueueWorkflow, error) {
 	if current.Tag == "" || s.workflowResolver == nil {
 		return current, nil
 	}
@@ -611,9 +617,8 @@ func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, 
 	} else if err != nil {
 		return QueueWorkflow{}, err
 	}
-	global, err := s.admin.globalEnvNames(ctx)
-	if err != nil {
-		return QueueWorkflow{}, err
+	if global == nil {
+		return QueueWorkflow{}, errNeedGlobalEnv
 	}
 	pools, err := workflowPoolsTx(ctx, tx, current.Queue, manifest)
 	if err != nil {

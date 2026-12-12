@@ -26,6 +26,12 @@ func newID(prefix string) string {
 }
 
 func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTaskInput) (Task, error) {
+	return writeWithWorkflowEnv(ctx, s.admin, func(global map[string]bool) (Task, error) {
+		return s.createTask(ctx, actor, in, global)
+	})
+}
+
+func (s *TaskService) createTask(ctx context.Context, actor Actor, in CreateTaskInput, global map[string]bool) (Task, error) {
 	actor, err := s.actor(ctx, actor)
 	if err != nil {
 		return Task{}, err
@@ -59,7 +65,7 @@ func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTask
 	} else if ok {
 		return replayed, nil
 	}
-	task, err := s.createTaskTx(ctx, tx, snap, actor, in)
+	task, err := s.createTaskTx(ctx, tx, snap, global, actor, in)
 	if err != nil {
 		return Task{}, err
 	}
@@ -116,7 +122,7 @@ func (s *TaskService) snapshotForQueue(ctx context.Context, queue string) (Agent
 
 // createTaskTx creates a task inside tx; a task of a bound queue enters the
 // workflow's initial status. It neither reads nor writes idempotency.
-func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, actor Actor, in CreateTaskInput) (Task, error) {
+func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, global map[string]bool, actor Actor, in CreateTaskInput) (Task, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
 		return Task{}, newError(http.StatusBadRequest, "missing_title", "task title is required")
@@ -135,7 +141,7 @@ func (s *TaskService) createTaskTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 	}
 	queue, customer, group := place.queue, place.customer, place.group
 	parentID, parentKey := place.parentID, place.parentKey
-	binding, bound, err := s.createTaskQueueTx(ctx, tx, queue, in.Assignee)
+	binding, bound, err := s.createTaskQueueTx(ctx, tx, queue, in.Assignee, global)
 	if err != nil {
 		return Task{}, err
 	}
@@ -245,7 +251,7 @@ func (s *TaskService) createTaskPlacementTx(ctx context.Context, tx *sql.Tx, act
 
 // createTaskQueueTx checks that the queue exists and returns its workflow
 // binding, following a tag binding to the version it names now.
-func (s *TaskService) createTaskQueueTx(ctx context.Context, tx *sql.Tx, queue, assignee string) (QueueWorkflow, bool, error) {
+func (s *TaskService) createTaskQueueTx(ctx context.Context, tx *sql.Tx, queue, assignee string, global map[string]bool) (QueueWorkflow, bool, error) {
 	var exists int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM task_queues WHERE prefix = ?`, queue).Scan(&exists); err != nil {
@@ -265,7 +271,7 @@ func (s *TaskService) createTaskQueueTx(ctx context.Context, tx *sql.Tx, queue, 
 			return QueueWorkflow{}, false, workflowManagedError()
 		}
 		// A binding made by a tag gives each new task the version the tag names now.
-		if binding, err = s.engine.followQueueWorkflowTx(ctx, tx, binding); err != nil {
+		if binding, err = s.engine.followQueueWorkflowTx(ctx, tx, binding, global); err != nil {
 			return QueueWorkflow{}, false, err
 		}
 	}

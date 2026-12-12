@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -77,6 +78,7 @@ func TestCreateTaskFollowsTheBoundTag(t *testing.T) {
 	if _, err := svc.SetQueueWorkflow(ctx, actor, "DEV", "flow:latest", 0); err != nil {
 		t.Fatal(err)
 	}
+	probeGlobalEnv(t, svc, 0, nil)
 	first := mustCreateDevTask(t, svc, actor, "first")
 	if first.WorkflowDigest != d1 {
 		t.Fatalf("first task digest = %q; want %q", first.WorkflowDigest, d1)
@@ -84,6 +86,7 @@ func TestCreateTaskFollowsTheBoundTag(t *testing.T) {
 
 	// Publishing version 2 moves latest; the next task pins it.
 	d2 := seedBindingImage(t, svc, "flow", "2", "developers")
+	probeGlobalEnv(t, svc, 1, nil)
 	second := mustCreateDevTask(t, svc, actor, "second")
 	if second.WorkflowDigest != d2 || second.WorkflowVersion != "2" {
 		t.Fatalf("second task = %q %q; want %q version 2", second.WorkflowDigest, second.WorkflowVersion, d2)
@@ -117,6 +120,7 @@ func TestPinnedBindingsDoNotFollow(t *testing.T) {
 				t.Fatal(err)
 			}
 			seedBindingImage(t, svc, "flow", "2", "developers")
+			probeGlobalEnv(t, svc, 0, nil)
 			if task := mustCreateDevTask(t, svc, actor, "t"); task.WorkflowDigest != d1 {
 				t.Fatalf("task digest = %q; want pinned %q", task.WorkflowDigest, d1)
 			}
@@ -140,6 +144,7 @@ func TestFollowIsBlockedByAnEmptyPoolOrMissingSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2 := seedBindingImage(t, svc, "flow", "2", "developers", "reviewers")
+	probeGlobalEnv(t, svc, 3, nil)
 	if task := mustCreateDevTask(t, svc, actor, "blocked by pool"); task.WorkflowDigest != d1 {
 		t.Fatalf("task digest = %q; want old %q while the follow is blocked", task.WorkflowDigest, d1)
 	}
@@ -176,12 +181,17 @@ func TestFollowQueueWorkflowsMovesOnlyBindingsOfTheName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, actor := workflowFixture(t)
-	d1 := seedBindingImage(t, svc, "flow", "1", "developers")
-	mustRebindPool(t, svc, actor, "developers", []string{"dev-1"}, 0)
-	if _, err := svc.SetQueueWorkflow(ctx, actor, "DEV", "flow", 0); err != nil {
+	if err := svc.EnsureDefaultQueue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	d2 := seedBindingImage(t, svc, "flow", "2", "developers")
+	d1 := seedBindingImage(t, svc, "flow", "1")
+	for _, queue := range []string{"DEV", "TASK"} {
+		if _, err := svc.SetQueueWorkflow(ctx, actor, queue, "flow", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d2 := seedBindingImage(t, svc, "flow", "2")
+	probeGlobalEnv(t, svc, 2, nil)
 	if err := svc.FollowQueueWorkflows(ctx, "other"); err != nil {
 		t.Fatal(err)
 	}
@@ -196,5 +206,103 @@ func TestFollowQueueWorkflowsMovesOnlyBindingsOfTheName(t *testing.T) {
 	}
 	if got, _ := svc.GetQueueWorkflow(ctx, actor, "DEV"); got.Digest != d2 || got.Revision != 2 {
 		t.Fatalf("binding = %#v; want %q at revision 2", got, d2)
+	}
+	d3 := seedBindingImage(t, svc, "flow", "3")
+	probeGlobalEnv(t, svc, 2, nil)
+	if err := svc.FollowQueueWorkflows(ctx, "flow"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := svc.GetQueueWorkflow(ctx, actor, "DEV"); got.Digest != d3 || got.Revision != 3 {
+		t.Fatalf("binding after publication = %#v; want %q at revision 3", got, d3)
+	}
+}
+
+func TestFollowSkipsEnvironmentWithoutANewManifest(t *testing.T) {
+	t.Parallel()
+	svc, actor := workflowFixture(t)
+	probeGlobalEnv(t, svc, 0, nil)
+	mustCreateDevTask(t, svc, actor, "unbound")
+	svc.SetGlobalEnv(nil)
+	d1 := seedBindingImage(t, svc, "flow", "1")
+	if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "flow", 0); err != nil {
+		t.Fatal(err)
+	}
+	probeGlobalEnv(t, svc, 0, nil)
+	svc.SetWorkflowResolver(func(string) (string, error) { return "", errors.New("unresolved") })
+	if got := mustCreateDevTask(t, svc, actor, "unresolved"); got.WorkflowDigest != d1 {
+		t.Fatalf("digest = %s, want %s", got.WorkflowDigest, d1)
+	}
+	svc.SetWorkflowResolver(func(string) (string, error) { return "missing", nil })
+	if got := mustCreateDevTask(t, svc, actor, "missing"); got.WorkflowDigest != d1 {
+		t.Fatalf("digest = %s, want %s", got.WorkflowDigest, d1)
+	}
+}
+
+func moveFlowTag(t *testing.T, svc *Service, actor Actor) {
+	t.Helper()
+	seedBindingImage(t, svc, "flow", "1")
+	if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "flow", 0); err != nil {
+		t.Fatal(err)
+	}
+	seedBindingImage(t, svc, "flow", "2")
+}
+
+func TestFollowRechecksTagAndIdempotency(t *testing.T) {
+	t.Parallel()
+	svc, actor := workflowFixture(t)
+	moveFlowTag(t, svc, actor)
+	var latest string
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+		latest = seedBindingImage(t, svc, "flow", "3")
+		requireSecrets(t, svc, latest, "GH_TOKEN")
+		return []string{"GH_TOKEN=x"}, nil
+	})
+	in := CreateTaskInput{Queue: "DEV", Title: "new", IdempotencyKey: "once"}
+	task, err := svc.CreateTask(t.Context(), actor, in)
+	if err != nil || task.WorkflowDigest != latest {
+		t.Fatalf("create = %+v, %v, want %s", task, err, latest)
+	}
+	seedBindingImage(t, svc, "flow", "4")
+	if got, err := svc.CreateTask(t.Context(), actor, in); err != nil || got.Key != task.Key {
+		t.Fatalf("replay = %+v, %v", got, err)
+	}
+	if countRows(t, svc, `SELECT COUNT(*) FROM tasks`) != 1 || len(queueWorkflowEvents(t, svc, "task.created")) != 1 ||
+		countRows(t, svc, `SELECT COUNT(*) FROM task_idempotency WHERE action = 'create_task'`) != 1 {
+		t.Fatal("expected a single task, creation event and request")
+	}
+}
+
+func TestFollowRechecksParentAccess(t *testing.T) {
+	t.Parallel()
+	svc, actor := workflowFixture(t)
+	setAgent(t, svc, "dev-1", `"group" = 'team'`)
+	parent, err := svc.CreateTask(t.Context(), actor, CreateTaskInput{Queue: "DEV", Title: "parent", Group: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moveFlowTag(t, svc, actor)
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+		setAgent(t, svc, "dev-1", `"group" = ''`)
+		return nil, nil
+	})
+	_, err = svc.CreateTask(t.Context(), AgentActor("dev-1"), CreateTaskInput{ParentKey: parent.Key, Title: "child"})
+	if ErrorCode(err) != "not_found" || len(devTasks(t, svc)) != 1 || len(queueWorkflowEvents(t, svc, "queue.workflow_bound")) != 1 {
+		t.Fatalf("create after losing group access = %v, want not_found and no writes", err)
+	}
+}
+
+func TestFollowDoesNotRetryAfterCancellation(t *testing.T) {
+	t.Parallel()
+	svc, actor := workflowFixture(t)
+	moveFlowTag(t, svc, actor)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+		svc.SetAgentSource(nil)
+		cancel()
+		return nil, nil
+	})
+	if _, err := svc.CreateTask(ctx, AgentActor("dev-1"), CreateTaskInput{Queue: "DEV", Title: "cancelled"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("create = %v, want cancellation before loading the actor again", err)
 	}
 }

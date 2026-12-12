@@ -325,6 +325,13 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	if done.FinishedAt.IsZero() {
 		return invalidCompletion("source run", id)
 	}
+	_, err := writeWithWorkflowEnv(ctx, s.admin, func(global map[string]bool) (struct{}, error) {
+		return struct{}{}, s.completeSourceRun(ctx, id, done, global)
+	})
+	return err
+}
+
+func (s *RunService) completeSourceRun(ctx context.Context, id int64, done SourceCompletion, global map[string]bool) error {
 	var snap AgentSnapshot
 	if done.Verdict == VerdictItems {
 		// Created tasks enter the bound workflow's initial status: their
@@ -373,7 +380,7 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	case current == nil:
 		state = RunStateCancelled
 	case verdict == VerdictItems:
-		created, err = s.createSourceTasksTx(ctx, tx, snap, *current, run, done.Items)
+		created, err = s.createSourceTasksTx(ctx, tx, snap, global, *current, run, done.Items)
 		var invalid *invalidSourceItem
 		if errors.As(err, &invalid) {
 			verdict, message = VerdictFailure, boundRunMessage(invalid.Error())
@@ -441,7 +448,7 @@ func (e *invalidSourceItem) Error() string { return e.err.Error() }
 // createSourceTasksTx creates the tasks of the items whose key is new, as the
 // customer, and records each key. Every item is checked before any task is
 // created.
-func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, b boundSource, run SourceRun, items []SourceItem) (int, error) {
+func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, global map[string]bool, b boundSource, run SourceRun, items []SourceItem) (int, error) {
 	for i, item := range items {
 		if err := validateScriptArtifacts(b.manifest, item.Artifacts); err != nil {
 			return 0, &invalidSourceItem{fmt.Errorf("item %d: %w", i, err)}
@@ -468,7 +475,7 @@ func (s *RunService) createSourceTasksTx(ctx context.Context, tx *sql.Tx, snap A
 			description += "\n\n"
 		}
 		description += "Created by source " + CodeSpan(run.Source) + " for item " + CodeSpan(item.Key) + "."
-		task, err := s.taskSvc.createTaskTx(ctx, tx, snap, actor, CreateTaskInput{
+		task, err := s.taskSvc.createTaskTx(ctx, tx, snap, global, actor, CreateTaskInput{
 			Queue: run.Queue, Title: item.Title, Description: description, Priority: item.Priority,
 		})
 		if err != nil {

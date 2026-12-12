@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,38 @@ func TestRequeueWorkflowTaskToAQueueWithoutWorkflow(t *testing.T) {
 			payload["from_queue"] != "DEV" || payload["to_queue"] != "TASK" {
 			t.Fatalf("%s requeued payload = %v", payloadTask.Key, payload)
 		}
+	}
+}
+
+func TestRequeueFollowsOnceAndClosesOnlyAfterCommit(t *testing.T) {
+	t.Parallel()
+	svc, actor, task := requeueFixture(t)
+	holderAsks(t, svc, task)
+	room := svc.mail.(*mailRoom)
+	deliverQuestions(t, svc.db, room.m, task.Key, "")
+	pending := insertPendingRequest(t, svc, task)
+	next := requestDefinition()
+	next.WorkflowVersion = "0.2.0"
+	digest := seedEngineImage(t, svc, next)
+	failure := errors.New("shell failed")
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) { return nil, failure })
+	in := RequeueInput{Queue: "OPS"}
+	if _, err := svc.RequeueTask(t.Context(), actor, task.Key, in); !errors.Is(err, failure) {
+		t.Fatalf("requeue = %v, want shell failure", err)
+	}
+	old, err := taskByKey(t.Context(), svc.db, task.Key)
+	if err != nil || old.CompletedAt != "" || requestState(t, svc, task, pending) != "pending" ||
+		len(queueTasks(t, svc, "OPS")) != 0 || room.closes != 0 {
+		t.Fatalf("failed requeue changed the source, target or letters: %+v, %v, closes %d", old, err, room.closes)
+	}
+	probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+		setAgent(t, svc, "dev-2", "enabled = 0")
+		return nil, nil
+	})
+	moved, err := svc.RequeueTask(t.Context(), actor, task.Key, in)
+	if err != nil || moved.WorkflowDigest != digest || moved.Assignee != "" || room.closes != 1 ||
+		requestState(t, svc, task, pending) != "cancelled" || len(queueTasks(t, svc, "OPS")) != 1 {
+		t.Fatalf("requeue = %+v, %v, closes %d", moved, err, room.closes)
 	}
 }
 

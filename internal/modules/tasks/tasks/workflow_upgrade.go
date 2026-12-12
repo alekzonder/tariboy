@@ -105,7 +105,7 @@ func (s *WorkflowEngine) upgradeTargetTx(ctx context.Context, tx *sql.Tx, task T
 		return workflowimage.Manifest{}, newError(http.StatusConflict, "workflow_unbound",
 			"queue "+task.Queue+" has no workflow binding")
 	}
-	if binding, err = s.followQueueWorkflowTx(ctx, tx, binding); err != nil {
+	if binding, err = s.followQueueWorkflowTx(ctx, tx, binding, global); err != nil {
 		return workflowimage.Manifest{}, err
 	}
 	if binding.Digest == task.WorkflowDigest {
