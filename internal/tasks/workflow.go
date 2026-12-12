@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 func validStatus(status string) bool {
@@ -376,7 +376,7 @@ func (s *TaskService) AddRelation(ctx context.Context, actor Actor, key string, 
 		INSERT INTO task_relations(source_id, target_id, type, created_by, created_at)
 		VALUES (?, ?, ?, ?, ?)`, source.ID, target.ID, in.Type, actor.Principal, now)
 	if err != nil {
-		if store.IsUniqueViolation(err) {
+		if modkit.IsUniqueViolation(err) {
 			return Relation{}, newError(http.StatusConflict, "relation_exists", "relation already exists")
 		}
 		return Relation{}, err

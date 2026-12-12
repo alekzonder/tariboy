@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -224,7 +224,7 @@ func nextSourceRun(src workflowfile.Source, last SourceRun, found bool, now time
 	if last.State == RunStateRunning {
 		return time.Time{}
 	}
-	finished, err := store.ParseTime(last.FinishedAt)
+	finished, err := modkit.ParseStoredTime(last.FinishedAt)
 	if err != nil {
 		return now
 	}
@@ -274,7 +274,7 @@ func (s *RunService) QueueSourceJobs(ctx context.Context, now time.Time) ([]Sour
 func (s *RunService) StartSourceRun(ctx context.Context, job SourceJob, startedAt time.Time) (int64, error) {
 	result, err := s.db.ExecContext(ctx, `
 		INSERT INTO task_queue_source_runs(queue_prefix, source, script, workflow_digest, state, started_at)
-		VALUES (?, ?, ?, ?, 'running', ?)`, job.Queue, job.Source, job.Script, job.WorkflowDigest, store.FormatTime(startedAt))
+		VALUES (?, ?, ?, ?, 'running', ?)`, job.Queue, job.Source, job.Script, job.WorkflowDigest, modkit.FormatTime(startedAt))
 	if err != nil {
 		return 0, err
 	}
@@ -347,7 +347,7 @@ func (s *RunService) CompleteSourceRun(ctx context.Context, id int64, done Sourc
 	if run.State != RunStateRunning {
 		return nil
 	}
-	finishedAt := store.FormatTime(done.FinishedAt)
+	finishedAt := modkit.FormatTime(done.FinishedAt)
 	var exit any
 	if done.ExitCode != nil {
 		exit = *done.ExitCode
@@ -519,7 +519,7 @@ func (s *RunService) ListQueueSources(ctx context.Context, actor Actor, queue st
 		}
 		item.Runs = append([]SourceRun{}, recent...)
 		if next := nextSourceRun(b.source, last, len(recent) > 0, now); !next.IsZero() {
-			item.NextRunAt = store.FormatTime(next)
+			item.NextRunAt = modkit.FormatTime(next)
 		}
 		for _, run := range recent {
 			if run.State == RunStateRunning {

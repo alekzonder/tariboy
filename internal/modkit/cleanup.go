@@ -1,4 +1,4 @@
-package tasksmodule
+package modkit
 
 import (
 	"database/sql"
@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// Ignore errors from resources that have already gone away.
-func warnCleanup(log *slog.Logger, msg string, err error, args ...any) {
+// WarnCleanup logs unexpected cleanup errors, ignoring resources already gone.
+func WarnCleanup(log *slog.Logger, msg string, err error, args ...any) {
 	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) ||
 		errors.Is(err, os.ErrClosed) || errors.Is(err, os.ErrProcessDone) || errors.Is(err, net.ErrClosed) || errors.Is(err, sql.ErrTxDone) {
 		return

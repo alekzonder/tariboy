@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -273,8 +274,8 @@ func inCurrentVisit(view tasks.WorkflowView, createdAt string) bool {
 		return false
 	}
 	entered := view.Visits[len(view.Visits)-1].EnteredAt
-	a, errA := parseInputTime(createdAt)
-	b, errB := parseInputTime(entered)
+	a, errA := modkit.ParseInputTime(createdAt)
+	b, errB := modkit.ParseInputTime(entered)
 	if errA != nil || errB != nil {
 		return createdAt >= entered
 	}

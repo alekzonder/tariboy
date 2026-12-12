@@ -225,7 +225,7 @@ func insertRow(tx execer, table string, cols []column, row map[string]any, skipE
 			// Rows of an archive or a daemon before the canonical layout may
 			// carry offsets or short fractions; a value that is not a time is
 			// kept, as the daemon's backup restore kept it.
-			arg, _ = normalizeTimeValue(s)
+			arg, _ = modkit.NormalizeTimeValue(s)
 		}
 		if c.pk {
 			key = c.name

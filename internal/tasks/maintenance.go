@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 )
 
 // CleanupExpired reports only committed counts. Each category commits
@@ -18,7 +18,7 @@ func (s *TaskService) CleanupExpired(ctx context.Context, cutoff time.Time) (map
 	if cutoff.IsZero() {
 		return nil, errors.New("task cleanup requires a cutoff")
 	}
-	before := store.FormatTime(cutoff)
+	before := modkit.FormatTime(cutoff)
 	deleted := make(map[string]int64)
 	var errs []error
 	step := func(name string, purge func(*sql.Tx) (int64, error)) {

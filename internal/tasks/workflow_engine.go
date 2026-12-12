@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -129,7 +129,7 @@ func (s *WorkflowEngine) enterStatusTx(ctx context.Context, tx *sql.Tx, snap Age
 	// A script status runs its watch at once after it is entered.
 	nextWatch := ""
 	if !next.Terminal && next.Owner.Kind == workflowfile.OwnerScript && next.Watch != nil {
-		nextWatch = store.FormatTime(s.clock())
+		nextWatch = modkit.FormatTime(s.clock())
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by, next_watch_at, workflow_digest, owner_pool)

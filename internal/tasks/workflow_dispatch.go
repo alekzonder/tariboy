@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 )
 
@@ -259,7 +259,7 @@ func (s *WorkflowEngine) recordHolderTx(ctx context.Context, tx *sql.Tx, task Ta
 		INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(task_id, pool) DO UPDATE SET agent = excluded.agent, dispatched_at = excluded.dispatched_at,
 			released = 0, unavailable_since = ''`,
-		task.ID, pool, name, store.FormatTime(s.clock()))
+		task.ID, pool, name, modkit.FormatTime(s.clock()))
 	return err
 }
 

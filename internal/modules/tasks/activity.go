@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -240,33 +239,12 @@ func addTaskActivityRows(report *TaskActivityReport, rows []*TaskActivityRow, pe
 	}
 }
 
-// storedTimeLayout is the daemon's one stored time format (store.TimeLayout):
-// UTC with exactly nine fractional digits.
-const storedTimeLayout = "2006-01-02T15:04:05.000000000Z"
-
-// parseInputTime reads an RFC 3339 time with an optional fraction and any
-// offset and returns it in UTC, as store.ParseInputTime does.
-func parseInputTime(s string) (time.Time, error) {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.UTC(), nil
-}
-
-// formatStoredTime returns t in the stored time format, as store.FormatTime
-// does.
-func formatStoredTime(t time.Time) string { return t.UTC().Format(storedTimeLayout) }
-
 // activityBound validates an optional RFC 3339 bound with any offset and
 // returns it in the stored time format; an empty value is "".
 func activityBound(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	t, err := parseInputTime(value)
-	if err != nil {
+	bound, ok := modkit.NormalizeTimeValue(value)
+	if !ok {
 		return "", modkit.Error{Code: "bad_time", Msg: "since and until must be RFC 3339 times"}
 	}
-	return formatStoredTime(t), nil
+	return bound, nil
 }

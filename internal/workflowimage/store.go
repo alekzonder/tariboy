@@ -12,10 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/refstore"
 	"github.com/alekzonder/tariboy/internal/rolefile"
-	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
 )
@@ -212,7 +211,7 @@ func (s *Store) publishLocked(src *workflowfile.File, want string, now time.Time
 			Name:          name,
 			Version:       version,
 			Digest:        digest,
-			BuiltAt:       store.FormatTime(now),
+			BuiltAt:       modkit.FormatTime(now),
 			Definition:    def,
 			Files:         entries,
 			Role:          role,
@@ -545,7 +544,7 @@ func (s *Store) removeTagLocked(name, tag string) (string, bool, error) {
 func makeWritable(root string) {
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { // best effort: unreadable entries are skipped and removal reports the failure
 		if d != nil && d.IsDir() {
-			tidy.Log(nil, "make stored tree writable", os.Chmod(p, 0o700), "path", p)
+			modkit.WarnCleanup(nil, "make stored tree writable", os.Chmod(p, 0o700), "path", p)
 		}
 		return nil
 	})

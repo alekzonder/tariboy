@@ -118,7 +118,7 @@ func (m *Module) onEvent(st *Store, sup *Supervisor, e modproto.Event) error {
 		m.cfg.Log.Warn("agent.removed event with an unknown mode ignored", "seq", e.Seq, "agent", name, "mode", mode)
 		return nil
 	}
-	at, err := parseInputTime(e.TS)
+	at, err := modkit.ParseInputTime(e.TS)
 	if err != nil || name == "" {
 		m.cfg.Log.Warn("agent.removed event without an agent or a time ignored", "seq", e.Seq, "agent", name, "ts", e.TS)
 		return nil
@@ -141,7 +141,7 @@ func restoredAfter(st *Store, agent string, at time.Time) (bool, error) {
 	if err != nil || !ok {
 		return false, err
 	}
-	restoredAt, err := parseStoredTime(value)
+	restoredAt, err := modkit.ParseStoredTime(value)
 	if err != nil {
 		return false, fmt.Errorf("meta %s: %w", restoredKey(agent), err)
 	}

@@ -10,9 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
-
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 )
@@ -141,7 +138,7 @@ func nullInterval(value int) any {
 
 func nextID(x dbtx, table, prefix, agent, at string) (string, error) {
 	timestamp := at
-	if parsed, err := parseInputTime(at); err == nil {
+	if parsed, err := modkit.ParseInputTime(at); err == nil {
 		timestamp = parsed.Format("20060102150405")
 	}
 	fullPrefix := prefix + timestamp + "-"
@@ -259,7 +256,7 @@ func (s *Store) ListRuns(agent, scriptID string) ([]Run, error) {
 // storedTime converts a caller-supplied RFC 3339 time to the stored format
 // so text comparisons and ordering on the column follow time order.
 func storedTime(v string) string {
-	normalized, _ := normalizeTimeValue(v)
+	normalized, _ := modkit.NormalizeTimeValue(v)
 	return normalized
 }
 
@@ -358,7 +355,7 @@ func (s *Store) CompleteRun(agent, runID string, completion Completion) (Run, er
 	var nextRun any
 	if definition.Mode == ModeEvery && definition.State == StateActive && quiet {
 		state = StateActive
-		finished, err := parseStoredTime(completion.FinishedAt)
+		finished, err := modkit.ParseStoredTime(completion.FinishedAt)
 		if err != nil {
 			return Run{}, err
 		}
@@ -424,7 +421,7 @@ func (s *Store) Rerun(agent, scriptID string) (Run, error) {
 	}
 	run, err := s.newPendingRun(tx, definition)
 	if err != nil {
-		if isUniqueViolation(err) {
+		if modkit.IsUniqueViolation(err) {
 			return Run{}, ErrConflict
 		}
 		return Run{}, err
@@ -459,7 +456,7 @@ func (s *Store) ScheduleNext(agent, scriptID string) (Run, error) {
 	}
 	run, err := s.newPendingRun(tx, definition)
 	if err != nil {
-		if isUniqueViolation(err) {
+		if modkit.IsUniqueViolation(err) {
 			return Run{}, ErrConflict
 		}
 		return Run{}, err
@@ -792,55 +789,4 @@ func (s *Store) MarkResultFailed(ctx context.Context, key string, attempts int, 
 func (s *Store) MarkResultPublished(ctx context.Context, key string, at time.Time, messageID string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE script_result_outbox SET attempts=attempts+1,published_at=?,message_id=?,last_error='' WHERE idempotency_key=? AND published_at=''`, modkit.FormatTime(at), messageID, key)
 	return err
-}
-
-// inputLayout is RFC 3339 with an optional fraction and any offset.
-const inputLayout = time.RFC3339Nano
-
-// parseInputTime reads any RFC 3339 value and returns it in UTC (a local copy
-// of store.ParseInputTime).
-func parseInputTime(s string) (time.Time, error) {
-	t, err := time.Parse(inputLayout, s)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.UTC(), nil
-}
-
-// parseStoredTime reads a time in the stored format only (a local copy of
-// store.ParseTime).
-func parseStoredTime(s string) (time.Time, error) {
-	t, err := time.Parse(storedLayout, s)
-	if err != nil || len(s) != len(storedLayout) {
-		return time.Time{}, fmt.Errorf("time is not in the stored format: %q", s)
-	}
-	return t.UTC(), nil
-}
-
-// storedLayout is the stored time format; modkit.FormatTime writes it.
-const storedLayout = "2006-01-02T15:04:05.000000000Z"
-
-// normalizeTimeValue rewrites any RFC 3339 value to the stored format. The
-// empty string stays empty; a value that is not a time is returned unchanged
-// with false (a local copy of store.NormalizeTimeValue).
-func normalizeTimeValue(v string) (string, bool) {
-	if v == "" {
-		return "", true
-	}
-	t, err := parseInputTime(v)
-	if err != nil {
-		return v, false
-	}
-	return modkit.FormatTime(t), true
-}
-
-// isUniqueViolation reports whether err is a SQLite UNIQUE or PRIMARY KEY
-// failure (a local copy of store.IsUniqueViolation).
-func isUniqueViolation(err error) bool {
-	var se *sqlite.Error
-	if !errors.As(err, &se) {
-		return false
-	}
-	code := se.Code()
-	return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }

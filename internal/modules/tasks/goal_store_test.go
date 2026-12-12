@@ -16,23 +16,6 @@ import (
 
 var goalNow = time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 
-func TestGoalStoredTimestamp(t *testing.T) {
-	for _, raw := range []string{
-		"2026-09-03T12:00:00.123456789Z",
-		"2026-09-03T12:00:00Z",
-		"2026-09-03T12:00:00.123Z",
-		"2026-09-03T12:00:00.123456789+01:00",
-		"2026-02-30T12:00:00.123456789Z",
-		"",
-	} {
-		want, wantErr := basestore.ParseTime(raw)
-		got, err := parseTimestamp(raw)
-		if got != want || got.Location() != time.UTC || (err == nil) != (wantErr == nil) || err != nil && err.Error() != wantErr.Error() {
-			t.Errorf("parseTimestamp(%q) = %v, %v; want %v, %v", raw, got, err, want, wantErr)
-		}
-	}
-}
-
 func TestSetSelectsOnlyActiveAssignedGoal(t *testing.T) {
 	s := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")

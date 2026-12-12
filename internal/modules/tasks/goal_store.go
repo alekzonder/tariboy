@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -325,7 +326,7 @@ func (s *GoalStore) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mail
 	if last == "" {
 		return true, nil
 	}
-	at, err := parseTimestamp(last)
+	at, err := modkit.ParseStoredTime(last)
 	if err != nil {
 		return false, err
 	}
@@ -374,7 +375,7 @@ func (s *GoalStore) MarkGoalDelivered(ctx context.Context, view modproto.AgentVi
 	if err := ensureStateTx(ctx, tx, view); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET last_delivery_at = ? WHERE agent = ?`, formatStoredTime(now), view.Name); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET last_delivery_at = ? WHERE agent = ?`, modkit.FormatTime(now), view.Name); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -498,7 +499,7 @@ func validGoal(task tasks.Task, waitAt string, timeoutS int, now time.Time) (boo
 		if waitAt == "" {
 			return false, false, nil
 		}
-		requestedAt, err := parseTimestamp(waitAt)
+		requestedAt, err := modkit.ParseStoredTime(waitAt)
 		if err != nil {
 			return false, false, fmt.Errorf("parse customer wait for %s: %w", task.Key, err)
 		}
@@ -507,12 +508,4 @@ func validGoal(task tasks.Task, waitAt string, timeoutS int, now time.Time) (boo
 	default:
 		return false, false, nil
 	}
-}
-
-func parseTimestamp(raw string) (time.Time, error) {
-	t, err := time.Parse(storedTimeLayout, raw)
-	if err != nil || len(raw) != len(storedTimeLayout) {
-		return time.Time{}, fmt.Errorf("time is not in the stored format: %q", raw)
-	}
-	return t.UTC(), nil
 }

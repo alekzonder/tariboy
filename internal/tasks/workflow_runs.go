@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -222,7 +222,7 @@ func (s *RunService) runJob(ctx context.Context, run scriptRunRecord) (RunJob, e
 func (s *RunService) ClaimScriptRun(ctx context.Context, id int64, startedAt time.Time, logPath string) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE task_script_runs SET state = 'running', started_at = ?, log_path = ?
-		WHERE id = ? AND state = 'pending' AND cancel_requested = 0`, store.FormatTime(startedAt), logPath, id)
+		WHERE id = ? AND state = 'pending' AND cancel_requested = 0`, modkit.FormatTime(startedAt), logPath, id)
 	if err != nil {
 		return false, err
 	}
@@ -335,7 +335,7 @@ func (s *RunService) CompleteScriptRun(ctx context.Context, id int64, done RunCo
 	}
 	now := s.now()
 	finished := done.FinishedAt.UTC()
-	finishedAt := store.FormatTime(finished)
+	finishedAt := modkit.FormatTime(finished)
 	logPath := done.LogPath
 	if logPath == "" {
 		logPath = run.LogPath
@@ -560,7 +560,7 @@ func (s *RunService) finishWatchTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 		return err
 	}
 	status, _ := currentStatus(manifest, task.WorkflowStatus)
-	next := store.FormatTime(finished.Add(watchEvery(status)))
+	next := modkit.FormatTime(finished.Add(watchEvery(status)))
 	switch done.Verdict {
 	case VerdictQuiet:
 		_, err := tx.ExecContext(ctx, `
@@ -704,7 +704,7 @@ func (s *RunService) forceInterruptRun(ctx context.Context, run scriptRunRecord,
 	// the status is not left without its watch.
 	if run.Kind == RunKindWatch {
 		if _, err := tx.ExecContext(ctx, `UPDATE task_status_visits SET next_watch_at = ? WHERE id = ? AND left_at = ''`,
-			store.FormatTime(s.clock().Add(workflowfile.MinWatchEvery)), run.visitID); err != nil {
+			modkit.FormatTime(s.clock().Add(workflowfile.MinWatchEvery)), run.visitID); err != nil {
 			return err
 		}
 	}
@@ -784,7 +784,7 @@ func (s *RunService) interruptRun(ctx context.Context, id int64) error {
 				s.logger().Warn("reschedule interrupted watch without its manifest", "run_id", run.ID, "task", task.Key, "err", err)
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE task_status_visits SET next_watch_at = ? WHERE id = ?`,
-				store.FormatTime(s.clock().Add(every)), run.visitID); err != nil {
+				modkit.FormatTime(s.clock().Add(every)), run.visitID); err != nil {
 				return err
 			}
 		}
@@ -796,7 +796,7 @@ func (s *RunService) interruptRun(ctx context.Context, id int64) error {
 // is due at now and clears its schedule; completing the run sets it again. It
 // returns how many runs it created.
 func (s *RunService) ScheduleDueWatches(ctx context.Context, now time.Time) (int, error) {
-	cutoff := store.FormatTime(now)
+	cutoff := modkit.FormatTime(now)
 	rows, err := s.db.QueryContext(ctx, dueWatchVisits+` ORDER BY v.next_watch_at, v.id`, cutoff)
 	if err != nil {
 		return 0, err
