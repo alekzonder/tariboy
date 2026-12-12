@@ -36,17 +36,8 @@
     "internal/daemon -> internal/tasks",
     "internal/daemon -> internal/workflowimage",
     "internal/daemon -> internal/workflowrun",
-    "internal/maintenance -> internal/tasks",
     "internal/registry -> internal/tasks",
     "internal/stores -> internal/workflowfile"
   ],
-  "sql": [
-    "internal/maintenance/maintenance.go : task_comments",
-    "internal/maintenance/maintenance.go : task_events",
-    "internal/maintenance/maintenance.go : task_idempotency",
-    "internal/maintenance/maintenance.go : task_notification_outbox",
-    "internal/maintenance/maintenance.go : task_relations",
-    "internal/maintenance/maintenance.go : task_waiting_for",
-    "internal/maintenance/maintenance.go : tasks"
-  ]
+  "sql": []
 }

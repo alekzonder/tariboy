@@ -775,11 +775,11 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// Nightly database backup, then iteration pruning, cleanup and
 	// compaction. A worker; drained before the store closes.
 	maint := maintenance.New(st, filepath.Join(p.Base, "backups", "db"), time.Now, log)
-	maint.TasksDir = filepath.Join(p.Base, "tasks")
 	// Module data hooks: agent backup and restore, the removal report (the
-	// registry context below) and the nightly module snapshots.
+	// registry context below) and nightly snapshots and cleanup.
 	modData := newModuleData(pl.host)
 	maint.Modules = modData
+	maint.Nightly = modData.Nightly
 	// Image and workflow builds run as operations on the daemon's context. A
 	// build of a previous daemon process no longer runs.
 	operationStore := &operations.Store{DB: st.DB, Dir: filepath.Join(p.Base, "operations")}

@@ -22,7 +22,6 @@ func TestCleanupSplitsSameSecondRowsAtTheCutoff(t *testing.T) {
 	older, at := store.FormatTime(cutoff.Add(-1)), store.FormatTime(cutoff)
 	exec(t, db, `INSERT INTO ai_requests(id,ts) VALUES ('old',?),('at',?)`, older, at)
 	exec(t, db, `INSERT INTO events(ts,kind) VALUES (?,'old'),(?,'at')`, older, at)
-	exec(t, db, `INSERT INTO task_idempotency(actor,action,idempotency_key,response,created_at) VALUES ('a','x','old','',?),('a','x','at','',?)`, older, at)
 	chatCutoff := now.AddDate(0, 0, -7)
 	insertLetters(t, db, letterRow{id: "old", createdAt: store.FormatTime(chatCutoff.Add(-1)), closed: true},
 		letterRow{id: "at", createdAt: store.FormatTime(chatCutoff), closed: true})
@@ -34,7 +33,6 @@ func TestCleanupSplitsSameSecondRowsAtTheCutoff(t *testing.T) {
 	for _, q := range []string{
 		`SELECT group_concat(id) FROM ai_requests`,
 		`SELECT group_concat(kind) FROM events`,
-		`SELECT group_concat(idempotency_key) FROM task_idempotency`,
 		`SELECT group_concat(id) FROM mail`,
 	} {
 		var got string

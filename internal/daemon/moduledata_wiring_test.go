@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,15 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // TestDaemonWiresModuleDataHooks: the daemon's backup calls agent.export of
-// a serving module, the nightly maintenance calls data.snapshot with a
-// directory under <base>/backups/db/modules, and once the module is disabled
-// a backup fails with module_unavailable naming it.
+// a serving module. Maintenance takes its snapshot and reports its partial
+// cleanup. Once the module is disabled a backup fails with module_unavailable
+// naming it.
 func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	t.Parallel()
 	base := testutil.ShortDir(t)
@@ -24,7 +27,7 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	storetest.Seed(t, p.DB())
 	mod := writeFakeModule(t)
 	manifest := strings.Replace(fakeModuleManifest, `"hooks": ["module.stop"]`,
-		`"hooks": ["module.stop", "agent.export", "agent.import", "data.snapshot"],
+		`"hooks": ["module.stop", "agent.export", "agent.import", "data.snapshot", "maintenance.nightly"],
   "agent_data": [{"name": "fake rows", "on_remove": "delete", "backup": true}]`, 1)
 	if manifest == fakeModuleManifest {
 		t.Fatal("fake manifest has no hooks line to extend")
@@ -42,8 +45,9 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	if _, err := cl.Call("POST", "/api/backup", map[string]any{"target": "bot", "output": archive}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.Call("POST", "/api/maintenance/run", nil); err != nil {
-		t.Fatal(err)
+	res := runMaintenance(t, p.Socket())
+	if res.Deleted["module:fake:rows"] != 4 || !strings.Contains(res.Error, "module fake: partial cleanup") {
+		t.Fatalf("partial module cleanup: %+v", res)
 	}
 	if !testutil.WaitFor(5*time.Second, func() bool {
 		r := mod.records(t)
@@ -66,4 +70,17 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	if _, err := os.Stat(archive); !os.IsNotExist(err) {
 		t.Fatalf("archive after a failed backup: %v", err)
 	}
+}
+
+func runMaintenance(t *testing.T, sock string) maintenance.Result {
+	t.Helper()
+	code, body := unixCall(t, sock, "POST", "/api/maintenance/run", "")
+	var env struct {
+		OK     bool               `json:"ok"`
+		Result maintenance.Result `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &env); err != nil || code != http.StatusOK || !env.OK {
+		t.Fatalf("maintenance.run = %d %s: %v", code, body, err)
+	}
+	return env.Result
 }
