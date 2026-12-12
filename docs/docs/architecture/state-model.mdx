@@ -112,17 +112,24 @@ image or workflow build that the daemon runs in the background:
 
 - `kind` is `image.build` or `workflow.build`;
 - `status` is `running`, `succeeded`, `failed` or `interrupted`;
-- `title`, `initiator` (`ui`, `cli`, `compose`, `auto` or empty) and `params`,
+- `title`, `initiator` (a display label such as `ui`, `cli`, `compose`, `auto` or `onboarding`) and `params`,
   a JSON object of the request arguments;
 - `result`, the JSON build result of a succeeded operation;
 - `error_code` and `error_message` of a failed or interrupted operation;
 - `created_at` and `finished_at`.
 
-The full log of an operation is the owner-only file
-`<base-dir>/operations/<id>.log`, not a table. The log of one operation stops
-at 10 MiB with one line about the truncation. At start, the daemon sets every
-`running` row to `interrupted`: a build does not survive the daemon process
-that ran it.
+The runner writes the owner-only file `<base-dir>/operations/<id>.log`.
+A line can take the file past 10 MiB. The runner replaces the next line
+with a truncation marker and skips further lines.
+
+[Module workflow builds](/docs/architecture/modules#workflow-build-operations)
+use the same rows and files. Only the live daemon tracks which token lifetime
+owns an open operation. No lease survives a restart. The runner releases the
+SQLite writer while it waits for the module. A finish request succeeds only
+after the core reads back the matching terminal row, including the workflow
+result or failure. If the write fails, the request returns a server error.
+At startup `MarkInterrupted` marks every remaining `running` row
+`interrupted`, including a row left by a failed finish write.
 
 ## Agent-owned tables
 

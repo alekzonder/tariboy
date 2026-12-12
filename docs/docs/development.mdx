@@ -616,7 +616,19 @@ modules](/docs/architecture/modules). The core modules live under
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
   `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
-  and commit the result in the same pull request.
+  and commit the result in the same pull request. For the three operation
+  writes, check that only this snapshot grows. The operator and Tasks
+  service snapshots, command reference and generated UI types stay unchanged.
+- **Module operation leases.** Use `(*modkit.Client).OpenOperation` on the
+  daemon Unix socket with the module's lifetime context. Defer `lease.Close()`
+  immediately, including on paths that can panic. Monitor `lease.Done()`
+  during the build and use `Append` and `Finish` with independent contexts.
+  Only the `Finish` reply confirms the recorded outcome. Release any
+  transaction or writer connection before a call. See
+  [Workflow build operations](/docs/architecture/modules#workflow-build-operations).
+  Run `go test ./internal/daemon -run TestModuleOperation` for the
+  bundled fake module, operator reads and both shutdown paths. Tasks
+  continues to use the original core build handler.
 - **Module command goldens.** The `scripts` module pins its command contract
   and answers in `internal/modules/scripts/testdata/commands_contract.golden.json`
   and `commands_responses.golden.json`. Regenerate them with

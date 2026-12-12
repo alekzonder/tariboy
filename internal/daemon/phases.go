@@ -844,7 +844,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 		},
 	})
-	pl.modules.api = newModuleAPI(c, pl, pl.modules, manager.ModuleRuntime, manager, log)
+	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, manager, operationRunner, log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.
@@ -1182,6 +1182,7 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 	var stopErr error
 	stopAPI := func() error {
 		stopOnce.Do(func() {
+			pl.modules.api.StopOperations()
 			stopErr = stopAPIServers(srv, pl.modules.events, 10*time.Second)
 			apiServe.Wait()
 		})

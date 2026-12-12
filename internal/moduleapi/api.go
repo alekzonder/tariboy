@@ -71,6 +71,8 @@ type Config struct {
 	// loop manager.
 	Focus      Focus
 	Operations *operations.Runner
+	// DaemonDone closes before parent cancellation can revoke a module token.
+	DaemonDone <-chan struct{}
 	Log        *slog.Logger
 }
 

@@ -43,6 +43,7 @@ type operationCommand struct {
 func (a *API) operationsAvailable(w http.ResponseWriter) bool {
 	select {
 	case <-a.operationsStopped:
+	case <-a.cfg.DaemonDone:
 	default:
 		if a.cfg.Operations != nil {
 			return true
@@ -144,7 +145,7 @@ func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.I
 		return
 	}
 	h, err := a.cfg.Operations.Start(spec, func(runner context.Context, log *operations.Log) (any, error) {
-		return l.run(runner, ctx, a.operationsStopped, log)
+		return l.run(runner, ctx, a.operationsStopped, a.cfg.DaemonDone, log)
 	})
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "start module operation", err)
@@ -173,33 +174,40 @@ func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.I
 	_, _ = h.Wait(context.Background())
 }
 
-func (l *operationLease) run(runner, lease context.Context, stop <-chan struct{}, log *operations.Log) (any, error) {
+func (l *operationLease) run(runner, lease context.Context, stop, daemonDone <-chan struct{}, log *operations.Log) (any, error) {
 	defer close(l.done)
 	lost := operations.Failure{Code: "module_unavailable", Message: "the module disconnected during the operation"}
 	for {
 		var cmd operationCommand
 		select {
 		case <-runner.Done():
-			return nil, operations.ErrInterrupted
 		case <-stop:
-			return nil, operations.ErrInterrupted
+		case <-daemonDone:
 		case <-l.owner:
-			return nil, lost
 		case <-lease.Done():
-			return nil, lost
 		case cmd = <-l.commands:
 		}
-		// Revocation or shutdown may have been ready at the same time as the send.
+		// A send can race both lease loss and shutdown. Check shutdown last
+		// because daemon cancellation can itself revoke the token.
+		disconnected := false
+		select {
+		case <-l.owner:
+			disconnected = true
+		case <-lease.Done():
+			disconnected = true
+		default:
+		}
 		select {
 		case <-runner.Done():
 			return nil, operations.ErrInterrupted
 		case <-stop:
 			return nil, operations.ErrInterrupted
-		case <-l.owner:
-			return nil, lost
-		case <-lease.Done():
-			return nil, lost
+		case <-daemonDone:
+			return nil, operations.ErrInterrupted
 		default:
+		}
+		if disconnected {
+			return nil, lost
 		}
 		if cmd.finish == nil {
 			log.Printf("%s", cmd.line)

@@ -25,7 +25,7 @@ func TestModuleAPIServesTheDaemonsAILimitsAndUsage(t *testing.T) {
 	st := storetest.Open(t)
 	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
 	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
-	h := newModuleAPI(c, pl, &moduleParts{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAILimits, modproto.PermAIUsage}})
 	if err != nil {
@@ -90,7 +90,7 @@ func TestModuleAPIServesTheIterationFocusOfTheManager(t *testing.T) {
 	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
 	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
 	focus := &focusRecorder{}
-	h := newModuleAPI(c, pl, &moduleParts{}, nil, focus, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, nil, focus, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermIterationFocus}})
 	if err != nil {

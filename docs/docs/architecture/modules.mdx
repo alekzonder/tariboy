@@ -171,7 +171,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -268,7 +268,7 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `iteration.focus`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
+| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -641,7 +641,9 @@ queued in the outbox, and the sends go out once the barrier opens. See
 The rest of Native Tasks is still embedded core code: the `task_*` tables
 (including `task_agent_goals`) in `tariboyd.db` and the task service the
 module is handed in process, the workflow script worker and the other task
-workers, the budget rules of tasks, and workflow images. The process and
+workers, the budget rules of tasks, and workflow images. Tasks still uses
+the original `workflow.build` handler in the core. Its manifest does not
+request [`operations.write`](#workflow-build-operations). The process and
 database move is planned for PR 7. First-run adoption uses direct customer
 discovery until then because `openStore` resolves the customer login before
 the embedded module starts. The one-time queue-address migration also reads
@@ -857,6 +859,9 @@ the process ends.
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
 | `GET ai/usage/by-label` | `ai.usage` | Query `label` (only `task_id`), `agent`, `since`, `until` | `{rows}` of `{value, agent, iterations, requests, tokens, cost_usd, first_ts, last_ts}` |
 | `POST iterations/focus` | `iteration.focus` | `{agent, iteration, key, labels: {task_id, epic_id}, clear: {key, labels}}` | `{leases, set: {key, labels}}` |
+| `POST operations` | `operations.write` | `kind`, optional `initiator` and one of `path` or `source` | `{operation}` with status `running`, then the response stays open |
+| `POST operations/{id}/log` | `operations.write` | `{line}` | `{id}` |
+| `POST operations/{id}/finish` | `operations.write` | One of `{workflow_result}` or `{failure}` | `{operation}` with the stored outcome |
 | `GET handover/{table}` | — | Query `after`, `limit` | `{rows, done, next, more}` |
 | `POST handover/{table}/done` | — | — | `{rows: [], done: true, next: 0, more: false}` |
 
@@ -1044,6 +1049,44 @@ labels.
 
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
+### Workflow build operations
+
+A bundled module with `operations.write` can report a build it runs itself.
+The core assigns the ID and records the build in the same
+[operation history](/docs/architecture#background-operations) operators
+already read. All three POST routes accept one JSON object of at most
+1 MiB (`413 too_large` above that). Unknown or duplicate fields, nulls,
+malformed JSON and trailing data return 400 before any write.
+
+1. **Open** with `kind` set to `workflow.build` and exactly one nonempty
+   `path` or `source` after trimming. The core uses the target for the title
+   and parameters. It never opens the path or executes a command. The
+   optional `initiator` is display text. Read the first JSON envelope as
+   soon as the core flushes it and keep that response open as the lease.
+2. **Append** a string `line` on a separate request. The runner logs it
+   literally and emits the same operation events as for core builds.
+3. **Finish** once, also on a separate request. A `workflow_result` needs
+   nonempty `name`, `version` and `digest`, a string array `tags` (possibly
+   empty) and a boolean `created` (false for a repeat publication).
+   A `failure` needs nonempty `code` and `message`. The core checks the
+   stored result before confirming `succeeded` or `failed`. Once the runner
+   accepts an outcome, it completes the write even if the caller disconnects.
+   Never retry a write whose outcome is unknown.
+
+Only the token that opened the lease can append or finish. Missing, closed,
+core-owned and other modules' operations all return `404 not_found` for
+those writes. Losing the opening connection or revoking its token before
+finish is accepted fails the build with `module_unavailable`. Daemon
+shutdown interrupts it. The API returns 503 during shutdown or when
+the runner is unavailable.
+
+The server allows four seconds each for reading a body and writing a reply.
+It clears the write deadline after flushing the opening envelope. The SDK
+allows 30 seconds for headers and the complete first envelope, then keeps
+the connection open under the module's context even for a quiet build.
+Each log or finish call has its own 30-second timeout. The opening stream
+can end before the finish reply arrives, so keep reading that reply.
+
 ### The module API contract
 
 The route table in `internal/moduleapi/api.go` builds both the router and an
@@ -1124,6 +1167,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
 | `ai.usage` | Reading the AI spending per label value. Core modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
+| `operations.write` | Opening, logging and finishing [workflow build operations](#workflow-build-operations) for the current token lifetime. Bundled modules only |
 
 The core checks the permission on every module API call and shows a module's
 permissions and capabilities in `tariboy plugin inspect` and
@@ -1684,7 +1728,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
   cannot hold `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`,
-  `ai.limits`, `ai.usage` or `iteration.focus`, send as a
+  `ai.limits`, `ai.usage`, `iteration.focus` or `operations.write`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or
   `agent.remove.check`, or read the events `iteration.finished` (which

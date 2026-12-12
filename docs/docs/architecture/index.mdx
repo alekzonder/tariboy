@@ -181,12 +181,14 @@ stop of every resource it creates onto one shutdown stack right after it
 creates the resource. The stack runs last-pushed first on every return path, so
 a resource always stops before the resources it uses. The order is:
 
-1. API servers (Unix socket or TCP, and the HTTP/WS listener), awaited.
+1. Signal [module operation leases](/docs/architecture/modules#workflow-build-operations)
+   and event long polls to end, then stop and await the API servers
+   (Unix socket or TCP, and the HTTP/WS listener).
 2. The access log.
 3. The AI proxy, awaited.
 4. Background workers, canceled and awaited.
-5. Running operations (image and workflow builds), canceled and awaited; each
-   records the status `interrupted`.
+5. Cancel and await the remaining image and workflow builds in the shared
+   runner. Each records the status `interrupted`.
 6. Plugins and modules, all at once: each module first gets its `module.stop`
    hook, then `SIGTERM`. Then the loop manager.
 7. Telemetry flush, then the SQLite store, then the PID file.
@@ -197,6 +199,12 @@ takes the same path as a controlled stop: every server is shut down and its
 goroutine awaited before the manager and the store stop. An embedder or an
 in-process test can pass `Options.Ready`; the daemon calls it once all
 listeners are bound and the workers run.
+
+A listener can fail while the daemon's parent context is still live.
+The API shutdown step calls `StopOperations` before HTTP shutdown so that
+held responses can end within the ten-second drain window. Leases also
+observe parent cancellation directly so that concurrent token revocation
+cannot turn a daemon interruption into a module failure.
 
 The daemon fails before serving if it cannot prepare the data directory, bind a
 safe socket, detects an already-live Unix daemon, cannot parse the requested
@@ -412,8 +420,9 @@ The daemon writes two logs in its runtime directory (`~/.tariboyd` by
 default). `tariboyd.log` is the application log: the launcher sends the
 daemon's stdout and stderr to it. It has startup lines, warnings and errors,
 and one `WARN` line `slow or failed http request` for each API request that
-takes 500 ms or more or ends with a 5xx status. WebSocket and SSE requests stay
-open by design and are not slow requests. A long poll, such as a module's
+takes 500 ms or more or ends with a 5xx status. WebSockets, SSE requests
+and successful `POST /api/module/v1/operations` responses stay open by
+design and are exempt from the slow request warning. A long poll, such as a module's
 `GET /api/module/v1/events?wait_s=25`, is slow only when it takes 500 ms more
 than the `wait_s` it asked for. `tariboyd.access.log` has one JSON
 line for every API request: method, path, status and `dur_ms`. The daemon
