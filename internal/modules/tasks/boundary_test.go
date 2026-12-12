@@ -81,7 +81,8 @@ var allowedForFamily = map[string]bool{
 	"internal/migrate":     true,
 	"internal/version":     true,
 
-	"internal/workflowproto/workflowfile": true,
+	"internal/workflowproto/workflowfile":    true,
+	"internal/workflowproto/workflowarchive": true,
 }
 
 // coreTables are the tables of core that family code must not name: the list
@@ -373,7 +374,12 @@ func TestContractDependencies(t *testing.T) {
 		}
 	}
 	root := repoRoot(t)
-	for _, pkg := range []string{"internal/taskproto", "internal/workflowproto/workflowfile"} {
+	for _, dep := range productionDeps(t, root, "internal/compose") {
+		if isFamily(dep) {
+			t.Errorf("internal/compose depends on %s", dep)
+		}
+	}
+	for _, pkg := range []string{"internal/taskproto", "internal/workflowproto/workflowfile", "internal/workflowproto/workflowarchive"} {
 		for _, dep := range productionDeps(t, root, pkg) {
 			if forbiddenContractDependency(dep) {
 				t.Errorf("%s depends on %s", pkg, dep)
