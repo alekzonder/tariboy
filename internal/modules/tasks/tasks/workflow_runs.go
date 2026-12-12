@@ -654,20 +654,6 @@ func (s *RunService) failWatchTx(ctx context.Context, tx *sql.Tx, task Task, man
 	return s.engine.pauseAtLimitTx(ctx, tx, &task, manifest, run.visitID, PauseScriptFailures, detail)
 }
 
-// RecoverScriptRuns interrupts the running scripts left by the previous worker.
-func (s *RunService) RecoverScriptRuns(ctx context.Context) error {
-	runs, err := s.RunningScriptRuns(ctx)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		if err := s.RecoverScriptRun(ctx, run.ID, time.Time{}); err != nil {
-			return fmt.Errorf("script run %d: %w", run.ID, err)
-		}
-	}
-	return nil
-}
-
 // RecoverScriptRun interrupts only the specified running script. A lost
 // recorder has no finish time, so use the service clock in that case.
 func (s *RunService) RecoverScriptRun(ctx context.Context, id int64, finishedAt time.Time) error {

@@ -257,7 +257,7 @@ func TestSourceStopsWhenTheQueueIsUnbound(t *testing.T) {
 	}
 }
 
-func TestRecoverSourceRunsInterruptsRunningRuns(t *testing.T) {
+func TestRecoverSourceRunInterruptsRunningRun(t *testing.T) {
 	t.Parallel()
 	svc, _ := sourceFixture(t)
 	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
@@ -272,7 +272,7 @@ func TestRecoverSourceRunsInterruptsRunningRuns(t *testing.T) {
 	if len(running) != 1 || running[0].PID == nil || *running[0].PID != 4242 || running[0].Queue != "DEV" || running[0].Source != "pull-requests" {
 		t.Fatalf("running = %+v", running)
 	}
-	if err := svc.RecoverSourceRuns(context.Background()); err != nil {
+	if err := svc.RecoverSourceRun(context.Background(), id, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _, _ := sourceRunRow(t, svc, id); state != "interrupted" {

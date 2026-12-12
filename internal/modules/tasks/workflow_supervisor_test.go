@@ -122,9 +122,11 @@ type fakeJobs struct {
 	pendingCalls     int                     // PendingRunJobs calls
 	cancelCalls      int                     // CancelRequestedRuns calls, one per pass
 	running          []tasks.ScriptRun       // RunningScriptRuns rows
-	recoverFail      int                     // RecoverScriptRuns fails this many more times
-	recovered        bool                    // RecoverScriptRuns succeeded
-	claimedEarly     bool                    // a run was claimed before recovery succeeded
+	listFail         int
+	listed           bool
+	interrupted      map[int64]time.Time
+	interruptFail    bool
+	claimedEarly     bool // a run was claimed before recovery succeeded
 	activeWatches    int
 	maxWatches       int
 	claimedAt        map[int64]time.Time // when ClaimScriptRun accepted the run
@@ -136,7 +138,7 @@ func newFakeJobs(jobs ...tasks.RunJob) *fakeJobs {
 		completions: map[int64]tasks.RunCompletion{}, cancel: map[int64]bool{}, active: map[string]int{},
 		completed: make(chan int64, 64), started: make(chan int64, 64),
 		completeFail: map[int64]int{}, completeNotFound: map[int64]bool{}, completeBlock: map[int64]chan struct{}{},
-		attempts: map[int64]int{}, claimedAt: map[int64]time.Time{},
+		interrupted: map[int64]time.Time{}, attempts: map[int64]int{}, claimedAt: map[int64]time.Time{},
 	}
 }
 
@@ -152,17 +154,21 @@ func (f *fakeJobs) kindOf(id int64) tasks.RunKind {
 func (f *fakeJobs) RunningScriptRuns(context.Context) ([]tasks.ScriptRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]tasks.ScriptRun(nil), f.running...), nil
+	if f.listFail > 0 {
+		f.listFail--
+		return nil, errors.New("list failed")
+	}
+	f.listed = true
+	return slices.Clone(f.running), nil
 }
 
-func (f *fakeJobs) RecoverScriptRuns(context.Context) error {
+func (f *fakeJobs) RecoverScriptRun(_ context.Context, id int64, finished time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.recoverFail > 0 {
-		f.recoverFail--
-		return errors.New("recovery failed")
+	if f.interruptFail {
+		return errors.New("interruption write blocked")
 	}
-	f.recovered = true
+	f.interrupted[id] = finished
 	return nil
 }
 
@@ -200,11 +206,11 @@ func (f *fakeJobs) ClaimScriptRun(_ context.Context, id int64, startedAt time.Ti
 	if _, ok := f.claimed[id]; ok {
 		return false, nil
 	}
-	if !f.recovered {
+	if !f.listed {
 		f.claimedEarly = true
 	}
 	f.claimed[id] = logPath
-	f.claimedAt[id] = time.Now()
+	f.claimedAt[id] = startedAt
 	return true, nil
 }
 
@@ -225,16 +231,20 @@ func (f *fakeJobs) SetScriptRunPID(_ context.Context, id int64, pid int) error {
 	return nil
 }
 
-func (f *fakeJobs) CompleteScriptRun(_ context.Context, id int64, done tasks.RunCompletion) error {
+func (f *fakeJobs) CompleteScriptRun(ctx context.Context, id int64, done tasks.RunCompletion) error {
 	f.mu.Lock()
+	f.attempts[id]++
 	block := f.completeBlock[id]
 	f.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.attempts[id]++
 	if f.completeNotFound[id] {
 		return &tasks.Error{Status: 404, Code: "run_not_found", Msg: "script run not found"}
 	}
@@ -320,14 +330,25 @@ func newHarness(t *testing.T, jobs ...tasks.RunJob) *harness {
 	return h
 }
 
-func (h *harness) start() {
-	ctx, cancel := context.WithCancel(context.Background())
-	h.cancel, h.stopped = cancel, make(chan struct{})
+func (h *harness) start() { h.startWithReason(workflowShutdown) }
+
+func (h *harness) startWithReason(reason workflowStop) {
+	ctx, stop := context.WithCancelCause(context.Background())
+	cancel := func() { stop(reason) }
+	stopped := make(chan struct{})
+	h.cancel, h.stopped = cancel, stopped
 	go func() {
-		defer close(h.stopped)
+		defer close(stopped)
 		h.sup.Run(ctx)
 	}()
-	h.t.Cleanup(h.stop)
+	h.t.Cleanup(func() {
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(5 * time.Second):
+			h.t.Error("supervisor cleanup timed out")
+		}
+	})
 }
 
 func (h *harness) stop() {
@@ -362,13 +383,13 @@ func (h *harness) awaitCompletion(id int64, within time.Duration) tasks.RunCompl
 	}
 }
 
-// awaitRecovered waits for RecoverScriptRuns to succeed.
+// awaitRecovered waits for the seeded lost runs to be interrupted.
 func (h *harness) awaitRecovered() {
 	h.t.Helper()
 	if !testutil.WaitFor(5*time.Second, func() bool {
 		h.jobs.mu.Lock()
 		defer h.jobs.mu.Unlock()
-		return h.jobs.recovered
+		return h.jobs.listed && len(h.jobs.interrupted) == len(h.jobs.running)
 	}) {
 		h.t.Fatal("recovery did not run")
 	}
@@ -738,18 +759,22 @@ func TestSupervisorCancelRequestKillsAStubbornScript(t *testing.T) {
 	groupGone(t, pid)
 }
 
-func TestSupervisorShutdownLeavesRunsUncompleted(t *testing.T) {
+func TestSupervisorShutdownInterruptsRunningRecorders(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, checkJob(1, "DEV-1", "scripts/stubborn.sh"))
+	h := newHarness(t, checkJob(1, "DEV-1", "scripts/stubborn.sh"), checkJob(2, "DEV-2", "scripts/stubborn.sh"))
 	h.start()
 	h.awaitStart(1)
+	h.awaitStart(2)
 	waitFile(t, filepath.Join(h.marks, "stubborn-started"))
-	h.jobs.mu.Lock()
-	pid := h.jobs.pids[1]
-	h.jobs.mu.Unlock()
+	started := time.Now()
 	h.stop()
-	if _, ok := h.jobs.completion(1); ok {
-		t.Fatal("a run killed by shutdown was completed")
+	if time.Since(started) > killGrace+1500*time.Millisecond {
+		t.Error("stop waited serially on stubborn scripts")
+	}
+	groupGone(t, h.jobs.pids[2])
+	pid := h.jobs.pids[1]
+	if _, ok := h.jobs.completion(1); ok || h.jobs.interrupted[1].IsZero() || h.jobs.interrupted[2].IsZero() {
+		t.Fatal("shutdown must persist the actual interruption time")
 	}
 	groupGone(t, pid)
 }
@@ -875,13 +900,13 @@ func TestSupervisorCompletesAPreStartFailureInTheBackground(t *testing.T) {
 func TestSupervisorRecoversBeforeStartingAnyRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, checkJob(1, "DEV-1", "scripts/pass.sh"))
-	h.jobs.recoverFail = 2
+	h.jobs.listFail = 2
 	h.start()
 	h.awaitCompletion(1, 5*time.Second)
 	h.jobs.mu.Lock()
 	defer h.jobs.mu.Unlock()
-	if !h.jobs.recovered || h.jobs.claimedEarly {
-		t.Fatalf("recovered %v, claimed before recovery %v", h.jobs.recovered, h.jobs.claimedEarly)
+	if !h.jobs.listed || h.jobs.claimedEarly {
+		t.Fatalf("recovered %v, claimed before recovery %v", h.jobs.listed, h.jobs.claimedEarly)
 	}
 }
 
@@ -954,38 +979,6 @@ func TestSupervisorSignalsNothingWithoutProc(t *testing.T) {
 	}
 }
 
-func TestRecordUnrecordedStopsAtTheFirstFailureOfAPass(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	w := &worker{s: h.sup, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		busy: map[string]bool{}, retry: map[int64]unrecorded{}, quietDirs: map[string][]string{}}
-	for id := int64(1); id <= 3; id++ {
-		h.jobs.completeFail[id] = 1
-		w.retry[id] = unrecorded{job: checkJob(id, "DEV-"+strconv.FormatInt(id, 10), "scripts/pass.sh"),
-			done: tasks.RunCompletion{Verdict: tasks.VerdictPass}}
-	}
-	attempts := func() int {
-		h.jobs.mu.Lock()
-		defer h.jobs.mu.Unlock()
-		total := 0
-		for _, n := range h.jobs.attempts {
-			total += n
-		}
-		return total
-	}
-	w.recordUnrecorded(context.Background())
-	if n := attempts(); n != 1 {
-		t.Fatalf("attempts in a failing pass = %d; the pass stops at the first failure", n)
-	}
-	// Each later pass records what it can and stops at the next failure.
-	for pass := 0; pass < 6 && len(w.retry) > 0; pass++ {
-		w.recordUnrecorded(context.Background())
-	}
-	if len(w.retry) != 0 {
-		t.Fatalf("kept completions left = %d", len(w.retry))
-	}
-}
-
 func TestProtectedOrphanPIDs(t *testing.T) {
 	t.Parallel()
 	sameGroup := exec.Command("sleep", "30")
@@ -998,7 +991,7 @@ func TestProtectedOrphanPIDs(t *testing.T) {
 	})
 	own := orphan(t)
 	for pid, want := range map[int]bool{
-		1: true, os.Getpid(): true, syscall.Getpgrp(): true, sameGroup.Process.Pid: true,
+		1: true, os.Getpid(): true, os.Getppid(): true, syscall.Getpgrp(): true, sameGroup.Process.Pid: true,
 		own.Process.Pid: false,
 	} {
 		if got := protectedOrphanPID(pid); got != want {
@@ -1194,34 +1187,42 @@ func TestSupervisorKeepsTheNewestQuietRunDirectories(t *testing.T) {
 func TestRememberQuietKeepsARingPerTaskAndSkipsCancelledRuns(t *testing.T) {
 	t.Parallel()
 	w := &worker{quietDirs: map[string][]string{}}
-	quiet := tasks.RunCompletion{Verdict: tasks.VerdictQuiet}
+	remember := func(key, dir string, cancelled bool) string {
+		return w.rememberQuiet(&observedRun{
+			workflowIdentity: workflowIdentity{TaskKey: key, Kind: tasks.RunKindWatch},
+			dir:              dir, cancelled: cancelled, done: &workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictQuiet}},
+		})
+	}
 	dir := func(task string, i int) string { return "/runs/" + task + "/" + strconv.Itoa(i) }
 	for i := 1; i <= keptQuietRunDirs; i++ {
-		if stale := w.rememberQuietLocked(watchJob(int64(i), "DEV-1", "q"), quiet, dir("DEV-1", i), false); stale != "" {
+		if stale := remember("DEV-1", dir("DEV-1", i), false); stale != "" {
 			t.Fatalf("run %d evicted %q before the ring was full", i, stale)
 		}
 	}
 	// Another task has a ring of its own.
-	if stale := w.rememberQuietLocked(watchJob(100, "DEV-2", "q"), quiet, dir("DEV-2", 1), false); stale != "" {
+	if stale := remember("DEV-2", dir("DEV-2", 1), false); stale != "" {
 		t.Fatalf("another task evicted %q", stale)
 	}
 	// A run whose completion was cancelled is never remembered, so it is
 	// never deleted.
-	if stale := w.rememberQuietLocked(watchJob(50, "DEV-1", "q"), quiet, dir("DEV-1", 50), true); stale != "" {
+	if stale := remember("DEV-1", dir("DEV-1", 50), true); stale != "" {
 		t.Fatalf("a cancelled run evicted %q", stale)
 	}
-	if stale := w.rememberQuietLocked(watchJob(51, "DEV-1", "q"), quiet, dir("DEV-1", 51), false); stale != dir("DEV-1", 1) {
+	if stale := remember("DEV-1", dir("DEV-1", 51), false); stale != dir("DEV-1", 1) {
 		t.Fatalf("stale = %q; the oldest quiet run leaves the ring", stale)
 	}
-	if stale := w.rememberQuietLocked(watchJob(52, "DEV-1", "q"), quiet, dir("DEV-1", 52), false); stale != dir("DEV-1", 2) {
+	if stale := remember("DEV-1", dir("DEV-1", 52), false); stale != dir("DEV-1", 2) {
 		t.Fatalf("stale = %q; the cancelled run took no place in the ring", stale)
 	}
 	// Remembering the same directory again evicts nothing.
-	if stale := w.rememberQuietLocked(watchJob(52, "DEV-1", "q"), quiet, dir("DEV-1", 52), false); stale != "" {
+	if stale := remember("DEV-1", dir("DEV-1", 52), false); stale != "" {
 		t.Fatalf("stale = %q", stale)
 	}
 	// Other runs keep their files and do not enter the ring.
-	if stale := w.rememberQuietLocked(checkJob(53, "DEV-1", "c"), tasks.RunCompletion{Verdict: tasks.VerdictPass}, dir("DEV-1", 53), false); stale != "" {
+	if stale := w.rememberQuiet(&observedRun{
+		workflowIdentity: workflowIdentity{TaskKey: "DEV-1", Kind: tasks.RunKindCheck},
+		dir:              dir("DEV-1", 53), done: &workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictPass}},
+	}); stale != "" {
 		t.Fatalf("stale = %q", stale)
 	}
 }
