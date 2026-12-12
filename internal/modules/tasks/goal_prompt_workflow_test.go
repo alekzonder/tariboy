@@ -367,7 +367,7 @@ type stubGoalSource struct {
 	err  error
 }
 
-func (s stubGoalSource) load(context.Context, string, string) (workflowGoal, error) {
+func (s stubGoalSource) load(context.Context, string, tasks.Actor) (workflowGoal, error) {
 	return s.goal, s.err
 }
 
@@ -386,15 +386,15 @@ func TestRuntimeGoalFallsBackToAWorkflowNotice(t *testing.T) {
 		"nil source":   nil,
 		"source error": stubGoalSource{err: errors.New("boom")},
 	} {
-		if got := runtimeGoal(context.Background(), src, task, "dev-1", log); got != want {
+		if got := runtimeGoal(context.Background(), src, task, tasks.AgentActor("dev-1"), log); got != want {
 			t.Fatalf("%s: goal =\n%s\nwant\n%s", name, got, want)
 		}
 	}
 	flexible := tasks.Task{Key: "TARI-1", Title: "t", Status: tasks.StatusInProgress}
-	if got := runtimeGoal(context.Background(), nil, flexible, "a", log); got != formatRuntimeGoal(flexible) {
+	if got := runtimeGoal(context.Background(), nil, flexible, tasks.AgentActor("a"), log); got != formatRuntimeGoal(flexible) {
 		t.Fatalf("flexible goal changed: %q", got)
 	}
-	if got := runtimeGoal(context.Background(), stubGoalSource{goal: poolGoal()}, workflowTestTask(), "dev-1", log); got != poolGoalWant {
+	if got := runtimeGoal(context.Background(), stubGoalSource{goal: poolGoal()}, workflowTestTask(), tasks.AgentActor("dev-1"), log); got != poolGoalWant {
 		t.Fatalf("workflow goal = %q", got)
 	}
 }
@@ -408,7 +408,7 @@ func TestTaskWorkflowGoalsWarnsOnceWithoutAnImageStore(t *testing.T) {
 		Log:   slog.New(slog.NewTextHandler(&logged, nil)),
 	}
 	for i := 0; i < 3; i++ {
-		goal, err := src.load(context.Background(), "DEV-12", "dev-1")
+		goal, err := src.load(context.Background(), "DEV-12", tasks.AgentActor("dev-1"))
 		if err != nil || !goal.InstructionsUnreadable {
 			t.Fatalf("goal = %#v, %v", goal, err)
 		}
@@ -427,7 +427,7 @@ func TestTaskWorkflowGoalsNamesWhoAskedTheCustomer(t *testing.T) {
 		{ExpectedPrincipal: "agent:reviewer-1", RequestingPrincipal: "agent:dev-2"},
 	}}
 	reader := &stubViewReader{view: waiting, detail: detail}
-	goal, err := taskWorkflowGoals{Tasks: reader}.load(context.Background(), "DEV-12", "dev-2")
+	goal, err := taskWorkflowGoals{Tasks: reader}.load(context.Background(), "DEV-12", tasks.AgentActor("dev-2"))
 	if err != nil || !reflect.DeepEqual(goal.CustomerQuestionBy, []string{"agent:dev-1"}) {
 		t.Fatalf("goal = %#v, %v", goal, err)
 	}
@@ -436,7 +436,7 @@ func TestTaskWorkflowGoalsNamesWhoAskedTheCustomer(t *testing.T) {
 	}
 	// A task that does not wait on the customer reads no waits.
 	reader.view.Category, reader.view.WaitingOn, reader.taskReads = tasks.StatusInProgress, "", 0
-	if goal, err = (taskWorkflowGoals{Tasks: reader}).load(context.Background(), "DEV-12", "dev-2"); err != nil ||
+	if goal, err = (taskWorkflowGoals{Tasks: reader}).load(context.Background(), "DEV-12", tasks.AgentActor("dev-2")); err != nil ||
 		goal.CustomerQuestionBy != nil || reader.taskReads != 0 {
 		t.Fatalf("goal = %#v, reads = %d, %v", goal, reader.taskReads, err)
 	}

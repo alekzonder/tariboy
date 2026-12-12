@@ -42,6 +42,15 @@ func NewAgentSnapshot(agents []modproto.AgentView, groups []modproto.GroupView) 
 	return s
 }
 
+// WorkflowPreviewActor is only for GetWorkflow and GetTask during a dry run.
+// The validated agent_config supplies just this agent's visibility.
+func WorkflowPreviewActor(view modproto.AgentView) Actor {
+	actor := AgentActor(view.Name)
+	snap := NewAgentSnapshot([]modproto.AgentView{view}, nil)
+	actor.snapshot = &snap
+	return actor
+}
+
 // Exists reports whether name is a registered agent in the snapshot.
 func (s AgentSnapshot) Exists(name string) bool {
 	_, ok := s.agents[name]

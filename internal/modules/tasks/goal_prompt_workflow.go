@@ -35,7 +35,7 @@ type workflowGoal struct {
 // workflowGoalSource loads the workflow data of a task for the agent that
 // works on it.
 type workflowGoalSource interface {
-	load(ctx context.Context, key, agent string) (workflowGoal, error)
+	load(ctx context.Context, key string, actor tasks.Actor) (workflowGoal, error)
 }
 
 const maxGoalInstructionsBytes = 64 << 10
@@ -56,20 +56,20 @@ const goalInstructionsEnd = "End of status instructions."
 // misconfigured daemon is visible without a warning on every iteration.
 var warnNoWorkflowImages sync.Once
 
-// runtimeGoal renders the Goal block of task for agent. A workflow task is
+// runtimeGoal renders the Goal block of task for actor. A workflow task is
 // rendered from its workflow data; when that cannot be loaded the flexible
 // text is used with a one-line notice, so an iteration still starts.
-func runtimeGoal(ctx context.Context, src workflowGoalSource, task tasks.Task, agent string, log *slog.Logger) string {
+func runtimeGoal(ctx context.Context, src workflowGoalSource, task tasks.Task, actor tasks.Actor, log *slog.Logger) string {
 	if task.WorkflowDigest == "" {
 		return formatRuntimeGoal(task)
 	}
 	if src == nil {
 		return formatWorkflowGoalFallback(task)
 	}
-	goal, err := src.load(ctx, task.Key, agent)
+	goal, err := src.load(ctx, task.Key, actor)
 	if err != nil {
 		if log != nil {
-			log.Warn("load workflow goal", "agent", agent, "task", task.Key, "err", err)
+			log.Warn("load workflow goal", "agent", strings.TrimPrefix(actor.Principal, "agent:"), "task", task.Key, "err", err)
 		}
 		return formatWorkflowGoalFallback(task)
 	}
@@ -340,10 +340,10 @@ type workflowViewReader interface {
 	GetTask(context.Context, tasks.Actor, string) (tasks.TaskDetail, error)
 }
 
-// load reads the task as agent sees it and its status instructions.
+// load reads the task as actor sees it and its status instructions.
 // An instructions file that cannot be read is logged and flagged, not fatal.
-func (g taskWorkflowGoals) load(ctx context.Context, key, agent string) (workflowGoal, error) {
-	view, err := g.Tasks.GetWorkflow(ctx, tasks.AgentActor(agent), key)
+func (g taskWorkflowGoals) load(ctx context.Context, key string, actor tasks.Actor) (workflowGoal, error) {
+	view, err := g.Tasks.GetWorkflow(ctx, actor, key)
 	if err != nil {
 		return workflowGoal{}, err
 	}
@@ -351,7 +351,7 @@ func (g taskWorkflowGoals) load(ctx context.Context, key, agent string) (workflo
 	if view.WaitingOn == tasks.WaitingOnCustomer && strings.HasPrefix(view.Owner, "pool:") {
 		// Whose question it is decides the Goal's wording; without the waits
 		// the neutral wording is used.
-		if detail, err := g.Tasks.GetTask(ctx, tasks.AgentActor(agent), key); err != nil {
+		if detail, err := g.Tasks.GetTask(ctx, actor, key); err != nil {
 			if g.Log != nil {
 				g.Log.Warn("read workflow task waits", "task", key, "err", err)
 			}

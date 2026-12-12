@@ -585,6 +585,82 @@ func TestPrepareDryRunWritesNothing(t *testing.T) {
 	}
 }
 
+type offlineAgentSource struct{ reads int }
+
+func (s *offlineAgentSource) Agents(context.Context) ([]modproto.AgentView, error) {
+	s.reads++
+	return nil, modkit.ErrCoreNotReady
+}
+
+func (s *offlineAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
+	s.reads++
+	return nil, modkit.ErrCoreNotReady
+}
+
+func TestPrepareDryRunWorkflowOffline(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ask  bool
+		want string
+	}{
+		{"working", false, "Write the code.\nRun the tests.\n\nEnd of status instructions."},
+		{"waiting", true, "Your question to the customer is open. Wait for the customer's answer before you work on this task again."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newPrepareEnv(t)
+			task := e.workflowTask(t, "DEV-work", "Add login", "Build the login form.")
+			if tc.ask {
+				askCustomer(t, e, task.Key)
+			}
+			req := request()
+			req.DryRun, req.Iteration, req.LettersKnown = true, "", false
+			p := e.preparer()
+			p.Drain = func(context.Context) error { t.Error("preview drained events"); return nil }
+			before := e.snapshot(t)
+			closes, reads := e.core.calls()
+			want, err := p.Prepare(t.Context(), req)
+			if err != nil || want.Focus.Key != task.Key || want.Labels != (modproto.IterationLabels{}) ||
+				!strings.Contains(want.Slots[modproto.SlotGoal], "### Status instructions\n\n"+tc.want+"\n\n") {
+				t.Fatalf("workflow preview = %+v, %v", want, err)
+			}
+			if tc.ask && strings.Contains(want.Slots[modproto.SlotGoal], "Write the code.") {
+				t.Fatal("waiting preview included work instructions")
+			}
+			source := &offlineAgentSource{}
+			e.svc.SetAgentSource(source)
+			got, err := p.Prepare(t.Context(), req)
+			if source.reads != 0 {
+				t.Errorf("agent source reads = %d, want none", source.reads)
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("offline preview = %+v, %v; want %+v", got, err, want)
+			}
+			if c, r := e.core.calls(); c != closes || r != reads {
+				t.Errorf("preview called core mail: %d closes, %d reads", c-closes, r-reads)
+			}
+			if after := e.snapshot(t); after != before {
+				t.Errorf("preview wrote:\nbefore\n%s\nafter\n%s", before, after)
+			}
+		})
+	}
+}
+
+func TestPrepareDryRunRejectsMissingOrMismatchedAgent(t *testing.T) {
+	t.Parallel()
+	e := newPrepareEnv(t)
+	e.workflowTask(t, "DEV-work", "Add login", "Build the login form.")
+	req := request()
+	req.DryRun = true
+	for _, name := range []string{"", "dev-2"} {
+		req.AgentConfig.Name = name
+		if _, err := e.preparer().Prepare(t.Context(), req); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("agent_config name %q: got %v, want no rows", name, err)
+		}
+	}
+}
+
 // When the core could not read the letters, the Goal keeps the iteration and
 // every letter is rendered.
 func TestPrepareWithoutTheLettersKeepsTheGoal(t *testing.T) {
