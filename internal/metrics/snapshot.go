@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
@@ -17,6 +18,14 @@ func (r *Reader) readSnapshot(ctx context.Context, req taskproto.MetricsSnapshot
 	}
 	if req.Key != "" && len(snapshot.Tasks) > 1 {
 		return taskproto.MetricsSnapshotResponse{}, errors.New("metrics snapshot returned multiple tasks for one key")
+	}
+	for _, task := range snapshot.Tasks {
+		if task.ID <= 0 || task.Key == "" || task.Aliases == nil || task.Visits == nil || task.Changes == nil {
+			return taskproto.MetricsSnapshotResponse{}, errors.New("metrics snapshot task requires a positive ID, key, and aliases, visits and changes arrays")
+		}
+		if req.Key != "" && task.Key != req.Key && !slices.Contains(task.Aliases, req.Key) {
+			return taskproto.MetricsSnapshotResponse{}, errors.New("metrics snapshot task does not match the requested key")
+		}
 	}
 	return snapshot, nil
 }
