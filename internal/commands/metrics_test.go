@@ -2,14 +2,23 @@ package commands
 
 import (
 	"bytes"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/metrics"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
 // metricsFixture stores one done task without a workflow and its AI request.
@@ -35,6 +44,11 @@ func metricsFixture(t *testing.T) *registry.Ctx {
 	}
 	aiproxy.NewStore(c.Store, nil).Insert(aiproxy.AIRequest{ID: "r1", TS: fmtTime(at.Add(time.Minute)), Agent: "alice",
 		Iteration: "it-1", ImageName: "developer", InputTokens: 10, CostUSD: 0.25, Status: "ok", TaskID: "DEV-1"})
+	svc := tasks.NewService(db, "customer", nil)
+	svc.SetReader(c.Store.Reader())
+	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: svc})
+	gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
+	c.TaskServices = taskproto.Services{Call: gw.CallService}
 	return c
 }
 
@@ -54,6 +68,48 @@ func TestMetricsTaskCommand(t *testing.T) {
 	_, err = h(t, "metrics.task")(c, registry.Params{"key": "DEV-9"})
 	if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != 404 || code != "not_found" {
 		t.Fatalf("unknown task: %v", err)
+	}
+}
+
+func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, body string
+		status     int
+		code       string
+	}{
+		{"unavailable", "", 503, "module_unavailable"},
+		{"typed failure", `{"ok":false,"error":{"code":"snapshot_failed","message":"snapshot failed"}}`, 500, "snapshot_failed"},
+		{"malformed envelope", `{"ok":true}`, 500, "internal"},
+		{"missing tasks", `{"ok":true,"result":{"workflows":[]}}`, 500, "internal"},
+		{"null tasks", `{"ok":true,"result":{"tasks":null,"workflows":[]}}`, 500, "internal"},
+		{"missing workflows", `{"ok":true,"result":{"tasks":[]}}`, 500, "internal"},
+		{"multiple tasks", `{"ok":true,"result":{"tasks":[{},{}],"workflows":[]}}`, 500, "internal"},
+		{"empty snapshot", `{"ok":true,"result":{"tasks":[],"workflows":[]}}`, 404, "not_found"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, _, _ := ctxWithStore(t)
+			c.Log = slog.New(slog.DiscardHandler)
+			gw := gateway.New(registry.New(), nil, nil, nil, nil)
+			if tt.body != "" {
+				m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
+				gw = tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if tt.code == "snapshot_failed" {
+						w.WriteHeader(tt.status)
+					}
+					fmt.Fprint(w, tt.body)
+				}))
+			}
+			c.TaskServices = taskproto.Services{Call: gw.CallService}
+			rec := httptest.NewRecorder()
+			const path = "/api/metrics/tasks/DEV-1"
+			api.NewServer(testRegistry(), c).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			_, err := decodeTaskAnswer(t, path, rec)
+			if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != tt.status || code != tt.code {
+				t.Fatalf("snapshot failure = %d %v, want %d %s", status, err, tt.status, tt.code)
+			}
+		})
 	}
 }
 

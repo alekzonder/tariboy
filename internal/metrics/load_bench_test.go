@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	tasksvc "github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // BenchmarkReport10kAssessments reads a report over 1000 done tasks with
@@ -48,7 +49,9 @@ func BenchmarkReport10kAssessments(b *testing.B) {
 	if err := tx.Commit(); err != nil {
 		b.Fatal(err)
 	}
-	r := New(st.Reader(), func() time.Time { return fixtureNow })
+	svc := tasksvc.NewService(st.DB, "customer", nil)
+	svc.SetReader(st.Reader())
+	r := New(st.Reader(), svc, func() time.Time { return fixtureNow })
 	for b.Loop() {
 		if _, err := r.Report(context.Background(), period()); err != nil {
 			b.Fatal(err)
