@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // sourceStatus adds the status line of a workflows or images entry: the
