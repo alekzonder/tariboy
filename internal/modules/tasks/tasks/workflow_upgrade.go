@@ -19,7 +19,7 @@ func (s *WorkflowEngine) UpgradeWorkflow(ctx context.Context, actor Actor, key, 
 		return Task{}, err
 	}
 	reason = strings.TrimSpace(reason)
-	global, err := s.admin.globalEnvNames()
+	global, err := s.admin.globalEnvNames(ctx)
 	if err != nil {
 		return Task{}, err
 	}

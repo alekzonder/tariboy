@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -141,6 +142,61 @@ func TestSourceJobsScheduleOneRunAtATime(t *testing.T) {
 	}
 	if jobs := sourceJobs(t, svc, now.Add(2*time.Minute+time.Second)); !jobs[0].Due {
 		t.Fatal("not due after every")
+	}
+}
+
+func TestCompleteSourceRunCancelsGlobalEnvLookup(t *testing.T) {
+	t.Parallel()
+	svc, actor := sourceFixture(t)
+	if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "development:latest", 1); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	id := startSource(t, svc, sourceJobs(t, svc, now)[0], now)
+	// Creating a task for a new key follows the moved tag and checks its secrets.
+	next := sourceDefinition()
+	next.WorkflowVersion = "0.2.0"
+	digest := seedEngineImage(t, svc, next)
+	done := itemsDone(now, SourceItem{Key: "pr-1", Title: "Review PR 1"})
+
+	worker, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	svc.SetGlobalEnv(func(ctx context.Context) ([]string, error) {
+		cancel()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+			return nil, errors.New("shell lookup ignored worker cancellation")
+		}
+	})
+	if err := svc.CompleteSourceRun(worker, id, done); !errors.Is(err, context.Canceled) {
+		t.Fatalf("complete source = %v, want cancellation", err)
+	}
+	checkItems := func(want int) {
+		t.Helper()
+		var count int
+		if err := svc.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM task_queue_source_items").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != want {
+			t.Fatalf("source item keys = %d, want %d", count, want)
+		}
+	}
+	checkItems(0)
+	if state, _, _, created := sourceRunRow(t, svc, id); state != "running" || created != 0 || len(devTasks(t, svc)) != 0 {
+		t.Fatalf("canceled run = %s, created %d, want no changes", state, created)
+	}
+
+	svc.SetGlobalEnv(nil)
+	completeSource(t, svc, id, done)
+	completeSource(t, svc, id, done)
+	checkItems(1)
+	if got := devTasks(t, svc); len(got) != 1 || got[0].WorkflowDigest != digest {
+		t.Fatalf("tasks after retry = %+v, want one on the new workflow", got)
+	}
+	if state, _, _, created := sourceRunRow(t, svc, id); state != "finished" || created != 1 {
+		t.Fatalf("retried run = %s, created %d", state, created)
 	}
 }
 

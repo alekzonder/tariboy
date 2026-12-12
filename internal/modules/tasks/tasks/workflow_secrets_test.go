@@ -215,7 +215,7 @@ func TestQueueWorkflowSecretsMayComeFromTheGlobalEnv(t *testing.T) {
 	// The global env runs a shell script, so no transaction may hold the
 	// database while it runs: the store has a single connection.
 	var inTx error
-	svc.SetGlobalEnv(func() ([]string, error) {
+	svc.SetGlobalEnv(func(context.Context) ([]string, error) {
 		probe, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		var one int
@@ -261,7 +261,9 @@ func TestQueueWorkflowSecretsMayComeFromTheGlobalEnv(t *testing.T) {
 	if err := svc.RemoveQueueSecret(ctx, actor, "DEV", "ZED_TOKEN"); ErrorCode(err) != "workflow_secret_missing" {
 		t.Fatalf("remove of a required secret only the queue holds = %v", err)
 	}
-	svc.SetGlobalEnv(func() ([]string, error) { return nil, errors.New("global agent shell script: exit status 3") })
+	svc.SetGlobalEnv(func(context.Context) ([]string, error) {
+		return nil, errors.New("global agent shell script: exit status 3")
+	})
 	if _, err := svc.QueueSecretsInGlobalEnv(ctx, actor, "DEV"); err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("a failing global env = %v", err)
 	}
@@ -273,7 +275,7 @@ func TestQueueWorkflowSecretsMayComeFromTheGlobalEnv(t *testing.T) {
 func TestQueueSecretsInGlobalEnvOfAnUnboundQueueIsEmpty(t *testing.T) {
 	t.Parallel()
 	svc, actor := workflowFixture(t)
-	svc.SetGlobalEnv(func() ([]string, error) { return []string{"GH_TOKEN=global"}, nil })
+	svc.SetGlobalEnv(func(context.Context) ([]string, error) { return []string{"GH_TOKEN=global"}, nil })
 	names, err := svc.QueueSecretsInGlobalEnv(context.Background(), actor, "DEV")
 	if err != nil || len(names) != 0 {
 		t.Fatalf("names = %v, %v", names, err)

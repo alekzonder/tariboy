@@ -458,7 +458,7 @@ func (s *WorkflowEngine) SetQueueWorkflow(ctx context.Context, actor Actor, queu
 	if err != nil {
 		return QueueWorkflow{}, err
 	}
-	global, err := s.admin.globalEnvNames()
+	global, err := s.admin.globalEnvNames(ctx)
 	if err != nil {
 		return QueueWorkflow{}, err
 	}
@@ -611,7 +611,7 @@ func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, 
 	} else if err != nil {
 		return QueueWorkflow{}, err
 	}
-	global, err := s.admin.globalEnvNames()
+	global, err := s.admin.globalEnvNames(ctx)
 	if err != nil {
 		return QueueWorkflow{}, err
 	}
