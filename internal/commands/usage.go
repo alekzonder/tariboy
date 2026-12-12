@@ -10,7 +10,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func parseFloat(s string) (float64, error) { return strconv.ParseFloat(s, 64) }
@@ -157,23 +156,9 @@ func agentUsage() registry.Command {
 				return nil, err
 			}
 
-			// task/epic rows carry human titles. Resolve each distinct key through
-			// Native Tasks as the agent; unavailable, unknown, or inaccessible keys
-			// degrade to their bare id.
-			titles := map[string]string{}
-			if (groupBy == "task" || groupBy == "epic") && c.Tasks != nil {
-				ids := map[string]struct{}{}
-				for _, r := range rows {
-					if r.Key != "" {
-						ids[r.Key] = struct{}{}
-					}
-				}
-				for id := range ids {
-					detail, err := c.Tasks.GetTask(context.Background(), tasks.AgentActor(a.Name), id)
-					if err == nil && detail.Task.Title != "" {
-						titles[id] = detail.Task.Title
-					}
-				}
+			var titles map[string]string
+			if groupBy == "task" || groupBy == "epic" {
+				titles = resolveUsageTitles(context.Background(), c.TaskServices, a.Name, rows)
 			}
 
 			out := AgentUsage{Agent: a.Name, GroupBy: groupBy, Bucket: bucket,

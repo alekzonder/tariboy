@@ -1,0 +1,134 @@
+package commands
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/aiproxy"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/version"
+)
+
+func wireUsageTitles(t *testing.T, c *registry.Ctx, titles taskproto.TaskTitles) {
+	t.Helper()
+	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Titles: titles})
+	gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
+	c.TaskServices = taskproto.Services{Call: gw.CallService}
+}
+
+type usageTitleProvider func(context.Context, taskproto.TaskTitlesRequest) (taskproto.TaskTitlesResponse, error)
+
+func (f usageTitleProvider) TaskTitles(ctx context.Context, req taskproto.TaskTitlesRequest) (taskproto.TaskTitlesResponse, error) {
+	return f(ctx, req)
+}
+
+func TestAgentUsageTitlesKeepSuccessfulBatches(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	ap := aiproxy.NewStore(c.Store, nil)
+	keys := make([]string, 501)
+	for i := len(keys) - 1; i >= 0; i-- {
+		key := fmt.Sprintf("USE-%03d", i)
+		keys[i] = key
+		if err := ap.Insert(aiproxy.AIRequest{ID: key, Agent: "alice", TaskID: key,
+			TS: usageFixedDay.Format(time.RFC3339Nano), Status: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var calls []taskproto.TaskTitlesRequest
+	wireUsageTitles(t, c, usageTitleProvider(func(_ context.Context, req taskproto.TaskTitlesRequest) (taskproto.TaskTitlesResponse, error) {
+		calls = append(calls, req)
+		if len(calls) == 2 {
+			return taskproto.TaskTitlesResponse{}, &tasks.Error{
+				Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable, Msg: "tasks module unavailable",
+			}
+		}
+		titles := map[string]string{keys[500]: "Title outside this batch"}
+		for _, key := range req.Keys {
+			titles[key] = "Title " + key
+		}
+		return taskproto.TaskTitlesResponse{Titles: titles}, nil
+	}))
+
+	res, err := h(t, "agent.usage")(c, registry.Params{"name": "alice", "group_by": "task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || !slices.Equal(calls[0].Keys, keys[:500]) || !slices.Equal(calls[1].Keys, keys[500:]) {
+		t.Fatalf("title calls = %+v, want sorted batches of 500 and 1 keys", calls)
+	}
+	if calls[0].Agent != "alice" || calls[1].Agent != "alice" {
+		t.Fatalf("title call agents = %q, %q, want alice", calls[0].Agent, calls[1].Agent)
+	}
+	byKey := agentUsageRowsByKey(res.(AgentUsage).Rows)
+	for _, key := range keys[:500] {
+		if row := byKey[key]; row == nil || row.Title != "Title "+key {
+			t.Errorf("successful key %s row = %+v", key, row)
+		}
+	}
+	if row := byKey[keys[500]]; row == nil || row.Title != keys[500] {
+		t.Errorf("failed batch key row = %+v, want bare %s", row, keys[500])
+	}
+}
+
+func TestAgentUsageTitlesSkipOtherGroupsAndEmptyKeys(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	ap := aiproxy.NewStore(c.Store, nil)
+	for _, row := range []aiproxy.AIRequest{
+		{ID: "tagged", Agent: "alice", Iteration: "it-1", Model: "model", TaskID: "USE-1", EpicID: "USE-2",
+			TS: usageFixedDay.Format(time.RFC3339Nano), Status: "ok"},
+		{ID: "untagged", Agent: "alice", Iteration: "it-2", Model: "model",
+			TS: usageFixedDay.Add(time.Hour).Format(time.RFC3339Nano), Status: "ok"},
+	} {
+		if err := ap.Insert(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wireUsageTitles(t, c, usageTitleProvider(func(_ context.Context, req taskproto.TaskTitlesRequest) (taskproto.TaskTitlesResponse, error) {
+		t.Errorf("unexpected title call for %+v", req)
+		return taskproto.TaskTitlesResponse{}, nil
+	}))
+	for _, group := range []string{"iteration", "model", "task", "epic"} {
+		params := registry.Params{"name": "alice", "group_by": group}
+		if group == "task" || group == "epic" {
+			params["since"] = usageFixedDay.Add(time.Hour).Format(time.RFC3339Nano)
+		}
+		res, err := h(t, "agent.usage")(c, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := res.(AgentUsage).Rows
+		if group == "task" || group == "epic" {
+			if len(rows) != 1 || rows[0].Key != "untagged" || rows[0].Title != "untagged" {
+				t.Errorf("%s rows = %+v, want untagged", group, rows)
+			}
+		}
+	}
+}
+
+func TestTaskTitlesRouteRejectsOversizedBatch(t *testing.T) {
+	t.Parallel()
+	c := &registry.Ctx{}
+	wireUsageTitles(t, c, &tasks.Service{})
+	_, err := c.TaskServices.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "alice", Keys: make([]string, 501)})
+	if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != http.StatusBadRequest || code != "bad_request" {
+		t.Fatalf("oversized batch service error = %v, want 400 bad_request", err)
+	}
+}

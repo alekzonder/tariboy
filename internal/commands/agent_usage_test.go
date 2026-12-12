@@ -20,7 +20,7 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 	}
 	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
-	c.Tasks = taskService
+	wireUsageTitles(t, c, taskService)
 	queue, err := taskService.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{
 		Prefix: "USE", Name: "Usage",
 	})
@@ -55,8 +55,12 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rec("r1", task.Key, root.Key, 0.10)
-	rec("r2", task.Key, root.Key, 0.20)
+	if _, err := c.Store.DB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('USE-old', ?, '')`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	const aiKey = "use-OLD"
+	rec("r1", aiKey, root.Key, 0.10)
+	rec("r2", aiKey, root.Key, 0.20)
 	rec("r3", "", "", 0.05) // untagged
 	rec("r4", "MISSING-1", "HIDDEN-1", 0.01)
 	rec("r5", hidden.Key, hidden.Key, 0.02)
@@ -77,7 +81,7 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 	}
 
 	byKey := agentUsageRowsByKey(m.Rows)
-	if got := byKey[task.Key]; got == nil || got.Requests != 2 || got.Title != "Native task title" {
+	if got := byKey[aiKey]; got == nil || got.Requests != 2 || got.Title != "Native task title" {
 		t.Fatalf("task row = %+v", got)
 	}
 	// NULL task_id surfaces as the 'untagged' key + title.
@@ -118,7 +122,7 @@ func TestAgentUsageGroupsCrossQueueGoalByTaskAndRealRoot(t *testing.T) {
 	}
 	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
-	c.Tasks = taskService
+	wireUsageTitles(t, c, taskService)
 	customer := tasks.CustomerActor("customer")
 	for _, prefix := range []string{"ROOTQ", "WORKQ"} {
 		if _, err := taskService.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: prefix, Name: prefix}); err != nil {
@@ -145,14 +149,14 @@ func TestAgentUsageGroupsCrossQueueGoalByTaskAndRealRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for groupBy, key := range map[string]string{"task": leaf.Key, "epic": root.Key} {
+	for groupBy, want := range map[string]struct{ key, title string }{"task": {leaf.Key, leaf.Title}, "epic": {root.Key, root.Key}} {
 		res, err := h(t, "agent.usage")(c, registry.Params{"name": "alice", "group_by": groupBy})
 		if err != nil {
 			t.Fatal(err)
 		}
 		rows := res.(AgentUsage).Rows
-		if got := agentUsageRowsByKey(rows)[key]; len(rows) != 1 || got == nil || got.Requests != 1 || got.CostUSD != 0.30 {
-			t.Fatalf("group_by=%s rows = %+v, want one row %s", groupBy, rows, key)
+		if got := agentUsageRowsByKey(rows)[want.key]; len(rows) != 1 || got == nil || got.Requests != 1 || got.CostUSD != 0.30 || got.Title != want.title {
+			t.Fatalf("group_by=%s rows = %+v, want one row %s with title %s", groupBy, rows, want.key, want.title)
 		}
 	}
 }

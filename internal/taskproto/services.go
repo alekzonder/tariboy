@@ -44,3 +44,12 @@ func (s Services) AssessmentSubject(ctx context.Context, req AssessmentSubjectRe
 	err := s.call(ctx, AssessmentSubjectService, req, &out)
 	return out, err
 }
+
+// TaskTitlesService is the service name of a Tasks title lookup.
+const TaskTitlesService = "task.titles"
+
+func (s Services) TaskTitles(ctx context.Context, req TaskTitlesRequest) (TaskTitlesResponse, error) {
+	var out TaskTitlesResponse
+	err := s.call(ctx, TaskTitlesService, req, &out)
+	return out, err
+}
