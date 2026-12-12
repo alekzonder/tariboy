@@ -14,6 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -118,6 +119,8 @@ type Config struct {
 	// AIUsageByLabel, and fails with the error of the call. Nil means no
 	// usage rows.
 	Ledger tasks.Ledger
+	// Metrics serves read-only task and workflow snapshots for core metrics.
+	Metrics taskproto.MetricsSnapshots
 	// Prepare answers the hooks iteration.prepare and mail.tidy. Nil
 	// declares neither hook.
 	Prepare *Preparer
@@ -149,6 +152,7 @@ func New(cfg Config) *Module {
 		Name: Name, Version: cfg.Version,
 		Manifest: func() modproto.Manifest { return manifest(cfg.Version) },
 		Commands: m.commands(),
+		Services: m.services(),
 		Routes:   m.routes,
 		Deliver:  m.deliver,
 	}

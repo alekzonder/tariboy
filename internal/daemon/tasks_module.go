@@ -39,6 +39,7 @@ func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *task
 		Letters: tk.service,
 		Events:  tk.hub,
 		Ledger:  tk.mailroom,
+		Metrics: tk.service,
 		// The hooks of an iteration's start: the loop asks mail.tidy before
 		// each message peek and before the letters of a preparation are
 		// read, then iteration.prepare; the prompt preview asks
