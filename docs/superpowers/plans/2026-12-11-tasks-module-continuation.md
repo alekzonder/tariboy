@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr6c2-workflow-images.md`](2026-12-12-tasks-module-pr6c2-workflow-images.md).
+> [`2026-12-12-tasks-module-pr6c3-embedded-registration.md`](2026-12-12-tasks-module-pr6c3-embedded-registration.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -30,11 +30,9 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6a is merged as [#383](https://github.com/alekzonder/tariboy/pull/383).
 - Tasks PR 6b is merged as [#384](https://github.com/alekzonder/tariboy/pull/384).
 - Tasks PR 6c.1 is merged as [#385](https://github.com/alekzonder/tariboy/pull/385).
-- The PR 6c.2 base is `65db9412`, with 19 family imports, 11 core imports and
+- Tasks PR 6c.2 is merged as [#386](https://github.com/alekzonder/tariboy/pull/386).
+- The PR 6c.3 base is `87c4a4c1`, with 18 family imports, 6 core imports and
   no SQL crossings.
-
-PR 6c.2 on `tasks-module-workflow-images` reduces the measured boundary to
-18 family imports, 6 core imports and 0 SQL crossings.
 
 ## Programme rules
 
@@ -144,7 +142,8 @@ Store access. PR 6c.3 moves service construction and workers.
 
 #### PR 6c.2 — workflow commands and archives
 
-[Implementation plan](2026-12-12-tasks-module-pr6c2-workflow-images.md)
+Merged as #386 from the
+[implementation plan](2026-12-12-tasks-module-pr6c2-workflow-images.md)
 and [design](../specs/2026-12-12-tasks-module-pr6c2-workflow-images-design.md).
 
 - Move workflow commands and raw export/import routes to the manifest.
@@ -164,12 +163,17 @@ reference are unchanged.
 
 #### PR 6c.3 — thin embedded registration
 
+[Implementation plan](2026-12-12-tasks-module-pr6c3-embedded-registration.md)
+and [design](../specs/2026-12-12-tasks-module-pr6c3-embedded-registration-design.md).
+
 - Move the Tasks composition root and workers out of `internal/daemon`.
   Preserve startup ordering, readiness, shutdown and embedded operation
   with external modules disabled.
 - Remove the remaining core imports of Tasks types outside embedded registration.
 
-Expected boundary: one core import, only the embedded registration, and SQL 0.
+The target is **13 family imports, 1 core import and 0 SQL crossings**.
+The daemon still uses the embedded module for first-run customer discovery
+before registration.
 
 ### 5. PR 7 — process, module database and handover
 
@@ -203,7 +207,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 6b | 19 | 11 | 0 |
 | PR 6c.1 | 19 | 11 | 0 |
 | PR 6c.2 (measured) | 18 | 6 | 0 |
-| PR 6c.3 | shrink only | 1 | 0 |
+| PR 6c.3 | 13 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 Remaining intermediate import targets are estimates from the code map and must be
