@@ -2,8 +2,10 @@ package tasksmodule
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -166,5 +169,45 @@ func TestModuleServesTheIterationHooks(t *testing.T) {
 	result, _ = out["result"].(map[string]any)
 	if code != http.StatusOK || result["closed"] != float64(1) || e.open(t, stale) {
 		t.Fatalf("mail.tidy = %d %v; want the stale letter closed", code, out)
+	}
+}
+
+func TestMaintenanceNightlyManifest(t *testing.T) {
+	t.Parallel()
+	const hook = modproto.HookMaintenanceNightly
+	if parsedManifest(t).HasHook(hook) {
+		t.Fatal("nightly hook declared without cleanup")
+	}
+
+	cutoff := time.Date(2026, 10, 12, 3, 0, 0, 123456789, time.UTC)
+	calls := 0
+	m := New(Config{Version: "0.200.0", Nightly: func(_ context.Context, got time.Time) (map[string]int64, error) {
+		calls++
+		if !got.Equal(cutoff) {
+			t.Errorf("cutoff = %v, want %v", got, cutoff)
+		}
+		return map[string]int64{"tasks": 2}, errors.New("task_idempotency: failed")
+	}})
+	manifest, err := plugins.ManifestOf(m.FullManifest())
+	if err != nil || !slices.Equal(manifest.Hooks, []string{hook}) {
+		t.Fatalf("nightly manifest hooks = %v, err = %v", manifest.Hooks, err)
+	}
+
+	h := m.Handler()
+	for _, bad := range []any{
+		modproto.MaintenanceNightlyRequest{RetentionDays: 31},
+		modproto.MaintenanceNightlyRequest{Cutoff: cutoff},
+		map[string]any{"retention_days": 31, "cutoff": "invalid"},
+	} {
+		if code, out := hookCall(t, h, hook, bad); code != http.StatusBadRequest || calls != 0 {
+			t.Fatalf("bad request %v = %d %v, calls = %d", bad, code, out, calls)
+		}
+	}
+	code, out := hookCall(t, h, hook, modproto.MaintenanceNightlyRequest{RetentionDays: 31, Cutoff: cutoff})
+	result, _ := out["result"].(map[string]any)
+	deleted, _ := result["deleted"].(map[string]any)
+	if calls != 1 || code != http.StatusOK || out["ok"] != true || deleted["tasks"] != float64(2) ||
+		len(deleted) != 1 || result["error"] != "task_idempotency: failed" {
+		t.Fatalf("nightly = %d %v, calls = %d", code, out, calls)
 	}
 }

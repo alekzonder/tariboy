@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +20,7 @@ import (
 type fakeModuleHost struct {
 	modules []plugins.ModuleInfo
 	off     bool
-	answers map[string]json.RawMessage // module -> agent.export data
+	answers map[string]json.RawMessage // module -> agent.export data or nightly result
 	errs    map[string]error           // module -> hook error
 	calls   []string                   // "<module> <hook> <timeout>"
 	bodies  map[string]any
@@ -38,6 +40,9 @@ func (f *fakeModuleHost) Hook(module, name string, in, out any, timeout time.Dur
 	}
 	if resp, ok := out.(*modproto.ExportResponse); ok {
 		resp.Data = f.answers[module]
+	}
+	if name == modproto.HookMaintenanceNightly && f.answers[module] != nil {
+		return json.Unmarshal(f.answers[module], out)
 	}
 	return nil
 }
@@ -177,5 +182,110 @@ func TestModuleDataAgentDataAndSnapshots(t *testing.T) {
 	}
 	if got, _ := host.bodies["scripts data.snapshot"].(modproto.SnapshotRequest); got.Dir != "/abs/backups/db/modules/scripts-x" {
 		t.Fatalf("snapshot body = %#v", host.bodies["scripts data.snapshot"])
+	}
+}
+
+func TestModuleDataNightly(t *testing.T) {
+	t.Parallel()
+	const hook = modproto.HookMaintenanceNightly
+	tasks := moduleInfo("tasks", true, true, hook)
+	tasks.Bundled = true
+	host := &fakeModuleHost{
+		modules: []plugins.ModuleInfo{
+			moduleInfo("z", true, true, hook),
+			tasks,
+			moduleInfo("race", true, true, hook),
+			moduleInfo("down", true, false, hook),
+			moduleInfo("disabled", false, true, hook),
+			moduleInfo("plain", true, true),
+			moduleInfo("a", true, true, hook),
+			moduleInfo("partial", true, true, hook),
+		},
+		errs: map[string]error{"a": context.DeadlineExceeded, "race": plugins.ErrNotRunning},
+		answers: map[string]json.RawMessage{
+			"partial": json.RawMessage(`{"deleted":{"jobs":3},"error":"failed to purge logs"}`),
+			"tasks":   json.RawMessage(`{"deleted":{"tasks":0,"task_idempotency":0,"mail":4}}`),
+			"z":       json.RawMessage(`{"deleted":{"tasks":7,"mail":5,"module:partial:jobs":8}}`),
+		},
+	}
+	cutoff := time.Date(2026, 10, 12, 3, 0, 0, 123456789, time.UTC)
+	got, err := newModuleData(host).Nightly(31, cutoff)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, plugins.ErrNotRunning) {
+		t.Fatalf("nightly errors = %v", err)
+	}
+	for _, want := range []string{"module a", "module down", "module race", "module partial", "failed to purge logs"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err, want)
+		}
+	}
+	want := map[string]int64{
+		"tasks": 0, "task_idempotency": 0, "module:tasks:mail": 4,
+		"module:partial:jobs": 3, "module:z:tasks": 7, "module:z:mail": 5, "module:z:module:partial:jobs": 8,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("counts = %v, want %v", got, want)
+	}
+	var calls []string
+	for _, name := range []string{"a", "partial", "race", "tasks", "z"} {
+		key := name + " " + hook
+		calls = append(calls, key+" "+modproto.MaintenanceNightlyTimeout.String())
+		if body := host.bodies[key]; body != (modproto.MaintenanceNightlyRequest{RetentionDays: 31, Cutoff: cutoff}) {
+			t.Errorf("%s body = %#v", key, body)
+		}
+	}
+	if !slices.Equal(host.calls, calls) {
+		t.Errorf("calls = %v, want %v", host.calls, calls)
+	}
+}
+
+func TestModuleDataNightlyModulesOff(t *testing.T) {
+	t.Parallel()
+	const hook = modproto.HookMaintenanceNightly
+	tasks := moduleInfo("tasks", true, true, hook)
+	tasks.Bundled = true
+	process := moduleInfo("process", true, false, hook)
+	process.Bundled, process.Manifest.Exec = true, "module-process"
+	host := &fakeModuleHost{
+		off:     true,
+		modules: []plugins.ModuleInfo{tasks, process, moduleInfo("external", true, false, hook)},
+		answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{"deleted":{"tasks":2},"error":"task_idempotency: failed"}`)},
+	}
+	got, err := newModuleData(host).Nightly(31, time.Now())
+	if err == nil || err.Error() != "task_idempotency: failed" || !maps.Equal(got, map[string]int64{"tasks": 2}) || len(host.calls) != 1 {
+		t.Fatalf("nightly with modules off = %v, %v, calls = %v", got, err, host.calls)
+	}
+
+	tasks.Running = false
+	host.modules = []plugins.ModuleInfo{tasks}
+	_, err = newModuleData(host).Nightly(31, time.Now())
+	if !errors.Is(err, plugins.ErrNotRunning) || !strings.Contains(err.Error(), "module tasks") {
+		t.Fatalf("stopped embedded module with modules off = %v", err)
+	}
+}
+
+func TestModuleDataNightlyInvalidResults(t *testing.T) {
+	t.Parallel()
+	const hook = modproto.HookMaintenanceNightly
+	for name, answer := range map[string]json.RawMessage{
+		"absent":   nil,
+		"null":     json.RawMessage(`{"deleted":null}`),
+		"empty":    json.RawMessage(`{"deleted":{"valid":1,"":2}}`),
+		"negative": json.RawMessage(`{"deleted":{"valid":1,"invalid":-1}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			host := &fakeModuleHost{
+				modules: []plugins.ModuleInfo{moduleInfo("tasks", true, true, hook), moduleInfo("wrong", true, true, hook)},
+				answers: map[string]json.RawMessage{
+					"wrong": answer,
+					"tasks": json.RawMessage(`{"deleted":{"tasks":5,"task_idempotency":0}}`),
+				},
+			}
+			got, err := newModuleData(host).Nightly(31, time.Now())
+			want := map[string]int64{"module:tasks:tasks": 5, "module:tasks:task_idempotency": 0}
+			if err == nil || !strings.Contains(err.Error(), "module wrong") || !maps.Equal(got, want) {
+				t.Fatalf("nightly = %v, %v, want only unbundled counts %v and a provider error", got, err, want)
+			}
+		})
 	}
 }

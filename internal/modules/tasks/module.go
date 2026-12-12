@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -131,6 +132,8 @@ type Config struct {
 	// RemoveCheck answers the hook agent.remove.check. Nil declares no
 	// such hook; it is composed independently of Prepare.
 	RemoveCheck *RemovalChecker
+	// Nightly cleans up expired tasks. Nil omits maintenance.nightly.
+	Nightly func(context.Context, time.Time) (map[string]int64, error)
 	// GoalSet serves POST /tools/goal/set, an agent's Goal selection in the
 	// middle of its iteration. Nil makes the route answer 503
 	// module_unavailable.
@@ -167,6 +170,9 @@ func New(cfg Config) *Module {
 	}
 	if cfg.RemoveCheck != nil {
 		hooks[modproto.HookAgentRemoveCheck] = modkit.AgentRemoveCheckHook(m.checkAgentRemoval)
+	}
+	if cfg.Nightly != nil {
+		hooks[modproto.HookMaintenanceNightly] = modkit.MaintenanceNightlyHook(m.nightly)
 	}
 	if len(hooks) > 0 {
 		m.Module.Hooks = hooks

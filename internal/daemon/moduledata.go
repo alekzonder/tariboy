@@ -22,10 +22,8 @@ type moduleHost interface {
 	ModulesOff() bool
 }
 
-// moduleData gives backup, restore, the removal report and the nightly
-// backup the per-agent data of protocol 2 modules, through their hooks
-// agent.export, agent.import and data.snapshot and their manifests'
-// agent_data.
+// moduleData connects backup, restore, removal reports and nightly
+// maintenance to protocol 2 module hooks and agent_data declarations.
 type moduleData struct {
 	host moduleHost
 }
@@ -136,4 +134,59 @@ func (d *moduleData) SnapshotModules() []string {
 // Snapshot calls data.snapshot of module with dir.
 func (d *moduleData) Snapshot(module, dir string) error {
 	return d.host.Hook(module, modproto.HookDataSnapshot, modproto.SnapshotRequest{Dir: dir}, nil, modproto.SnapshotHookTimeout)
+}
+
+// Nightly calls each provider once. A timeout does not imply a rollback.
+func (d *moduleData) Nightly(days int, cutoff time.Time) (map[string]int64, error) {
+	const hook = modproto.HookMaintenanceNightly
+	req := modproto.MaintenanceNightlyRequest{RetentionDays: days, Cutoff: cutoff}
+	deleted := make(map[string]int64)
+	var errs []error
+	for _, m := range d.modules() {
+		if !m.Enabled || !m.Manifest.HasHook(hook) {
+			continue
+		}
+		if !m.Running {
+			// Only embedded modules (bundled without an executable) should be running with modules off.
+			if d.host.ModulesOff() && (!m.Bundled || m.Manifest.Exec != "") {
+				continue
+			}
+			errs = append(errs, fmt.Errorf("module %s: %s: %w", m.Name, hook, plugins.ErrNotRunning))
+			continue
+		}
+		var resp modproto.MaintenanceNightlyResponse
+		if err := d.host.Hook(m.Name, hook, req, &resp, modproto.MaintenanceNightlyTimeout); err != nil {
+			errs = append(errs, fmt.Errorf("module %s: %s: %w", m.Name, hook, err))
+			continue
+		}
+		if err := mergeNightly(deleted, m, resp); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return deleted, errors.Join(errs...)
+}
+
+func mergeNightly(deleted map[string]int64, m plugins.ModuleInfo, resp modproto.MaintenanceNightlyResponse) error {
+	if resp.Deleted == nil {
+		return fmt.Errorf("module %s: missing nightly deletion counts", m.Name)
+	}
+	for category, n := range resp.Deleted {
+		if category == "" || n < 0 {
+			return fmt.Errorf("module %s: invalid nightly deletion count for %q", m.Name, category)
+		}
+	}
+	bundledTasks := m.Bundled && m.Name == "tasks"
+	for category, n := range resp.Deleted {
+		if !bundledTasks || (category != "tasks" && category != "task_idempotency") {
+			category = "module:" + m.Name + ":" + category
+		}
+		deleted[category] = n
+	}
+	if resp.Error == "" {
+		return nil
+	}
+	if bundledTasks {
+		return errors.New(resp.Error)
+	}
+	return fmt.Errorf("module %s: %s", m.Name, resp.Error)
 }
