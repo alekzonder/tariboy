@@ -17,10 +17,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
@@ -102,7 +102,7 @@ func (prepareDirectory) GroupMembers(string) ([]string, bool, error) { return ni
 // coreMail is the core's mail as the module reaches it through the module
 // API: close and read calls answered by the mail service of the test's
 // store. A call that arrives while the module holds the single write
-// connection fails the test, as the ledger of internal/tasks/budget_test.go
+// connection fails the test, as the ledger of internal/modules/tasks/tasks/budget_test.go
 // does: the module API handler would need the same connection. With down
 // set every call fails as a core that does not listen yet.
 type coreMail struct {

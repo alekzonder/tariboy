@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // workflowStub records the calls the workflow routes make. It embeds the

@@ -447,12 +447,11 @@ beside `tariboyd`. It does not start or restart the daemon.
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
 
-Native Tasks changes normally need focused tests under `internal/tasks`, the
-module tests under `internal/modules/tasks`, the operator route and OpenAPI
-tests of the task commands under `internal/commands`, and the agent command
-contracts in the separate `tariboy-store` repository's `make check`. The task
-operator commands are defined in `internal/modules/tasks`, not in
-`internal/commands`; see [Modules](#modules).
+For Native Tasks changes, run `go test ./internal/modules/tasks/...` to cover
+the module, task service, workflow image store and CLI. Also check the
+operator routes and OpenAPI under `internal/commands` and the agent command
+contracts in the separate `tariboy-store` repository's `make check`. See
+[The tasks module](#the-tasks-module).
 Changes to queue-trigger delivery also exercise address delivery and daemon recovery; Compose
 changes exercise `internal/compose`. The isolated Tasks mode path is
 `scripts/tariboy-tasks-e2e.sh`, which runs inside `backend-check`.
@@ -550,22 +549,23 @@ contracts shared with the code that applies the changes.
   and secret metadata types and `CustomerAgentPoolEnv`. Tasks aliases the
   types. Secret metadata carries only `key` and `updated_at`.
 - `internal/workflowproto/workflowfile` owns strict YAML parsing, name
-  checks, validation and limits. Compose and the Store inventory import it
-  directly. `internal/workflowfile` forwards the parser API. The offline
+  checks, validation and limits. Tasks, Compose and the Store inventory
+  import it directly. The offline
   `workflow version get` and `workflow version update` commands in
   `internal/commands/workflow_version.go` use the shared parser's
   `DefaultFilename` and the YAML field editor in `internal/imagefile`.
-- `internal/workflowproto/workflowarchive` stages and verifies an archive,
-  including paths, executable flags, source limits and the digest.
-  `VerifyArchive` removes its staging directory on success and failure.
-  `internal/workflowimage` shares the source checks and digest calculation,
-  publishes the same bytes it checked and owns storage, locking and export.
+- `internal/workflowproto/workflowarchive` reads and writes portable archives,
+  checks paths, executable flags, source limits and the digest, and handles
+  tag references through `refstore`. `VerifyArchive` removes its staging
+  directory on success and failure. `internal/modules/tasks/workflowimage`
+  owns locking, publication and rollback. A missing tag allows a digest
+  lookup. A malformed tag fails the lookup.
 
-Workflow changes can also reach
-`internal/tasks` (the engine, run records, queue secrets, and the
-run log route), `internal/modules/tasks` (the script protocol, process execution
-and supervision), `internal/taskcli` (`ttasks advance` and the workflow
-commands), and `internal/compose` (binding from Compose). Their focused tests
+In `internal/modules/tasks`, the module root owns the script protocol,
+execution and supervision. The `tasks` subpackage owns the workflow engine,
+run records, queue secrets and run log route. The `taskcli` subpackage
+implements `ttasks advance` and the workflow commands. Changes can also
+reach `internal/compose` for queue bindings. Focused tests
 live in those packages. The isolated product path is
 `scripts/workflow-e2e.sh` with its fixture under
 `scripts/testdata/workflow-e2e/`; it is included by `make full-check` and runs
@@ -586,20 +586,21 @@ modules](/docs/architecture/modules). The core modules live under
 - **Core build.** `make build-core` builds `tariboyd`, `tariboy`,
   `tariboy-shim` and `tariboy-mail` without any module process. The test
   `TestDaemonDoesNotLinkModules` in `cmd/tariboyd` fails when the daemon links
-  a package under `internal/modules/` other than `internal/modules/tasks`, the
-  [embedded module](/docs/architecture/modules#embedded-modules) the daemon
-  serves in its own process even with `--modules=off`.
-- **Import guard.** A test in `internal/modkit` fails when a non-test file of a
-  package under `internal/modules/` imports a repository package other than
-  `internal/modproto`, `internal/modkit`, `internal/scriptproto`, `internal/taskproto`,
+  any package under `internal/modules/` except `internal/modules/tasks`,
+  `internal/modules/tasks/tasks` and `internal/modules/tasks/workflowimage`.
+  The latter two are the service and image store already linked by
+  [embedded Tasks](/docs/architecture/modules#embedded-modules), which runs
+  even with `--modules=off`. Remove all three exceptions when Tasks moves
+  to a separate process.
+- **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
+  non-test Go files in `internal/modules` and `internal/modkit`. Allowed
+  repository imports are `internal/modproto`, `internal/modkit`,
+  `internal/scriptproto`, `internal/taskproto`,
   `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
-  `internal/apischema`, `internal/migrate`, `internal/version` and other
-  packages under `internal/modules/`. A module talks to the core only through
-  the module API. The files directly in `internal/modules/tasks` may also
-  import `internal/tasks` while the module is embedded (`dirExceptions` in
-  `internal/modkit/importguard_test.go`). Both exceptions only shrink: they go
-  away when the tasks module becomes its own process.
-- **Module tests.** `go test ./internal/modules/scripts ./internal/modkit
+  `internal/apischema`, `internal/migrate`, `internal/version` and packages
+  under `internal/modules/`. Other modules and the SDK cannot import Tasks
+  or any of its subpackages. Tasks has no extra import permissions.
+- **Module tests.** `go test ./internal/modules/... ./internal/modkit
   ./internal/gateway ./internal/moduleapi ./internal/modevents
   ./internal/plugins` covers the module side, the gateway and the host. The
   daemon tests in `internal/daemon` (`scripts_module_test.go`,
@@ -657,10 +658,19 @@ the agent tool routes `POST /tools/tasks/{action}` and `POST /tools/goal/set`
 are defined in
 `internal/modules/tasks` and served by the embedded module `tasks` through the
 gateway; see [Embedded modules](/docs/architecture/modules#embedded-modules).
-The daemon starts it in `internal/daemon/tasks_module.go`, and the `ttasks`
-client and `tariboy tasks` build their operator commands from
-the `tasks.*` subset of `tasksmodule.Commands`.
+The daemon starts it in `internal/daemon/tasks_module.go`.
 
+- **CLI.** `cmd/tariboy-tasks` and `cmd/tariboy` pass `cli.ModuleHost` to
+  `taskcli.Runner` in `internal/modules/tasks/taskcli`. The host supplies
+  socket resolution, transport and the command registry. The runner selects
+  the mode and exposes operator commands from the `tasks.*` subset of
+  `tasksmodule.Commands`.
+  `ttasks` handles help and version locally. A nonempty `TARIBOY_TOOLS_SOCKET`
+  selects the agent socket even if it is unreachable. `tariboy tasks`
+  resolves paths before help and always uses the operator socket for calls.
+- **SDK.** Tasks and Scripts share the time and SQLite helpers in
+  `internal/modkit/db.go`. Use `IsUniqueViolation` for wrapped UNIQUE and
+  PRIMARY KEY errors and `WarnCleanup` for unexpected cleanup errors.
 - **Runtime.** `tasksmodule.NewRuntime` in `internal/modules/tasks/runtime.go`
   builds the service, event hub, Goal store and notification publisher.
   `OpenModule` shares one workflow image store across handlers, iteration
@@ -674,7 +684,7 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   Only the host sets `OperatorDeadlines` for the seven routes.
   `TestWorkflowImageGateway` in `internal/daemon` checks transfer between
   daemons, repeat import and queues following `latest` on both hosts.
-  `TestCreateTaskFollowsTheBoundTag` in `internal/tasks` checks that existing
+  `TestCreateTaskFollowsTheBoundTag` in `internal/modules/tasks/tasks` checks that existing
   tasks keep their digest while new tasks pin the new one.
 - **A new task command.** Add it with `taskRoute` in
   `internal/modules/tasks/commands.go`, name its result type in the
@@ -709,14 +719,9 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   `moduleapitest.NewCore(t, st, mail, moduleapitest.TasksIdentity())` returns
   a `modkit.Core` with a token of the tasks module's identity, which
   `TestTasksIdentityMatchesManifest` keeps equal to the manifest. Use it
-  wherever the module API path matters; it imports `internal/tasks`
-  indirectly, so tests of `internal/tasks` that use it are in the external
-  package `tasks_test`. `internal/tasks` does not import `internal/modkit`
-  either: it tells an unreachable core and a core answer apart through two
-  small unexported interfaces in `internal/tasks/mailroom.go`,
-  `unreachableError` (method `CoreUnreachable`) and `coreAnswerError` (method
-  `CoreMessage`), whose methods the `modkit` errors implement, so the task
-  domain does not depend on the SDK.
+  wherever the module API path matters. The service classifies wrapped mail
+  errors by their `CoreUnreachable` and `CoreMessage` methods in
+  `internal/modules/tasks/tasks/mailroom.go`.
 - **Close intents.** A task transaction never calls the core: the core writes
   letters on the one write connection. A close of letters that belongs to a
   task write is an intent row in `task_mail_close_outbox`, written in the same
@@ -736,9 +741,9 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   author: a pass sends before it closes, so an unbounded match would also
   close a question asked later in the same transaction.
 - **The AI spending of Tasks.** Tasks reaches the core's AI accounting only
-  through the `tasks.Ledger` interface in `internal/tasks/ledger.go`
+  through the `tasks.Ledger` interface in `internal/modules/tasks/tasks/ledger.go`
   (`SetAILimits`, `AIUsageSum`, `AIUsageByLabel`), which `modkit.Core`
-  satisfies and `Service.SetLedger` sets; no SQL in `internal/tasks` names
+  satisfies and `Service.SetLedger` sets; no SQL in `internal/modules/tasks/tasks` names
   `ai_requests`. Each task budget is an AI limit of the core:
   `Service.BudgetLimits` builds the whole set from the tree and
   `SyncBudgetLimits` sends it. A command whose commit can change the set calls
@@ -747,7 +752,7 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   `budgetUpdateSpend`), because the module API handler needs the one write
   connection; the transaction re-reads the chain of limits and decides with
   the spending read. A test without a module API uses a fake ledger
-  (`internal/tasks/ledger_fake_test.go`, or `storeLedger` behind
+  (`internal/modules/tasks/tasks/ledger_fake_test.go`, or `storeLedger` behind
   `withTaskUsage` in `internal/commands`).
 - **Pass order.** One pass of the notification worker (`Publisher.Flush`)
   repairs the queue addresses when a registration failed, syncs the budget
@@ -756,16 +761,16 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   question that an answer marked sent while the pass was sending it is a
   letter by the time the close intent of that answer runs. Whatever the
   limits step returns, the pass goes on to send and close.
-- **Budget parity.** `internal/tasks/budget_oracle_test.go` keeps the task
+- **Budget parity.** `internal/modules/tasks/tasks/budget_oracle_test.go` keeps the task
   budget check as Tasks ran it in SQL on `ai_requests` before the limits, as
   a test oracle. `TestBudgetLimitsDecideAsTheTaskBudgetCheck` in
-  `internal/tasks/budget_parity_test.go` checks, for every key and old key of
+  `internal/modules/tasks/tasks/budget_parity_test.go` checks, for every key and old key of
   a tree with budgets at two levels, an alias, a requeued task and spending
   at, just below and above the limits, that the core's limits
   (`ailimits.Check` over the set `BudgetLimits` registers) and the service
   (spending read through the real module API) decide as the oracle did, with
   the same limit and spending. Run it with
-  `go test ./internal/tasks -run TestBudgetLimitsDecideAsTheTaskBudgetCheck`.
+  `go test ./internal/modules/tasks/tasks -run TestBudgetLimitsDecideAsTheTaskBudgetCheck`.
   A change to the budget rules, the subtree query or `internal/ailimits` must
   keep it green.
 - **The iteration hooks.** `tasksmodule.Preparer`
@@ -821,22 +826,21 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   [hook](/docs/architecture/modules#maintenancenightly) keeps committed counts.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
-  family (`internal/tasks`, `internal/workflowfile`, `internal/workflowimage`,
-  `internal/taskcli` and `internal/modules/tasks`) and
-  the core against the lists in `internal/modules/tasks/testdata/boundary.json`:
-  `TestTasksFamilyImports` (repository packages the family imports beyond what
-  modules may import), `TestCoreImportsOfTasksFamily` (core packages the daemon
-  links that import the family) and `TestSQLAcrossTheTasksBoundary` (core
-  tables named in family SQL and task tables named in core SQL; its `sql` list
+  family (`internal/modules/tasks` and all its subpackages) and the core
+  against the lists in `internal/modules/tasks/testdata/boundary.json`.
+  `TestTasksFamilyImports` counts repository imports outside the module
+  allowlist. `TestCoreImportsOfTasksFamily` counts family imports by core
+  packages linked into the daemon. `TestSQLAcrossTheTasksBoundary` checks
+  for core tables in family SQL and task tables in core SQL. Its `sql` list
   has one `<file> : <table>` entry per file and table, so a new file with a
-  crossing fails even when its package is already listed). A crossing
+  crossing fails even when its package is already listed. A crossing
   that is not listed fails as `new crossing`, and a listed one that no longer
   exists fails as `stale entry`. The lists only shrink: after you remove a
   crossing, run
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 13 family imports, 1 core import and 0 SQL crossings.
+  The lists hold 0 family imports, 1 core import and 0 SQL crossings.
   Only `internal/daemon` imports `internal/modules/tasks` in the core,
   for first-run customer discovery and embedded registration.
   `internal/loop` imports no package of the Tasks family.
@@ -844,7 +848,10 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   Compose and its [shared contracts](#shared-compose-contracts) must stay free
   of Tasks-family dependencies, including indirect ones. The contracts also
   exclude `internal/daemon`, `internal/commands`, `internal/registry` and
-  `internal/store` and their subpackages.
+  `internal/store`, plus `internal/cli`, `internal/client`, `internal/gateway`,
+  `internal/paths` and all their subpackages.
+  `TestTasksFamilyProductionDependencies` enforces these same core exclusions
+  for every package in the Tasks family.
 - **Goal configuration events and removal checks.** A `goal_enabled`
   transition writes `agent.config_changed` in the same transaction as the
   `goal_config_revision` increment; its data is exactly
@@ -872,15 +879,15 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   `internal/modules/tasks/publisher_bench_test.go` (one outbox row to a stored letter,
   through `mail.Send` and through the module API) and
   `BenchmarkCloseStaleTaskLetters` in
-  `internal/tasks/stale_close_bench_test.go` (the stale-notice check of an
+  `internal/modules/tasks/tasks/stale_close_bench_test.go` (the stale-notice check of an
   agent with an empty inbox, which every message peek of the loop runs,
   against the one SQL statement it ran before). Two compare the task budgets
-  with what Tasks ran in SQL before, in `internal/tasks/budget_bench_test.go`
+  with what Tasks ran in SQL before, in `internal/modules/tasks/tasks/budget_bench_test.go`
   next to the oracle: `BenchmarkTaskBudgetCheck` (the check of one request
   three levels under a limit of 200 and of 20 000 keys, the old recursive
   statements against `ailimits.Check`) and `BenchmarkTaskBudgetCommand`
   (`TaskBudget` of the 200-key task through the module API against the old
-  direct sum): `go test ./internal/tasks -run '^$' -bench BenchmarkTaskBudget`.
+  direct sum): `go test ./internal/modules/tasks/tasks -run '^$' -bench BenchmarkTaskBudget`.
   `BenchmarkIterationPrepare` in `internal/modules/tasks/prepare_bench_test.go`
   compares `Preparer.Prepare` in process with the same request of ten open
   letters through `plugins.Host.PrepareIteration` and the module socket; the
@@ -1836,7 +1843,7 @@ live state:
 - **Mark independent tests with `t.Parallel()`.** Tests that use `t.Setenv`,
   `os.Chdir`, or package-level state stay sequential, also when a helper they
   call does it. A sequential test has a comment that says why. In
-  `internal/tasks` and `internal/commands` every new test calls
+  `internal/modules/tasks/tasks` and `internal/commands` every new test calls
   `t.Parallel()` unless such a reason applies.
 - **`internal/commands` tests get a handler through `cmdHandler` or `h`.**
   These helpers share one registry for the test binary. `BuildRegistry()`

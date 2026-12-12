@@ -272,9 +272,9 @@ func TestIsUnreachable(t *testing.T) {
 	}
 }
 
-// A caller that must not import modkit (internal/tasks) classifies an error
-// by its CoreUnreachable and CoreMessage methods; they agree with
-// IsUnreachable for not ready, a dial failure, a cancelled call and an answer.
+// The Tasks mailroom classifies an error by its CoreUnreachable and
+// CoreMessage methods. Check agreement with IsUnreachable for a core that
+// is not ready, a dial failure, a cancelled call and an answer.
 func TestUnreachableByBehaviour(t *testing.T) {
 	t.Parallel()
 	byMethod := func(err error) bool {

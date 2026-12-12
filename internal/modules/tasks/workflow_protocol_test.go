@@ -6,8 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func ip(n int) *int { return &n }

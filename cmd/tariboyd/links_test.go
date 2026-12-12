@@ -10,11 +10,12 @@ import (
 
 // linkedModuleExceptions are the module packages the daemon may link.
 //
-// Transitional: the tasks module runs inside the daemon process in stage 2
-// (an embedded module); the exception is removed when the module becomes a
-// process (stage 2, PR 7).
+// Remove all three when embedded Tasks, its service and workflow image store
+// move to a separate process.
 var linkedModuleExceptions = []string{
 	"github.com/alekzonder/tariboy/internal/modules/tasks",
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks",
+	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage",
 }
 
 // linkedModules returns the packages of deps below internal/modules that the
@@ -56,22 +57,26 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	}
 }
 
-// TestLinkedModulesAllowsOnlyTheExceptions checks that the exception covers
-// exactly the listed package, not its neighbours or subpackages.
+// TestLinkedModulesAllowsOnlyTheExceptions checks the exact embedded package set.
 func TestLinkedModulesAllowsOnlyTheExceptions(t *testing.T) {
 	t.Parallel()
 	const repo = "github.com/alekzonder/tariboy/"
 	deps := []string{
 		repo + "internal/modules/tasks",
+		repo + "internal/modules/tasks/tasks",
+		repo + "internal/modules/tasks/workflowimage",
 		repo + "internal/modules/tasks/sub",
+		repo + "internal/modules/tasks/taskcli",
+		repo + "internal/modules/tasks/tasks/sub",
 		repo + "internal/modules/tasksx",
 		repo + "internal/modules/scripts",
 		repo + "internal/modules",
-		repo + "internal/tasks",
 		repo + "internal/modkit",
 	}
 	want := []string{
 		repo + "internal/modules/tasks/sub",
+		repo + "internal/modules/tasks/taskcli",
+		repo + "internal/modules/tasks/tasks/sub",
 		repo + "internal/modules/tasksx",
 		repo + "internal/modules/scripts",
 		repo + "internal/modules",

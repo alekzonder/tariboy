@@ -1,6 +1,6 @@
 package tasksmodule
 
-import "github.com/alekzonder/tariboy/internal/tasks"
+import "github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 
 // Response types of the task commands that wrap the native Tasks values.
 // Each command declares its type with modkit.WithResult through

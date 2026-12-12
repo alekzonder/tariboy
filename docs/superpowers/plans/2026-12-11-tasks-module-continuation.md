@@ -191,12 +191,14 @@ Design and test each part against the preceding merge before moving on.
    across deletion of the highest row. Keep the Scripts allowlist unchanged.
 2. **Portable packages.** See the [PR 7.2 plan](2026-12-12-tasks-module-pr72-portable-packages.md)
    and [design](../specs/2026-12-12-tasks-module-pr72-portable-packages-design.md).
-   Share time, uniqueness and cleanup handling through
-   the SDK. Move portable workflow writes and reference handling beside the
-   reader. Separate the client transport and command registry from Tasks CLI
-   logic. Move the family under `internal/modules/tasks` once it satisfies
-   the import guard. Preserve help, offline commands and typed errors.
-   The embedded registration remains the only core import.
+   The family now lives under `internal/modules/tasks`. It shares time,
+   SQLite and cleanup helpers through the SDK and portable workflow formats
+   through `internal/workflowproto`. The client host supplies transport and
+   the command registry. The measured boundary is **0 family imports,
+   1 core import and 0 SQL crossings**. The daemon still imports the module
+   root for embedded registration and first-run discovery. Its service and
+   workflow image store remain linked under their new paths. Remove all three
+   link exceptions at the process switch.
 3. **Workflow continuity.** Give workflow checks, watches and source runs
    durable state and results before changing their owner. Stop and disable
    must interrupt work. Restart and upgrade must allow the next instance to
@@ -245,7 +247,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 6c.2 (measured) | 18 | 6 | 0 |
 | PR 6c.3 (measured) | 13 | 1 | 0 |
 | PR 7.1 (measured) | 13 | 1 | 0 |
-| PR 7.2 (target) | 0 | 1 | 0 |
+| PR 7.2 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

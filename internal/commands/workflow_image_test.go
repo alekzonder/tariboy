@@ -15,9 +15,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )

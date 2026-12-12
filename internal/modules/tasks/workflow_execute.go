@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // DefaultTimeout bounds a run whose Spec names no timeout.

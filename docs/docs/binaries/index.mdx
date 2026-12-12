@@ -38,7 +38,9 @@ agents have no `tscripts`. The one module that `tariboyd` links is
 [embedded Tasks](/docs/architecture/modules#embedded-modules). It runs in
 this build and with `--modules=off`, which prevents plugin and module
 processes from starting. `TestDaemonDoesNotLinkModules` in `cmd/tariboyd`
-rejects any other package under `internal/modules/`.
+allows exactly three packages under `internal/modules/` while Tasks is
+embedded. They are `internal/modules/tasks` and its `tasks` and
+`workflowimage` subpackages. The `taskcli` subpackage runs in the clients.
 
 At startup the daemon installs or refreshes the Telegram plugin and every
 `tariboy-module-*` core module from its sibling binaries; see

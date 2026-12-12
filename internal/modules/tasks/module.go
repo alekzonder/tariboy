@@ -1,8 +1,7 @@
 // Package tasksmodule is the Native Tasks module: the task operator commands,
 // the task event stream and the agent task actions served over the module
-// protocol 2. Its embedded runtime builds the task service from internal/tasks
-// using the daemon's database pools. The import guard in internal/modkit
-// allows this dependency until the module becomes a separate process.
+// protocol 2. Its embedded runtime builds the service in the tasks subpackage
+// using the daemon's database pools.
 package tasksmodule
 
 import (
@@ -15,8 +14,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // Name is the module name.

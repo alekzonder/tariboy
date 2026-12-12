@@ -6,14 +6,14 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // The task operator commands are the only copy: the daemon serves them
 // from this module through the gateway, and ttasks builds its operator CLI
 // from them. The OpenAPI snapshot (internal/commands/testdata/openapi.json)
 // pins their routes, arguments and result types, the ttasks golden
-// (internal/taskcli/testdata/operator-tree.json) their command line, and
+// (internal/modules/tasks/taskcli/testdata/operator-tree.json) their command line, and
 // manifest_test.go and manifest_cli_test.go their groups, CLIHidden and body
 // bounds.
 

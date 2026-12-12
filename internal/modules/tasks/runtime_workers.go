@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // StartWorkers adds each worker to the host's shutdown group. Only the

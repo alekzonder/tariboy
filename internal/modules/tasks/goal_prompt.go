@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // The texts of the two prompt slots the module fills: the mode decision and

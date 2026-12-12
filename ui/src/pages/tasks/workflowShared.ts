@@ -7,7 +7,7 @@ import type { StatusTone } from "@/lib/statusTone";
 
 import { errorText } from "@/lib/errors";
 
-// A queue env or secret key: the daemon's rule (internal/tasks/workflow_secrets.go), shared by env vars.
+// A queue env or secret key: the daemon's rule (internal/modules/tasks/tasks/workflow_secrets.go), shared by env vars.
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The DOM id of an artifact in the task body, for the links that show it. */

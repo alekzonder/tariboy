@@ -46,7 +46,7 @@ width and the same zone, so SQLite sorts the text in time order. Queries
 compare time columns directly (`ts >= ?`), and the indexes on those columns
 serve range filters such as the Usage `since` and `until` bounds.
 
-Only the `store` package knows the format:
+The core uses these `store` helpers.
 
 - `store.FormatTime` writes a time.
 - `store.ParseTime` reads a stored time and rejects every other format.
@@ -56,6 +56,11 @@ Only the `store` package knows the format:
 - `store.SQLNow` is the SQL expression for the current time. SQL column
   defaults use it. SQLite has millisecond precision, so the last six digits of
   a default value are zero.
+
+Tasks and Scripts use `internal/modkit` for the same format. `FormatTime`
+writes it, `ParseStoredTime` reads it and `ParseInputTime` accepts RFC 3339
+offsets. `NormalizeTimeValue` preserves an invalid input and returns `false`.
+Tests check nanosecond precision against the core.
 
 Migration `0067_canonical_timestamps.sql` rewrites every registered time
 column to this format and changes the old millisecond SQL defaults. A value
@@ -676,7 +681,7 @@ inserts the default `TASK` queue when no queue has that prefix. Recursive
 CTEs derive descendants, inherited access, blocking cycles, and active
 descendants without a configured depth limit.
 
-`visibleCTE` in `internal/tasks/repo.go` is the one visibility rule for an
+`visibleCTE` in `internal/modules/tasks/tasks/repo.go` is the one visibility rule for an
 agent. A parent can have a child in another queue. The recursive step that
 gives write access to descendants follows only a child with the same
 `queue_prefix` as its parent. The read-only ancestor chain also stops at a

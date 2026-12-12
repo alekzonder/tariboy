@@ -10,7 +10,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 var updateServiceOpenAPI = flag.Bool("update-service-openapi", false, "rewrite testdata/services.openapi.json")

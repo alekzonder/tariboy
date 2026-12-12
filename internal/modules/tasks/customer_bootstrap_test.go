@@ -3,8 +3,8 @@ package tasksmodule
 import (
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func TestPendingCustomerWaits(t *testing.T) {

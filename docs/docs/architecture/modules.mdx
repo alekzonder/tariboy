@@ -82,9 +82,10 @@ implements the wire protocol on this page directly. A test in
 from the repository to `internal/modproto`, `internal/modkit`,
 `internal/scriptproto`, `internal/taskproto`, `internal/workflowproto/workflowfile`,
 `internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
-`internal/version` and other packages under `internal/modules/`. While Tasks
-is embedded, the files of `internal/modules/tasks` may also import
-`internal/tasks`, the domain package that implements its task service.
+`internal/version` and other packages under `internal/modules/`. The guard
+forbids other modules and the SDK from importing `internal/modules/tasks`
+or its subpackages. The task service in `internal/modules/tasks/tasks`
+uses the SDK's time, SQLite and cleanup helpers.
 
 ## Manifest protocol 2
 

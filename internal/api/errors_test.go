@@ -15,9 +15,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 func TestErrorResponseMapsDomainErrors(t *testing.T) {

@@ -21,7 +21,7 @@ export type { Comment as TaskComment, Event as TaskEvent } from "@/lib/api-types
 export type TaskCategory = Task["category"];
 export type TaskStatus = TaskCategory;
 export type TaskStatusView = "active" | "closed" | "all";
-// The daemon stores only P0-P3 (internal/tasks/model.go); the spec types it as a string.
+// The daemon stores only P0-P3 (internal/modules/tasks/tasks/model.go); the spec types it as a string.
 export type TaskPriority = "P0" | "P1" | "P2" | "P3";
 export type TaskRelationType = "blocks" | "related";
 

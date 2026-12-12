@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 func TestQueueSecretSetRouteStoresTheValueAsGivenAndNeverReturnsIt(t *testing.T) {

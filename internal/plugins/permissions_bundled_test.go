@@ -56,18 +56,9 @@ func TestCheckPermissionsRejectsCoreSendersOfBundledModules(t *testing.T) {
 // coreSenderRE finds a system:<component> literal in Go source.
 var coreSenderRE = regexp.MustCompile(`"(system:[a-z0-9][a-z0-9_-]*)"`)
 
-// tasksFamilyDirs are the packages of the Tasks family outside
-// internal/modules: the code of the core module tasks, which sends as the
-// senders its manifest declares, through the module API.
-var tasksFamilyDirs = []string{
-	"internal/tasks", "internal/taskcli",
-	"internal/workflowfile", "internal/workflowimage",
-}
-
 // CoreMailSenders lists every system:<component> name the core's own code
 // spells out, so a new core sender cannot be left out of the list. Modules
-// (internal/modules, cmd/tariboy-module-*) and the Tasks family send as their
-// own components.
+// (internal/modules, cmd/tariboy-module-*) send as their own components.
 func TestCoreMailSendersCoverTheCoreCode(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..")
@@ -81,7 +72,6 @@ func TestCoreMailSendersCoverTheCoreCode(t *testing.T) {
 			rel = filepath.ToSlash(rel)
 			if d.IsDir() {
 				if rel == "internal/modules" || strings.HasPrefix(rel, "cmd/tariboy-module-") || d.Name() == "testdata" ||
-					slices.Contains(tasksFamilyDirs, rel) ||
 					// The test harness of the module API spells out the
 					// identity of the tasks module.
 					rel == "internal/moduleapi/moduleapitest" {
