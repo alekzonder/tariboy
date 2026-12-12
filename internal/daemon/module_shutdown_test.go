@@ -282,19 +282,21 @@ func TestModuleWorkflowSource(t *testing.T) {
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&env) != nil || env.Result.Path != dir {
 		t.Fatalf("opening source = %d", resp.StatusCode)
 	}
+	// 100 Continue proves the server started reading the second request.
+	// The catalog wait may still be ahead when the listener fails.
 	reading := make(chan struct{})
 	trace := &httptrace.ClientTrace{Got100Continue: func() { close(reading) }}
 	req := request(httptrace.WithClientTrace(ctx, trace))
 	req.Header.Set("Expect", "100-continue")
-	queued := make(chan int, 1)
+	second := make(chan int, 1)
 	go func() {
 		r, err := client.Do(req)
 		if err != nil {
-			queued <- 0
+			second <- 0
 			return
 		}
 		r.Body.Close()
-		queued <- r.StatusCode
+		second <- r.StatusCode
 	}()
 	select {
 	case <-reading:
@@ -303,8 +305,8 @@ func TestModuleWorkflowSource(t *testing.T) {
 	}
 	start := time.Now()
 	close(fail)
-	if code := <-queued; code != 503 {
-		t.Fatalf("queued request = %d", code)
+	if code := <-second; code != 503 {
+		t.Fatalf("second request = %d", code)
 	}
 	if _, err := io.ReadAll(resp.Body); err != nil {
 		t.Fatal(err)

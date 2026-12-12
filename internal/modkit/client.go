@@ -234,27 +234,30 @@ func decodeCoreError(resp *http.Response) error {
 	return ce
 }
 
-// The second result distinguishes an explicit failure envelope from a fallback error.
+// The second result distinguishes a complete failure envelope from a fallback error.
 func parseCoreError(status int, raw []byte) (*CoreError, bool) {
 	var env struct {
 		OK     json.RawMessage `json:"ok"`
 		Result json.RawMessage `json:"result"`
 		Error  struct {
 			Code    string         `json:"code"`
-			Message string         `json:"message"`
+			Message *string        `json:"message"`
 			Details map[string]any `json:"details"`
 		} `json:"error"`
 	}
 	ce := &CoreError{Status: status}
 	if json.Unmarshal(raw, &env) == nil && env.Error.Code != "" {
-		ce.Code, ce.Msg, ce.Details = env.Error.Code, env.Error.Message, env.Error.Details
+		ce.Code, ce.Details = env.Error.Code, env.Error.Details
+		if env.Error.Message != nil {
+			ce.Msg = *env.Error.Message
+		}
 		if seq, ok := env.Error.Details["first_seq"].(float64); ok {
 			ce.FirstSeq = int64(seq)
 		}
 	} else {
 		ce.Msg = strings.TrimSpace(string(raw))
 	}
-	return ce, string(env.OK) == "false" && env.Result == nil && ce.Code != ""
+	return ce, string(env.OK) == "false" && env.Result == nil && ce.Code != "" && env.Error.Message != nil
 }
 
 // InboxFullLetter returns the dead letter a 409 inbox_full answer carries in

@@ -145,7 +145,7 @@ func TestWorkflowImageGateway(t *testing.T) {
 }
 
 // Sequential because the open source holds the process-wide Store lock.
-func TestWorkflowBuildShutdownWhileWaitingForStore(t *testing.T) {
+func TestWorkflowBuildShutdownWithStoreLocked(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	p, client, _, wait := startOperationDaemon(t, ctx, Options{})
@@ -159,6 +159,7 @@ func TestWorkflowBuildShutdownWhileWaitingForStore(t *testing.T) {
 	if op.Status != "running" {
 		t.Fatal(op)
 	}
+	// The operation exists, but the worker may still be approaching the catalog wait.
 	cancel()
 	stopped := make(chan error, 1)
 	go func() { stopped <- wait() }()
