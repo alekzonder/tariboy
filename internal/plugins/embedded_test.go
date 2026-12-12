@@ -82,8 +82,10 @@ func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
 	}
 	m := embeddedManifest()
 	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true}
-	if got, ok := h.cfg.Tokens.Resolve(env.Token); !ok || !reflect.DeepEqual(got, want) {
-		t.Fatalf("token identity = %+v %v, want %+v", got, ok, want)
+	got := resolveLiveToken(t, h.cfg.Tokens, env.Token)
+	got.lifetime = nil
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("token identity = %+v, want %+v", got, want)
 	}
 	if _, ok := h.RunningSocket("demo"); ok {
 		t.Fatal("running before ServeEmbedded")

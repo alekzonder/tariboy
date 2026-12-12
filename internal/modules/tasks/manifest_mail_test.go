@@ -104,7 +104,18 @@ func TestTasksIdentityMatchesManifest(t *testing.T) {
 	if !ok {
 		t.Fatal("the token of the embedded module does not resolve")
 	}
-	if want := moduleapitest.TasksIdentity(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("host identity = %#v\nmoduleapitest.TasksIdentity() = %#v", got, want)
+	if got.Lifetime() == nil {
+		t.Fatal("embedded token has no lifetime")
+	}
+	// The fixture describes the manifest fields shared across token lifetimes.
+	actual, want := reflect.ValueOf(got), reflect.ValueOf(moduleapitest.TasksIdentity())
+	for field := range reflect.TypeFor[plugins.Identity]().Fields() {
+		if !field.IsExported() {
+			continue
+		}
+		a, w := actual.FieldByIndex(field.Index).Interface(), want.FieldByIndex(field.Index).Interface()
+		if !reflect.DeepEqual(a, w) {
+			t.Errorf("host identity %s = %#v, want %#v", field.Name, a, w)
+		}
 	}
 }

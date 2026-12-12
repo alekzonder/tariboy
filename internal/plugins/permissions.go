@@ -33,12 +33,12 @@ var CoreAddressSchemes = mail.CoreAddressSchemes
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, agents.fields, mail.send_as, mail.read,
-// ai.limits, ai.usage and iteration.focus permissions, agent_fields, the
-// iteration.prepare, mail.tidy and agent.remove.check hooks, the events
-// iteration.finished (it carries the focus key of an iteration),
-// agent.config_changed and customer.renamed, mail.senders,
-// mail.legacy_key_prefixes, legacy_tables
-// and agent_bins. Any manifest, bundled or not, is refused when it declares a
+// ai.limits, ai.usage, iteration.focus and operations.write permissions,
+// agent_fields, the iteration.prepare, mail.tidy and agent.remove.check
+// hooks, the events iteration.finished (it carries the focus key of an
+// iteration), agent.config_changed and customer.renamed, mail.senders,
+// mail.legacy_key_prefixes, legacy_tables and agent_bins.
+// Any manifest, bundled or not, is refused when it declares a
 // sender of the core (CoreMailSenders) or the event ai.limit.exhausted without
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
@@ -72,6 +72,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
 	case m.HasPermission(modproto.PermIterationFocus):
 		return permissionDenied(m.Name, "permission "+modproto.PermIterationFocus)
+	case m.HasPermission(modproto.PermOperationsWrite):
+		return permissionDenied(m.Name, "permission "+modproto.PermOperationsWrite)
 	case len(m.AgentFields) > 0:
 		return permissionDenied(m.Name, "agent_fields")
 	case m.HasHook(modproto.HookIterationPrepare):

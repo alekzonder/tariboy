@@ -31,7 +31,7 @@ var (
 	knownPermissions = []string{
 		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
-		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus,
+		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus, modproto.PermOperationsWrite,
 	}
 	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	knownHooks       = []string{

@@ -7,8 +7,7 @@ import (
 	"sync"
 )
 
-// Identity is the scoped identity a valid plugin-token resolves to: the
-// plugin and whether it may send mail.
+// Identity is the scoped identity a valid plugin token resolves to.
 type Identity struct {
 	Name string
 	Send bool
@@ -28,7 +27,12 @@ type Identity struct {
 	AddressSchemes []string
 	// Bundled marks a core module shipped with the daemon.
 	Bundled bool
+
+	lifetime chan struct{}
 }
+
+// Lifetime returns the channel unique to this token, closed on revocation.
+func (id Identity) Lifetime() <-chan struct{} { return id.lifetime }
 
 // TokenRegistry maps short-lived plugin-tokens to scoped identities. In-memory
 // only; minted at plugin start, revoked at stop, re-minted on restart.
@@ -51,6 +55,7 @@ func (t *TokenRegistry) Mint(id Identity) (string, error) {
 		return "", err
 	}
 	tok := "plg-" + hex.EncodeToString(b[:])
+	id.lifetime = make(chan struct{})
 	t.mu.Lock()
 	t.tokens[tok] = id
 	t.mu.Unlock()
@@ -66,7 +71,10 @@ func (t *TokenRegistry) Resolve(token string) (Identity, bool) {
 
 func (t *TokenRegistry) Revoke(token string) {
 	t.mu.Lock()
-	delete(t.tokens, token)
+	if id, ok := t.tokens[token]; ok {
+		delete(t.tokens, token)
+		close(id.lifetime)
+	}
 	t.mu.Unlock()
 }
 
