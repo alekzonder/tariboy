@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -32,15 +33,7 @@ type WorkflowImageValidation struct {
 	Errors  []WorkflowImageValidationError `json:"errors"`
 }
 
-// WorkflowImageBuildResult is the workflow.build result; Created is false when
-// the same content was already published.
-type WorkflowImageBuildResult struct {
-	Name    string   `json:"name"`
-	Version string   `json:"version"`
-	Digest  string   `json:"digest"`
-	Tags    []string `json:"tags"`
-	Created bool     `json:"created"`
-}
+type WorkflowImageBuildResult = modproto.WorkflowImageBuildResult
 
 // WorkflowImageListing is one tag of a built workflow image in workflow.ls.
 type WorkflowImageListing struct {

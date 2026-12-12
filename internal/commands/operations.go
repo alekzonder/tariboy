@@ -54,7 +54,7 @@ func startOperation(c *registry.Ctx, p registry.Request, spec operations.Spec, r
 		return nil, err
 	}
 	if !p.Bool("wait") {
-		return OperationStarted{Operation: operationFrom(h.Record)}, nil
+		return OperationStarted{Operation: operations.View(h.Record)}, nil
 	}
 	if _, err := h.Wait(p.Ctx); err != nil {
 		var failure operations.Failure
@@ -67,7 +67,7 @@ func startOperation(c *registry.Ctx, p registry.Request, spec operations.Spec, r
 	if err != nil {
 		return nil, err
 	}
-	return OperationStarted{Operation: operationFrom(rec)}, nil
+	return OperationStarted{Operation: operations.View(rec)}, nil
 }
 
 // operationFailure keeps the API code of a build error for the operation.
@@ -77,29 +77,6 @@ func operationFailure(err error) error {
 		return operations.Failure{Code: ue.Code, Message: ue.Msg, Cause: ue}
 	}
 	return operations.Failure{Code: "build_failed", Message: err.Error(), Cause: err}
-}
-
-func operationFrom(rec operations.Record) Operation {
-	op := Operation{
-		ID: rec.ID, Kind: rec.Kind, Title: rec.Title, Status: rec.Status, Initiator: rec.Initiator, Params: rec.Params,
-		ErrorCode: rec.ErrorCode, ErrorMessage: rec.ErrorMessage, CreatedAt: rec.CreatedAt, FinishedAt: rec.FinishedAt,
-	}
-	if len(rec.Result) == 0 {
-		return op
-	}
-	switch rec.Kind {
-	case "image.build":
-		var result ImageBuildResult
-		if json.Unmarshal(rec.Result, &result) == nil {
-			op.ImageResult = &result
-		}
-	case "workflow.build":
-		var result WorkflowImageBuildResult
-		if json.Unmarshal(rec.Result, &result) == nil {
-			op.WorkflowResult = &result
-		}
-	}
-	return op
 }
 
 func operationStore(c *registry.Ctx) (*operations.Store, error) {
@@ -146,7 +123,7 @@ func operationLs() registry.Command {
 			}
 			ops := make([]Operation, 0, len(records))
 			for _, rec := range records {
-				ops = append(ops, operationFrom(rec))
+				ops = append(ops, operations.View(rec))
 			}
 			return OperationList{Operations: ops, Total: total, Page: page, Limit: limit}, nil
 		},
@@ -175,7 +152,7 @@ func operationShow() registry.Command {
 			if !ok {
 				return nil, operationNotFound(id)
 			}
-			return operationFrom(rec), nil
+			return operations.View(rec), nil
 		},
 	})
 }
