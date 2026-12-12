@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -149,7 +149,7 @@ const globalHelp = `Global flags:
   --version    Print the client build version (root only)`
 
 // Help is resolved before parsing or socket selection in both modes.
-func runTextHelp(args []string, prog string, stdout, stderr io.Writer) (int, bool) {
+func (r Runner) runTextHelp(args []string, prog string, stdout, stderr io.Writer) (int, bool) {
 	explicit := len(args) == 0 || slices.Contains(args, "--help") || slices.Contains(args, "-h")
 	if len(args) > 0 && args[0] == "help" {
 		explicit, args = true, args[1:]
@@ -160,12 +160,12 @@ func runTextHelp(args []string, prog string, stdout, stderr io.Writer) (int, boo
 			return 0, false
 		}
 	}
-	reg, err := taskOperatorRegistry()
+	reg, err := r.taskOperatorRegistry()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1, true
 	}
-	entries := taskHelpEntries(reg)
+	entries := taskHelpEntries(reg.Commands())
 	for n := 0; n <= len(args); n++ {
 		path = strings.Join(args[:n], ".")
 		if entry, ok := entries[path]; ok {
@@ -184,7 +184,7 @@ func runTextHelp(args []string, prog string, stdout, stderr io.Writer) (int, boo
 	return 2, true
 }
 
-func taskHelpEntries(reg *registry.Registry) map[string]commandHelp {
+func taskHelpEntries(commands []modproto.Command) map[string]commandHelp {
 	entries := map[string]commandHelp{}
 	for action, entry := range sharedHelp {
 		spec, _ := tasks.SpecFor(action)
@@ -203,7 +203,7 @@ func taskHelpEntries(reg *registry.Registry) map[string]commandHelp {
 		}
 		entries[strings.Join(sharedHelpPath(action), ".")] = entry
 	}
-	for _, command := range reg.Commands() {
+	for _, command := range commands {
 		entry := commandHelp{summary: command.Summary + " (operator-only)", usage: strings.ReplaceAll(command.Path, ".", " "), help: command.Help}
 		entry.help += operatorHelp[command.Path] + "\nOperator-only: uses the host daemon as the customer actor. Agent mode cannot execute this command. Arguments may be given with their named flags; required values are shown below."
 		for _, arg := range command.Args {
@@ -212,7 +212,7 @@ func taskHelpEntries(reg *registry.Registry) map[string]commandHelp {
 				name = arg.Name
 			}
 			value, required := " VALUE", ""
-			if arg.Type == registry.Bool {
+			if arg.Type == modproto.ArgBool {
 				value = ""
 			}
 			if arg.Required {

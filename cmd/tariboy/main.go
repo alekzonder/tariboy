@@ -64,7 +64,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		sock = p.Socket()
 	}
 	if argv, ok := tasksArgs(rest); ok {
-		return taskcli.RunOperator(ctx, argv, sock, out, errOut)
+		return taskcli.Runner{Host: cli.ModuleHost{}}.RunOperator(ctx, argv, sock, out, errOut)
 	}
 	if argv, ok := mailArgs(rest); ok {
 		return mailcli.RunOperator(ctx, argv, sock, out, errOut)

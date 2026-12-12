@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -237,6 +238,32 @@ func TestAdvanceWaitStopsAtOnceOnARefusal(t *testing.T) {
 	if code := Run(context.Background(), advanceArgs(), agentEnv(), io.Discard, &errOut); code != 1 || c.pollCount() != 1 ||
 		!strings.Contains(errOut.String(), "error (not_found)") {
 		t.Fatalf("code %d polls %d stderr %q", code, c.pollCount(), &errOut)
+	}
+	managed := fmt.Errorf("poll: %w", &client.APIError{
+		Code: "workflow_managed", Msg: "managed",
+		Details: map[string]any{"status": "review", "outcomes": []any{"approve", "reject"}},
+	})
+	for _, tc := range []struct {
+		mode string
+		env  func(string) string
+		want string
+	}{
+		{"agent", agentEnv(), "error (workflow_managed): managed"},
+		{"operator", operatorEnv(t), "error: poll: workflow_managed: managed"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			c := &pollCaller{first: json.RawMessage(pendingRequest), polls: []func() (json.RawMessage, error){fail(managed)}}
+			withCaller(t, c)
+			var errOut strings.Builder
+			if code := Run(t.Context(), advanceArgs(), tc.env, io.Discard, &errOut); code != 1 || c.pollCount() != 1 {
+				t.Fatalf("code %d polls %d stderr %q", code, c.pollCount(), &errOut)
+			}
+			for _, want := range []string{tc.want, `DEV-1 is in workflow status "review"`, `available outcomes: "approve", "reject"`, "ttasks advance DEV-1 --from review --outcome <name>"} {
+				if !strings.Contains(errOut.String(), want) {
+					t.Errorf("stderr %q lacks %q", &errOut, want)
+				}
+			}
+		})
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -71,7 +70,7 @@ func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, po
 			return 1
 		}
 		polled, err := poll(current.ID)
-		var apiErr *client.APIError
+		var apiErr apiError
 		switch {
 		case errors.As(err, &apiErr):
 			return fail(err)
