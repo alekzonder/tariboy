@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md).
+> [`2026-12-12-tasks-module-pr6b-maintenance-compose.md`](2026-12-12-tasks-module-pr6b-maintenance-compose.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -27,10 +27,11 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Stage 1 and its follow-ups are merged: #375 and #376.
 - Tasks PR 1, 2, 3, 4a and 4b are merged: #377, #378, #379, #380 and #381.
 - Tasks PR 5 is merged as #382; its rebase-merge is `86ea6bb0`.
-- The current base is `86ea6bb0`, with 21 family imports, 17 core imports and
-  19 SQL crossings.
+- Tasks PR 6a is merged as [#383](https://github.com/alekzonder/tariboy/pull/383).
+- The current base is `c9c8f6d4`, with 21 family imports, 16 core imports and
+  7 SQL crossings.
 
-The branch for the next pull request is `tasks-module-service-routes`.
+The branch for the next pull request is `tasks-module-maintenance-compose`.
 
 ## Programme rules
 
@@ -80,7 +81,7 @@ Final boundary: 21 family imports, 17 core imports and **19 SQL crossings**.
 
 ### 2. PR 6a — service routes, metrics and assessments
 
-Implement
+Merged as #383 from
 [`2026-12-11-tasks-module-pr6a-service-routes.md`](2026-12-11-tasks-module-pr6a-service-routes.md),
 from the design in
 [`../specs/2026-12-11-tasks-module-pr6a-service-routes-design.md`](../specs/2026-12-11-tasks-module-pr6a-service-routes-design.md).
@@ -94,12 +95,14 @@ from the design in
   window and per-route degradation: metrics no longer has one cross-domain SQL
   snapshot, and assessment validation is no longer atomic with its insert.
 
-PR 6a is implemented on `tasks-module-service-routes`. The final boundary is
+The final boundary is
 **21 family imports, 16 core imports and 7 SQL crossings**. All seven SQL
-crossings belong to nightly maintenance. After PR 6a merges, start PR 6b
-from fresh `origin/main`.
+crossings belong to nightly maintenance.
 
 ### 3. PR 6b — nightly maintenance and neutral Compose contracts
+
+Follow the [PR 6b plan](2026-12-12-tasks-module-pr6b-maintenance-compose.md)
+and [design](../specs/2026-12-12-tasks-module-pr6b-maintenance-compose-design.md).
 
 - Add the multi-provider `maintenance.nightly` hook after a successful core
   backup. Tasks deletes its rows and task directories and returns the existing
@@ -107,7 +110,9 @@ from fresh `origin/main`.
 - Move queue/workflow DTOs and the parsing, naming and archive-verification
   algorithms used by Compose into neutral contract packages.
 
-Expected boundary: core imports **12**, SQL **0**.
+Switch the Store inventory to the same neutral parser so Compose also drops
+its indirect dependency through Stores. The resulting estimate is **19 family
+imports, 11 core imports and 0 SQL crossings**.
 
 ### 4. PR 6c — workflow images and thin embedded registration
 
@@ -148,9 +153,9 @@ Expected boundary: **0 / 0 / 0**.
 | After | Family imports | Core imports | SQL crossings |
 | --- | ---: | ---: | ---: |
 | PR 4b | 23 | 17 | 39 |
-| PR 5 (current base) | 21 | 17 | 19 |
-| PR 6a | shrink only | 16 | 7 |
-| PR 6b | shrink only | 12 | 0 |
+| PR 5 | 21 | 17 | 19 |
+| PR 6a (current base) | 21 | 16 | 7 |
+| PR 6b | 19 | 11 | 0 |
 | PR 6c | shrink only | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
