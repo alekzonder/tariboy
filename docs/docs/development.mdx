@@ -573,6 +573,15 @@ alone with `make workflow-e2e`. Keep the current behavior documented in
 [Task workflows](/docs/task-workflows) and
 [Workflow images](/docs/workflow-images).
 
+Run `go test -race -p 1 -count=1 ./internal/daemon -run TestWorkflowHandoff`
+for isolated daemon starts with real recorder children. The tests use
+Python 3 scripts and barriers to cover live handoff, exit and timeout while
+down, a failed completion across another restart, late cancellation, unbind,
+secret rotation, legacy recovery and a plain stop. The workflow E2E uses
+a plain stop and start for its interruption case. Keep recorder dispatch
+before ordinary flag parsing and test setup. See
+[Workflow script handoff](/docs/architecture/modules#workflow-script-handoff).
+
 ### Modules
 
 Protocol 2 modules are described in [Core and

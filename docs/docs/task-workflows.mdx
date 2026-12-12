@@ -780,8 +780,8 @@ A rejection is something the agent can fix: the script's message says what. A
 failure is a broken script, a timeout, or a broken result, which the agent
 usually cannot fix; it should read the log and tell the customer. A rejection
 increments the visit's `rejected_requests` counter and resets
-`script_failures`; a failed check increments `script_failures`. Nothing acts on
-the counters yet.
+`script_failures`. A failed check increments `script_failures`. Reaching either
+limit [pauses the task](#pauses).
 
 The daemon applies these refusals in this order, so the first one that fits is
 the one reported. A refusal writes nothing.
@@ -804,19 +804,16 @@ the one reported. A refusal writes nothing.
 
 ## Watch scripts
 
-A script status is owned by its watch script. Entering the status runs it once
-at once, then again `every` after each run finishes. The worker checks for due
-watches at least every two seconds, so the actual pause can be a little longer
-than `every`. Runs of one task never overlap.
+A script status is owned by its watch script. The first run is due on entry,
+then the next one is due `every` after each run finishes. The worker polls
+every two seconds and also wakes on task changes and
+local completions. A busy worker or a delay recording the previous run can
+postpone the next start. Runs of one task never overlap.
 
 - Exit `111` means nothing changed: the daemon schedules the next run and
   resets `script_failures`. A quiet run records no event. Only the newest 20
-  quiet runs of a visit are kept, and only the newest 20 quiet runs of a task
-  keep their files under `runs/`; other runs, and a run cancelled while it went
-  quiet, keep theirs. Files of quiet runs from before a daemon restart stay
-  until nightly retention removes the task's directory. A run cancelled between
-  the worker's last poll of it and its completion may still lose its log
-  directory later; only the task's newest 20 quiet logs survive.
+  quiet runs of a visit are kept in the database. See [Stored state](#stored-state)
+  for file retention.
 - Exit `0` with an `outcome` in the result file applies that transition. The
   daemon stores the script's artifacts first, then records an applied
   transition request authored by `script:<path>`, so the visit history and the
@@ -826,8 +823,9 @@ than `every`. Runs of one task never overlap.
   `workflow.script_failed` event with the message and log path, and schedules
   the next run: the watch keeps trying.
 
-Leaving the status by any route, or cancelling the task, stops the watch: the
-schedule is cleared, a pending run is cancelled, and a running one is killed.
+Leaving the status or cancelling the task clears the schedule and cancels
+pending runs. It requests cancellation of a running watch. Even if the
+script has already exited, its outcome can no longer move the task.
 
 The customer can start the watch before its next scheduled time. Use
 **Run watch now** in the task's Workflow panel, `ttasks workflow watch KEY`, or
@@ -845,9 +843,10 @@ the request and changes nothing in these cases:
 The script gets the same environment as a scheduled run, so it cannot tell the
 two apart.
 
-The worker runs up to four scripts at once. Pending checks start before
-pending watch runs, because an agent waits for a check, and one slot is always
-left for a check.
+The worker runs up to four scripts at once, counting active runs inherited
+from a previous daemon. Checks take priority and watches and sources together
+can occupy at most three slots. A completed script waiting for its result to
+commit frees its slot but still blocks the next run of its task or source.
 
 The watch runs of one workflow start one at a time, across every task, status,
 and queue that uses a workflow of that name. The next one starts only after the
@@ -858,11 +857,10 @@ in one status that check a pull request every minute call the service one after
 another, five seconds apart, and not at the same time. Because each task runs
 again `every` after its own run ends, the tasks stay spread out after the first
 round. With many tasks a watch runs less often than `every`: 30 tasks with the
-default spacing take 150 seconds for one round. The worker checks every two
-seconds, so a start can be up to two seconds late. Checks and sources never
-wait for the spacing, and watch runs of other workflows do not wait for it. The
-worker keeps the last start time in memory, so after a daemon restart the first
-watch of each workflow starts at once.
+default spacing take 150 seconds for one round. Checks and sources never wait
+for the spacing.
+On restart the worker restores the latest start time from the watches still
+marked `running`. It keeps no spacing history for watches already committed.
 
 ## Script protocol
 
@@ -890,8 +888,9 @@ check whose task has no holder). A failure is never silent: a failed check
 closes its request as `failed` with the log path, and every failure counts
 toward the visit's `script_failures`.
 
-On a timeout the daemon sends `SIGTERM` to the process group, then `SIGKILL`
-two seconds later. Children the script leaves behind are killed when it exits.
+The recorder enforces the original timeout even while the daemon is down.
+It sends `SIGTERM` to the process group, then `SIGKILL` after two seconds if
+needed. It also kills children left in the group when the script exits.
 
 ### Result file
 
@@ -955,9 +954,9 @@ contains no secret and no environment value.
 A watch script that keeps state in `TARIBOY_TASK_DIR` should key it by
 `visit.id`. When the script reported an outcome, the daemon applied it, and the
 task later came back to the same status, the new run has a new visit id and
-should start fresh. When the daemon restarted before it recorded the outcome,
-the next run has the same visit id, and the script can see its earlier state
-and report the outcome again.
+should start fresh. A restart can delay applying an outcome without repeating
+the run. If a recorder is lost, the next scheduled run of that visit can
+use the saved state. Make external effects safe to retry.
 
 ### Run modes
 
@@ -979,18 +978,19 @@ the same name.
 
 ### Redaction
 
-Queue secret values of at least 6 bytes are replaced with `[redacted]` in a
-script's message and in the artifact values it returns before they are stored,
-and in the log text that `ttasks workflow log` and the log route serve. The
-redaction is a filter of the queue's **current** values:
+The recorder filters queue secret values of at least 6 bytes using the
+values supplied at launch. It replaces matches in messages, artifact values
+and source titles and descriptions with `[redacted]` before saving the
+completion. A matching source key fails the run. Recovery uses this saved
+result even after secret rotation.
 
-- a secret rotated or removed after a run is no longer redacted in that run's
-  old log;
-- an encoded form of a value (base64, URL encoding, a split string) is never
-  redacted;
-- the log file on disk is not redacted;
-- an agent secret printed by a `run_as: agent` check is not redacted, which is
-  why that log is readable only by the customer and that holder.
+The log route and `ttasks workflow log` filter the queue's **current** values.
+
+- A secret rotated or removed after a run is visible in that run's old log.
+- Encoded forms (base64, URL encoding, a split string) remain visible.
+- The log and the script's own result file on disk are unfiltered.
+- An agent secret printed by a `run_as: agent` check remains visible, which
+  is why that log is readable only by the customer and that holder.
 
 A script author must not print secrets.
 
@@ -1003,34 +1003,10 @@ owner-only log that starts with the script path and working directory.
 | Run state | Meaning |
 | --- | --- |
 | `pending` | Created; the worker starts it soon. |
-| `running` | The process runs. |
-| `finished` | The process ended; `verdict` is `pass`, `reject`, `outcome`, `quiet`, or `failure`. |
-| `cancelled` | The task left the status or was cancelled before or during the run; the process was killed. |
-| `interrupted` | The daemon stopped while the run was in progress. |
-
-After a daemon restart the worker recovers before it starts any run. The API
-already serves while it does, so for the first few seconds after startup, while
-the worker terminates the scripts the old daemon left behind, a run that was
-`running` may still read `running`. A script
-that a crashed daemon left running is terminated first: on Linux, when the
-recorded process is alive and its environment carries that run's
-`TARIBOY_RESULT_FILE`, its process group gets `SIGTERM` and, two seconds later,
-`SIGKILL`; without `/proc` nothing is signalled and the daemon logs a warning
-naming the run and the process. Then every run that was `running` is recorded
-as `interrupted`. An interrupted check closes its request as `failed` and counts
-as a script failure; when the pinned workflow image cannot be read, the failure
-still counts but is not compared with the `script_failures` limit. An
-interrupted watch runs again after `every`, as after any run. Pending runs start
-normally. Recovery tolerates a run it cannot interrupt: when recording the
-interruption fails, the daemon logs the error and forces the run to
-`interrupted` (and its pending check request to `failed`, or, for a watch whose
-status visit is still open, its next run to one second later) by touching only
-those rows, so one stuck run does not hold back every other script. Only a
-shutdown during recovery stops it, and it starts again at the next startup.
-
-A run whose result the worker cannot record, for example while the database is
-busy, stays in the worker and is recorded on a later pass; no other run of the
-task starts meanwhile.
+| `running` | Claimed, executing, or awaiting a committed result. |
+| `finished` | The process ended with a verdict of `pass`, `reject`, `outcome`, `quiet`, or `failure`. |
+| `cancelled` | The task left the status or was cancelled before the result committed. Even a completed script can lose its effects this way. |
+| `interrupted` | A plain stop interrupted execution or the worker could not recover a trustworthy result. |
 
 Who can read what:
 
@@ -1054,6 +1030,37 @@ ttasks workflow log DEV-ab12 7 --max-bytes 4096
 
 `workflow log` prints the last 64 KiB by default, at most 1 MiB; when the log is
 longer, a first line on stderr says so.
+
+### Restarts and upgrades
+
+`tariboy daemon restart` and `tariboy update` leave active checks, watches
+and queue sources running. A separate recorder supervises each script and
+saves its result even if the daemon crashes. The next daemon observes the
+same run ID and log. When the script has already exited, it uses the original
+finish time, exit information and verdict. It retries failed database writes
+without rerunning the script. The API can show `running` during recovery.
+
+`tariboy daemon stop` requests interruption. Starting the daemon separately
+after a stop does not resume a stopped script. A lost recorder or a legacy
+run without matching evidence also leads to interruption. A script's
+`result.json` alone cannot establish that it finished. Before signalling
+a leftover process the worker checks its environment for this run's result
+path. Without proof, including on hosts without `/proc`, it leaves the
+process alone. Check for external side effects before retrying.
+
+An interrupted check fails its pending request and counts toward the visit's
+script failures. If the manifest is unavailable the worker cannot apply the
+pause limit. An interrupted watch schedules its next run after `every`
+while the visit remains active. Pending runs remain eligible for scheduling.
+If recording an interruption fails, the worker tries a smaller transaction
+for that run. It still fails and counts a pending check or schedules an open
+watch for one second later.
+
+**Upgrade compatibility.** Only runs launched with recorder support can
+survive a handoff. Let older runs finish before the first upgrade if they
+must complete. Existing images, scripts and database rows need no conversion.
+Before rolling back to a version without recorder support, let all active
+runs finish and verify their results have been recorded.
 
 ## Sources
 
@@ -1138,12 +1145,14 @@ agent sockets. It has no task, so it gets no task key, status, or snapshot.
   at once after the binding, then `every` after each run ends. Runs of one
   source of a queue never overlap. Sources share the worker's four slots with
   watch scripts and always leave one for a check.
-- `queue workflow clear`, or a rebind to an image without the source, stops it:
-  a running run is killed and recorded as `cancelled`, and it creates no task.
-- The daemon records each key it turned into a task per queue and source name,
-  in the transaction that creates the task. A daemon that stops after that
-  commit repeats nothing; a run interrupted by a restart is recorded as
-  `interrupted` and the source runs again after `every`.
+- Clearing the binding or removing the named source requests cancellation.
+  Completion checks the queue and source name again in its transaction.
+  A source no longer bound is recorded as `cancelled` and creates no task.
+  Rebinding to an image with the same source name preserves that identity.
+- A [handoff](#restarts-and-upgrades) keeps the existing run. Its result,
+  created tasks and keys commit together. The next run is due `every` after
+  the recorded finish time, even when the daemon was down at that time.
+  An interrupted run also waits `every` before the next poll.
 - Keys are kept after their task is closed or deleted, so an item is never
   turned into a second task, and a rebind to a new version of the image keeps
   them as long as the source keeps its name. A task is never closed because its
@@ -1164,7 +1173,8 @@ ttasks queue source log DEV 12 --max-bytes 4096
 runs next, the failures in a row, the last run with its verdict (`items`,
 `quiet`, or `failure`), message, and the number of tasks it created, and the
 newest 20 runs, newest first, in `runs`; their ids are what `queue source log`
-takes. Only the newest 20 quiet runs of a source are kept, with their files.
+takes. The database keeps the newest 20 quiet runs per queue and source.
+See [Stored state](#stored-state) for file retention.
 `queue source log` prints the redacted log tail like `workflow log`, also for a
 run still going: the worker records the log path when the script starts. Both
 are operator-only. In the app, the **Sources** tab of a bound queue in the queue
@@ -1463,7 +1473,7 @@ daemon pauses a task for exactly five reasons, the `reason` of the pause.
 | --- | --- |
 | `idle_iterations` | The holder finished `idle_iterations` idle iterations in a row with the task as its Goal. The end of every iteration is the event `iteration.finished`, which the tasks module applies; the same event applied twice counts once. See below for what counts. A request resets the count to zero. |
 | `rejected_requests` | A check rejected `rejected_requests` requests in the visit. Every rejection counts; a failed request in between does not reset the count. The detail is the last script message. |
-| `script_failures` | Checks or watches failed `script_failures` times in a row in the visit, including a check interrupted by a daemon restart, an undeclared outcome, or an invalid artifact. The detail is the failure message and the log path. |
+| `script_failures` | Checks or watches failed `script_failures` times in a row in the visit, including an interrupted check, an undeclared outcome, or an invalid artifact. The detail is the failure message and the log path. |
 | `holder_unavailable` | The holder of a pool status cannot work (it is disabled, its loop is off, it is halted, it left the pool, or it was deleted) and has been unable for `unavailable_grace`. The daemon notes when it first saw the holder unavailable and checks after every dispatch pass (on each task change and every minute). The mark clears when the holder can work again or the task is dispatched anew. |
 | `budget_exhausted` | The AI proxy refused a request of the task because the task or one of its parents spent its [task budget](/docs/tasks#task-budget). The detail names the task with the limit, the spending and the limit. A resume fails with `budget_exhausted` while the limit is still spent: raise the limit or set `0` first. |
 
@@ -1722,22 +1732,28 @@ and files `0600`:
   runs/<run-id>/
     task.json            the snapshot the run received
     result.json          the result file, when the script wrote one
-    run.log              combined stdout and stderr, not redacted
+    run.log              combined stdout and stderr, unfiltered
+    run.state            locked recorder file with identity, PID and completion
+    run.stop             cancellation or shutdown request, when present
 ```
 
-Nightly retention deletes the rows of closed task trees, run records included.
-It does not yet remove `<base-dir>/tasks/<KEY>/`.
+Source files live under `<base-dir>/task-queues/<QUEUE>/sources/<name>/`,
+with the same layout except for `task.json`. Leave recorder files in place
+until completion commits. Each worker tracks the last 20 quiet directories
+per task or source that it records. Earlier workers' files can remain on disk.
+A late cancellation after the last poll can still count toward that limit.
 
-Files of a source live under `<base-dir>/task-queues/<QUEUE>/sources/<name>/`:
-`state/` and `runs/<run-id>/` with `result.json` and `run.log`, owner-only. Only
-the newest 20 quiet runs of a source keep their run directories, counted by the
-running worker; other run directories stay.
+Nightly retention keeps a whole task tree while any script run in it is
+`running`, including a cancelled task awaiting completion. After deleting an
+eligible tree the worker removes the task directories. This cleanup does
+not remove source directories.
 
 Events recorded on a workflow task: `workflow.transition_requested`,
 `workflow.transitioned`, `workflow.transition_rejected` (with the script's
 message), `workflow.transition_failed` (with the reason and log path),
-`workflow.script_run` (every run that ended, with its state, verdict, and exit
-code), `workflow.script_failed` (a failed watch run), `workflow.moved`,
+`workflow.script_run` (completed runs except quiet watches, with state,
+verdict and exit code), `workflow.script_failed` (a failed watch run),
+`workflow.moved`,
 `workflow.upgraded`, `workflow.dispatched` (see
 [The `workflow.dispatched` event](#the-workflowdispatched-event)),
 `workflow.cancelled`, `workflow.paused`, `workflow.resumed`, and `artifact.set`.
