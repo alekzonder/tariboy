@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-12-tasks-module-pr741-read-boundaries.md`](2026-12-12-tasks-module-pr741-read-boundaries.md).
+> [`2026-12-12-tasks-module-pr742-core-projections.md`](2026-12-12-tasks-module-pr742-core-projections.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -35,7 +35,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.1 is merged as [#388](https://github.com/alekzonder/tariboy/pull/388).
 - Tasks PR 7.2 is merged as [#389](https://github.com/alekzonder/tariboy/pull/389).
 - Tasks PR 7.3 is merged as [#390](https://github.com/alekzonder/tariboy/pull/390).
-- The PR 7.4.1 base is `e52ec185`, with 0 family imports, 1 core import and
+- Tasks PR 7.4.1 is merged as [#391](https://github.com/alekzonder/tariboy/pull/391).
+- The PR 7.4.2 base is `b400ac3a`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -210,12 +211,14 @@ Design and test each part against the preceding merge before moving on.
    rolling back. The process switch must preserve the state format, file
    roots, stop and disable behavior and recovery before new claims.
 4. **Core services.** Move one service boundary at a time.
-   - Follow the [PR 7.4.1 plan](2026-12-12-tasks-module-pr741-read-boundaries.md)
+   - Merged as #391 from the [PR 7.4.1 plan](2026-12-12-tasks-module-pr741-read-boundaries.md)
      and [design](../specs/2026-12-12-tasks-module-pr741-read-boundaries-design.md)
      for offline previews, a single registry snapshot per title batch and
      environment lookup outside the writer.
-   - In PR 7.4.2 keep the authenticated module API alive through the last
-     tool call and use it for agent and group projections.
+   - Follow the [PR 7.4.2 plan](2026-12-12-tasks-module-pr742-core-projections.md)
+     and [design](../specs/2026-12-12-tasks-module-pr742-core-projections-design.md)
+     to serve the authenticated module API through the last tool call
+     and use it for agent and group projections.
    - In PR 7.4.3 supply the prepared environment through a bounded call.
      Preserve script credentials, directory selection and cancellation.
    - In PR 7.4.4 move Goal audit, pass explicit file roots and keep
