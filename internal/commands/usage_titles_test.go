@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -120,6 +121,23 @@ func TestAgentUsageTitlesSkipOtherGroupsAndEmptyKeys(t *testing.T) {
 				t.Errorf("%s rows = %+v, want untagged", group, rows)
 			}
 		}
+	}
+
+	called := false
+	c.TaskServices.Call = func(_ context.Context, _, _ string, _, out any) error {
+		called = true
+		out.(*taskproto.TaskTitlesResponse).Titles = map[string]string{"USE-1": "partial result"}
+		return errors.New("invalid service result")
+	}
+	res, err := h(t, "agent.usage")(c, registry.Params{"name": "alice", "group_by": "task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("expected a title lookup")
+	}
+	if row := agentUsageRowsByKey(res.(AgentUsage).Rows)["USE-1"]; row == nil || row.Title != "USE-1" {
+		t.Fatalf("task row after title protocol error = %+v, want bare USE-1", row)
 	}
 }
 
