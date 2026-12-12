@@ -171,9 +171,10 @@ and [design](../specs/2026-12-12-tasks-module-pr6c3-embedded-registration-design
   with external modules disabled.
 - Remove the remaining core imports of Tasks types outside embedded registration.
 
-The target is **13 family imports, 1 core import and 0 SQL crossings**.
-The daemon still uses the embedded module for first-run customer discovery
-before registration.
+The boundary tests measured **13 family imports, 1 core import and 0 SQL
+crossings**. The remaining import from `internal/daemon` to
+`internal/modules/tasks` covers first-run customer discovery and embedded
+registration.
 
 ### 5. PR 7 — process, module database and handover
 
@@ -207,12 +208,10 @@ Expected boundary: **0 / 0 / 0**.
 | PR 6b | 19 | 11 | 0 |
 | PR 6c.1 | 19 | 11 | 0 |
 | PR 6c.2 (measured) | 18 | 6 | 0 |
-| PR 6c.3 | 13 | 1 | 0 |
+| PR 6c.3 (measured) | 13 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
-Remaining intermediate import targets are estimates from the code map and must be
-confirmed by the detailed plan and tests. The final targets and every SQL
-reduction are mandatory.
+The final targets and every SQL reduction are mandatory.
 
 ## Later programme stages
 

@@ -34,8 +34,11 @@ self-update. It sits beside `tariboyd` and gets no managed link in
 `make build-core` builds only the core: `tariboyd`, `tariboy`,
 `tariboy-shim` and `tariboy-mail`. A daemon without
 `tariboy-module-scripts` beside it runs without the `scripts` module, and its
-agents have no `tscripts`. `tariboyd` itself links no module code; the test
-`TestDaemonDoesNotLinkModules` in `cmd/tariboyd` checks that.
+agents have no `tscripts`. The one module that `tariboyd` links is
+[embedded Tasks](/docs/architecture/modules#embedded-modules). It runs in
+this build and with `--modules=off`, which prevents plugin and module
+processes from starting. `TestDaemonDoesNotLinkModules` in `cmd/tariboyd`
+rejects any other package under `internal/modules/`.
 
 At startup the daemon installs or refreshes the Telegram plugin and every
 `tariboy-module-*` core module from its sibling binaries; see

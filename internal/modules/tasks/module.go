@@ -1,9 +1,8 @@
 // Package tasksmodule is the Native Tasks module: the task operator commands,
 // the task event stream and the agent task actions served over the module
-// protocol 2. In this stage the module runs inside the
-// daemon process (an embedded module) and is handed the daemon's live task
-// service; that is why it may import internal/tasks, an exception the import
-// guard in internal/modkit lists until the module becomes a process.
+// protocol 2. Its embedded runtime builds the task service from internal/tasks
+// using the daemon's database pools. The import guard in internal/modkit
+// allows this dependency until the module becomes a separate process.
 package tasksmodule
 
 import (
