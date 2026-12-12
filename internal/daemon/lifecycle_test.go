@@ -205,29 +205,34 @@ func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
 	o := phaseOptions(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	o.HTTPAddr = "127.0.0.1:0"
 	o.beforeCustomerEvents = func(ctx context.Context) { <-ctx.Done() }
 	ready := false
 	o.Ready = func() { ready = true }
 	o.serveHook = func(name string, serve func() error) func() error {
-		if name == "ai-proxy" {
+		switch name {
+		case "web":
+			// Make both startup and cancellation visible to the first select.
+			code, body := unixCall(t, paths.New(o.BaseDir).Socket(), "GET", "/api/daemon/status", "")
+			if code != 200 || !strings.Contains(body, `"ok":true`) {
+				t.Errorf("status before cancellation = %d %s", code, body)
+			}
+			cancel()
+		case "ai-proxy":
 			t.Error("proxy started while registrations were pending")
 		}
 		return serve
 	}
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, o) }()
-	defer func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil || !ready {
-				t.Errorf("Run = %v, Ready = %t, want clean stop with Ready", err, ready)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("cancellation did not stop the daemon")
+	select {
+	case err := <-done:
+		if err != nil || !ready {
+			t.Errorf("Run = %v, Ready = %t, want clean stop with Ready", err, ready)
 		}
-	}()
-	waitAnswer(t, paths.New(o.BaseDir).Socket(), "GET", "/api/daemon/status", 200, `"ok":true`)
+	case <-time.After(20 * time.Second):
+		t.Fatal("cancellation did not stop the daemon")
+	}
 }
 
 // ServeWeb failing after the unix listener already serves takes the same path:
