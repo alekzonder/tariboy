@@ -60,6 +60,8 @@ const (
 	// and the focus key of an agent's running iteration. Core modules only:
 	// it relabels an iteration's AI spending.
 	PermIterationFocus = "iteration.focus"
+	// PermOperationsWrite allows a core module to create, log and finish its own workflow builds.
+	PermOperationsWrite = "operations.write"
 )
 
 // Agent fields a shipped module may declare in agent_fields and project through

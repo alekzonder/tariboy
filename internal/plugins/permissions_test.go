@@ -12,6 +12,12 @@ import (
 
 func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) {
 	t.Parallel()
+	operations := specModule(t)
+	operations.Mail.Senders, operations.LegacyTables, operations.AgentBins = nil, nil, nil
+	operations.Permissions = []string{modproto.PermOperationsWrite}
+	if err := operations.Validate(); err != nil {
+		t.Fatalf("manifest with operations.write invalid: %v", err)
+	}
 	tests := []struct {
 		name  string
 		m     Manifest
@@ -19,6 +25,7 @@ func TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules(t *testing.T) 
 	}{
 		{"agents.runtime", Manifest{Name: "x", Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRuntime}}, "agents.runtime"},
 		{"agents.fields", Manifest{Name: "x", Permissions: []string{modproto.PermAgentsFields}}, "agents.fields"},
+		{"operations.write", operations, "permission operations.write"},
 		{"agent_fields", Manifest{Name: "x", AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey}}, "agent_fields"},
 		{"legacy key prefixes", Manifest{Name: "x", Mail: MailCaps{LegacyKeyPrefixes: []string{"script-run:"}}}, "mail.legacy_key_prefixes"},
 		{"legacy tables", Manifest{Name: "x", LegacyTables: []string{"scripts"}}, "legacy_tables"},
