@@ -12,7 +12,6 @@
     "internal/tasks -> internal/store",
     "internal/tasks -> internal/tidy",
     "internal/workflowfile -> internal/imagefile",
-    "internal/workflowfile -> internal/safefs",
     "internal/workflowimage -> internal/portablearchive",
     "internal/workflowimage -> internal/refstore",
     "internal/workflowimage -> internal/rolefile",
@@ -27,7 +26,6 @@
     "internal/commands -> internal/tasks",
     "internal/commands -> internal/workflowfile",
     "internal/commands -> internal/workflowimage",
-    "internal/compose -> internal/workflowfile",
     "internal/compose -> internal/workflowimage",
     "internal/daemon -> internal/modules/tasks",
     "internal/daemon -> internal/taskgoal",
@@ -35,8 +33,7 @@
     "internal/daemon -> internal/tasks",
     "internal/daemon -> internal/workflowimage",
     "internal/daemon -> internal/workflowrun",
-    "internal/registry -> internal/tasks",
-    "internal/stores -> internal/workflowfile"
+    "internal/registry -> internal/tasks"
   ],
   "sql": []
 }

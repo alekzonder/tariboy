@@ -10,7 +10,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // sourceState is what a Store source gives at its current commit: the

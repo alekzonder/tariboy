@@ -80,6 +80,8 @@ var allowedForFamily = map[string]bool{
 	"internal/apischema":   true,
 	"internal/migrate":     true,
 	"internal/version":     true,
+
+	"internal/workflowproto/workflowfile": true,
 }
 
 // coreTables are the tables of core that family code must not name: the list
@@ -320,7 +322,16 @@ func familyImportEntries(t *testing.T, root string) []string {
 // cmd/tariboyd depends on, itself included.
 func reachablePackages(t *testing.T, root string) []string {
 	t.Helper()
-	cmd := exec.Command(goBinary(), "list", "-deps", "-f", "{{.ImportPath}}", "./cmd/tariboyd")
+	out := productionDeps(t, root, "cmd/tariboyd")
+	if !slices.Contains(out, "internal/daemon") {
+		t.Fatalf("go list -deps ./cmd/tariboyd found %d repository packages but missed internal/daemon", len(out))
+	}
+	return out
+}
+
+func productionDeps(t *testing.T, root, pkg string) []string {
+	t.Helper()
+	cmd := exec.Command(goBinary(), "list", "-deps", "-f", "{{.ImportPath}}", "./"+pkg)
 	cmd.Dir = root
 	raw, err := cmd.Output()
 	if err != nil {
@@ -328,7 +339,7 @@ func reachablePackages(t *testing.T, root string) []string {
 		if ee, ok := err.(*exec.ExitError); ok {
 			stderr = ee.Stderr
 		}
-		t.Fatalf("go list -deps ./cmd/tariboyd: %v\n%s", err, stderr)
+		t.Fatalf("go list -deps ./%s: %v\n%s", pkg, err, stderr)
 	}
 	var out []string
 	for _, line := range strings.Fields(string(raw)) {
@@ -336,11 +347,39 @@ func reachablePackages(t *testing.T, root string) []string {
 			out = append(out, rel)
 		}
 	}
-	out = sortedUnique(out)
-	if !slices.Contains(out, "cmd/tariboyd") || !slices.Contains(out, "internal/daemon") {
-		t.Fatalf("go list -deps ./cmd/tariboyd found %d repository packages and not both cmd/tariboyd and internal/daemon: the reachable set is wrong, and core_imports would pass with nothing to scan", len(out))
+	if !slices.Contains(out, pkg) {
+		t.Fatalf("go list -deps ./%s missed the requested package", pkg)
 	}
-	return out
+	return sortedUnique(out)
+}
+
+func forbiddenContractDependency(dep string) bool {
+	if isFamily(dep) {
+		return true
+	}
+	for _, dir := range []string{"internal/daemon", "internal/commands", "internal/registry", "internal/store"} {
+		if dep == dir || strings.HasPrefix(dep, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestContractDependencies(t *testing.T) {
+	t.Parallel()
+	for _, dep := range []string{"internal/tasks", "internal/modules/tasks/sub", "internal/store"} {
+		if !forbiddenContractDependency(dep) {
+			t.Errorf("guard missed synthetic dependency %s", dep)
+		}
+	}
+	root := repoRoot(t)
+	for _, pkg := range []string{"internal/taskproto", "internal/workflowproto/workflowfile"} {
+		for _, dep := range productionDeps(t, root, pkg) {
+			if forbiddenContractDependency(dep) {
+				t.Errorf("%s depends on %s", pkg, dep)
+			}
+		}
+	}
 }
 
 // goBinary returns the go tool of the GOROOT that "go test" exports (the
