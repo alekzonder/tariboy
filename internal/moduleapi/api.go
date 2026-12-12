@@ -252,7 +252,10 @@ func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if rt.permission == modproto.PermOperationsWrite {
 			// Even an early refusal can drain part of the body in net/http.
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(operationIOTimeout))
+			ctrl := http.NewResponseController(w)
+			deadline := time.Now().Add(operationIOTimeout)
+			_ = ctrl.SetReadDeadline(deadline)
+			_ = ctrl.SetWriteDeadline(deadline)
 		}
 		id, ok := a.authenticate(w, r, rt.permission)
 		if !ok {
