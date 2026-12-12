@@ -179,6 +179,17 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 func TestClientProjectionLists(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, reply string }{
+		{"missing ok", `{"result":[]}`},
+		{"failed", `{"ok":false,"result":[]}`},
+		{"wrong ok type", `{"ok":"true","result":[]}`},
+		{"mixed error", `{"ok":true,"result":[],"error":{}}`},
+		{"null error", `{"ok":true,"result":[],"ERROR":null}`},
+		{"duplicate ok", `{"ok":true,"result":[],"ok":true}`},
+		{"conflicting ok", `{"OK":false,"ok":true,"result":[]}`},
+		{"duplicate result", `{"ok":true,"result":[{"name":"a"}],"result":[]}`},
+		{"conflicting result", `{"ok":true,"result":null,"Result":[]}`},
+		{"trailing object", `{"ok":true,"result":[]}{}`},
+		{"trailing junk", `{"ok":true,"result":[]}!`},
 		{"missing result", `{"ok":true}`},
 		{"null result", `{"ok":true,"result":null}`},
 		{"null entry", `{"ok":true,"result":[{"name":"a"},null]}`},
@@ -200,6 +211,20 @@ func TestClientProjectionLists(t *testing.T) {
 				t.Errorf("Groups = %#v, %v, want nil and an error", got, err)
 			}
 		})
+	}
+}
+
+func TestClientProjectionListExtraFields(t *testing.T) {
+	t.Parallel()
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"result":[{"name":"a","future":{"error":true}}],"ok":true}`)
+	}))
+	client := NewClient(sock, "t")
+	if got, err := client.Agents(t.Context()); err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("Agents = %#v, %v", got, err)
+	}
+	if got, err := client.Groups(t.Context()); err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("Groups = %#v, %v", got, err)
 	}
 }
 
