@@ -54,9 +54,9 @@ type EventCursor interface {
 // second cursor lock or sequencer.
 //
 // A drain's context bounds only its wait: the preparation and application
-// run in a goroutine under the reader's lifetime (the context Run was
-// started with; context.Background() before Run starts), and a drain whose
-// context ends first returns while the application goes on under the lock.
+// run in a goroutine under the reader's lifetime. StartWorkers sets it
+// before launching workers. A standalone reader uses context.Background()
+// until Run starts. The application can outlive the caller's wait.
 // At most one application runs at a time; Run, before it returns, waits for
 // the one in flight.
 //
@@ -91,7 +91,7 @@ type IterationEvents struct {
 	// end with its context. lockOnce makes it.
 	lock     chan struct{}
 	lockOnce sync.Once
-	// life is the context Run was started with; nil before Run starts.
+	// life is the worker context set by StartWorkers or Run.
 	lifeMu sync.Mutex
 	life   context.Context
 	loaded bool
@@ -200,8 +200,12 @@ func signalAcquired(acquired chan struct{}) {
 	}
 }
 
-// lifetime is the context a drain's application runs under: the one Run was
-// started with, or context.Background() before Run starts.
+func (p *IterationEvents) setLifetime(ctx context.Context) {
+	p.lifeMu.Lock()
+	p.life = ctx
+	p.lifeMu.Unlock()
+}
+
 func (p *IterationEvents) lifetime() context.Context {
 	p.lifeMu.Lock()
 	defer p.lifeMu.Unlock()
@@ -218,9 +222,7 @@ func (p *IterationEvents) lifetime() context.Context {
 // afterwards but one a later drain starts, which ends at once on the ended
 // lifetime.
 func (p *IterationEvents) Run(ctx context.Context) error {
-	p.lifeMu.Lock()
-	p.life = ctx
-	p.lifeMu.Unlock()
+	p.setLifetime(ctx)
 	defer p.waitIdle()
 	load := func() (int64, error) {
 		if err := p.acquire(ctx); err != nil {

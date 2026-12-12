@@ -12,23 +12,22 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-type fakeGoalHooks struct{ calls []string }
-
-func (f *fakeGoalHooks) Signal() { f.calls = append(f.calls, "goal.signal") }
-
-func (f *fakeGoalHooks) IterationCompleted(agent, iterationID string) {
-	f.calls = append(f.calls, "goal.iteration:"+agent+":"+iterationID)
-}
-
 func TestGoalHooksAlsoWakeTheWorkflowDispatcher(t *testing.T) {
 	t.Parallel()
-	goal := &fakeGoalHooks{}
-	signal, iterationCompleted := withWorkflowDispatch(goal, func() { goal.calls = append(goal.calls, "dispatch") })
+	var calls []string
+	signal := withWorkflowDispatch(func() { calls = append(calls, "goal") }, func() { calls = append(calls, "dispatch") })
 	signal()
-	iterationCompleted("dev-1", "it-1")
-	want := []string{"goal.signal", "dispatch", "goal.iteration:dev-1:it-1", "dispatch"}
-	if strings.Join(goal.calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("calls = %v; want %v (goal first, so dispatch sees the cleared Goal)", goal.calls, want)
+	if strings.Join(calls, ",") != "goal,dispatch" {
+		t.Fatalf("calls = %v; want Goal signaled before dispatch", calls)
+	}
+}
+
+func waitForDispatcher(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for %s", what)
 	}
 }
 
@@ -64,14 +63,15 @@ func TestWorkflowDispatcherChecksHoldersAfterEachDispatch(t *testing.T) {
 	fake := &fakeDispatcher{calls: make(chan struct{}, 8), err: context.DeadlineExceeded}
 	signal := newWorkflowIngressSignal()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		runWorkflowDispatcher(ctx, fake, signal.C(), time.Hour, slog.New(slog.NewTextHandler(&logs, nil)))
 		close(done)
 	}()
-	<-fake.calls
+	waitForDispatcher(t, fake.calls, "startup dispatch")
 	signal.Signal()
-	<-fake.calls
+	waitForDispatcher(t, fake.calls, "signaled dispatch")
 	var order string
 	if !testutil.WaitFor(time.Second, func() bool {
 		fake.mu.Lock()
@@ -82,7 +82,7 @@ func TestWorkflowDispatcherChecksHoldersAfterEachDispatch(t *testing.T) {
 		t.Fatalf("order = %s", order)
 	}
 	cancel()
-	<-done
+	waitForDispatcher(t, done, "dispatcher shutdown")
 	if !strings.Contains(logs.String(), "workflow holders") {
 		t.Fatalf("holder check error was not logged: %s", logs.String())
 	}
@@ -94,28 +94,17 @@ func TestWorkflowDispatcherRunsAtStartupOnSignalAndPeriodicallyAndStops(t *testi
 	fake := &fakeDispatcher{calls: make(chan struct{}, 8), err: context.DeadlineExceeded}
 	signal := newWorkflowIngressSignal()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		runWorkflowDispatcher(ctx, fake, signal.C(), time.Hour, slog.New(slog.NewTextHandler(&logs, nil)))
 		close(done)
 	}()
-	wait := func(what string) {
-		t.Helper()
-		select {
-		case <-fake.calls:
-		case <-time.After(time.Second):
-			t.Fatalf("%s dispatch did not arrive", what)
-		}
-	}
-	wait("startup")
+	waitForDispatcher(t, fake.calls, "startup dispatch")
 	signal.Signal()
-	wait("signaled")
+	waitForDispatcher(t, fake.calls, "signaled dispatch")
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("dispatcher did not stop")
-	}
+	waitForDispatcher(t, done, "dispatcher shutdown")
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "workflow dispatch") {
 		t.Fatalf("dispatch error was not logged at warn: %s", logs.String())
 	}

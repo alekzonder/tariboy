@@ -165,7 +165,7 @@ sequenceDiagram
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then activate embedded Tasks
   D->>M: refresh shims and reconcile live iterations
-  D->>P: start installed plugins and modules, then install the bundled ones
+  D->>P: install bundled plugins, then start installed plugins and modules
   D->>D: refresh stale prices without blocking clients; run background workers
   D->>C: bind the API listener and optional HTTP/WS listener, then serve them
   D->>D: wait for queue addresses and budget limits, then serve proxy and report ready

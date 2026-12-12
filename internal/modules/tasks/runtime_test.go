@@ -147,7 +147,14 @@ func cancelRuntimeWorkers(t *testing.T, r *Runtime, ready <-chan struct{}) {
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Fatal("workers did not stop after cancellation")
+		t.Error("workers did not stop after cancellation")
+		// Release a stuck Goal completion before tearing down the store.
+		r.customerEvents.closeAdopted()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("workers still running after releasing adoption")
+		}
 	}
 }
 
@@ -178,6 +185,97 @@ func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 	case <-r.QueueAddressesSynced():
 		t.Fatal("registered before adoption")
 	default:
+	}
+}
+
+func boundWorkerRuntime(t *testing.T, st *store.Store, cfg RuntimeConfig) *Runtime {
+	t.Helper()
+	if err := agent.NewStore(st).Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := openTestRuntime(t, cfg)
+	mailSvc := mail.New(st, time.Now, storedir.New(st, cfg.CustomerLogin))
+	r.Bind(t.Context(), moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity()).(*modkit.Client))
+	return r
+}
+
+func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	cfg := runtimeTestConfig(t, st)
+	cfg.Hooks.BeforeIterationEvents = func(ctx context.Context) { <-ctx.Done() }
+	cfg.Hooks.BeforeCustomerEvents = cfg.Hooks.BeforeIterationEvents
+	r := boundWorkerRuntime(t, st, cfg)
+	agents := agent.NewStore(st)
+	a, err := agents.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.GoalEnabled = false
+	if err := agents.Update(a); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the projection drain can reach this completion before cancellation.
+	waiting := make(chan struct{})
+	var pending int64
+	prepare := r.iterationEvents.Prepare
+	r.iterationEvents.Prepare = func(ctx context.Context, e modproto.Event, generation uint64) (func() error, error) {
+		complete, err := prepare(ctx, e, generation)
+		if err != nil || e.Type != modproto.EventAgentConfigChanged {
+			return complete, err
+		}
+		return func() error {
+			pending = e.Seq
+			close(waiting)
+			return complete()
+		}, nil
+	}
+	cancelRuntimeWorkers(t, r, waiting)
+	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor >= pending {
+		t.Fatalf("iteration cursor = %d, %v; want before pending config event %d", cursor, err, pending)
+	}
+}
+
+func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
+	r.customerEvents.closeAdopted()
+	// Ignore a wake from seeding the default queue.
+	select {
+	case <-r.dispatch.C():
+	default:
+	}
+	commits := &goalProjectionLog{}
+	r.goalStore.SetProjectionSink(commits)
+	observed := false
+	r.cfg.Hooks.BeforeIterationCompleted = func(agent, iteration string) {
+		observed = true
+		if agent != "worker" || iteration != "it-1" || !slices.Equal(commits.agents, []string{"worker"}) {
+			t.Fatalf("completion for %s/%s after Goal commits %v", agent, iteration, commits.agents)
+		}
+		select {
+		case <-r.dispatch.C():
+			t.Fatal("dispatcher already woken before completion")
+		default:
+		}
+	}
+	event := modproto.Event{Type: modproto.EventIterationFinished, Agent: "worker", Data: map[string]any{"iteration": "it-1"}}
+	complete, err := r.iterationEvents.Prepare(t.Context(), event, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := complete(); err != nil {
+		t.Fatal(err)
+	}
+	if !observed {
+		t.Fatal("missing iteration completion")
+	}
+	select {
+	case <-r.dispatch.C():
+	default:
+		t.Fatal("completion did not wake dispatcher")
 	}
 }
 

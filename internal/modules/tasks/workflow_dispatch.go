@@ -30,22 +30,11 @@ type workflowDispatcher interface {
 
 const workflowDispatchInterval = time.Minute
 
-type goalHooks interface {
-	Signal()
-	IterationCompleted(agentName, iterationID string)
-}
-
-// withWorkflowDispatch wraps the goal reconciler's hooks so each also wakes the
-// workflow dispatcher, after the goal call: IterationCompleted reconciles
-// synchronously, so the dispatch pass then sees the agent's Goal cleared.
-func withWorkflowDispatch(goal goalHooks, dispatch func()) (signal func(), iterationCompleted func(string, string)) {
+func withWorkflowDispatch(signal, dispatch func()) func() {
 	return func() {
-			goal.Signal()
-			dispatch()
-		}, func(agentName, iterationID string) {
-			goal.IterationCompleted(agentName, iterationID)
-			dispatch()
-		}
+		signal()
+		dispatch()
+	}
 }
 
 // runWorkflowDispatcher assigns pool work to workflow tasks at startup, on each
