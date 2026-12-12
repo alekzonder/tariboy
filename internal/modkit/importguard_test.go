@@ -169,6 +169,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		"modernc.org/sqlite":                  true,
 		"github.com/coder/websocket":          true,
 		modulePath + "internal/tasks":         false,
+		"github.com/invopop/jsonschema":       false,
 		"github.com/spf13/cobra":              false,
 		"golang.org/x/sys/unix":               false,
 		modulePath + "internal/modkitx":       false,
