@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -229,14 +230,22 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 
 func decodeCoreError(resp *http.Response) error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	ce, _ := parseCoreError(resp.StatusCode, raw)
+	return ce
+}
+
+// The second result distinguishes an explicit failure envelope from a fallback error.
+func parseCoreError(status int, raw []byte) (*CoreError, bool) {
 	var env struct {
-		Error struct {
+		OK     json.RawMessage `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Error  struct {
 			Code    string         `json:"code"`
 			Message string         `json:"message"`
 			Details map[string]any `json:"details"`
 		} `json:"error"`
 	}
-	ce := &CoreError{Status: resp.StatusCode}
+	ce := &CoreError{Status: status}
 	if json.Unmarshal(raw, &env) == nil && env.Error.Code != "" {
 		ce.Code, ce.Msg, ce.Details = env.Error.Code, env.Error.Message, env.Error.Details
 		if seq, ok := env.Error.Details["first_seq"].(float64); ok {
@@ -245,7 +254,7 @@ func decodeCoreError(resp *http.Response) error {
 	} else {
 		ce.Msg = strings.TrimSpace(string(raw))
 	}
-	return ce
+	return ce, string(env.OK) == "false" && env.Result == nil && ce.Code != ""
 }
 
 // InboxFullLetter returns the dead letter a 409 inbox_full answer carries in
@@ -463,4 +472,122 @@ func (c *Client) AIUsageByLabel(ctx context.Context, q modproto.AIUsageQuery) ([
 	var out modproto.AIUsageByLabelResponse
 	err := c.do(ctx, callTimeout, http.MethodGet, "ai/usage/by-label?"+v.Encode(), nil, &out)
 	return out.Rows, err
+}
+
+type heldResponse struct {
+	ctx   context.Context
+	done  chan struct{}
+	close func() error
+}
+
+func (c *Client) openLease(ctx context.Context, path string, in, out any, validate func() error) (*heldResponse, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(callTimeout, cancel)
+	body, err := c.postLease(ctx, path, in)
+	var dec *json.Decoder
+	if err == nil {
+		dec = json.NewDecoder(body)
+		err = decodeLeaseReply(dec, out)
+		if err == nil {
+			err = validate()
+		}
+	}
+	// The deadline covers the first complete envelope only, even on a quiet build.
+	if !timer.Stop() {
+		err = &transportError{err: context.DeadlineExceeded}
+	} else if ctx.Err() != nil {
+		err = &transportError{err: ctx.Err()}
+	}
+	if err != nil {
+		cancel()
+		if body != nil {
+			body.Close()
+		}
+		return nil, err
+	}
+	lease := &heldResponse{
+		ctx:  ctx,
+		done: make(chan struct{}),
+		close: sync.OnceValue(func() error {
+			cancel()
+			return body.Close()
+		}),
+	}
+	go lease.monitor(io.MultiReader(dec.Buffered(), body))
+	return lease, nil
+}
+
+func (l *heldResponse) monitor(stream io.Reader) {
+	defer close(l.done)
+	defer l.close()
+	// The encoder may leave one newline. Any other byte, EOF or error ends the lease.
+	var b [1]byte
+	if _, err := io.ReadFull(stream, b[:]); err == nil && b[0] == '\n' {
+		_, _ = io.ReadFull(stream, b[:])
+	}
+}
+
+func (c *Client) leaseCall(ctx context.Context, path string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	body, err := c.postLease(ctx, path, in)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	dec := json.NewDecoder(body)
+	if err := decodeLeaseReply(dec, out); err != nil {
+		return err
+	}
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		if err == nil {
+			return errors.New("extra lease reply")
+		}
+		return &transportError{err: err}
+	}
+	if err := ctx.Err(); err != nil {
+		return &transportError{err: err}
+	}
+	return nil
+}
+
+func (c *Client) postLease(ctx context.Context, path string, in any) (io.ReadCloser, error) {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://core"+modproto.APIPrefix+path, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	// RoundTrip avoids redirect handling. A lost reply may already have committed.
+	resp, err := c.http.Transport.RoundTrip(req)
+	if err != nil {
+		return nil, &transportError{err: err}
+	}
+	if resp.StatusCode/100 != 2 {
+		defer resp.Body.Close()
+		if path == workflowSourcePath && resp.StatusCode == http.StatusConflict {
+			return nil, workflowSourceConflict(resp)
+		}
+		return nil, decodeCoreError(resp)
+	}
+	return resp.Body, nil
+}
+
+func decodeLeaseReply(dec *json.Decoder, out any) error {
+	var env struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	if err := dec.Decode(&env); err != nil {
+		return &transportError{err: fmt.Errorf("read answer: %w", err)}
+	}
+	if !env.OK || env.Error != nil || len(env.Result) == 0 {
+		return errors.New("invalid lease reply")
+	}
+	return json.Unmarshal(env.Result, out)
 }
