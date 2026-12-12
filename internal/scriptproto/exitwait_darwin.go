@@ -37,11 +37,19 @@ func WaitExit(pid int) {
 // sZomb is SZOMB of <sys/proc.h>: a process that exited and waits to be reaped.
 const sZomb = 5
 
+// Exited checks whether the child pid has exited, without waiting or reaping.
+func Exited(pid int) (bool, error) {
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return false, err
+	}
+	return info.Proc.P_pid != int32(pid) || info.Proc.P_stat == sZomb, nil
+}
+
 // pollExit waits for the child to become a zombie, for when kqueue fails.
 func pollExit(pid int) {
 	for {
-		info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-		if err != nil || info.Proc.P_pid != int32(pid) || info.Proc.P_stat == sZomb {
+		if exited, err := Exited(pid); err != nil || exited {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

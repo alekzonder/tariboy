@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -228,6 +229,43 @@ func TestExecuteExitBeforeTheTimeoutSignalIsJudgedByItsCode(t *testing.T) {
 			}
 			requireExit(t, r, 0)
 		})
+	}
+}
+
+func TestExecuteExitBeforeObserverPublishes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, `sleep 30 & echo $! > "$FIXTURE_DIR/child.pid"; exit 112`)
+	e := execution{spec: f.spec(tasks.RunKindCheck)}
+	cmd := exec.Command(f.script)
+	cmd.Env = e.spec.Env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := &process{pid: cmd.Process.Pid, exited: make(chan struct{})}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = syscall.Kill(-p.pid, syscall.SIGKILL)
+			_ = cmd.Wait()
+		}
+	})
+	// The leader has exited but the observer has yet to publish it. A
+	// descendant can still receive a group signal and make kill succeed.
+	scriptproto.WaitExit(p.pid)
+	child := readPID(t, filepath.Join(f.dir, "child.pid"))
+	if err := syscall.Kill(child, 0); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(workflowShutdown)
+	killed := p.signal(syscall.SIGTERM)
+	close(p.exited)
+	e.reap(cmd, p)
+	requireGone(t, child)
+	r := e.judge(ctx, cmd, killed)
+	requireExit(t, r, 112)
+	if killed || r.Interrupted || r.Verdict.Kind != tasks.VerdictReject {
+		t.Fatalf("stop after exit replaced rejection: %+v", r)
 	}
 }
 

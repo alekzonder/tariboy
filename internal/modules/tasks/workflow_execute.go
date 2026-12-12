@@ -318,7 +318,14 @@ func (p *process) signal(sig syscall.Signal) bool {
 	if p.done {
 		return false
 	}
-	err := syscall.Kill(-p.pid, sig)
+	// A surviving descendant can accept a group signal before the exit
+	// observer publishes the leader's exit.
+	exited, err := scriptproto.Exited(p.pid)
+	if exited {
+		return false
+	}
+	modkit.WarnCleanup(nil, "check script exit", err, "pid", p.pid)
+	err = syscall.Kill(-p.pid, sig)
 	modkit.WarnCleanup(nil, "signal script group", err, "pid", p.pid, "signal", sig.String())
 	return err == nil
 }
