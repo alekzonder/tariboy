@@ -25,27 +25,31 @@ const killGrace = 2 * time.Second
 
 // Spec describes one run of one workflow script.
 type Spec struct {
-	RunID      string
-	Kind       tasks.RunKind
-	ScriptPath string // absolute path inside the unpacked image
-	Cwd        string
-	Env        []string // complete environment, protocol entries included
-	Timeout    time.Duration
-	RunDir     string // <base>/tasks/<KEY>/runs/<run-id>, or the run directory of a source
-	TaskDir    string // <base>/tasks/<KEY>/state, or the state directory of a source
-	Snapshot   []byte // written to RunDir/task.json
-	Declared   Declared
-	OnStart    func(pid int) // called once the process has a PID
+	BaseDir       string // selected root for RunDir and TaskDir
+	RunID         string
+	Kind          tasks.RunKind
+	ScriptPath    string // absolute path inside the unpacked image
+	Cwd           string
+	Env           []string // complete environment, protocol entries included
+	Timeout       time.Duration
+	RunDir        string // <base>/tasks/<KEY>/runs/<run-id>, or the run directory of a source
+	TaskDir       string // <base>/tasks/<KEY>/state, or the state directory of a source
+	Snapshot      []byte // written to RunDir/task.json
+	Declared      Declared
+	OnStart       func(pid int) // called once the process has a PID
+	snapshotReady bool          // task.json was written and checked during recorder launch
+	pollStop      func()        // recorder checks for a stop before starting and while running
 }
 
 // Result is what one run produced.
 type Result struct {
-	Verdict  Verdict
-	ExitCode *int
-	TimedOut bool
-	LogPath  string
-	Started  time.Time
-	Finished time.Time
+	Verdict     Verdict
+	ExitCode    *int
+	TimedOut    bool
+	Interrupted bool
+	LogPath     string
+	Started     time.Time
+	Finished    time.Time
 }
 
 // Execute prepares the directories and task.json, runs the script in its own
@@ -61,7 +65,7 @@ func Execute(ctx context.Context, spec Spec) Result {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	runCtx, cancelRun := context.WithTimeout(ctx, timeout)
+	runCtx, cancelRun := context.WithTimeoutCause(ctx, timeout, errScriptTimeout)
 	defer cancelRun()
 
 	devNull, err := os.Open(os.DevNull)
@@ -82,7 +86,7 @@ func Execute(ctx context.Context, spec Spec) Result {
 	killed := awaitProcessExit(runCtx, proc)
 	e.reap(cmd, proc)
 	modkit.WarnCleanup(nil, "cleanup: close", e.logFile.Close())
-	return e.judge(ctx, runCtx, cmd, killed)
+	return e.judge(runCtx, cmd, killed)
 }
 
 // execution is the state of one Execute call: the result so far and, once it
@@ -125,7 +129,11 @@ func (e *execution) prepare(ctx context.Context) error {
 	if err := e.checkRunnable(); err != nil {
 		return err
 	}
+	if e.spec.pollStop != nil {
+		e.spec.pollStop()
+	}
 	if ctx.Err() != nil {
+		e.res.Interrupted = context.Cause(ctx) == workflowShutdown
 		return errors.New("the run was cancelled before it started")
 	}
 	return nil
@@ -135,7 +143,7 @@ func (e *execution) prepare(ctx context.Context) error {
 func (e *execution) openLog() error {
 	spec := e.spec
 	for _, dir := range []string{spec.RunDir, spec.TaskDir} {
-		if err := ownerDir(dir); err != nil {
+		if err := workflowDir(spec.BaseDir, dir, true); err != nil {
 			return fmt.Errorf("cannot create directory %s: %v", dir, err)
 		}
 	}
@@ -158,7 +166,7 @@ func (e *execution) openLog() error {
 // writeInputs writes the task snapshot and removes any stale result file.
 func (e *execution) writeInputs() error {
 	// A source run has no task, so it has no snapshot.
-	if e.spec.Kind != tasks.RunKindSource {
+	if e.spec.Kind != tasks.RunKindSource && !e.spec.snapshotReady {
 		taskFile := filepath.Join(e.spec.RunDir, "task.json")
 		if err := writeOwnerFile(taskFile, e.spec.Snapshot); err != nil {
 			return fmt.Errorf("cannot write %s: %v", taskFile, err)
@@ -250,17 +258,21 @@ func awaitProcessExit(runCtx context.Context, proc *process) (killed bool) {
 	return killed
 }
 
+var errScriptTimeout = errors.New("script timeout")
+
 // judge turns a reaped script into the result of the run.
-func (e *execution) judge(ctx, runCtx context.Context, cmd *exec.Cmd, killed bool) Result {
+func (e *execution) judge(runCtx context.Context, cmd *exec.Cmd, killed bool) Result {
 	if st := cmd.ProcessState; st != nil && st.Exited() {
 		code := st.ExitCode()
 		e.res.ExitCode = &code
 	}
-	if killed && ctx.Err() != nil {
+	// The run context retains the first cause even during TERM grace.
+	e.res.TimedOut = killed && context.Cause(runCtx) == errScriptTimeout
+	if killed && !e.res.TimedOut {
+		e.res.Interrupted = context.Cause(runCtx) == workflowShutdown
 		e.res.Verdict = failure("the run was cancelled")
 		return e.res
 	}
-	e.res.TimedOut = killed && errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	var raw []byte
 	var resultErr error
 	if !e.res.TimedOut {
@@ -306,8 +318,9 @@ func (p *process) signal(sig syscall.Signal) bool {
 	if p.done {
 		return false
 	}
-	modkit.WarnCleanup(nil, "signal script group", syscall.Kill(-p.pid, sig), "pid", p.pid, "signal", sig.String())
-	return true
+	err := syscall.Kill(-p.pid, sig)
+	modkit.WarnCleanup(nil, "signal script group", err, "pid", p.pid, "signal", sig.String())
+	return err == nil
 }
 
 // callOnStart runs onStart and reports false when it panicked.
@@ -322,14 +335,6 @@ func callOnStart(onStart func(int), pid int) (ok bool) {
 	}()
 	onStart(pid)
 	return true
-}
-
-// ownerDir creates dir, and narrows it to 0700 if it already existed.
-func ownerDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return os.Chmod(dir, 0o700)
 }
 
 // writeOwnerFile writes data to path with mode 0600, never through a symlink.

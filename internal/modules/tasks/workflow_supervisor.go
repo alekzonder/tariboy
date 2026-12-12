@@ -342,7 +342,7 @@ func (w *worker) start(ctx context.Context, job tasks.RunJob) {
 		defer cancel()
 		if reason == "" {
 			for _, dir := range []string{spec.TaskDir, spec.RunDir} {
-				if err := ownerDir(dir); err != nil {
+				if err := workflowDir(spec.BaseDir, dir, true); err != nil {
 					reason = fmt.Sprintf("cannot create directory %s: %v", dir, err)
 					break
 				}
@@ -583,7 +583,7 @@ func (w *worker) prepare(job tasks.RunJob) (Spec, string) {
 		env = append(env, defaultPath)
 	}
 	return Spec{
-		RunID: strconv.FormatInt(run.ID, 10), Kind: run.Kind, ScriptPath: scriptPath, Cwd: cwd, Env: env,
+		BaseDir: base, RunID: strconv.FormatInt(run.ID, 10), Kind: run.Kind, ScriptPath: scriptPath, Cwd: cwd, Env: env,
 		Timeout: job.Timeout, RunDir: runDir, TaskDir: stateDir, Snapshot: job.Snapshot,
 		Declared: Declared{Outcomes: job.Outcomes, Artifacts: job.Artifacts},
 	}, ""
