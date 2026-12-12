@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -142,13 +144,15 @@ func TestActivateRejectsQueryTokenArgument(t *testing.T) {
 
 func TestDeadBackendAnswers503(t *testing.T) {
 	t.Parallel()
-	hs := newHarness(t)
-	hs.activate(t, testManifest("mod"))
-	delete(hs.modules, "mod") // the process is gone
-	for _, req := range [][2]string{{"GET", "/api/mod/bob/items"}, {"GET", "/api/mod/bob/download"}} {
-		rr := hs.do(req[0], req[1], "", nil)
-		if rr.Code != http.StatusServiceUnavailable || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
-			t.Errorf("%s %s = %d %s, want 503 module_unavailable", req[0], req[1], rr.Code, rr.Body)
+	for _, m := range []plugins.Manifest{testManifest("mod"), deadlineManifest()} {
+		hs := newHarness(t)
+		hs.activate(t, m)
+		delete(hs.modules, "mod") // the process is gone
+		for _, req := range [][2]string{{"GET", "/api/mod/bob/items"}, {"GET", "/api/mod/bob/download"}} {
+			rr := hs.do(req[0], req[1], "", nil)
+			if rr.Code != http.StatusServiceUnavailable || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+				t.Errorf("%s %s = %d %s, want 503 module_unavailable", req[0], req[1], rr.Code, rr.Body)
+			}
 		}
 	}
 }
@@ -389,4 +393,199 @@ func paths(cmds []registry.Command) []string {
 		out = append(out, c.Path)
 	}
 	return out
+}
+
+func deadlineManifest() plugins.Manifest {
+	m := testManifest("mod")
+	m.Permissions = []string{modproto.PermOperationsWrite}
+	add := &m.API.Commands[1]
+	add.Args = append(add.Args, modproto.Arg{Name: "wait", Type: modproto.ArgBool})
+	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "POST", Path: "/api/mod/upload"})
+	m.OperatorDeadlines = map[string]modproto.OperatorDeadline{
+		"GET /api/mod/{name}/items":    modproto.DeadlineCaller,
+		"POST /api/mod/items":          modproto.DeadlineWait,
+		"GET /api/mod/{name}/download": modproto.DeadlineCaller,
+		"POST /api/mod/upload":         modproto.DeadlineCaller,
+	}
+	return m
+}
+
+const slowAnswer = 35 * time.Second
+
+type slowBody struct {
+	ctx             context.Context
+	started, closed bool
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if !b.started {
+		b.started = true
+		return copy(p, "start"), nil
+	}
+	select {
+	case <-b.ctx.Done():
+		return 0, b.ctx.Err()
+	case <-time.After(slowAnswer):
+		return copy(p, "end"), io.EOF
+	}
+}
+
+func (b *slowBody) Close() error { b.closed = true; return nil }
+
+type slowBackend struct {
+	slowHeaders bool
+	called      bool
+	body        *slowBody
+}
+
+func (b *slowBackend) Do(_ string, r *http.Request) (*http.Response, error) {
+	b.called = true
+	if r.Body != nil {
+		defer r.Body.Close()
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			return nil, err
+		}
+	}
+	body := &slowBody{ctx: r.Context()}
+	var response io.ReadCloser = body
+	if b.slowHeaders {
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(slowAnswer):
+		}
+		response = io.NopCloser(strings.NewReader("startend"))
+	} else {
+		b.body = body
+	}
+	return &http.Response{StatusCode: 202, Header: http.Header{"Content-Type": {"application/x-module"}}, Body: response}, nil
+}
+
+func TestOperatorDeadlines(t *testing.T) {
+	t.Parallel()
+	const wait = `{"count":1,"wait":true}`
+	const add = "POST /api/mod/items"
+	const list = "GET /api/mod/bob/items"
+	const download = "GET /api/mod/bob/download"
+	const raw = "GET /api/mod/{name}/download"
+	for _, tc := range []struct {
+		name, request, body string
+		change              func(*plugins.Manifest)
+		want                int
+	}{
+		{"caller", list, "", nil, 202},
+		{"wait", add, wait, nil, 202},
+		{"bound wait", add, `{"count":1,"wait":"true"}`, nil, 202},
+		{"missing wait", add, `{"count":1}`, nil, 503},
+		{"false wait", add, `{"count":1,"wait":false}`, nil, 503},
+		{"bad wait", add, `{"count":1,"wait":"later"}`, nil, 400},
+		{"no permission", add, wait, func(m *plugins.Manifest) { m.Permissions = nil }, 503},
+		{"undeclared", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args = m.API.Commands[1].Args[:1] }, 503},
+		{"string", add, `{"count":1,"wait":"true"}`, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Type = modproto.ArgString }, 503},
+		{"unknown", add, wait, func(m *plugins.Manifest) { m.OperatorDeadlines[add] = "other" }, 503},
+		{"ordinary command body", add, wait, func(m *plugins.Manifest) { delete(m.OperatorDeadlines, add) }, 503},
+		{"staging", download, "", nil, 202},
+		{"stream", download, "", func(m *plugins.Manifest) { m.API.RawRoutes[0].Stream = true }, 503},
+		{"ordinary raw headers", download, "", func(m *plugins.Manifest) { delete(m.OperatorDeadlines, raw) }, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				m := deadlineManifest()
+				if tc.change != nil {
+					tc.change(&m)
+				}
+				hs := newHarness(t)
+				hs.activate(t, m)
+				checkSlowRequest(t, hs, tc.request, tc.body, tc.request == download, tc.want)
+			})
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t)
+		hs.activate(t, testManifest("mod"))
+		checkSlowRequest(t, hs, download, "", false, 202)
+		hs.activate(t, deadlineManifest())
+		hs.gw.backend = &slowBackend{slowHeaders: true}
+		req := httptest.NewRequest("POST", "/api/mod/upload", &slowBody{ctx: t.Context()})
+		rr := httptest.NewRecorder()
+		start := time.Now()
+		hs.h.ServeHTTP(rr, req)
+		if rr.Code != 202 || rr.Body.String() != "startend" || time.Since(start) != 2*slowAnswer {
+			t.Fatalf("upload = %d %s after %s", rr.Code, rr.Body, time.Since(start))
+		}
+
+		for _, path := range []string{"/api/mod/bob/items", "/api/mod/bob/download"} {
+			backend := &slowBackend{}
+			hs.gw.backend = backend
+			ctx, cancel := context.WithCancel(t.Context())
+			time.AfterFunc(time.Second, cancel)
+			start = time.Now()
+			hs.h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", path, nil))
+			if time.Since(start) != time.Second || backend.body == nil || !backend.body.closed || backend.body.ctx.Err() != context.Canceled {
+				t.Fatalf("%s cancel after %s: body %+v", path, time.Since(start), backend.body)
+			}
+		}
+	})
+}
+
+func checkSlowRequest(t *testing.T, hs *harness, request, body string, headers bool, want int) {
+	t.Helper()
+	backend := &slowBackend{slowHeaders: headers}
+	hs.gw.backend = backend
+	method, path, _ := strings.Cut(request, " ")
+	start := time.Now()
+	rr := hs.do(method, path, body, nil)
+	elapsed := time.Since(start)
+	if rr.Code != want || (backend.body != nil && !backend.body.closed) {
+		t.Fatalf("%s = %d %s after %s, body %+v", request, rr.Code, rr.Body, elapsed, backend.body)
+	}
+	switch want {
+	case 400:
+		if backend.called {
+			t.Fatal("invalid wait dispatched")
+		}
+	case 503:
+		if elapsed != DefaultCommandTimeout || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+			t.Fatalf("timeout after %s: %s", elapsed, rr.Body)
+		}
+	case 202:
+		if elapsed != slowAnswer || rr.Body.String() != "startend" || rr.Header().Get("Content-Type") != "application/x-module" {
+			t.Fatalf("answer after %s: %q %s", elapsed, rr.Header(), rr.Body)
+		}
+	}
+}
+
+func TestOperatorDeadlinesAreHostOnly(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m := deadlineManifest()
+		raw, err := json.Marshal(m)
+		must(t, err)
+		if bytes.Contains(raw, []byte("OperatorDeadlines")) || bytes.Contains(raw, []byte("operator_deadlines")) {
+			t.Fatal("host policy serialized")
+		}
+		policy, err := json.Marshal(m.OperatorDeadlines)
+		must(t, err)
+		for _, key := range []string{"", "OperatorDeadlines", "operator_deadlines"} {
+			input := raw
+			if key != "" {
+				input = []byte(`{"` + key + `":` + string(policy) + `,` + string(raw[1:]))
+			}
+			parsed, err := plugins.ParseManifest(input)
+			must(t, err)
+			if parsed.OperatorDeadlines != nil {
+				t.Fatalf("%q accepted", key)
+			}
+			hs := newHarness(t)
+			m := deadlineManifest()
+			hs.activate(t, m)
+			clear(m.OperatorDeadlines)
+			hs.activate(t, testManifest("other")) // Force another table rebuild.
+			checkSlowRequest(t, hs, "POST /api/mod/items", `{"count":1,"wait":true}`, false, 202)
+			hs.activate(t, parsed)
+			checkSlowRequest(t, hs, "POST /api/mod/items", `{"count":1,"wait":true}`, false, 503)
+			checkSlowRequest(t, hs, "GET /api/mod/bob/download", "", true, 503)
+		}
+	})
 }

@@ -91,15 +91,19 @@ func withoutQueryToken(r *http.Request) *http.Request {
 }
 
 // backendTransport adapts a Backend to the reverse proxy of one module. The
-// response headers must arrive within timeout; the body then streams without
-// a limit.
+// response headers normally must arrive within timeout; the body then streams
+// without a limit.
 type backendTransport struct {
-	backend Backend
-	module  string
-	timeout time.Duration
+	backend        Backend
+	module         string
+	timeout        time.Duration
+	callerDeadline bool
 }
 
 func (t backendTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.callerDeadline {
+		return t.backend.Do(t.module, r)
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	timer := time.AfterFunc(t.timeout, cancel)
 	resp, err := t.backend.Do(t.module, r.WithContext(ctx))

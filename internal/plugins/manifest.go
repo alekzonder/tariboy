@@ -134,6 +134,9 @@ type Manifest struct {
 	// plugin, not hardcoded in the daemon's builtin capability table.
 	Prompt string `json:"prompt,omitempty"`
 
+	// OperatorDeadlines is set by the host for exact METHOD /path patterns.
+	OperatorDeadlines map[string]modproto.OperatorDeadline `json:"-"`
+
 	// The fields below belong to protocol 2 (modproto.Manifest) and are
 	// rejected in a protocol 1 manifest. Their JSON names equal modproto's.
 	Requires     modproto.Requires    `json:"requires,omitzero"`
