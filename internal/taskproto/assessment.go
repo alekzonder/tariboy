@@ -1,9 +1,7 @@
 package taskproto
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 )
 
@@ -39,9 +37,7 @@ func (r *AssessmentSubjectResponse) UnmarshalJSON(data []byte) error {
 		WorkflowVersion *string `json:"workflow_version"`
 		Linked          *bool   `json:"linked"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&wire); err != nil {
+	if err := decodeRecord(data, &wire); err != nil {
 		return err
 	}
 	if wire.Found == nil || wire.TaskKey == nil || wire.WorkflowDigest == nil || wire.WorkflowVersion == nil || wire.Linked == nil {

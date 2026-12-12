@@ -80,6 +80,8 @@ func TestMetricsTaskCommand(t *testing.T) {
 
 func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
 	t.Parallel()
+	const fields = `"title":"","status":"open","customer":"","workflow_digest":"","started_at":"","completed_at":"","customer_questions":0,`
+	const task = `{` + fields + `"id":1,"key":"DEV-1","aliases":[],"visits":[],"changes":[]}`
 	for _, tt := range []struct {
 		name, body string
 		status     int
@@ -91,15 +93,15 @@ func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
 		{"missing tasks", `{"ok":true,"result":{"workflows":[]}}`, 500, "internal"},
 		{"null tasks", `{"ok":true,"result":{"tasks":null,"workflows":[]}}`, 500, "internal"},
 		{"missing workflows", `{"ok":true,"result":{"tasks":[]}}`, 500, "internal"},
-		{"multiple tasks", `{"ok":true,"result":{"tasks":[{},{}],"workflows":[]}}`, 500, "internal"},
+		{"multiple tasks", `{"ok":true,"result":{"tasks":[` + task + `,` + task + `],"workflows":[]}}`, 500, "internal"},
 		{"empty task", `{"ok":true,"result":{"tasks":[{}],"workflows":[]}}`, 500, "internal"},
 		{"null task", `{"ok":true,"result":{"tasks":[null],"workflows":[]}}`, 500, "internal"},
-		{"missing task id", `{"ok":true,"result":{"tasks":[{"key":"DEV-1","aliases":[],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
-		{"missing task key", `{"ok":true,"result":{"tasks":[{"id":1,"aliases":["DEV-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
-		{"missing aliases", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
-		{"null visits", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","aliases":[],"visits":null,"changes":[]}],"workflows":[]}}`, 500, "internal"},
-		{"missing changes", `{"ok":true,"result":{"tasks":[{"id":1,"key":"DEV-1","aliases":[],"visits":[]}],"workflows":[]}}`, 500, "internal"},
-		{"unrelated task", `{"ok":true,"result":{"tasks":[{"id":2,"key":"DEV-2","aliases":["Dev-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing task id", `{"ok":true,"result":{"tasks":[{` + fields + `"key":"DEV-1","aliases":[],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing task key", `{"ok":true,"result":{"tasks":[{` + fields + `"id":1,"aliases":["DEV-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing aliases", `{"ok":true,"result":{"tasks":[{` + fields + `"id":1,"key":"DEV-1","visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"null visits", `{"ok":true,"result":{"tasks":[{` + fields + `"id":1,"key":"DEV-1","aliases":[],"visits":null,"changes":[]}],"workflows":[]}}`, 500, "internal"},
+		{"missing changes", `{"ok":true,"result":{"tasks":[{` + fields + `"id":1,"key":"DEV-1","aliases":[],"visits":[]}],"workflows":[]}}`, 500, "internal"},
+		{"unrelated task", `{"ok":true,"result":{"tasks":[{` + fields + `"id":2,"key":"DEV-2","aliases":["Dev-1"],"visits":[],"changes":[]}],"workflows":[]}}`, 500, "internal"},
 		{"empty snapshot", `{"ok":true,"result":{"tasks":[],"workflows":[]}}`, 404, "not_found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,6 +153,46 @@ type metricsServiceBackend func() *http.Response
 
 func (backend metricsServiceBackend) Do(string, *http.Request) (*http.Response, error) {
 	return backend(), nil
+}
+
+func TestMetricsCommandsRejectIncompleteSnapshots(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, result string }{
+		{"null workflow", `{"tasks":[],"workflows":[null]}`},
+		{"incomplete task", `{"tasks":[{"id":1,"key":"DEV-1","aliases":[],"visits":[],"changes":[]}],"workflows":[]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, _, _ := ctxWithStore(t)
+			c.Log = slog.New(slog.DiscardHandler)
+			m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
+			gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"ok":true,"result":%s}`, tt.result)
+			}))
+			// Count every connection returned to the pool after snapshot B.
+			db := c.Store.Reader()
+			db.SetMaxIdleConns(0)
+			var closed int64
+			c.TaskServices = taskproto.Services{Call: func(ctx context.Context, module, name string, in, out any) error {
+				err := gw.CallService(ctx, module, name, in, out)
+				closed = db.Stats().MaxIdleClosed
+				return err
+			}}
+			handler := api.NewServer(testRegistry(), c).Handler()
+			for _, path := range []string{"/api/metrics/tasks/DEV-1", "/api/metrics"} {
+				closed = -1
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				_, err := decodeTaskAnswer(t, path, rec)
+				if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != 500 || code != "internal" {
+					t.Errorf("%s: got %d %v, want 500 internal", path, status, err)
+				}
+				if got := db.Stats().MaxIdleClosed; got != closed {
+					t.Errorf("%s: core reads after failed snapshot, closed connections %d → %d", path, closed, got)
+				}
+			}
+		})
+	}
 }
 
 func TestMetricsServerReportSnapshotFailures(t *testing.T) {

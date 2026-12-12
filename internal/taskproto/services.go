@@ -2,7 +2,9 @@
 package taskproto
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -52,4 +54,10 @@ func (s Services) TaskTitles(ctx context.Context, req TaskTitlesRequest) (TaskTi
 	var out TaskTitlesResponse
 	err := s.call(ctx, TaskTitlesService, req, &out)
 	return out, err
+}
+
+func decodeRecord(data []byte, out any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(out)
 }
