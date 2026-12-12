@@ -186,7 +186,7 @@ func TestServeWaitsForPrimaryAPIWithRegistrationsDone(t *testing.T) {
 				var servers shutdownStack
 				defer servers.run(proc.log, nil)
 				done := make(chan error, 1)
-				go func() { done <- serve(ctx, o, proc, c, px, pl, mg, synced, &servers) }()
+				go func() { done <- serve(ctx, o, proc, c, px, pl, mg, synced, make(chan error, 3), &servers) }()
 				synctest.Wait()
 				var want error
 				if outcome == "cancel" {

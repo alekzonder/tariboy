@@ -21,13 +21,13 @@ func DispatchWorkflowRecorder() { tasksmodule.DispatchWorkflowRecorder() }
 // operator plugin of the same name never starts), serves it on its socket and
 // activates its routes in the gateway once the socket listens. It runs after
 // the API server exists, because the gateway asks the server which routes are
-// taken, and before the listeners bind, so no request finds the task routes
+// taken, and before the operator listeners bind, so no request finds the task routes
 // missing. It runs with modules off too: tasks are part of the core.
 //
 // The returned stop withdraws the module, revokes its token, ends the server
 // and waits for it. An error is a daemon start error; what was started is
 // stopped first.
-func startTasksModule(ctx context.Context, proc *process, tk *taskParts, pl *pluginParts) (stop func(), err error) {
+func startTasksModule(ctx context.Context, proc *process, tk *taskParts, pl *pluginParts, coreSocket string) (stop func(), err error) {
 	m := tk.module
 	manifest, err := plugins.ManifestOf(m.FullManifest())
 	if err != nil {
@@ -38,8 +38,9 @@ func startTasksModule(ctx context.Context, proc *process, tk *taskParts, pl *plu
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
+	env.DaemonSocket = coreSocket
 	// The module outlives the daemon context: stop ends it, after the
-	// listeners have closed.
+	// operator and agent listeners have closed.
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	tk.runtime.Bind(sctx, modkit.NewClient(env.DaemonSocket, env.Token))
 	listening := make(chan struct{})
