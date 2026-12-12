@@ -5,7 +5,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/portablearchive"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
 )
 
@@ -33,19 +32,7 @@ func writeArchive(w io.Writer, root string, files []FileEntry, meta archiveMetad
 	if err != nil {
 		return err
 	}
-	return writePortable(w, root, files, workflowarchive.Kind, raw)
-}
-
-func writePortable(w io.Writer, root string, files []FileEntry, kind string, meta json.RawMessage) error {
-	list := make([]portablearchive.File, len(files))
-	paths := make([]string, len(files))
-	for i, f := range files {
-		list[i] = portablearchive.File{Path: f.Path, SHA256: f.SHA256, Size: f.Size}
-		paths[i] = f.Path
-	}
-	return portablearchive.Write(w, root, portablearchive.Manifest{
-		Format: "tariboy-portable", Version: 1, Kind: kind, Files: list, Metadata: meta,
-	}, paths)
+	return workflowarchive.WritePortable(w, root, files, workflowarchive.Kind, raw)
 }
 
 // Import stages an archive written by Export under stagingRoot and publishes

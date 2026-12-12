@@ -149,7 +149,7 @@ func TestImportRefusesOtherArchives(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	raw, _ := json.Marshal(archiveMetadata{Name: m.Name, Version: m.Version, Digest: m.Digest})
-	if err := writePortable(&buf, src.Store.ContentDir(m.Name, m.Digest), m.Files, "image-artifact", raw); err != nil {
+	if err := workflowarchive.WritePortable(&buf, src.Store.ContentDir(m.Name, m.Digest), m.Files, "image-artifact", raw); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := importArchive(dst, buf.Bytes(), staging); !errors.Is(err, ErrBadArchive) {
@@ -215,7 +215,7 @@ func TestVerifyArchiveParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := writePortable(&buf, src.Dir, append(m.Files, extra...), kind, raw); err != nil {
+		if err := workflowarchive.WritePortable(&buf, src.Dir, append(m.Files, extra...), kind, raw); err != nil {
 			t.Fatal(err)
 		}
 		return buf.Bytes()

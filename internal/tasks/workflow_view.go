@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // OutcomeView is one transition of the current status as the task shows it.

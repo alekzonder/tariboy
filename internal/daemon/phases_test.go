@@ -18,8 +18,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // phaseOptions are daemon options for a phase test rooted in a seeded base.

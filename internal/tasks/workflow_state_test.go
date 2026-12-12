@@ -3,7 +3,7 @@ package tasks
 import (
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // Each row is a row of the category table in

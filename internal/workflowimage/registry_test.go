@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const failInsertTrigger = `CREATE TRIGGER fail_insert BEFORE INSERT ON task_workflow_images

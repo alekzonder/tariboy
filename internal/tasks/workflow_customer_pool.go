@@ -7,8 +7,8 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const CustomerAgentPoolEnv = taskproto.CustomerAgentPoolEnv

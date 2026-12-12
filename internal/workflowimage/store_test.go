@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const testManifest = `schema_version: 1
@@ -134,6 +134,47 @@ func TestPublishAndInspect(t *testing.T) {
 	}
 	if _, err := s.Inspect("other", "latest"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Inspect unknown name = %v", err)
+	}
+}
+
+func TestWorkflowTagResolution(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	first := publish(t, s, writeSource(t, "1.0.0"))
+	latest := publish(t, s, writeSource(t, "2.0.0"))
+	for _, tc := range []struct {
+		name, tag string
+		want      error
+	}{
+		{"demo", "missing", ErrNotFound},
+		{"../demo", "latest", ErrInvalid},
+		{"demo", "../latest", ErrInvalid},
+	} {
+		want := "workflow image not found: " + tc.name + " " + tc.tag
+		if _, err := s.readTag(tc.name, tc.tag); !errors.Is(err, ErrNotFound) || err.Error() != want {
+			t.Errorf("readTag(%q, %q) = %v, want %q", tc.name, tc.tag, err, want)
+		}
+		if _, err := s.Resolve(tc.name, tc.tag); !errors.Is(err, tc.want) {
+			t.Errorf("Resolve(%q, %q) = %v, want %v", tc.name, tc.tag, err, tc.want)
+		}
+	}
+
+	resolve := func(tag, want string) {
+		t.Helper()
+		if got, err := s.Resolve("demo", tag); err != nil || got != want {
+			t.Fatalf("Resolve(%q) = %q, %v, want %q", tag, got, err, want)
+		}
+	}
+	resolve("", latest.Digest)
+	resolve(first.Digest, first.Digest)
+	if err := s.writeTag("demo", first.Digest, latest.Digest); err != nil {
+		t.Fatal(err)
+	}
+	resolve(first.Digest, latest.Digest)
+	put(t, s.refs().TagsDir("demo"), first.Digest, " \tbad \n", 0o600)
+	want := fmt.Sprintf("tag %s of demo holds %q, not a digest", first.Digest, "bad")
+	if _, err := s.Resolve("demo", first.Digest); err == nil || errors.Is(err, ErrNotFound) || err.Error() != want {
+		t.Fatalf("Resolve malformed tag = %v, want %q", err, want)
 	}
 }
 

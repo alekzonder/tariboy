@@ -24,6 +24,9 @@ const (
 	ManifestName = "manifest.json"
 )
 
+// Role describes a workflow in its optional ROLE.md file.
+type Role = rolefile.Role
+
 // SourceFile is a file read from the source, held in memory until it is
 // copied so the digest and the stored bytes cannot differ.
 type SourceFile struct {
@@ -186,7 +189,7 @@ func storeNameErrors(src *workflowfile.File) []workflowfile.ValidationError {
 
 // PrepareSource validates src, reads its whole directory, and reads the role
 // from the captured ROLE.md at the source root, if any.
-func PrepareSource(src *workflowfile.File) ([]SourceFile, []FileEntry, *rolefile.Role, error) {
+func PrepareSource(src *workflowfile.File) ([]SourceFile, []FileEntry, *Role, error) {
 	if errs := workflowfile.Validate(src); len(errs) > 0 {
 		return nil, nil, nil, &InvalidError{Errors: errs}
 	}
@@ -198,7 +201,7 @@ func PrepareSource(src *workflowfile.File) ([]SourceFile, []FileEntry, *rolefile
 		return nil, nil, nil, err
 	}
 	entries := make([]FileEntry, len(files))
-	var role *rolefile.Role
+	var role *Role
 	for i, f := range files {
 		entries[i] = f.FileEntry
 		if f.Path == rolefile.FileName {

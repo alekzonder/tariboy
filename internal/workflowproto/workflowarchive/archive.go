@@ -1,15 +1,15 @@
-// Package workflowarchive verifies portable workflow images without a store.
+// Package workflowarchive reads and writes portable workflow images and tag references.
 package workflowarchive
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/internal/portablearchive"
-	"github.com/alekzonder/tariboy/internal/refstore"
 	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -30,6 +30,19 @@ type ArchiveInfo struct {
 	Name    string
 	Version string
 	Digest  string
+}
+
+// WritePortable writes files in the supplied order with their recorded checksums.
+func WritePortable(w io.Writer, root string, files []FileEntry, kind string, meta json.RawMessage) error {
+	list := make([]portablearchive.File, len(files))
+	paths := make([]string, len(files))
+	for i, f := range files {
+		list[i] = portablearchive.File{Path: f.Path, SHA256: f.SHA256, Size: f.Size}
+		paths[i] = f.Path
+	}
+	return portablearchive.Write(w, root, portablearchive.Manifest{
+		Format: "tariboy-portable", Version: 1, Kind: kind, Files: list, Metadata: meta,
+	}, paths)
 }
 
 // VerifyArchive checks the source and digest without publishing the workflow.
@@ -78,7 +91,7 @@ func stageInto(archive io.Reader, size int64, dir string) (*workflowfile.File, M
 		return nil, Metadata{}, fmt.Errorf("%w: archive kind is %q", ErrBadArchive, pm.Kind)
 	}
 	var meta Metadata
-	if err := safefs.DecodeStrictJSON(bytes.NewReader(pm.Metadata), &meta); err != nil || !refstore.IsID(meta.Digest) {
+	if err := safefs.DecodeStrictJSON(bytes.NewReader(pm.Metadata), &meta); err != nil || !IsDigest(meta.Digest) {
 		return nil, Metadata{}, fmt.Errorf("%w: invalid metadata", ErrBadArchive)
 	}
 	listed := make(map[string]bool, len(pm.Files))

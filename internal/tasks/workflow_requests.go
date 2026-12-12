@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // maxTransitionMessageBytes is the largest message an advance may carry.

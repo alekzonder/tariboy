@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // beforeRecord runs after the content is published and before its row is

@@ -1,7 +1,7 @@
 package tasks
 
 import (
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 	"github.com/invopop/jsonschema"
 )
 

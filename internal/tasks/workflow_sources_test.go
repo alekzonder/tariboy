@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const sourceScript = "./scripts/prs.sh"
