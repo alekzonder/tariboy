@@ -551,8 +551,10 @@ contracts shared with the code that applies the changes.
   types. Secret metadata carries only `key` and `updated_at`.
 - `internal/workflowproto/workflowfile` owns strict YAML parsing, name
   checks, validation and limits. Compose and the Store inventory import it
-  directly. `internal/workflowfile` keeps version editing and forwards the
-  parser API.
+  directly. `internal/workflowfile` forwards the parser API. The offline
+  `workflow version get` and `workflow version update` commands in
+  `internal/commands/workflow_version.go` use the shared parser's
+  `DefaultFilename` and the YAML field editor in `internal/imagefile`.
 - `internal/workflowproto/workflowarchive` stages and verifies an archive,
   including paths, executable flags, source limits and the digest.
   `VerifyArchive` removes its staging directory on success and failure.
@@ -616,9 +618,10 @@ modules](/docs/architecture/modules). The core modules live under
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
   `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
-  and commit the result in the same pull request. For the three operation
-  writes, check that only this snapshot grows. The operator and Tasks
-  service snapshots, command reference and generated UI types stay unchanged.
+  and commit the result in the same pull request. For operation writes
+  and Store workflow sources, check that only this snapshot grows. The
+  operator and Tasks service snapshots, command reference and generated UI
+  types stay unchanged.
 - **Module operation leases.** Use `(*modkit.Client).OpenOperation` on the
   daemon Unix socket with the module's lifetime context. Defer `lease.Close()`
   immediately, including on paths that can panic. Monitor `lease.Done()`
@@ -627,8 +630,12 @@ modules](/docs/architecture/modules). The core modules live under
   transaction or writer connection before a call. See
   [Workflow build operations](/docs/architecture/modules#workflow-build-operations).
   Run `go test ./internal/daemon -run TestModuleOperation` for the
-  bundled fake module, operator reads and both shutdown paths. Tasks
-  continues to use the original core build handler.
+  bundled fake module, operator reads and both shutdown paths.
+- **Store workflow sources.** Use `(*modkit.Client).OpenWorkflowSource`,
+  defer `Close` immediately and call `Check` after capture, before any
+  publication or validation reply. Keep these calls outside transactions
+  and release the SQLite writer first. See
+  [Store workflow sources](/docs/architecture/modules#store-workflow-sources).
 - **Module command goldens.** The `scripts` module pins its command contract
   and answers in `internal/modules/scripts/testdata/commands_contract.golden.json`
   and `commands_responses.golden.json`. Regenerate them with
@@ -644,15 +651,25 @@ modules](/docs/architecture/modules). The core modules live under
 
 #### The tasks module
 
-The 58 task operator commands, the task event stream `GET /api/tasks/ws` and
+The 58 task commands, five workflow image commands, two raw workflow
+archive routes, the task event stream `GET /api/tasks/ws` and
 the agent tool routes `POST /tools/tasks/{action}` and `POST /tools/goal/set`
 are defined in
 `internal/modules/tasks` and served by the embedded module `tasks` through the
 gateway; see [Embedded modules](/docs/architecture/modules#embedded-modules).
 The daemon starts it in `internal/daemon/tasks_module.go`, and the `ttasks`
 client and `tariboy tasks` build their operator commands from
-`tasksmodule.Commands`.
+the `tasks.*` subset of `tasksmodule.Commands`.
 
+- **Workflow images.** The module declares the five commands in
+  `workflow_image.go` and serves archives in `workflow_archive.go`.
+  Only the embedded CLI registration applies `DecorateWorkflowCLI` for
+  absolute paths, validation exit codes and build log following or detach.
+  Only the host sets `OperatorDeadlines` for the seven routes.
+  `TestWorkflowImageGateway` in `internal/daemon` checks transfer between
+  daemons, repeat import and queues following `latest` on both hosts.
+  `TestCreateTaskFollowsTheBoundTag` in `internal/tasks` checks that existing
+  tasks keep their digest while new tasks pin the new one.
 - **A new task command.** Add it with `taskRoute` in
   `internal/modules/tasks/commands.go`, name its result type in the
   `taskResultTypes` table (`taskRoute` panics without one), and set a body
@@ -811,7 +828,7 @@ client and `tariboy tasks` build their operator commands from
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 19 family imports, 11 core imports and 0 SQL crossings.
+  The lists hold 18 family imports, 6 core imports and 0 SQL crossings.
   `internal/loop` imports no package of the Tasks family.
   `TestContractDependencies` checks the production graph with `go list -deps`.
   Compose and its [shared contracts](#shared-compose-contracts) must stay free

@@ -730,9 +730,10 @@ SQLite cannot drop a column with a foreign key without rebuilding `tasks`.
 
 Migration `0055` adds the workflow image engine. `tasks.workflow_digest` pins
 the image a task follows, set in the transaction that creates the task from the
-queue's binding; the task is never migrated to another version, and the image
-row (`task_workflow_images`) cannot be removed while a queue binds it or an
-unfinished task pins it. `tasks.workflow_status` holds the workflow status
+queue's binding. A tag change leaves existing tasks pinned. Only an explicit
+upgrade changes a task's digest. A queue binding or a task pin, including a
+closed task's pin, prevents removal of the image row (`task_workflow_images`).
+`tasks.workflow_status` holds the workflow status
 (and `tasks.workflow_paused_reason`, the pause reason, empty unless the task
 is paused), while `tasks.status` keeps holding the category for every task.
 Migration `0069` stores two values that every task read used to compute per
@@ -858,9 +859,18 @@ addressed by SHA-256 digest in `refs/<digest>/`, and tags are pointer files in
 `tags/` that hold a digest. The `task_workflow_images` table records the
 manifest of each published digest, so a manifest can be read from SQLite
 without touching the filesystem; a unique index on name and version keeps one
-digest per published version. The daemon reconciles the table with the stored
-content at startup: it inserts missing rows and deletes rows whose content is
-gone. See [Workflow images](/docs/workflow-images).
+digest per published version. At startup Tasks restores missing rows from disk
+and removes rows for missing content unless a queue or task still needs
+them. It then installs a local tag resolver for queue transactions and
+checks every queue binding. The commands, prompt preparer and script
+worker share this registry.
+
+If recording new content fails, the registry restores the previous tags
+before deleting the new content. If restoration fails it keeps the content.
+After every successful build or import, including repeats, the registry
+releases its lock and notifies Tasks to check queues following that image's
+tags. Tasks logs any failure. Startup reconciliation catches missed moves.
+See [Workflow images](/docs/workflow-images).
 
 The `sticky_holder` setting of a workflow and of its pool statuses lives only
 in that manifest JSON, in the parsed definition. No migration adds a column for

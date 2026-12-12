@@ -171,7 +171,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -268,7 +268,7 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
+| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -477,6 +477,12 @@ The embedded module `tasks` serves:
   `/api/tasks`, `/api/task-queues`, `/api/task-principals` and
   `/api/task-activity`, including the 512 KiB body limit of
   `tasks.queue.secret.set` and `tasks.queue.env.set`;
+- the five [workflow image commands](/docs/workflow-images#commands)
+  (`workflow.validate`, `workflow.build`, `workflow.ls`, `workflow.inspect`
+  and `workflow.rm`) under `/api/workflow-images` and two raw archive routes,
+  `GET /api/workflow-images/{name}/{tag}/export` and
+  `POST /api/workflow-image-imports`. Neither archive route declares
+  `stream` or accepts a query token;
 - the task event stream `GET /api/tasks/ws`, a [stream
   route](#raw-routes-and-agent-routes);
 - the agent tool route `POST /tools/tasks/{action}`, with the capability
@@ -638,14 +644,15 @@ writes are not gated that way — they commit with their notification intents
 queued in the outbox, and the sends go out once the barrier opens. See
 [Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
 
-The rest of Native Tasks is still embedded core code: the `task_*` tables
-(including `task_agent_goals`) in `tariboyd.db` and the task service the
-module is handed in process, the workflow script worker and the other task
-workers, the budget rules of tasks, and workflow images. Tasks still uses
-the original `workflow.build` handler in the core. Its manifest does not
-request [`operations.write`](#workflow-build-operations). The process and
-database move is planned for PR 7. First-run adoption uses direct customer
-discovery until then because `openStore` resolves the customer login before
+Tasks validates and publishes workflow images, manages tags and queue
+bindings and handles archives. It declares [`stores.workflows.read`](#store-workflow-sources)
+for Store selectors and [`operations.write`](#workflow-build-operations)
+for builds. The core owns the Store catalog and the operation runner.
+
+The task service, budget rules and workers still run in the daemon process.
+The `task_*` tables (including `task_agent_goals`) stay in `tariboyd.db`.
+The process and database move is planned for PR 7. First-run adoption uses
+direct customer discovery until then because `openStore` resolves the customer login before
 the embedded module starts. The one-time queue-address migration also reads
 `task_queues` and the old ingress cursor.
 
@@ -769,6 +776,14 @@ plugin list and proxies the request with the agent identity headers.
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
 | Agent route | Response headers within 30 seconds, then the body streams without a limit |
 
+The host sets exceptions in memory when it registers embedded Tasks, keyed
+by exact HTTP method and path template. Validation, listing, inspection,
+removal and both archive transfers use the operator request context without
+the gateway's 30-second limit. A build gets the same treatment only with
+`operations.write` and a declared boolean `wait` bound to `true`. The usual
+limits apply to other requests. A copied manifest, module name, header or
+URL cannot grant an exception.
+
 | Condition | Answer |
 | --- | --- |
 | The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart; for an embedded module, its server ended on its own | `503 module_unavailable`, `module <name> is unavailable` |
@@ -859,6 +874,8 @@ the process ends.
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
 | `GET ai/usage/by-label` | `ai.usage` | Query `label` (only `task_id`), `agent`, `since`, `until` | `{rows}` of `{value, agent, iterations, requests, tokens, cost_usd, first_ts, last_ts}` |
 | `POST iterations/focus` | `iteration.focus` | `{agent, iteration, key, labels: {task_id, epic_id}, clear: {key, labels}}` | `{leases, set: {key, labels}}` |
+| `POST stores/workflow-source` | `stores.workflows.read` | `{selector}` | `{id, path}`, then the response stays open |
+| `POST stores/workflow-source/{id}/check` | `stores.workflows.read` | `{}` | `{id}` |
 | `POST operations` | `operations.write` | `kind`, optional `initiator` and one of `path` or `source` | `{operation}` with status `running`, then the response stays open |
 | `POST operations/{id}/log` | `operations.write` | `{line}` | `{id}` |
 | `POST operations/{id}/finish` | `operations.write` | One of `{workflow_result}` or `{failure}` | `{operation}` with the stored outcome |
@@ -1049,6 +1066,34 @@ labels.
 
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
+### Store workflow sources
+
+For a `store/workflow` selector, Tasks opens a source over the daemon Unix
+socket. The core locks the Store catalog, checks the registered Store, the
+directories and the regular `Workflowfile.yaml`, then flushes a random ID
+and the absolute directory path. The open response holds the lock against
+refresh and removal. Direct edits to the files remain possible. Tasks
+handles a local `--path` itself.
+
+After 10 seconds waiting for the lock, the core returns `409 store_busy`
+without acquiring the source. Only this complete response lets the SDK
+retry until cancellation. Each attempt allows 30 seconds through the first
+envelope. An open source has no idle timeout.
+
+Tasks checks the ID after reading the source, before returning validation
+results or publishing captured bytes, file modes and role metadata. The
+check takes neither the catalog lock nor a database connection. Only the
+token that opened the source can confirm the ID while the opening request
+and API are live. A stale or foreign ID returns `404 not_found`. A failed or
+lost confirmation prevents all publication, including a role update on a
+repeat build.
+
+Tasks keeps the response open through publication, queue notification and
+tag lookup, then closes it even on error. On source disconnect, token
+revocation or shutdown, the core invalidates the ID before unlocking the catalog.
+Daemon cancellation and API listener failure also cancel pending lock
+waits before HTTP shutdown.
+
 ### Workflow build operations
 
 A bundled module with `operations.write` can report a build it runs itself.
@@ -1086,6 +1131,19 @@ allows 30 seconds for headers and the complete first envelope, then keeps
 the connection open under the module's context even for a quiet build.
 Each log or finish call has its own 30-second timeout. The opening stream
 can end before the finish reply arrives, so keep reading that reply.
+
+Tasks rejects `bad_source` and `missing_path` before opening an operation.
+Store lookup and file reads run inside the operation. Without `wait`, Tasks
+returns the initial `running` record even if the build already finished.
+With `wait: true`, it waits for the finish acknowledgement and returns the
+stored operation on success or the original command error, including
+validation details. A lost acknowledgement fails the wait. Check operation
+history before starting another build.
+
+An operator disconnect ends the wait only. The build runs under the module
+context. On shutdown or loss of the embedded listener, Tasks stops admitting
+image requests, cancels builds and waits for builds and synchronous handlers
+to finish before the shared database closes.
 
 ### The module API contract
 
@@ -1167,6 +1225,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
 | `ai.usage` | Reading the AI spending per label value. Core modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
+| `stores.workflows.read` | Opening and confirming [Store workflow sources](#store-workflow-sources). Bundled modules only |
 | `operations.write` | Opening, logging and finishing [workflow build operations](#workflow-build-operations) for the current token lifetime. Bundled modules only |
 
 The core checks the permission on every module API call and shows a module's
@@ -1715,8 +1774,9 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   embedded module `tasks`, which also records the end of each iteration from
   the event `iteration.finished`, applies `agent.config_changed` transitions
   and `customer.renamed` adoptions, and holds the authoritative Goal rows;
-  its workers and workflow images still run in the daemon, and its tables
-  are in `tariboyd.db`. Metrics, assessment creation and Usage call its
+  it serves workflow images through the gateway. Its workers run in the
+  daemon and its tables are in `tariboyd.db`. Metrics, assessment creation
+  and Usage call its
   [service routes](#service-routes) over the embedded module socket. The
   iteration's focus, lease labels and Goal text come from the module through
   `iteration.prepare` from the core's `agent_config` snapshot, and the task
@@ -1728,7 +1788,8 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
   cannot hold `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`,
-  `ai.limits`, `ai.usage`, `iteration.focus` or `operations.write`, send as a
+  `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write` or
+  `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or
   `agent.remove.check`, or read the events `iteration.finished` (which
