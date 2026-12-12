@@ -45,7 +45,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasknotify"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
@@ -304,11 +303,11 @@ type taskParts struct {
 	service   *tasks.Service
 	hub       *tasks.Hub
 	publisher *tasknotify.Publisher
-	goal      *taskgoal.Reconciler
-	goalStore *taskgoal.Store
+	goal      *tasksmodule.Reconciler
+	goalStore *tasksmodule.GoalStore
 	// goalProjection repairs the core's Goal projection after Tasks commits
 	// task_agent_goals; every Goal store write enqueues on it after commit.
-	goalProjection *taskgoal.ProjectionWorker
+	goalProjection *tasksmodule.ProjectionWorker
 	// mailroom is the tasks module's client of the module API the publisher,
 	// the Goal reconciler and the task service send, close and read mail
 	// through, and the task service registers its budgets as AI limits
@@ -472,17 +471,17 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	taskService.SetLedger(mailroom)
 	publisher.SetLimits(hookedLimits(taskService, proc.beforeLimitsSync))
 	taskService.SetOutboxSignal(publisher.Signal)
-	goalStore := taskgoal.NewStore(st)
+	goalStore := tasksmodule.NewGoalStore(st.DB, st.Reader())
 	// The worker reads agents and writes their Goal projection through the
 	// module API once startTasksModule binds the lateCore; until then its
 	// calls are unreachable and retried.
-	goalProjection := &taskgoal.ProjectionWorker{
+	goalProjection := &tasksmodule.ProjectionWorker{
 		Store: goalStore, Agents: mailroom, Project: mailroom.ProjectAgentField, Log: log,
 	}
 	goalStore.SetProjectionSink(goalProjection)
-	goalReconciler := taskgoal.NewReconciler(taskgoal.ReconcilerConfig{
-		Store: st, Agents: mailroom, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
-		Audit:   func(a string) taskgoal.Recorder { return c.audit.For(a) },
+	goalReconciler := tasksmodule.NewReconciler(tasksmodule.ReconcilerConfig{
+		Agents: mailroom, GoalStore: goalStore, Mail: mailroom, Clock: time.Now, Log: log,
+		Audit:   func(a string) tasksmodule.Recorder { return c.audit.For(a) },
 		Adopted: customerEvents.Adopted(),
 		// Test-only seam (nil in production): hold full-scan passes.
 		BeforeReconcile: proc.beforeGoalReconcile,

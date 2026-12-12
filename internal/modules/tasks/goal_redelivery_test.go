@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -87,6 +87,14 @@ func TestFailureStreak(t *testing.T) {
 		got, err := failureStreak(view, recent)
 		if err != nil || got.Halted || got.Count != 1 || !got.Failed() {
 			t.Fatalf("streak = %#v, %v; want an unhalted failure", got, err)
+		}
+	})
+	t.Run("latest timeout needs stored precision", func(t *testing.T) {
+		const raw = "2026-09-03T12:00:00.123Z"
+		recent := []modproto.IterationView{{ID: "it-1", Status: "timeout", EndedAt: raw}}
+		want := fmt.Sprintf("iteration it-1 ended_at: time is not in the stored format: %q", raw)
+		if _, err := failureStreak(modproto.AgentView{}, recent); err == nil || err.Error() != want {
+			t.Fatalf("failureStreak error = %v, want %q", err, want)
 		}
 	})
 	t.Run("failure timestamp parses", func(t *testing.T) {
@@ -239,19 +247,19 @@ type redeliveryFixture struct {
 func newRedeliveryFixture(t *testing.T) *redeliveryFixture {
 	t.Helper()
 	f := &redeliveryFixture{t: t, base: openGoalStore(t), audit: &fakeAudit{}, timers: &fakeTimers{}, now: goalNow}
-	s := NewStore(f.base)
+	s := NewGoalStore(f.base.DB, f.base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	execGoalSQL(t, s, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
 	f.mail = mail.New(f.base, func() time.Time { return f.now }, goalDirectory{f.base})
 	f.core = goalCore(t, f.base, f.mail)
-	f.r = f.reconciler()
+	f.r = f.reconciler(s)
 	return f
 }
 
-func (f *redeliveryFixture) reconciler() *Reconciler {
+func (f *redeliveryFixture) reconciler(s *GoalStore) *Reconciler {
 	return NewReconciler(ReconcilerConfig{
-		Store: f.base, Agents: goalProjection(f.base), Mail: f.core, Clock: func() time.Time { return f.now },
+		GoalStore: s, Agents: goalProjection(f.base), Mail: f.core, Clock: func() time.Time { return f.now },
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Audit: f.audit.For, AfterFunc: f.timers.after,
 	})
@@ -375,7 +383,7 @@ func TestReconcileRedeliverySurvivesRestart(t *testing.T) {
 	}
 	f.end(agent.IterationHarnessError)
 	// A new reconciler on the same database reads the count back: n = 3.
-	f.r = f.reconciler()
+	f.r = f.reconciler(NewGoalStore(f.base.DB, f.base.Reader()))
 	if ev := f.expectPause(4 * time.Minute); ev.data["failures"] != 3 {
 		t.Fatalf("event after restart = %#v", ev)
 	}
@@ -399,7 +407,7 @@ func TestReconcileRedeliverySkipsRunningAndHalted(t *testing.T) {
 	t.Run("halted", func(t *testing.T) {
 		f := newRedeliveryFixture(t)
 		f.reconcile()
-		execGoalSQL(t, NewStore(f.base), `UPDATE agents SET error_reason='harness error (on_error=stop)' WHERE name='worker'`)
+		execGoalSQL(t, f.r.store, `UPDATE agents SET error_reason='harness error (on_error=stop)' WHERE name='worker'`)
 		f.end(agent.IterationHarnessError)
 		f.now = f.now.Add(time.Hour)
 		f.reconcile()
@@ -407,7 +415,7 @@ func TestReconcileRedeliverySkipsRunningAndHalted(t *testing.T) {
 			t.Fatalf("letters = %d events = %d for a halted loop; want 1 and 0", got, n)
 		}
 		// Start clears the halt: the next pass sends the Goal again.
-		execGoalSQL(t, NewStore(f.base), `UPDATE agents SET error_reason='' WHERE name='worker'`)
+		execGoalSQL(t, f.r.store, `UPDATE agents SET error_reason='' WHERE name='worker'`)
 		f.reconcile()
 		if got := f.retries(); got != 1 {
 			t.Fatalf("retries after start = %d, want 1", got)

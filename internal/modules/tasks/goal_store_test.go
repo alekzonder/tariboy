@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -15,6 +15,23 @@ import (
 )
 
 var goalNow = time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
+
+func TestGoalStoredTimestamp(t *testing.T) {
+	for _, raw := range []string{
+		"2026-09-03T12:00:00.123456789Z",
+		"2026-09-03T12:00:00Z",
+		"2026-09-03T12:00:00.123Z",
+		"2026-09-03T12:00:00.123456789+01:00",
+		"2026-02-30T12:00:00.123456789Z",
+		"",
+	} {
+		want, wantErr := basestore.ParseTime(raw)
+		got, err := parseTimestamp(raw)
+		if got != want || got.Location() != time.UTC || (err == nil) != (wantErr == nil) || err != nil && err.Error() != wantErr.Error() {
+			t.Errorf("parseTimestamp(%q) = %v, %v; want %v, %v", raw, got, err, want, wantErr)
+		}
+	}
+}
 
 func TestSetSelectsOnlyActiveAssignedGoal(t *testing.T) {
 	s := goalStore(t, goalNow)
@@ -186,7 +203,7 @@ func assertGoalError(t *testing.T, op string, err error, code, msg string) {
 	}
 }
 
-func storedGoal(t *testing.T, s *Store) string {
+func storedGoal(t *testing.T, s *GoalStore) string {
 	t.Helper()
 	var key string
 	err := s.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key)
@@ -338,7 +355,7 @@ func TestReconcileAgentOrdersCandidates(t *testing.T) {
 func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 	t.Run("candidate", func(t *testing.T) {
 		base := openGoalStore(t)
-		s := NewStore(base)
+		s := NewGoalStore(base.DB, base.Reader())
 		seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 		svc := tasks.NewService(base.DB, "customer", func() time.Time { return goalNow })
 		svc.SetAgentSource(storetest.AgentSource(base.Reader()))
@@ -395,14 +412,14 @@ func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 func TestReconcileAgentReleasesInvalidStickyGoal(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*testing.T, *Store)
+		mutate func(*testing.T, *GoalStore)
 		want   string
 	}{
-		{name: "done", mutate: func(t *testing.T, s *Store) { updateTask(t, s, "T-1", "status", "done") }, want: "T-2"},
-		{name: "cancelled", mutate: func(t *testing.T, s *Store) { updateTask(t, s, "T-1", "status", "cancelled") }, want: "T-2"},
-		{name: "deleted", mutate: func(t *testing.T, s *Store) { execGoalSQL(t, s, `DELETE FROM tasks WHERE task_key='T-1'`) }, want: "T-2"},
-		{name: "reassigned", mutate: func(t *testing.T, s *Store) { updateTask(t, s, "T-1", "assignee", "agent:other") }, want: "T-2"},
-		{name: "goal_disabled", mutate: func(t *testing.T, s *Store) {
+		{name: "done", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "status", "done") }, want: "T-2"},
+		{name: "cancelled", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "status", "cancelled") }, want: "T-2"},
+		{name: "deleted", mutate: func(t *testing.T, s *GoalStore) { execGoalSQL(t, s, `DELETE FROM tasks WHERE task_key='T-1'`) }, want: "T-2"},
+		{name: "reassigned", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "assignee", "agent:other") }, want: "T-2"},
+		{name: "goal_disabled", mutate: func(t *testing.T, s *GoalStore) {
 			execGoalSQL(t, s, `UPDATE agents SET goal_enabled=0 WHERE name='worker'`)
 		}},
 	}
@@ -539,7 +556,7 @@ func TestReconcileAgentReleasesTaskWaitingOnWorkflowCustomerStatus(t *testing.T)
 
 func TestRepeatedCustomerQuestionKeepsOldestWaitGraceBoundary(t *testing.T) {
 	base := openGoalStore(t)
-	goals := NewStore(base)
+	goals := NewGoalStore(base.DB, base.Reader())
 	askedAt := goalNow.Add(-300 * time.Second)
 	now := askedAt
 	seedAgent(t, goals, "worker", askedAt.Add(-time.Hour))
@@ -635,15 +652,15 @@ type goalTask struct {
 	key, priority, status, createdAt string
 }
 
-func goalStore(t *testing.T, now time.Time) *Store {
+func goalStore(t *testing.T, now time.Time) *GoalStore {
 	t.Helper()
 	base := storetest.Open(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", now.Add(-time.Hour))
 	return s
 }
 
-func seedAgent(t *testing.T, s *Store, name string, createdAt time.Time) {
+func seedAgent(t *testing.T, s *GoalStore, name string, createdAt time.Time) {
 	t.Helper()
 	if _, err := s.db.Exec(`INSERT INTO agents(name,image_ref,created_at,enabled,goal_enabled,goal_wait_customer_timeout_s) VALUES (?,?,?,?,?,?)`,
 		name, "basic:latest", basestore.FormatTime(createdAt), true, true, 300); err != nil {
@@ -651,7 +668,7 @@ func seedAgent(t *testing.T, s *Store, name string, createdAt time.Time) {
 	}
 }
 
-func seedTask(t *testing.T, s *Store, key, assignee, priority, status, createdAt string) {
+func seedTask(t *testing.T, s *GoalStore, key, assignee, priority, status, createdAt string) {
 	t.Helper()
 	if _, err := s.db.Exec(`INSERT OR IGNORE INTO task_queues(prefix,name,created_at,updated_at) VALUES ('T','Tasks',?,?)`, createdAt, createdAt); err != nil {
 		t.Fatalf("insert queue: %v", err)
@@ -662,13 +679,13 @@ func seedTask(t *testing.T, s *Store, key, assignee, priority, status, createdAt
 	}
 }
 
-func seedCustomerWait(t *testing.T, s *Store, key string, requestedAt time.Time, answered bool) {
+func seedCustomerWait(t *testing.T, s *GoalStore, key string, requestedAt time.Time, answered bool) {
 	t.Helper()
 	seedCustomerWaitBy(t, s, key, "agent:worker", requestedAt, answered)
 }
 
 // seedCustomerWaitBy seeds a question to the customer asked by requester.
-func seedCustomerWaitBy(t *testing.T, s *Store, key, requester string, requestedAt time.Time, answered bool) {
+func seedCustomerWaitBy(t *testing.T, s *GoalStore, key, requester string, requestedAt time.Time, answered bool) {
 	t.Helper()
 	var taskID int64
 	if err := s.db.QueryRow(`SELECT id FROM tasks WHERE task_key=?`, key).Scan(&taskID); err != nil {
@@ -695,7 +712,7 @@ func seedCustomerWaitBy(t *testing.T, s *Store, key, requester string, requested
 	}
 }
 
-func seedBlockingRelation(t *testing.T, s *Store, source, target string) {
+func seedBlockingRelation(t *testing.T, s *GoalStore, source, target string) {
 	t.Helper()
 	if _, err := s.db.Exec(`INSERT INTO task_relations(source_id,target_id,type,created_by,created_at)
 		SELECT source.id,target.id,'blocks','user:customer',? FROM tasks source,tasks target
@@ -704,7 +721,7 @@ func seedBlockingRelation(t *testing.T, s *Store, source, target string) {
 	}
 }
 
-func updateTask(t *testing.T, s *Store, key, field, value string) {
+func updateTask(t *testing.T, s *GoalStore, key, field, value string) {
 	t.Helper()
 	queries := map[string]string{
 		"status":       `UPDATE tasks SET status=? WHERE task_key=?`,
@@ -720,14 +737,14 @@ func updateTask(t *testing.T, s *Store, key, field, value string) {
 	}
 }
 
-func assertStoredGoal(t *testing.T, s *Store, want string) {
+func assertStoredGoal(t *testing.T, s *GoalStore, want string) {
 	t.Helper()
 	if got := storedGoal(t, s); got != want {
 		t.Fatalf("stored goal = %q, want %q", got, want)
 	}
 }
 
-func execGoalSQL(t *testing.T, s *Store, query string) {
+func execGoalSQL(t *testing.T, s *GoalStore, query string) {
 	t.Helper()
 	if _, err := s.db.Exec(query); err != nil {
 		t.Fatal(err)
@@ -785,8 +802,8 @@ func TestPreviewEqualsCurrentForAValidGoal(t *testing.T) {
 }
 
 // testGoalView builds the same narrow snapshot the core supplies. Tests may
-// read agents; the production Store must never do so.
-func testGoalView(t *testing.T, s *Store, name string) modproto.AgentView {
+// read agents; the production GoalStore must never do so.
+func testGoalView(t *testing.T, s *GoalStore, name string) modproto.AgentView {
 	t.Helper()
 	var view modproto.AgentView
 	var revision uint64

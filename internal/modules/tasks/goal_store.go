@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -54,10 +53,10 @@ FROM tasks t
 LEFT JOIN tasks p ON p.id = t.parent_id` + tasks.TaskWorkflowJoin + `
 `
 
-// Store reads and writes Tasks-owned Goal rows. db is the write connection;
-// read is the store's read-only pool (basestore.Store.Reader). Agent settings
-// arrive as one core snapshot, never as a second agents-table read.
-type Store struct {
+// GoalStore reads and writes Tasks-owned Goal rows. db is the write connection;
+// read is the read-only pool. Agent settings arrive as one core snapshot,
+// never as a second agents-table read.
+type GoalStore struct {
 	db, read   *sql.DB
 	projection ProjectionSink
 }
@@ -67,13 +66,13 @@ func goalError(format string, args ...any) error {
 	return &tasks.Error{Status: http.StatusBadRequest, Code: "goal_failed", Msg: fmt.Sprintf(format, args...)}
 }
 
-func NewStore(s *basestore.Store) *Store { return &Store{db: s.DB, read: s.Reader()} }
+func NewGoalStore(db, read *sql.DB) *GoalStore { return &GoalStore{db: db, read: read} }
 
 // SetProjectionSink sets the asynchronous core-projection repair target. The
-// daemon sets it before starting workers; isolated Store tests may leave nil.
-func (s *Store) SetProjectionSink(sink ProjectionSink) { s.projection = sink }
+// daemon sets it before starting workers; isolated GoalStore tests may leave nil.
+func (s *GoalStore) SetProjectionSink(sink ProjectionSink) { s.projection = sink }
 
-func (s *Store) enqueue(agent string) {
+func (s *GoalStore) enqueue(agent string) {
 	if s.projection != nil {
 		s.projection.Enqueue(agent)
 	}
@@ -114,7 +113,7 @@ func ensureStateTx(ctx context.Context, tx *sql.Tx, view modproto.AgentView) err
 // EnsureGoalState lazily restores a missing owned row from the core snapshot.
 // It does not enqueue: ProjectionWorker.SyncAll projects the captured snapshot
 // itself after this seed.
-func (s *Store) EnsureGoalState(ctx context.Context, view modproto.AgentView) error {
+func (s *GoalStore) EnsureGoalState(ctx context.Context, view modproto.AgentView) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -129,7 +128,7 @@ func (s *Store) EnsureGoalState(ctx context.Context, view modproto.AgentView) er
 // Check validates the selection Set would make and writes nothing: it answers
 // every refusal of Set, in the same order and with the same error. It reads in
 // a read-only transaction of the read pool and never calls the core.
-func (s *Store) Check(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
+func (s *GoalStore) Check(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, err
@@ -144,7 +143,7 @@ func (s *Store) Check(ctx context.Context, view modproto.AgentView, key string, 
 
 // Set selects an active task assigned to the agent as its sticky Goal. Only
 // task_agent_goals changes; projection repair is enqueued after the commit.
-func (s *Store) Set(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
+func (s *GoalStore) Set(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return tasks.Task{}, err
@@ -202,7 +201,7 @@ func checkGoal(tx *sql.Tx, view modproto.AgentView, state GoalState, key string,
 // ReconcileAgent validates the agent's sticky goal and selects a replacement
 // when necessary. Selection and Tasks-owned persistence share one transaction;
 // projection repair starts only after that transaction commits.
-func (s *Store) ReconcileAgent(ctx context.Context, view modproto.AgentView, now time.Time) (Goal, error) {
+func (s *GoalStore) ReconcileAgent(ctx context.Context, view modproto.AgentView, now time.Time) (Goal, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Goal{}, err
@@ -227,7 +226,7 @@ func (s *Store) ReconcileAgent(ctx context.Context, view modproto.AgentView, now
 }
 
 // Current reconciles the sticky selection and returns its authoritative task.
-func (s *Store) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
+func (s *GoalStore) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return tasks.Task{}, false, err
@@ -254,7 +253,7 @@ func (s *Store) Current(ctx context.Context, view modproto.AgentView, now time.T
 // Preview is Current without a write or an enqueue: the Goal the next
 // reconcile would leave. It uses the read pool and a virtual AgentView row
 // only when the owned row is missing.
-func (s *Store) Preview(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
+func (s *GoalStore) Preview(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, false, err
@@ -274,7 +273,7 @@ func (s *Store) Preview(ctx context.Context, view modproto.AgentView, now time.T
 // Candidate reads the task key for the agent and reports whether the agent may
 // work it as a Goal now, by the rules of Set. It changes nothing: the sticky
 // Goal stays as it is and no projection is enqueued.
-func (s *Store) Candidate(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, bool, error) {
+func (s *GoalStore) Candidate(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, bool, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return tasks.Task{}, false, err
@@ -301,7 +300,7 @@ func (s *Store) Candidate(ctx context.Context, view modproto.AgentView, key stri
 // agent is open (a dead one does not count) and until the configured cooldown
 // has elapsed since the last one: the owned last_delivery_at, or without it
 // the newest Goal letter. The local read ends before the core mail calls.
-func (s *Store) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, view modproto.AgentView, now time.Time) (bool, error) {
+func (s *GoalStore) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, view modproto.AgentView, now time.Time) (bool, error) {
 	state, _, err := readGoalState(ctx, s.read, view)
 	if err != nil {
 		return false, err
@@ -347,7 +346,7 @@ func readGoalLetters(ctx context.Context, mailroom tasks.Mailroom, q modproto.Ma
 // Reset clears only the owned current Goal key, preserving the delivery
 // timestamp. A missing owned row is seeded from the view first, so the clear
 // is authoritative over the stale core projection.
-func (s *Store) Reset(ctx context.Context, view modproto.AgentView) error {
+func (s *GoalStore) Reset(ctx context.Context, view modproto.AgentView) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -366,7 +365,7 @@ func (s *Store) Reset(ctx context.Context, view modproto.AgentView) error {
 	return nil
 }
 
-func (s *Store) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, now time.Time) error {
+func (s *GoalStore) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -375,7 +374,7 @@ func (s *Store) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, 
 	if err := ensureStateTx(ctx, tx, view); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET last_delivery_at = ? WHERE agent = ?`, basestore.FormatTime(now), view.Name); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE task_agent_goals SET last_delivery_at = ? WHERE agent = ?`, formatStoredTime(now), view.Name); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -511,5 +510,9 @@ func validGoal(task tasks.Task, waitAt string, timeoutS int, now time.Time) (boo
 }
 
 func parseTimestamp(raw string) (time.Time, error) {
-	return basestore.ParseTime(raw)
+	t, err := time.Parse(storedTimeLayout, raw)
+	if err != nil || len(raw) != len(storedTimeLayout) {
+		return time.Time{}, fmt.Errorf("time is not in the stored format: %q", raw)
+	}
+	return t.UTC(), nil
 }

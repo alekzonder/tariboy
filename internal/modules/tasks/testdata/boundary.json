@@ -6,7 +6,6 @@
     "internal/taskcli -> internal/paths",
     "internal/taskcli -> internal/registry",
     "internal/taskcli -> internal/store",
-    "internal/taskgoal -> internal/store",
     "internal/tasknotify -> internal/store",
     "internal/tasknotify -> internal/tidy",
     "internal/tasks -> internal/store",
@@ -22,7 +21,6 @@
   "core_imports": [
     "internal/commands -> internal/tasks",
     "internal/daemon -> internal/modules/tasks",
-    "internal/daemon -> internal/taskgoal",
     "internal/daemon -> internal/tasknotify",
     "internal/daemon -> internal/tasks",
     "internal/daemon -> internal/workflowrun"

@@ -17,7 +17,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -60,7 +59,7 @@ func (f goalAgentReaderFunc) Agent(ctx context.Context, name string) (modproto.A
 }
 
 type loggedGoals struct {
-	store  *taskgoal.Store
+	store  *GoalStore
 	log    *callLog
 	setErr error
 }
@@ -140,7 +139,7 @@ func (c *focusCore) state() (modproto.IterationLabels, string) {
 type goalSetEnv struct {
 	db     *sql.DB
 	svc    *tasks.Service
-	store  *taskgoal.Store
+	store  *GoalStore
 	goals  *loggedGoals
 	core   *focusCore
 	log    *callLog
@@ -160,7 +159,7 @@ func newGoalSetEnv(t *testing.T) *goalSetEnv {
 	if _, err := svc.CreateQueue(context.Background(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "WQ", Name: "Work"}); err != nil {
 		t.Fatal(err)
 	}
-	e := &goalSetEnv{db: st.DB, svc: svc, store: taskgoal.NewStore(st), log: &callLog{}, logs: &bytes.Buffer{}}
+	e := &goalSetEnv{db: st.DB, svc: svc, store: NewGoalStore(st.DB, st.Reader()), log: &callLog{}, logs: &bytes.Buffer{}}
 	e.goals = &loggedGoals{store: e.store, log: e.log}
 	e.core = &focusCore{log: e.log, leases: 1}
 	e.setter = &GoalSetter{Tasks: loggedReader{nativeTaskReader: svc, log: e.log}, Goals: e.goals, Focus: e.core.Focus,

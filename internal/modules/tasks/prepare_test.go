@@ -19,7 +19,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
@@ -199,7 +198,7 @@ func (c *coreMail) MailPosition(context.Context) (int64, error)      { return 0,
 type prepareEnv struct {
 	st     *store.Store
 	svc    *tasks.Service
-	goals  *taskgoal.Store
+	goals  *GoalStore
 	images *workflowimage.Store
 	mail   *mail.Mail
 	core   *coreMail
@@ -211,7 +210,7 @@ func newPrepareEnv(t testing.TB) *prepareEnv {
 	t.Helper()
 	st := storetest.Open(t)
 	clock := func() time.Time { return prepareAt }
-	e := &prepareEnv{st: st, svc: tasks.NewService(st.DB, "customer", clock), goals: taskgoal.NewStore(st),
+	e := &prepareEnv{st: st, svc: tasks.NewService(st.DB, "customer", clock), goals: NewGoalStore(st.DB, st.Reader()),
 		images: &workflowimage.Store{Dir: filepath.Join(t.TempDir(), "workflows")}, logs: &syncBuffer{}}
 	e.log = slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.core = newCoreMail(t, st, clock)

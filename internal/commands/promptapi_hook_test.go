@@ -15,7 +15,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -27,7 +26,7 @@ type prepareFunc = func(context.Context, modproto.IterationPrepareRequest) (modp
 // Preparer over the test's store, as the embedded module does in the daemon.
 // images may be nil.
 func modulePreview(c *registry.Ctx, svc *tasks.Service, images *workflowimage.Store) prepareFunc {
-	p := &tasksmodule.Preparer{Goals: taskgoal.NewStore(c.Store), Tasks: svc}
+	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(c.Store.DB, c.Store.Reader()), Tasks: svc}
 	if images != nil {
 		p.Workflow = images
 	}

@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -87,7 +86,7 @@ func failureStreak(view modproto.AgentView, recent []modproto.IterationView) (Fa
 			// Only a failed newest iteration needs its end time: the pause
 			// runs from it.
 			if isFailure(st) && it.EndedAt != "" {
-				endedAt, err := basestore.ParseTime(it.EndedAt)
+				endedAt, err := parseTimestamp(it.EndedAt)
 				if err != nil {
 					return FailureStreak{}, fmt.Errorf("iteration %s ended_at: %w", it.ID, err)
 				}

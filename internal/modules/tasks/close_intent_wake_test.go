@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -30,7 +30,7 @@ func (closeDownRoom) CloseMail(context.Context, modproto.MailCloseRequest) (int,
 func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	t.Parallel()
 	base := openGoalStore(t)
-	s := NewStore(base)
+	s := NewGoalStore(base.DB, base.Reader())
 	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	var mu sync.Mutex
@@ -43,7 +43,7 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	messageBus := mail.New(base, clock, goalDirectory{base})
 	core := goalCore(t, base, messageBus)
-	r := NewReconciler(ReconcilerConfig{Store: base, Agents: goalProjection(base), Mail: core, Clock: clock, Interval: time.Hour, Log: log})
+	r := NewReconciler(ReconcilerConfig{GoalStore: s, Agents: goalProjection(base), Mail: core, Clock: clock, Interval: time.Hour, Log: log})
 	ctx := context.Background()
 	if err := r.Reconcile(ctx, "", ""); err != nil {
 		t.Fatal(err)

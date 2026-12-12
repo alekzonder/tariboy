@@ -14,7 +14,7 @@ import (
 )
 
 // GoalSource reads an agent's Goal from one core AgentView snapshot:
-// *taskgoal.Store. It never reads the agents table itself.
+// *GoalStore. It never reads the agents table itself.
 type GoalSource interface {
 	// Current reconciles the agent's Goal, commits the result and returns
 	// the Goal task.

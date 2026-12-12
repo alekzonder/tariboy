@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -38,14 +37,11 @@ type AgentProjection interface {
 }
 
 type ReconcilerConfig struct {
-	Store *basestore.Store
 	// Agents is the narrow core projection source; every view and history
 	// read goes through it, before Reconciler.mu is taken.
 	Agents AgentProjection
-	// GoalStore is the shared Tasks-owned Goal store; nil builds one from
-	// Store. The daemon passes its store so reconcile commits enqueue core
-	// projection repairs on the same instance the worker watches.
-	GoalStore *Store
+	// GoalStore is shared with the projection worker so commits enqueue repairs.
+	GoalStore *GoalStore
 	// Mail is the core's mail service, reached through the module API as
 	// the tasks module.
 	Mail     tasks.Mailroom
@@ -71,7 +67,7 @@ type ReconcilerConfig struct {
 
 type Reconciler struct {
 	agents   AgentProjection
-	store    *Store
+	store    *GoalStore
 	mail     tasks.Mailroom
 	clock    func() time.Time
 	interval time.Duration
@@ -103,12 +99,8 @@ func NewReconciler(config ReconcilerConfig) *Reconciler {
 	if config.AfterFunc == nil {
 		config.AfterFunc = func(d time.Duration, fn func()) Stopper { return time.AfterFunc(d, fn) }
 	}
-	goalStore := config.GoalStore
-	if goalStore == nil {
-		goalStore = NewStore(config.Store)
-	}
 	return &Reconciler{
-		agents: config.Agents, store: goalStore, mail: config.Mail,
+		agents: config.Agents, store: config.GoalStore, mail: config.Mail,
 		clock: config.Clock, interval: config.Interval, log: config.Log, signals: make(chan struct{}, 1),
 		audit: config.Audit, afterFunc: config.AfterFunc, adopted: config.Adopted,
 		beforeReconcile: config.BeforeReconcile,

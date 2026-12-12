@@ -1,4 +1,4 @@
-package taskgoal
+package tasksmodule
 
 import (
 	"context"
@@ -27,11 +27,11 @@ type moduleAgentReader interface {
 // mistaken for the value that sync just published. wake is buffered and coalesces
 // any number of commits into one pass.
 type ProjectionWorker struct {
-	Store      *Store
+	Store      *GoalStore
 	Agents     moduleAgentReader
 	Project    func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error)
 	Log        *slog.Logger
-	BeforeSync func(context.Context) error // Task 4: IterationEvents.Drain; nil in isolated Store tests.
+	BeforeSync func(context.Context) error // Task 4: IterationEvents.Drain; nil in isolated GoalStore tests.
 
 	once       sync.Once
 	mu         sync.Mutex

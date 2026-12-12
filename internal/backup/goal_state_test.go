@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/taskgoal"
 )
 
 func storetestOpenForGoal(t *testing.T) *store.Store {
@@ -93,7 +93,7 @@ func TestOldArchiveGoalStateLazySeedAndExistingRowWins(t *testing.T) {
 	if _, err := Restore(bytes.NewReader(oldArchive), dst, filepath.Join(t.TempDir(), "agents"), RestoreOptions{NewName: "clone"}); err != nil {
 		t.Fatal(err)
 	}
-	goals := taskgoal.NewStore(dst)
+	goals := tasksmodule.NewGoalStore(dst.DB, dst.Reader())
 	view, err := agent.NewStore(dst).Get("clone")
 	if err != nil {
 		t.Fatal(err)
