@@ -72,6 +72,8 @@ func CheckPermissions(m Manifest, bundled bool) error {
 		return permissionDenied(m.Name, "permission "+modproto.PermAIUsage)
 	case m.HasPermission(modproto.PermIterationFocus):
 		return permissionDenied(m.Name, "permission "+modproto.PermIterationFocus)
+	case m.HasPermission(modproto.PermStoresWorkflowsRead):
+		return permissionDenied(m.Name, "permission "+modproto.PermStoresWorkflowsRead)
 	case m.HasPermission(modproto.PermOperationsWrite):
 		return permissionDenied(m.Name, "permission "+modproto.PermOperationsWrite)
 	case len(m.AgentFields) > 0:

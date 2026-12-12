@@ -22,7 +22,7 @@ import (
 
 const operationIOTimeout = 4 * time.Second
 
-// StopOperations interrupts module leases before the HTTP servers drain.
+// StopOperations interrupts operation and Store leases before HTTP shutdown.
 // Core operations keep running until the runner itself shuts down.
 func (a *API) StopOperations() {
 	a.stopOperations.Do(func() { close(a.operationsStopped) })
@@ -58,8 +58,6 @@ func badOperation(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid operation request")
 }
 
-// Read to EOF under the limit, including any bytes after the first object.
-// Retain the fields to distinguish absent, null and zero values.
 func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any, keys ...string) map[string]json.RawMessage {
 	if !id.Bundled {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "operation writes require a bundled module")
@@ -68,6 +66,12 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 	if !a.operationsAvailable(w) {
 		return nil
 	}
+	return strictBody(w, r, dst, badOperation, keys...)
+}
+
+// Read to EOF under the limit, including any bytes after the first object.
+// Retain the fields to distinguish absent, null and zero values.
+func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.ResponseWriter), keys ...string) map[string]json.RawMessage {
 	var data []byte
 	var err error
 	if r.Body != nil && r.ContentLength <= maxBodyBytes {
@@ -87,7 +91,7 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 	_ = ctrl.SetReadDeadline(time.Time{})
 	fields := operationFields(data, keys...)
 	if fields == nil || json.Unmarshal(data, dst) != nil {
-		badOperation(w)
+		bad(w)
 		return nil
 	}
 	return fields

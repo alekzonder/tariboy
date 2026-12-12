@@ -24,6 +24,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 // moduleParts are what serves protocol 2 modules: the gateway that proxies
@@ -50,7 +51,7 @@ func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Re
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
 	return moduleapi.New(moduleapi.Config{
 		Tokens:    pl.tokens,
 		Mail:      c.mail,
@@ -65,6 +66,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		AI:         moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
 		Focus:      focus,
 		Operations: runner,
+		Stores:     catalog,
 		DaemonDone: ctx.Done(),
 		Log:        log,
 	})

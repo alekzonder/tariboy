@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -98,11 +99,11 @@ func TestStopAPIServersEndsModuleLongPoll(t *testing.T) {
 	}
 }
 
-func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (paths.Paths, *modkit.Client, func() error) {
+func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (paths.Paths, *modkit.Client, string, func() error) {
 	t.Helper()
 	p := paths.Paths{Base: testutil.ShortDir(t), Runtime: testutil.ShortDir(t)}
 	storetest.Seed(t, p.DB())
-	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write"], "capabilities":`, 1)
+	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write","stores.workflows.read"], "capabilities":`, 1)
 	mod, exeDir := writeBundledFakeModule(t, manifest)
 	opts.BaseDir, opts.runtimeDir, opts.exeDir = p.Base, p.Runtime, exeDir
 	opts.Listen, opts.LogLevel = "unix", "error"
@@ -114,7 +115,7 @@ func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (path
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p, modkit.NewClient(p.Socket(), string(token)), wait
+	return p, modkit.NewClient(p.Socket(), string(token)), string(token), wait
 }
 
 func openModuleBuild(t *testing.T, client *modkit.Client) *modkit.OperationLease {
@@ -141,7 +142,7 @@ func finishModuleBuild(t *testing.T, lease *modkit.OperationLease) modproto.Oper
 
 func TestModuleOperationDaemon(t *testing.T) {
 	t.Parallel()
-	p, client, _ := startOperationDaemon(t, t.Context(), Options{})
+	p, client, _, _ := startOperationDaemon(t, t.Context(), Options{})
 	lease := openModuleBuild(t, client)
 	started := lease.Started.Operation
 	path := fmt.Sprintf("/api/operations/%d", started.ID)
@@ -187,22 +188,9 @@ func TestModuleOperationShutdown(t *testing.T) {
 			fail := make(chan struct{})
 			if name == "listener failure" {
 				wantErr = errors.New("web listener broke")
-				opts.HTTPAddr = freeLoopbackAddr(t)
-				opts.serveHook = func(name string, serve func() error) func() error {
-					if name != "web" {
-						return serve
-					}
-					return func() error {
-						select {
-						case <-fail:
-							return wantErr
-						case <-ctx.Done():
-							return nil
-						}
-					}
-				}
+				opts = failWebListener(t, ctx, fail, wantErr)
 			}
-			p, client, wait := startOperationDaemon(t, ctx, opts)
+			p, client, _, wait := startOperationDaemon(t, ctx, opts)
 			finished := finishModuleBuild(t, openModuleBuild(t, client))
 			lease := openModuleBuild(t, client)
 			if wantErr != nil {
@@ -233,5 +221,95 @@ func TestModuleOperationShutdown(t *testing.T) {
 				t.Fatalf("completed operation = %+v, %v, %v, want %+v", rec, ok, err, finished)
 			}
 		})
+	}
+}
+
+func failWebListener(t *testing.T, ctx context.Context, fail <-chan struct{}, wantErr error) Options {
+	t.Helper()
+	var opts Options
+	opts.HTTPAddr = freeLoopbackAddr(t)
+	opts.serveHook = func(name string, serve func() error) func() error {
+		if name != "web" {
+			return serve
+		}
+		return func() error {
+			select {
+			case <-fail:
+				return wantErr
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
+	return opts
+}
+
+// Sequential because an open source holds the process-wide Store lock.
+func TestModuleWorkflowSource(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fail := make(chan struct{})
+	wantErr := errors.New("web listener broke")
+	p, _, token, wait := startOperationDaemon(t, ctx, failWebListener(t, ctx, fail, wantErr))
+	root := t.TempDir()
+	dir := filepath.Join(root, "workflows", "demo")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Workflowfile.yaml"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := unixCall(t, p.Socket(), "POST", "/api/stores", fmt.Sprintf(`{"name":"team","source":%q}`, root)); status != 200 {
+		t.Fatalf("add store: %d %s", status, body)
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", p.Socket())
+	}, ExpectContinueTimeout: time.Second}}
+	defer client.CloseIdleConnections()
+	request := func(ctx context.Context) *http.Request {
+		req, _ := http.NewRequestWithContext(ctx, "POST", "http://unix"+modproto.APIPrefix+"stores/workflow-source", strings.NewReader(`{"selector":"team/demo"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		return req
+	}
+	resp, err := client.Do(request(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var env struct {
+		Result modproto.WorkflowSourceResponse
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&env) != nil || env.Result.Path != dir {
+		t.Fatalf("opening source = %d", resp.StatusCode)
+	}
+	reading := make(chan struct{})
+	trace := &httptrace.ClientTrace{Got100Continue: func() { close(reading) }}
+	req := request(httptrace.WithClientTrace(ctx, trace))
+	req.Header.Set("Expect", "100-continue")
+	queued := make(chan int, 1)
+	go func() {
+		r, err := client.Do(req)
+		if err != nil {
+			queued <- 0
+			return
+		}
+		r.Body.Close()
+		queued <- r.StatusCode
+	}()
+	select {
+	case <-reading:
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not start second request")
+	}
+	start := time.Now()
+	close(fail)
+	if code := <-queued; code != 503 {
+		t.Fatalf("queued request = %d", code)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(); !errors.Is(err, wantErr) || time.Since(start) >= 10*time.Second || ctx.Err() != nil {
+		t.Fatalf("shutdown took %v, err %v", time.Since(start), err)
 	}
 }

@@ -84,7 +84,12 @@ type Catalog struct {
 }
 
 // ponytail: one daemon-wide lock; use per-Store locks if catalog concurrency becomes measurable.
-var catalogMu sync.Mutex
+var catalogMu = make(catalogLock, 1)
+
+type catalogLock chan struct{}
+
+func (m catalogLock) Lock()   { m <- struct{}{} }
+func (m catalogLock) Unlock() { <-m }
 
 const commandTimeout = 2 * time.Minute
 
@@ -467,6 +472,10 @@ func (c *Catalog) detail(ctx context.Context, name string) (Detail, error) {
 }
 
 func (c *Catalog) get(name string) (Store, error) {
+	return c.getContext(context.Background(), name)
+}
+
+func (c *Catalog) getContext(ctx context.Context, name string) (Store, error) {
 	if err := validName(name); err != nil {
 		return Store{}, err
 	}
@@ -474,7 +483,7 @@ func (c *Catalog) get(name string) (Store, error) {
 		return Store{}, errDatabaseUnavailable
 	}
 	var source, ref string
-	err := c.DB.QueryRow(`SELECT source,ref FROM image_stores WHERE name=?`, name).Scan(&source, &ref)
+	err := c.DB.QueryRowContext(ctx, `SELECT source,ref FROM image_stores WHERE name=?`, name).Scan(&source, &ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Store{}, fmt.Errorf("%w: %s", ErrNotFound, name)
 	}

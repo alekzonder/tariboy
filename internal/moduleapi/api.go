@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 // Sender is the slice of the mail service the module API needs.
@@ -71,6 +72,7 @@ type Config struct {
 	// loop manager.
 	Focus      Focus
 	Operations *operations.Runner
+	Stores     *stores.Catalog
 	// DaemonDone closes before parent cancellation can revoke a module token.
 	DaemonDone <-chan struct{}
 	Log        *slog.Logger
@@ -80,6 +82,9 @@ type Config struct {
 type API struct {
 	cfg Config
 	mux *http.ServeMux
+
+	sourceMu sync.Mutex
+	source   workflowSourceLease
 
 	operationsMu      sync.Mutex
 	activeOperations  map[int64]*operationLease
@@ -229,6 +234,12 @@ var routes = []route{
 	{method: http.MethodPost, path: "operations/{id}/finish", permission: modproto.PermOperationsWrite,
 		summary: "Record the outcome of the module's build", operation: "operations.finish",
 		handler: (*API).postOperationFinish, request: modproto.OperationFinishRequest{}, result: modproto.OperationStarted{}},
+	{method: http.MethodPost, path: "stores/workflow-source", permission: modproto.PermStoresWorkflowsRead,
+		summary: "Lease a Store workflow source directory", operation: "stores.workflowSource.open",
+		handler: (*API).postWorkflowSource, request: modproto.WorkflowSourceRequest{}, result: modproto.WorkflowSourceResponse{}},
+	{method: http.MethodPost, path: "stores/workflow-source/{id}/check", permission: modproto.PermStoresWorkflowsRead,
+		summary: "Confirm a Store workflow source lease", operation: "stores.workflowSource.check",
+		handler: (*API).checkWorkflowSource, request: modproto.WorkflowSourceCheckRequest{}, result: modproto.WorkflowSourceCheckResponse{}},
 	// The handover routes need no permission: the token's legacy tables and
 	// the core's list of tables per module decide.
 	{method: http.MethodGet, path: "handover/{table}",
@@ -252,7 +263,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rt.permission == modproto.PermOperationsWrite {
+		if rt.permission == modproto.PermOperationsWrite || rt.permission == modproto.PermStoresWorkflowsRead {
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)

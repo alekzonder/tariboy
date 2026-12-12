@@ -120,11 +120,18 @@ func TestOperationAccessLog(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const path = "/api/module/v1/operations"
+		const source = "/api/module/v1/stores/workflow-source"
 		for _, tc := range []struct {
 			method, path string
 			status       int
 			warn         bool
 		}{
+			{"POST", source, 200, false},
+			{"POST", source, 409, false},
+			{"POST", source, 400, true},
+			{"POST", source, 503, true},
+			{"POST", source + "/id/check", 200, true},
+			{"GET", source, 200, true},
 			{"POST", path, 200, false},
 			{"POST", path, 503, true},
 			{"POST", path, 400, true},
