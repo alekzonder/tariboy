@@ -19,12 +19,12 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 

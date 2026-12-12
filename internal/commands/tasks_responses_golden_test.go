@@ -9,8 +9,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 var updateTasksGolden = flag.Bool("update-tasks-golden", false, "rewrite testdata/tasks_responses.golden.json")

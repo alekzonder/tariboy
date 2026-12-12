@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // A letter whose data.task_key is the number 12, answered by the tasks

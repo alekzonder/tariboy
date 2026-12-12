@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // toolRequest builds a request of the agent route as the gateway forwards it

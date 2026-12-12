@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 var goalNow = time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)

@@ -12,7 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // failingControl answers tasks.queue.get with err; every other method is

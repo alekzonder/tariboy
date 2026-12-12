@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // toolRoute is the agent tool route of the task actions.

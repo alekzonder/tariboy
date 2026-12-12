@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // DiscoverCustomerPrincipals runs before the core adoption transaction and

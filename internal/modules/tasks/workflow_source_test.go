@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 var sourceDeclared = Declared{Artifacts: []string{"pull_request"}}

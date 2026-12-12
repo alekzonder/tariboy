@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // The lease labels of an iteration: the Goal's or the letter task's own key

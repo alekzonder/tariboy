@@ -32,7 +32,7 @@ import type { Transport } from "./client";
 
 export type * from "@/types/tasks";
 
-// The daemon stores only P0-P3 (internal/tasks/model.go); the spec types it as a string.
+// The daemon stores only P0-P3 (internal/modules/tasks/tasks/model.go); the spec types it as a string.
 export const taskPriority = (task: Pick<Task, "priority">) => task.priority as TaskPriority;
 
 export function queryPath(path: string, values: object): string {

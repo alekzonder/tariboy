@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 func init() { typedModuleCallSets["tasks"] = tasksTypedCalls }

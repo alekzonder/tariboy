@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // The customer login must be the same fixed value on every server instead of

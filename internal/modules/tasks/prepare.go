@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // GoalSource reads an agent's Goal from one core AgentView snapshot:

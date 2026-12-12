@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // PoolLister lists the queue pools holding one agent: *tasks.Service.

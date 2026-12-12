@@ -2,7 +2,7 @@ package loop
 
 import "testing"
 
-// Copied from internal/tasks/text_bounds_test.go for the loop's own copies.
+// Copied from internal/modules/tasks/tasks/text_bounds_test.go for the loop's own copies.
 
 func TestFenceFor(t *testing.T) {
 	t.Parallel()

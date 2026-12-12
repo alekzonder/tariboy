@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
-	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
-	"github.com/alekzonder/tariboy/internal/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 

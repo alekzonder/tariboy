@@ -35,7 +35,6 @@ var shippedSenders = map[string]string{
 	"internal/modules/scripts":    "scripts",
 	"cmd/tariboy-module-scripts":  "scripts",
 	"internal/modules/tasks":      "tasks",
-	"internal/tasks":              "tasks",
 	"internal/telegramplugin":     "telegram",
 	"cmd/tariboy-plugin-telegram": "telegram",
 }

@@ -427,7 +427,7 @@ contains "$VC" "\"name\":\"e2e-flow\"" || fail "the former holder cannot read it
 # qa (pool builders) and probe (script) of the fixture carry limits of 2.
 # This proves the rejected_requests and script_failures pauses end to end; the
 # idle_iterations and holder_unavailable pauses are owned by the unit tests in
-# internal/tasks (workflow_stall_test.go) and internal/loop (iteration_end_test.go).
+# internal/modules/tasks/tasks/workflow_stall_test.go.
 paused_reason() { op workflow get "$1" --json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("paused_reason",""))'; }
 is_paused() { [ "$(paused_reason "$1")" = "$2" ]; }
 not_paused() { [ -z "$(paused_reason "$1")" ]; }

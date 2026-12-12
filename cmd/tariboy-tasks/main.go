@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/taskcli"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
 )
 
 func main() {

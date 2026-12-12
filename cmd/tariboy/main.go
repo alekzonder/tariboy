@@ -19,10 +19,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/mailcli"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/taskcli"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 

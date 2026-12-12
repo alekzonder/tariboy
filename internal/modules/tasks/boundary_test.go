@@ -55,15 +55,7 @@ var (
 
 const boundaryModulePath = "github.com/alekzonder/tariboy/"
 
-// familyDirs are the packages of the Tasks family, relative to the module
-// (the list of the design and of the task brief). A subdirectory of one of
-// them belongs to the family too.
-var familyDirs = []string{
-	"internal/tasks",
-	"internal/workflowimage",
-	"internal/taskcli",
-	"internal/modules/tasks",
-}
+const tasksDir = "internal/modules/tasks"
 
 // allowedForFamily are the repository packages modules may import: the
 // allow-list of internal/modkit/importguard_test.go. Any package under
@@ -140,12 +132,7 @@ func repoRoot(t *testing.T) string {
 }
 
 func isFamily(rel string) bool {
-	for _, f := range familyDirs {
-		if rel == f || strings.HasPrefix(rel, f+"/") {
-			return true
-		}
-	}
-	return false
+	return rel == tasksDir || strings.HasPrefix(rel, tasksDir+"/")
 }
 
 func readBoundary(t *testing.T) boundaryLists {
@@ -369,7 +356,7 @@ func coreDependency(dep string) bool {
 func TestTasksFamilyProductionDependencies(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
-	for _, pkg := range []string{"internal/modules/tasks", "internal/taskcli"} {
+	for _, pkg := range sourceDirs(t, root, tasksDir) {
 		for _, dep := range productionDeps(t, root, pkg) {
 			if coreDependency(dep) {
 				t.Errorf("%s depends on %s", pkg, dep)
@@ -380,7 +367,7 @@ func TestTasksFamilyProductionDependencies(t *testing.T) {
 
 func TestContractDependencies(t *testing.T) {
 	t.Parallel()
-	for _, dep := range []string{"internal/tasks", "internal/modules/tasks/sub", "internal/store"} {
+	for _, dep := range []string{"internal/modules/tasks", "internal/modules/tasks/tasks", "internal/modules/tasks/tasks/sub", "internal/store"} {
 		if !forbiddenContractDependency(dep) {
 			t.Errorf("guard missed synthetic dependency %s", dep)
 		}
@@ -645,13 +632,27 @@ func TestBoundaryDiffReportsBothDirections(t *testing.T) {
 
 func TestBoundaryScannersOnAFixture(t *testing.T) {
 	t.Parallel()
+	for pkg, want := range map[string]bool{
+		"internal/modules/tasks":           true,
+		"internal/modules/tasks/tasks":     true,
+		"internal/modules/tasks/tasks/sub": true,
+		"internal/modules/tasksx":          false,
+		"internal/modules/tasksx/tasks":    false,
+		"internal/tasks":                   false,
+		"internal/taskcli":                 false,
+		"internal/workflowimage":           false,
+	} {
+		if got := isFamily(pkg); got != want {
+			t.Errorf("isFamily(%q) = %v, want %v", pkg, got, want)
+		}
+	}
 	dir := t.TempDir()
-	src := "package x\n\nimport (\n\t_ \"fmt\"\n\t_ \"" + boundaryModulePath + "internal/tasks\"\n)\n\n" +
+	src := "package x\n\nimport (\n\t_ \"fmt\"\n\t_ \"" + boundaryModulePath + "internal/modules/tasks/tasks\"\n)\n\n" +
 		"const q = `SELECT id FROM tasks WHERE x = 1` + \" JOIN mail\"\nconst prose = \"the tasks are done\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := repoImports(t, dir); !slices.Equal(got, []string{"internal/tasks"}) {
+	if got := repoImports(t, dir); !slices.Equal(got, []string{"internal/modules/tasks/tasks"}) {
 		t.Fatalf("repoImports = %v", got)
 	}
 	var named []string

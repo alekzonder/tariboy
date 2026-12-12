@@ -6,7 +6,7 @@ import (
 )
 
 // The CLI-only facets of the manifest's commands that the ttasks golden
-// (internal/taskcli/testdata/operator-tree.json) cannot show: every task
+// (internal/modules/tasks/taskcli/testdata/operator-tree.json) cannot show: every task
 // command is hidden from the tariboy command line, where ttasks is its CLI,
 // and only the queue secret and env writes take a body above the default bound.
 func TestManifestVisibleCommandsAndBodyBounds(t *testing.T) {

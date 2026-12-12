@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	tasksvc "github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
-	tasksvc "github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // BenchmarkReport10kAssessments reads a report over 1000 done tasks with

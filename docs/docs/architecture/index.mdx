@@ -531,9 +531,10 @@ module socket and have a separate contract.
   `agents_types.go`. The task commands of `internal/modules/tasks` name their
   result types in its `taskResultTypes` table and declare them with
   `modkit.WithResult`, which derives the schema the same way. The field
-  descriptions and enums of the
-  `internal/tasks` types come from `jsonschema:"description=..."` tags and
-  `JSONSchemaExtend` methods. No command has a hand-written `ResultSchema`.
+  descriptions and enums of the `internal/modules/tasks/tasks` types come from
+  `jsonschema:"description=..."` tags and `JSONSchemaExtend` methods. These
+  methods use the `apischema.Schema` alias to preserve the generator's method
+  signature. No command has a hand-written `ResultSchema`.
 - **The spec is a checked contract.** These tests in `internal/commands` keep
   `/api/openapi.json` and the code together:
   - `TestHTTPCommandsDeclareResultSchema` fails for an HTTP command whose
@@ -570,8 +571,8 @@ module socket and have a separate contract.
   `nullable: true`, which JSON Schema does not know, into a type and enum that
   allow `null`.
 
-Native task commands have one more table: `internal/tasks/wire.go` declares
-each task action's request struct, CLI words, flags and operator route. The
+The table in `internal/modules/tasks/tasks/wire.go` declares each task
+action's request struct, CLI words, flags and operator route. The
 `ttasks` parser, the operator HTTP decoder and the agent socket decoder are
 all built from it, so a new flag is one tagged field.
 
