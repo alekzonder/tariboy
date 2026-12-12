@@ -299,3 +299,23 @@ func TestWaitReturnsOnCallerCancel(t *testing.T) {
 		t.Fatalf("a cancelled wait stopped the operation: %+v", got)
 	}
 }
+
+func TestRunnerExplicitInterruption(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	r := NewRunner(t.Context(), s, nil, nil)
+	t.Cleanup(r.Shutdown)
+	h, err := r.Start(Spec{Kind: "workflow.build"}, func(context.Context, *Log) (any, error) {
+		return nil, fmt.Errorf("API shutdown: %w", ErrInterrupted)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Wait(t.Context()); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("Wait: %v", err)
+	}
+	got, ok, err := s.Get(h.Record.ID)
+	if err != nil || !ok || got.Status != StatusInterrupted || got.ErrorCode != "interrupted" || got.ErrorMessage != "the daemon stopped during the operation" {
+		t.Fatalf("interrupted record = %+v, %v", got, err)
+	}
+}

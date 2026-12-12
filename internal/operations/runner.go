@@ -16,6 +16,9 @@ import (
 // a new log line. The /api/operations/ws socket forwards it as a hint.
 const EventType = "operation"
 
+// ErrInterrupted lets a callback report daemon shutdown before the runner stops.
+var ErrInterrupted = errors.New("operation interrupted")
+
 // Failure is an operation error with an API error code. Cause, when set, is
 // the original error that Handle.Wait callers can unwrap.
 type Failure struct {
@@ -112,7 +115,7 @@ func (r *Runner) run(h *Handle, l *Log, run RunFunc) {
 	switch {
 	case err == nil:
 		l.Printf("succeeded in %s", time.Since(started).Round(time.Millisecond))
-	case r.ctx.Err() != nil:
+	case r.ctx.Err() != nil || errors.Is(err, ErrInterrupted):
 		status, code, message = StatusInterrupted, "interrupted", "the daemon stopped during the operation"
 		l.Printf("interrupted: %s (%v)", message, err)
 	case errors.As(err, &failure):
