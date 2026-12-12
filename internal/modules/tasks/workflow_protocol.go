@@ -1,8 +1,7 @@
-// Package workflowrun runs the scripts of a workflow image. This file holds the
-// protocol between the daemon and a script: the environment a run receives,
-// how its result file is parsed and bounded, and how an exit code plus result
-// file become a verdict. It starts no process and touches no database.
-package workflowrun
+// Workflow scripts receive an environment and return a bounded result file.
+// The exit code and the result file determine the verdict.
+
+package tasksmodule
 
 import (
 	"bytes"

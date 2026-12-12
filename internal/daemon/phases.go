@@ -52,7 +52,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/userpath"
 	"github.com/alekzonder/tariboy/internal/version"
-	"github.com/alekzonder/tariboy/internal/workflowrun"
 
 	"go.opentelemetry.io/otel"
 )
@@ -1080,12 +1079,12 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// The first-run routine registers the default Store and builds basic in
 	// the background, so a slow network never delays readiness.
 	wg.Go(func() { mg.cctx.Onboarding.Start(gctx) })
-	// The workflow script worker executes check and watch runs. Before it
+	// The workflow script worker runs checks, watches and sources. Before it
 	// starts any, it terminates the scripts a previous daemon left running and
 	// records their runs as interrupted. On cancel it kills its scripts; their
 	// rows stay running for the next start.
 	workflowRunWake, stopWorkflowRunWake := tk.hub.Subscribe()
-	workflowRunner := &workflowrun.Supervisor{
+	workflowRunner := &tasksmodule.Supervisor{
 		Jobs: tk.service, Sources: tk.service, Images: tk.workflowImages, BaseDir: proc.paths.Base,
 		BaseEnv: tk.globalEnv, AgentRuntime: mg.manager.ScriptRuntime,
 		Clock: time.Now, Wake: workflowRunWake, Log: log,

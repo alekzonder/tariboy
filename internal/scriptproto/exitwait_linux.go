@@ -1,4 +1,4 @@
-package workflowrun
+package scriptproto
 
 import (
 	"errors"
@@ -6,8 +6,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// waitExit blocks until the child pid has exited, without reaping it.
-func waitExit(pid int) {
+// WaitExit blocks until the child pid has exited, without reaping it.
+func WaitExit(pid int) {
 	var info unix.Siginfo
 	for {
 		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)

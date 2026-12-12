@@ -1,4 +1,4 @@
-package workflowrun
+package scriptproto
 
 import (
 	"errors"
@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// waitExit blocks until the child pid has exited, without reaping it: kqueue
+// WaitExit blocks until the child pid has exited, without reaping it: kqueue
 // reports NOTE_EXIT and leaves the child for wait.
-func waitExit(pid int) {
+func WaitExit(pid int) {
 	kq, err := unix.Kqueue()
 	if err != nil {
 		pollExit(pid)

@@ -12,15 +12,12 @@
     "internal/workflowimage -> internal/refstore",
     "internal/workflowimage -> internal/rolefile",
     "internal/workflowimage -> internal/store",
-    "internal/workflowimage -> internal/tidy",
-    "internal/workflowrun -> internal/safefs",
-    "internal/workflowrun -> internal/tidy"
+    "internal/workflowimage -> internal/tidy"
   ],
   "core_imports": [
     "internal/commands -> internal/tasks",
     "internal/daemon -> internal/modules/tasks",
-    "internal/daemon -> internal/tasks",
-    "internal/daemon -> internal/workflowrun"
+    "internal/daemon -> internal/tasks"
   ],
   "sql": []
 }

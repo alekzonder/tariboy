@@ -1,4 +1,4 @@
-package workflowrun
+package tasksmodule
 
 import (
 	"bytes"
@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/tasks"
-	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
 // orphanPoll is how often the worker checks whether a terminated orphan's
@@ -113,7 +112,7 @@ func isRunScript(pid int, resultFile string) bool {
 // environment, or the leader is gone while the group lives on, which keeps its
 // id from being reused.
 func terminateOrphan(pid int, resultFile string) {
-	tidy.Log(nil, "terminate orphaned script group", syscall.Kill(-pid, syscall.SIGTERM), "pid", pid)
+	warnCleanup(nil, "terminate orphaned script group", syscall.Kill(-pid, syscall.SIGTERM), "pid", pid)
 	deadline := time.Now().Add(killGrace)
 	for time.Now().Before(deadline) {
 		if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
@@ -126,6 +125,6 @@ func terminateOrphan(pid int, resultFile string) {
 	}
 	leaderGone := errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 	if leaderGone || isRunScript(pid, resultFile) {
-		tidy.Log(nil, "kill orphaned script group", syscall.Kill(-pid, syscall.SIGKILL), "pid", pid)
+		warnCleanup(nil, "kill orphaned script group", syscall.Kill(-pid, syscall.SIGKILL), "pid", pid)
 	}
 }

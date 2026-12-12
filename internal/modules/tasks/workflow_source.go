@@ -1,14 +1,15 @@
-package workflowrun
+package tasksmodule
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
@@ -65,10 +66,13 @@ func readSourceResult(raw []byte, readErr error, declared Declared) ([]tasks.Sou
 		return nil, errors.New("the result file is not a JSON object")
 	}
 	var res sourceResult
-	if err := safefs.DecodeStrictJSON(bytes.NewReader(trimmed), &res); errors.Is(err, safefs.ErrTrailingData) {
-		return nil, errors.New("the result file has data after the JSON object")
-	} else if err != nil {
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&res); err != nil {
 		return nil, fmt.Errorf("the result file is not valid: %s", cutRunes(err.Error(), maxDecodeErrorBytes))
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("the result file has data after the JSON object")
 	}
 	if len(res.Items) > MaxSourceItems {
 		return nil, fmt.Errorf("the result reports %d items, at most %d", len(res.Items), MaxSourceItems)
