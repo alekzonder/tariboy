@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr71-handover.md`](2026-12-12-tasks-module-pr71-handover.md).
+> [`2026-12-12-tasks-module-pr72-portable-packages.md`](2026-12-12-tasks-module-pr72-portable-packages.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -32,7 +32,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6c.1 is merged as [#385](https://github.com/alekzonder/tariboy/pull/385).
 - Tasks PR 6c.2 is merged as [#386](https://github.com/alekzonder/tariboy/pull/386).
 - Tasks PR 6c.3 is merged as [#387](https://github.com/alekzonder/tariboy/pull/387).
-- The PR 7.1 base is `4b53e1f0`, with 13 family imports, 1 core import and
+- Tasks PR 7.1 is merged as [#388](https://github.com/alekzonder/tariboy/pull/388).
+- The PR 7.2 base is `933a34b5`, with 13 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -184,11 +185,13 @@ changes below keep the embedded service available and the original database
 authoritative. The table counts reflect the schema after migrations.
 Design and test each part against the preceding merge before moving on.
 
-1. **Exact handover.** [PR 7.1](2026-12-12-tasks-module-pr71-handover.md)
+1. **Exact handover.** Merged as #388. [PR 7.1](2026-12-12-tasks-module-pr71-handover.md)
    and its [design](../specs/2026-12-12-tasks-module-pr71-handover-design.md)
    preserve 64-bit numbers in the SDK and the SQLite allocation counter
    across deletion of the highest row. Keep the Scripts allowlist unchanged.
-2. **Portable packages.** Share time, uniqueness and cleanup handling through
+2. **Portable packages.** See the [PR 7.2 plan](2026-12-12-tasks-module-pr72-portable-packages.md)
+   and [design](../specs/2026-12-12-tasks-module-pr72-portable-packages-design.md).
+   Share time, uniqueness and cleanup handling through
    the SDK. Move portable workflow writes and reference handling beside the
    reader. Separate the client transport and command registry from Tasks CLI
    logic. Move the family under `internal/modules/tasks` once it satisfies
@@ -241,6 +244,8 @@ Expected boundary: **0 / 0 / 0**.
 | PR 6c.1 | 19 | 11 | 0 |
 | PR 6c.2 (measured) | 18 | 6 | 0 |
 | PR 6c.3 (measured) | 13 | 1 | 0 |
+| PR 7.1 (measured) | 13 | 1 | 0 |
+| PR 7.2 (target) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
