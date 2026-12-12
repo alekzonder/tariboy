@@ -13,6 +13,13 @@ const ProtocolV2 = 2
 // APIPrefix is the path prefix of the module API the daemon serves.
 const APIPrefix = "/api/module/v1/"
 
+// Prepared environments are bounded before base64 encoding, including the
+// working directory and all NUL separators.
+const (
+	MaxEnvironmentBytes   = 8 << 20
+	MaxEnvironmentEntries = 1 << 16
+)
+
 // OperatorDeadline selects a host-only exception to the gateway timeout.
 type OperatorDeadline string
 

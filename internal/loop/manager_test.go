@@ -3220,7 +3220,7 @@ func TestScriptRuntimeSourcesAgentShellScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(env, "FROM_GLOBAL=g") || !slices.Contains(env, "SHARED=agent") {
-		t.Fatalf("env misses the agent shell script exports: %v", env)
+		t.Fatal("missing agent shell script exports")
 	}
 
 	writeAgentShellScripts(t, agentsDir, "worker", "", "exit 3\n")
@@ -3234,7 +3234,7 @@ func TestGlobalShellEnvSourcesOnlyTheGlobalScript(t *testing.T) {
 	t.Setenv("GLOBAL_SHELL_BASELINE", "base")
 	env, err := GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "GLOBAL_SHELL_BASELINE=base") {
-		t.Fatalf("without a global script env = %v, err = %v; want the daemon environment", env, err)
+		t.Fatal("missing daemon environment without a global script")
 	}
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte("export FROM_GLOBAL=g\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -3246,7 +3246,7 @@ func TestGlobalShellEnvSourcesOnlyTheGlobalScript(t *testing.T) {
 	}
 	env, err = GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "FROM_GLOBAL=g") || !slices.Contains(env, "GLOBAL_SHELL_BASELINE=base") {
-		t.Fatalf("env = %v, err = %v; want the global script exports over the daemon environment", env, err)
+		t.Fatal("missing global script exports or daemon environment")
 	}
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte("exit 3\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -3261,7 +3261,7 @@ func TestWorkflowSetupStopsShellAndChild(t *testing.T) {
 	for _, mode := range []string{"global", "agent"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+			m, as, agentsDir, st := newManager(t, &fakeRunner{})
 			base := filepath.Dir(agentsDir)
 			if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: base}); err != nil {
 				t.Fatal(err)
@@ -3284,10 +3284,14 @@ wait
 			defer cancel()
 			ready := make(chan bool, 1)
 			go func() {
-				ready <- testutil.WaitFor(3*time.Second, func() bool {
+				reached := testutil.WaitFor(3*time.Second, func() bool {
 					_, err := os.Stat(filepath.Join(base, "ready"))
 					return err == nil
 				})
+				if st.Reader().Stats().InUse != 0 {
+					t.Error("profile held a database reader while sourcing")
+				}
+				ready <- reached
 				cancel()
 			}()
 			var err error
@@ -3346,7 +3350,7 @@ func TestGlobalShellEnvHidesDaemonAccessFromTheScript(t *testing.T) {
 	}
 	env, err := GlobalShellEnv(t.Context(), base)
 	if err != nil || !slices.Contains(env, "SEEN=none") {
-		t.Fatalf("env = %v, err = %v; the script saw the daemon socket", env, err)
+		t.Fatal("script failed or saw the daemon socket")
 	}
 }
 
