@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -122,7 +123,9 @@ func transferRecorder(ctx context.Context, cmd *exec.Cmd, state *os.File, frame 
 // DispatchWorkflowRecorder must run before parsing ordinary daemon flags.
 // Never log the input or an error that could quote it.
 func DispatchWorkflowRecorder() {
-	if len(os.Args) < 2 || os.Args[1] != workflowRecorderFlag {
+	// Flag parsing stops at a positional argument or "--". Reject a misplaced
+	// recorder token there too, before it can start a second daemon.
+	if len(os.Args) < 2 || !slices.Contains(os.Args[1:], workflowRecorderFlag) {
 		return
 	}
 	if len(os.Args) != 2 || !runWorkflowRecorder() {

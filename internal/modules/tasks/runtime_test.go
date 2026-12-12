@@ -169,6 +169,11 @@ func TestRuntimeWorkersUnbound(t *testing.T) {
 func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 	t.Parallel()
 	cfg := runtimeTestConfig(t, storetest.Open(t))
+	var stops atomic.Int32
+	cfg.StopReason = func() string {
+		stops.Add(1)
+		return modproto.StopReasonHandoff
+	}
 	held := make(chan struct{})
 	started := make(chan string, 2)
 	cfg.Hooks.BeforeCustomerEvents = func(ctx context.Context) { close(held); <-ctx.Done() }
@@ -176,6 +181,9 @@ func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 	r := openTestRuntime(t, cfg)
 	r.Bind(t.Context(), unreachableRuntimeClient(t))
 	cancelRuntimeWorkers(t, r, held)
+	if stops.Load() != 1 {
+		t.Fatalf("stop reason read %d times", stops.Load())
+	}
 	if r.QueueAddressesSynced() != r.publisher.QueueAddressesSynced() {
 		t.Fatal("lost the publisher's registration channel")
 	}
@@ -185,6 +193,49 @@ func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 	case <-r.QueueAddressesSynced():
 		t.Fatal("registered before adoption")
 	default:
+	}
+}
+
+func TestRuntimeWorkflowShutdown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		reason string
+		want   workflowStop
+	}{
+		{"", workflowShutdown},
+		{"unknown", workflowShutdown},
+		{modproto.StopReasonStop, workflowShutdown},
+		{modproto.StopReasonDisable, workflowShutdown},
+		{modproto.StopReasonHandoff, workflowHandoff},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			cfg := RuntimeConfig{}
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.reason != "" {
+				cfg.StopReason = func() string {
+					if parent.Err() == nil {
+						t.Error("stop reason read before shutdown")
+					}
+					return tc.reason
+				}
+			}
+			ctx := cfg.workflowContext(parent)
+			child, release := context.WithCancel(ctx)
+			defer release()
+			cancel()
+			select {
+			case <-child.Done():
+			case <-time.After(3 * time.Second):
+				t.Fatal("launch did not see shutdown")
+			}
+			// A supervisor started after shutdown must already be cancelled.
+			for _, c := range []context.Context{ctx, child, cfg.workflowContext(parent)} {
+				if got := context.Cause(c); got != tc.want {
+					t.Fatalf("cause = %v, want %v", got, tc.want)
+				}
+			}
+		})
 	}
 }
 

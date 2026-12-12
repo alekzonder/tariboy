@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/maintenance"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -21,6 +22,22 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/coder/websocket"
 )
+
+func TestTasksModuleStopReason(t *testing.T) {
+	t.Parallel()
+	p := paths.New(t.TempDir())
+	p.Runtime = testutil.ShortDir(t)
+	reason := moduleStopReason(p)
+	if got := reason(); got != modproto.StopReasonStop {
+		t.Fatalf("unmarked stop = %q", got)
+	}
+	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := reason(); got != modproto.StopReasonHandoff {
+		t.Fatalf("marked stop = %q", got)
+	}
+}
 
 // tasksSocket is the socket the daemon serves the embedded tasks module on:
 // it lives in the runtime directory, the socket directory.

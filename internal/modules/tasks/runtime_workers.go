@@ -32,8 +32,27 @@ func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptR
 	}
 	launch(func() {
 		defer unsubscribe()
-		runner.Run(ctx)
+		runner.Run(r.cfg.workflowContext(ctx))
 	})
+}
+
+const workflowHandoff workflowStop = modproto.StopReasonHandoff
+
+// Resolve the marker once before cancellation reaches the supervisor or
+// any launch in progress. A late-starting worker must see shutdown at once.
+func (cfg RuntimeConfig) workflowContext(parent context.Context) context.Context {
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
+	context.AfterFunc(parent, func() {
+		if cfg.StopReason != nil && cfg.StopReason() == modproto.StopReasonHandoff {
+			cancel(workflowHandoff)
+			return
+		}
+		cancel(workflowShutdown)
+	})
+	if parent.Err() != nil {
+		<-ctx.Done()
+	}
+	return ctx
 }
 
 // QueueAddressesSynced closes after the initial address and budget sync.
