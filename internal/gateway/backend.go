@@ -14,7 +14,7 @@ import (
 )
 
 // Backend delivers a request to a running module. The request's URL path is
-// the module-side path (/commands/<path> or the raw route path) and its
+// the module-side path (such as /commands/<path> or /services/<name>) and its
 // identity headers are already set. Do honors the request context: when it is
 // done, Do returns.
 type Backend interface {
@@ -47,6 +47,12 @@ func setAgentIdentity(h http.Header, agent, iteration string) {
 	if iteration != "" {
 		h.Set(modproto.HeaderIteration, iteration)
 	}
+}
+
+// setCoreIdentity sets the service caller without an operator or agent identity.
+func setCoreIdentity(h http.Header) {
+	stripCredentials(h)
+	h.Set(modproto.HeaderCaller, "core")
 }
 
 // stripCredentials removes Authorization, Cookie and every X-Tariboy-* header.

@@ -47,6 +47,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/supportbundle"
 	"github.com/alekzonder/tariboy/internal/taskgoal"
 	"github.com/alekzonder/tariboy/internal/tasknotify"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
 	"github.com/alekzonder/tariboy/internal/telemetry"
@@ -891,6 +892,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
 		Tasks:         tk.service,
+		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
 		// The prompt preview asks the module of the hook for a dry run.
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,

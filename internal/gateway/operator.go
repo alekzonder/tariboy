@@ -28,7 +28,7 @@ const DefaultCommandTimeout = 30 * time.Second
 // picks the module by name, not by host.
 const moduleHost = "module"
 
-// Gateway serves the operator commands and raw routes of active modules.
+// Gateway serves the commands, routes and services of active modules.
 // Activate and Deactivate may run while it serves requests.
 type Gateway struct {
 	reg      *registry.Registry
@@ -46,6 +46,10 @@ type Gateway struct {
 	// the body then streams without a limit. Set it before the gateway serves
 	// requests.
 	AgentTimeout time.Duration
+
+	// ServiceTimeout bounds a service call through the end of its response
+	// body. Set it before the gateway serves requests.
+	ServiceTimeout time.Duration
 
 	// AgentRouteTaken reports whether the core serves method and path on the
 	// agents' tools socket (agentapi.CoreRouteTaken); Activate rejects such an
@@ -126,6 +130,7 @@ func New(reg *registry.Registry, backend Backend, operator func() string, log *s
 		reg: reg, backend: backend, operator: operator, log: log, taken: taken,
 		CommandTimeout: DefaultCommandTimeout,
 		AgentTimeout:   DefaultAgentTimeout,
+		ServiceTimeout: DefaultServiceTimeout,
 		active:         map[string]*module{},
 	}
 }

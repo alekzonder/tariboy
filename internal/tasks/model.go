@@ -105,6 +105,11 @@ func (e *Error) Error() string {
 	return e.Code
 }
 
+// PublicError returns the fields the daemon publishes in its error envelope.
+func (e *Error) PublicError() (int, string, string, map[string]any) {
+	return e.Status, e.Code, e.Msg, e.Data
+}
+
 func newError(status int, code, msg string) *Error {
 	return &Error{Status: status, Code: code, Msg: msg}
 }

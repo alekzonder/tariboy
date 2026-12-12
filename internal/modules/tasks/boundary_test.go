@@ -76,6 +76,7 @@ var allowedForFamily = map[string]bool{
 	"internal/modproto":    true,
 	"internal/modkit":      true,
 	"internal/scriptproto": true,
+	"internal/taskproto":   true,
 	"internal/apischema":   true,
 	"internal/migrate":     true,
 	"internal/version":     true,

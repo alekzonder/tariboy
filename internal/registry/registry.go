@@ -27,6 +27,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/retention"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -85,12 +86,13 @@ type Ctx struct {
 	Plugins       PluginControl
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
-	Modules     ModuleData
-	Groups      GroupControl
-	Operator    string
-	Retention   *retention.RetentionAPI
-	Maintenance *maintenance.Service
-	Tasks       TaskControl
+	Modules      ModuleData
+	Groups       GroupControl
+	Operator     string
+	Retention    *retention.RetentionAPI
+	Maintenance  *maintenance.Service
+	Tasks        TaskControl
+	TaskServices taskproto.Services
 	// PrepareIteration calls the hook iteration.prepare
 	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
 	// run. handled is false when no module provides the hook; nil outside the

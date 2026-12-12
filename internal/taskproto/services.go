@@ -1,0 +1,28 @@
+// Package taskproto defines the neutral contracts of the Tasks module's services.
+package taskproto
+
+import (
+	"context"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+// ServiceCallFunc invokes a service of the named module.
+type ServiceCallFunc func(context.Context, string, string, any, any) error
+
+// Services calls Tasks services. An empty Module selects the Tasks module.
+type Services struct {
+	Module string
+	Call   ServiceCallFunc
+}
+
+func (s Services) call(ctx context.Context, name string, in, out any) error {
+	module := s.Module
+	if module == "" {
+		module = "tasks"
+	}
+	if s.Call == nil {
+		return modproto.ModuleUnavailable(module)
+	}
+	return s.Call(ctx, module, name, in, out)
+}

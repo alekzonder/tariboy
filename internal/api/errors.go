@@ -12,7 +12,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/metrics"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // internalErrorMsg is the only text an unmapped error sends to a caller; the
@@ -42,9 +41,12 @@ func ErrorResponse(err error) (status int, code, msg string, data map[string]any
 	if errors.As(err, &ue) {
 		return statusOr400(ue.Status), ue.Code, ue.Msg, ue.Data, true
 	}
-	var te *tasks.Error
-	if errors.As(err, &te) {
-		return statusOr400(te.Status), te.Code, te.Msg, te.Data, true
+	var public interface {
+		PublicError() (int, string, string, map[string]any)
+	}
+	if errors.As(err, &public) {
+		status, code, msg, data := public.PublicError()
+		return statusOr400(status), code, msg, data, true
 	}
 	var me *mail.Error
 	if errors.As(err, &me) {
