@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -79,7 +80,7 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 	case r.ContentLength > maxBodyBytes || errors.As(err, &tooLarge):
 		api.WriteErr(w, http.StatusRequestEntityTooLarge, "too_large", "request body exceeds the size limit")
 		return nil
-	case err != nil || !json.Valid(data):
+	case err != nil || !utf8.Valid(data) || !json.Valid(data):
 		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
 		return nil
 	}
@@ -172,6 +173,8 @@ func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.I
 	}
 	// The opening response ends only after the runner has finished persistence.
 	_, _ = h.Wait(context.Background())
+	// net/http writes the final chunk after the handler returns.
+	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
 }
 
 func (l *operationLease) run(runner, lease context.Context, stop, daemonDone <-chan struct{}, log *operations.Log) (any, error) {
