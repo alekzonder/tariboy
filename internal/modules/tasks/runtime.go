@@ -71,10 +71,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	svc.SetReader(cfg.Read)
 	svc.SetHub(r.hub)
 	svc.SetRunBaseDir(cfg.BaseDir)
-	if cfg.GlobalEnv != nil {
-		// Administrative calls keep their own shell timeout, independent of workers.
-		svc.SetGlobalEnv(func() ([]string, error) { return cfg.GlobalEnv(context.Background()) })
-	}
+	svc.SetGlobalEnv(cfg.GlobalEnv)
 	svc.SetLogger(cfg.Log)
 	svc.SetAgentSource(cfg.Agents)
 	r.closeOrphanWaits(ctx)

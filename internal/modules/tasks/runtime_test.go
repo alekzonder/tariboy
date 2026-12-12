@@ -50,6 +50,29 @@ func unreachableRuntimeClient(t *testing.T) *modkit.Client {
 	return modkit.NewClient(filepath.Join(testutil.ShortDir(t), "core.sock"), "token")
 }
 
+func TestRuntimeGlobalEnvUsesAdminRequest(t *testing.T) {
+	t.Parallel()
+	cfg := runtimeTestConfig(t, storetest.Open(t))
+	request, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	cfg.GlobalEnv = func(ctx context.Context) ([]string, error) {
+		want, _ := request.Deadline()
+		if got, ok := ctx.Deadline(); !ok || !got.Equal(want) {
+			t.Errorf("shell deadline = %v, want request deadline %v", got, want)
+		}
+		cancel()
+		if ctx.Err() == nil {
+			t.Error("shell lookup ignored request cancellation")
+		}
+		return nil, ctx.Err()
+	}
+	r := openTestRuntime(t, cfg)
+	err := r.service.RemoveQueueSecret(request, tasks.CustomerActor(cfg.CustomerLogin), "TASK", "TOKEN")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("remove secret = %v, want cancellation", err)
+	}
+}
+
 func TestRuntimeBuildAndBind(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

@@ -50,17 +50,16 @@ func queueSecretsMissingError(keys []string) error {
 // SetGlobalEnv sets the environment that workflow scripts running as the
 // queue start from. A required secret it holds with a non-empty value needs no
 // queue secret.
-func (s *Admin) SetGlobalEnv(env func() ([]string, error)) { s.globalEnv = env }
+func (s *Admin) SetGlobalEnv(env func(context.Context) ([]string, error)) { s.globalEnv = env }
 
 // globalEnvNames returns the names the global environment holds with a
-// non-empty value, never a value. It runs a shell script, so a caller reads it
-// before it opens a transaction: the store has a single connection.
-func (s *Admin) globalEnvNames() (map[string]bool, error) {
+// non-empty value, never a value. The shell lookup follows the caller's context.
+func (s *Admin) globalEnvNames(ctx context.Context) (map[string]bool, error) {
 	names := map[string]bool{}
 	if s.globalEnv == nil {
 		return names, nil
 	}
-	env, err := s.globalEnv()
+	env, err := s.globalEnv(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +273,7 @@ func (s *Admin) QueueSecretsInGlobalEnv(ctx context.Context, actor Actor, queue 
 	if err != nil {
 		return nil, err
 	}
-	global, err := s.globalEnvNames()
+	global, err := s.globalEnvNames(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +302,7 @@ func (s *Admin) removeQueueValue(ctx context.Context, actor Actor, queue, key st
 		return err
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
-	global, err := s.globalEnvNames()
+	global, err := s.globalEnvNames(ctx)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"database/sql"
 	"log/slog"
 	"strings"
@@ -83,7 +84,7 @@ type core struct {
 	limitsRetryAt    time.Time
 	workflowResolver WorkflowResolver
 	runBaseDir       string
-	globalEnv        func() ([]string, error)
+	globalEnv        func(context.Context) ([]string, error)
 	log              *slog.Logger
 
 	taskSvc *TaskService
