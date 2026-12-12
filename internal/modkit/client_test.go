@@ -64,7 +64,7 @@ func (f *fakeSender) ListMatching(m mail.Match) ([]mail.Letter, error) {
 type fakeAgents struct{}
 
 func (fakeAgents) ListAgents() ([]modproto.AgentView, error) {
-	return []modproto.AgentView{{Name: "alice", Enabled: true, Group: "g", Image: "img"}}, nil
+	return []modproto.AgentView{{Name: "alice", Enabled: true, Group: "g", Image: "img", GoalConfigRevision: 1<<53 + 1}}, nil
 }
 
 func (fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
@@ -99,8 +99,12 @@ func serveUnix(t *testing.T, h http.Handler) string {
 		t.Fatal(err)
 	}
 	srv := &http.Server{Handler: h}
-	go srv.Serve(ln)
-	t.Cleanup(func() { srv.Close() })
+	var wg sync.WaitGroup
+	wg.Go(func() { srv.Serve(ln) })
+	t.Cleanup(func() {
+		srv.Close()
+		wg.Wait()
+	})
 	return sock
 }
 
@@ -140,8 +144,12 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 	ctx := context.Background()
 
 	agents, err := f.client.Agents(ctx)
-	if err != nil || len(agents) != 1 || agents[0].Name != "alice" {
+	if err != nil || len(agents) != 1 || agents[0].Name != "alice" || agents[0].GoalConfigRevision != 1<<53+1 {
 		t.Fatalf("Agents = %v, %v", agents, err)
+	}
+	groups, err := f.client.Groups(ctx)
+	if err != nil || groups == nil || len(groups) != 0 {
+		t.Fatalf("Groups = %#v, %v, want an empty list", groups, err)
 	}
 	one, err := f.client.Agent(ctx, "alice")
 	if err != nil || one.Image != "img" {
@@ -165,6 +173,68 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 	bad := NewClient(f.socket, "wrong")
 	if _, err := bad.Agents(ctx); !errors.As(err, &ce) || ce.Status != 401 {
 		t.Fatalf("bad token = %v, want 401", err)
+	}
+}
+
+func TestClientProjectionLists(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, reply string }{
+		{"missing result", `{"ok":true}`},
+		{"null result", `{"ok":true,"result":null}`},
+		{"null entry", `{"ok":true,"result":[{"name":"a"},null]}`},
+		{"missing name", `{"ok":true,"result":[{}]}`},
+		{"empty name", `{"ok":true,"result":[{"name":""}]}`},
+		{"duplicate name", `{"ok":true,"result":[{"name":"a"},{"name":"b"},{"name":"a"}]}`},
+		{"wrong type", `{"ok":true,"result":[{"name":"a"},{"name":42}]}`},
+		{"malformed", `{"ok":true,"result":[`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tc.reply)
+			}))
+			client := NewClient(sock, "t")
+			if got, err := client.Agents(t.Context()); err == nil || got != nil {
+				t.Errorf("Agents = %#v, %v, want nil and an error", got, err)
+			}
+			if got, err := client.Groups(t.Context()); err == nil || got != nil {
+				t.Errorf("Groups = %#v, %v, want nil and an error", got, err)
+			}
+		})
+	}
+}
+
+func TestClientEmptyProjectionLists(t *testing.T) {
+	t.Parallel()
+	client, _, _ := newAgentProjectionClient(t)
+	if got, err := client.Agents(t.Context()); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("Agents = %#v, %v, want an empty list", got, err)
+	}
+	if got, err := client.Groups(t.Context()); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("Groups = %#v, %v, want an empty list", got, err)
+	}
+}
+
+func TestClientProjectionListErrors(t *testing.T) {
+	t.Parallel()
+	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"forbidden","message":"denied"}}`)
+	}))
+	client := NewClient(sock, "t")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, agentsErr := client.Agents(ctx)
+	_, groupsErr := client.Groups(ctx)
+	if !errors.Is(agentsErr, context.Canceled) || !errors.Is(groupsErr, context.Canceled) {
+		t.Fatalf("Agents = %v, Groups = %v, want cancellation", agentsErr, groupsErr)
+	}
+	_, agentsErr = client.Agents(t.Context())
+	_, groupsErr = client.Groups(t.Context())
+	for _, err := range []error{agentsErr, groupsErr} {
+		var ce *CoreError
+		if !errors.As(err, &ce) || ce.Status != http.StatusForbidden || ce.Code != "forbidden" {
+			t.Errorf("got %v, want 403 forbidden", err)
+		}
 	}
 }
 
