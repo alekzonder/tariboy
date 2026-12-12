@@ -54,26 +54,29 @@ done
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 
+# Read the entire stream. With pipefail, grep -q can give the CLI SIGPIPE after a match.
+matches() { grep "$@" >/dev/null; }
+
 echo "--- daemon status"
-sa daemon status | grep -q "version " || { echo "FAIL: status"; exit 1; }
+sa daemon status | matches "version " || { echo "FAIL: status"; exit 1; }
 
 echo "--- config set/get"
 sa daemon config set log_level debug >/dev/null
-sa daemon config get --key log_level | grep -q "log_level: debug" || { echo "FAIL: config"; exit 1; }
+sa daemon config get --key log_level | matches "log_level: debug" || { echo "FAIL: config"; exit 1; }
 
 echo "--- json output"
-sa daemon status --json | grep -q '"version"' || { echo "FAIL: --json"; exit 1; }
+sa daemon status --json | matches '"version"' || { echo "FAIL: --json"; exit 1; }
 
 echo "--- help surfaces"
 grep -q '"daemon"' <<<"$(sa --help-json)" || { echo "FAIL: --help-json"; exit 1; }
-sa daemon config set --help | grep -q "Usage:" || { echo "FAIL: --help"; exit 1; }
+sa daemon config set --help | matches "Usage:" || { echo "FAIL: --help"; exit 1; }
 
 echo "--- image build (CLI-local, no daemon needed)"
-sa image build --name basic-example --tag latest --path "$TEST_IMAGE_SOURCE" | grep -q "digest:" \
+sa image build --name basic-example --tag latest --path "$TEST_IMAGE_SOURCE" | matches "digest:" \
   || { echo "FAIL: image build"; exit 1; }
 
 echo "--- image ls"
-sa image ls | grep -q "basic-example" || { echo "FAIL: image ls"; exit 1; }
+sa image ls | matches "basic-example" || { echo "FAIL: image ls"; exit 1; }
 
 echo "--- image prompt (i-am-done tail must be last)"
 PROMPT="$(sa image prompt basic-example:latest)"
@@ -82,20 +85,20 @@ echo "$PROMPT" | tail -n 6 | grep -q "i-am-done" || { echo "FAIL: tail not last"
 
 echo "--- image rm"
 sa image rm basic-example:latest >/dev/null
-if sa image ls | grep -q "basic-example"; then echo "FAIL: image not removed"; exit 1; fi
+if sa image ls | matches "basic-example"; then echo "FAIL: image not removed"; exit 1; fi
 
 echo "--- image build for run"
-sa image build --name basic-example --tag latest --path "$TEST_IMAGE_SOURCE" | grep -q "digest:" \
+sa image build --name basic-example --tag latest --path "$TEST_IMAGE_SOURCE" | matches "digest:" \
   || { echo "FAIL: image build"; exit 1; }
-sa image build --name demo --tag latest --path "$TEST_IMAGE_SOURCE" | grep -q "digest:" \
+sa image build --name demo --tag latest --path "$TEST_IMAGE_SOURCE" | matches "digest:" \
   || { echo "FAIL: demo image build"; exit 1; }
 
 echo "--- run agent with the stub harness"
-sa agent run basic-example:latest --name smoke --harness stub --interactive false | grep -q "name: smoke" \
+sa agent run basic-example:latest --name smoke --harness stub --interactive false | matches "name: smoke" \
   || { echo "FAIL: agent run"; exit 1; }
 
 echo "--- agent ps shows the agent"
-sa agent ps | grep -q "smoke" || { echo "FAIL: agent ps"; exit 1; }
+sa agent ps | matches "smoke" || { echo "FAIL: agent ps"; exit 1; }
 
 echo "--- exec one manual iteration"
 sa agent exec smoke >/dev/null || { echo "FAIL: agent exec"; exit 1; }
@@ -103,19 +106,19 @@ sa agent exec smoke >/dev/null || { echo "FAIL: agent exec"; exit 1; }
 echo "--- wait for the iteration to reach done (stub calls i-am-done)"
 DONE=0
 for _ in $(seq 1 100); do
-  if sa --json iteration ls smoke | grep -q '"status":"done"'; then DONE=1; break; fi
+  if sa --json iteration ls smoke | matches '"status":"done"'; then DONE=1; break; fi
   sleep 0.1
 done
 [ "$DONE" = 1 ] || { echo "FAIL: iteration never reached done"; sa --json iteration ls smoke; exit 1; }
 
 echo "--- iteration ls / inspect"
 ITER_ID="$(sa --json iteration ls smoke | grep -o 'smoke-[0-9]*-[0-9]*' | head -n1)"
-sa --json iteration inspect smoke "$ITER_ID" | grep -q '"done":true' \
+sa --json iteration inspect smoke "$ITER_ID" | matches '"done":true' \
   || { echo "FAIL: iteration inspect done flag"; exit 1; }
 
 echo "--- mail: create agent B (loop started, no interval: only mail wakes it)"
 sa agent run basic-example:latest --name bob --harness stub --interactive false \
-  --env "STUB_CALL_DONE=1" | grep -q "name: bob" \
+  --env "STUB_CALL_DONE=1" | matches "name: bob" \
   || { echo "FAIL: run bob"; exit 1; }
 sa agent start bob >/dev/null || { echo "FAIL: start bob"; exit 1; }
 bobiters() { sa --json iteration ls bob | { grep -o '"id"' || true; } | wc -l | tr -d ' '; }
@@ -123,22 +126,22 @@ BOB_BEFORE="$(bobiters)"
 
 echo "--- mail: agent A mails agent B"
 sa agent run basic-example:latest --name alice --harness stub --interactive false \
-  --env "STUB_SEND=agent:bob|hello-from-alice,STUB_CALL_DONE=1" | grep -q "name: alice" \
+  --env "STUB_SEND=agent:bob|hello-from-alice,STUB_CALL_DONE=1" | matches "name: alice" \
   || { echo "FAIL: run alice"; exit 1; }
 sa agent exec alice >/dev/null || { echo "FAIL: exec alice send"; exit 1; }
 
 echo "--- mail: the letter is in alice's sent box and bob's mailbox"
 SENT=0
 for _ in $(seq 1 100); do
-  if sa --json mail sent --as agent:alice | grep -q "hello-from-alice"; then SENT=1; break; fi
+  if sa --json mail sent --as agent:alice | matches "hello-from-alice"; then SENT=1; break; fi
   sleep 0.1
 done
 [ "$SENT" = 1 ] || { echo "FAIL: mail sent"; sa --json mail sent --as agent:alice; exit 1; }
-sa --json mail sent --as agent:alice | grep -q '"to":"agent:bob"' \
+sa --json mail sent --as agent:alice | matches '"to":"agent:bob"' \
   || { echo "FAIL: sent letter not addressed to bob"; sa --json mail sent --as agent:alice; exit 1; }
-sa --json mail inbox --as agent:bob --all | grep -q '"from":"agent:alice"' \
+sa --json mail inbox --as agent:bob --all | matches '"from":"agent:alice"' \
   || { echo "FAIL: letter missing from bob's mailbox"; sa --json mail inbox --as agent:bob --all; exit 1; }
-sa --json mail sent --as agent:alice | grep -q '"produced_in_iteration":"alice-' \
+sa --json mail sent --as agent:alice | matches '"produced_in_iteration":"alice-' \
   || { echo "FAIL: letter not attributed to alice's iteration"; sa --json mail sent --as agent:alice; exit 1; }
 
 echo "--- mail: bob runs a message-triggered iteration"
@@ -148,7 +151,7 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 [ "$WOKE" = 1 ] || { echo "FAIL: bob not woken by mail"; sa --json iteration ls bob >&2; sa --json mail inbox --as agent:bob --all >&2; sa --json agent ps >&2; exit 1; }
-sa --json iteration ls bob | grep -q '"trigger":"message"' \
+sa --json iteration ls bob | matches '"trigger":"message"' \
   || { echo "FAIL: bob iteration not message-triggered"; sa --json iteration ls bob; exit 1; }
 
 echo "--- clean up mail agents"
@@ -162,7 +165,7 @@ if [ -n "${E2E_SLOW:-}" ]; then
   echo "--- schedule: agent arms a one-shot that wakes it (E2E_SLOW)"
   sa agent run basic-example:latest --name sched --harness stub --interactive false \
     --plugins context,status,schedule \
-    --env "STUB_SCHEDULE=2,STUB_CALL_DONE=1" | grep -q "name: sched" \
+    --env "STUB_SCHEDULE=2,STUB_CALL_DONE=1" | matches "name: sched" \
     || { echo "FAIL: run sched"; exit 1; }
   sa agent start sched >/dev/null || { echo "FAIL: start sched"; exit 1; }
   # First iteration arms the one-shot; the schedule names no recipient, so its
@@ -170,7 +173,7 @@ if [ -n "${E2E_SLOW:-}" ]; then
   sa agent exec sched >/dev/null || { echo "FAIL: exec sched"; exit 1; }
   SCHED_ARMED=0
   for _ in $(seq 1 100); do
-    if sa --json iteration ls sched | grep -q '"status":"done"'; then SCHED_ARMED=1; break; fi
+    if sa --json iteration ls sched | matches '"status":"done"'; then SCHED_ARMED=1; break; fi
     sleep 0.1
   done
   [ "$SCHED_ARMED" = 1 ] || { echo "FAIL: sched arm iteration"; exit 1; }
@@ -183,30 +186,30 @@ if [ -n "${E2E_SLOW:-}" ]; then
     sleep 0.1
   done
   [ "$SCHED_FIRED" = 1 ] || { echo "FAIL: schedule did not wake sched"; sa --json iteration ls sched; exit 1; }
-  sa --json iteration ls sched | grep -q '"trigger":"message"' \
+  sa --json iteration ls sched | matches '"trigger":"message"' \
     || { echo "FAIL: schedule iteration not message-triggered"; exit 1; }
-  sa --json mail inbox --as agent:sched --all | grep -q '"from":"system:schedule"' \
+  sa --json mail inbox --as agent:sched --all | matches '"from":"system:schedule"' \
     || { echo "FAIL: schedule letter not from system:schedule"; sa --json mail inbox --as agent:sched --all; exit 1; }
   sa agent rm sched --force --purge >/dev/null || { echo "FAIL: rm sched"; exit 1; }
 fi
 
 echo "--- ai proxy: an iteration drives agent -> proxy -> fake upstream"
 sa agent run basic-example:latest --name usagebot --harness stub --interactive false \
-  --env "STUB_AI=1,STUB_CALL_DONE=1" | grep -q "name: usagebot" \
+  --env "STUB_AI=1,STUB_CALL_DONE=1" | matches "name: usagebot" \
   || { echo "FAIL: run usagebot"; exit 1; }
 sa agent exec usagebot >/dev/null || { echo "FAIL: exec usagebot"; exit 1; }
 
 echo "--- ai proxy: usage row recorded with attribution + tokens + cost"
 RECORDED=0
 for _ in $(seq 1 100); do
-  if sa --json usage --agent usagebot | grep -q '"requests":1'; then RECORDED=1; break; fi
+  if sa --json usage --agent usagebot | matches '"requests":1'; then RECORDED=1; break; fi
   sleep 0.1
 done
 [ "$RECORDED" = 1 ] || { echo "FAIL: usage not recorded"; sa --json usage --agent usagebot; exit 1; }
-sa --json usage --agent usagebot | grep -q '"input_tokens":100' \
+sa --json usage --agent usagebot | matches '"input_tokens":100' \
   || { echo "FAIL: token counts wrong"; sa --json usage --agent usagebot; exit 1; }
 # cost = 100*5/1e6 (input) + 50*25/1e6 (output) = 0.0005 + 0.00125 = 0.00175
-sa --json usage --agent usagebot | grep -q '"cost_usd":0.00175' \
+sa --json usage --agent usagebot | matches '"cost_usd":0.00175' \
   || { echo "FAIL: cost wrong (want 100*5/1e6 + 50*25/1e6 = 0.00175)"; sa --json usage --agent usagebot; exit 1; }
 
 echo "--- ai proxy: proxy-transcript.jsonl exists for the iteration"
@@ -220,8 +223,8 @@ sa budget set --scope agent:usagebot --limit-usd 0 --period 24h --mode block >/d
 sa agent exec usagebot >/dev/null || { echo "FAIL: exec usagebot 2"; exit 1; }
 BLOCKED=0
 for _ in $(seq 1 200); do
-  if sa --json usage --agent usagebot | grep -q '"budget_block"' \
-     || sa --json budget status | grep -q '"over":true' 2>/dev/null; then BLOCKED=1; break; fi
+  if sa --json usage --agent usagebot | matches '"budget_block"' \
+     || sa --json budget status | matches '"over":true' 2>/dev/null; then BLOCKED=1; break; fi
   sleep 0.1
 done
 [ "$BLOCKED" = 1 ] || { echo "FAIL: budget block not observed"; sa budget status; exit 1; }
@@ -240,10 +243,10 @@ if command -v python3 >/dev/null; then
 fi
 
 echo "--- retention: run an agent through two iterations under keep-1"
-sa agent run basic-example:latest --name retbot --harness stub --interactive false | grep -q "name: retbot" \
+sa agent run basic-example:latest --name retbot --harness stub --interactive false | matches "name: retbot" \
   || { echo "FAIL: run retbot"; exit 1; }
 sa agent exec retbot >/dev/null || { echo "FAIL: exec retbot 1"; exit 1; }
-for _ in $(seq 1 100); do sa --json iteration ls retbot | grep -q '"status":"done"' && break; sleep 0.1; done
+for _ in $(seq 1 100); do sa --json iteration ls retbot | matches '"status":"done"' && break; sleep 0.1; done
 sa agent exec retbot >/dev/null || { echo "FAIL: exec retbot 2"; exit 1; }
 TWO=0
 for _ in $(seq 1 100); do
@@ -255,8 +258,8 @@ OLD_ITER="$(sa --json iteration ls retbot | grep -o 'retbot-[0-9]*-[0-9]*' | hea
 
 echo "--- retention: set keep 1 and prune"
 sa retention set retbot --keep-iterations 1 >/dev/null || { echo "FAIL: retention set"; exit 1; }
-sa --json retention get retbot | grep -q '"keep_iterations":1' || { echo "FAIL: retention get"; exit 1; }
-sa --json prune retbot | grep -q "\"pruned\"" || { echo "FAIL: prune"; exit 1; }
+sa --json retention get retbot | matches '"keep_iterations":1' || { echo "FAIL: retention get"; exit 1; }
+sa --json prune retbot | matches "\"pruned\"" || { echo "FAIL: prune"; exit 1; }
 REMAIN="$(sa --json iteration ls retbot | grep -o '"id"' | wc -l | tr -d ' ')"
 [ "$REMAIN" = 1 ] || { echo "FAIL: prune did not reduce to 1 iteration (got $REMAIN)"; exit 1; }
 [ -f "${TARIBOY_BASE_DIR}/agents/retbot/archive/${OLD_ITER}.tar.gz" ] \
@@ -266,13 +269,13 @@ if [ -d "${TARIBOY_BASE_DIR}/agents/retbot/iterations/${OLD_ITER}" ]; then echo 
 echo "--- backup: set a secret then back up (values must NOT travel)"
 sa secret set retbot API_KEY e2e-sentinel-secret >/dev/null || { echo "FAIL: secret set"; exit 1; }
 BK="$BASE/retbot.tar.gz"
-sa backup retbot -o "$BK" | grep -q "sha256:" || { echo "FAIL: backup"; exit 1; }
+sa backup retbot -o "$BK" | matches "sha256:" || { echo "FAIL: backup"; exit 1; }
 [ -f "$BK" ] || { echo "FAIL: backup file missing"; exit 1; }
 if zcat "$BK" 2>/dev/null | grep -a -q "e2e-sentinel-secret"; then echo "FAIL: secret value leaked into backup"; exit 1; fi
 
 echo "--- restore: recreate under a new name"
 sa restore "$BK" --name retclone >/dev/null || { echo "FAIL: restore"; exit 1; }
-sa agent ps | grep -q "retclone" || { echo "FAIL: restored agent missing"; sa agent ps; exit 1; }
+sa agent ps | matches "retclone" || { echo "FAIL: restored agent missing"; sa agent ps; exit 1; }
 
 echo "--- clean up retention/backup agents"
 sa agent rm retbot --force --purge >/dev/null || { echo "FAIL: rm retbot"; exit 1; }
@@ -280,7 +283,7 @@ sa agent rm retclone --force --purge >/dev/null || { echo "FAIL: rm retclone"; e
 
 echo "--- compose: groups end to end"
 # A real image the compose agents run.
-sa image build --name analyst --tag latest --path "$TEST_IMAGE_SOURCE" | grep -q "digest:" \
+sa image build --name analyst --tag latest --path "$TEST_IMAGE_SOURCE" | matches "digest:" \
   || { echo "FAIL: compose image build"; exit 1; }
 
 # The two members run the stub harness so message-triggered iterations complete
@@ -314,23 +317,23 @@ YAML
   || { echo "FAIL: compose up"; exit 1; }
 
 # Group exists with the right lead and both members.
-sa --json group inspect research-team | grep -q '"lead":"scout"' \
+sa --json group inspect research-team | matches '"lead":"scout"' \
   || { echo "FAIL: group lead"; exit 1; }
-sa --json group inspect research-team | grep -q '"scout"' \
+sa --json group inspect research-team | matches '"scout"' \
   || { echo "FAIL: group member scout"; exit 1; }
-sa --json group inspect research-team | grep -q '"writer"' \
+sa --json group inspect research-team | matches '"writer"' \
   || { echo "FAIL: group member writer"; exit 1; }
 
 # The group's mail address is group:<name>.
-sa group inspect research-team | grep -q 'broadcast: group:research-team' \
+sa group inspect research-team | matches 'broadcast: group:research-team' \
   || { echo "FAIL: group broadcast address"; sa group inspect research-team; exit 1; }
 
 # The group budget is applied (compose group budget -> group:<name> scope).
-sa --json budget ls | grep -q 'group:research-team' \
+sa --json budget ls | matches 'group:research-team' \
   || { echo "FAIL: group budget not applied"; exit 1; }
 
 # status shows no drift after up (checked before we mutate any budget below).
-"$BIN/tariboy" --socket "$SOCK" compose -f "$COMPOSE" status | grep -q "drift: 0" \
+"$BIN/tariboy" --socket "$SOCK" compose -f "$COMPOSE" status | matches "drift: 0" \
   || { echo "FAIL: compose status drift"; exit 1; }
 
 # --- Group mail fan-out.
@@ -348,20 +351,20 @@ sciters() { sa --json iteration ls scout | { grep -o '"id"' || true; } | wc -l |
 # The customer mails group:research-team: it expands to every member.
 sa mail send --to group:research-team --subject "hello team" --text "hello team" --notice >/dev/null \
   || { echo "FAIL: send to group"; exit 1; }
-sa --json mail sent | grep -q '"to":"agent:scout"' \
+sa --json mail sent | matches '"to":"agent:scout"' \
   || { echo "FAIL: group letter not expanded to scout"; sa --json mail sent; exit 1; }
-sa --json mail sent | grep -q '"to":"agent:writer"' \
+sa --json mail sent | matches '"to":"agent:writer"' \
   || { echo "FAIL: group letter not expanded to writer"; sa --json mail sent; exit 1; }
 # Both members wake with a message-triggered iteration.
 W_WOKE=0
 for _ in $(seq 1 100); do
-  if sa --json iteration ls writer | grep -q '"trigger":"message"'; then W_WOKE=1; break; fi
+  if sa --json iteration ls writer | matches '"trigger":"message"'; then W_WOKE=1; break; fi
   sleep 0.1
 done
 [ "$W_WOKE" = 1 ] || { echo "FAIL: group letter did not reach writer"; sa --json iteration ls writer; exit 1; }
 SC_WOKE=0
 for _ in $(seq 1 100); do
-  if sa --json iteration ls scout | grep -q '"trigger":"message"'; then SC_WOKE=1; break; fi
+  if sa --json iteration ls scout | matches '"trigger":"message"'; then SC_WOKE=1; break; fi
   sleep 0.1
 done
 [ "$SC_WOKE" = 1 ] || { echo "FAIL: group letter did not reach scout"; sa --json iteration ls scout; exit 1; }
@@ -390,7 +393,7 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 [ "$PASSED" = 1 ] || { echo "FAIL: under-budget member AI call did not reach the upstream"; sa --json usage --agent writer; exit 1; }
-if sa --json logs writer | grep -q 'budget_block'; then
+if sa --json logs writer | matches 'budget_block'; then
   echo "FAIL: member was blocked while under the group budget"; sa --json logs writer; exit 1
 fi
 
@@ -398,7 +401,7 @@ fi
 # incurred, the group:research-team scope appears (member-aggregate spend), so an
 # operator can see the group's spend-vs-limit that member requests are checked
 # against -- not just `budget ls`.
-sa --json budget status | grep -q 'group:research-team' \
+sa --json budget status | matches 'group:research-team' \
   || { echo "FAIL: group budget scope not shown in budget status"; sa --json budget status; exit 1; }
 
 # RED: tighten the GROUP budget to 0 (block). Enforcement aggregates member
@@ -412,29 +415,29 @@ BLOCKED=0
 for _ in $(seq 1 25); do
   sa agent exec writer >/dev/null 2>&1 || true
   sleep 0.8
-  if sa --json logs writer | grep -q 'budget_block'; then BLOCKED=1; break; fi
+  if sa --json logs writer | matches 'budget_block'; then BLOCKED=1; break; fi
 done
 [ "$BLOCKED" = 1 ] || { echo "FAIL: over-budget member request was NOT blocked"; sa --json logs writer; exit 1; }
 # The block was attributed to the GROUP scope (not an agent/global budget).
-sa --json logs writer | grep 'budget_block' | grep -q 'group:research-team' \
+sa --json logs writer | grep 'budget_block' | matches 'group:research-team' \
   || { echo "FAIL: block not attributed to the group scope"; sa --json logs writer; exit 1; }
 
 # down --volumes removes agents, the group, and the shared dir.
 "$BIN/tariboy" --socket "$SOCK" compose -f "$COMPOSE" down --volumes \
   || { echo "FAIL: compose down"; exit 1; }
-sa --json group ls | grep -q '"count":0' \
+sa --json group ls | matches '"count":0' \
   || { echo "FAIL: group not removed by down"; sa --json group ls; exit 1; }
 [ ! -d "$BASE/groups/research-team" ] \
   || { echo "FAIL: shared dir survived down --volumes"; exit 1; }
-if sa --json agent ps | grep -q '"scout"'; then echo "FAIL: agent scout survived down"; sa --json agent ps; exit 1; fi
-if sa --json agent ps | grep -q '"writer"'; then echo "FAIL: agent writer survived down"; sa --json agent ps; exit 1; fi
+if sa --json agent ps | matches '"scout"'; then echo "FAIL: agent scout survived down"; sa --json agent ps; exit 1; fi
+if sa --json agent ps | matches '"writer"'; then echo "FAIL: agent writer survived down"; sa --json agent ps; exit 1; fi
 
 echo "--- compose: groups OK"
 
 echo "--- stop and remove the agent"
 sa agent stop smoke >/dev/null || { echo "FAIL: agent stop"; exit 1; }
 sa agent rm smoke --force --purge >/dev/null || { echo "FAIL: agent rm"; exit 1; }
-if sa --json agent ps | grep -q '"name":"smoke"'; then echo "FAIL: agent not removed"; sa --json agent ps >&2; exit 1; fi
+if sa --json agent ps | matches '"name":"smoke"'; then echo "FAIL: agent not removed"; sa --json agent ps >&2; exit 1; fi
 
 echo "--- graceful shutdown"
 kill -TERM "$DPID"
@@ -474,10 +477,10 @@ sa() { "$BIN/tariboy" "$@"; }
 
 echo "--- store: login (token via stdin, never argv)"
 printf '%s' "$STORE_TOKEN" | sa login https://127.0.0.1:8444 --ca "$STORE_CERT/cert.pem" \
-  | grep -q "logged_in: true" || { echo "FAIL: store login"; kill "$STORE_PID" 2>/dev/null; exit 1; }
+  | matches "logged_in: true" || { echo "FAIL: store login"; kill "$STORE_PID" 2>/dev/null; exit 1; }
 
 echo "--- store: push demo:latest"
-sa push demo:latest --registry https://127.0.0.1:8444 | grep -Eq "pushed: true|skipped: true" \
+sa push demo:latest --registry https://127.0.0.1:8444 | matches -E "pushed: true|skipped: true" \
   || { echo "FAIL: store push"; kill "$STORE_PID" 2>/dev/null; exit 1; }
 
 echo "--- store: pull into a fresh base dir and verify digest"
@@ -488,7 +491,7 @@ SRC_DIGEST="$(cat "$TARIBOY_BASE_DIR/images/demo/tags/latest" | tr -d '[:space:]
 mkdir -p "$STORE_PULL_BASE"
 cp "$TARIBOY_BASE_DIR/registries.json" "$STORE_PULL_BASE/registries.json"
 TARIBOY_BASE_DIR="$STORE_PULL_BASE" sa pull demo:latest --registry https://127.0.0.1:8444 \
-  | grep -q "pulled: true" || { echo "FAIL: store pull"; kill "$STORE_PID" 2>/dev/null; exit 1; }
+  | matches "pulled: true" || { echo "FAIL: store pull"; kill "$STORE_PID" 2>/dev/null; exit 1; }
 
 PULLED_DIGEST="$(cat "$STORE_PULL_BASE/images/demo/tags/latest" | tr -d '[:space:]')"
 [ "$PULLED_DIGEST" = "$SRC_DIGEST" ] || { echo "FAIL: pulled digest $PULLED_DIGEST != source $SRC_DIGEST"; kill "$STORE_PID" 2>/dev/null; exit 1; }
