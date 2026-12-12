@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 )
 
@@ -79,8 +79,8 @@ agents:
 	}
 	fc := newTaskQueueComposeCaller()
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "image": "basic:latest", "cwd": dir}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
-	fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 1}}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
+	fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 1}}
 	var out strings.Builder
 	var errOut strings.Builder
 	if code := Run(context.Background(), fc, Options{Verb: "status", File: composePath}, &out, &errOut); code != 0 {

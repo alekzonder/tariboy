@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // phasedFile declares one item of every kind the engine applies: an image, a
@@ -336,12 +336,12 @@ func undeclaredCaller() *taskQueueComposeCaller {
 	fc.groups["team"] = map[string]any{"name": "team", "lead": "lead"}
 	fc.groups["legacy"] = map[string]any{"name": "legacy", "lead": ""}
 	fc.groups["other"] = map[string]any{"name": "other", "lead": "stranger"}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
-	fc.queues["OLD"] = tasks.Queue{Prefix: "OLD", Name: "Old", Revision: 1}
-	fc.queues["ZZZ"] = tasks.Queue{Prefix: "ZZZ", Name: "Unrelated", Revision: 1}
-	fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"lead", "pooled"}, Revision: 1}}
-	fc.pools["OLD"] = map[string]tasks.AgentPool{"dev": {Queue: "OLD", Name: "dev", Agents: []string{"lead"}, Revision: 1}}
-	fc.pools["ZZZ"] = map[string]tasks.AgentPool{"any": {Queue: "ZZZ", Name: "any", Agents: []string{"stranger"}, Revision: 1}}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
+	fc.queues["OLD"] = taskproto.Queue{Prefix: "OLD", Name: "Old", Revision: 1}
+	fc.queues["ZZZ"] = taskproto.Queue{Prefix: "ZZZ", Name: "Unrelated", Revision: 1}
+	fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"lead", "pooled"}, Revision: 1}}
+	fc.pools["OLD"] = map[string]taskproto.AgentPool{"dev": {Queue: "OLD", Name: "dev", Agents: []string{"lead"}, Revision: 1}}
+	fc.pools["ZZZ"] = map[string]taskproto.AgentPool{"any": {Queue: "ZZZ", Name: "any", Agents: []string{"stranger"}, Revision: 1}}
 	return fc
 }
 

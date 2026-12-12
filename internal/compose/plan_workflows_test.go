@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // teamCaller registers Store team with the image and workflow versions given.
@@ -193,8 +193,8 @@ func TestUpBindsAVersion2QueueByTagOrPinnedDigest(t *testing.T) {
 func TestStatusResolvesAVersion2QueueThroughTheEntryTag(t *testing.T) {
 	fc := teamCaller(nil, map[string]string{"development": "1.2.0"})
 	fc.images["development:1.2.0"] = map[string]any{"name": "development", "version": "1.2.0", "digest": "wf-development-1.2.0"}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
-	fc.bound["DEV"] = tasks.QueueWorkflow{Queue: "DEV", Name: "development", Version: "1.2.0", Digest: "wf-development-1.2.0", Tag: "1.2.0"}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
+	fc.bound["DEV"] = taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "1.2.0", Digest: "wf-development-1.2.0", Tag: "1.2.0"}
 	var out strings.Builder
 	f := queueWorkflowFile("development", WorkflowSpec{SourceSpec{Store: "team", Tag: "1.2.0"}})
 	if err := NewRunner(fc, "", &out).Status(f); err != nil {

@@ -6,14 +6,12 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
 
-// CustomerAgentPoolEnv is the queue env var that names a pool of the queue to
-// own every customer status of its workflow in place of the customer. A task
-// reads it when it enters such a status; its visit keeps the pool.
-const CustomerAgentPoolEnv = "CUSTOMER_AGENT_POOL"
+const CustomerAgentPoolEnv = taskproto.CustomerAgentPoolEnv
 
 // taskStatus is currentStatus for the task's current status, owned by the pool
 // its open visit recorded in place of the customer.

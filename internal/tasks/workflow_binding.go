@@ -10,19 +10,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
 
-// AgentPool is a named, ordered set of agents scoped to one queue.
-type AgentPool struct {
-	ID        int64    `json:"id"`
-	Queue     string   `json:"queue"`
-	Name      string   `json:"name"`
-	Agents    []string `json:"agents"`
-	Revision  int64    `json:"revision"`
-	CreatedAt string   `json:"created_at"`
-	UpdatedAt string   `json:"updated_at"`
-}
+type AgentPool = taskproto.AgentPool
 
 func (c *core) requireWorkflowAdmin(actor Actor) error {
 	if err := validateActor(actor); err != nil {

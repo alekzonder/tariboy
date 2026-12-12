@@ -27,7 +27,6 @@
     "internal/commands -> internal/tasks",
     "internal/commands -> internal/workflowfile",
     "internal/commands -> internal/workflowimage",
-    "internal/compose -> internal/tasks",
     "internal/compose -> internal/workflowfile",
     "internal/compose -> internal/workflowimage",
     "internal/daemon -> internal/modules/tasks",

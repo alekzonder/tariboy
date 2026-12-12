@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/stores"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/workflowfile"
 )
 
@@ -203,7 +203,7 @@ func validateQueueValues(queue TaskQueueSpec) error {
 		switch {
 		case !validQueueValueKey(key):
 			return fmt.Errorf("secret key %q: want letters, digits and underscores, not starting with a digit or TARIBOY_", key)
-		case key == tasks.CustomerAgentPoolEnv:
+		case key == taskproto.CustomerAgentPoolEnv:
 			return fmt.Errorf("secret %q: CUSTOMER_AGENT_POOL is a plain env var; declare it in env", key)
 		case from == "":
 			return fmt.Errorf("secret %q needs from_env, the variable that holds its value", key)

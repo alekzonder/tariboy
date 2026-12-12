@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // secretRefresh is the kind of the action that writes a secret the queue
@@ -23,7 +23,7 @@ func (p *planner) planQueueEnv(prefix string, want TaskQueueSpec, live *liveStat
 	_, exists := live.queues[prefix]
 	have := live.queueSettings[prefix].env
 	for _, key := range sortedKeys(want.Env) {
-		if (key == tasks.CustomerAgentPoolEnv) != customerPool {
+		if (key == taskproto.CustomerAgentPoolEnv) != customerPool {
 			continue
 		}
 		value, found := have[key]
@@ -126,7 +126,7 @@ func (p *planner) planResponsibleAgent(prefix string, want TaskQueueSpec, live *
 
 func (r *Runner) setResponsibleAgent(prefix, agent string) func([]json.RawMessage) (json.RawMessage, bool, error) {
 	return func([]json.RawMessage) (json.RawMessage, bool, error) {
-		var queue tasks.Queue
+		var queue taskproto.Queue
 		if err := r.get("/api/task-queues/"+prefix, &queue); err != nil {
 			return nil, false, fmt.Errorf("read task queue %s: %w", prefix, err)
 		}
@@ -166,7 +166,7 @@ func (p *planner) planTriggers(prefix string, want TaskQueueSpec, live *liveStat
 	}
 }
 
-func hasTrigger(live []tasks.QueueWorkflowTrigger, t TriggerSpec) bool {
+func hasTrigger(live []taskproto.QueueWorkflowTrigger, t TriggerSpec) bool {
 	for _, l := range live {
 		if l.Pattern == t.Pattern && l.CorrelationKey == t.CorrelationKey && l.Action == t.Action {
 			return true
@@ -175,9 +175,9 @@ func hasTrigger(live []tasks.QueueWorkflowTrigger, t TriggerSpec) bool {
 	return false
 }
 
-func declaresTrigger(want []TriggerSpec, l tasks.QueueWorkflowTrigger) bool {
+func declaresTrigger(want []TriggerSpec, l taskproto.QueueWorkflowTrigger) bool {
 	for _, t := range want {
-		if hasTrigger([]tasks.QueueWorkflowTrigger{l}, t.normalized()) {
+		if hasTrigger([]taskproto.QueueWorkflowTrigger{l}, t.normalized()) {
 			return true
 		}
 	}
@@ -219,7 +219,7 @@ func queueUndeclared(prefix string, want TaskQueueSpec, live *liveState) []strin
 func (r *Runner) readQueueSettings(prefix string) (liveQueueSettings, error) {
 	out := liveQueueSettings{env: map[string]string{}, secrets: map[string]bool{}, globalEnv: map[string]bool{}}
 	var env struct {
-		Env []tasks.QueueEnvVar `json:"env"`
+		Env []taskproto.QueueEnvVar `json:"env"`
 	}
 	if err := r.get("/api/task-queues/"+prefix+"/env", &env); err != nil {
 		return out, fmt.Errorf("env: %w", err)
@@ -228,8 +228,8 @@ func (r *Runner) readQueueSettings(prefix string) (liveQueueSettings, error) {
 		out.env[item.Key] = item.Value
 	}
 	var secrets struct {
-		Secrets   []tasks.QueueSecretInfo `json:"secrets"`
-		GlobalEnv []string                `json:"global_env"`
+		Secrets   []taskproto.QueueSecretInfo `json:"secrets"`
+		GlobalEnv []string                    `json:"global_env"`
 	}
 	if err := r.get("/api/task-queues/"+prefix+"/secrets", &secrets); err != nil {
 		return out, fmt.Errorf("secrets: %w", err)
@@ -241,7 +241,7 @@ func (r *Runner) readQueueSettings(prefix string) (liveQueueSettings, error) {
 		out.globalEnv[name] = true
 	}
 	var triggers struct {
-		Items []tasks.QueueWorkflowTrigger `json:"items"`
+		Items []taskproto.QueueWorkflowTrigger `json:"items"`
 	}
 	if err := r.get("/api/task-queues/"+prefix+"/workflow-triggers", &triggers); err != nil {
 		return out, fmt.Errorf("triggers: %w", err)

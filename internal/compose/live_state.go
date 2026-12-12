@@ -3,7 +3,7 @@ package compose
 import (
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // liveState is the daemon state every phase plans from, read once before the
@@ -17,8 +17,8 @@ type liveState struct {
 	pending map[string]string
 	// queues and pools are read when the file declares task queues; pools
 	// holds the pools of every declared queue that exists.
-	queues map[string]tasks.Queue
-	pools  map[string]map[string]tasks.AgentPool
+	queues map[string]taskproto.Queue
+	pools  map[string]map[string]taskproto.AgentPool
 	// queueSettings holds the env, secret keys and triggers of every
 	// declared queue that exists.
 	queueSettings map[string]liveQueueSettings
@@ -33,11 +33,11 @@ type liveQueueSettings struct {
 	env       map[string]string
 	secrets   map[string]bool
 	globalEnv map[string]bool // required secrets the daemon environment holds
-	triggers  []tasks.QueueWorkflowTrigger
+	triggers  []taskproto.QueueWorkflowTrigger
 }
 
 func (r *Runner) readLive(f File) (*liveState, error) {
-	live := &liveState{pending: map[string]string{}, pools: map[string]map[string]tasks.AgentPool{},
+	live := &liveState{pending: map[string]string{}, pools: map[string]map[string]taskproto.AgentPool{},
 		queueSettings: map[string]liveQueueSettings{}}
 	var err error
 	if live.sources, err = r.readSources(f); err != nil {

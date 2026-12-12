@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 const queueSecretVar = "COMPOSE_TEST_GH_TOKEN"
@@ -204,8 +204,8 @@ func TestQueueDescriptionComparesTrimmed(t *testing.T) {
 	f.TaskQueues["DEV"] = q
 	fc := newTaskQueueComposeCaller()
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "image": "basic:latest"}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Description: "Product work", Revision: 1}
-	fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Description: "Product work", Revision: 1}
+	fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
 	if n := countCalls(fc.fakeCaller, "PATCH /api/task-queues/DEV"); n != 0 {
 		t.Fatalf("PATCH calls = %d; want 0", n)
@@ -215,8 +215,8 @@ func TestQueueDescriptionComparesTrimmed(t *testing.T) {
 func TestUpLeavesQueueFieldsTheFileOmits(t *testing.T) {
 	fc := newTaskQueueComposeCaller()
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "image": "basic:latest"}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Description: "kept", Owners: []string{"dev"}, ResponsibleAgent: "dev", Revision: 3}
-	fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Description: "kept", Owners: []string{"dev"}, ResponsibleAgent: "dev", Revision: 3}
+	fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
 	upNoBuild(t, NewRunner(fc, "", io.Discard), taskQueueComposeFile())
 	for _, call := range fc.calls {
 		if strings.HasPrefix(call, "PATCH /api/task-queues/DEV") && !strings.Contains(call, "/pools/") {
@@ -256,7 +256,7 @@ func TestQueueSecretOutcomes(t *testing.T) {
 			f := File{Version: 1, TaskQueues: map[string]TaskQueueSpec{"DEV": {Name: "Development",
 				Secrets: map[string]SecretSpec{"GH_TOKEN": {FromEnv: queueSecretVar}}}}}
 			fc := newTaskQueueComposeCaller()
-			fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
+			fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
 			if tc.hasSecret {
 				fc.secrets["DEV"] = map[string]string{"GH_TOKEN": "old"}
 			}
@@ -467,10 +467,10 @@ func TestQueueItemsTheFileOmitsAreNotDeclared(t *testing.T) {
 	fc := newAllFieldsCaller()
 	r := NewRunner(fc, "", io.Discard)
 	upNoBuild(t, r, allFieldsQueueFile())
-	fc.pools["DEV"]["old-pool"] = tasks.AgentPool{Queue: "DEV", Name: "old-pool", Agents: []string{"dev-lead"}, Revision: 1}
+	fc.pools["DEV"]["old-pool"] = taskproto.AgentPool{Queue: "DEV", Name: "old-pool", Agents: []string{"dev-lead"}, Revision: 1}
 	fc.env["DEV"]["LOG_LEVEL"] = "debug"
 	fc.secrets["DEV"]["OLD_TOKEN"] = "x"
-	fc.triggers["DEV"] = append(fc.triggers["DEV"], tasks.QueueWorkflowTrigger{ID: 99, Queue: "DEV", Pattern: "plugin:slack", Action: "create_task", Enabled: true})
+	fc.triggers["DEV"] = append(fc.triggers["DEV"], taskproto.QueueWorkflowTrigger{ID: 99, Queue: "DEV", Pattern: "plugin:slack", Action: "create_task", Enabled: true})
 
 	want := []string{"pool old-pool not declared", "env LOG_LEVEL not declared", "secret OLD_TOKEN not declared", "trigger plugin:slack create_task not declared"}
 	for name, run := range map[string]func(File) error{"status": r.Status, "dry-run": r.DryRun} {
