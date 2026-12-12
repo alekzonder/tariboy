@@ -1,6 +1,49 @@
 {
   "components": {
     "schemas": {
+      "AssessmentSubjectRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "task_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_key"
+        ],
+        "type": "object"
+      },
+      "AssessmentSubjectResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "task_key": {
+            "type": "string"
+          },
+          "workflow_digest": {
+            "type": "string"
+          },
+          "workflow_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "found",
+          "task_key",
+          "workflow_digest",
+          "workflow_version",
+          "linked"
+        ],
+        "type": "object"
+      },
       "MetricsSnapshotRequest": {
         "additionalProperties": false,
         "properties": {
@@ -185,6 +228,83 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/services/assessment.subject": {
+      "post": {
+        "operationId": "assessment.subject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentSubjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AssessmentSubjectResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "summary": "Read a task subject for an assessment"
+      }
+    },
     "/services/metrics.snapshot": {
       "post": {
         "operationId": "metrics.snapshot",

@@ -35,3 +35,12 @@ func (s Services) MetricsSnapshot(ctx context.Context, req MetricsSnapshotReques
 	err := s.call(ctx, MetricsSnapshotService, req, &out)
 	return out, err
 }
+
+// AssessmentSubjectService is the service name of a Tasks assessment subject.
+const AssessmentSubjectService = "assessment.subject"
+
+func (s Services) AssessmentSubject(ctx context.Context, req AssessmentSubjectRequest) (AssessmentSubjectResponse, error) {
+	var out AssessmentSubjectResponse
+	err := s.call(ctx, AssessmentSubjectService, req, &out)
+	return out, err
+}

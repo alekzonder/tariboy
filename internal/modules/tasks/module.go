@@ -121,6 +121,8 @@ type Config struct {
 	Ledger tasks.Ledger
 	// Metrics serves read-only task and workflow snapshots for core metrics.
 	Metrics taskproto.MetricsSnapshots
+	// Assessment serves read-only task subjects for core assessments.
+	Assessment taskproto.AssessmentSubjects
 	// Prepare answers the hooks iteration.prepare and mail.tidy. Nil
 	// declares neither hook.
 	Prepare *Preparer

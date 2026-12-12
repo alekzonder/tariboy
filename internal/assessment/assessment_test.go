@@ -2,7 +2,9 @@ package assessment
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -10,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
@@ -63,7 +67,10 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture{st: st, svc: New(st.DB, steppingClock()), task: task.Key, other: other.Key}
+	svc.SetReader(st.Reader())
+	assessments := New(st.DB, steppingClock())
+	assessments.SetSubjects(svc)
+	return fixture{st: st, svc: assessments, task: task.Key, other: other.Key}
 }
 
 func score(n int) *int { return &n }
@@ -157,6 +164,9 @@ func TestAddLinksIterationAndTask(t *testing.T) {
 	in.TaskKey = f.other
 	_, err := f.svc.Add("judge", "it-judge", in)
 	wantInvalid(t, "unrelated task", err)
+	if want := fmt.Sprintf("iteration it-dev of agent dev is not linked to task %s: the agent neither holds the task nor wrote an event on it", f.other); err.Error() != want {
+		t.Fatalf("unrelated task = %q; want %q", err, want)
+	}
 
 	// An event the iteration's agent wrote on the task links them, even after
 	// the task left the agent.
@@ -252,14 +262,22 @@ func TestReassessmentAddsARecordAndKeepsTheFirst(t *testing.T) {
 }
 
 func TestAddWritesNothingWhenAViolationFails(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.st.DB.Exec(`CREATE TRIGGER fail_violation BEFORE INSERT ON assessment_violations
-		BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		WHEN NEW.evidence_kind = 'script_run' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Add("judge", "it-judge", validInput()); err == nil {
-		t.Fatal("Add succeeded with a failing violation insert")
+	in := validInput()
+	in.TaskKey = f.task
+	if _, err := f.svc.Add("judge", "it-judge", in); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("Add with a failing violation insert = %v; want boom", err)
 	}
+	wantNoAssessmentRows(t, f)
+}
+
+func wantNoAssessmentRows(t *testing.T, f fixture) {
+	t.Helper()
 	for _, table := range []string{"assessments", "assessment_axes", "assessment_violations"} {
 		var n int
 		if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil || n != 0 {
@@ -396,5 +414,140 @@ func TestAssessmentOutlivesItsIterationAndAgents(t *testing.T) {
 	got, err := f.svc.Get(added.Assessment.ID)
 	if err != nil || !reflect.DeepEqual(got, added) {
 		t.Fatalf("after removal = %+v, %v; want %+v", got, err, added)
+	}
+}
+
+type assessmentSubjectFunc func(context.Context, taskproto.AssessmentSubjectRequest) (taskproto.AssessmentSubjectResponse, error)
+
+func (f assessmentSubjectFunc) AssessmentSubject(ctx context.Context, req taskproto.AssessmentSubjectRequest) (taskproto.AssessmentSubjectResponse, error) {
+	return f(ctx, req)
+}
+
+func TestAssessmentAddValidationBeforeTaskService(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.svc.SetSubjects(assessmentSubjectFunc(func(context.Context, taskproto.AssessmentSubjectRequest) (taskproto.AssessmentSubjectResponse, error) {
+		t.Fatal("assessment called the task service before validating the request")
+		return taskproto.AssessmentSubjectResponse{}, nil
+	}))
+	in := validInput()
+	in.TaskKey, in.IterationID, in.Summary = f.task, "missing", ""
+	if _, err := f.svc.Add("judge", "", in); err == nil || err.Error() != "no iteration is currently running" {
+		t.Fatalf("no assessor iteration = %v", err)
+	}
+	if _, err := f.svc.Add("judge", "it-judge", in); err == nil || err.Error() != "summary is required" {
+		t.Fatalf("missing summary = %v", err)
+	}
+	in.Summary = "valid"
+	if _, err := f.svc.Add("judge", "it-judge", in); err == nil || err.Error() != `iteration "missing" not found` {
+		t.Fatalf("missing subject iteration = %v", err)
+	}
+	wantNoAssessmentRows(t, f)
+	in.TaskKey, in.IterationID = "", "it-dev"
+	if got, err := f.svc.Add("judge", "missing-assessor", in); err != nil || got.Assessment.AssessorImageRef != "" {
+		t.Fatalf("iteration-only add with no assessor row = %+v, %v", got, err)
+	}
+}
+
+func TestAssessmentAddTaskFailureWritesNothing(t *testing.T) {
+	t.Parallel()
+	typed := &modproto.ServiceError{Status: http.StatusInternalServerError, Code: "subject_failed", Msg: "subject failed"}
+	unknown := `task "DEV-missing" not found`
+	for _, tc := range []struct {
+		name              string
+		wire              string
+		sourceErr         error
+		wantHTTP          int
+		wantCode, wantMsg string
+	}{
+		{name: "nil provider", wantHTTP: 503, wantCode: modproto.CodeModuleUnavailable},
+		{name: "module unavailable", sourceErr: modproto.ModuleUnavailable("tasks"), wantHTTP: 503, wantCode: modproto.CodeModuleUnavailable},
+		{name: "typed internal", sourceErr: typed, wantHTTP: 500, wantCode: typed.Code, wantMsg: typed.Msg},
+		{name: "unknown", wire: `{"found":false,"linked":false,"task_key":"","workflow_digest":"","workflow_version":""}`, wantHTTP: 400, wantCode: "invalid_assessment", wantMsg: unknown},
+		{name: "missing found", wire: `{"linked":false,"task_key":"","workflow_digest":"","workflow_version":""}`},
+		{name: "missing linked", wire: `{"found":true,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
+		{name: "null linked", wire: `{"found":true,"linked":null,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
+		{name: "missing workflow", wire: `{"found":true,"linked":true,"task_key":"DEV-1"}`},
+		{name: "contradictory not found", wire: `{"found":false,"linked":true,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
+		{name: "empty canonical key", wire: `{"found":true,"linked":true,"task_key":"","workflow_digest":"","workflow_version":""}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if tc.wire == "" && tc.sourceErr == nil {
+				f.svc.SetSubjects(nil)
+			} else {
+				f.svc.SetSubjects(taskproto.Services{Call: func(_ context.Context, module, route string, in, out any) error {
+					if req, ok := in.(taskproto.AssessmentSubjectRequest); module != "tasks" || route != "assessment.subject" ||
+						!ok || req.TaskKey != "DEV-missing" || req.Agent != "dev" {
+						t.Fatalf("task service call = %s/%s %+v", module, route, in)
+					}
+					if tc.sourceErr != nil {
+						return tc.sourceErr
+					}
+					return json.Unmarshal([]byte(tc.wire), out)
+				}})
+			}
+			in := validInput()
+			in.TaskKey = " DEV-missing "
+			_, err := f.svc.Add("judge", "it-judge", in)
+			var invalid *Error
+			var service *modproto.ServiceError
+			if tc.wantCode == "invalid_assessment" {
+				wantInvalid(t, tc.name, err)
+			} else if tc.wantHTTP != 0 {
+				if !errors.As(err, &service) || service.Status != tc.wantHTTP || service.Code != tc.wantCode {
+					t.Fatalf("Add returned %v; want %d %s", err, tc.wantHTTP, tc.wantCode)
+				}
+			} else if err == nil || errors.As(err, &invalid) || errors.As(err, &service) {
+				t.Fatalf("Add returned %v; want a protocol error", err)
+			}
+			if tc.wantMsg != "" && (err == nil || err.Error() != tc.wantMsg) {
+				t.Fatalf("Add returned %v; want message %q", err, tc.wantMsg)
+			}
+			wantNoAssessmentRows(t, f)
+		})
+	}
+}
+
+func TestAssessmentAddKeepsSnapshotAfterTaskChanges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	provider := f.svc.subjects
+	if _, err := f.st.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
+		VALUES ('wf-digest', 'development', '0.10.1', '{}', '2026-11-01T00:00:00.000000000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE tasks SET workflow_digest = 'wf-digest' WHERE task_key = ?`, f.task); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetSubjects(assessmentSubjectFunc(func(ctx context.Context, req taskproto.AssessmentSubjectRequest) (taskproto.AssessmentSubjectResponse, error) {
+		if f.st.DB.Stats().InUse != 0 || f.st.Reader().Stats().InUse != 0 {
+			t.Fatal("assessment has a database connection checked out during the provider call")
+		}
+		got, err := provider.AssessmentSubject(ctx, req)
+		if err != nil {
+			return got, err
+		}
+		wantNoAssessmentRows(t, f)
+		if _, err := f.st.DB.ExecContext(ctx, `UPDATE tasks SET task_key = 'DEV-replaced',
+			assignee = '', workflow_digest = NULL WHERE task_key = ?`, f.task); err != nil {
+			t.Fatal(err)
+		}
+		return got, nil
+	}))
+	in := validInput()
+	in.TaskKey = f.task
+	got, err := f.svc.Add("judge", "it-judge", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := got.Assessment
+	if want.TaskKey != f.task || want.WorkflowDigest != "wf-digest" || want.WorkflowVersion != "0.10.1" {
+		t.Fatalf("saved subject = %+v", want.AssessmentRecord)
+	}
+	saved, err := f.svc.Get(want.ID)
+	if err != nil || !reflect.DeepEqual(saved, got) {
+		t.Fatalf("Get after task changed = %+v, %v; want %+v", saved, err, got)
 	}
 }

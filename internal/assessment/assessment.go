@@ -6,6 +6,7 @@
 package assessment
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // Limits of List.
@@ -40,8 +43,9 @@ func errInvalid(format string, args ...any) error {
 
 // Service is the assessment store over the assessments tables.
 type Service struct {
-	db    *sql.DB
-	clock func() time.Time
+	db       *sql.DB
+	clock    func() time.Time
+	subjects taskproto.AssessmentSubjects
 }
 
 // New returns the service over db. clock defaults to time.Now.
@@ -52,10 +56,16 @@ func New(db *sql.DB, clock func() time.Time) *Service {
 	return &Service{db: db, clock: clock}
 }
 
+// SetSubjects sets the task provider before the service starts serving.
+func (s *Service) SetSubjects(subjects taskproto.AssessmentSubjects) {
+	s.subjects = subjects
+}
+
 // Add validates in and writes one assessment by assessor, whose current
 // iteration is assessorIteration. The assessor's image comes from that
 // iteration's row, the subject snapshots from the subject iteration and task.
-// The record, its axes and its violations are written in one transaction.
+// A task may change or disappear before the insert, which keeps the validated
+// snapshot. The record, its axes and its violations are written in one transaction.
 func (s *Service) Add(assessor, assessorIteration string, in AssessmentInput) (AssessmentShowResult, error) {
 	if assessorIteration == "" {
 		return AssessmentShowResult{}, &Error{Status: http.StatusConflict, Code: "no_iteration",
@@ -65,15 +75,22 @@ func (s *Service) Add(assessor, assessorIteration string, in AssessmentInput) (A
 	if err := validate(in); err != nil {
 		return AssessmentShowResult{}, err
 	}
+	ctx := context.Background()
+	rec, err := s.iterationSnapshot(ctx, assessor, assessorIteration, in)
+	if err != nil {
+		return AssessmentShowResult{}, err
+	}
+	if in.TaskKey != "" {
+		if err := s.loadTaskSubject(ctx, in.TaskKey, &rec); err != nil {
+			return AssessmentShowResult{}, err
+		}
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return AssessmentShowResult{}, err
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op after Commit
-	rec, err := snapshot(tx, assessor, assessorIteration, in)
-	if err != nil {
-		return AssessmentShowResult{}, err
-	}
 	now := s.clock().UTC()
 	rec.CreatedAt = store.FormatTime(now)
 	a, err := insert(tx, Assessment{AssessmentRecord: rec, Violations: in.Violations}, now)
@@ -179,18 +196,22 @@ func validateViolation(v AssessmentViolation) error {
 	return nil
 }
 
-// snapshot reads the assessor's iteration, the subject iteration and the
-// subject task, checks that the two subjects are linked, and returns the
-// record without its id and time.
-func snapshot(tx *sql.Tx, assessor, assessorIteration string, in AssessmentInput) (AssessmentRecord, error) {
+// iterationSnapshot closes the read transaction before any call to Tasks.
+func (s *Service) iterationSnapshot(ctx context.Context, assessor, assessorIteration string, in AssessmentInput) (AssessmentRecord, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return AssessmentRecord{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	rec := AssessmentRecord{AssessorAgent: assessor, RubricVersion: in.RubricVersion, IterationID: in.IterationID,
 		Summary: in.Summary, Axes: in.Axes}
-	if err := tx.QueryRow(`SELECT image_ref, image_version, image_digest FROM iterations WHERE id = ?`, assessorIteration).
+	if err := tx.QueryRowContext(ctx, `SELECT image_ref, image_version, image_digest FROM iterations WHERE id = ?`, assessorIteration).
 		Scan(&rec.AssessorImageRef, &rec.AssessorImageVersion, &rec.AssessorImageDigest); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return rec, err
 	}
 	if in.IterationID != "" {
-		err := tx.QueryRow(`SELECT agent, image_ref, image_version, image_digest FROM iterations WHERE id = ?`, in.IterationID).
+		err := tx.QueryRowContext(ctx, `SELECT agent, image_ref, image_version, image_digest FROM iterations WHERE id = ?`, in.IterationID).
 			Scan(&rec.SubjectAgent, &rec.ImageRef, &rec.ImageVersion, &rec.ImageDigest)
 		if errors.Is(err, sql.ErrNoRows) {
 			return rec, errInvalid("iteration %q not found", in.IterationID)
@@ -199,39 +220,33 @@ func snapshot(tx *sql.Tx, assessor, assessorIteration string, in AssessmentInput
 			return rec, err
 		}
 	}
-	if in.TaskKey == "" {
-		return rec, nil
-	}
-	var taskID int64
-	err := tx.QueryRow(`SELECT t.id, t.task_key, COALESCE(t.workflow_digest, ''), COALESCE(wi.version, '')
-		FROM tasks t LEFT JOIN task_workflow_images wi ON wi.digest = t.workflow_digest
-		WHERE t.task_key = ? OR t.id = (SELECT task_id FROM task_key_aliases WHERE old_key = ?)
-		ORDER BY t.task_key = ? DESC LIMIT 1`, in.TaskKey, in.TaskKey, in.TaskKey).
-		Scan(&taskID, &rec.TaskKey, &rec.WorkflowDigest, &rec.WorkflowVersion)
-	if errors.Is(err, sql.ErrNoRows) {
-		return rec, errInvalid("task %q not found", in.TaskKey)
-	}
-	if err != nil {
-		return rec, err
-	}
-	if in.IterationID == "" {
-		return rec, nil
-	}
-	// The iteration and the task are linked when the iteration's agent holds
-	// the task or wrote an event on it: a workflow task leaves the agent when
-	// its status does.
-	principal := "agent:" + rec.SubjectAgent
-	var linked bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ? AND assignee = ?)
-		OR EXISTS(SELECT 1 FROM task_events WHERE task_id = ? AND actor = ?)`, taskID, principal, taskID, principal).
-		Scan(&linked); err != nil {
-		return rec, err
-	}
-	if !linked {
-		return rec, errInvalid("iteration %s of agent %s is not linked to task %s: the agent neither holds the task nor wrote an event on it",
-			in.IterationID, rec.SubjectAgent, rec.TaskKey)
-	}
 	return rec, nil
+}
+
+func (s *Service) loadTaskSubject(ctx context.Context, key string, rec *AssessmentRecord) error {
+	if s.subjects == nil {
+		return modproto.ModuleUnavailable("tasks")
+	}
+	subject, err := s.subjects.AssessmentSubject(ctx, taskproto.AssessmentSubjectRequest{TaskKey: key, Agent: rec.SubjectAgent})
+	if err != nil {
+		return err
+	}
+	if !subject.Found {
+		if subject != (taskproto.AssessmentSubjectResponse{}) {
+			return errors.New("assessment subject response includes data for a missing task")
+		}
+		return errInvalid("task %q not found", key)
+	}
+	if subject.TaskKey == "" || strings.TrimSpace(subject.TaskKey) != subject.TaskKey ||
+		(subject.WorkflowDigest == "" && subject.WorkflowVersion != "") {
+		return errors.New("assessment subject response has an invalid task snapshot")
+	}
+	if rec.IterationID != "" && !subject.Linked {
+		return errInvalid("iteration %s of agent %s is not linked to task %s: the agent neither holds the task nor wrote an event on it",
+			rec.IterationID, rec.SubjectAgent, subject.TaskKey)
+	}
+	rec.TaskKey, rec.WorkflowDigest, rec.WorkflowVersion = subject.TaskKey, subject.WorkflowDigest, subject.WorkflowVersion
+	return nil
 }
 
 // assessmentID is the public handle as-<UTC yyyymmddThhmmssZ>-<seq, 6 digits>.

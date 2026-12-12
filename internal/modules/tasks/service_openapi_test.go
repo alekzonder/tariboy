@@ -17,7 +17,8 @@ var updateServiceOpenAPI = flag.Bool("update-service-openapi", false, "rewrite t
 
 func TestServiceOpenAPISnapshot(t *testing.T) {
 	t.Parallel()
-	m := tasksmodule.New(tasksmodule.Config{Version: "1.0.0", Metrics: &tasks.Service{}})
+	svc := &tasks.Service{}
+	m := tasksmodule.New(tasksmodule.Config{Version: "1.0.0", Metrics: svc, Assessment: svc})
 	doc := serviceOpenAPI(t, m.FullManifest().API.ServiceRoutes)
 	got, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
