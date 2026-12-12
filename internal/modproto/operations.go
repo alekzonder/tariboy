@@ -52,3 +52,30 @@ type ImageBuildResult struct {
 	Layers *int         `json:"layers,omitempty"`
 	Images []ImageBuilt `json:"images,omitempty"`
 }
+
+// OperationCreateRequest opens a workflow build for one path or source.
+type OperationCreateRequest struct {
+	Kind      string `json:"kind"`
+	Initiator string `json:"initiator,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Source    string `json:"source,omitempty"`
+}
+
+type OperationAppendRequest struct {
+	Line string `json:"line"`
+}
+
+type OperationAppendResponse struct {
+	ID int64 `json:"id"`
+}
+
+type OperationFailure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// OperationFinishRequest reports exactly one build outcome.
+type OperationFinishRequest struct {
+	WorkflowResult *WorkflowImageBuildResult `json:"workflow_result,omitempty"`
+	Failure        *OperationFailure         `json:"failure,omitempty"`
+}

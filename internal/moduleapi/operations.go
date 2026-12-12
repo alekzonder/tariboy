@@ -1,0 +1,324 @@
+package moduleapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/operations"
+	"github.com/alekzonder/tariboy/internal/plugins"
+)
+
+const operationIOTimeout = 4 * time.Second
+
+// StopOperations interrupts module leases before the HTTP servers drain.
+// Core operations keep running until the runner itself shuts down.
+func (a *API) StopOperations() {
+	a.stopOperations.Do(func() { close(a.operationsStopped) })
+}
+
+type operationLease struct {
+	owner    <-chan struct{}
+	handle   *operations.Handle
+	commands chan operationCommand
+	done     chan struct{}
+}
+
+type operationCommand struct {
+	line   string
+	finish *modproto.OperationFinishRequest
+	ack    chan struct{}
+}
+
+func (a *API) operationsAvailable(w http.ResponseWriter) bool {
+	select {
+	case <-a.operationsStopped:
+	default:
+		if a.cfg.Operations != nil {
+			return true
+		}
+	}
+	unavailable(w, "operations")
+	return false
+}
+
+func badOperation(w http.ResponseWriter) {
+	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid operation request")
+}
+
+// Read to EOF under the limit, including any bytes after the first object.
+// Retain the fields to distinguish absent, null and zero values.
+func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any) map[string]json.RawMessage {
+	if !id.Bundled {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "operation writes require a bundled module")
+		return nil
+	}
+	if !a.operationsAvailable(w) {
+		return nil
+	}
+	var data []byte
+	var err error
+	if r.Body != nil && r.ContentLength <= maxBodyBytes {
+		data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	}
+	ctrl := http.NewResponseController(w)
+	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case r.ContentLength > maxBodyBytes || errors.As(err, &tooLarge):
+		api.WriteErr(w, http.StatusRequestEntityTooLarge, "too_large", "request body exceeds the size limit")
+		return nil
+	case err != nil || !json.Valid(data):
+		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
+		return nil
+	}
+	_ = ctrl.SetReadDeadline(time.Time{})
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var fields map[string]json.RawMessage
+	if dec.Decode(dst) != nil || json.Unmarshal(data, &fields) != nil || fields == nil {
+		badOperation(w)
+		return nil
+	}
+	for _, value := range fields {
+		if string(value) == "null" {
+			badOperation(w)
+			return nil
+		}
+	}
+	return fields
+}
+
+func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+	var req modproto.OperationCreateRequest
+	if a.operationBody(w, r, id, &req) == nil {
+		return
+	}
+	path, source := strings.TrimSpace(req.Path), strings.TrimSpace(req.Source)
+	if req.Kind != "workflow.build" || (path == "") == (source == "") {
+		badOperation(w)
+		return
+	}
+	key, target := "path", path
+	if source != "" {
+		key, target = "source", source
+	}
+	spec := operations.Spec{Kind: req.Kind, Title: "workflow build " + target, Initiator: req.Initiator, Params: map[string]string{key: target}}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	l := &operationLease{owner: id.Lifetime(), commands: make(chan operationCommand), done: make(chan struct{})}
+	select {
+	case <-l.owner:
+		api.WriteErr(w, http.StatusUnauthorized, "unauthorized", "invalid module token")
+		return
+	case <-ctx.Done():
+		return
+	default:
+	}
+	if !a.operationsAvailable(w) {
+		return
+	}
+	h, err := a.cfg.Operations.Start(spec, func(runner context.Context, log *operations.Log) (any, error) {
+		return l.run(runner, ctx, a.operationsStopped, log)
+	})
+	if err != nil {
+		api.WriteError(w, a.cfg.Log, "start module operation", err)
+		return
+	}
+	l.handle = h
+	a.operationsMu.Lock()
+	a.activeOperations[h.Record.ID] = l
+	a.operationsMu.Unlock()
+	defer func() {
+		a.operationsMu.Lock()
+		delete(a.activeOperations, h.Record.ID)
+		a.operationsMu.Unlock()
+	}()
+
+	ctrl := http.NewResponseController(w)
+	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
+	w.Header().Set("Content-Type", "application/json")
+	result := modproto.OperationStarted{Operation: operations.View(h.Record)}
+	if err := json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}); err != nil || ctrl.Flush() != nil {
+		cancel()
+	} else {
+		_ = ctrl.SetWriteDeadline(time.Time{})
+	}
+	// The opening response ends only after the runner has finished persistence.
+	_, _ = h.Wait(context.Background())
+}
+
+func (l *operationLease) run(runner, lease context.Context, stop <-chan struct{}, log *operations.Log) (any, error) {
+	defer close(l.done)
+	lost := operations.Failure{Code: "module_unavailable", Message: "the module disconnected during the operation"}
+	for {
+		var cmd operationCommand
+		select {
+		case <-runner.Done():
+			return nil, operations.ErrInterrupted
+		case <-stop:
+			return nil, operations.ErrInterrupted
+		case <-l.owner:
+			return nil, lost
+		case <-lease.Done():
+			return nil, lost
+		case cmd = <-l.commands:
+		}
+		// Revocation or shutdown may have been ready at the same time as the send.
+		select {
+		case <-runner.Done():
+			return nil, operations.ErrInterrupted
+		case <-stop:
+			return nil, operations.ErrInterrupted
+		case <-l.owner:
+			return nil, lost
+		case <-lease.Done():
+			return nil, lost
+		default:
+		}
+		if cmd.finish == nil {
+			log.Printf("%s", cmd.line)
+			cmd.ack <- struct{}{}
+			continue
+		}
+		cmd.ack <- struct{}{}
+		if f := cmd.finish.Failure; f != nil {
+			return nil, operations.Failure{Code: f.Code, Message: f.Message}
+		}
+		return cmd.finish.WorkflowResult, nil
+	}
+}
+
+func (l *operationLease) send(ctx context.Context, cmd operationCommand) bool {
+	cmd.ack = make(chan struct{}, 1)
+	select {
+	case <-ctx.Done():
+		return false
+	case <-l.done:
+		return false
+	case l.commands <- cmd:
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-cmd.ack:
+		return true
+	case <-l.done:
+		// An accepted finish signals ack before closing done.
+		return len(cmd.ack) != 0
+	}
+}
+
+func (a *API) dispatchOperation(w http.ResponseWriter, r *http.Request, id plugins.Identity, cmd operationCommand) *operations.Handle {
+	if !a.operationsAvailable(w) {
+		return nil
+	}
+	n, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || n <= 0 {
+		badOperation(w)
+		return nil
+	}
+	a.operationsMu.Lock()
+	l := a.activeOperations[n]
+	a.operationsMu.Unlock()
+	if l == nil || l.owner != id.Lifetime() || !l.send(r.Context(), cmd) {
+		api.WriteErr(w, http.StatusNotFound, "not_found", "operation not found")
+		return nil
+	}
+	return l.handle
+}
+
+func (a *API) postOperationLog(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+	var req modproto.OperationAppendRequest
+	fields := a.operationBody(w, r, id, &req)
+	if fields == nil {
+		return
+	}
+	if fields["line"] == nil {
+		badOperation(w)
+		return
+	}
+	if h := a.dispatchOperation(w, r, id, operationCommand{line: req.Line}); h != nil {
+		api.WriteOK(w, modproto.OperationAppendResponse{ID: h.Record.ID})
+	}
+}
+
+func validFinish(req modproto.OperationFinishRequest, fields map[string]json.RawMessage) bool {
+	if len(fields) != 1 {
+		return false
+	}
+	if f := req.Failure; f != nil {
+		return strings.TrimSpace(f.Code) != "" && strings.TrimSpace(f.Message) != ""
+	}
+	v := req.WorkflowResult
+	if v == nil || strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Version) == "" || strings.TrimSpace(v.Digest) == "" || v.Tags == nil {
+		return false
+	}
+	// encoding/json accepts null into bool and []string elements as their zero values.
+	var present struct {
+		Created *bool     `json:"created"`
+		Tags    []*string `json:"tags"`
+	}
+	if json.Unmarshal(fields["workflow_result"], &present) != nil || present.Created == nil {
+		return false
+	}
+	for _, tag := range present.Tags {
+		if tag == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *API) postOperationFinish(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+	var req modproto.OperationFinishRequest
+	fields := a.operationBody(w, r, id, &req)
+	if fields == nil {
+		return
+	}
+	if !validFinish(req, fields) {
+		badOperation(w)
+		return
+	}
+	h := a.dispatchOperation(w, r, id, operationCommand{finish: &req})
+	if h == nil {
+		return
+	}
+	_, waitErr := h.Wait(r.Context())
+	if r.Context().Err() != nil {
+		return
+	}
+	// Wait reports the callback's error. A failed UPDATE is logged by the runner.
+	rec, ok, err := a.cfg.Operations.Store().Get(h.Record.ID)
+	if err == nil && (!ok || !matchesOutcome(h.Record, rec, req, waitErr)) {
+		err = errors.New("module operation outcome was not recorded")
+	}
+	if err != nil {
+		api.WriteError(w, a.cfg.Log, "finish module operation", err)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(operationIOTimeout))
+	api.WriteOK(w, modproto.OperationStarted{Operation: operations.View(rec)})
+}
+
+func matchesOutcome(start, rec operations.Record, req modproto.OperationFinishRequest, waitErr error) bool {
+	if rec.FinishedAt == "" || rec.Kind != start.Kind || rec.CreatedAt != start.CreatedAt || rec.Title != start.Title || rec.Initiator != start.Initiator || !maps.Equal(rec.Params, start.Params) {
+		return false
+	}
+	if f := req.Failure; f != nil {
+		var reported operations.Failure
+		return errors.As(waitErr, &reported) && reported.Code == f.Code && reported.Message == f.Message &&
+			rec.Status == operations.StatusFailed && rec.ErrorCode == f.Code && rec.ErrorMessage == f.Message && len(rec.Result) == 0
+	}
+	raw, err := json.Marshal(req.WorkflowResult)
+	return waitErr == nil && err == nil && rec.Status == operations.StatusSucceeded && rec.ErrorCode == "" && rec.ErrorMessage == "" && bytes.Equal(rec.Result, raw)
+}

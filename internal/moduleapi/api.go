@@ -11,11 +11,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
@@ -67,14 +69,20 @@ type Config struct {
 	AI AI
 	// Focus serves the iterations/focus route; the daemon fills it with the
 	// loop manager.
-	Focus Focus
-	Log   *slog.Logger
+	Focus      Focus
+	Operations *operations.Runner
+	Log        *slog.Logger
 }
 
 // API serves /api/module/v1/.
 type API struct {
 	cfg Config
 	mux *http.ServeMux
+
+	operationsMu      sync.Mutex
+	activeOperations  map[int64]*operationLease
+	operationsStopped chan struct{}
+	stopOperations    sync.Once
 }
 
 // New builds the API and its router from the route table.
@@ -82,7 +90,11 @@ func New(cfg Config) *API {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	a := &API{cfg: cfg, mux: http.NewServeMux()}
+	a := &API{
+		cfg: cfg, mux: http.NewServeMux(),
+		activeOperations:  make(map[int64]*operationLease),
+		operationsStopped: make(chan struct{}),
+	}
 	for _, rt := range routes {
 		a.mux.HandleFunc(rt.method+" "+rt.pattern(), a.guard(rt))
 	}
@@ -206,6 +218,15 @@ var routes = []route{
 	{method: http.MethodPost, path: "iterations/focus", permission: modproto.PermIterationFocus,
 		summary: "Set or take back the focus of an agent's running iteration", operation: "iterations.focus",
 		handler: (*API).postIterationFocus, request: modproto.IterationFocusRequest{}, result: modproto.IterationFocusResponse{}},
+	{method: http.MethodPost, path: "operations", permission: modproto.PermOperationsWrite,
+		summary: "Open a workflow build and hold the response until it ends", operation: "operations.create",
+		handler: (*API).postOperation, request: modproto.OperationCreateRequest{}, result: modproto.OperationStarted{}},
+	{method: http.MethodPost, path: "operations/{id}/log", permission: modproto.PermOperationsWrite,
+		summary: "Append a log line to the module's build", operation: "operations.log",
+		handler: (*API).postOperationLog, request: modproto.OperationAppendRequest{}, result: modproto.OperationAppendResponse{}},
+	{method: http.MethodPost, path: "operations/{id}/finish", permission: modproto.PermOperationsWrite,
+		summary: "Record the outcome of the module's build", operation: "operations.finish",
+		handler: (*API).postOperationFinish, request: modproto.OperationFinishRequest{}, result: modproto.OperationStarted{}},
 	// The handover routes need no permission: the token's legacy tables and
 	// the core's list of tables per module decide.
 	{method: http.MethodGet, path: "handover/{table}",
@@ -229,6 +250,10 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rt.permission == modproto.PermOperationsWrite {
+			// Even an early refusal can drain part of the body in net/http.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(operationIOTimeout))
+		}
 		id, ok := a.authenticate(w, r, rt.permission)
 		if !ok {
 			return

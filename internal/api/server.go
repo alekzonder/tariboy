@@ -24,6 +24,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/events"
 	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/imageprovenance"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/teamportable"
@@ -676,9 +677,11 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // Flush forwards to the underlying writer so the SSE handler, which runs inside
 // the accessLog wrapper, can stream events instead of being buffered.
 func (w *statusWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	_ = w.FlushError()
+}
+
+func (w *statusWriter) FlushError() error {
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func (s *Server) accessLog(next http.Handler) http.Handler {
@@ -690,9 +693,9 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if s.access != nil {
 			s.access.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "dur_ms", dur)
 		}
-		// WebSocket and SSE requests stay open by design, so their duration is
-		// not a slow request.
-		longLived := r.Header.Get("Upgrade") != "" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+		// A successful module operation holds its opening response for the whole build.
+		lease := sw.status == http.StatusOK && r.Method == http.MethodPost && r.URL.Path == modproto.APIPrefix+"operations"
+		longLived := lease || r.Header.Get("Upgrade") != "" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 		if sw.status >= 500 || (!longLived && time.Duration(dur)*time.Millisecond >= slowRequest+longPollWait(r)) {
 			s.cctx.Log.Warn("slow or failed http request", "method", r.Method, "path", r.URL.Path,
 				"status", sw.status, "dur_ms", dur)

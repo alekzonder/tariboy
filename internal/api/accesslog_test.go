@@ -103,3 +103,46 @@ func testAccessLogAllowsLongPollItsWait(t *testing.T) {
 		}
 	}
 }
+
+type failedFlush struct{ *httptest.ResponseRecorder }
+
+func (failedFlush) FlushError() error { return io.ErrClosedPipe }
+
+func TestStatusWriterFlushError(t *testing.T) {
+	t.Parallel()
+	w := &statusWriter{ResponseWriter: failedFlush{httptest.NewRecorder()}}
+	if err := http.NewResponseController(w).Flush(); err != io.ErrClosedPipe {
+		t.Fatalf("flush returned %v", err)
+	}
+}
+
+func TestOperationAccessLog(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const path = "/api/module/v1/operations"
+		for _, tc := range []struct {
+			method, path string
+			status       int
+			warn         bool
+		}{
+			{"POST", path, 200, false},
+			{"POST", path, 503, true},
+			{"POST", path, 400, true},
+			{"GET", path, 200, true},
+			{"POST", path + "/1/log", 200, true},
+			{"POST", path + "/1/finish", 200, true},
+		} {
+			var app, access bytes.Buffer
+			srv := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(&app, nil))})
+			srv.SetAccessLog(slog.New(slog.NewTextHandler(&access, nil)))
+			h := srv.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				time.Sleep(time.Second) // Advance the fake clock past slowRequest.
+				w.WriteHeader(tc.status)
+			}))
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.path, nil))
+			if !strings.Contains(access.String(), "path="+tc.path) || strings.Contains(app.String(), "level=WARN") != tc.warn {
+				t.Errorf("%+v: access %s app %s", tc, access.String(), app.String())
+			}
+		}
+	})
+}
