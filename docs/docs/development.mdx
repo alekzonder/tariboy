@@ -787,13 +787,14 @@ the `tasks.*` subset of `tasksmodule.Commands`.
   with the embedded module.
 - **The end of an iteration.** `tasksmodule.IterationEvents`
   (`internal/modules/tasks/iteration_events.go`) applies the events
-  `iteration.finished` and `agent.changed` under one cursor, `iteration`:
-  `Run` follows the log, and `Drain`, which `Preparer` calls inside
-  `mail.tidy` and `iteration.prepare` with its own 5-second deadline, applies
-  what is pending. The deadline bounds the drain's wait, not the application:
-  once a drain holds the reader's lock, the application runs in a goroutine
-  under the reader's lifetime (the context of `Run`), and a drain past its
-  deadline returns while it goes on; `Run` waits for it before it returns.
+  `iteration.finished`, `agent.changed` and `agent.config_changed` under one
+  cursor, `iteration`. `Run` follows the log and `Drain` applies pending events.
+  `Preparer` calls `Drain` inside `mail.tidy` and `iteration.prepare` with a
+  5-second deadline that bounds only the caller's wait. `StartWorkers`
+  sets the reader's lifetime before launching any workers, so even a projection
+  drain that starts before `Run` uses the worker context. Cancellation releases
+  a Goal completion waiting for customer adoption. `Run` waits for the
+  application in flight before it returns.
   `Runtime.newIterationEvents` in `internal/modules/tasks/runtime_workers.go`
   preloads Goal work before taking the reader's lock. Under the lock the
   reader records the iteration end, reconciles the Goal and wakes the workflow

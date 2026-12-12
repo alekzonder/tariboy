@@ -98,7 +98,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		Audit: cfg.Audit, Adopted: adopted, BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
 	})
 	r.publisher.SetAfterCloses(r.goal.Signal)
-	signal, _ := withWorkflowDispatch(r.goal, r.dispatch.Signal)
+	signal := withWorkflowDispatch(r.goal.Signal, r.dispatch.Signal)
 	svc.SetGoalSignal(signal)
 	r.iterationEvents = r.newIterationEvents(signal)
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {

@@ -68,8 +68,8 @@ func goalError(format string, args ...any) error {
 
 func NewGoalStore(db, read *sql.DB) *GoalStore { return &GoalStore{db: db, read: read} }
 
-// SetProjectionSink sets the asynchronous core-projection repair target. The
-// daemon sets it before starting workers; isolated GoalStore tests may leave nil.
+// SetProjectionSink sets the asynchronous core-projection repair target.
+// NewRuntime sets it before starting workers. Isolated tests may leave it nil.
 func (s *GoalStore) SetProjectionSink(sink ProjectionSink) { s.projection = sink }
 
 func (s *GoalStore) enqueue(agent string) {
