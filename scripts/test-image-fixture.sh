@@ -9,7 +9,17 @@ make_test_image_fixture() {
     mkdir -p "$target/skills/$skill"
     printf '%s\n' '---' "name: $skill" "description: Test $skill capability." '---' >"$target/skills/$skill/SKILL.md"
   done
-  printf '%s\n' '#!/bin/sh' 'exit 0' >"$target/skills/loop/scripts/loop.sh"
+  cat >"$target/skills/loop/scripts/loop.sh" <<'SH'
+#!/bin/sh
+[ "$1" = done ] || exit 2
+idle=false
+if [ "$#" -ne 1 ]; then
+  [ "$#" -eq 2 ] && [ "$2" = --idle ] || exit 2
+  idle=true
+fi
+exec curl -q -fsS --noproxy '*' --unix-socket "${TARIBOY_TOOLS_SOCKET:?}" \
+  -H 'Content-Type: application/json' -d "{\"idle\":$idle}" http://localhost/tools/loop/done
+SH
   printf '%s\n' '#!/bin/sh' 'exec ttasks "$@"' >"$target/skills/tasks/scripts/tasks.sh"
   chmod 0700 "$target/skills/loop/scripts/loop.sh" "$target/skills/tasks/scripts/tasks.sh"
   printf '%s\n' 'Finish the iteration by calling i-am-done.' >"$target/skills/loop/finish.md"

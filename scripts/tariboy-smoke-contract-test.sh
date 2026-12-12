@@ -45,4 +45,42 @@ if TMPDIR="$tmp/temps" bash -c '
 fi
 [ -z "$(find "$tmp/temps" -mindepth 1 -print -quit)" ]
 
+source "$ROOT/scripts/test-image-fixture.sh"
+make_test_image_fixture "$tmp/image"
+python3 - "$tmp" <<'PY'
+import json
+import os
+import socketserver
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler
+
+os.chdir(sys.argv[1])
+loop = "image/skills/loop/scripts/loop.sh"
+requests = []
+
+class Tools(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append((self.path, body))
+        self.send_response_only(self.server.status)
+        self.end_headers()
+
+with socketserver.UnixStreamServer("tools.sock", Tools) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    env = {"PATH": os.environ["PATH"], "TARIBOY_TOOLS_SOCKET": server.server_address}
+    server.status = 200
+    for args, idle in [([], False), (["--idle"], True)]:
+        subprocess.run([loop, "done", *args], env=env, check=True, timeout=5)
+        if requests != [("/tools/loop/done", {"idle": idle})]:
+            raise SystemExit(f"FAIL: loop.sh done {args} sent {requests}")
+        requests.clear()
+
+    server.status = 409
+    for settings in [env, {"PATH": env["PATH"]}]:
+        if subprocess.run([loop, "done"], env=settings, capture_output=True, timeout=5).returncode == 0:
+            raise SystemExit("FAIL: loop.sh accepted rejected or unavailable completion")
+PY
+
 echo "OK: smoke harness contract requires Codex for full-smoke"
