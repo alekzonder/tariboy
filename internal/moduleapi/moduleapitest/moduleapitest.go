@@ -33,25 +33,41 @@ import (
 // stops when the test ends.
 func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core {
 	t.Helper()
-	tokens := plugins.NewTokenRegistry(nil)
-	tok, err := tokens.Mint(id)
+	agents := agent.NewStore(st)
+	return NewClient(t, moduleapi.Config{Mail: m, Addresses: m, Events: modevents.New(st),
+		Agents:    moduleapi.NewStoreReader(agents, groups.NewStore(st, time.Now)),
+		Fields:    agents,
+		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, id)
+}
+
+// NewClient serves the configured core over a private Unix socket for id.
+func NewClient(t testing.TB, cfg moduleapi.Config, id plugins.Identity) *modkit.Client {
+	t.Helper()
+	if cfg.Tokens == nil {
+		cfg.Tokens = plugins.NewTokenRegistry(nil)
+	}
+	tok, err := cfg.Tokens.Mint(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	agents := agent.NewStore(st)
-	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Addresses: m, Events: modevents.New(st),
-		Agents:    moduleapi.NewStoreReader(agents, groups.NewStore(st, time.Now)),
-		Fields:    agents,
-		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	api := moduleapi.New(cfg)
+	client := Serve(t, api, tok)
+	t.Cleanup(api.StopOperations)
+	return client
+}
+
+// Serve lets a test intercept requests and responses around the core.
+func Serve(t testing.TB, handler http.Handler, token string) *modkit.Client {
+	t.Helper()
 	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: api}
+	srv := &http.Server{Handler: handler}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return modkit.NewClient(sock, tok)
+	return modkit.NewClient(sock, token)
 }
 
 // kindOwner is the KindOwner of the harness, as Host.MailKindOwner answers
