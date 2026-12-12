@@ -34,16 +34,16 @@ var allowedThirdParty = []string{
 }
 
 // checkImports returns the forbidden imports of the non-test Go files below
-// root, as "file imports path".
-func checkImports(t *testing.T, root string) []string {
+// subtree in the repository, as "file imports path".
+func checkImports(t *testing.T, repo, subtree string) []string {
 	t.Helper()
 	var bad []string
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(os.DirFS(repo), subtree, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return err
 		}
-		f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		f, err := parser.ParseFile(fset, filepath.Join(repo, p), nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
@@ -62,13 +62,9 @@ func checkImports(t *testing.T, root string) []string {
 	return bad
 }
 
-// moduleDir returns the module containing file, including its subpackages.
+// moduleDir returns the module containing a repository-relative file.
 func moduleDir(file string) string {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return ""
-	}
-	_, rel, ok := strings.Cut(filepath.ToSlash(abs), "/internal/modules/")
+	rel, ok := strings.CutPrefix(file, "internal/modules/")
 	if !ok {
 		return ""
 	}
@@ -106,11 +102,8 @@ func importAllowed(path string) bool {
 
 func TestModuleImportsStayInTheAllowList(t *testing.T) {
 	t.Parallel()
-	for _, root := range []string{".", filepath.Join("..", "modules")} {
-		if _, err := os.Stat(root); os.IsNotExist(err) {
-			continue // internal/modules does not exist yet
-		}
-		for _, b := range checkImports(t, root) {
+	for _, subtree := range []string{"internal/modkit", "internal/modules"} {
+		for _, b := range checkImports(t, "../..", subtree) {
 			t.Error(b)
 		}
 	}
@@ -159,7 +152,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if bad := checkImports(t, dir); len(bad) != 1 {
+	if bad := checkImports(t, dir, "."); len(bad) != 1 {
 		t.Fatalf("checkImports = %v, want one violation", bad)
 	}
 }
@@ -167,12 +160,12 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 func TestImportGuardTasksBoundary(t *testing.T) {
 	t.Parallel()
 	for file, want := range map[string]string{
-		"/r/internal/modules/tasks/module.go":      "tasks",
-		"/r/internal/modules/tasks/tasks/sub/x.go": "tasks",
-		"/r/internal/modules/scripts/commands.go":  "scripts",
-		"/r/internal/modules/scripts/sub/x.go":     "scripts",
-		"/r/internal/modules/x.go":                 "",
-		"/r/internal/modkit/module.go":             "",
+		"internal/modules/tasks/module.go":      "tasks",
+		"internal/modules/tasks/tasks/sub/x.go": "tasks",
+		"internal/modules/scripts/commands.go":  "scripts",
+		"internal/modules/scripts/sub/x.go":     "scripts",
+		"internal/modules/x.go":                 "",
+		"internal/modkit/module.go":             "",
 	} {
 		if got := moduleDir(file); got != want {
 			t.Errorf("moduleDir(%q) = %q, want %q", file, got, want)
@@ -198,6 +191,8 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/scripts", tasks, false},
 		{"modules/scripts", tasks + "/tasks", false},
 		{"modules/scripts/sub", tasks, false},
+		{"modules/scripts/internal/modules/tasks", tasks, false},
+		{"modkit/internal/modules/tasks", tasks, false},
 		{"modules/scripts/sub", tasks + "/tasks/sub", false},
 		{"modkit", tasks, false},
 		{"modkit", tasks + "/workflowimage", false},
@@ -208,7 +203,7 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/scripts", tasks + "x", true},
 		{"modules/tasks", modulePath + "internal/modules/scripts", true},
 	} {
-		root := t.TempDir()
+		root := filepath.Join(t.TempDir(), "internal", "modules", "tasks", "checkout")
 		dir := filepath.Join(root, "internal", filepath.FromSlash(c.dir))
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -217,7 +212,7 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if bad := checkImports(t, root); (len(bad) == 0) != c.want {
+		if bad := checkImports(t, root, "."); (len(bad) == 0) != c.want {
 			t.Errorf("%s imports %s: allowed = %v, want %v", c.dir, c.path, len(bad) == 0, c.want)
 		}
 	}
