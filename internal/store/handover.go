@@ -24,6 +24,29 @@ func handoverTable(table string) error {
 	return fmt.Errorf("table %q is not a legacy module table", table)
 }
 
+// HandoverSequence returns the AUTOINCREMENT counter, or zero if SQLite
+// has no entry for the table.
+func HandoverSequence(db *sql.DB, table string) (int64, error) {
+	if err := handoverTable(table); err != nil {
+		return 0, err
+	}
+	var count int
+	var value any
+	err := db.QueryRow(`SELECT COUNT(*), MAX(seq) FROM sqlite_sequence WHERE name = ?`, table).Scan(&count, &value)
+	if err != nil {
+		return 0, err
+	}
+	if count == 0 {
+		return 0, nil
+	}
+	// sqlite_sequence has neither a unique name constraint nor a declared seq type.
+	seq, ok := value.(int64)
+	if count != 1 || !ok || seq < 0 {
+		return 0, fmt.Errorf("invalid SQLite sequence for table %s", table)
+	}
+	return seq, nil
+}
+
 // HandoverPage is one page of a legacy module table.
 type HandoverPage struct {
 	// Rows are the rows of the page as maps keyed by column name, in rowid

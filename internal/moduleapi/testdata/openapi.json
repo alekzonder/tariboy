@@ -338,6 +338,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "sequence": {
+            "type": "integer"
           }
         },
         "required": [
@@ -2057,6 +2060,15 @@
             "description": "Most rows to return, 1 to 5000; default 1000.",
             "in": "query",
             "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Set to 1 to include the SQLite AUTOINCREMENT counter on the first page (after=0) of an unfinished handover. Default 0.",
+            "in": "query",
+            "name": "include_sequence",
             "required": false,
             "schema": {
               "type": "integer"

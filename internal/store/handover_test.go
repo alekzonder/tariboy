@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -47,9 +48,12 @@ func TestHandoverRowsDumpsEveryRowInRowidOrder(t *testing.T) {
 func TestHandoverRowsRejectsTableOutsideTheAllowlist(t *testing.T) {
 	t.Parallel()
 	s := open(t)
-	for _, table := range []string{"secrets", "agents; DROP TABLE agents", "module_handover", ""} {
+	for _, table := range []string{"secrets", "agents; DROP TABLE agents", "module_handover", "sqlite_sequence", ""} {
 		if _, err := HandoverRows(s.DB, table, 0, 10); err == nil {
 			t.Errorf("HandoverRows(%q) succeeded", table)
+		}
+		if _, err := HandoverSequence(s.DB, table); err == nil {
+			t.Errorf("HandoverSequence(%q) succeeded", table)
 		}
 		if _, err := HandoverDone(s.DB, table); err == nil {
 			t.Errorf("HandoverDone(%q) succeeded", table)
@@ -185,5 +189,50 @@ func insertScriptRuns(t *testing.T, s *Store, n int) {
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHandoverSequence(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int64) {
+		t.Helper()
+		if got, err := HandoverSequence(db, "scripts"); err != nil || got != want {
+			t.Fatalf("sequence = %d, %v, want %d", got, err, want)
+		}
+	}
+	if _, err := HandoverSequence(db, "scripts"); err == nil {
+		t.Fatal("missing sqlite_sequence table accepted")
+	}
+	exec(`CREATE TABLE scripts(id INTEGER PRIMARY KEY AUTOINCREMENT)`)
+	check(0)
+	exec(`INSERT INTO scripts VALUES (7), (8), (9007199254740993)`)
+	exec(`DELETE FROM scripts WHERE id > 8`)
+	check(9007199254740993)
+	exec(`DELETE FROM scripts`)
+	check(9007199254740993)
+
+	for _, query := range []string{
+		`UPDATE sqlite_sequence SET seq = NULL`,
+		`UPDATE sqlite_sequence SET seq = -1`,
+		`UPDATE sqlite_sequence SET seq = '123'`,
+		`UPDATE sqlite_sequence SET seq = 1.5`,
+		`UPDATE sqlite_sequence SET seq = 7; INSERT INTO sqlite_sequence VALUES ('scripts', 8)`,
+	} {
+		exec(query)
+		if got, err := HandoverSequence(db, "scripts"); err == nil {
+			t.Errorf("after %s: accepted sequence %d", query, got)
+		}
 	}
 }
