@@ -52,8 +52,31 @@ func queueSecretsMissingError(keys []string) error {
 // queue secret.
 func (s *Admin) SetGlobalEnv(env func(context.Context) ([]string, error)) { s.globalEnv = env }
 
+var errNeedGlobalEnv = errors.New("workflow tag changed and needs global environment names")
+
+// Each attempt owns its transaction. A changed tag asks for names only after
+// finding the manifest, so roll back the whole write before calling the shell.
+func writeWithWorkflowEnv[T any](ctx context.Context, admin *Admin, attempt func(map[string]bool) (T, error)) (T, error) {
+	result, err := attempt(nil)
+	if err != errNeedGlobalEnv {
+		return result, err
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	global, err := admin.globalEnvNames(ctx)
+	if err != nil {
+		return result, err
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	return attempt(global)
+}
+
 // globalEnvNames returns the names the global environment holds with a
 // non-empty value, never a value. The shell lookup follows the caller's context.
+// A successful lookup always returns a non-nil map, even if it is empty.
 func (s *Admin) globalEnvNames(ctx context.Context) (map[string]bool, error) {
 	names := map[string]bool{}
 	if s.globalEnv == nil {

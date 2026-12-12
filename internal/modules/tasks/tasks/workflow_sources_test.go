@@ -200,6 +200,92 @@ func TestCompleteSourceRunCancelsGlobalEnvLookup(t *testing.T) {
 	}
 }
 
+func TestSourceItemsFollowOnSecondKey(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"success", "failure", "unbind"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+			svc, actor := sourceFixture(t)
+			now := time.Now()
+			job := sourceJobs(t, svc, now)[0]
+			id := startSource(t, svc, job, now)
+			next := sourceDefinition()
+			next.WorkflowVersion = "0.2.0"
+			digest := seedEngineImage(t, svc, next)
+			resolve := svc.workflowResolver
+			calls := 0
+			svc.SetWorkflowResolver(func(ref string) (string, error) {
+				calls++
+				if calls == 1 {
+					return job.WorkflowDigest, nil
+				}
+				return resolve(ref)
+			})
+			signals := 0
+			svc.SetGoalSignal(func() { signals++ })
+			checkBatch := func(n int) {
+				t.Helper()
+				for _, query := range []string{
+					`SELECT COUNT(*) FROM tasks`,
+					`SELECT COUNT(*) FROM task_queue_source_items`,
+					`SELECT COUNT(*) FROM task_events WHERE kind = 'task.created'`,
+					`SELECT COUNT(*) FROM task_events WHERE kind = 'workflow.source_item'`,
+				} {
+					if got := countRows(t, svc, query); got != n {
+						t.Fatalf("%s = %d, want %d", query, got, n)
+					}
+				}
+			}
+			failure := errors.New("shell failed")
+			probeGlobalEnv(t, svc, 1, func() ([]string, error) {
+				checkBatch(0)
+				if calls != 2 || signals != 0 || countRows(t, svc, `SELECT COUNT(*) FROM task_notification_outbox`) != 0 {
+					t.Fatalf("before lookup: resolves %d, signals %d, want second item and no side effects", calls, signals)
+				}
+				switch outcome {
+				case "failure":
+					return nil, failure
+				case "unbind":
+					return nil, svc.ClearQueueWorkflow(t.Context(), actor, "DEV", 1)
+				}
+				setAgent(t, svc, "dev-1", "enabled = 0")
+				return nil, nil
+			})
+			done := itemsDone(now, SourceItem{Key: "one", Title: "First"}, SourceItem{Key: "two", Title: "Second"})
+			err := svc.CompleteSourceRun(t.Context(), id, done)
+			runs, readErr := querySourceRuns(t.Context(), svc.db, ` WHERE id = ?`, id)
+			if readErr != nil || len(runs) != 1 {
+				t.Fatalf("runs = %+v, %v", runs, readErr)
+			}
+			run := runs[0]
+			switch outcome {
+			case "failure":
+				checkBatch(0)
+				if !errors.Is(err, failure) || run.State != RunStateRunning || signals != 0 {
+					t.Fatalf("run = %+v, %v, signals %d", run, err, signals)
+				}
+			case "unbind":
+				checkBatch(0)
+				if err != nil || run.State != RunStateCancelled || run.TasksCreated != 0 {
+					t.Fatalf("run = %+v, %v", run, err)
+				}
+			default:
+				if err != nil || run.State != RunStateFinished || run.TasksCreated != 2 {
+					t.Fatalf("run = %+v, %v", run, err)
+				}
+				completeSource(t, svc, id, done)
+				checkBatch(2)
+				tasks := devTasks(t, svc)
+				if len(tasks) != 2 || signals != 1 || countRows(t, svc, `SELECT COUNT(*) FROM task_notification_outbox`) != 1 ||
+					tasks[0].WorkflowDigest != digest || tasks[1].WorkflowDigest != digest ||
+					tasks[0].Assignee != "agent:dev-2" || tasks[1].Assignee != "" {
+					t.Fatalf("tasks = %+v, signals %d", tasks, signals)
+				}
+			}
+		})
+	}
+}
+
 func TestSourceItemsCreateOneTaskPerKey(t *testing.T) {
 	t.Parallel()
 	svc, _ := sourceFixture(t)
