@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // artifactFixture binds DEV to a workflow declaring the artifacts "plan" and

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/rolefile"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 func sourceWithRole(t *testing.T, role string) *workflowfile.File {
@@ -24,7 +24,7 @@ func sourceWithRole(t *testing.T, role string) *workflowfile.File {
 func TestPublishRecordsRole(t *testing.T) {
 	s := newStore(t)
 	m := publish(t, s, sourceWithRole(t, "# Workflow role\n"))
-	want := rolefile.Role{Text: "# Workflow role\n"}
+	want := workflowarchive.Role{Text: "# Workflow role\n"}
 	if m.Role == nil || *m.Role != want {
 		t.Fatalf("published role = %+v", m.Role)
 	}
@@ -64,7 +64,7 @@ func TestPublishRejectsInvalidUTF8Role(t *testing.T) {
 }
 
 func TestPublishRoleLimit(t *testing.T) {
-	body := strings.Repeat("я", rolefile.LimitChars)
+	body := strings.Repeat("я", 500)
 	if m := publish(t, newStore(t), sourceWithRole(t, body)); m.Role == nil || m.Role.Text != body {
 		t.Fatalf("500 characters: role = %+v", m.Role)
 	}

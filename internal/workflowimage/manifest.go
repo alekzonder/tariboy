@@ -6,18 +6,17 @@ package workflowimage
 import (
 	"errors"
 
-	"github.com/alekzonder/tariboy/internal/rolefile"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 var (
-	ErrNotFound         = errors.New("workflow image not found")
 	ErrVersionPublished = errors.New("workflow version is already published with different content")
 	// ErrInUse means a queue is bound to the image or a task, open or closed,
 	// is pinned to it.
 	ErrInUse = errors.New("workflow image is in use")
 
+	ErrNotFound       = workflowarchive.ErrNotFound
 	ErrInvalid        = workflowarchive.ErrInvalid
 	ErrDigestMismatch = workflowarchive.ErrDigestMismatch
 	ErrBadArchive     = workflowarchive.ErrBadArchive
@@ -36,5 +35,5 @@ type Manifest struct {
 	Files         []FileEntry       `json:"files"`
 	// Role is ROLE.md from the source root. It is metadata only: the digest
 	// covers ROLE.md as a file, and the text never enters a prompt.
-	Role *rolefile.Role `json:"role,omitempty"`
+	Role *workflowarchive.Role `json:"role,omitempty"`
 }

@@ -19,8 +19,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	basestore "github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // operatorOf is the customer actor of svc, who may read every task.

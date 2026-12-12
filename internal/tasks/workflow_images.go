@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 type WorkflowImageManifest = workflowimage.Manifest

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/portablearchive"
 	"github.com/alekzonder/tariboy/internal/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
 )
@@ -31,9 +30,9 @@ func badWorkflowArchive(t *testing.T, body string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := portablearchive.File{Path: "Workflowfile.yaml", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body))), Size: int64(len(body))}
+	file := workflowarchive.FileEntry{Path: "Workflowfile.yaml", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body))), Size: int64(len(body))}
 	var buf bytes.Buffer
-	if err := portablearchive.Write(&buf, root, portablearchive.Manifest{Format: "tariboy-portable", Version: 1, Kind: workflowarchive.Kind, Files: []portablearchive.File{file}, Metadata: meta}, []string{file.Path}); err != nil {
+	if err := workflowarchive.WritePortable(&buf, root, []workflowarchive.FileEntry{file}, workflowarchive.Kind, meta); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()

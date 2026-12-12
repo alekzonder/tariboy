@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // requestDefinition is engineDefinition with the artifacts "plan" and

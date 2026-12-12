@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/refstore"
-	"github.com/alekzonder/tariboy/internal/rolefile"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowarchive"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 const (
@@ -26,7 +24,7 @@ const (
 )
 
 // IsDigest reports whether s has the form of an image digest.
-func IsDigest(s string) bool { return refstore.IsID(s) }
+func IsDigest(s string) bool { return workflowarchive.IsDigest(s) }
 
 // mu serializes publication and removal across every Store in the process.
 var mu sync.Mutex
@@ -51,7 +49,7 @@ func checkName(kind, v string) error { return workflowarchive.CheckName(kind, v)
 
 // refs is the shared name and tag layer under Dir. The unpacked tree kept at
 // refs/<digest>/ is this package's own.
-func (s *Store) refs() refstore.Store { return refstore.Store{Dir: s.Dir} }
+func (s *Store) refs() workflowarchive.Refs { return workflowarchive.NewRefs(s.Dir) }
 
 // ContentDir returns the absolute path of the unpacked tree, or "" when name
 // or digest is not a valid path component.
@@ -115,7 +113,7 @@ func Validate(src *workflowfile.File) []workflowfile.ValidationError {
 // addRole writes role into the stored manifest of content published before
 // ROLE.md was read. The digest covers only the files, so it does not change.
 // The read-only modes of the content directory and manifest are restored.
-func (s *Store) addRole(m Manifest, role *rolefile.Role) (Manifest, error) {
+func (s *Store) addRole(m Manifest, role *workflowarchive.Role) (Manifest, error) {
 	if m.Role != nil || role == nil {
 		return m, nil
 	}
@@ -380,20 +378,8 @@ func (s *Store) writeTag(name, tag, digest string) error {
 	return s.refs().WriteTag(name, tag, digest)
 }
 
-// readTag returns the digest a tag names, or ErrNotFound. A name or tag that
-// cannot be a path component cannot exist and reads as not found.
 func (s *Store) readTag(name, tag string) (string, error) {
-	digest, err := s.refs().Resolve(name, tag)
-	var pointer *refstore.PointerError
-	switch {
-	case err == nil:
-		return digest, nil
-	case errors.Is(err, refstore.ErrNotFound), errors.Is(err, refstore.ErrInvalidName):
-		return "", fmt.Errorf("%w: %s %s", ErrNotFound, name, tag)
-	case errors.As(err, &pointer):
-		return "", fmt.Errorf("tag %s of %s holds %q, not a digest", tag, name, pointer.Value)
-	}
-	return "", err
+	return s.refs().ReadTag(name, tag)
 }
 
 func (s *Store) readManifest(name, digest string) (Manifest, error) {

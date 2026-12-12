@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // RunWatchNow creates a pending run of the current status's watch at once

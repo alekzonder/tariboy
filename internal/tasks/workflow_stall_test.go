@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/workflowfile"
+	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // The service clock of the fixtures is fixed at 12:00, so every visit is
