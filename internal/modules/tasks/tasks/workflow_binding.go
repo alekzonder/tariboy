@@ -618,6 +618,13 @@ func (s *WorkflowEngine) followQueueWorkflowTx(ctx context.Context, tx *sql.Tx, 
 		return QueueWorkflow{}, err
 	}
 	if global == nil {
+		// The retry signal consumes the whole transaction, including earlier source items.
+		if err := tx.Rollback(); err != nil {
+			if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+				return QueueWorkflow{}, ctx.Err()
+			}
+			return QueueWorkflow{}, err
+		}
 		return QueueWorkflow{}, errNeedGlobalEnv
 	}
 	pools, err := workflowPoolsTx(ctx, tx, current.Queue, manifest)

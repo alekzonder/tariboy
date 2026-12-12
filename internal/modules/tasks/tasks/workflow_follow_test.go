@@ -291,6 +291,35 @@ func TestFollowRechecksParentAccess(t *testing.T) {
 	}
 }
 
+func TestFollowDoesNotRetryAfterRollbackFailure(t *testing.T) {
+	t.Parallel()
+	svc, actor := workflowFixture(t)
+	moveFlowTag(t, svc, actor)
+	ctx := t.Context()
+	current, err := svc.GetQueueWorkflow(ctx, actor, "DEV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeGlobalEnv(t, svc, 0, nil)
+	attempts := 0
+	_, err = writeWithWorkflowEnv(ctx, svc.admin, func(global map[string]bool) (QueueWorkflow, error) {
+		attempts++
+		tx, err := svc.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		// SQLite can still read the manifest, but the driver's rollback will fail.
+		if _, err := tx.ExecContext(ctx, "ROLLBACK"); err != nil {
+			t.Fatal(err)
+		}
+		return svc.followQueueWorkflowTx(ctx, tx, current, global)
+	})
+	if err == nil || err == errNeedGlobalEnv || attempts != 1 {
+		t.Fatalf("follow = %v after %d attempts, want rollback error on first attempt", err, attempts)
+	}
+}
+
 func TestFollowDoesNotRetryAfterCancellation(t *testing.T) {
 	t.Parallel()
 	svc, actor := workflowFixture(t)
