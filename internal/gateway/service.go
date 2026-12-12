@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -39,6 +41,10 @@ func (g *Gateway) CallService(ctx context.Context, module, name string, in, out 
 	}
 	ctx, cancel := context.WithTimeout(ctx, g.ServiceTimeout)
 	defer cancel()
+	var responseStarted atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotFirstResponseByte: func() { responseStarted.Store(true) },
+	})
 	target := "http://" + moduleHost + "/services/" + url.PathEscape(name)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
@@ -51,10 +57,16 @@ func (g *Gateway) CallService(ctx context.Context, module, name string, in, out 
 
 	resp, err := g.backend.Do(module, req)
 	if err != nil {
-		if ctx.Err() == context.Canceled {
-			return ctx.Err()
+		switch {
+		case ctx.Err() == context.Canceled:
+			return context.Canceled
+		case ctx.Err() == context.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded):
+			return modproto.ModuleUnavailable(module)
+		case responseStarted.Load():
+			return fmt.Errorf("invalid HTTP response from service %s/%s: %v", module, name, err)
+		default:
+			return modproto.ModuleUnavailable(module)
 		}
-		return modproto.ModuleUnavailable(module)
 	}
 	return readServiceResponse(ctx, resp, module, name, out)
 }
@@ -141,7 +153,9 @@ func decodeServiceError(raw []byte, status int) error {
 		Message *string        `json:"message"`
 		Details map[string]any `json:"details"`
 	}
-	if err := json.Unmarshal(env.Error, &body); err != nil || body.Code == "" || body.Message == nil {
+	dec := json.NewDecoder(bytes.NewReader(env.Error))
+	dec.UseNumber()
+	if err := dec.Decode(&body); err != nil || body.Code == "" || body.Message == nil {
 		return errors.New("invalid service error body")
 	}
 	return &modproto.ServiceError{Status: status, Code: body.Code, Msg: *body.Message, Data: body.Details}
