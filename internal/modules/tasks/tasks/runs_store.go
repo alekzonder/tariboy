@@ -15,25 +15,24 @@ import (
 // scriptRunRecord is a run with the references the engine follows.
 type scriptRunRecord struct {
 	ScriptRun
-	taskID          int64
-	visitID         int64
-	requestID       int64 // 0 for a watch run
-	checkIndex      int
-	cancelRequested bool
+	taskID     int64
+	visitID    int64
+	requestID  int64 // 0 for a watch run
+	checkIndex int
 }
 
 const scriptRunSelect = `
 	SELECT r.id, t.task_key, r.kind, r.script, r.run_as, r.state, r.verdict, r.exit_code, r.message,
 	       r.created_at, r.started_at, r.finished_at, r.log_path, r.holder, r.pid,
-	       r.task_id, r.visit_id, COALESCE(r.request_id, 0), r.check_index, r.cancel_requested
-	FROM task_script_runs r JOIN tasks t ON t.id = r.task_id`
+	       r.task_id, r.visit_id, COALESCE(r.request_id, 0), r.check_index, r.cancel_requested, COALESCE(wi.name, '')
+	FROM task_script_runs r JOIN tasks t ON t.id = r.task_id` + TaskWorkflowJoin
 
 func scanScriptRun(row interface{ Scan(...any) error }) (scriptRunRecord, error) {
 	var r scriptRunRecord
 	var exit, pid sql.NullInt64
 	if err := row.Scan(&r.ID, &r.TaskKey, &r.Kind, &r.Script, &r.RunAs, &r.State, &r.Verdict, &exit, &r.Message,
 		&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.LogPath, &r.Holder, &pid,
-		&r.taskID, &r.visitID, &r.requestID, &r.checkIndex, &r.cancelRequested); err != nil {
+		&r.taskID, &r.visitID, &r.requestID, &r.checkIndex, &r.CancelRequested, &r.WorkflowName); err != nil {
 		return scriptRunRecord{}, err
 	}
 	if exit.Valid {

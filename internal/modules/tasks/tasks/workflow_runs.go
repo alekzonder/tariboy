@@ -45,6 +45,9 @@ type ScriptRun struct {
 	// PID is the process a running run recorded, for the worker's recovery
 	// after a restart; it is never marshalled.
 	PID *int `json:"-"`
+	// The worker restores watch spacing and pending cancellations on restart.
+	WorkflowName    string `json:"-"`
+	CancelRequested bool   `json:"-"`
 	// RequestID is the transition request a check belongs to, 0 for a watch;
 	// the Goal block and Desktop match a failed request to its run by it.
 	RequestID int64 `json:"request_id,omitempty" jsonschema:"description=The transition request a check run belongs to; absent for a watch run"`
@@ -342,7 +345,7 @@ func (s *RunService) CompleteScriptRun(ctx context.Context, id int64, done RunCo
 	}
 	message := boundRunMessage(done.Message)
 	state := RunStateFinished
-	if run.cancelRequested {
+	if run.CancelRequested {
 		state = RunStateCancelled
 	}
 	var exit any
@@ -411,10 +414,10 @@ func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 		transition, ok := statusTransition(status, request.outcome)
 		if !ok {
 			return s.failRequestTx(ctx, tx, *task, &manifest, run, request,
-				"status "+task.WorkflowStatus+" no longer declares outcome "+request.outcome, "", false)
+				"status "+task.WorkflowStatus+" no longer declares outcome "+request.outcome, "", s.now(), false)
 		}
 		if err := validateScriptArtifacts(manifest, artifacts); err != nil {
-			return s.failRequestTx(ctx, tx, *task, &manifest, run, request, err.Error(), logPath, true)
+			return s.failRequestTx(ctx, tx, *task, &manifest, run, request, err.Error(), logPath, s.now(), true)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE task_status_visits SET script_failures = 0 WHERE id = ?`, request.visitID); err != nil {
 			return err
@@ -435,7 +438,7 @@ func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 		}
 		if missing := missingArtifacts(transition, artifactNames(present)); len(missing) > 0 {
 			return s.failRequestTx(ctx, tx, *task, &manifest, run, request,
-				"outcome "+request.outcome+" requires artifacts with no value: "+strings.Join(missing, ", "), "", false)
+				"outcome "+request.outcome+" requires artifacts with no value: "+strings.Join(missing, ", "), "", s.now(), false)
 		}
 		return s.engine.applyTransitionTx(ctx, tx, snap, task, manifest, request.id, transition, request.actor, request.message)
 	case VerdictReject:
@@ -463,7 +466,7 @@ func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 		if message == "" {
 			message = "check " + run.Script + " failed"
 		}
-		return s.failRequestTx(ctx, tx, *task, &manifest, run, request, message, logPath, true)
+		return s.failRequestTx(ctx, tx, *task, &manifest, run, request, message, logPath, s.now(), true)
 	}
 }
 
@@ -471,22 +474,13 @@ func (s *RunService) finishCheckTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 // set, the log path. scriptFailure counts it toward the visit's
 // script_failures and pauses the task at the limit; with no manifest (nil)
 // there is no limit to compare, and the failure is only counted.
-func (s *RunService) failRequestTx(ctx context.Context, tx *sql.Tx, task Task, manifest *workflowimage.Manifest, run scriptRunRecord, request checkRequest, message, logPath string, scriptFailure bool) error {
-	now := s.now()
+func (s *RunService) failRequestTx(ctx context.Context, tx *sql.Tx, task Task, manifest *workflowimage.Manifest, run scriptRunRecord, request checkRequest, message, logPath, now string, scriptFailure bool) error {
 	result := message
 	if logPath != "" {
 		result += "\nlog: " + logPath
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE task_transition_requests SET state = 'failed', result_message = ?, finished_at = ? WHERE id = ?`,
-		result, now, request.id); err != nil {
+	if err := failRequestRowsTx(ctx, tx, request, result, now, scriptFailure); err != nil {
 		return err
-	}
-	if scriptFailure {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE task_status_visits SET script_failures = script_failures + 1 WHERE id = ?`, request.visitID); err != nil {
-			return err
-		}
 	}
 	if _, err := appendEventTx(ctx, tx, task, "workflow.transition_failed", Actor{Principal: workflowActor}, map[string]any{
 		"request_id": request.id, "status": task.WorkflowStatus, "outcome": request.outcome,
@@ -498,6 +492,22 @@ func (s *RunService) failRequestTx(ctx context.Context, tx *sql.Tx, task Task, m
 		return nil
 	}
 	return s.engine.pauseAtLimitTx(ctx, tx, &task, *manifest, request.visitID, PauseScriptFailures, result)
+}
+
+// failRequestRowsTx also handles the fallback when the failure event cannot be written.
+func failRequestRowsTx(ctx context.Context, tx *sql.Tx, request checkRequest, result, now string, scriptFailure bool) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE task_transition_requests SET state = 'failed', result_message = ?, finished_at = ? WHERE id = ?`,
+		result, now, request.id); err != nil {
+		return err
+	}
+	if scriptFailure {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE task_status_visits SET script_failures = script_failures + 1 WHERE id = ?`, request.visitID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkHolder is the agent a check runs as, recorded when the run is created:
@@ -644,90 +654,107 @@ func (s *RunService) failWatchTx(ctx context.Context, tx *sql.Tx, task Task, man
 	return s.engine.pauseAtLimitTx(ctx, tx, &task, manifest, run.visitID, PauseScriptFailures, detail)
 }
 
-// RecoverScriptRuns runs when the worker starts: every running run is recorded
-// as interrupted, its check request fails, and its watch runs next after
-// every. Pending runs stay pending. A run that cannot be interrupted is logged
-// and forced to interrupted, so it does not hold back every other script;
-// only a context error fails recovery.
+// RecoverScriptRuns interrupts the running scripts left by the previous worker.
 func (s *RunService) RecoverScriptRuns(ctx context.Context) error {
-	runs, err := queryScriptRuns(ctx, s.db, runningRunsWhere)
+	runs, err := s.RunningScriptRuns(ctx)
 	if err != nil {
 		return err
 	}
 	for _, run := range runs {
-		err := s.interruptRun(ctx, run.ID)
-		if err == nil {
-			continue
-		}
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if err := s.RecoverScriptRun(ctx, run.ID, time.Time{}); err != nil {
 			return fmt.Errorf("script run %d: %w", run.ID, err)
 		}
-		s.logger().Error("force workflow script run to interrupted", "run_id", run.ID, "task", run.TaskKey, "err", err)
-		if err := s.forceInterruptRun(ctx, run, err); err != nil {
-			if ctx.Err() != nil {
-				return fmt.Errorf("script run %d: %w", run.ID, err)
-			}
-			s.logger().Error("force workflow script run to interrupted failed", "run_id", run.ID, "task", run.TaskKey, "err", err)
-		}
-	}
-	if len(runs) > 0 {
-		s.signal()
 	}
 	return nil
 }
 
-// forceInterruptRun records a running run as interrupted when interruptRun
-// failed with cause, touching only the run row and, for a check, its pending
-// request or, for a watch, the schedule of its open visit.
-func (s *RunService) forceInterruptRun(ctx context.Context, run scriptRunRecord, cause error) error {
+// RecoverScriptRun interrupts only the specified running script. A lost
+// recorder has no finish time, so use the service clock in that case.
+func (s *RunService) RecoverScriptRun(ctx context.Context, id int64, finishedAt time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	now := s.now()
-	message := boundRunMessage(fmt.Sprintf("the daemon restarted during %s %s; recording the interruption failed: %v",
-		run.Kind, run.Script, cause))
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE task_script_runs SET state = 'interrupted', finished_at = ?, message = ? WHERE id = ? AND state = 'running'`,
-		now, message, run.ID); err != nil {
+	run, err := scanScriptRun(tx.QueryRowContext(ctx, scriptRunSelect+` WHERE r.id = ? AND r.state = 'running'`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if run.Kind == RunKindCheck && run.requestID != 0 {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE task_transition_requests SET state = 'failed', result_message = ?, finished_at = ? WHERE id = ? AND state = 'pending'`,
-			message, now, run.requestID); err != nil {
+	if finishedAt.IsZero() {
+		finishedAt = s.clock()
+	}
+	if err := s.interruptRunTx(ctx, tx, run, finishedAt); err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
+		}
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return errors.Join(err, rollbackErr)
+		}
+		s.logger().Error("force workflow script run to interrupted", "run_id", id, "task", run.TaskKey, "err", err)
+		return s.forceInterruptRun(ctx, run, finishedAt, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.signal()
+	return nil
+}
+
+// forceInterruptRun records a running run as interrupted when interruptRunTx
+// failed with cause. Keep failure accounting and watch scheduling even
+// when the normal events cannot be written.
+func (s *RunService) forceInterruptRun(ctx context.Context, run scriptRunRecord, finishedAt time.Time, cause error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := modkit.FormatTime(finishedAt)
+	message := boundRunMessage(fmt.Sprintf("the daemon restarted during %s %s; recording the interruption failed: %v",
+		run.Kind, run.Script, cause))
+	result, err := tx.ExecContext(ctx, `
+		UPDATE task_script_runs SET state = 'interrupted', finished_at = ?, message = ? WHERE id = ? AND state = 'running'`,
+		now, message, run.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if run.Kind == RunKindCheck {
+		request, live, err := liveCheckRequestTx(ctx, tx, run)
+		if err != nil {
+			return err
+		}
+		if live {
+			if err := failRequestRowsTx(ctx, tx, request, message, now, true); err != nil {
+				return err
+			}
 		}
 	}
 	// A watch of a visit still open runs again after the shortest every, so
 	// the status is not left without its watch.
 	if run.Kind == RunKindWatch {
 		if _, err := tx.ExecContext(ctx, `UPDATE task_status_visits SET next_watch_at = ? WHERE id = ? AND left_at = ''`,
-			modkit.FormatTime(s.clock().Add(workflowfile.MinWatchEvery)), run.visitID); err != nil {
+			modkit.FormatTime(finishedAt.Add(workflowfile.MinWatchEvery)), run.visitID); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.signal()
+	return nil
 }
 
-// interruptRun records one running run as interrupted in its own transaction.
-func (s *RunService) interruptRun(ctx context.Context, id int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	run, err := scanScriptRun(tx.QueryRowContext(ctx, scriptRunSelect+` WHERE r.id = ?`, id))
-	if err != nil {
-		return err
-	}
-	if run.State != RunStateRunning {
-		return nil
-	}
-	now := s.now()
+// interruptRunTx records the interruption and its effects on the open visit.
+func (s *RunService) interruptRunTx(ctx context.Context, tx *sql.Tx, run scriptRunRecord, finishedAt time.Time) error {
+	now := modkit.FormatTime(finishedAt)
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE task_script_runs SET state = 'interrupted', finished_at = ? WHERE id = ?`, now, id); err != nil {
+		UPDATE task_script_runs SET state = 'interrupted', finished_at = ? WHERE id = ? AND state = 'running'`, now, run.ID); err != nil {
 		return err
 	}
 	task, err := taskByID(ctx, tx, run.taskID)
@@ -760,7 +787,7 @@ func (s *RunService) interruptRun(ctx context.Context, id int64) error {
 				s.logger().Warn("fail interrupted check without its manifest", "run_id", run.ID, "task", task.Key, "err", err)
 			}
 			if err := s.failRequestTx(ctx, tx, task, limits, run, request,
-				"the daemon restarted during check "+run.Script+"; the check did not finish", run.LogPath, true); err != nil {
+				"the daemon restarted during check "+run.Script+"; the check did not finish", run.LogPath, now, true); err != nil {
 				return err
 			}
 		}
@@ -784,12 +811,12 @@ func (s *RunService) interruptRun(ctx context.Context, id int64) error {
 				s.logger().Warn("reschedule interrupted watch without its manifest", "run_id", run.ID, "task", task.Key, "err", err)
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE task_status_visits SET next_watch_at = ? WHERE id = ?`,
-				modkit.FormatTime(s.clock().Add(every)), run.visitID); err != nil {
+				modkit.FormatTime(finishedAt.Add(every)), run.visitID); err != nil {
 				return err
 			}
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ScheduleDueWatches creates a pending watch run for every visit whose watch
