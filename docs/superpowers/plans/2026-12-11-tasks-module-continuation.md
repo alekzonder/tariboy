@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr72-portable-packages.md`](2026-12-12-tasks-module-pr72-portable-packages.md).
+> [`2026-12-12-tasks-module-pr73-workflow-handoff.md`](2026-12-12-tasks-module-pr73-workflow-handoff.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -33,7 +33,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6c.2 is merged as [#386](https://github.com/alekzonder/tariboy/pull/386).
 - Tasks PR 6c.3 is merged as [#387](https://github.com/alekzonder/tariboy/pull/387).
 - Tasks PR 7.1 is merged as [#388](https://github.com/alekzonder/tariboy/pull/388).
-- The PR 7.2 base is `933a34b5`, with 13 family imports, 1 core import and
+- Tasks PR 7.2 is merged as [#389](https://github.com/alekzonder/tariboy/pull/389).
+- The PR 7.3 base is `158cbfee`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -189,7 +190,7 @@ Design and test each part against the preceding merge before moving on.
    and its [design](../specs/2026-12-12-tasks-module-pr71-handover-design.md)
    preserve 64-bit numbers in the SDK and the SQLite allocation counter
    across deletion of the highest row. Keep the Scripts allowlist unchanged.
-2. **Portable packages.** See the [PR 7.2 plan](2026-12-12-tasks-module-pr72-portable-packages.md)
+2. **Portable packages.** Merged as #389 from the [PR 7.2 plan](2026-12-12-tasks-module-pr72-portable-packages.md)
    and [design](../specs/2026-12-12-tasks-module-pr72-portable-packages-design.md).
    The family now lives under `internal/modules/tasks`. It shares time,
    SQLite and cleanup helpers through the SDK and portable workflow formats
@@ -199,7 +200,9 @@ Design and test each part against the preceding merge before moving on.
    root for embedded registration and first-run discovery. Its service and
    workflow image store remain linked under their new paths. Remove all three
    link exceptions at the process switch.
-3. **Workflow continuity.** Give workflow checks, watches and source runs
+3. **Workflow continuity.** See the [PR 7.3 plan](2026-12-12-tasks-module-pr73-workflow-handoff.md)
+   and [design](../specs/2026-12-12-tasks-module-pr73-workflow-handoff-design.md).
+   Give workflow checks, watches and source runs
    durable state and results before changing their owner. Stop and disable
    must interrupt work. Restart and upgrade must allow the next instance to
    adopt it. Runs started by older binaries without result files cannot
