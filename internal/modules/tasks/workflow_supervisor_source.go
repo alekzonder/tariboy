@@ -241,7 +241,7 @@ func (w *worker) prepareSource(job tasks.SourceJob, id int64) (Spec, string) {
 		env = append(env, defaultPath)
 	}
 	return Spec{
-		RunID: strconv.FormatInt(id, 10), Kind: tasks.RunKindSource, ScriptPath: scriptPath, Cwd: stateDir, Env: env,
+		BaseDir: base, RunID: strconv.FormatInt(id, 10), Kind: tasks.RunKindSource, ScriptPath: scriptPath, Cwd: stateDir, Env: env,
 		Timeout: job.Timeout, RunDir: runDir, TaskDir: stateDir,
 		Declared: Declared{Artifacts: job.Artifacts},
 	}, ""

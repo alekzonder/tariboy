@@ -29,7 +29,7 @@ func newFixture(t *testing.T, body string) fixture {
 	f := fixture{
 		dir:     dir,
 		script:  filepath.Join(dir, "image", "check.sh"),
-		runDir:  filepath.Join(dir, "tasks", "K-1", "runs", "r1"),
+		runDir:  filepath.Join(dir, "tasks", "K-1", "runs", "1"),
 		taskDir: filepath.Join(dir, "tasks", "K-1", "state"),
 	}
 	f.resultFile = filepath.Join(f.runDir, "result.json")
@@ -44,7 +44,8 @@ func newFixture(t *testing.T, body string) fixture {
 
 func (f fixture) spec(kind tasks.RunKind) Spec {
 	return Spec{
-		RunID:      "r1",
+		RunID:      "1",
+		BaseDir:    f.dir,
 		Kind:       kind,
 		ScriptPath: f.script,
 		Cwd:        f.taskDir,
@@ -202,16 +203,32 @@ func TestExecuteCancelIsNotTimeout(t *testing.T) {
 // code instead of signalling a finished process.
 func TestExecuteExitBeforeTheTimeoutSignalIsJudgedByItsCode(t *testing.T) {
 	// Sequential: it sets the package-level testHookTimeout that every Execute reads.
-	f := newFixture(t, "sleep 0.3; exit 0\n")
-	spec := f.spec(tasks.RunKindCheck)
-	spec.Timeout = 50 * time.Millisecond
-	testHookTimeout = func(exited <-chan struct{}) { <-exited }
-	t.Cleanup(func() { testHookTimeout = nil })
-	r := Execute(context.Background(), spec)
-	if r.TimedOut || r.Verdict.Kind != tasks.VerdictPass {
-		t.Fatalf("result = %+v", r)
+	testHookTimeout = func(exited <-chan struct{}) {
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			t.Error("script did not exit naturally")
+		}
 	}
-	requireExit(t, r, 0)
+	t.Cleanup(func() { testHookTimeout = nil })
+	for _, cause := range []string{"timeout", "stop"} {
+		t.Run(cause, func(t *testing.T) {
+			f := newFixture(t, "sleep 0.3; exit 0\n")
+			spec := f.spec(tasks.RunKindCheck)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			if cause == "timeout" {
+				spec.Timeout = 50 * time.Millisecond
+			} else {
+				spec.OnStart = func(int) { cancel(workflowShutdown) }
+			}
+			r := Execute(ctx, spec)
+			if r.TimedOut || r.Interrupted || r.Verdict.Kind != tasks.VerdictPass {
+				t.Fatalf("result = %+v", r)
+			}
+			requireExit(t, r, 0)
+		})
+	}
 }
 
 func TestProcessIsNeverSignalledAfterItExited(t *testing.T) {
@@ -506,5 +523,46 @@ func requireGone(t *testing.T, pid int) {
 	}) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Fatalf("process %d still exists: %v", pid, err)
+	}
+}
+
+func TestExecuteRejectsLinkedStateDirectory(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "exit 0\n")
+	sentinel := t.TempDir()
+	if err := os.Chmod(sentinel, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, filepath.Dir(f.taskDir))
+	if err := os.Symlink(sentinel, f.taskDir); err != nil {
+		t.Fatal(err)
+	}
+	spec := f.spec(tasks.RunKindCheck)
+	spec.OnStart = func(int) { t.Error("started through a symlink") }
+	requireFailed(t, Execute(t.Context(), spec))
+	if info, err := os.Stat(sentinel); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("changed symlink target: %v %v", info, err)
+	}
+}
+
+func TestExecuteTimeoutBeforeLateCancellation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, `trap 'touch "$FIXTURE_DIR/term"' TERM; while :; do sleep 0.1; done`)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	spec := f.spec(tasks.RunKindCheck)
+	spec.Timeout = 500 * time.Millisecond
+	result := make(chan Result, 1)
+	go func() { result <- Execute(ctx, spec) }()
+	if !testutil.WaitFor(4*time.Second, func() bool {
+		_, err := os.Stat(filepath.Join(f.dir, "term"))
+		return err == nil
+	}) {
+		t.Error("did not receive timeout signal")
+	}
+	cancel()
+	r := <-result
+	if !r.TimedOut || r.Verdict.Message != "the script timed out" {
+		t.Fatalf("late cancellation changed timeout: %+v", r)
 	}
 }

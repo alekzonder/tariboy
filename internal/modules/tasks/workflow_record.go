@@ -236,3 +236,78 @@ func (id workflowIdentity) probe(base string) (workflowObservation, error) {
 	}
 	return seen, nil
 }
+
+// A cancellation is a normal failure until the run transaction checks the
+// task or queue. A service shutdown that stopped execution is an interruption.
+type workflowStop string
+
+const (
+	workflowCancel   workflowStop = "cancel"
+	workflowShutdown workflowStop = "stop"
+)
+
+func (s workflowStop) Error() string { return string(s) }
+
+// Publish a complete marker exclusively. A failed or interrupted write can't
+// leave an empty request blocking later attempts.
+func (id workflowIdentity) requestStop(base string, reason workflowStop) error {
+	if reason != workflowCancel && reason != workflowShutdown {
+		return errors.New("invalid workflow stop reason")
+	}
+	dir, err := id.runDir(base)
+	if err != nil {
+		return err
+	}
+	if prior, err := readWorkflowStop(base, dir); err != nil || prior != "" {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".stop-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(string(reason))
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	err = os.Link(f.Name(), filepath.Join(dir, "run.stop"))
+	if errors.Is(err, os.ErrExist) {
+		if prior, readErr := readWorkflowStop(base, dir); readErr == nil && prior != "" {
+			return nil
+		}
+	}
+	return err
+}
+
+func readWorkflowStop(base, dir string) (workflowStop, error) {
+	if err := workflowDir(base, dir, false); err != nil {
+		return "", err
+	}
+	f, _, err := scriptproto.OpenState(filepath.Join(dir, "run.stop"))
+	if f == nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Mode() != 0o600 {
+		return "", errors.New("invalid workflow stop marker permissions")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, int64(len(workflowCancel)+1)))
+	if err != nil {
+		return "", err
+	}
+	reason := workflowStop(raw)
+	if reason != workflowCancel && reason != workflowShutdown {
+		return "", errors.New("invalid workflow stop marker")
+	}
+	return reason, nil
+}
