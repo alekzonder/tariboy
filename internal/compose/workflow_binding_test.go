@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 func TestParseWorkflowRefForms(t *testing.T) {
@@ -73,7 +73,7 @@ type workflowComposeCaller struct {
 	*taskQueueComposeCaller
 	built    map[string]map[string]any // selector -> build result
 	images   map[string]map[string]any // name:tag -> manifest
-	bound    map[string]tasks.QueueWorkflow
+	bound    map[string]taskproto.QueueWorkflow
 	buildErr map[string]error
 	bindErr  error
 	stores   map[string]map[string]any // Store name -> GET /api/stores/{name}
@@ -85,7 +85,7 @@ func newWorkflowComposeCaller() *workflowComposeCaller {
 		taskQueueComposeCaller: newTaskQueueComposeCaller(),
 		built:                  map[string]map[string]any{},
 		images:                 map[string]map[string]any{},
-		bound:                  map[string]tasks.QueueWorkflow{},
+		bound:                  map[string]taskproto.QueueWorkflow{},
 		buildErr:               map[string]error{},
 		stores:                 map[string]map[string]any{},
 		queueErr:               map[string]error{},
@@ -137,9 +137,9 @@ func (f *workflowComposeCaller) Call(method, route string, body any) (json.RawMe
 		suffix := ref[strings.LastIndex(ref, ":")+1:]
 		for key, m := range f.images {
 			if m["digest"].(string) == suffix {
-				cur = tasks.QueueWorkflow{Queue: queue, Name: m["name"].(string), Version: m["version"].(string), Digest: m["digest"].(string), Revision: cur.Revision + 1}
+				cur = taskproto.QueueWorkflow{Queue: queue, Name: m["name"].(string), Version: m["version"].(string), Digest: m["digest"].(string), Revision: cur.Revision + 1}
 			} else if key == ref {
-				cur = tasks.QueueWorkflow{Queue: queue, Name: m["name"].(string), Version: m["version"].(string), Digest: m["digest"].(string), Tag: suffix, Revision: cur.Revision + 1}
+				cur = taskproto.QueueWorkflow{Queue: queue, Name: m["name"].(string), Version: m["version"].(string), Digest: m["digest"].(string), Tag: suffix, Revision: cur.Revision + 1}
 			}
 		}
 		f.bound[queue] = cur
@@ -256,7 +256,7 @@ func TestUpPublishedRefBindsTheTag(t *testing.T) {
 	fc := newWorkflowComposeCaller()
 	fc.images["development:latest"] = map[string]any{"name": "development", "version": "0.1.0", "digest": digestA}
 	// Bound to the same digest before, pinned: the tag is a change.
-	fc.bound["DEV"] = tasks.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
+	fc.bound["DEV"] = taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
 	r := NewRunner(fc, "", io.Discard)
 	f := workflowComposeFile("development")
 	upNoBuild(t, r, f)
@@ -283,7 +283,7 @@ func TestUpMissingPublishedRefNamesTheRefAndTheFix(t *testing.T) {
 
 func TestUpWithoutWorkflowLeavesBindingUntouched(t *testing.T) {
 	fc := newWorkflowComposeCaller()
-	fc.bound["DEV"] = tasks.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
+	fc.bound["DEV"] = taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
 	r := NewRunner(fc, "", io.Discard)
 	upNoBuild(t, r, workflowComposeFile(""))
 	for _, c := range fc.calls {
@@ -313,7 +313,7 @@ func TestUpSecondRunMakesNoBindCallAndReportsUnchanged(t *testing.T) {
 func TestUpRebindsWhenAnotherDigestIsBound(t *testing.T) {
 	fc := newWorkflowComposeCaller()
 	fc.publish("official/development", "development", "0.2.0", digestB, "0.2.0", "latest")
-	fc.bound["DEV"] = tasks.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 3}
+	fc.bound["DEV"] = taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 3}
 	r := NewRunner(fc, "", io.Discard)
 	upNoBuild(t, r, workflowComposeFile("official/development"))
 	bind := callIndex(fc.calls, "PUT /api/task-queues/DEV/workflow")
@@ -360,15 +360,15 @@ func TestStatusShowsBoundDriftedPendingAndUndeclaredWorkflows(t *testing.T) {
 	status := func(t *testing.T, fc *workflowComposeCaller, workflow string) string {
 		t.Helper()
 		fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "image": "basic:latest"}
-		fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
-		fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
+		fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
+		fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"dev"}, Revision: 1}}
 		var out strings.Builder
 		if err := NewRunner(fc, "", &out).Status(workflowComposeFile(workflow)); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
 	}
-	bound := tasks.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
+	bound := taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "0.1.0", Digest: digestA, Revision: 1}
 
 	fc := newWorkflowComposeCaller()
 	fc.images["development:latest"] = map[string]any{"name": "development", "version": "0.1.0", "digest": digestA}

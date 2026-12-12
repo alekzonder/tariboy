@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/workflowimage"
 )
@@ -61,16 +62,7 @@ type Artifact struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// QueueWorkflow is the workflow image a queue is bound to.
-type QueueWorkflow struct {
-	Queue     string `json:"queue"`
-	Name      string `json:"name"`
-	Version   string `json:"version"`
-	Digest    string `json:"digest"`
-	Tag       string `json:"tag"`
-	Revision  int64  `json:"revision"`
-	UpdatedAt string `json:"updated_at"`
-}
+type QueueWorkflow = taskproto.QueueWorkflow
 
 // TaskWorkflowColumns follow the stored task columns in every task select and
 // need TaskWorkflowJoin. After the stored fields comes the stored owner kind

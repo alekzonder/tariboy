@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // MaxQueueSecretBytes is the largest queue secret value.
@@ -116,12 +118,7 @@ func (s *Admin) setQueueSecret(ctx context.Context, actor Actor, queue, key, val
 	return s.setQueueValue(ctx, actor, queue, key, value, true)
 }
 
-// QueueEnvVar is a plain queue env var. Unlike a secret, its value is returned.
-type QueueEnvVar struct {
-	Key       string `json:"key"`
-	Value     string `json:"value"`
-	UpdatedAt string `json:"updated_at"`
-}
+type QueueEnvVar = taskproto.QueueEnvVar
 
 // SetQueueEnvInfo stores a plain env var that the scripts of the queue receive,
 // replacing an earlier value. A key held as a secret becomes an env var.
@@ -216,12 +213,7 @@ func (s *Admin) setQueueValue(ctx context.Context, actor Actor, queue, key, valu
 	return updatedAt, tx.Commit()
 }
 
-// QueueSecretInfo names a queue secret and when it was last set. It never
-// carries the value.
-type QueueSecretInfo struct {
-	Key       string `json:"key"`
-	UpdatedAt string `json:"updated_at"`
-}
+type QueueSecretInfo = taskproto.QueueSecretInfo
 
 // ListQueueSecrets returns the secrets of a queue sorted by key, without
 // their values.

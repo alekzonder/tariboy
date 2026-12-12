@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // queuesPhase creates and updates the task queues through the typed native
@@ -58,7 +58,7 @@ func (p *planner) planQueueCreate(prefix string, want TaskQueueSpec) {
 // planQueueUpdate sends one PATCH with every declared field that differs:
 // name, description and owners. An empty description or owners list in the
 // file leaves the daemon's value.
-func (p *planner) planQueueUpdate(prefix string, want TaskQueueSpec, queue tasks.Queue) {
+func (p *planner) planQueueUpdate(prefix string, want TaskQueueSpec, queue taskproto.Queue) {
 	id := "queue:" + prefix
 	body := map[string]any{"revision": queue.Revision}
 	var fields []Field
@@ -196,14 +196,14 @@ func (r *Runner) storeWorkflowVersion(ref WorkflowRef) (string, bool) {
 }
 
 // queueWorkflow reads the binding of a queue; bound is false when it has none.
-func (r *Runner) queueWorkflow(queue string) (tasks.QueueWorkflow, bool, error) {
-	var binding tasks.QueueWorkflow
+func (r *Runner) queueWorkflow(queue string) (taskproto.QueueWorkflow, bool, error) {
+	var binding taskproto.QueueWorkflow
 	err := r.get("/api/task-queues/"+queue+"/workflow", &binding)
 	if isAPIError(err, "queue_workflow_not_found") {
-		return tasks.QueueWorkflow{}, false, nil
+		return taskproto.QueueWorkflow{}, false, nil
 	}
 	if err != nil {
-		return tasks.QueueWorkflow{}, false, err
+		return taskproto.QueueWorkflow{}, false, err
 	}
 	return binding, true, nil
 }
@@ -241,28 +241,28 @@ func composeIdempotency(parts ...any) string {
 	return fmt.Sprintf("compose:%x", sum[:])
 }
 
-func (r *Runner) listTaskQueues() (map[string]tasks.Queue, error) {
+func (r *Runner) listTaskQueues() (map[string]taskproto.Queue, error) {
 	var env struct {
-		Queues []tasks.Queue `json:"queues"`
+		Queues []taskproto.Queue `json:"queues"`
 	}
 	if err := r.get("/api/task-queues", &env); err != nil {
 		return nil, err
 	}
-	out := map[string]tasks.Queue{}
+	out := map[string]taskproto.Queue{}
 	for _, queue := range env.Queues {
 		out[queue.Prefix] = queue
 	}
 	return out, nil
 }
 
-func (r *Runner) listTaskPools(queue string) (map[string]tasks.AgentPool, error) {
+func (r *Runner) listTaskPools(queue string) (map[string]taskproto.AgentPool, error) {
 	var env struct {
-		Items []tasks.AgentPool `json:"items"`
+		Items []taskproto.AgentPool `json:"items"`
 	}
 	if err := r.get("/api/task-queues/"+queue+"/pools", &env); err != nil {
 		return nil, err
 	}
-	out := map[string]tasks.AgentPool{}
+	out := map[string]taskproto.AgentPool{}
 	for _, pool := range env.Items {
 		out[pool.Name] = pool
 	}

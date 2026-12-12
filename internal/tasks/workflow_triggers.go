@@ -10,23 +10,12 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 var principalSegmentRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-type QueueWorkflowTrigger struct {
-	ID                    int64  `json:"id"`
-	Queue                 string `json:"queue"`
-	Pattern               string `json:"pattern"`
-	CorrelationKey        string `json:"correlation_key,omitempty"`
-	Action                string `json:"action"`
-	Enabled               bool   `json:"enabled"`
-	CreatedBy             string `json:"created_by"`
-	CreatedAt             string `json:"created_at"`
-	UpdatedAt             string `json:"updated_at"`
-	CreatedAfterSequence  int64  `json:"-"`
-	ActivationSequenceSet bool   `json:"-"`
-}
+type QueueWorkflowTrigger = taskproto.QueueWorkflowTrigger
 
 // CreateQueueWorkflowTriggerInput creates a trigger of a queue. Pattern is a
 // sender glob (plugin:*, plugin:telegram) a letter to queue:<prefix> must

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // bindingsPhase binds the agent pools of each task queue, then sets its
@@ -63,7 +63,7 @@ func (p *planner) planPools(prefix string, want TaskQueueSpec, live *liveState) 
 	}
 }
 
-func poolText(pool tasks.AgentPool, found bool) string {
+func poolText(pool taskproto.AgentPool, found bool) string {
 	if !found {
 		return "[]"
 	}

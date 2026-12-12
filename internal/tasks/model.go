@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 const (
@@ -142,16 +144,7 @@ func ErrorStatus(err error) int {
 	return http.StatusInternalServerError
 }
 
-type Queue struct {
-	Prefix           string   `json:"prefix"`
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	Owners           []string `json:"owners"`
-	ResponsibleAgent string   `json:"responsible_agent"`
-	Revision         int64    `json:"revision"`
-	CreatedAt        string   `json:"created_at"`
-	UpdatedAt        string   `json:"updated_at"`
-}
+type Queue = taskproto.Queue
 
 type Task struct {
 	ID                int64    `json:"-"`

@@ -13,30 +13,30 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/tasks"
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 type taskQueueComposeCaller struct {
 	*fakeCaller
-	queues map[string]tasks.Queue
-	pools  map[string]map[string]tasks.AgentPool
+	queues map[string]taskproto.Queue
+	pools  map[string]map[string]taskproto.AgentPool
 	// env and secrets hold the queue values by queue and key; a key is
 	// either env or a secret, as in the daemon's one table.
 	env       map[string]map[string]string
 	secrets   map[string]map[string]string
 	globalEnv map[string][]string
-	triggers  map[string][]tasks.QueueWorkflowTrigger
+	triggers  map[string][]taskproto.QueueWorkflowTrigger
 }
 
 func newTaskQueueComposeCaller() *taskQueueComposeCaller {
-	return &taskQueueComposeCaller{fakeCaller: newFake(), queues: map[string]tasks.Queue{}, pools: map[string]map[string]tasks.AgentPool{},
+	return &taskQueueComposeCaller{fakeCaller: newFake(), queues: map[string]taskproto.Queue{}, pools: map[string]map[string]taskproto.AgentPool{},
 		env: map[string]map[string]string{}, secrets: map[string]map[string]string{}, globalEnv: map[string][]string{},
-		triggers: map[string][]tasks.QueueWorkflowTrigger{}}
+		triggers: map[string][]taskproto.QueueWorkflowTrigger{}}
 }
 
 // applyQueueFields sets the optional queue fields a create or update body
 // carries; owners are normalized as the daemon does.
-func applyQueueFields(q *tasks.Queue, b map[string]any) {
+func applyQueueFields(q *taskproto.Queue, b map[string]any) {
 	if v, ok := b["name"].(string); ok {
 		q.Name = v
 	}
@@ -79,7 +79,7 @@ func (f *taskQueueComposeCaller) Call(method, route string, body any) (json.RawM
 	}
 	switch {
 	case method == "GET" && route == "/api/task-queues":
-		items := []tasks.Queue{}
+		items := []taskproto.Queue{}
 		for _, item := range f.queues {
 			items = append(items, item)
 		}
@@ -93,7 +93,7 @@ func (f *taskQueueComposeCaller) Call(method, route string, body any) (json.RawM
 	case method == "POST" && route == "/api/task-queues":
 		b := body.(map[string]any)
 		prefix := b["prefix"].(string)
-		q := tasks.Queue{Prefix: prefix, Revision: 1}
+		q := taskproto.Queue{Prefix: prefix, Revision: 1}
 		applyQueueFields(&q, b)
 		f.queues[prefix] = q
 		return mustJSON(q), nil
@@ -108,33 +108,33 @@ func (f *taskQueueComposeCaller) Call(method, route string, body any) (json.RawM
 		f.queues[queue] = q
 		return mustJSON(q), nil
 	case method == "GET" && route == "/api/task-queues/"+queue+"/env":
-		items := []tasks.QueueEnvVar{}
+		items := []taskproto.QueueEnvVar{}
 		for key, value := range f.env[queue] {
-			items = append(items, tasks.QueueEnvVar{Key: key, Value: value})
+			items = append(items, taskproto.QueueEnvVar{Key: key, Value: value})
 		}
 		return mustJSON(map[string]any{"env": items, "count": len(items)}), nil
 	case method == "PUT" && strings.HasPrefix(route, "/api/task-queues/"+queue+"/env/"):
 		return f.setValue(route, body, false), nil
 	case method == "GET" && route == "/api/task-queues/"+queue+"/secrets":
-		items := []tasks.QueueSecretInfo{}
+		items := []taskproto.QueueSecretInfo{}
 		for key := range f.secrets[queue] {
-			items = append(items, tasks.QueueSecretInfo{Key: key})
+			items = append(items, taskproto.QueueSecretInfo{Key: key})
 		}
 		return mustJSON(map[string]any{"secrets": items, "count": len(items), "global_env": f.globalEnv[queue]}), nil
 	case method == "PUT" && strings.HasPrefix(route, "/api/task-queues/"+queue+"/secrets/"):
 		return f.setValue(route, body, true), nil
 	case method == "GET" && route == "/api/task-queues/"+queue+"/workflow-triggers":
-		items := append([]tasks.QueueWorkflowTrigger{}, f.triggers[queue]...)
+		items := append([]taskproto.QueueWorkflowTrigger{}, f.triggers[queue]...)
 		return mustJSON(map[string]any{"items": items, "count": len(items)}), nil
 	case method == "POST" && route == "/api/task-queues/"+queue+"/workflow-triggers":
 		b := body.(map[string]any)
-		item := tasks.QueueWorkflowTrigger{ID: int64(len(f.triggers[queue]) + 1), Queue: queue, Pattern: b["pattern"].(string),
+		item := taskproto.QueueWorkflowTrigger{ID: int64(len(f.triggers[queue]) + 1), Queue: queue, Pattern: b["pattern"].(string),
 			CorrelationKey: b["correlation_key"].(string), Action: b["action"].(string), Enabled: true}
 		f.triggers[queue] = append(f.triggers[queue], item)
 		return mustJSON(item), nil
 	case method == "GET" && strings.HasSuffix(route, "/pools"):
 		queue := strings.Split(route, "/")[3]
-		items := []tasks.AgentPool{}
+		items := []taskproto.AgentPool{}
 		for _, item := range f.pools[queue] {
 			items = append(items, item)
 		}
@@ -150,7 +150,7 @@ func (f *taskQueueComposeCaller) Call(method, route string, body any) (json.RawM
 			}
 		}
 		if f.pools[queue] == nil {
-			f.pools[queue] = map[string]tasks.AgentPool{}
+			f.pools[queue] = map[string]taskproto.AgentPool{}
 		}
 		item := f.pools[queue][pool]
 		item.Queue, item.Name = queue, pool
@@ -535,7 +535,7 @@ func TestReconcileTaskQueueIsIdempotentAndRebindsPoolDrift(t *testing.T) {
 		}
 	}
 
-	fc.pools["DEV"]["developers"] = tasks.AgentPool{Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 2}
+	fc.pools["DEV"]["developers"] = taskproto.AgentPool{Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 2}
 	before = len(fc.calls)
 	upNoBuild(t, r, f)
 	if count := countCallsSince(fc.calls, before, "PATCH /api/task-queues/DEV/pools/developers"); count != 1 {
@@ -547,8 +547,8 @@ func TestStatusReportsTaskQueueNameAndPoolDrift(t *testing.T) {
 	f := taskQueueComposeFile()
 	fc := newTaskQueueComposeCaller()
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "image": "basic:latest"}
-	fc.queues["DEV"] = tasks.Queue{Prefix: "DEV", Name: "Old name", Revision: 1}
-	fc.pools["DEV"] = map[string]tasks.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 1}}
+	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Old name", Revision: 1}
+	fc.pools["DEV"] = map[string]taskproto.AgentPool{"developers": {Queue: "DEV", Name: "developers", Agents: []string{"other"}, Revision: 1}}
 	var out strings.Builder
 	r := NewRunner(fc, "", &out)
 	if err := r.Status(f); err != nil {
