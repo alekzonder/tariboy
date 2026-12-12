@@ -457,6 +457,7 @@ func TestAssessmentAddTaskFailureWritesNothing(t *testing.T) {
 		name              string
 		wire              string
 		sourceErr         error
+		taskOnly          bool
 		wantHTTP          int
 		wantCode, wantMsg string
 	}{
@@ -464,6 +465,9 @@ func TestAssessmentAddTaskFailureWritesNothing(t *testing.T) {
 		{name: "module unavailable", sourceErr: modproto.ModuleUnavailable("tasks"), wantHTTP: 503, wantCode: modproto.CodeModuleUnavailable},
 		{name: "typed internal", sourceErr: typed, wantHTTP: 500, wantCode: typed.Code, wantMsg: typed.Msg},
 		{name: "unknown", wire: `{"found":false,"linked":false,"task_key":"","workflow_digest":"","workflow_version":""}`, wantHTTP: 400, wantCode: "invalid_assessment", wantMsg: unknown},
+		{name: "unexpected field on unknown task", wire: `{"found":false,"linked":false,"task_key":"","workflow_digest":"","workflow_version":"","unexpected":true}`},
+		{name: "unexpected field on found task", wire: `{"found":true,"linked":true,"task_key":"DEV-1","workflow_digest":"","workflow_version":"","unexpected":true}`},
+		{name: "link without an agent", taskOnly: true, wire: `{"found":true,"linked":true,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
 		{name: "missing found", wire: `{"linked":false,"task_key":"","workflow_digest":"","workflow_version":""}`},
 		{name: "missing linked", wire: `{"found":true,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
 		{name: "null linked", wire: `{"found":true,"linked":null,"task_key":"DEV-1","workflow_digest":"","workflow_version":""}`},
@@ -474,12 +478,18 @@ func TestAssessmentAddTaskFailureWritesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
+			in := validInput()
+			in.TaskKey = " DEV-missing "
+			wantAgent := "dev"
+			if tc.taskOnly {
+				in.IterationID, wantAgent = "", ""
+			}
 			if tc.wire == "" && tc.sourceErr == nil {
 				f.svc.SetSubjects(nil)
 			} else {
 				f.svc.SetSubjects(taskproto.Services{Call: func(_ context.Context, module, route string, in, out any) error {
 					if req, ok := in.(taskproto.AssessmentSubjectRequest); module != "tasks" || route != "assessment.subject" ||
-						!ok || req.TaskKey != "DEV-missing" || req.Agent != "dev" {
+						!ok || req.TaskKey != "DEV-missing" || req.Agent != wantAgent {
 						t.Fatalf("task service call = %s/%s %+v", module, route, in)
 					}
 					if tc.sourceErr != nil {
@@ -488,8 +498,6 @@ func TestAssessmentAddTaskFailureWritesNothing(t *testing.T) {
 					return json.Unmarshal([]byte(tc.wire), out)
 				}})
 			}
-			in := validInput()
-			in.TaskKey = " DEV-missing "
 			_, err := f.svc.Add("judge", "it-judge", in)
 			var invalid *Error
 			var service *modproto.ServiceError

@@ -1,6 +1,7 @@
 package taskproto
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,7 +30,7 @@ type AssessmentSubjectResponse struct {
 	Linked          bool   `json:"linked"`
 }
 
-// UnmarshalJSON requires the wire fields, including explicitly false booleans.
+// UnmarshalJSON rejects unknown fields and requires all response fields.
 func (r *AssessmentSubjectResponse) UnmarshalJSON(data []byte) error {
 	var wire struct {
 		Found           *bool   `json:"found"`
@@ -38,7 +39,9 @@ func (r *AssessmentSubjectResponse) UnmarshalJSON(data []byte) error {
 		WorkflowVersion *string `json:"workflow_version"`
 		Linked          *bool   `json:"linked"`
 	}
-	if err := json.Unmarshal(data, &wire); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&wire); err != nil {
 		return err
 	}
 	if wire.Found == nil || wire.TaskKey == nil || wire.WorkflowDigest == nil || wire.WorkflowVersion == nil || wire.Linked == nil {
