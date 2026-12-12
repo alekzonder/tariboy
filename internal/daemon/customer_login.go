@@ -11,8 +11,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 const customerLoginKey = "customer_login"
@@ -20,7 +20,7 @@ const customerLoginKey = "customer_login"
 // resolveCustomerLogin returns the persisted customer login, adopting
 // DefaultCustomerLogin on first run. Adoption carries existing $USER-derived
 // state over to the new principal: discovery of the previous principals
-// (tasks.DiscoverCustomerPrincipals) runs before the core write transaction,
+// (tasksmodule.DiscoverCustomerPrincipals) runs before the core write transaction,
 // and the transaction itself touches only the customer's mail, the persisted
 // login and one customer.renamed event per previous principal, in
 // deterministic order. The tasks module's follower applies each event to the
@@ -32,9 +32,9 @@ func resolveCustomerLogin(st *store.Store) (string, error) {
 	} else if login := strings.TrimSpace(value); ok && login != "" {
 		return login, nil
 	}
-	login := tasks.DefaultCustomerLogin
+	login := modproto.DefaultCustomerLogin
 	current := "user:" + login
-	previous, err := tasks.DiscoverCustomerPrincipals(context.Background(), st.DB, current, "user:"+accountCustomerLogin())
+	previous, err := tasksmodule.DiscoverCustomerPrincipals(context.Background(), st.DB, current, "user:"+accountCustomerLogin())
 	if err != nil {
 		return "", err
 	}
@@ -79,23 +79,20 @@ func adoptCustomerMail(tx *sql.Tx, previous, current string) error {
 	return nil
 }
 
-// pendingCustomerWaits reports whether any open wait names a previous
-// principal of a customer.renamed event past cursor (the customer
-// follower's saved cursor, read through the task service). The startup
-// orphan cleanup consults it: a wait on a principal whose rename is still
-// unapplied is renamed by the follower, not orphaned.
-func pendingCustomerWaits(db *sql.DB, cursor int64) (bool, error) {
+// pendingCustomerRenames returns the previous principals the customer
+// follower has yet to adopt.
+func pendingCustomerRenames(db *sql.DB, cursor int64) (map[string]bool, error) {
 	rows, err := db.Query(`SELECT data FROM module_events WHERE type = ? AND seq > ? ORDER BY seq`,
 		modproto.EventCustomerRenamed, cursor)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	previous := map[string]bool{}
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			rows.Close()
-			return false, err
+			return nil, err
 		}
 		var data modproto.CustomerRenamed
 		if err := json.Unmarshal([]byte(raw), &data); err != nil {
@@ -107,26 +104,19 @@ func pendingCustomerWaits(db *sql.DB, cursor int64) (bool, error) {
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return false, err
+		return nil, err
 	}
 	// Close before the next query: the store's writer pool has one
 	// connection, which the open rows would still hold.
 	if err := rows.Close(); err != nil {
-		return false, err
+		return nil, err
 	}
-	if len(previous) == 0 {
-		return false, nil
-	}
-	open, err := tasks.OpenWaitPrincipals(context.Background(), db)
-	if err != nil {
-		return false, err
-	}
-	for _, principal := range open {
-		if previous[principal] {
-			return true, nil
-		}
-	}
-	return false, nil
+	return previous, nil
+}
+
+func operatorLogin(customer string) (login, principal string) {
+	login = strings.TrimPrefix(strings.TrimSpace(customer), "user:")
+	return login, "user:" + login
 }
 
 // accountCustomerLogin is the $USER-derived login older daemons used as the
@@ -148,5 +138,5 @@ func accountCustomerLogin() string {
 			return login
 		}
 	}
-	return "customer"
+	return modproto.DefaultCustomerLogin
 }

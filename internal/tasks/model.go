@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
@@ -67,7 +68,7 @@ type Actor struct {
 // operator overrides it. It is deliberately not derived from $USER: the same
 // customer name on every server keeps tasks, mentions and the customer channel
 // interchangeable across hosts.
-const DefaultCustomerLogin = "customer"
+const DefaultCustomerLogin = modproto.DefaultCustomerLogin
 
 func CustomerActor(login string) Actor {
 	return Actor{Principal: userPrincipal(login), IsCustomer: true}

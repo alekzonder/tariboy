@@ -7,14 +7,9 @@ import (
 	"strings"
 )
 
-// TEMPORARY bootstrap discovery, to be replaced in PR6a/PR7 when the tasks
-// module owns its database and a core route (service_routes) reports the
-// customer principals: while Tasks is embedded, the core's first-run
-// adoption discovers the previous customer principals from the task tables
-// themselves, before its write transaction opens. DiscoverCustomerPrincipals
-// returns the distinct tasks.customer values plus the account principal,
-// excluding current, in deterministic (sorted) order. current and account
-// are full principals (user:<login>).
+// DiscoverCustomerPrincipals returns the distinct task customers and account
+// principal in sorted order, excluding current. Both current and account are
+// full principals (user:<login>).
 func DiscoverCustomerPrincipals(ctx context.Context, db *sql.DB, current, account string) ([]string, error) {
 	current = strings.TrimSpace(current)
 	seen := map[string]bool{}

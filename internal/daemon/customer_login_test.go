@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -164,4 +165,42 @@ func TestAdoptCustomerRewritesMail(t *testing.T) {
 	if err := st.DB.QueryRow(`SELECT recipient FROM mail WHERE id = 'm-other'`).Scan(&other); err != nil || other != "agent:other" {
 		t.Fatalf("an unrelated letter changed: %q, %v", other, err)
 	}
+}
+
+func TestPendingCustomerRenames(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	svc := tasks.NewService(st.DB, "customer", time.Now)
+	if _, err := st.DB.Exec(`INSERT INTO module_events(seq, type, ts, data) VALUES
+		(1, 'customer.renamed', '', '{"previous":"user:earlier"}'),
+		(2, 'customer.renamed', '', '{"previous":"user:applied"}'),
+		(3, 'customer.renamed', '', '{"previous":"user:first"}'),
+		(4, 'customer.renamed', '', '{"previous":"user:broken"'),
+		(5, 'customer.renamed', '', '{"previous":""}'),
+		(6, 'agent.changed', '', '{"previous":"user:other"}'),
+		(7, 'customer.renamed', '', '{"previous":"user:first"}'),
+		(8, 'customer.renamed', '', '{"previous":"user:last"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveEventCursor("customer", 2); err != nil {
+		t.Fatal(err)
+	}
+	cursor, err := svc.EventCursor("customer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pendingCustomerRenames(st.DB, cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"user:first": true, "user:last": true}; !maps.Equal(got, want) {
+		t.Fatalf("pending renames = %v, want %v", got, want)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	conn, err := st.DB.Conn(ctx)
+	if err != nil {
+		t.Fatalf("reacquire writer: %v", err)
+	}
+	conn.Close()
 }

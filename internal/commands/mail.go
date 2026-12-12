@@ -8,8 +8,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/tasks"
 )
 
 // The operator mail commands (mailbox design §4). Every command acts as the
@@ -29,7 +29,7 @@ func mailAs(c *registry.Ctx, p registry.Request) string {
 	}
 	login := c.Operator
 	if login == "" {
-		login = tasks.DefaultCustomerLogin
+		login = modproto.DefaultCustomerLogin
 	}
 	return "user:" + login
 }
