@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan. The
 > current implementation plan is
-> [`2026-12-12-tasks-module-pr6c3-embedded-registration.md`](2026-12-12-tasks-module-pr6c3-embedded-registration.md).
+> [`2026-12-12-tasks-module-pr71-handover.md`](2026-12-12-tasks-module-pr71-handover.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -31,7 +31,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 6b is merged as [#384](https://github.com/alekzonder/tariboy/pull/384).
 - Tasks PR 6c.1 is merged as [#385](https://github.com/alekzonder/tariboy/pull/385).
 - Tasks PR 6c.2 is merged as [#386](https://github.com/alekzonder/tariboy/pull/386).
-- The PR 6c.3 base is `87c4a4c1`, with 18 family imports, 6 core imports and
+- Tasks PR 6c.3 is merged as [#387](https://github.com/alekzonder/tariboy/pull/387).
+- The PR 7.1 base is `4b53e1f0`, with 13 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -163,7 +164,7 @@ reference are unchanged.
 
 #### PR 6c.3 — thin embedded registration
 
-[Implementation plan](2026-12-12-tasks-module-pr6c3-embedded-registration.md)
+Merged as #387 from the [implementation plan](2026-12-12-tasks-module-pr6c3-embedded-registration.md)
 and [design](../specs/2026-12-12-tasks-module-pr6c3-embedded-registration-design.md).
 
 - Move the Tasks composition root and workers out of `internal/daemon`.
@@ -178,23 +179,54 @@ registration.
 
 ### 5. PR 7 — process, module database and handover
 
-- Add `cmd/tariboy-module-tasks` and a module database with one writer and a
-  separate read-only pool in WAL mode.
-- Hand over topologically ordered legacy tables with the PR 0 compaction
-  guard, stable ids, aliases, cursors, outbox keys and no id reuse.
-- Pass task/workflow filesystem roots explicitly.
-- Preserve the host-approved workflow deadlines and CLI behavior when
-  activating the verified bundled process.
-- Distinguish handoff from stop and adopt running workflows by their state and
-  result files.
-- Gate iterations and readiness on handover, queue addresses and AI limits.
-  Register bundled modules before sweeping ownerless data and reserve shipped
-  names even with modules off.
-- Remove embedded Tasks, move the family under `internal/modules/tasks`, link
-  `ttasks` through `agent_bins` and declare `data.snapshot`.
-- Update build, self-update, Desktop packaging, remote installation and release
-  contracts. Run `make check`, `make full-check`, the applicable packaging
-  gates and disposable-host checks where available.
+The process and database switch together in the last PR. The preparatory
+changes below keep the embedded service available and the original database
+authoritative. The table counts reflect the schema after migrations.
+Design and test each part against the preceding merge before moving on.
+
+1. **Exact handover.** [PR 7.1](2026-12-12-tasks-module-pr71-handover.md)
+   and its [design](../specs/2026-12-12-tasks-module-pr71-handover-design.md)
+   preserve 64-bit numbers in the SDK and the SQLite allocation counter
+   across deletion of the highest row. Keep the Scripts allowlist unchanged.
+2. **Portable packages.** Share time, uniqueness and cleanup handling through
+   the SDK. Move portable workflow writes and reference handling beside the
+   reader. Separate the client transport and command registry from Tasks CLI
+   logic. Move the family under `internal/modules/tasks` once it satisfies
+   the import guard. Preserve help, offline commands and typed errors.
+   The embedded registration remains the only core import.
+3. **Workflow continuity.** Give workflow checks, watches and source runs
+   durable state and results before changing their owner. Stop and disable
+   must interrupt work. Restart and upgrade must allow the next instance to
+   adopt it. Runs started by older binaries without result files cannot
+   provide this guarantee. Continuous upgrades need a compatible launcher
+   installed before starting those runs.
+4. **Core services.** Provide the required agent and group projections,
+   environment, audit and explicit file roots over bounded module calls.
+   Keep the existing paths, visibility of secrets and host-approved deadlines.
+5. **Database and recovery.** Build and test a private schema, WAL writer,
+   read-only pool, snapshot and importer before activation. Import in
+   dependency order and preserve the compaction guard. Verify all 30
+   tables and 14 counters. Preserve keys, aliases, cursors, idempotency
+   records, triggers, outboxes and external files. Stage pages without
+   holding a transaction across calls. Restart a pass after compaction and
+   resume acknowledgements after a crash. Detect missing confirmed data.
+6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
+   counts and pool restrictions. Cover forced restore and recreation under
+   the same name while Tasks is disabled, missing or temporarily unavailable.
+7. **Boot ordering.** Reserve shipped names even with modules off. Register
+   enabled bundled modules before sweeping ownerless data.
+   Make the authenticated core API available during import. Resolve first-run
+   customer adoption and preserve tools for existing iterations. Gate new
+   work and readiness on migration, queue addresses and limits. Exercise
+   absent, disabled, unavailable and restarting providers.
+8. **Switch ownership.** Activate `cmd/tariboy-module-tasks`, its restricted
+   legacy table list, `agent_bins` for `ttasks` and `data.snapshot`.
+   Retire embedded registration and the obsolete pool reference to core
+   agents. Keep a single writer throughout upgrade. Verify clean installation,
+   upgrade, `make build-core` and `--modules=off`. Include self-update,
+   Desktop and remote packaging. Run `make check`, `make full-check`, applicable
+   packaging gates and disposable-host checks where available. Downgrading
+   after moving the database is unsupported.
 
 Expected boundary: **0 / 0 / 0**.
 
