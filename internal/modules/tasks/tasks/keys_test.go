@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 var randomKeyRE = regexp.MustCompile(`^KEYS-[23456789abcdefghjkmnpqrstuvwxyz]{4}$`)
@@ -66,109 +65,23 @@ func TestGetTaskAcceptsAnyKeyCasing(t *testing.T) {
 	}
 }
 
-func TestMigrateLegacyKeysRewritesKeysAndKeepsOldOnesResolvable(t *testing.T) {
+func TestGetTaskResolvesAlias(t *testing.T) {
 	t.Parallel()
 	svc := newTestService(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	actor := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, actor, CreateQueueInput{Prefix: "KEYS", Name: "Keys"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := svc.CreateTask(ctx, actor, CreateTaskInput{Queue: "KEYS", Title: "legacy"})
+	task, err := svc.CreateTask(ctx, actor, CreateTaskInput{Queue: "KEYS", Title: "Alias"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reproduce a database written before random keys existed; these legacy
-	// rows and the reads after the migration are storage checks.
-	if _, err := svc.db.Exec(`UPDATE tasks SET task_key = 'KEYS-17' WHERE task_key = ?`, task.Key); err != nil {
+	if _, err := svc.db.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('KEYS-17', ?, 'now')`, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.db.Exec(`INSERT INTO agents(name, image_ref, current_goal_task_key)
-		VALUES ('a', 'bare:latest', 'KEYS-17')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.db.Exec(`INSERT INTO task_agent_goals(agent, current_task_key) VALUES ('a', 'KEYS-17')`); err != nil {
-		t.Fatal(err)
-	}
-
-	now := func() time.Time { return time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC) }
-	if err := MigrateLegacyKeys(svc.db, now); err != nil {
-		t.Fatal(err)
-	}
-
-	var migrated string
-	if err := svc.db.QueryRow(`SELECT task_key FROM tasks`).Scan(&migrated); err != nil {
-		t.Fatal(err)
-	}
-	if !randomKeyRE.MatchString(migrated) {
-		t.Fatalf("migrated key = %q", migrated)
-	}
-	detail, err := svc.GetTask(ctx, actor, "KEYS-17")
-	if err != nil {
-		t.Fatalf("old key no longer resolves: %v", err)
-	}
-	if detail.Task.Key != migrated {
-		t.Fatalf("old key resolved to %q, want %q", detail.Task.Key, migrated)
-	}
-	var goal string
-	if err := svc.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'a'`).Scan(&goal); err != nil {
-		t.Fatal(err)
-	}
-	if goal != migrated {
-		t.Fatalf("Tasks-owned goal key = %q, want %q", goal, migrated)
-	}
-	// The core's field is only a projection. MigrateLegacyKeys performs no
-	// network; ProjectionWorker repairs it from the Tasks-owned row later.
-	var projected string
-	if err := svc.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'a'`).Scan(&projected); err != nil {
-		t.Fatal(err)
-	}
-	if projected != "KEYS-17" {
-		t.Fatalf("core projection changed synchronously to %q; want legacy key left for Sync", projected)
-	}
-
-	// Idempotent: a second run has nothing left to rewrite.
-	if err := MigrateLegacyKeys(svc.db, now); err != nil {
-		t.Fatal(err)
-	}
-	var after string
-	if err := svc.db.QueryRow(`SELECT task_key FROM tasks`).Scan(&after); err != nil {
-		t.Fatal(err)
-	}
-	if after != migrated {
-		t.Fatalf("second run rewrote %q to %q", migrated, after)
-	}
-}
-
-func TestMigrateLegacyKeysKeepsLaterAllDigitRandomKeys(t *testing.T) {
-	t.Parallel()
-	svc := newTestService(t)
-	ctx := context.Background()
-	actor := CustomerActor("customer")
-	if _, err := svc.CreateQueue(ctx, actor, CreateQueueInput{Prefix: "KEYS", Name: "Keys"}); err != nil {
-		t.Fatal(err)
-	}
-	now := func() time.Time { return time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC) }
-	if err := MigrateLegacyKeys(svc.db, now); err != nil {
-		t.Fatal(err)
-	}
-	task, err := svc.CreateTask(ctx, actor, CreateTaskInput{Queue: "KEYS", Title: "digits"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The random alphabet includes 2-9, so a new key can be all digits; the
-	// key is set directly to reach that case.
-	if _, err := svc.db.Exec(`UPDATE tasks SET task_key = 'KEYS-3469' WHERE task_key = ?`, task.Key); err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateLegacyKeys(svc.db, now); err != nil {
-		t.Fatal(err)
-	}
-	var after string
-	if err := svc.db.QueryRow(`SELECT task_key FROM tasks`).Scan(&after); err != nil {
-		t.Fatal(err)
-	}
-	if after != "KEYS-3469" {
-		t.Fatalf("a later run rewrote random key KEYS-3469 to %q", after)
+	detail, err := svc.GetTask(ctx, actor, "keys-17")
+	if err != nil || detail.Task.Key != task.Key {
+		t.Fatalf("alias lookup = %+v, %v, want %q", detail.Task, err, task.Key)
 	}
 }

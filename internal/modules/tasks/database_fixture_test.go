@@ -138,8 +138,7 @@ func TestPrivateFirstStart(t *testing.T) {
 		checkSchemaRows(t, h.db.reader, "SELECT sequence FROM task_events WHERE kind='task.queue_created'", "1")
 		(&referenceTrace{h: h}).checkMembers("worker")
 	}
-	checkSchemaRows(t, h.core.Reader(), "SELECT task_key FROM tasks")
-	checkSchemaRows(t, h.core.Reader(), "SELECT agent FROM task_agent_pool_members")
+	checkSchemaRows(t, h.core.Reader(), "SELECT name FROM sqlite_schema WHERE name IN ('tasks','task_agent_pool_members')")
 }
 
 func TestPrivateWorkflowRestart(t *testing.T) {
@@ -155,6 +154,12 @@ func TestPrivateWorkflowRestart(t *testing.T) {
 		}
 		checkSchemaRows(t, h.db.reader, "SELECT workflow_digest FROM task_queue_workflows WHERE queue_prefix='FIX'", m.Digest)
 		checkSchemaRows(t, h.db.reader, "SELECT task_key FROM tasks ORDER BY id", "FIX-abcd", "FIX-2345")
+		// An all-digit random suffix is a valid key. It must still resolve
+		// directly after each restart without creating an alias.
+		detail, err := rt.service.GetTask(t.Context(), tasks.CustomerActor("test"), "FIX-2345")
+		if err != nil || detail.Task.Key != "FIX-2345" {
+			t.Fatalf("all-digit key on restart = %+v, %v", detail.Task, err)
+		}
 		checkSchemaRows(t, h.db.reader, "SELECT old_key FROM task_key_aliases")
 		checkSchemaRows(t, h.db.reader, "SELECT seq FROM task_event_cursor WHERE name='customer'", "9007199254740993")
 		checkSchemaRows(t, h.db.reader, "SELECT incarnation||':'||completion_seq||':'||completion_id FROM goal_owners", h.identity("worker")+":23:iteration-93")

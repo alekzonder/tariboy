@@ -36,16 +36,6 @@ CREATE TABLE task_workflow_versions (
     UNIQUE (name, version)
 );
 
-CREATE TABLE task_legacy_keys_migrated (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    migrated_at TEXT NOT NULL
-);
-
--- Private stores use random task keys from creation. Tell the shared
--- runtime to leave even all-digit suffixes alone.
-INSERT INTO task_legacy_keys_migrated(id, migrated_at)
-VALUES (1, strftime('%Y-%m-%dT%H:%M:%f000000Z','now'));
-
 CREATE TABLE task_workflow_ingress_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     last_message_sequence INTEGER NOT NULL DEFAULT 0 CHECK (last_message_sequence >= 0)

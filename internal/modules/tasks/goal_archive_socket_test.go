@@ -63,7 +63,7 @@ func (m *archiveModules) apply(req modproto.ImportRequest) error {
 
 func (m *archiveModules) build() []byte {
 	m.t.Helper()
-	checkSchemaRows(m.t, m.core.Reader(), "SELECT agent FROM task_agent_goals")
+	checkSchemaRows(m.t, m.core.Reader(), "SELECT name FROM sqlite_schema WHERE name='task_agent_goals'")
 	var arc bytes.Buffer
 	if _, err := backup.Build(&arc, m.core, m.t.TempDir(), "worker", backup.Options{Modules: m}, nil); err != nil {
 		m.t.Fatal(err)
@@ -80,7 +80,7 @@ func (m *archiveModules) restore(arc []byte, name string, begin func(context.Con
 	if m.other != name || len(result.Skipped) != 0 || m.refs.Removing(name) {
 		m.t.Fatalf("restore %s: second provider=%s skipped=%v err=%v", name, m.other, result.Skipped, err)
 	}
-	checkSchemaRows(m.t, m.core.Reader(), "SELECT agent FROM task_agent_goals")
+	checkSchemaRows(m.t, m.core.Reader(), "SELECT name FROM sqlite_schema WHERE name='task_agent_goals'")
 	return err
 }
 
