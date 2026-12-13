@@ -36,16 +36,20 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent field "+field)
 		return
 	}
-	// Check the exact keys before decoding the struct. Case folding and
-	// duplicate keys could otherwise disguise an explicitly supplied ID.
-	var raw json.RawMessage
-	fields := strictBody(w, r, &raw, badProjection, "value", "last_delivery_at", "goal_config_revision", "incarnation")
-	if fields == nil {
+	raw := readBoundedJSON(w, r)
+	if raw == nil {
 		return
 	}
+	// Preserve the v1 bad_json response for wrong root and field types.
 	var req modproto.AgentFieldProjectionRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
 		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
+		return
+	}
+	// Check exact keys as struct decoding folds case and merges duplicates.
+	fields := operationFields(raw, "value", "last_delivery_at", "goal_config_revision", "incarnation")
+	if fields == nil {
+		badProjection(w)
 		return
 	}
 	if _, present := fields["incarnation"]; present || id.RequiresAgentIncarnation() {

@@ -71,8 +71,7 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 }
 
 // Read to EOF under the limit, including any bytes after the first object.
-// Retain the fields to distinguish absent, null and zero values.
-func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.ResponseWriter), keys ...string) map[string]json.RawMessage {
+func readBoundedJSON(w http.ResponseWriter, r *http.Request) []byte {
 	var data []byte
 	var err error
 	if r.Body != nil && r.ContentLength <= maxBodyBytes {
@@ -90,6 +89,15 @@ func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.R
 		return nil
 	}
 	_ = ctrl.SetReadDeadline(time.Time{})
+	return data
+}
+
+// Retain the fields to distinguish absent, null and zero values.
+func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.ResponseWriter), keys ...string) map[string]json.RawMessage {
+	data := readBoundedJSON(w, r)
+	if data == nil {
+		return nil
+	}
 	fields := operationFields(data, keys...)
 	if fields == nil || json.Unmarshal(data, dst) != nil {
 		bad(w)

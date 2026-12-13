@@ -229,6 +229,7 @@ func TestAgentFieldProjectionRejectsMalformedJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, body := range []string{
+		`[]`, `""`, `1`, `false`,
 		"", "{", `{}{"incarnation":null}`, `{"value":7}`, `{"last_delivery_at":7}`,
 		`{"goal_config_revision":""}`, `{"incarnation":1}`,
 	} {
