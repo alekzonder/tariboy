@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr753-import.md`](2026-12-13-tasks-module-pr753-import.md).
+> [`2026-12-13-tasks-module-pr761-agent-incarnations.md`](2026-12-13-tasks-module-pr761-agent-incarnations.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -41,7 +41,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.4.4 is merged as [#394](https://github.com/alekzonder/tariboy/pull/394).
 - Tasks PR 7.5.1 is merged as [#395](https://github.com/alekzonder/tariboy/pull/395).
 - Tasks PR 7.5.2 is merged as [#396](https://github.com/alekzonder/tariboy/pull/396).
-- The PR 7.5.3 base is `0266b29e`, with 0 family imports, 1 core import and
+- Tasks PR 7.5.3 is merged as [#397](https://github.com/alekzonder/tariboy/pull/397).
+- The PR 7.6.1 base is `84e5d735`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -274,7 +275,7 @@ Design and test each part against the preceding merge before moving on.
    module may have no copy. If confirmed local data is missing, require
    recovery from a suitable backup and refuse to import stale core rows.
 
-   Follow the [PR 7.5.3 plan](2026-12-13-tasks-module-pr753-import.md) and
+   Merged as #397 from the [PR 7.5.3 plan](2026-12-13-tasks-module-pr753-import.md) and
    [design](../specs/2026-12-13-tasks-module-pr753-import-design.md) for the staged import,
    recovery and confirmation rehearsal.
    The authenticated Unix rehearsal compared every column of 30 populated
@@ -301,6 +302,10 @@ Design and test each part against the preceding merge before moving on.
 6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
    counts and pool restrictions. Cover forced restore and recreation under
    the same name while Tasks is disabled, missing or temporarily unavailable.
+   - Follow the [PR 7.6.1 plan](2026-12-13-tasks-module-pr761-agent-incarnations.md) and
+     [design](../specs/2026-12-13-tasks-module-pr761-agent-incarnations-design.md) for agent identities and guarded
+     Goal projection before adopting private storage.
+
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
      `goal_delivery_cooldown_s=10000000000` to `time.Duration` wraps negative.
