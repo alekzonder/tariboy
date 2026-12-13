@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr761-agent-incarnations.md`](2026-12-13-tasks-module-pr761-agent-incarnations.md).
+> [`2026-12-13-tasks-module-pr762a-pool-references.md`](2026-12-13-tasks-module-pr762a-pool-references.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -42,7 +42,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.5.1 is merged as [#395](https://github.com/alekzonder/tariboy/pull/395).
 - Tasks PR 7.5.2 is merged as [#396](https://github.com/alekzonder/tariboy/pull/396).
 - Tasks PR 7.5.3 is merged as [#397](https://github.com/alekzonder/tariboy/pull/397).
-- The PR 7.6.1 base is `84e5d735`, with 0 family imports, 1 core import and
+- Tasks PR 7.6.1 is merged as [#398](https://github.com/alekzonder/tariboy/pull/398).
+- The PR 7.6.2a base is `8ef5d40f`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -302,7 +303,7 @@ Design and test each part against the preceding merge before moving on.
 6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
    counts and pool restrictions. Cover forced restore and recreation under
    the same name while Tasks is disabled, missing or temporarily unavailable.
-   - Follow the [PR 7.6.1 plan](2026-12-13-tasks-module-pr761-agent-incarnations.md) and
+   - Merged as #398 from the [PR 7.6.1 plan](2026-12-13-tasks-module-pr761-agent-incarnations.md) and
      [design](../specs/2026-12-13-tasks-module-pr761-agent-incarnations-design.md) for agent identities and guarded
      Goal projection before adopting private storage. Ship the embedded
      worker and host together. The core adds one migration and keeps
@@ -334,6 +335,10 @@ Design and test each part against the preceding merge before moving on.
      verified host policy at every start. Test that a copied manifest or
      name cannot select that policy and that switching to the process
      never restores unguarded Goal writes.
+
+   - Follow the [PR 7.6.2a plan](2026-12-13-tasks-module-pr762a-pool-references.md) and
+     [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) for
+     the host API and removal ordering.
 
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
