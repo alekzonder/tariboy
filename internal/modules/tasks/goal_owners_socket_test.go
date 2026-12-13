@@ -154,15 +154,68 @@ func TestPrivateGoalNoticeOwner(t *testing.T) {
 	checkSchemaRows(t, h.db.reader, "SELECT published_at!='' FROM task_notification_outbox", "1")
 	checkSchemaRows(t, h.db.reader, "SELECT json_extract(request,'$.if_recipient.source_seq') FROM task_mail_close_outbox", "1")
 	h.privateExec("UPDATE task_notification_outbox SET published_at=''")
-	svc.SetMailroom(privateCloseRoom{close: func() {
-		h.seed("DELETE FROM agents WHERE name='worker'; INSERT INTO agents(name,image_ref,enabled) VALUES ('worker','basic:latest',1)")
-		if h.identity("worker") == v.Incarnation {
-			t.Fatal("worker was not replaced")
+	for _, key := range replacementKeys {
+		previous := h.identity("worker")
+		svc.SetMailroom(privateCloseRoom{close: func() {
+			h.seed("DELETE FROM agents WHERE name='worker'; INSERT INTO agents(name,image_ref,enabled) VALUES ('worker','basic:latest',1)")
+			if h.identity("worker") == previous {
+				t.Fatal("worker was not replaced")
+			}
+			replaceDuringGoal(t, h.db.goals, h.identity("worker"), key)
+		}})
+		if err := svc.RecordIterationEnd(t.Context(), end); err != nil {
+			t.Fatal(err)
 		}
-		replaceDuringGoal(t, h.db.goals, h.identity("worker"), "absent")
-	}})
-	if err := svc.RecordIterationEnd(t.Context(), end); err != nil {
-		t.Fatal(err)
+		checkSchemaRows(t, h.db.reader, "SELECT published_at FROM task_notification_outbox", "")
+		checkReplacementGoal(t, h.db.goals, key)
 	}
-	checkSchemaRows(t, h.db.reader, "SELECT published_at FROM task_notification_outbox", "")
+}
+
+func TestPrivateGoalNoticeMissingEpoch(t *testing.T) {
+	for _, name := range []string{"closed", "deferred"} {
+		t.Run(name, func(t *testing.T) {
+			h := newPrivateFixture(t)
+			h.populate()
+			svc := h.privateService(h.poolClient(nil))
+			h.privateExec(`
+				DELETE FROM goal_owner_epoch;
+				UPDATE tasks SET assignee='agent:worker' WHERE id=1;
+				UPDATE task_transition_requests SET created_at='2026-01-04T00:00:00Z';
+				UPDATE task_events SET created_at='2026-01-01T00:00:00Z';
+				UPDATE task_notification_outbox SET published_at='',published_message='',data='{"task_key":"FIX-abcd"}' WHERE notification_id='tn-bbbb';
+				DELETE FROM task_mail_close_outbox;`)
+			h.privateExec("UPDATE task_status_visits SET entered_at=? WHERE id=1", modkit.FormatTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+			var failure error
+			if name == "deferred" {
+				failure = errors.New("remote failure")
+			}
+			closes, dispatches := 0, 0
+			svc.SetMailroom(privateCloseRoom{failure: failure, close: func() { closes++ }})
+			event := modproto.Event{Type: modproto.EventIterationFinished, Seq: 24, Agent: "worker", Data: map[string]any{
+				"iteration": "it-24", "prepared_at": "2026-01-02T00:00:00Z", "finished_at": "2026-01-02T00:01:00Z", "focus_key": "FIX-abcd",
+			}}
+			p := IterationEvents{goals: h.db.goals, Cursor: svc, End: svc.RecordIterationEnd, Completed: func(string, string) { dispatches++ }}
+			p.PrepareEnd = func(context.Context, modproto.Event) (*modproto.AgentView, func() error, error) {
+				t.Fatal("prepared Goal without a captured epoch")
+				return nil, nil, nil
+			}
+			if err := p.loadLocked(); err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 2; i++ {
+				err := p.applyEvent(t.Context(), event)
+				if !errors.Is(err, sql.ErrNoRows) || closes != i || dispatches != i || p.applied != 23 || p.saved != 23 || p.appliedSeq.Load() != 23 || p.generation.Load() != 0 {
+					t.Errorf("err=%v closes=%d dispatches=%d applied=%d saved=%d", err, closes, dispatches, p.applied, p.saved)
+				}
+			}
+			checkSchemaRows(t, h.db.reader, "SELECT seq FROM task_event_cursor WHERE name='iteration'", "23")
+			checkSchemaRows(t, h.db.reader, "SELECT published_at FROM task_notification_outbox WHERE notification_id='tn-bbbb'", "")
+			checkSchemaRows(t, h.db.reader, "SELECT idle_iterations||':'||idle_last_iteration FROM task_status_visits", "1:it-24")
+			if failure != nil {
+				checkSchemaRows(t, h.db.reader, "SELECT json_extract(request,'$.if_recipient.source_seq') FROM task_mail_close_outbox", "24")
+			} else {
+				checkSchemaRows(t, h.db.reader, "SELECT request FROM task_mail_close_outbox")
+			}
+		})
+	}
 }
