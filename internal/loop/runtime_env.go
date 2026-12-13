@@ -164,16 +164,32 @@ func environmentFailure() error {
 // with its loop variable. Disable startup tracing and verify fd 3 still
 // points at the original pipe before writing any values. The extra NUL
 // distinguishes completion from an early successful exit.
-const dumpExports = `set +x
-set -ef
+//
+// Save SHELLOPTS before enabling errexit and noglob. If tracing is on,
+// switch it off before expanding any values and retain xtrace in the
+// saved list only. Keep the saved list in the last argument (${!#}) and
+// restore IFS as soon as the export names have been split. Disable
+// allexport so assigning IFS cannot add it to the exported names.
+const dumpExports = `case $- in
+  *x*) set +x; set -- "${SHELLOPTS:+$SHELLOPTS:}xtrace" ;;
+  *) set -- "$SHELLOPTS" ;;
+esac
+set -ef +a
 [[ -p /dev/fd/3 && /dev/fd/3 -ef /dev/fd/9 ]]
 builtin printf '\0' >&3
 ( IFS= builtin read -r -t 2 -u 4 && [[ $REPLY == ok ]] )
+set -- "${IFS-}" "$1"
 IFS=$'\n'
-set -- $(builtin compgen -e)
-(( $# > 0 ))
-while (( $# )); do
-  builtin printf '%s=%s\0' "$1" "${!1}" >&3
+set -- "$1" $(builtin compgen -e) "$2"
+IFS=$1
+shift
+(( $# > 1 ))
+while (( $# > 1 )); do
+  if builtin test "$1" = SHELLOPTS; then
+    builtin printf '%s=%s\0' "$1" "${!#}" >&3
+  else
+    builtin printf '%s=%s\0' "$1" "${!1}" >&3
+  fi
   shift
 done
 builtin printf '\0' >&3`
