@@ -63,8 +63,8 @@ func (a *API) sendLetter(r *http.Request, id plugins.Identity, goal *modproto.Go
 		return a.cfg.Mail.Send(l)
 	}
 	if !slices.Contains(id.Permissions, modproto.PermAgentsRead) || !slices.Contains(id.Permissions, modproto.PermAgentsFields) ||
-		!slices.Contains(id.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) || l.From != "system:goal" ||
-		l.Kind != "task.goal" || !slices.Contains(id.Kinds, l.Kind) {
+		!slices.Contains(id.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) || l.From != modproto.GoalMailSender ||
+		l.Kind != modproto.GoalMailKind || !slices.Contains(id.Kinds, l.Kind) {
 		return nil, mailGuardForbidden
 	}
 	sender, ok := a.cfg.Mail.(guardedSender)

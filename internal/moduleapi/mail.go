@@ -51,8 +51,8 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	}
 	// Only host-registered embedded writers must use the new Goal contract.
 	// Ordinary v1 tokens retain their original semantics even with a copied manifest.
-	if body.IfGoal == nil && id.RequiresAgentIncarnation() && body.Kind == "task.goal" &&
-		slices.Contains(id.Senders, "system:goal") &&
+	if body.IfGoal == nil && id.RequiresAgentIncarnation() && body.Kind == modproto.GoalMailKind &&
+		slices.Contains(id.Senders, modproto.GoalMailSender) &&
 		slices.Contains(id.Kinds, body.Kind) && slices.Contains(id.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) {
 		api.WriteErr(w, http.StatusBadRequest, "bad_request", "embedded Goal delivery requires if_goal")
 		return
