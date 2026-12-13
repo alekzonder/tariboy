@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,7 +111,13 @@ func TestModuleDataGoalArchiveStatus(t *testing.T) {
 	goal := moduleInfo("tasks", true, true, modproto.HookAgentExport, modproto.HookAgentImport)
 	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal}, answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{}`)}}
-	handler := api.NewServer(commands.BuildRegistry(), &registry.Ctx{Store: st, BaseDir: t.TempDir(), AgentReferences: store.NewAgentReferences(st), Modules: newModuleData(host)}).Handler()
+	handler := api.NewServer(commands.BuildRegistry(), &registry.Ctx{
+		Store:           st,
+		BaseDir:         t.TempDir(),
+		AgentReferences: store.NewAgentReferences(st),
+		Modules:         newModuleData(host),
+		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}).Handler()
 	call := func(t *testing.T, route string, args map[string]any, code int, want string) {
 		t.Helper()
 		data, err := json.Marshal(args)
