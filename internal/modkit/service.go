@@ -12,10 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
-// maxServiceRequestBody bounds the JSON body of one service call.
-const maxServiceRequestBody = 16 << 20
-
-// Service is one typed core-to-module service. The embedded declaration goes
+// Service is one typed module service. The embedded declaration goes
 // into the manifest; Handler serves it on the module socket.
 type Service struct {
 	modproto.ServiceRoute
@@ -55,7 +52,7 @@ func ServiceOf[Req, Resp any](name, summary string, handler func(context.Context
 
 func serviceHandler(h HookFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxServiceRequestBody))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, modproto.MaxServiceRequestBody))
 		if err != nil {
 			WriteError(w, Error{Status: http.StatusBadRequest, Code: "bad_request", Msg: "invalid service body: " + err.Error()})
 			return

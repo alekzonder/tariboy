@@ -412,3 +412,50 @@ func TestCallServiceOverModuleSocket(t *testing.T) {
 		t.Errorf("socket call = %#v", out)
 	}
 }
+
+func TestCallModuleService(t *testing.T) {
+	t.Parallel()
+	var attempts int
+	shared := serviceModule("two")
+	shared.Services[0].ModuleCallable = true
+	send := NewHandlerBackend(func(name string) (http.Handler, bool) {
+		return serviceModule(name).Handler(), true
+	})
+	backend := serviceBackendFunc(func(module string, r *http.Request) (*http.Response, error) {
+		attempts++
+		want := "module:assessments"
+		if module == "one" {
+			want = "core"
+		}
+		caller, principal, agent, iter := modkit.Identity(r)
+		if caller != want || principal != "" || agent != "" || iter != "" ||
+			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Plugin-Token") != "" {
+			t.Errorf("service identity headers = %v, want only caller %q", r.Header, want)
+		}
+		if r.GetBody != nil {
+			t.Error("POST body can be replayed")
+		}
+		return send.Do(module, r)
+	})
+	g := serviceGateway(t, backend)
+	must(t, g.Activate(serviceManifest(t, shared)))
+	ctx := t.Context()
+	call := func(module, name string, out *servicePayload) error {
+		return g.CallModuleService(ctx, "assessments", module, name, servicePayload{Value: "hello"}, out)
+	}
+	requireServiceUnavailable(t, call("missing", testService, nil), "missing")
+	requireServiceUnavailable(t, call("two", "missing.route", nil), "two")
+	requireServiceUnavailable(t, call("one", testService, nil), "one")
+	if attempts != 0 {
+		t.Fatalf("contacted backend for a missing or private route %d times", attempts)
+	}
+	var out servicePayload
+	must(t, call("two", testService, &out))
+	if attempts != 1 || out.Value != "two: hello" {
+		t.Fatalf("shared service = %#v in %d attempts", out, attempts)
+	}
+	must(t, g.CallService(ctx, "one", testService, servicePayload{Value: "hello"}, &out))
+	if attempts != 2 || out.Value != "one: hello" {
+		t.Fatalf("private service = %#v in %d total attempts", out, attempts)
+	}
+}

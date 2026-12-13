@@ -21,23 +21,26 @@ import (
 // DefaultServiceTimeout bounds a service call through the end of the body.
 const DefaultServiceTimeout = 30 * time.Second
 
-const (
-	maxServiceRequestBody  = 16 << 20
-	maxServiceResponseBody = 64 << 20
-	maxServiceErrorBody    = 64 << 10
-)
-
 // CallService invokes a service declared by an active module and decodes its result.
 func (g *Gateway) CallService(ctx context.Context, module, name string, in, out any) error {
-	if !g.hasService(module, name) {
+	return g.callService(ctx, "core", module, name, in, out)
+}
+
+// CallModuleService invokes a shared service for a module authenticated by the host.
+func (g *Gateway) CallModuleService(ctx context.Context, caller, module, name string, in, out any) error {
+	return g.callService(ctx, "module:"+caller, module, name, in, out)
+}
+
+func (g *Gateway) callService(ctx context.Context, caller, module, name string, in, out any) error {
+	if !g.hasService(caller, module, name) {
 		return modproto.ModuleUnavailable(module)
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("encode service request: %w", err)
 	}
-	if len(body) > maxServiceRequestBody {
-		return fmt.Errorf("service request exceeds %d bytes", maxServiceRequestBody)
+	if len(body) > modproto.MaxServiceRequestBody {
+		return fmt.Errorf("service request exceeds %d bytes", modproto.MaxServiceRequestBody)
 	}
 	ctx, cancel := context.WithTimeout(ctx, g.ServiceTimeout)
 	defer cancel()
@@ -53,7 +56,7 @@ func (g *Gateway) CallService(ctx context.Context, module, name string, in, out 
 	// A replayable body would let http.Transport retry on a stale connection.
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
-	setCoreIdentity(req.Header)
+	setServiceIdentity(req.Header, caller)
 
 	resp, err := g.backend.Do(module, req)
 	if err != nil {
@@ -71,12 +74,12 @@ func (g *Gateway) CallService(ctx context.Context, module, name string, in, out 
 	return readServiceResponse(ctx, resp, module, name, out)
 }
 
-func (g *Gateway) hasService(module, name string) bool {
+func (g *Gateway) hasService(caller, module, name string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	m := g.active[module]
 	return m != nil && slices.ContainsFunc(m.manifest.API.ServiceRoutes, func(r modproto.ServiceRoute) bool {
-		return r.Name == name
+		return r.Name == name && (caller == "core" || r.ModuleCallable)
 	})
 }
 
@@ -91,9 +94,9 @@ func readServiceResponse(ctx context.Context, resp *http.Response, module, name 
 		return fmt.Errorf("invalid service response status %d", resp.StatusCode)
 	}
 	success := resp.StatusCode < 300
-	limit := int64(maxServiceErrorBody)
+	limit := int64(modproto.MaxServiceErrorBody)
 	if success {
-		limit = maxServiceResponseBody
+		limit = modproto.MaxServiceResponseBody
 	}
 	raw, err := readServiceBody(ctx, resp, limit)
 	switch {
@@ -104,9 +107,9 @@ func readServiceResponse(ctx context.Context, resp *http.Response, module, name 
 	case err != nil:
 		return fmt.Errorf("service %s/%s: %v", module, name, err)
 	case success:
-		return decodeServiceResult(raw, out)
+		return modproto.DecodeServiceResult(raw, out)
 	default:
-		return decodeServiceError(raw, resp.StatusCode)
+		return modproto.DecodeServiceError(raw, resp.StatusCode)
 	}
 }
 
@@ -122,41 +125,4 @@ func readServiceBody(ctx context.Context, resp *http.Response, limit int64) ([]b
 		return nil, ctx.Err()
 	}
 	return raw, err
-}
-
-type serviceEnvelope struct {
-	OK     *bool           `json:"ok"`
-	Result json.RawMessage `json:"result"`
-	Error  json.RawMessage `json:"error"`
-}
-
-func decodeServiceResult(raw []byte, out any) error {
-	var env serviceEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.OK == nil || !*env.OK ||
-		len(env.Result) == 0 || bytes.Equal(env.Result, []byte("null")) || len(env.Error) != 0 {
-		return errors.New("invalid service success envelope")
-	}
-	if err := json.Unmarshal(env.Result, out); err != nil {
-		return fmt.Errorf("invalid service result: %v", err)
-	}
-	return nil
-}
-
-func decodeServiceError(raw []byte, status int) error {
-	var env serviceEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.OK == nil || *env.OK ||
-		len(env.Error) == 0 || len(env.Result) != 0 {
-		return errors.New("invalid service error envelope")
-	}
-	var body struct {
-		Code    string         `json:"code"`
-		Message *string        `json:"message"`
-		Details map[string]any `json:"details"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(env.Error))
-	dec.UseNumber()
-	if err := dec.Decode(&body); err != nil || body.Code == "" || body.Message == nil {
-		return errors.New("invalid service error body")
-	}
-	return &modproto.ServiceError{Status: status, Code: body.Code, Msg: *body.Message, Data: body.Details}
 }
