@@ -271,7 +271,7 @@ Besides validation, every install, operator or bundled, checks:
 | Check | Answer |
 | --- | --- |
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
-| A disk install, including a bundled one, requests `audit.redelivery` or `agents.references` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
+| An ordinary disk install, including a bundled one, requests `audit.redelivery` or `agents.references` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -495,8 +495,8 @@ The embedded module `tasks` serves:
 It also reads the events `iteration.finished`, `agent.changed` and
 `agent.config_changed`: it records the end of every iteration, wakes the Goal
 reconciler and applies Goal configuration transitions (see
-[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)),
-and follows `customer.renamed` with its own cursor. It declares the hook
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)).
+It declares the hook
 `agent.remove.check` for its pool memberships and
 [`maintenance.nightly`](#maintenancenightly) for expired task trees, their
 files and task mutation idempotency records. The core database backup
@@ -530,8 +530,7 @@ The Tasks manifest declares these permissions, capabilities and mail rules.
   `stores.workflows.read`, `runtime.environment` and
   [`audit.redelivery`](#goal-redelivery-audit), the declared agent
   field `current_goal_task_key`, and the event types `ai.limit.exhausted`,
-  `iteration.finished`, `agent.changed`, `agent.config_changed` and
-  `customer.renamed`;
+  `iteration.finished`, `agent.changed` and `agent.config_changed`;
 - the capabilities `tasks` and `goal`;
 - the senders `system:budget`, `system:goal`, `system:tasks` and
   `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
@@ -589,8 +588,8 @@ either:
   ready, only after both ended or after the 10 seconds above, whichever
   comes first; the proxy's listener is bound before, so the requests of
   iterations running across a restart wait for it. The limits are kept in
-  `tariboyd.db`: a first sync that takes longer than those 10 seconds leaves
-  the proxy checking the last registered set until it ends. See
+  `tariboyd.db`. The proxy checks the last committed set, even when
+  registration fails or takes longer than ten seconds. See
   [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
 - Tasks reads the spending of a budget with `POST ai/usage/sum` over the same
   values, before it opens a transaction, and the AI usage of
@@ -637,22 +636,10 @@ on the next write or full sync. An existing row always takes precedence,
 even with an empty key. See
 [State model](/docs/architecture/state-model#native-task-state).
 
-The adoption of the fixed customer login reaches Tasks the same way. The
-core's first-run adoption transaction rewrites only the customer's mail,
-persists the login and writes one `customer.renamed` event per previous
-principal; the module's follower (cursor `customer`) rewrites the task tables
-from each event — `tasks.customer`, `author` and `assignee`, the expected and
-requesting principals of waits, comment authors, event actors and the channel
-of notifications not sent yet — idempotently, saving the cursor only after a
-successful apply. The follower retries its initial cursor load with the same
-backoff as its initial drain until the load succeeds or the follower stops,
-so one load failure cannot leave the barrier closed for the daemon's whole
-life. Until the initial drain has read the log empty, the
-notification publisher and the Goal reconciler send nothing: a letter written
-under a previous principal would name the wrong customer. Task reads and
-writes are not gated that way — they commit with their notification intents
-queued in the outbox, and the sends go out once the barrier opens. See
-[Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
+The daemon resolves the [customer login](/docs/architecture/state-model#customer-identity-and-read-state)
+once per start and supplies it to Tasks. Changing the setting affects new
+work after the next daemon start. Event retention cannot reassign existing
+tasks or rewrite their history.
 
 Tasks validates and publishes workflow images, manages tags and queue
 bindings and handles archives. It declares [`stores.workflows.read`](#store-workflow-sources)
@@ -665,14 +652,12 @@ workflow scripts and required secret checks.
 
 The daemon owns the database pools, agent and group data, customer login,
 event log, audit, environment, module host and sockets. The embedded
-`tasksmodule.Runtime` owns the service and its workers. The process and
-database move is planned for PR 7.
+`tasksmodule.Runtime` owns the service and its workers. Both production
+startup modes use this runtime.
 
-1. `openStore` resolves the customer login before registration. On first run
-   it calls `tasksmodule.DiscoverCustomerPrincipals` for previous names before
-   opening the transaction that updates mail, records `customer.renamed` and
-   saves the login. The one-time queue-address migration also reads
-   `task_queues` and the old ingress cursor.
+1. `openStore` resolves the configured customer login before registration.
+   It saves `customer` when the setting is absent or blank. Commands,
+   mail and Tasks use that identity for this daemon run.
 2. The daemon resolves the data and workflow image directories against its
    working directory, preserving symlink prefixes. `NewRuntime` requires
    both paths to be absolute before it migrates task keys, builds the
@@ -691,12 +676,11 @@ database move is planned for PR 7.
    The daemon then starts the embedded server and activates its routes
    before cleaning up data of missing modules, reattaching agents or
    starting installed plugins.
-4. `StartWorkers` launches the customer follower, enables iteration drains
-   with the worker context and starts the other readers, publisher, Goal
-   reconciler and projection worker, workflow dispatcher and script supervisor.
-   Earlier preparations can proceed without a drain. The publisher and Goal
-   reconciler wait for initial customer adoption. The publisher registers queue
-   addresses, then syncs budget limits before its first flush.
+4. `StartWorkers` enables iteration drains with the worker context and
+   starts the event readers, publisher, Goal reconciler and projection
+   worker, workflow dispatcher and script supervisor. Earlier preparations
+   can proceed without a drain. The publisher registers queue addresses
+   and starts its first flush with address repair and budget sync.
 5. Registration can finish before the operator listeners bind. The daemon
    waits independently for the primary API to start serving, then up to ten
    seconds for the first registration pass. A failed registration still counts
@@ -734,6 +718,68 @@ handlers and stops active builds. After Tasks stops and its token is revoked,
 the daemon gives the private server one second to drain, closes remaining
 connections and waits for handlers before closing the store. A failure of
 the private listener ends the daemon with an error.
+
+#### Supervised Tasks startup
+
+Only an internal daemon test fixture substitutes a supervised child for
+embedded Tasks. It starts with an empty installation and tests its own
+restarts. The shipped daemon has no switch for this mode.
+
+The host accounts for the installed owner before cleanup and declares the
+enabled provider before agent reattachment. Before each launch it verifies
+the installation, active version, manifest and executable against the
+sibling beside the test daemon. It issues a fresh token for the private
+module API and applies the same operator deadlines as embedded Tasks.
+Every replacement child receives the same login and absolute roots.
+The child uses [its own database](/docs/architecture/state-model#modules)
+under the SDK lock.
+
+| Provider in the fixture | Operator route | Authorized agent tool | Required iteration preparation |
+| --- | --- | --- | --- |
+| Absent, removed, disabled or modules off | 404 | 503 | Skipped, with no registration wait |
+| Enabled but still starting, down or missing its executable | 503 | 503 | Fails and retries under the usual rules |
+| Ready | Served | Served | Runs |
+
+The daemon distinguishes three signals from the current child. It ignores
+late replies from a previous process.
+
+1. **Health.** The SDK serves `/health`, `module.stop` and the private
+   `startup.status` service. The first valid poll after activation lets the
+   child recover. It verifies the installation, ensures the default queue,
+   reconciles [pool references](#private-tasks-pool-recovery) and
+   [Goal ownership](#private-goal-recovery), drains iteration and budget
+   events and accounts for running workflows before claiming new work.
+   Mail closes from recovery stay in the local outbox.
+2. **First attempt.** Tasks offers the full queue address set and then
+   the complete budget limit set, even if the first call fails. The
+   `attempted` flag ends the daemon's registration wait described above.
+   Proxy service and `Ready` can proceed while the child retries.
+3. **Admission.** The `ready` flag requires confirmation of both current
+   sets. Tasks publishes its handler, including archive and snapshot hooks,
+   and starts workers once. The publisher finishes its first pass over
+   closes before Goal delivery. The host starts queue delivery only after
+   observing readiness for that child.
+
+Each replacement needs a complete local read, including for an empty set.
+The core rechecks the token under the writer. Tasks requires HTTP 200,
+`ok: true`, the exact count and, for limits, a nonnegative `changed` count.
+Zero changes can confirm a retry after a lost reply. Each PUT allows at
+most 10,000 entries. The body limit is 4 MiB for addresses and 16 MiB for
+limits. Each limit allows up to 100,000 values of 1–128 bytes. An oversized
+set keeps Tasks unavailable. Splitting a replacement would delete entries
+from previous batches. Tasks retries unconfirmed or changed sets on later
+passes, waiting at least one minute after a budget refusal. A skipped
+retry leaves readiness unchanged.
+
+On withdrawal the host stops accepting new tools and joins delivery.
+It drains accepted calls through the response body, including a late
+upload, within the agent request deadline of 30 seconds. The private
+API remains available for callbacks. The host then sends `module.stop`
+before revoking the token. The child records the reason before cancelling
+workers. Handoff leaves workflow recorders running. Stop and disable
+interrupt them. The child joins admitted handlers, builds, drains, workers
+and snapshots before closing the database and releasing the SDK lock.
+The host waits for that process to finish before reusing its socket.
 
 #### Workflow script handoff
 
@@ -884,7 +930,7 @@ plugin list and proxies the request with the agent identity headers.
 | --- | --- |
 | Operator command | The whole answer within 30 seconds |
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
-| Agent route | Response headers within 30 seconds, then the body streams without a limit |
+| Agent route | Response headers within 30 seconds, then the body streams without a limit. The [supervised Tasks fixture](#supervised-tasks-startup) bounds the whole tool call at 30 seconds |
 
 The plugin host assigns seven exceptions at each embedded Tasks
 registration, including with `--modules=off`. Each registration gets its own
@@ -1025,9 +1071,9 @@ other mail errors have the codes of the operator mail API.
 
 The optional `if_goal` object requires both `incarnation` (32 lowercase
 hexadecimal digits) and `goal_config_revision` (an unsigned 64-bit integer,
-including zero) from the same agent view. Embedded Tasks must supply it
+including zero) from the same agent view. Trusted Tasks must supply it
 when sending `task.goal`. Omission gives `400 bad_request`. The host sets
-this policy at embedded registration. Other v1 callers retain the original
+this policy when issuing the token. Other v1 callers retain the original
 behavior when they omit the field.
 
 In the mail transaction, before looking up a duplicate or inserting a
@@ -1172,12 +1218,12 @@ A stale incarnation or revision gives
 `409 projection_conflict`, even if Goal is disabled. A current nonempty key
 while disabled gives `409 goal_disabled`. A current clear is allowed.
 
-Embedded writers must supply all four fields. The host identifies them
+Trusted writers must supply all four fields. The host identifies them
 by the origin of the token it minted. A name or copied manifest cannot
-select this policy. For v1 compatibility, any otherwise authorized module
-process can still omit `incarnation` and use the revision check alone.
-The host has no installation date for this decision. Omission by an
-embedded writer gives `400 bad_request`. An explicit empty, null, malformed
+select this policy. For v1 compatibility, other authorized module
+processes can still omit `incarnation` and use the revision check alone.
+The host has no installation date for this decision. Omission by a
+trusted writer gives `400 bad_request`. An explicit empty, null, malformed
 or duplicate incarnation always fails with HTTP 400.
 Of the shipped modules, only embedded Tasks declares `agents.fields`.
 Scripts reads agent views and can ignore the two added fields.
@@ -1256,8 +1302,8 @@ labels.
 ### Agent references
 
 No shipped manifest requests `agents.references`. Only test fixtures
-connect the API, agent manager and restore to one reference store. Both
-routes require a host-issued embedded module token with that permission.
+grant it. Both routes require a trusted token issued by the host for an
+embedded module or a [verified Tasks child](#supervised-tasks-startup).
 The token identifies the owner. An authorized request without a configured
 reference store gets `503 unavailable`. After acquiring the writer, the
 core rechecks the token lifetime, permission, cancellation and shutdown
@@ -1316,10 +1362,9 @@ On every start, the fixture verifies that the core and the private
 database belong to the same installation before Tasks can change core
 references. Tasks checks local memberships and saved
 [incarnations](/docs/architecture/state-model#agent-lifetimes) against
-the full agent projection, including disabled agents. The fixture
-admits work only after successful reconciliation. When Tasks runs as
-a separate process, the host must also wait for reconciliation to
-succeed before allowing snapshots.
+the full agent projection, including disabled agents. The supervised fixture
+admits work and snapshots only after successful reconciliation and
+[registration](#supervised-tasks-startup).
 A sticky or manually selected holder must also match the operation’s
 captured identity inside the assignment transaction.
 
@@ -1342,13 +1387,12 @@ a newer confirmation.
 
 #### Private Goal recovery
 
-The authenticated two-database tests also run Goal recovery. The daemon
-continues to use embedded Tasks in both startup modes. The fixture starts
-the customer follower independently after verifying the installation and
-reconciling pool references. It reads the full registry, including stopped
-agents, before and after scanning the retained Goal changes. A different
-registry restarts the scan. A missing or contradictory reply keeps service
-blocked. Reconciliation retires missing [Goal owners](/docs/architecture/state-model#agent-lifetimes).
+The authenticated two-database tests also run Goal recovery. Production
+uses embedded Tasks in both startup modes. After verifying the installation
+and reconciling pool references, the fixture reads the full registry,
+including stopped agents, before and after scanning the retained Goal
+changes. A different registry restarts the scan. A missing or contradictory
+reply keeps service blocked. Reconciliation retires missing [Goal owners](/docs/architecture/state-model#agent-lifetimes).
 It also binds replacements unless an [agent restore](#private-goal-archives)
 is still in progress.
 
@@ -1357,10 +1401,10 @@ the fixture's create and remove subscriptions all trigger reconciliation.
 Each pass invalidates work prepared before it, even when the owner and
 cursor stay the same. Ordinary event saves leave admission unchanged.
 The reader [replays retained events](/docs/architecture/iteration-loop#the-end-of-an-iteration)
-through an explicit empty page and waits for customer adoption before
+through an explicit empty page before
 allowing preparation, preview, selection, assignment, projection repair
-or mail publication. The publisher then gets its first pass through due
-closes before [Goal delivery](/docs/architecture/messaging#goal-delivery).
+or mail publication. The publisher finishes its first pass
+over due closes before [Goal delivery](/docs/architecture/messaging#goal-delivery).
 
 #### Private Goal archives
 
@@ -1424,7 +1468,7 @@ contains exactly five fields.
 Invalid JSON or UTF-8 gives `400 bad_json`. An oversized body gives
 `413 too_large`. Invalid, duplicate or unknown fields give `400 bad_request`.
 The core validates the agent and rechecks the token lifetime,
-permission, embedded identity and cancellation. An unknown agent gives
+permission, trusted identity and cancellation. An unknown agent gives
 `404 agent_not_found` and shutdown gives `503 unavailable`. The core trusts
 Tasks to report the delivery and iteration history. It records
 `goal_redelivered` from `system` in the same per-agent sequence as other
@@ -1631,9 +1675,9 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.read` | Reading letters of the module's own `mail.kinds` to one recipient. Core modules only |
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
-| `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision` and, for embedded writers, `incarnation`. Core modules only |
-| `agents.references` | Reading and changing the module's own [agent references](#agent-references). Reserved for embedded modules, currently ungranted |
-| `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Embedded Tasks only |
+| `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision` and, for trusted writers, `incarnation`. Core modules only |
+| `agents.references` | Reading and changing the module's own [agent references](#agent-references). Trusted test fixtures only |
+| `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Trusted Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
 | `events.read` | The event log, limited to the types in `events` |
@@ -1669,7 +1713,7 @@ image change, after the new image is installed and before the agent starts.
 | `agent.removed` | An agent is removed | `{"name", "mode"}`, where `mode` is `remove`, `keep` or `purge` |
 | `agent.changed` | An operation may have changed what the agent works on: it was started or stopped, its loop settings changed, it was restarted, or its image changed | `{"reason"}`, where `reason` is `start`, `stop`, `config`, `restart` or `image`. A restart writes `stop`, then `restart` |
 | `agent.config_changed` | The same transaction as a `goal_enabled` transition and its `goal_config_revision` increment | `{"field": "goal_enabled", "enabled", "goal_config_revision"}`: the new value and the revision after the transition. It never carries a task key — the key is module-owned state the reader resets and re-selects itself. Only a module shipped with tariboy may declare it |
-| `customer.renamed` | The same transaction that persists a first-run customer login adoption, one event per previous principal, in deterministic (sorted) order | `{"previous", "current"}`: full `user:<login>` principals. Only a module shipped with tariboy may declare it, because it carries the full user principals of the adoption |
+| `customer.renamed` | Reserved for shipped modules. The daemon emits no such event and Tasks has no subscription | — |
 | `iteration.finished` | An iteration of the event's `agent` ended: its row got a terminal status | `{"iteration", "focus_key", "prepared_at", "finished_at", "status"}`: the iteration id; the focus key the iteration ran with, empty when it had none or the daemon restarted while it ran; when it was prepared, as sent in `at` to `iteration.prepare` (RFC 3339 with nanoseconds in UTC, trailing zeros of the fraction trimmed; absent when the iteration was not prepared); the row's `ended_at` as stored (UTC, nine fractional digits); and its terminal status. Both times parse as RFC 3339 with nanoseconds. A manual run refused because the agent's session is alive writes one with the status `failed` and no focus |
 | `ai.limit.exhausted` | The AI proxy refused a request of the event's `agent` because a module's limit is spent | `{"module", "limit", "label", "value", "limit_usd", "spent_usd"}`: the module and the id of the limit, its label, the label value of the refused request, the limit and what its values spent. At most one event for each module, limit and value in 10 seconds; the throttle is in memory, and a failed write is logged and forgotten, so the next refusal writes it |
 
@@ -1677,11 +1721,9 @@ image change, after the new image is installed and before the agent starts.
 only a module shipped with tariboy may declare it; an operator install that
 does is `403 permission_denied` naming the event. `agent.changed` carries
 only a reason and is open to any module, as `agent.created` is.
-`agent.config_changed` and `customer.renamed` are shipped-only for the same
-reason: the first is the Goal-configuration transition (its payload names no
-task, but only the shipped tasks reader may act on it), the second carries
-the full `user:<login>` principals of a login adoption. An operator install
-that declares either is `403 permission_denied` naming the event.
+`agent.config_changed` and the reserved name `customer.renamed` remain
+shipped-only. An operator install that declares either gets
+`403 permission_denied` naming the event.
 
 The data of `ai.limit.exhausted` names task keys and spending, and the event
 is written for every module's limits alike, so only a module that holds
@@ -2242,8 +2284,8 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   stream, the task tool route and the Goal selection route are served by the
   embedded module `tasks`, which also records the end of each iteration from
   the event `iteration.finished`, applies `agent.config_changed` transitions
-  and `customer.renamed` adoptions, and holds the authoritative Goal rows;
-  it serves workflow images through the gateway. Its workers run in the
+  and holds the authoritative Goal rows. It serves workflow images through
+  the gateway. Its workers run in the
   daemon and its tables are in `tariboyd.db`. Metrics, assessment creation
   and Usage call its
   [service routes](#service-routes) over the embedded module socket. The
@@ -2264,7 +2306,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or
   `agent.remove.check`, or read the events `iteration.finished` (which
   carries the focus key of every agent's iterations), `agent.config_changed`
-  or `customer.renamed` (which carries full user principals).
+  or the reserved `customer.renamed`.
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
   scheme; only `plugin rm` and the module's own address calls do. When

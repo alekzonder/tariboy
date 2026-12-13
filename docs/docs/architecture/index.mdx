@@ -169,7 +169,7 @@ sequenceDiagram
   D->>P: install bundled plugins, then start installed plugins and modules
   D->>D: refresh stale prices without blocking clients; run background workers
   D->>C: bind the API listener and optional HTTP/WS listener, then serve them
-  D->>D: wait for queue addresses and budget limits, then serve proxy and report ready
+  D->>D: wait up to ten seconds for the first Tasks registration pass, then serve proxy and report ready
   O->>D: cancellation, controlled stop, or a listener failure
   D->>C: stop API listeners, then the proxy, and wait for them
   D->>D: cancel and drain background workers
@@ -210,7 +210,15 @@ the AI proxy and calling `Ready`, the daemon waits for the primary API to
 start serving and then up to ten seconds for the initial
 [Tasks registrations](/docs/architecture/modules#tasks-startup). Cancellation
 before serving skips both. Cancellation during the registration wait skips
-the proxy and still calls `Ready`.
+the proxy and still calls `Ready`. Even a failed registration pass ends the
+wait. The proxy uses the last committed limits.
+
+Both production modes, including `--modules=off`, follow the embedded
+sequence above. An [internal test fixture](/docs/architecture/modules#supervised-tasks-startup)
+substitutes one supervised child. Its recovery runs independently of agent
+reattachment. The daemon can report ready while Tasks still answers 503.
+On shutdown that fixture drains the manager's accepted tool calls before
+stopping the child and revoking its access to the private module API.
 
 A listener can fail while the daemon's parent context is still live.
 The API shutdown step calls `StopOperations` before HTTP shutdown so that

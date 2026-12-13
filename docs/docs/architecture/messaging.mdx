@@ -49,23 +49,11 @@ Any other recipient is refused with `unknown_recipient`, and a group whose only
 member is the sender with `empty_group`. A sender must be an existing agent,
 the customer, an installed plugin or a `system:*` component.
 
-The customer login is a fixed value rather than the account `tariboyd` runs
-as, so `user:customer` names the same person on every server. It defaults to
-`customer` and is overridable through the `customer_login` key in
-`daemon_config`. On the first start without a stored `customer_login`, the
-adoption runs in two parts: the core transaction rewrites only the senders and
-recipients of existing letters, writes `customer` and one `customer.renamed`
-event per previous principal (`{"previous", "current"}`, full `user:<login>`
-principals, sorted), and the tasks module's follower then rewrites the task
-side — tasks, comments, waits, event actors, and unsent notifications — from
-those events, idempotently and under its own `customer` cursor. A restart
-between the two parts replays the events from the log. Changing the key later
-rewrites nothing and writes no event. Until the follower's initial drain has
-applied every pending rename, the notification publisher and the Goal
-reconciler send no letter at all (see [Goal delivery](#goal-delivery)); task
-writes still commit with their notifications queued, and at startup the
-orphan-wait cleanup is skipped while a rename for an open wait is still
-pending, so that wait is renamed instead of closed under its old principal.
+The daemon uses the configured `customer_login` for customer mail and
+defaults to `user:customer` regardless of the operating system account.
+A login change takes effect on the next daemon start. Existing letters
+keep their original sender and recipients, and tasks keep their authors
+even after the event log is pruned.
 See [Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
 
 ## Requests and notices
@@ -254,13 +242,7 @@ principal is stored but arms nothing.
 The per-agent Goal reconciler sends `task.goal` with the selected task key and
 the reason `selected`, `iteration_completed` or `retry`. The
 `iteration_completed` pass runs when Tasks applies `iteration.finished`,
-right after it records the end. No Goal letter is sent
-before the customer adoption barrier opens (the follower's initial drain of
-`customer.renamed`): every pass — the periodic scan, a signal, an inline
-completion and a Goal-configuration completion — waits on it first, so a
-restart that logged a rename but stopped before applying it sends nothing
-under a previous principal. Preparing a pass (reading the agent projection
-and both iteration histories) is not gated; only the sending pass waits. Its idempotency key includes
+right after it records the end. Its idempotency key includes
 the agent, task key, task revision and terminal iteration identity, so recovery
 and repeated scans do not duplicate a generation. An open Goal letter
 suppresses another one. A dead one allows a new generation. A positive
@@ -289,10 +271,11 @@ commit fails, the letter can exist without an audit entry.
 
 In the [private Tasks fixture](/docs/architecture/modules#private-goal-recovery),
 replay queues sequenced iteration closes locally. Only a matching lifetime
-can suppress notices still awaiting publication. After recovery and
-customer adoption, the publisher sends due notifications and runs due
-closes before the first Goal send. A successful delayed close wakes
-the reconciler again.
+can suppress notices still awaiting publication. The supervised child waits
+for [both registrations](/docs/architecture/modules#supervised-tasks-startup)
+before sending mail or receiving queue letters. The publisher sends due
+notifications and finishes a pass over due closes before the first Goal
+send. A successful delayed close wakes the reconciler again.
 
 Private Goal scans use the saved completion ID ahead of terminal history.
 Cooldowns, lost replies and transient errors leave the completion pending.

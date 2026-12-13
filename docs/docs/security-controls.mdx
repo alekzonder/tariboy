@@ -286,10 +286,23 @@ limit what it gets from the core and what reaches it.
   `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  Only embedded Tasks receives this address. Installed modules and plugins
-  keep their existing configuration. The daemon removes its own socket and
-  directory on shutdown or failed startup. A new start leaves directories
-  from crashed processes alone.
+  In production only embedded Tasks receives this address. Installed
+  modules and plugins keep their existing configuration. The daemon
+  removes its own socket and directory on shutdown or failed startup.
+  A new start leaves directories from crashed processes alone.
+- **[Supervised Tasks tests](/docs/architecture/modules#supervised-tasks-startup).**
+  Only an internal fixture can substitute the child for embedded Tasks.
+  The host checks the active installation and version, declared manifest,
+  sibling executable and installed files before minting each token. It
+  supplies the private socket, absolute data and workflow paths, resolved
+  login and installation ID. Only this verified child gets the extra
+  `agents.references` permission. A name, manifest or bundled flag alone
+  cannot grant it, the audit permission or the Tasks deadline exceptions.
+  The core checks token lifetime again under the writer for address and
+  limit replacements. On shutdown, guarded mail and reference calls may
+  finish while that same child has accepted tools in flight. Operation
+  leases still end at shutdown. The host revokes the token after stopping
+  the child.
 - **Service routes.** The gateway calls a module's declared
   [service routes](/docs/architecture/modules#service-routes) over its module
   socket with `X-Tariboy-Caller: core`. It sends neither caller credentials
@@ -305,9 +318,9 @@ limit what it gets from the core and what reaches it.
   declares. A missing permission is `403 forbidden`. `tariboy plugin inspect`
   shows a module's permissions and capabilities.
 - **[Goal redelivery audit](/docs/architecture/modules#goal-redelivery-audit).**
-  Only the host-issued embedded Tasks identity with `audit.redelivery` may
-  request this entry. Disk installs cannot acquire it, even with a bundled
-  flag. The daemon selects the log, sequence, source, event type and fields.
+  Only a host-issued trusted Tasks identity with `audit.redelivery` may
+  request this entry. Ordinary disk installs cannot acquire it. The daemon
+  selects the log, sequence, source, event type and fields.
   The caller supplies the agent and bounded retry details. A successful
   response confirms only that the daemon tried to append the record.
 - **Workflow builds and sources.** An external install requesting
@@ -357,7 +370,7 @@ limit what it gets from the core and what reaches it.
 - **[Conditional mail](/docs/architecture/modules#routes).** A module needs
   `agents.read` and the ordinary mail permission for either condition.
   Sending with `if_goal` also requires `agents.fields` and the declared
-  Goal field, sender and kind. Only the host-issued embedded identity
+  Goal field, sender and kind. Only a host-issued trusted Tasks identity
   makes that condition mandatory for Tasks Goal sends. A copied manifest
   cannot select that policy. Both `if_goal` and `if_recipient` restrict
   the operation to one named agent. The core checks the token, the name's
@@ -450,10 +463,9 @@ limit what it gets from the core and what reaches it.
   module may declare it. The same shipped-only rule covers
   `agent.config_changed` (a `goal_enabled` transition; its data is exactly
   `{field, enabled, goal_config_revision}` and never carries a task key) and
-  `customer.renamed` (the full `user:<login>` principals of a first-run login
-  adoption, `{"previous", "current"}`): an operator install that declares
-  either is `403 permission_denied` naming the event, so no external module
-  learns the customer principals an adoption rewrote.
+  the reserved event name `customer.renamed`. Declaring either in an
+  operator install returns `403 permission_denied` naming the event.
+  The daemon emits no customer rename event and Tasks subscribes to none.
 - **Own letter kinds.** A module closes (`mail.close`) and reads
   (`mail.read`) only letters of the kinds its manifest declares in
   `mail.kinds`; a call that names another kind is `403 forbidden`, and a close

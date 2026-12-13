@@ -695,12 +695,19 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   `recoveryCore` and `recoveryRuntime` in `goal_recovery_socket_test.go`.
   Keep the SDK lock until the private database closes. Verify the
   installation and reconcile pool references before composing the
-  runtime around `db.goals` and the strict client. Run the independent
-  customer follower before testing publication. The fixture alone adds
-  the reference grant and lifecycle subscriptions. The daemon continues
-  to register embedded Tasks. See [Private Goal recovery](/docs/architecture/modules#private-goal-recovery).
+  runtime around `db.goals` and the strict client. Only private fixtures
+  add the reference grant and lifecycle subscriptions. Production registers
+  embedded Tasks in both startup modes. See [Private Goal recovery](/docs/architecture/modules#private-goal-recovery).
   Run `go test -race -p 1 -count=3 ./internal/modules/tasks/... -run 'PrivateGoal|GoalOwner|GoalConfig|GoalRecovery|IterationRecovery'`
   for ownership, cursor, admission and crash coverage.
+- **Supervised startup tests.** `internal/daemon/tasks_startup_test.go`
+  builds `internal/daemon/testdata/tasks-module` as a sibling in an isolated
+  directory. Only the internal daemon fixture substitutes it for embedded
+  Tasks. Start with an empty installation and reopen the same database.
+  Use `ProcessManifest` for the declaration and `NewProcess` for the SDK
+  entry point. Keep [health, first attempt and admission](/docs/architecture/modules#supervised-tasks-startup)
+  separate. Test with
+  `go test -count=1 ./internal/{daemon,plugins,gateway,modkit,moduleapi} ./internal/modules/tasks/... -run 'TasksStartup|Registration|WorkflowHandoff|ListenerFailure'`.
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   Only the embedded CLI registration applies `DecorateWorkflowCLI` for
@@ -824,12 +831,11 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   cursor, `iteration`. `Run` follows the log and `Drain` applies pending events.
   `Preparer` calls `Drain` inside `mail.tidy` and `iteration.prepare` with a
   5-second deadline that bounds only the caller's wait. `StartWorkers`
-  launches the customer follower, then sets the reader's lifetime before
-  starting projection repair and the remaining workers. Earlier drains return
-  `modkit.ErrCoreNotReady` and preparation continues. Once enabled, even a
-  drain before `Run` uses the worker context. Cancellation releases a Goal
-  completion waiting for customer adoption. `Run` waits for the
-  application in flight before it returns.
+  sets the reader's lifetime before starting projection repair and the
+  remaining workers. Earlier embedded drains return `modkit.ErrCoreNotReady`
+  and preparation continues. Once enabled, even a drain before `Run` uses
+  the worker context. The supervised fixture enables drains during recovery.
+  `Run` waits for the application in flight before it returns.
   `Runtime.newIterationEvents` in `internal/modules/tasks/runtime_workers.go`
   preloads Goal work before taking the reader's lock. Under the lock the
   reader records the iteration end, reconciles the Goal and wakes the workflow
