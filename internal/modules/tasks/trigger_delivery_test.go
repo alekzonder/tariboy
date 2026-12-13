@@ -51,14 +51,27 @@ func newTriggerFixture(t *testing.T) *triggerFixture {
 func (f *triggerFixture) startRuntime() {
 	t := f.t
 	t.Helper()
-	p := NewProcess(f.cfg, "id")
+	r, p, stop := f.startMailRuntime(f.cfg, f.coreClient)
+	f.stopRuntime = stop
+	f.svc = r.service
+	path := filepath.Join(testutil.ShortDir(t), "delivery.sock")
+	servePoolSocket(t, path, p.Module.Handler())
+	f.client = plugins.NewClientWithTimeout(path, 10*time.Second)
+}
+
+// Recover and register as at startup. The test drives the publisher and
+// delivery itself so it can interrupt a pass at a specific acknowledgement.
+func (h *privateFixture) startMailRuntime(cfg RuntimeConfig, core *modkit.Client) (*Runtime, *Process, func()) {
+	t := h.t
+	t.Helper()
+	p := NewProcess(cfg, "id")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	r, err := p.recoverRuntime(ctx, f.db, f.coreClient)
+	r, err := p.recoverRuntime(ctx, h.db, core)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
-	f.stopRuntime = sync.OnceFunc(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		if _, err := p.stop(t.Context(), []byte("{}")); err != nil {
 			t.Error(err)
@@ -66,14 +79,11 @@ func (f *triggerFixture) startRuntime() {
 		p.admitted.Wait()
 		r.stopRecovery()
 	})
-	t.Cleanup(f.stopRuntime)
+	t.Cleanup(stop)
 	if !p.register(ctx, r) {
 		t.Fatal("could not register private Tasks")
 	}
-	f.svc = r.service
-	path := filepath.Join(testutil.ShortDir(t), "delivery.sock")
-	servePoolSocket(t, path, p.Module.Handler())
-	f.client = plugins.NewClientWithTimeout(path, 10*time.Second)
+	return r, p, stop
 }
 
 func (f *triggerFixture) createTrigger() tasks.QueueWorkflowTrigger {
