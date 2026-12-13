@@ -489,3 +489,51 @@ func TestHandoverStrictRetry(t *testing.T) {
 		}
 	}
 }
+
+// Sequential because the grant and compaction generation are process-wide.
+func TestHandoverStrictPageBytes(t *testing.T) {
+	st, reg, id := strictHandoverStore(t)
+	tok, err := reg.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`CREATE TABLE handover_values (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	// The two payloads fit together before escaping, and each fits alone after escaping.
+	first := strings.Repeat("\x00<", 200_000)
+	second := strings.Repeat(">&", 200_000)
+	if _, err := st.DB.Exec(`INSERT INTO handover_values VALUES (7, ?), (19, ?)`, first, second); err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: quiet()})
+	const path = strictPath + "?limit=2&include_sequence=1"
+	read := func(after, next int64, payload string) {
+		t.Helper()
+		rr := call(a, "GET", path+"&after="+strconv.FormatInt(after, 10), tok, "")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("after %d: status %d", after, rr.Code)
+		}
+		resp, _ := decodeHandover(t, rr.Body.Bytes())
+		if resp.Done || resp.More != (after == 0) || resp.Next != next || len(resp.Rows) != 1 || resp.Rows[0]["payload"] != payload {
+			t.Fatalf("after %d: got %d rows, next %d, more %t", after, len(resp.Rows), resp.Next, resp.More)
+		}
+		if after == 0 {
+			if resp.Sequence == nil || *resp.Sequence != 19 {
+				t.Fatal("expected allocation counter on first page")
+			}
+		} else if resp.Sequence != nil {
+			t.Fatal("unexpected allocation counter on continuation")
+		}
+	}
+	read(0, 7, first)
+	if err := st.Compact(); err != nil {
+		t.Fatal(err)
+	}
+	rr := call(a, "GET", path+"&after=7", tok, "")
+	if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+		t.Fatalf("expected a restart, got %d", rr.Code)
+	}
+	read(0, 7, first)
+	read(7, 19, second)
+}

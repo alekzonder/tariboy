@@ -239,14 +239,21 @@ func TestHandoverSequence(t *testing.T) {
 	}
 }
 
-// Sequential because the synthetic grant changes the shared host allowlist.
-func TestHandoverRowsStrict(t *testing.T) {
+// Use only in sequential tests. The synthetic grant changes the shared host allowlist.
+func strictHandoverTable(t *testing.T) string {
+	t.Helper()
 	const table = "handover_values"
 	if _, exists := LegacyModuleTables["fixture"]; exists {
 		t.Fatal("fixture module already registered")
 	}
 	LegacyModuleTables["fixture"] = []string{table}
 	t.Cleanup(func() { delete(LegacyModuleTables, "fixture") })
+	return table
+}
+
+// Sequential because strictHandoverTable changes the host list.
+func TestHandoverRowsStrict(t *testing.T) {
+	table := strictHandoverTable(t)
 	s := open(t)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -313,5 +320,72 @@ func TestHandoverRowsStrict(t *testing.T) {
 	exec(`ALTER TABLE handover_values ADD COLUMN other NUMERIC DEFAULT 1`)
 	if _, err := HandoverRows(s.DB, table, 0, 10); err == nil {
 		t.Error("unexpected column type accepted")
+	}
+}
+
+// Sequential because strictHandoverTable changes the host list.
+func TestHandoverRowsStrictPageBytes(t *testing.T) {
+	table := strictHandoverTable(t)
+	s := open(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(after int64, limit int, next int64, more bool, payloads ...string) {
+		t.Helper()
+		page, err := HandoverRows(s.DB, table, after, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Rows == nil || len(page.Rows) != len(payloads) || page.Next != next || page.More != more {
+			t.Fatalf("after %d: got %d rows, next %d, more %t, want %d rows, next %d, more %t",
+				after, len(page.Rows), page.Next, page.More, len(payloads), next, more)
+		}
+		for i, want := range payloads {
+			if page.Rows[i]["payload"] != want {
+				t.Fatalf("after %d: payload %d changed", after, i)
+			}
+		}
+	}
+	exec(`CREATE TABLE handover_values (id INTEGER PRIMARY KEY, payload TEXT)`)
+	check(0, 10, 0, false)
+
+	// The brackets and comma count. Adding one byte pushes row 17 onto the next page.
+	const target = 4 << 20
+	const empty = `[{"id":2,"payload":""},{"id":17,"payload":""}]`
+	fill := strings.Repeat("x", target-len(empty))
+	exec(`INSERT INTO handover_values VALUES (2, ?), (17, '')`, fill)
+	check(0, 10, 17, false, fill, "")
+	check(0, 1, 2, true, fill)
+	exec(`UPDATE handover_values SET payload = 'y' WHERE id = 17`)
+	check(0, 10, 2, true, fill)
+	check(2, 10, 17, false, "y")
+
+	// Each character expands to six bytes on the wire. Oversize rows travel alone.
+	large := strings.Repeat("\x00<>&", 180_000)
+	const last = 9007199254740993
+	exec(`UPDATE handover_values SET payload = ? WHERE id = 2`, large)
+	exec(`INSERT INTO handover_values VALUES (?, ?)`, last, large)
+	check(0, 10, 2, true, large)
+	check(2, 10, 17, true, "y")
+	check(17, 10, last, false, large)
+	check(last, 10, last, false)
+}
+
+func TestHandoverScriptsPageBytes(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	large := strings.Repeat("<", 700_000)
+	for _, key := range []string{"a", "b"} {
+		if _, err := s.DB.Exec(`INSERT INTO script_result_outbox(idempotency_key, script_id, run_id, agent, payload, next_attempt_at)
+			VALUES (?, 's', ?, 'alice', ?, '2026-12-08T00:00:00Z')`, key, "r"+key, []byte(large)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := HandoverRows(s.DB, "script_result_outbox", 0, 2)
+	if err != nil || len(page.Rows) != 2 || page.More || page.Rows[1]["payload"] != large {
+		t.Fatalf("Scripts: got %d rows, more %t, err %v", len(page.Rows), page.More, err)
 	}
 }

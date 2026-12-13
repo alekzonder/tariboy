@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -68,8 +69,15 @@ type HandoverPage struct {
 	More bool
 }
 
+// The strict page target covers the encoded JSON rows array. A larger row
+// travels alone so the cursor can always advance.
+const handoverPageBytes = 4 << 20
+
 // HandoverRows returns at most limit rows of a legacy module table with a
 // rowid greater than after, in rowid order. A limit below 1 reads one row.
+// Strict pages also stop at handoverPageBytes. Sizing encodes one row at a
+// time, so memory also depends on the largest row, including a lookahead
+// row that does not fit and will be read again on the next page.
 func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPage, error) {
 	if err := handoverTable(table); err != nil {
 		return HandoverPage{}, err
@@ -94,8 +102,9 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 		return HandoverPage{}, err
 	}
 	page := HandoverPage{Rows: []map[string]any{}, Next: after}
+	remaining := handoverPageBytes - len("[]")
 	for rows.Next() {
-		if len(page.Rows) == limit {
+		if len(page.Rows) == limit || remaining <= 0 {
 			page.More = true
 			break
 		}
@@ -103,8 +112,22 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 		if err != nil {
 			return HandoverPage{}, err
 		}
-		if strict && rowid <= page.Next {
-			return HandoverPage{}, errors.New("invalid handover rowid")
+		if strict {
+			if rowid <= page.Next {
+				return HandoverPage{}, errors.New("invalid handover rowid")
+			}
+			encoded, err := json.Marshal(rec)
+			if err != nil {
+				return HandoverPage{}, errors.New("invalid handover value")
+			}
+			if len(page.Rows) > 0 {
+				remaining-- // comma
+				if len(encoded) > remaining {
+					page.More = true
+					break
+				}
+			}
+			remaining -= len(encoded)
 		}
 		page.Rows = append(page.Rows, rec)
 		page.Next = rowid
