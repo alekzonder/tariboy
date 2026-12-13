@@ -17,12 +17,6 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-func databaseTestMigrations() fstest.MapFS {
-	return fstest.MapFS{
-		"migrations/0001_test.sql": {Data: []byte("CREATE TABLE sample (value INTEGER);")},
-	}
-}
-
 func TestDatabasePrivateModes(t *testing.T) {
 	// Change the process umask only in a dedicated test subprocess.
 	if os.Args[len(os.Args)-1] != "umask-child" {
@@ -64,7 +58,7 @@ func privateDatabaseDir(t *testing.T) string {
 
 func openTestDatabase(t *testing.T, dir string) *database {
 	t.Helper()
-	db, err := openDatabase(dir, databaseTestMigrations())
+	db, err := openDatabase(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +99,7 @@ func TestDatabaseReaders(t *testing.T) {
 	}
 	defer writer.Close()
 	checkDatabaseSettings(t, ctx, writer, "0")
-	if _, err := writer.ExecContext(ctx, "INSERT INTO sample VALUES (1)"); err != nil {
+	if _, err := writer.ExecContext(ctx, "INSERT INTO task_event_cursor VALUES ('test', 1)"); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := writer.BeginTx(ctx, nil)
@@ -113,7 +107,7 @@ func TestDatabaseReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "UPDATE sample SET value=2"); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE task_event_cursor SET seq=2"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +122,7 @@ func TestDatabaseReaders(t *testing.T) {
 		defer conn.Close()
 		checkDatabaseSettings(t, ctx, conn, "1")
 		var value int
-		if err := conn.QueryRowContext(ctx, "SELECT value FROM sample").Scan(&value); err != nil || value != 1 {
+		if err := conn.QueryRowContext(ctx, "SELECT seq FROM task_event_cursor").Scan(&value); err != nil || value != 1 {
 			t.Fatalf("reader %d during write: got %d, %v, want 1", i, value, err)
 		}
 	}
@@ -137,14 +131,14 @@ func TestDatabaseReaders(t *testing.T) {
 	}
 	for i, conn := range readers {
 		var value int
-		if err := conn.QueryRowContext(ctx, "SELECT value FROM sample").Scan(&value); err != nil || value != 2 {
+		if err := conn.QueryRowContext(ctx, "SELECT seq FROM task_event_cursor").Scan(&value); err != nil || value != 2 {
 			t.Fatalf("reader %d after commit: got %d, %v, want 2", i, value, err)
 		}
 		if _, err := conn.ExecContext(ctx, "PRAGMA query_only=OFF"); err != nil {
 			t.Fatal(err)
 		}
 		checkDatabaseSettings(t, ctx, conn, "0")
-		_, err := conn.ExecContext(ctx, "INSERT INTO sample VALUES (3)")
+		_, err := conn.ExecContext(ctx, "INSERT INTO task_event_cursor VALUES ('test', 3)")
 		var sqliteErr *sqlite.Error
 		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_READONLY {
 			t.Errorf("reader %d write: got %v, want SQLITE_READONLY", i, err)
@@ -164,7 +158,7 @@ func TestDatabaseReopensExactPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openTestDatabase(t, dir)
-	if _, err := db.writer.Exec("INSERT INTO sample VALUES (42)"); err != nil {
+	if _, err := db.writer.Exec("INSERT INTO task_event_cursor VALUES ('test', 42)"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -175,7 +169,7 @@ func TestDatabaseReopensExactPath(t *testing.T) {
 	}
 	reopened := openTestDatabase(t, dir)
 	var value int
-	if err := reopened.reader.QueryRow("SELECT value FROM sample").Scan(&value); err != nil || value != 42 {
+	if err := reopened.reader.QueryRow("SELECT seq FROM task_event_cursor").Scan(&value); err != nil || value != 42 {
 		t.Fatalf("reopened reader: got %d, %v, want 42", value, err)
 	}
 	expected := filepath.Join(dir, "tasks.db")
@@ -190,7 +184,7 @@ func TestDatabaseReopensExactPath(t *testing.T) {
 
 func rejectDatabase(t *testing.T, dir string) {
 	t.Helper()
-	if db, err := openDatabase(dir, databaseTestMigrations()); err == nil {
+	if db, err := openDatabase(dir); err == nil {
 		db.Close()
 		t.Fatalf("opened unsafe database under %q", dir)
 	}
@@ -312,9 +306,10 @@ func TestDatabaseRejectsOrphanSidecars(t *testing.T) {
 func TestDatabaseReopensAfterMigrationFailure(t *testing.T) {
 	t.Parallel()
 	dir := privateDatabaseDir(t)
-	migrations := databaseTestMigrations()
-	migrations["migrations/0001_test.sql"].Data = append(migrations["migrations/0001_test.sql"].Data, "INVALID SQL;"...)
-	db, err := openDatabase(dir, migrations)
+	migrations := fstest.MapFS{
+		"migrations/0001_test.sql": {Data: []byte("CREATE TABLE task_queues (value INTEGER); INVALID SQL;")},
+	}
+	db, err := openDatabaseWithMigrations(dir, migrations)
 	if err == nil {
 		db.Close()
 		t.Fatal("invalid migration succeeded")
@@ -343,7 +338,7 @@ func TestDatabaseClosesWriterOnReaderFailure(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(dir), alias); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openDatabase(filepath.Join(alias, filepath.Base(dir)), missingReaderPath{alias: alias})
+	db, err := openDatabaseWithMigrations(filepath.Join(alias, filepath.Base(dir)), missingReaderPath{alias: alias})
 	if err == nil {
 		db.Close()
 		t.Fatal("reader connected after its path disappeared")
