@@ -2,9 +2,11 @@ package tasksmodule
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -148,21 +150,35 @@ func TestSupervisorAdoptsBothTablesBeforeScheduling(t *testing.T) {
 	h.awaitCompletion(5, 5*time.Second)
 }
 
-func TestSupervisorSkipsSourceUnboundDuringTaskSetup(t *testing.T) {
+func TestSupervisorSkipsSourceUnboundDuringPreparation(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, checkJob(1, "DEV-1", "scripts/pass.sh"))
+	h := newHarness(t)
 	sources := newFakeSources(sourceJob(h, "scripts/items.sh"))
 	h.sup.Sources = sources
-	baseline := h.sup.BaseEnv
+	entered, cancelled := make(chan struct{}), make(chan struct{})
 	h.sup.BaseEnv = func(ctx context.Context) ([]string, error) {
-		sources.setJobs()
-		return baseline(ctx)
+		close(entered)
+		<-ctx.Done()
+		close(cancelled)
+		return nil, ctx.Err()
 	}
 	h.start()
-	h.awaitCompletion(1, 5*time.Second)
+	awaitBarrier(t, entered)
+	sources.setJobs()
+	h.nudge()
+	awaitBarrier(t, cancelled)
 	h.stop()
 	if sources.nextID != 0 {
 		t.Fatal("claimed a source using a binding read before shell setup")
+	}
+}
+
+func awaitBarrier(t *testing.T, signal <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-signal:
+	case <-time.After(5 * time.Second):
+		t.Fatal("supervisor did not reach barrier")
 	}
 }
 
@@ -391,7 +407,7 @@ func TestSupervisorShutdownPreservesSourceLogBeforeFirstObservation(t *testing.T
 	}
 }
 
-func TestSupervisorSourceSetupOwnsClaimThroughHandoff(t *testing.T) {
+func TestSupervisorSourcePreparationLeavesNoClaimOnHandoff(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	sources := newFakeSources(sourceJob(h, "scripts/items.sh"))
@@ -426,6 +442,47 @@ func TestSupervisorSourceSetupOwnsClaimThroughHandoff(t *testing.T) {
 	default:
 		t.Fatal("setup still active after handoff")
 	}
+	if sources.nextID != 0 || len(sources.interrupted)+len(sources.done)+len(sources.pids) != 0 {
+		t.Fatal("blocked preparation claimed a source")
+	}
+}
+
+// FilePath runs after the source claim and before the recorder takes ownership.
+type blockingImageFiles struct {
+	ImageFiles
+	entered, release chan struct{}
+}
+
+func (b blockingImageFiles) FilePath(name, digest, rel string) (string, error) {
+	close(b.entered)
+	<-b.release
+	return b.ImageFiles.FilePath(name, digest, rel)
+}
+
+func TestSupervisorSourceSetupOwnsClaimThroughHandoff(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sources := newFakeSources(sourceJob(h, "scripts/items.sh"))
+	h.sup.Sources = sources
+	files := blockingImageFiles{h.sup.Images, make(chan struct{}), make(chan struct{})}
+	h.sup.Images = files
+	h.startWithReason(workflowHandoff)
+	release := sync.OnceFunc(func() { close(files.release) })
+	t.Cleanup(release)
+	awaitBarrier(t, files.entered)
+	h.jobs.mu.Lock()
+	before := h.jobs.cancelCalls
+	h.jobs.mu.Unlock()
+	if !testutil.WaitFor(2*time.Second, func() bool {
+		h.jobs.mu.Lock()
+		defer h.jobs.mu.Unlock()
+		return h.jobs.cancelCalls >= before+2
+	}) {
+		t.Fatal("worker stopped observing")
+	}
+	h.cancel()
+	release()
+	h.stop()
 	if sources.nextID != 1 || len(sources.interrupted)+len(sources.done)+len(sources.pids) != 0 {
 		t.Fatal("claim observed as lost or launched after cancellation")
 	}
@@ -534,5 +591,227 @@ func TestSupervisorStartupFailureSurvivesHandoff(t *testing.T) {
 	h.stop()
 	if done.Verdict != recorded.Kind || done.Message != recorded.Message || done.FinishedAt != recorded.FinishedAt || len(h.jobs.interrupted) != 0 || len(h.jobs.pids) != 0 {
 		t.Fatalf("startup failure changed after handoff: %+v", done)
+	}
+}
+
+func TestSupervisorDefersUnavailablePreparationUntilNextPoll(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"agent", "queue", "watch", "source"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			var jobs []tasks.RunJob
+			if mode != "source" {
+				job := checkJob(1, "DEV-1", "scripts/pass.sh")
+				switch mode {
+				case "agent":
+					job.Run.RunAs, job.Holder = "agent", "worker"
+				case "watch":
+					job = spacedWatch(1, "DEV-1", "scripts/quiet.sh", time.Hour)
+				}
+				jobs = append(jobs, job)
+			}
+			h := newHarness(t, jobs...)
+			sources := newFakeSources()
+			if mode == "source" {
+				sources.setJobs(sourceJob(h, "scripts/items.sh"))
+				h.sup.Sources = sources
+			}
+			// Advance the clock only after several nudges and poll passes.
+			now := time.Now()
+			var ticks, calls atomic.Int32
+			processed := make(chan struct{})
+			h.sup.Clock = func() time.Time { return now.Add(time.Duration(ticks.Load()) * h.sup.Interval) }
+			baseline := h.sup.BaseEnv
+			h.sup.BaseEnv = func(ctx context.Context) ([]string, error) {
+				if calls.Add(1) == 1 {
+					context.AfterFunc(ctx, func() { close(processed) })
+					return nil, errors.New("temporary unavailability")
+				}
+				return baseline(ctx)
+			}
+			h.sup.AgentRuntime = func(ctx context.Context, _ string) (string, []string, error) {
+				env, err := h.sup.BaseEnv(ctx)
+				return h.base, env, err
+			}
+			h.start()
+			awaitBarrier(t, processed)
+			h.jobs.mu.Lock()
+			before := h.jobs.cancelCalls
+			h.jobs.mu.Unlock()
+			if !testutil.WaitFor(3*time.Second, func() bool {
+				h.nudge()
+				h.jobs.mu.Lock()
+				defer h.jobs.mu.Unlock()
+				return h.jobs.cancelCalls >= before+3
+			}) {
+				t.Fatal("worker stopped observing")
+			}
+			_, claimed := h.jobs.claimTime(1)
+			sources.mu.Lock()
+			started := sources.nextID
+			sources.mu.Unlock()
+			if calls.Load() != 1 || claimed || started != 0 {
+				t.Fatal("transient lookup claimed work or bypassed retry interval")
+			}
+			ticks.Store(1)
+			h.nudge()
+			switch mode {
+			case "source":
+				if sources.await(t, 1).Verdict != tasks.VerdictItems {
+					t.Fatal("source retry failed")
+				}
+			case "watch":
+				if h.awaitCompletion(1, 5*time.Second).Verdict != tasks.VerdictQuiet {
+					t.Fatal("watch retry failed")
+				}
+			default:
+				if h.awaitCompletion(1, 5*time.Second).Verdict != tasks.VerdictPass {
+					t.Fatal("check retry failed")
+				}
+			}
+			h.stop()
+			if calls.Load() != 2 {
+				t.Fatalf("environment calls %d, want 2", calls.Load())
+			}
+		})
+	}
+}
+
+func TestSupervisorSlowRetriesYieldOneSlot(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"checks", "watches", "sources", "mixed"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			var jobs []tasks.RunJob
+			switch mode {
+			case "checks", "mixed":
+				jobs = append(jobs, checkJob(1, "DEV-1", "scripts/pass.sh"), checkJob(2, "DEV-2", "scripts/pass.sh"))
+				if mode == "checks" {
+					jobs = append(jobs, checkJob(3, "DEV-3", "scripts/pass.sh"))
+				}
+			case "watches":
+				jobs = append(jobs, watchJob(1, "DEV-1", "scripts/quiet.sh"), watchJob(2, "DEV-2", "scripts/quiet.sh"), watchJob(3, "DEV-3", "scripts/quiet.sh"))
+			}
+			h := newHarness(t, jobs...)
+			sources := newFakeSources()
+			if mode == "sources" || mode == "mixed" {
+				next := sourceJob(h, "scripts/items.sh")
+				next.Queue = "NEXT"
+				sources.setJobs(next)
+				if mode == "sources" {
+					a, b := next, next
+					a.Queue, b.Queue = "ONE", "TWO"
+					sources.setJobs(a, b, next)
+				}
+				h.sup.Sources = sources
+			}
+			h.sup.Parallel = 1
+			baseline := h.sup.BaseEnv
+			now := time.Now()
+			var calls atomic.Int32
+			h.sup.Clock = func() time.Time { return now.Add(time.Duration(calls.Load()) * 2 * h.sup.Interval) }
+			h.sup.BaseEnv = func(ctx context.Context) ([]string, error) {
+				// Each read takes longer than the previous job's retry interval.
+				switch calls.Add(1) {
+				case 1, 2:
+					return nil, context.DeadlineExceeded
+				case 3:
+					return baseline(ctx)
+				default:
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+			}
+			h.start()
+			if h.sup.Sources != nil {
+				done := sources.await(t, 1)
+				if len(done.Items) != 1 || done.Items[0].Description != "NEXT" {
+					t.Fatal("slow retries starved the fresh source")
+				}
+			} else {
+				select {
+				case id := <-h.jobs.completed:
+					if id != 3 {
+						t.Fatalf("retried job %d before a fresh job", id)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("fresh script starved")
+				}
+			}
+			h.stop()
+		})
+	}
+}
+
+func TestSupervisorObservesAndDispatchesWhileCheckPrepares(t *testing.T) {
+	t.Parallel()
+	a := checkJob(1, "DEV-1", "scripts/pass.sh")
+	a.Holder, a.Run.RunAs = "worker", "agent"
+	h := newHarness(t, a, checkJob(2, "DEV-2", "scripts/pass.sh"))
+	h.sup.Parallel = 3
+	id := workflowIdentity{Kind: tasks.RunKindWatch, ID: 3, TaskKey: "DEV-3", StartedAt: recordStart}
+	state := holdWorkflow(t, h.base, id)
+	h.jobs.running = []tasks.ScriptRun{{Kind: id.Kind, ID: id.ID, TaskKey: id.TaskKey, StartedAt: id.StartedAt}}
+	entered, cancelled := make(chan struct{}), make(chan struct{})
+	h.sup.AgentRuntime = func(ctx context.Context, _ string) (string, []string, error) {
+		close(entered)
+		<-ctx.Done()
+		close(cancelled)
+		return "", nil, ctx.Err()
+	}
+	h.start()
+	awaitBarrier(t, entered)
+	sealWorkflow(t, state, id.Kind, workflowCompletion{Verdict: Verdict{Kind: tasks.VerdictQuiet}, ExitCode: new(111), FinishedAt: time.Now()})
+	h.nudge()
+	h.awaitCompletion(3, 5*time.Second)
+	h.awaitCompletion(2, 5*time.Second)
+	h.jobs.mu.Lock()
+	replacement := h.jobs.jobs[0]
+	replacement.Run.ID = 4
+	replacement.Run.RunAs, replacement.Holder = "queue", ""
+	h.jobs.jobs = []tasks.RunJob{replacement}
+	h.jobs.mu.Unlock()
+	h.nudge()
+	awaitBarrier(t, cancelled)
+	h.awaitCompletion(4, 5*time.Second)
+	h.stop()
+	if _, claimed := h.jobs.claimTime(1); claimed {
+		t.Fatal("claimed replaced job")
+	}
+}
+
+func TestSupervisorDiscardsPreparationAfterDigestChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	current := sourceJob(h, "scripts/items.sh")
+	old := current
+	old.WorkflowDigest = "old"
+	sources := newFakeSources(old)
+	h.sup.Sources = sources
+	h.sup.Parallel = 1
+	entered := make(chan struct{})
+	var calls atomic.Int32
+	baseline := h.sup.BaseEnv
+	h.sup.BaseEnv = func(ctx context.Context) ([]string, error) {
+		switch calls.Add(1) {
+		case 1:
+			close(entered)
+			<-ctx.Done()
+			return nil, nil // A late result must not apply to the new binding.
+		case 2:
+			rotated := current
+			rotated.QueueSecrets = map[string]string{"LONG_SECRET": "rotated-test-value"}
+			sources.setJobs(rotated)
+		}
+		return baseline(ctx)
+	}
+	h.start()
+	awaitBarrier(t, entered)
+	sources.setJobs(current)
+	h.nudge()
+	done := sources.await(t, 1)
+	h.stop()
+	if calls.Load() != 2 || sources.nextID != 1 || len(done.Items) != 1 || done.Items[0].Title != "t [redacted]" {
+		t.Fatal("stale claim, duplicate preparation, or inconsistent redaction")
 	}
 }

@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -87,6 +88,9 @@ type worker struct {
 	log          *slog.Logger
 	clock        func() time.Time
 	parallel     int
+	interval     time.Duration
+	preparing    map[preparationKey]*preparation
+	retry        map[preparationKey]time.Time
 	finished     chan struct{}
 	wg           sync.WaitGroup
 	runs         map[workflowIdentity]*observedRun
@@ -99,6 +103,7 @@ type worker struct {
 // handoff the next worker takes over by reading the same running rows.
 func (s *Supervisor) Run(ctx context.Context) {
 	w := &worker{s: s, log: s.Log, clock: s.Clock, parallel: s.Parallel,
+		preparing: make(map[preparationKey]*preparation), retry: make(map[preparationKey]time.Time),
 		finished: make(chan struct{}, 1), runs: make(map[workflowIdentity]*observedRun),
 		quietDirs: map[string][]string{}, watchStarted: map[string]time.Time{}}
 	if w.log == nil {
@@ -110,12 +115,12 @@ func (s *Supervisor) Run(ctx context.Context) {
 	if w.parallel <= 0 {
 		w.parallel = DefaultParallel
 	}
-	interval := s.Interval
-	if interval <= 0 {
-		interval = DefaultInterval
+	w.interval = s.Interval
+	if w.interval <= 0 {
+		w.interval = DefaultInterval
 	}
 	defer w.shutdown(ctx)
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 	wake := s.Wake
 	for ctx.Err() == nil {
@@ -123,7 +128,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 		var prompt <-chan time.Time
 		// Publish a fresh PID without waiting a whole scheduling interval.
 		for _, run := range w.runs {
-			if run.done == nil && run.pid == 0 && run.setup == nil && time.Since(run.tracked) < interval {
+			if run.done == nil && run.pid == 0 && run.setup == nil && time.Since(run.tracked) < w.interval {
 				prompt = time.After(orphanPoll)
 				break
 			}
@@ -162,14 +167,25 @@ func (w *worker) pass(ctx context.Context) {
 			ready = false
 		}
 	}
+	var jobs []candidate
 	if ready && ctx.Err() == nil {
-		w.passScripts(ctx)
+		w.claimPrepared(ctx)
+		jobs = w.passScripts(ctx)
 	}
-	w.passSources(ctx, ready)
+	sources := w.passSources(ctx)
+	if ready {
+		w.schedule(ctx, append(jobs, sources...))
+	}
 }
 
 // A released run holds only its task or source until persistence succeeds.
 func (w *worker) load() (all, nonCheck int) {
+	for key := range w.preparing {
+		all++
+		if key.kind != tasks.RunKindCheck {
+			nonCheck++
+		}
+	}
 	for _, run := range w.runs {
 		if run.done != nil {
 			continue
@@ -182,66 +198,77 @@ func (w *worker) load() (all, nonCheck int) {
 	return all, nonCheck
 }
 
-func (w *worker) passScripts(ctx context.Context) {
+func (w *worker) passScripts(ctx context.Context) []candidate {
 	if _, err := w.s.Jobs.ScheduleDueWatches(ctx, w.clock()); err != nil && ctx.Err() == nil {
 		w.log.Error("schedule workflow watch runs", "err", err)
 	}
-	if all, _ := w.load(); all >= w.parallel {
-		return
+	if all, _ := w.load(); all >= w.parallel && !w.preparingScripts() {
+		return nil
 	}
 	jobs, err := w.s.Jobs.PendingRunJobs(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Error("list pending workflow script runs", "err", err)
 		}
-		return
+		return nil
 	}
-	// A check holds up an agent waiting for its request; a watch can wait.
-	sort.SliceStable(jobs, func(i, j int) bool {
-		return jobs[i].Run.Kind == tasks.RunKindCheck && jobs[j].Run.Kind != tasks.RunKindCheck
-	})
+	pending := make([]candidate, 0, len(jobs))
 	for _, job := range jobs {
-		if ctx.Err() != nil {
-			return
-		}
-		all, nonCheck := w.load()
-		if all >= w.parallel {
-			return
-		}
-		if job.Run.Kind != tasks.RunKindCheck && w.parallel > 1 && nonCheck >= w.parallel-1 {
-			continue
-		}
-		if !w.busy(job) {
-			w.start(ctx, job)
-		}
+		pending = append(pending, candidate{key: scriptKey(job), watchSpacing: job.WatchSpacing, prepare: func(ctx context.Context) claim {
+			return w.scriptClaim(ctx, job)
+		}})
 	}
+	w.reconcilePreparations(pending, false)
+	return pending
 }
 
-func (w *worker) busy(job tasks.RunJob) bool {
+func (w *worker) preparingScripts() bool {
+	for key := range w.preparing {
+		if key.kind != tasks.RunKindSource {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *worker) busy(job candidate) bool {
+	if job.key.kind == tasks.RunKindSource {
+		return w.sourceBusy(job.key.source)
+	}
+	for key := range w.preparing {
+		if key.task == job.key.task || (job.key.kind == tasks.RunKindWatch && key.kind == tasks.RunKindWatch && key.workflow == job.key.workflow) {
+			return true
+		}
+	}
 	for _, run := range w.runs {
-		if run.TaskKey == job.Run.TaskKey {
+		if run.TaskKey == job.key.task {
 			return true
 		}
-		if job.Run.Kind == tasks.RunKindWatch && run.Kind == tasks.RunKindWatch && run.done == nil &&
-			(run.workflow == job.WorkflowName || run.workflow == "") {
+		if job.key.kind == tasks.RunKindWatch && run.Kind == tasks.RunKindWatch && run.done == nil &&
+			(run.workflow == job.key.workflow || run.workflow == "") {
 			return true
 		}
 	}
-	last, ok := w.watchStarted[job.WorkflowName]
-	return job.Run.Kind == tasks.RunKindWatch && ok && w.clock().Sub(last) < job.WatchSpacing
+	last, ok := w.watchStarted[job.key.workflow]
+	return job.key.kind == tasks.RunKindWatch && ok && w.clock().Sub(last) < job.watchSpacing
 }
 
-// start claims one job and executes it in the background. A job that cannot
-// be prepared is claimed with no log path and completed in the background as a
-// failure without running anything.
-func (w *worker) start(ctx context.Context, job tasks.RunJob) {
-	id := job.Run.ID
-	spec, reason := w.prepare(ctx, job)
-	if ctx.Err() != nil {
-		return
+func (w *worker) scriptClaim(ctx context.Context, job tasks.RunJob) claim {
+	spec, err := w.prepare(ctx, job)
+	if errors.Is(err, errEnvironmentUnavailable) {
+		return nil
 	}
-	logPath := ""
-	if reason == "" {
+	return func(ctx context.Context) bool { return w.start(ctx, job, spec, err) }
+}
+
+// A confirmed setup failure is claimed without a log path. The launch
+// worker records the failure without starting a process.
+func (w *worker) start(ctx context.Context, job tasks.RunJob, spec Spec, failure error) bool {
+	id := job.Run.ID
+	var logPath, reason string
+	if failure != nil {
+		reason = failure.Error()
+	} else {
 		logPath = filepath.Join(spec.RunDir, "run.log")
 	}
 	started := w.clock()
@@ -250,15 +277,16 @@ func (w *worker) start(ctx context.Context, job tasks.RunJob) {
 		if ctx.Err() == nil {
 			w.log.Error("claim workflow script run", "run_id", id, "task", job.Run.TaskKey, "err", err)
 		}
-		return
+		return false
 	}
 	if !claimed {
-		return
+		return false
 	}
 
 	identity := workflowIdentity{Kind: job.Run.Kind, ID: id, TaskKey: job.Run.TaskKey, StartedAt: modkit.FormatTime(started)}
 	run := w.track(identity, job.WorkflowName, nil)
-	w.launch(ctx, run, job.QueueSecrets, func(context.Context) (Spec, string) { return spec, reason })
+	w.launch(ctx, run, job.QueueSecrets, func() (Spec, string) { return spec, reason })
+	return true
 }
 
 func (w *worker) finish(ctx context.Context, id int64, done workflowCompletion, logPath string) error {
@@ -314,24 +342,24 @@ func (w *worker) notify() {
 	}
 }
 
-// prepare builds the Spec of a job without touching the file system. A
-// non-empty reason says why the job cannot run; it names no environment value.
-func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, string) {
+// prepare builds the Spec of a job without touching the file system. It
+// reports temporary environment failures separately from failed launches.
+func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, error) {
 	run := job.Run
 	key := run.TaskKey
 	if !tasks.IsTaskDirKey(key) {
-		return Spec{}, fmt.Sprintf("task key %q is not a valid directory name", key)
+		return Spec{}, fmt.Errorf("task key %q is not a valid directory name", key)
 	}
 	base, err := filepath.Abs(w.s.BaseDir)
 	if err != nil {
-		return Spec{}, fmt.Sprintf("cannot resolve the base directory: %v", err)
+		return Spec{}, fmt.Errorf("cannot resolve the base directory: %v", err)
 	}
 	if w.s.Images == nil {
-		return Spec{}, "no workflow image store is configured"
+		return Spec{}, errors.New("no workflow image store is configured")
 	}
 	scriptPath, err := w.s.Images.FilePath(job.WorkflowName, job.WorkflowDigest, run.Script)
 	if err != nil {
-		return Spec{}, fmt.Sprintf("script %s of workflow %s %s is not usable: %v",
+		return Spec{}, fmt.Errorf("script %s of workflow %s %s is not usable: %v",
 			run.Script, job.WorkflowName, job.WorkflowVersion, err)
 	}
 	taskRoot := filepath.Join(base, "tasks", key)
@@ -344,20 +372,20 @@ func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, string) {
 	agentMode := run.Kind == tasks.RunKindCheck && run.RunAs == workflowfile.RunAsAgent
 	if agentMode {
 		if job.Holder == "" {
-			return Spec{}, fmt.Sprintf("check %s runs as the agent, but the task has no agent holder", run.Script)
+			return Spec{}, fmt.Errorf("check %s runs as the agent, but the task has no agent holder", run.Script)
 		}
 		if w.s.AgentRuntime == nil {
-			return Spec{}, fmt.Sprintf("check %s runs as agent %s, but no agent runtime is configured", run.Script, job.Holder)
+			return Spec{}, fmt.Errorf("check %s runs as agent %s, but no agent runtime is configured", run.Script, job.Holder)
 		}
 		cwd, baseline, err = w.s.AgentRuntime(ctx, job.Holder)
 		if err != nil {
-			return Spec{}, fmt.Sprintf("cannot prepare the runtime of agent %s for check %s: %v", job.Holder, run.Script, err)
+			return Spec{}, fmt.Errorf("cannot prepare the runtime of agent %s for check %s: %w", job.Holder, run.Script, environmentError(err))
 		}
 	} else {
 		cwd = stateDir
 		if w.s.BaseEnv != nil {
 			if baseline, err = w.s.BaseEnv(ctx); err != nil {
-				return Spec{}, fmt.Sprintf("cannot prepare the environment of check %s: %v", run.Script, err)
+				return Spec{}, fmt.Errorf("cannot prepare the environment of check %s: %w", run.Script, environmentError(err))
 			}
 		}
 	}
@@ -388,7 +416,7 @@ func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, string) {
 		BaseDir: base, RunID: strconv.FormatInt(run.ID, 10), Kind: run.Kind, ScriptPath: scriptPath, Cwd: cwd, Env: env,
 		Timeout: job.Timeout, RunDir: runDir, TaskDir: stateDir, Snapshot: job.Snapshot,
 		Declared: Declared{Outcomes: job.Outcomes, Artifacts: job.Artifacts},
-	}, ""
+	}, nil
 }
 
 // mergeEnv joins environment lists so that a later value replaces an earlier

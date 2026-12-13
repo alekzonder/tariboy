@@ -59,12 +59,13 @@ func (f *fakeSources) StartSourceRun(_ context.Context, job tasks.SourceJob, _ t
 	defer f.mu.Unlock()
 	f.early = f.early || !f.listed
 	for i := range f.jobs {
-		if f.jobs[i].Key() == job.Key() {
+		if current := f.jobs[i]; current.Due && current.Key() == job.Key() && current.WorkflowDigest == job.WorkflowDigest && current.Script == job.Script {
 			f.jobs[i].Due = false
+			f.nextID++
+			return f.nextID, nil
 		}
 	}
-	f.nextID++
-	return f.nextID, nil
+	return 0, errors.New("source no longer due")
 }
 
 func (f *fakeSources) SetSourceRunPID(_ context.Context, id int64, pid int, logPath string) error {
