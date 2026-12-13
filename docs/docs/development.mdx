@@ -691,6 +691,16 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   Pass the startup context for the first tag sweep and cleanup, the
   operation context for builds and the request context for imports.
   `StartWorkers` in `runtime_workers.go` adds the workers to the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
+- **Private Goal recovery tests.** Use `newPrivateFixture` with
+  `recoveryCore` and `recoveryRuntime` in `goal_recovery_socket_test.go`.
+  Keep the SDK lock until the private database closes. Verify the
+  installation and reconcile pool references before composing the
+  runtime around `db.goals` and the strict client. Run the independent
+  customer follower before testing publication. The fixture alone adds
+  the reference grant and lifecycle subscriptions. The daemon continues
+  to register embedded Tasks. See [Private Goal recovery](/docs/architecture/modules#private-goal-recovery).
+  Run `go test -race -p 1 -count=3 ./internal/modules/tasks/... -run 'PrivateGoal|GoalOwner|GoalConfig|GoalRecovery|IterationRecovery'`
+  for ownership, cursor, admission and crash coverage.
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   Only the embedded CLI registration applies `DecorateWorkflowCLI` for

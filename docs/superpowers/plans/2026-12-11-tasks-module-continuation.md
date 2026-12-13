@@ -268,16 +268,20 @@ registration.
 7. [Clean start](2026-12-13-tasks-module-clean-start.md) removed the Tasks
    importer. Isolated tests check the initial schema, all eight triggers,
    default queue creation and pool reference reconciliation across restarts.
+8. [Goal restart](2026-12-13-tasks-module-goal-restart.md) protects the
+   private fixture's selections, workflow assignments and delivery against
+   agent replacement. The reader preserves exact sequence numbers, applies
+   retained toggles once and saves completion IDs across restarts. Tests
+   cover admission, crash recovery and shutdown with two stores. Both
+   daemon startup modes still use embedded Tasks.
 
 #### Remaining work
 
-1. **Goal state and current archives.** Follow the [Goal restart plan](2026-12-13-tasks-module-goal-restart.md).
-   Keep accurate event positions and
-   preserve a selection through ordinary restart and event retention.
-   Protect assignment, delivery and projection from delayed operations on
-   a replaced agent. A running iteration in a current archive can retain
-   its ID, so a previous worker must never finish it after a forced restore.
-   Preserve explicit archive operations for data created on this version.
+1. **Current archives.** Preserve explicit archive operations for data
+   created on this version. Guard destination writes and prevent previous
+   workers from finishing an iteration after a forced restore, even when
+   the restored iteration retains its ID. A later event sequence alone
+   cannot establish worker ownership.
 2. **Process startup.** Register the provider before cleanup. Verify the
    shipped executable, attach permissions and data roots, initialize the
    configured customer, and reconcile addresses, limits, events and
@@ -322,6 +326,7 @@ Expected boundary **0 / 0 / 0**.
 | PR 7.6.3a (measured) | 0 | 1 | 0 |
 | PR 7.6.3b (measured) | 0 | 1 | 0 |
 | Clean start (measured) | 0 | 1 | 0 |
+| PR 7.6.3c (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

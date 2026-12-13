@@ -287,6 +287,21 @@ A letter stored dead because the inbox is full counts as sent. Tasks
 commits the delivery timestamp before requesting the audit. If that
 commit fails, the letter can exist without an audit entry.
 
+In the [private Tasks fixture](/docs/architecture/modules#private-goal-recovery),
+replay queues sequenced iteration closes locally. Only a matching lifetime
+can suppress notices still awaiting publication. After recovery and
+customer adoption, the publisher sends due notifications and runs due
+closes before the first Goal send. A successful delayed close wakes
+the reconciler again.
+
+Private Goal scans use the saved completion ID ahead of terminal history.
+Cooldowns, lost replies and transient errors leave the completion pending.
+A matching delivery or an ineligible Goal retires it. If the exact key
+already names a matching letter, the reconciler can restore its original
+creation time without moving the delivery timestamp backwards or issuing
+another audit. A retry for a different failed iteration keeps its own
+key and leaves the pending completion intact.
+
 ### Task notifications
 
 Task notifications are letters, and the task stays the source of truth:

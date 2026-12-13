@@ -1340,6 +1340,27 @@ attempts in total. Only a confirmed version conflict permits this retry.
 A lost reply invalidates the cached version. A late reply cannot replace
 a newer confirmation.
 
+#### Private Goal recovery
+
+The authenticated two-database tests also run Goal recovery. The daemon
+continues to use embedded Tasks in both startup modes. The fixture starts
+the customer follower independently after verifying the installation and
+reconciling pool references. It reads the full registry, including stopped
+agents, before and after scanning the retained Goal changes. A different
+registry restarts the scan. A missing or contradictory reply keeps service
+blocked. Only this reconciliation can replace or retire a local
+[Goal owner](/docs/architecture/state-model#agent-lifetimes).
+
+Startup, an expired cursor, a lifetime mismatch, a periodic check and
+the fixture's create and remove subscriptions all trigger reconciliation.
+Each pass invalidates work prepared before it, even when the owner and
+cursor stay the same. Ordinary event saves leave admission unchanged.
+The reader [replays retained events](/docs/architecture/iteration-loop#the-end-of-an-iteration)
+through an explicit empty page and waits for customer adoption before
+allowing preparation, preview, selection, assignment, projection repair
+or mail publication. The publisher then gets its first pass through due
+closes before [Goal delivery](/docs/architecture/messaging#goal-delivery).
+
 ### Goal redelivery audit
 
 Embedded Tasks calls `POST agents/{name}/audit/redelivery` once after it
