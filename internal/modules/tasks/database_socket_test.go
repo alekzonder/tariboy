@@ -133,7 +133,8 @@ func (a privateFixtureAgents) ListAgents() ([]modproto.AgentView, error) {
 func (h *privateFixture) apiConfig() moduleapi.Config {
 	return moduleapi.Config{
 		Tokens: h.tokens, References: h.refs, Events: modevents.New(h.core),
-		Agents: privateFixtureAgents{moduleapi.NewStoreReader(agent.NewStore(h.core), agentgroups.NewStore(h.core, time.Now)), h},
+		RestoreRevision: h.refs.RestoreRevision,
+		Agents:          privateFixtureAgents{moduleapi.NewStoreReader(agent.NewStore(h.core), agentgroups.NewStore(h.core, time.Now)), h},
 	}
 }
 

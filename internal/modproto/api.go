@@ -294,6 +294,8 @@ type AgentView struct {
 	LastGoalDeliveryAt string `json:"last_goal_delivery_at"`
 	// GoalConfigRevision changes whenever Goal is enabled or disabled.
 	GoalConfigRevision uint64 `json:"goal_config_revision"`
+	// RestoreRevision is the initial Goal revision during an active restore.
+	RestoreRevision *uint64 `json:"restore_revision,omitempty"`
 	// PolicyHalted reports an error-reason halt only.
 	PolicyHalted bool `json:"policy_halted"`
 	// Halted reports either an error-reason or an idle-limit halt.

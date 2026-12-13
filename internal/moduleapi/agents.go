@@ -25,6 +25,11 @@ func (a *API) listAgents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 	if views == nil {
 		views = []modproto.AgentView{}
 	}
+	if a.cfg.RestoreRevision != nil {
+		for i, view := range views {
+			views[i].RestoreRevision = a.cfg.RestoreRevision(view.Name, view.Incarnation)
+		}
+	}
 	api.WriteOK(w, views)
 }
 
@@ -43,6 +48,9 @@ func (a *API) getAgent(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	if !ok {
 		api.WriteErr(w, http.StatusNotFound, "not_found", "agent "+name+" does not exist")
 		return
+	}
+	if a.cfg.RestoreRevision != nil {
+		view.RestoreRevision = a.cfg.RestoreRevision(view.Name, view.Incarnation)
 	}
 	api.WriteOK(w, view)
 }

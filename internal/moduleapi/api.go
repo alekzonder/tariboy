@@ -59,6 +59,8 @@ type Config struct {
 	Mail   Sender
 	// Removing reads the host's destructive-operation marker under the mail writer.
 	Removing func(name string) bool
+	// RestoreRevision looks up the active restore for a committed agent view.
+	RestoreRevision func(name, incarnation string) *uint64
 	// Addresses serves the mail/addresses and mail/position routes; the
 	// daemon fills it with the mail service, as Mail.
 	Addresses       Addresses

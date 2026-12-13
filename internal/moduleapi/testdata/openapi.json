@@ -335,6 +335,9 @@
           },
           "policy_halted": {
             "type": "boolean"
+          },
+          "restore_revision": {
+            "type": "integer"
           }
         },
         "required": [

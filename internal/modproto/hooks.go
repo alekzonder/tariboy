@@ -32,6 +32,8 @@ type ImportRequest struct {
 	Data json.RawMessage `json:"data,omitempty"`
 	// LegacyTables are rows of the daemon's legacy tables for this agent.
 	LegacyTables map[string][]map[string]any `json:"legacy_tables,omitempty"`
+	// Incarnation identifies the restored lifetime for the Goal provider.
+	Incarnation string `json:"incarnation,omitempty"`
 }
 
 // SnapshotRequest is the body of the data.snapshot hook.

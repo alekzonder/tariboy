@@ -23,11 +23,17 @@ type AgentReferences struct {
 	st *Store
 
 	mu       sync.Mutex
-	removing map[string]chan struct{}
+	removing map[string]*removalMarker
+}
+
+type removalMarker struct {
+	done        chan struct{}
+	incarnation string
+	revision    uint64
 }
 
 func NewAgentReferences(st *Store) *AgentReferences {
-	return &AgentReferences{st: st, removing: make(map[string]chan struct{})}
+	return &AgentReferences{st: st, removing: make(map[string]*removalMarker)}
 }
 
 // BeginRemoval serializes destructive operations for name. The caller defers
@@ -39,15 +45,15 @@ func (r *AgentReferences) BeginRemoval(ctx context.Context, name string) (func()
 			r.mu.Unlock()
 			return nil, err
 		}
-		done := r.removing[name]
-		if done == nil {
-			done = make(chan struct{})
-			r.removing[name] = done
+		marker := r.removing[name]
+		if marker == nil {
+			marker = &removalMarker{done: make(chan struct{})}
+			r.removing[name] = marker
 			r.mu.Unlock()
 			return sync.OnceFunc(func() {
 				r.mu.Lock()
 				delete(r.removing, name)
-				close(done)
+				close(marker.done)
 				r.mu.Unlock()
 			}), nil
 		}
@@ -55,9 +61,35 @@ func (r *AgentReferences) BeginRemoval(ctx context.Context, name string) (func()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-done:
+		case <-marker.done:
 		}
 	}
+}
+
+// BindRestore records the destination while the caller owns BeginRemoval.
+// The new incarnation becomes visible to registry readers only at commit.
+func (r *AgentReferences) BindRestore(name, incarnation string, revision uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	marker := r.removing[name]
+	if marker == nil || marker.incarnation != "" || !modproto.ValidAgentIncarnation(incarnation) {
+		return errors.New("invalid agent restore reservation")
+	}
+	marker.incarnation, marker.revision = incarnation, revision
+	return nil
+}
+
+// RestoreRevision returns the initial Goal revision only for a registry
+// row created by this restore. An ordinary removal has no incarnation.
+func (r *AgentReferences) RestoreRevision(name, incarnation string) *uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	marker := r.removing[name]
+	if marker == nil || incarnation == "" || marker.incarnation != incarnation {
+		return nil
+	}
+	revision := marker.revision
+	return &revision
 }
 
 // Removing never waits for a removal's hooks, which may themselves be
