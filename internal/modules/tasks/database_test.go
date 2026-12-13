@@ -41,6 +41,13 @@ func TestDatabasePrivateModes(t *testing.T) {
 				t.Errorf("%s mode = %v, want 0600", info.Name(), info.Mode())
 			}
 		}
+		snapshot, err := db.snapshot(t.Context(), privateDatabaseDir(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Lstat(snapshot); err != nil || info.Mode() != 0o600 {
+			t.Fatalf("snapshot = %v, %v, want mode 0600", info, err)
+		}
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}

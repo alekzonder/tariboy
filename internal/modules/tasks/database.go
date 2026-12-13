@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -20,6 +21,10 @@ type database struct {
 	writer, reader *sql.DB
 	path           string
 	file           os.FileInfo
+
+	mu        sync.Mutex // serializes snapshot admission with shutdown
+	closed    bool
+	snapshots sync.WaitGroup
 }
 
 //go:embed migrations/*.sql
@@ -70,6 +75,10 @@ func openDatabaseWithMigrations(workdir string, migrations fs.FS) (*database, er
 }
 
 func (db *database) Close() error {
+	db.mu.Lock()
+	db.closed = true
+	db.mu.Unlock()
+	db.snapshots.Wait()
 	return errors.Join(db.reader.Close(), db.writer.Close())
 }
 
@@ -95,7 +104,7 @@ func checkPrivateDirectory(path string) error {
 
 // SQLite may remove or modify existing journals as soon as it opens the
 // database. Validate all of them before opening or creating the main file.
-func prepareDatabaseFile(path string) (os.FileInfo, error) {
+func checkDatabaseFiles(path string) (os.FileInfo, error) {
 	main, err := privateDatabaseFile(path)
 	if err != nil {
 		return nil, err
@@ -109,8 +118,13 @@ func prepareDatabaseFile(path string) (os.FileInfo, error) {
 			return nil, fmt.Errorf("tasks database missing with %s present, recovery required", sidecar.Name())
 		}
 	}
-	if main != nil {
-		return main, nil
+	return main, nil
+}
+
+func prepareDatabaseFile(path string) (os.FileInfo, error) {
+	main, err := checkDatabaseFiles(path)
+	if err != nil || main != nil {
+		return main, err
 	}
 	// SQLite derives WAL and SHM permissions from the main file.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
