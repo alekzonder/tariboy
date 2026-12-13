@@ -321,6 +321,48 @@ func TestClientProjectAgentFieldIncarnation(t *testing.T) {
 	if stored.CurrentGoalTaskKey != "TASK-42" || stored.LastGoalDeliveryAt != delivered {
 		t.Fatalf("stored projection = %+v", stored)
 	}
+
+	// Recreate the same name and revision. A late write must leave both
+	// columns alone, even if it would change only the delivery time.
+	if err := as.Delete("alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := client.Agent(t.Context(), "alice")
+	if err != nil || next.Incarnation == one.Incarnation || next.GoalConfigRevision != one.GoalConfigRevision {
+		t.Fatalf("replacement = %+v, %v", next, err)
+	}
+	const (
+		field = modproto.AgentFieldCurrentGoalTaskKey
+		stamp = "2026-12-11T11:00:00.987654321Z"
+	)
+	current := modproto.AgentFieldProjectionRequest{
+		Value: "TASK-current", LastDeliveryAt: stamp,
+		GoalConfigRevision: next.GoalConfigRevision, Incarnation: next.Incarnation,
+	}
+	for _, stale := range []modproto.AgentFieldProjectionRequest{
+		req,
+		{GoalConfigRevision: one.GoalConfigRevision},
+		{Value: current.Value, LastDeliveryAt: delivered, GoalConfigRevision: one.GoalConfigRevision},
+	} {
+		want, err := client.ProjectAgentField(t.Context(), "alice", field, current)
+		if err != nil || want.Incarnation != next.Incarnation || want.CurrentGoalTaskKey != current.Value || want.LastGoalDeliveryAt != stamp {
+			t.Fatalf("current projection = %+v, %v", want, err)
+		}
+		stale.Incarnation = one.Incarnation
+		got, err := client.ProjectAgentField(t.Context(), "alice", field, stale)
+		var conflict *CoreError
+		if !errors.As(err, &conflict) || conflict.Status != http.StatusConflict || conflict.Code != "projection_conflict" ||
+			conflict.Msg != "agent alice Goal configuration changed; reload and retry" || got != (modproto.AgentView{}) {
+			t.Errorf("stale projection %+v = %+v, %v", stale, got, err)
+		}
+		after, err := client.Agent(t.Context(), "alice")
+		if err != nil || after != want {
+			t.Errorf("replacement after stale write = %+v, %v, want %+v", after, err, want)
+		}
+	}
 }
 
 func TestClientEventsAndExpiry(t *testing.T) {

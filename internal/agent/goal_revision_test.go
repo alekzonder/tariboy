@@ -189,3 +189,57 @@ func TestGoalProjectionAllowsCurrentEmptyClearAndValidatesStateAndTime(t *testin
 		t.Fatalf("missing agent = %v; want ErrNotFound", err)
 	}
 }
+
+func TestGoalProjectionRollsBackOnFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, setup string
+		missing     bool
+	}{
+		{"missing identity", `DELETE FROM agent_identities WHERE name='worker'`, true},
+		{"invalid identity after update", `CREATE TRIGGER damage_identity AFTER UPDATE ON agents BEGIN
+			UPDATE agent_identities SET incarnation='invalid' WHERE name=NEW.name;
+		END`, false},
+		{"commit rejected", `CREATE TABLE deferred_check (
+			name TEXT REFERENCES agents(name) DEFERRABLE INITIALLY DEFERRED
+		);
+		CREATE TRIGGER reject_commit AFTER UPDATE ON agents BEGIN
+			INSERT INTO deferred_check VALUES ('missing');
+		END`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := openStore(t)
+			if err := st.Create(Agent{Name: "worker"}); err != nil {
+				t.Fatal(err)
+			}
+			const field = modproto.AgentFieldCurrentGoalTaskKey
+			before, err := st.ProjectAgentField("worker", field, modproto.AgentFieldProjectionRequest{
+				Value: "TASK-current", LastDeliveryAt: goalDeliveryOne,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.db.Exec(tc.setup); err != nil {
+				t.Fatal(err)
+			}
+			got, err := st.ProjectAgentField("worker", field, modproto.AgentFieldProjectionRequest{
+				Value: "TASK-bad", LastDeliveryAt: goalDeliveryTwo,
+			})
+			if err == nil || errors.Is(err, ErrNotFound) || got != (modproto.AgentView{}) {
+				t.Fatalf("failed projection returned %+v, %v", got, err)
+			}
+			var key, stamp, id string
+			err = st.db.QueryRow(`SELECT current_goal_task_key, last_goal_delivery_at, COALESCE(incarnation, '')
+				FROM agents LEFT JOIN agent_identities USING(name) WHERE name='worker'`).Scan(&key, &stamp, &id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key != before.CurrentGoalTaskKey || stamp != before.LastGoalDeliveryAt {
+				t.Fatalf("failed projection changed pair to (%q, %q)", key, stamp)
+			}
+			if (tc.missing && id != "") || (!tc.missing && id != before.Incarnation) {
+				t.Fatalf("failed projection changed identity to %q", id)
+			}
+		})
+	}
+}

@@ -197,6 +197,9 @@
           "goal_config_revision": {
             "type": "integer"
           },
+          "incarnation": {
+            "type": "string"
+          },
           "last_delivery_at": {
             "type": "string"
           },
