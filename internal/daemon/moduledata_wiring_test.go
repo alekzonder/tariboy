@@ -24,7 +24,13 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	t.Parallel()
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
-	storetest.Seed(t, p.DB())
+	st := storetest.OpenAt(t, p.DB())
+	if _, err := st.DB.Exec("INSERT INTO agents(name,image_ref) VALUES ('bot','basic:latest')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
 	mod := writeFakeModule(t)
 	manifest := strings.Replace(fakeModuleManifest, `"hooks": ["module.stop"]`,
 		`"hooks": ["module.stop", "agent.export", "agent.import", "data.snapshot", "maintenance.nightly"],

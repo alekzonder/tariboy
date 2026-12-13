@@ -93,6 +93,14 @@ func (p *IterationEvents) registry(ctx context.Context) (map[string]modproto.Age
 	return out, nil
 }
 
+// Independent registry reads allocate separate restore revision pointers.
+func sameGoalView(a, b modproto.AgentView) bool {
+	if a.RestoreRevision != nil && b.RestoreRevision != nil && *a.RestoreRevision == *b.RestoreRevision {
+		a.RestoreRevision = b.RestoreRevision
+	}
+	return a == b
+}
+
 // No SQL handles or application locks survive the three remote reads.
 func (p *IterationEvents) prepareSweep(ctx context.Context, after int64) (goalSweep, error) {
 	var sweep goalSweep
@@ -120,7 +128,7 @@ func (p *IterationEvents) prepareSweep(ctx context.Context, after int64) (goalSw
 	if err != nil {
 		return sweep, err
 	}
-	if !maps.Equal(before, final) {
+	if !maps.EqualFunc(before, final, sameGoalView) {
 		return sweep, errGoalRecoveryRequired
 	}
 	if scanErr != nil {
@@ -238,7 +246,11 @@ func (s goalSweep) commit(ctx context.Context, store *GoalStore, now time.Time) 
 func (s goalSweep) applyOwners(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	changed := false
 	for name, b := range s.local.bindings {
-		if v, ok := s.registry[name]; ok && b.incarnation == v.Incarnation {
+		v, ok := s.registry[name]
+		if v.RestoreRevision != nil {
+			continue
+		}
+		if ok && b.incarnation == v.Incarnation {
 			if b.after != v.EventAfter || b.revision > v.GoalConfigRevision {
 				return fmt.Errorf("%w: owner %s", errIncompatibleGoalPair, name)
 			}
@@ -256,6 +268,9 @@ func (s goalSweep) applyOwners(ctx context.Context, tx *sql.Tx, now time.Time) e
 	// owner repair only missed transitions before the retained window.
 	// The local revision can already overlap it after a failed cursor save.
 	for name, v := range s.registry {
+		if v.RestoreRevision != nil {
+			continue
+		}
 		b := s.local.bindings[name]
 		baseline := s.baselines[name]
 		switch {

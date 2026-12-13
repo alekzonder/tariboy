@@ -92,6 +92,9 @@ func (w *ProjectionWorker) Sync(ctx context.Context, agent string) error {
 	if view.Name != agent || !validProjectionView(view) {
 		return errors.New("invalid agent view for Goal projection")
 	}
+	if view.RestoreRevision != nil {
+		return errGoalRestoring
+	}
 	if w.BeforeSync != nil {
 		if err := w.BeforeSync(ctx); err != nil {
 			return err

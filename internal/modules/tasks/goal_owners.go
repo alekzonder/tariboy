@@ -17,6 +17,7 @@ func NewPrivateGoalStore(db, read *sql.DB) (*GoalStore, error) {
 	return &GoalStore{db: db, read: read, private: true}, nil
 }
 
+var errGoalRestoring = errors.New("private Goal restore in progress")
 var errGoalOwnerChanged = errors.New("private Goal owner changed")
 
 // A delayed operation takes its generation before fetching any remote views.
@@ -35,6 +36,11 @@ func (s *GoalStore) captureOwner(ctx context.Context) (context.Context, error) {
 // Check the binding separately from the revision so an ordered event can
 // precede a later toggle. Missing metadata is never proof of replacement.
 func (s *GoalStore) ownerRevisionTx(ctx context.Context, tx *sql.Tx, v modproto.AgentView) (uint64, error) {
+	// Leave marked events at the cursor. An independent retry must read
+	// a fresh view instead of forcing an immediate recovery loop.
+	if v.RestoreRevision != nil {
+		return 0, errGoalRestoring
+	}
 	epoch := tasks.CapturedGoalGeneration(ctx)
 	if epoch == nil || !s.private || !modproto.ValidAgentName(v.Name) || !modproto.ValidAgentIncarnation(v.Incarnation) || v.EventAfter < 0 {
 		return 0, errGoalOwnerChanged
