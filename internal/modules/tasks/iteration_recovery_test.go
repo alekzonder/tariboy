@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,6 +47,8 @@ func TestIterationRecoveryDiscardsStaleAnswers(t *testing.T) {
 			p := r.iterationEvents
 			drain(t, p)
 			entered, release := make(chan struct{}), make(chan struct{})
+			resume := sync.OnceFunc(func() { close(release) })
+			defer resume()
 			var first atomic.Bool
 			var reads atomic.Int32
 			p.Core = recoveryEvents{strict, func(ctx context.Context, after int64, types []string, wait time.Duration) ([]modproto.Event, error) {
@@ -71,12 +74,12 @@ func TestIterationRecoveryDiscardsStaleAnswers(t *testing.T) {
 			}}
 			done := make(chan error, 1)
 			go func() { done <- p.Drain(t.Context()) }()
-			<-entered
+			awaitRecovery(t, entered)
 			h.seed(`INSERT INTO module_events(type,agent,ts,data) VALUES ('agent.changed','worker','2026-09-03T11:58:00Z','{"reason":"start"}')`)
 			drain(t, p)
 			reads.Store(0)
-			close(release)
-			if err := <-done; err != nil || p.saved != 1 || reads.Load() == 0 {
+			resume()
+			if err := awaitRecovery(t, done); err != nil || p.saved != 1 || reads.Load() == 0 {
 				t.Fatalf("saved=%d fresh=%d err=%v", p.saved, reads.Load(), err)
 			}
 		})
@@ -148,7 +151,7 @@ func TestIterationRecoveryRunAndDrain(t *testing.T) {
 		t.Fatal("Run discarded progress")
 	}
 	cancel()
-	if err := <-done; err != nil || p.saved != 1 || retry.calls.Load() != 2 {
+	if err := awaitRecovery(t, done); err != nil || p.saved != 1 || retry.calls.Load() != 2 {
 		t.Fatalf("Run=%v saved=%d loads=%d", err, p.saved, retry.calls.Load())
 	}
 }
@@ -160,6 +163,8 @@ func TestIterationRecoveryDiscardPreloadAtSameCursor(t *testing.T) {
 	drain(t, p)
 	h.seed(`INSERT INTO module_events(type,agent,ts,data) VALUES ('agent.changed','worker','2026-09-03T11:58:00Z','{"reason":"start"}')`)
 	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
 	var prepared, completed atomic.Int32
 	p.Prepare = func(ctx context.Context, e modproto.Event, gen uint64) (func() error, error) {
 		n := prepared.Add(1)
@@ -171,13 +176,13 @@ func TestIterationRecoveryDiscardPreloadAtSameCursor(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- p.Drain(t.Context()) }()
-	<-entered
+	awaitRecovery(t, entered)
 	h.seed("DELETE FROM module_events;UPDATE sqlite_sequence SET seq=0 WHERE name='module_events'")
 	if err := p.recoverGoals(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	close(release)
-	if err := <-done; err != nil || p.saved != 0 || completed.Load() != 0 {
+	resume()
+	if err := awaitRecovery(t, done); err != nil || p.saved != 0 || completed.Load() != 0 {
 		t.Errorf("saved=%d completion=%d err=%v", p.saved, completed.Load(), err)
 	}
 }
@@ -188,6 +193,8 @@ func TestIterationRecoveryWaiterAndWriters(t *testing.T) {
 	p := r.iterationEvents
 	var reads atomic.Int32
 	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
 	h.project = func(views []modproto.AgentView) ([]modproto.AgentView, error) {
 		if reads.Add(1) == 1 {
 			close(entered)
@@ -197,7 +204,7 @@ func TestIterationRecoveryWaiterAndWriters(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- p.Drain(t.Context()) }()
-	<-entered
+	awaitRecovery(t, entered)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	for _, db := range []*sql.DB{h.core.DB, h.db.writer} {
@@ -214,11 +221,11 @@ func TestIterationRecoveryWaiterAndWriters(t *testing.T) {
 		t.Error("application lock held during sweep")
 	}
 	cancel()
-	if err := <-waited; !errors.Is(err, context.Canceled) {
+	if err := awaitRecovery(t, waited); !errors.Is(err, context.Canceled) {
 		t.Errorf("waiter: %v", err)
 	}
-	close(release)
-	if err := <-done; err != nil || reads.Load() != 2 {
+	resume()
+	if err := awaitRecovery(t, done); err != nil || reads.Load() != 2 {
 		t.Fatalf("reads=%d err=%v", reads.Load(), err)
 	}
 }

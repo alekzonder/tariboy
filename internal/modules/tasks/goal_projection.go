@@ -107,6 +107,9 @@ func (w *ProjectionWorker) syncCaptured(ctx context.Context, view modproto.Agent
 	if err != nil {
 		return err
 	}
+	if err := w.Store.readiness.Check(ctx); err != nil {
+		return err
+	}
 	_, err = w.Project(ctx, view.Name, modproto.AgentFieldCurrentGoalTaskKey, modproto.AgentFieldProjectionRequest{
 		Value: state.CurrentTaskKey, LastDeliveryAt: state.LastDeliveryAt,
 		GoalConfigRevision: view.GoalConfigRevision, Incarnation: view.Incarnation,

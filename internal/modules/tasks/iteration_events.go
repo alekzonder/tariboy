@@ -141,7 +141,14 @@ func (p *IterationEvents) drain(ctx, life context.Context) error {
 	left := false
 	done := make(chan error, 1)
 	acquired := make(chan struct{})
+	life, doneDrain, err := p.registerDrain(life)
+	if err != nil {
+		return err
+	}
 	go func() {
+		if doneDrain != nil {
+			defer doneDrain()
+		}
 		err := p.drainHeld(life, acquired)
 		mu.Lock()
 		defer mu.Unlock()
@@ -244,6 +251,7 @@ func (p *IterationEvents) Run(ctx context.Context) error {
 	p.setLifetime(ctx)
 	defer p.waitIdle()
 	if p.recovery != nil {
+		defer p.joinDrains()
 		return p.runPrivate(ctx)
 	}
 	load := func() (int64, error) {
@@ -363,7 +371,7 @@ type preparedEvent struct {
 // A finish still needs a sequenced close, accounting and dispatch.
 func (p *IterationEvents) preload(ctx context.Context, e modproto.Event, generation uint64) (context.Context, preparedEvent, error) {
 	var work preparedEvent
-	captured, err := p.goals.captureOwner(ctx)
+	captured, err := p.goals.captureEvent(ctx)
 	if err != nil {
 		if e.Type != modproto.EventIterationFinished || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return ctx, work, err
@@ -417,7 +425,7 @@ func (p *IterationEvents) applyFrom(ctx context.Context, e modproto.Event, pos *
 		if pos != nil {
 			*pos = p.positionLocked()
 			if errors.Is(err, errGoalRecoveryRequired) {
-				p.recovery.ready = false
+				p.invalidateLocked()
 			}
 		}
 		p.release()
@@ -426,10 +434,8 @@ func (p *IterationEvents) applyFrom(ctx context.Context, e modproto.Event, pos *
 }
 
 // applyPreparedLocked runs End, then the prepared completion, then saves
-// the cursor and advances the generation, all under the lock. Error rules
-// by type: for iteration.finished and agent.changed a preparation or
-// completion error is logged and the cursor still advances; for
-// agent.config_changed it is returned and nothing advances.
+// the cursor and advances the generation, all under the lock. Invalid
+// transitions and unrecorded private finishes hold the cursor.
 func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Event, prepared preparedEvent) error {
 	complete, prepareErr := prepared.complete, prepared.err
 	switch e.Type {
@@ -442,14 +448,9 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
 			break
 		}
-		end.Recipient = prepared.recipient
-		if err := p.recordEnd(ctx, end); err != nil || prepared.captureErr != nil {
-			if p.goals != nil && p.goals.private && p.Completed != nil {
-				p.Completed(end.Agent, end.IterationID)
-			}
-			return errors.Join(prepared.captureErr, err)
+		if err := p.finishLocked(ctx, e, end, prepared); err != nil {
+			return err
 		}
-		p.logCompletionError(e, prepareErr, complete)
 	case modproto.EventAgentChanged:
 		var data modproto.AgentChanged
 		if !decodeEvent(e, &data) {
@@ -492,6 +493,28 @@ func (p *IterationEvents) flushLocked() error {
 	}
 	p.generation.Add(1)
 	return nil
+}
+
+func (p *IterationEvents) finishLocked(ctx context.Context, e modproto.Event, end tasks.IterationEnd, prepared preparedEvent) error {
+	end.Recipient = prepared.recipient
+	if p.recovery != nil {
+		p.recovery.goal.mu.Lock()
+		defer p.recovery.goal.mu.Unlock()
+	}
+	if err := p.recordEnd(ctx, end); err != nil || prepared.captureErr != nil {
+		if p.goals != nil && p.goals.private && p.Completed != nil {
+			p.Completed(end.Agent, end.IterationID)
+		}
+		return errors.Join(prepared.captureErr, err)
+	}
+	if p.recovery == nil {
+		p.logCompletionError(e, prepared.err, prepared.complete)
+		return nil
+	}
+	if prepared.err != nil || prepared.complete == nil {
+		return prepared.err
+	}
+	return prepared.complete()
 }
 
 // logCompletionError runs complete (unless preparation already failed) and

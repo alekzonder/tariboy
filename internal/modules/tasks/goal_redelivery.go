@@ -139,7 +139,12 @@ func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (b
 	if err := r.send(ctx, view, letter); err != nil {
 		return true, fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
-	if err := r.store.MarkGoalDelivered(ctx, view, now); err != nil {
+	// A newer failure may have reached history before its finish event.
+	// Its retry cannot retire another iteration's pending completion.
+	if streak.LastID != work.iterationID {
+		work.completionSeq = 0
+	}
+	if err := r.store.finishDelivery(ctx, work, now); err != nil {
 		return true, fmt.Errorf("record task goal delivery for %s: %w", view.Name, err)
 	}
 	// The writer is free and the projection queued. Audit is best effort:

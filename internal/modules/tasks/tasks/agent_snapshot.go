@@ -19,6 +19,7 @@ type AgentSnapshot struct {
 	groups          map[string]bool
 	goals           map[string]string
 	ownerGeneration *GoalGeneration
+	admission       *GoalPass
 }
 
 // agentSnapshotSource is the narrow agent read of the core the snapshot
@@ -101,6 +102,7 @@ func (s AgentSnapshot) WithCurrentGoals(goals map[string]string) AgentSnapshot {
 		groups:          make(map[string]bool, len(s.groups)),
 		goals:           make(map[string]string, len(goals)),
 		ownerGeneration: s.ownerGeneration,
+		admission:       s.admission,
 	}
 	for name, view := range s.agents {
 		out.agents[name] = view

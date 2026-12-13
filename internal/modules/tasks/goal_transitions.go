@@ -45,8 +45,10 @@ func (r *Reconciler) prepareTransition(ctx context.Context, e modproto.Event) (f
 }
 
 func (r *Reconciler) completeTransition(ctx context.Context, work goalWork, change modproto.AgentConfigChanged) error {
-	if err := r.waitAdopted(ctx); err != nil {
-		return err
+	if r.store.readiness == nil {
+		if err := r.waitAdopted(ctx); err != nil {
+			return err
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -54,7 +56,14 @@ func (r *Reconciler) completeTransition(ctx context.Context, work goalWork, chan
 	if err != nil || change.GoalConfigRevision != work.view.GoalConfigRevision {
 		return err
 	}
+	ctx, err = r.store.readiness.Admit(ctx)
+	if err != nil {
+		return nil
+	}
 	r.store.enqueue(work.view.Name)
+	if r.store.readiness.Delivery(ctx) != nil {
+		return nil
+	}
 	err = r.deliverGoal(ctx, work, goal)
 	if modkit.IsUnreachable(err) {
 		r.armRedelivery(r.clock().Add(unreachableRetry))

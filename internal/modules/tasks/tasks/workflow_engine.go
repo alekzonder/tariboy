@@ -25,6 +25,10 @@ const workflowActor = "system:workflow"
 func (s *WorkflowEngine) snapshot(ctx context.Context) (AgentSnapshot, error) {
 	if s.poolRefs != nil {
 		var err error
+		ctx, err = s.readiness.Admit(ctx)
+		if err != nil {
+			return AgentSnapshot{}, err
+		}
 		ctx, err = CaptureGoalGeneration(ctx, s.read)
 		if err != nil {
 			return AgentSnapshot{}, err
@@ -35,6 +39,7 @@ func (s *WorkflowEngine) snapshot(ctx context.Context) (AgentSnapshot, error) {
 		return AgentSnapshot{}, err
 	}
 	snap.ownerGeneration = CapturedGoalGeneration(ctx)
+	snap.admission = CapturedGoalPass(ctx)
 	goals, err := s.currentGoals(ctx, snap)
 	if err != nil {
 		return AgentSnapshot{}, err
@@ -81,6 +86,9 @@ func (c *core) privateGoalTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot
 	view, ok := snap.View(name)
 	if !ok || snap.ownerGeneration == nil {
 		return "", errors.New("missing private Goal snapshot")
+	}
+	if err := c.readiness.Check(snap.admission.Bind(ctx)); err != nil {
+		return "", err
 	}
 	revision, err := c.poolRefs.ownerRevision(snap.ownerGeneration.Bind(ctx), tx, view)
 	if err != nil {
