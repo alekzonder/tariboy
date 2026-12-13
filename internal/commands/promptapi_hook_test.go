@@ -133,6 +133,9 @@ func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
 func TestPromptPreviewAsksTheHookForADryRun(t *testing.T) {
 	t.Parallel()
 	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "prior"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +162,9 @@ func TestPromptPreviewAsksTheHookForADryRun(t *testing.T) {
 	req := got[0]
 	if req.Agent != "dev" || !req.DryRun || req.Iteration != "" || req.Letters != nil || req.LettersKnown || req.At.IsZero() {
 		t.Fatalf("request = %+v", req)
+	}
+	if req.AgentConfig.Incarnation == "" || req.AgentConfig.EventAfter != 1 {
+		t.Fatalf("agent_config = %+v, want a stored incarnation after event 1", req.AgentConfig)
 	}
 	if req.AgentConfig != view.ModuleView() {
 		t.Fatalf("agent_config = %+v; want Agent.ModuleView %+v", req.AgentConfig, view.ModuleView())

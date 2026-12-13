@@ -267,6 +267,11 @@ type DeliverRequest struct {
 type AgentView struct {
 	// Name is the agent name.
 	Name string `json:"name"`
+	// Incarnation identifies this lifetime of the agent on the current host.
+	Incarnation string `json:"incarnation"`
+	// EventAfter is the last event sequence allocated before this lifetime,
+	// or zero for agents that predate lifetime tracking.
+	EventAfter int64 `json:"event_after"`
 	// Enabled tells whether the agent runs.
 	Enabled bool `json:"enabled"`
 	// Group is the agent group.
@@ -289,6 +294,19 @@ type AgentView struct {
 	PolicyHalted bool `json:"policy_halted"`
 	// Halted reports either an error-reason or an idle-limit halt.
 	Halted bool `json:"halted"`
+}
+
+// ValidAgentIncarnation reports whether id encodes 16 bytes as lowercase hex.
+func ValidAgentIncarnation(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // AgentFieldProjectionRequest is the body of PUT agents/{name}/fields/{field}.

@@ -123,6 +123,10 @@ type Agent struct {
 	// letter; nil means not set (the lead of its group may). Owned by
 	// SetMailInstantSenders (Update never touches it).
 	MailInstantSenders []string
+
+	// Local identity travels with the settings snapshot only to modules.
+	incarnation string
+	eventAfter  int64
 }
 
 // IterationStatus is the recorded outcome of an iteration; the stored column
@@ -632,6 +636,7 @@ func (a Agent) ModuleView() modproto.AgentView {
 	haltKind, _ := a.HaltReason()
 	return modproto.AgentView{
 		Name: a.Name, Enabled: a.Enabled, Group: a.Group, Image: a.ImageRef,
+		Incarnation: a.incarnation, EventAfter: a.eventAfter,
 		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS,
 		GoalDeliveryCooldownS: a.GoalDeliveryCooldownS, CurrentGoalTaskKey: a.CurrentGoalTaskKey,
 		LastGoalDeliveryAt: a.LastGoalDeliveryAt, GoalConfigRevision: a.GoalConfigRevision,
@@ -747,13 +752,18 @@ func (s *Store) SetColor(name, color string) error {
 	return affected(res)
 }
 
-const getAgentSQL = `SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
-		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
-		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
-		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
-		mail_instant_senders
-		FROM agents WHERE name=?`
+// A missing identity must fail the scan. An inner join would hide that
+// agent from a module deciding which local records to remove.
+const selectAgentsSQL = `SELECT a.name, a.image_ref, a.image_digest, a.created_at, a.error_reason, a.cwd,
+		a.harness_type, a.model, a.effort, a.interactive, a.enabled, a.interval_s, a.timeout_s,
+		a.hard_timeout_s, a.on_timeout, a.on_error, a.user_prompt, a.env, a.plugins,
+		a.messages_batch, a.messages_max_queue, a."group", a.status_message, a.status_updated,
+		a.alias, a.notes, a.color, a.max_idle_iterations, a.goal_enabled, a.goal_wait_customer_timeout_s,
+		a.goal_delivery_cooldown_s, a.ai_stall_timeout_s, a.last_goal_delivery_at, a.current_goal_task_key,
+		a.goal_config_revision, a.schedule_rrule, a.mail_instant_senders, i.incarnation, i.event_after
+		FROM agents AS a LEFT JOIN agent_identities AS i ON i.name = a.name`
+
+const getAgentSQL = selectAgentsSQL + ` WHERE a.name=?`
 
 func (s *Store) Get(name string) (Agent, error) {
 	return scanAgent(s.db.QueryRow(getAgentSQL, name))
@@ -784,13 +794,7 @@ func (s *Store) RuntimeSnapshot(ctx context.Context, name string) (Agent, map[st
 }
 
 func (s *Store) List() ([]Agent, error) {
-	rows, err := s.read.Query(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
-		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
-		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
-		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
-		mail_instant_senders
-		FROM agents ORDER BY name`)
+	rows, err := s.read.Query(selectAgentsSQL + ` ORDER BY a.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -932,13 +936,7 @@ func (s *Store) SetGroup(name, group string) error {
 
 // ListByGroup returns the members of a group, ordered by name.
 func (s *Store) ListByGroup(group string) ([]Agent, error) {
-	rows, err := s.db.Query(`SELECT name, image_ref, image_digest, created_at, error_reason, cwd,
-		harness_type, model, effort, interactive, enabled, interval_s, timeout_s,
-		hard_timeout_s, on_timeout, on_error, user_prompt, env, plugins,
-		messages_batch, messages_max_queue, "group", status_message, status_updated, alias, notes, color, max_idle_iterations,
-		goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, last_goal_delivery_at, current_goal_task_key, goal_config_revision, schedule_rrule,
-		mail_instant_senders
-		FROM agents WHERE "group"=? ORDER BY name`, group)
+	rows, err := s.db.Query(selectAgentsSQL+` WHERE a."group"=? ORDER BY a.name`, group)
 	if err != nil {
 		return nil, err
 	}
@@ -1406,12 +1404,15 @@ func scanAgent(row scanner) (Agent, error) {
 		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &plugins,
 		&a.MessagesBatch, &a.MessagesMaxQueue, &a.Group, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
 		&a.MaxIdleIterations, &goalEnabled, &a.GoalWaitCustomerTimeoutS, &a.GoalDeliveryCooldownS, &a.AIStallTimeoutS, &a.LastGoalDeliveryAt, &a.CurrentGoalTaskKey,
-		&a.GoalConfigRevision, &a.ScheduleRRule, &instantSenders)
+		&a.GoalConfigRevision, &a.ScheduleRRule, &instantSenders, &a.incarnation, &a.eventAfter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}
 	if err != nil {
 		return Agent{}, err
+	}
+	if !modproto.ValidAgentIncarnation(a.incarnation) || a.eventAfter < 0 {
+		return Agent{}, fmt.Errorf("invalid identity for agent %s", a.Name)
 	}
 	a.Interactive = interactive != 0
 	a.Enabled = enabled != 0

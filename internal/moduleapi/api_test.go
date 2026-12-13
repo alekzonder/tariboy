@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -291,6 +292,61 @@ func TestAgents(t *testing.T) {
 	broken := New(Config{Tokens: reg, Agents: fakeAgents{err: errors.New("db down")}, Log: quiet()})
 	if rr = call(broken, "GET", "/api/module/v1/agents", tok, ""); rr.Code != http.StatusInternalServerError {
 		t.Fatalf("store error = %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestAgentsIncludeIncarnationAndZeroBoundary(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	as := agent.NewStore(st)
+	reg := plugins.NewTokenRegistry(nil)
+	tok, err := reg.Mint(module(modproto.PermAgentsRead))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Tokens: reg, Agents: NewStoreReader(as, nil), Log: quiet()})
+	get := func(path string) *httptest.ResponseRecorder {
+		return call(a, "GET", "/api/module/v1/agents"+path, tok, "")
+	}
+	if rr := get(""); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"result":[]`) {
+		t.Fatalf("empty registry = %d %s", rr.Code, rr.Body)
+	}
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := st.DB.QueryRow(`SELECT incarnation FROM agent_identities WHERE name='alice'`).Scan(&id); err != nil || id == "" {
+		t.Fatalf("stored incarnation = %q, %v", id, err)
+	}
+
+	// Check the wire keys independently of the SDK, including an explicit zero.
+	type identity struct {
+		Incarnation string `json:"incarnation"`
+		EventAfter  *int64 `json:"event_after"`
+	}
+	var one struct{ Result identity }
+	rr := get("/alice")
+	if err := json.Unmarshal(rr.Body.Bytes(), &one); err != nil || rr.Code != 200 ||
+		one.Result.Incarnation != id || one.Result.EventAfter == nil || *one.Result.EventAfter != 0 {
+		t.Errorf("get = %d %s (%v)", rr.Code, rr.Body, err)
+	}
+	var list struct{ Result []identity }
+	rr = get("")
+	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil || rr.Code != 200 || len(list.Result) != 1 ||
+		list.Result[0].Incarnation != id || list.Result[0].EventAfter == nil || *list.Result[0].EventAfter != 0 {
+		t.Errorf("list = %d %s (%v)", rr.Code, rr.Body, err)
+	}
+
+	if _, err := st.DB.Exec(`DELETE FROM agent_identities WHERE name='alice'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/alice", ""} {
+		if rr := get(path); rr.Code != 500 || errCode(t, rr) != "internal" {
+			t.Errorf("missing identity at agents%s = %d %s", path, rr.Code, rr.Body)
+		}
+	}
+	if rr := get("/ghost"); rr.Code != 404 || errCode(t, rr) != "not_found" {
+		t.Fatalf("missing agent = %d %s", rr.Code, rr.Body)
 	}
 }
 
