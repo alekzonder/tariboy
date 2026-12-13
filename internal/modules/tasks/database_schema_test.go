@@ -53,11 +53,11 @@ func TestDatabaseSchema(t *testing.T) {
 	t.Parallel()
 	core := storetest.Open(t).Reader()
 	db := openTestDatabase(t, privateDatabaseDir(t))
-	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_handover.sql")
+	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_handover.sql", "0003_pool_identities.sql")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE type='trigger'")
 	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "handover_tables", "handover_ready")
+	names = append(names, "handover_tables", "handover_ready", "pool_member_identities")
 	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,

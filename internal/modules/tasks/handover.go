@@ -11,7 +11,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
+type handoverAgentReader interface {
+	Agents(context.Context) ([]modproto.AgentView, error)
+}
+
 type handoverCore interface {
+	handoverAgentReader
 	handoverSource
 	HandoverDone(context.Context, string) error
 }
@@ -19,12 +24,16 @@ type handoverCore interface {
 // importHandover runs with the SDK workdir lock, before admitting any
 // service work or snapshots. The same frozen source and private database
 // must survive retries. The current protocol cannot prove their identity.
-func (db *database) importHandover(ctx context.Context, env modkit.Env, limit int) error {
+func (db *database) importHandover(ctx context.Context, env modkit.Env, limit int, verifyPair func(context.Context) error) error {
 	core, err := modkit.NewStrictHandover(env.Core)
 	if err != nil {
 		return err
 	}
-	return db.resumeHandover(ctx, core, limit)
+	source := struct {
+		*modkit.StrictHandover
+		handoverAgentReader
+	}{core, env.Core}
+	return db.resumeHandover(ctx, source, limit, verifyPair)
 }
 
 type handoverState struct {
@@ -32,7 +41,24 @@ type handoverState struct {
 	ready               bool
 }
 
-func (db *database) resumeHandover(ctx context.Context, core handoverCore, limit int) error {
+func verifyHandoverPair(ctx context.Context, verifyPair func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	verified := verifyPair != nil && verifyPair(ctx) == nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !verified {
+		return errors.New("cannot verify tasks handover pair")
+	}
+	return nil
+}
+
+func (db *database) resumeHandover(ctx context.Context, core handoverCore, limit int, verifyPair func(context.Context) error) error {
+	if err := verifyHandoverPair(ctx, verifyPair); err != nil {
+		return err
+	}
 	if limit < 1 || limit > modproto.HandoverMaxLimit {
 		return errors.New("invalid tasks handover limit")
 	}
@@ -65,7 +91,9 @@ func (db *database) resumeHandover(ctx context.Context, core handoverCore, limit
 				return err
 			}
 		}
-		err := db.finalizeHandover(ctx)
+	}
+	if state.confirmed < len(handoverTables) {
+		err := db.prepareHandoverPools(ctx, core, state.ready)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -226,7 +254,7 @@ func checkHandoverTriggers(ctx context.Context, tx *sql.Tx, ready bool) bool {
 	return rows.Err() == nil && (!ready || (count == 8 && script == ""))
 }
 
-func (db *database) finalizeHandover(ctx context.Context) error {
+func (db *database) finalizeHandover(ctx context.Context, agents []modproto.AgentView) error {
 	tx, err := db.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return errors.New("cannot finalize tasks handover")
@@ -235,6 +263,9 @@ func (db *database) finalizeHandover(ctx context.Context) error {
 	state, err := checkHandoverState(ctx, tx)
 	if err != nil || state.ready || state.imported != len(handoverTables) {
 		return errors.New("incomplete tasks handover")
+	}
+	if err := handoverPoolIdentities(ctx, tx, agents, false); err != nil {
+		return err
 	}
 	if installTriggers(ctx, tx) != nil || !checkHandoverTriggers(ctx, tx, true) {
 		return errors.New("cannot install tasks handover triggers")

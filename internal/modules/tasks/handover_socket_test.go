@@ -2,35 +2,53 @@ package tasksmodule
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
+	agentgroups "github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 const rehearsalModule = "tasks-handover-test"
 
 type rehearsal struct {
-	t    *testing.T
-	core *store.Store
-	dir  string
-	db   *database
+	t          *testing.T
+	core       *store.Store
+	dir        string
+	db         *database
+	unlock     func()
+	verifyPair func(context.Context) error
+	tokens     *plugins.TokenRegistry
+	host       *plugins.Host
+	env        plugins.EmbeddedEnv
+	refs       *store.AgentReferences
+	beforePost func()
+	project    func([]modproto.AgentView) ([]modproto.AgentView, error)
 }
 
 // Sequential tests only. Each owns a temporary grant and isolated paths.
 // Neither the environment nor the SDK client exposes the source file path.
 func newRehearsal(t *testing.T) *rehearsal {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
 	t.Setenv("TARIBOY_RUNTIME_DIR", t.TempDir())
 	t.Setenv("TARIBOY_HTTP_ADDR", "127.0.0.1:0")
@@ -39,31 +57,115 @@ func newRehearsal(t *testing.T) *rehearsal {
 	}
 	store.LegacyModuleTables[rehearsalModule] = slices.Clone(handoverTables)
 	t.Cleanup(func() { delete(store.LegacyModuleTables, rehearsalModule) })
-	dir := privateDatabaseDir(t)
-	return &rehearsal{t, storetest.Open(t), dir, openTestDatabase(t, dir)}
+	core := storetest.Open(t)
+	h := &rehearsal{t: t, core: core, dir: privateDatabaseDir(t), tokens: plugins.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
+	h.host = plugins.NewHost(plugins.HostConfig{Tokens: h.tokens, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	t.Cleanup(h.host.StopAll)
+	env, err := h.host.AddEmbedded(plugins.Manifest{
+		Name: rehearsalModule, ProtocolVersion: 2, Version: "1", LegacyTables: handoverTables,
+		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsReferences},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.env = env
+	t.Cleanup(func() { h.host.StopEmbedded(rehearsalModule) })
+	h.open()
+	// The test owns the frozen source and remembers the original target
+	// independently of the handover receipts in either database.
+	file := h.db.file
+	h.verifyPair = func(ctx context.Context) error {
+		if h.core != core || !os.SameFile(file, h.db.file) {
+			return errors.New("wrong rehearsal pair")
+		}
+		return ctx.Err()
+	}
+	return h
+}
+
+func (h *rehearsal) open() {
+	h.unlock = holdRehearsalLock(h.t, h.dir)
+	h.db = openTestDatabase(h.t, h.dir)
+}
+
+func (h *rehearsal) stop() {
+	if err := h.db.Close(); err != nil {
+		h.t.Fatal(err)
+	}
+	h.unlock()
 }
 
 func (h *rehearsal) reopen() {
-	h.db = reopenHandoverDB(h.t, h.db, h.dir)
+	h.stop()
+	h.open()
+}
+
+// Serve takes the SDK workdir lock before OnListening. Use an independent
+// context so test cleanup closes the database before releasing the lock.
+func holdRehearsalLock(t *testing.T, dir string) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	listening, done := make(chan struct{}), make(chan error, 1)
+	cfg := modkit.ServeConfig{Workdir: dir, Socket: filepath.Join(testutil.ShortDir(t), "lock.sock"), OnListening: func() { close(listening) }}
+	go func() { done <- modkit.Serve(ctx, &modkit.Module{Name: rehearsalModule}, nil, cfg) }()
+	select {
+	case <-listening:
+	case err := <-done:
+		cancel()
+		t.Fatalf("acquire SDK lock: %v", err)
+	}
+	unlock := sync.OnceFunc(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(unlock)
+	return unlock
+}
+
+type rehearsalAgents struct {
+	moduleapi.AgentReader
+	h *rehearsal
+}
+
+func (a rehearsalAgents) ListAgents() ([]modproto.AgentView, error) {
+	agents, err := a.AgentReader.ListAgents()
+	if err != nil || a.h.project == nil {
+		return agents, err
+	}
+	return a.h.project(agents)
+}
+
+func (h *rehearsal) apiConfig() moduleapi.Config {
+	return moduleapi.Config{
+		Tokens: h.tokens, Handover: moduleapi.NewStoreHandover(h.core.DB, nil), References: h.refs,
+		Agents: rehearsalAgents{moduleapi.NewStoreReader(agent.NewStore(h.core), agentgroups.NewStore(h.core, time.Now)), h},
+	}
 }
 
 type socketTrace struct {
-	gets, posts []string
-	conflicts   int
+	gets, posts                     []string
+	conflicts, projections, patches int
+}
+
+func (h *rehearsal) transfer(limit int, fault string) socketTrace {
+	h.t.Helper()
+	trace, err := h.tryTransfer(limit, fault)
+	wantFailure := fault == "missing" || fault == "damaged" || fault == "ack"
+	if (err != nil) != wantFailure {
+		h.t.Fatalf("fault=%q, transfer returned %v", fault, err)
+	}
+	return trace
 }
 
 // Intercept replies only after the actual authenticated handler runs, so
 // a corrupt POST response still leaves a committed receipt in the core.
-func (h *rehearsal) transfer(limit int, fault string) socketTrace {
+func (h *rehearsal) tryTransfer(limit int, fault string) (socketTrace, error) {
 	t := h.t
 	t.Helper()
-	reg := plugins.NewTokenRegistry(nil)
-	token, err := reg.Mint(plugins.Identity{Name: rehearsalModule, Protocol: 2, Bundled: true, LegacyTables: handoverTables})
-	if err != nil {
-		t.Fatal(err)
-	}
 	newAPI := func() *moduleapi.API {
-		api := moduleapi.New(moduleapi.Config{Tokens: reg, Handover: moduleapi.NewStoreHandover(h.core.DB, nil)})
+		api := moduleapi.New(h.apiConfig())
 		t.Cleanup(api.StopOperations)
 		return api
 	}
@@ -73,8 +175,24 @@ func (h *rehearsal) transfer(limit int, fault string) socketTrace {
 	client := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		if r.URL.Path == "/api/module/v1/agents" {
+			trace.projections++
+			if h.db.writer.Stats().InUse != 0 || h.db.reader.Stats().InUse != 0 {
+				t.Error("projection with private SQL connection held")
+			}
+			api.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodPatch {
+			trace.patches++
+			api.ServeHTTP(w, r)
+			return
+		}
 		table := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/module/v1/handover/"), "/done")
 		if r.Method == http.MethodPost {
+			if len(trace.posts) == 0 && h.beforePost != nil {
+				h.beforePost()
+			}
 			trace.posts = append(trace.posts, table)
 		} else {
 			trace.gets = append(trace.gets, table)
@@ -97,15 +215,11 @@ func (h *rehearsal) transfer(limit int, fault string) socketTrace {
 		}
 		w.WriteHeader(reply.Code)
 		_, _ = w.Write(trace.response(reply.Body.Bytes(), table, fault))
-	}), token)
-	err = h.db.importHandover(t.Context(), modkit.Env{Core: client}, limit)
+	}), h.env.Token)
+	err := h.db.importHandover(t.Context(), modkit.Env{Core: client, Workdir: h.dir}, limit, h.verifyPair)
 	mu.Lock()
 	defer mu.Unlock()
-	wantFailure := fault == "missing" || fault == "damaged" || fault == "ack"
-	if (err != nil) != wantFailure {
-		t.Fatalf("fault=%q, transfer returned %v", fault, err)
-	}
-	return trace
+	return trace, err
 }
 
 func (trace socketTrace) response(body []byte, table, fault string) []byte {
