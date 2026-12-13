@@ -75,7 +75,7 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 		}
 		switch mode {
 		case "unavailable":
-			http.Error(w, "private-marker", 503)
+			http.Error(w, "private-marker", http.StatusServiceUnavailable)
 		case "lost", "cancel":
 			api.ServeHTTP(httptest.NewRecorder(), req)
 			if mode == "lost" {
