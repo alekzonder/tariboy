@@ -90,7 +90,7 @@ func readServiceResponse(ctx context.Context, resp *http.Response, module, name 
 	stopClose := context.AfterFunc(ctx, closeBody)
 	defer stopClose()
 
-	if resp.StatusCode < 200 || resp.StatusCode > 599 {
+	if resp.StatusCode < 200 || resp.StatusCode == http.StatusPartialContent || resp.StatusCode > 599 {
 		return fmt.Errorf("invalid service response status %d", resp.StatusCode)
 	}
 	success := resp.StatusCode < 300

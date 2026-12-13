@@ -37,6 +37,7 @@ func TestIterationProjectionClient(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{}`, `{"rows":null}`, `{"rows":[null]}`, `{"rows":[` + image + `,{}]}`,
+		`{"rows":[` + image + `],"rows":[]}`, `{"ROWS":[]}`,
 		`{"rows":[` + strings.Replace(image, `"image_version":"",`, "", 1) + `]}`,
 		`{"rows":[` + strings.Replace(image, `"d"`, "null", 1) + `]}`,
 	} {
@@ -46,6 +47,7 @@ func TestIterationProjectionClient(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{}`, `{"rows":null}`, `{"rows":[null]}`, `{"rows":[` + usage + `,{}]}`,
+		`{"rows":[` + usage + `],"rows":[]}`, `{"ROWS":[]}`,
 		`{"rows":[` + strings.Replace(usage, `"cache_read_tokens":0,`, "", 1) + `]}`,
 		`{"rows":[` + strings.Replace(usage, `"task_key":""`, `"task_key":null`, 1) + `]}`,
 	} {
@@ -53,7 +55,10 @@ func TestIterationProjectionClient(t *testing.T) {
 			t.Errorf("invalid usage %s yielded %+v, %v", bad, got, err)
 		}
 	}
-	for _, bad := range []string{`{"rows":[]}`, `{"rows":[],"fallback_versions":null}`, `{"rows":[],"fallback_versions":{"d":null}}`} {
+	for _, bad := range []string{
+		`{"rows":[]}`, `{"rows":[],"fallback_versions":null}`, `{"rows":[],"fallback_versions":{"d":null}}`,
+		`{"rows":[],"fallback_versions":{"d":"v"},"fallback_versions":{}}`, `{"rows":[],"FALLBACK_VERSIONS":{}}`,
+	} {
 		if got, err := byIteration(bad, true); err == nil || got.Rows != nil {
 			t.Errorf("invalid fallback %s yielded %+v, %v", bad, got, err)
 		}
