@@ -325,6 +325,19 @@ func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]mo
 // Read the envelope keys individually, keeping ordinary typed decoding for rows.
 func decodeProjectionReply(dec *json.Decoder, out any) error {
 	invalid := errors.New("invalid projection reply")
+	var ok, result json.RawMessage
+	if err := decodeReplyFields(dec, invalid, map[string]any{"ok": &ok, "result": &result}); err != nil {
+		return err
+	}
+	if string(ok) != "true" {
+		return invalid
+	}
+	return json.Unmarshal(result, out)
+}
+
+// decodeReplyFields reads exactly one object with each named field present
+// once. Consume the destination map so a repeated field has no destination.
+func decodeReplyFields(dec *json.Decoder, invalid error, fields map[string]any) error {
 	start, err := dec.Token()
 	if err != nil {
 		return &transportError{err: err}
@@ -332,21 +345,19 @@ func decodeProjectionReply(dec *json.Decoder, out any) error {
 	if start != json.Delim('{') {
 		return invalid
 	}
-	fields := make(map[string]json.RawMessage)
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
 			return &transportError{err: err}
 		}
 		name, ok := key.(string)
-		if !ok || (name != "ok" && name != "result") || fields[name] != nil {
+		if !ok || fields[name] == nil {
 			return invalid
 		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
+		if err := dec.Decode(fields[name]); err != nil {
 			return &transportError{err: err}
 		}
-		fields[name] = value
+		delete(fields, name)
 	}
 	if _, err := dec.Token(); err != nil {
 		return &transportError{err: err}
@@ -357,10 +368,10 @@ func decodeProjectionReply(dec *json.Decoder, out any) error {
 		}
 		return invalid
 	}
-	if string(fields["ok"]) != "true" || fields["result"] == nil {
+	if len(fields) != 0 {
 		return invalid
 	}
-	return json.Unmarshal(fields["result"], out)
+	return nil
 }
 
 // Only an explicit empty list confirms that no entries remain.
@@ -634,7 +645,7 @@ func (c *Client) leaseCall(ctx context.Context, path string, in, out any) error 
 	return nil
 }
 
-func (c *Client) postLease(ctx context.Context, path string, in any) (io.ReadCloser, error) {
+func (c *Client) postNoRedirect(ctx context.Context, path string, in any) (*http.Response, error) {
 	b, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
@@ -649,6 +660,14 @@ func (c *Client) postLease(ctx context.Context, path string, in any) (io.ReadClo
 	resp, err := c.http.Transport.RoundTrip(req)
 	if err != nil {
 		return nil, &transportError{err: err}
+	}
+	return resp, nil
+}
+
+func (c *Client) postLease(ctx context.Context, path string, in any) (io.ReadCloser, error) {
+	resp, err := c.postNoRedirect(ctx, path, in)
+	if err != nil {
+		return nil, err
 	}
 	if resp.StatusCode/100 != 2 {
 		defer resp.Body.Close()
