@@ -524,15 +524,32 @@ statuses:
 	return src
 }
 
+func TestBuildTasksRejectsEmptyBase(t *testing.T) {
+	// Sequential so any unintended writes land in a temporary directory.
+	t.Chdir(t.TempDir())
+	proc, c, _ := phaseCore(t, phaseOptions(t))
+	proc.paths.Base = ""
+	if _, err := buildTasks(t.Context(), proc, c); err == nil {
+		t.Fatal("empty base selected the working directory")
+	}
+}
+
 func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
-	t.Parallel()
+	// Sequential to model the module working in a different directory.
+	host, workdir := t.TempDir(), t.TempDir()
+	t.Chdir(host)
+	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
 	ctx := t.Context()
 	proc, c, _ := phaseCore(t, phaseOptions(t))
+	if err := os.Symlink(proc.paths.Base, "selected"); err != nil {
+		t.Fatal(err)
+	}
+	proc.paths.Base = "selected"
 	svc := tasks.NewService(c.st.DB, c.customerLogin, time.Now)
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	disk := &workflowimage.Store{Dir: proc.paths.WorkflowsDir()}
+	disk := &workflowimage.Store{Dir: filepath.Join(host, proc.paths.WorkflowsDir())}
 	images := svc.OpenWorkflowImages(ctx, disk.Dir)
 	first, _, err := images.PublishChecked(ctx, phaseWorkflowSource(t, "1.0.0"), nil)
 	if err != nil {
@@ -587,6 +604,7 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 		}
 		return "", []string{"REMOTE=present"}, nil
 	}}, moduleapitest.TasksIdentity())
+	t.Chdir(workdir)
 	tk.runtime.Bind(startup, ctx, core)
 	tk.module.StopWorkflowImages()
 	select {
@@ -598,10 +616,12 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 		t.Fatalf("canceled binding = %+v, %v", got, err)
 	}
 
+	t.Chdir(host)
 	tk, err = buildTasks(ctx, proc, c)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(workdir)
 	tk.runtime.Bind(ctx, ctx, core)
 	defer tk.module.StopWorkflowImages()
 	if calls.Load() != 2 {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,8 @@ func runtimeTestConfig(t *testing.T, st *store.Store) RuntimeConfig {
 	t.Helper()
 	return RuntimeConfig{
 		DB: st.DB, Read: st.Reader(),
-		BaseDir: t.TempDir(), Version: "test", CustomerLogin: tasks.DefaultCustomerLogin, LegacyPrincipal: "user:legacy",
+		BaseDir: t.TempDir(), WorkflowsDir: t.TempDir(),
+		Version: "test", CustomerLogin: tasks.DefaultCustomerLogin, LegacyPrincipal: "user:legacy",
 		Log:               slog.New(slog.DiscardHandler),
 		PendingPrincipals: func(int64) (map[string]bool, error) { return nil, nil },
 	}
@@ -46,13 +48,121 @@ func openTestRuntime(t *testing.T, cfg RuntimeConfig) *Runtime {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := r.OpenModule(t.Context(), t.TempDir())
+	m := r.OpenModule(t.Context())
 	t.Cleanup(m.StopWorkflowImages)
 	return r
 }
 
 func unreachableRuntimeClient(t *testing.T) *modkit.Client {
 	return modkit.NewClient(filepath.Join(testutil.ShortDir(t), "core.sock"), "token")
+}
+
+// Sequential because a relative path must not write under the working directory.
+func TestRuntimeRejectsInvalidRootsBeforeMigration(t *testing.T) {
+	workdir, ambient := t.TempDir(), t.TempDir()
+	t.Chdir(workdir)
+	t.Setenv("TARIBOY_BASE_DIR", ambient)
+	cfg := runtimeTestConfig(t, storetest.Open(t))
+	changes := func() int {
+		var n int
+		if err := cfg.DB.QueryRow("SELECT total_changes()").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, tc := range []struct{ base, workflows string }{
+		{"", cfg.WorkflowsDir}, {"relative", cfg.WorkflowsDir},
+		{cfg.BaseDir, ""}, {cfg.BaseDir, "relative"},
+	} {
+		bad := cfg
+		bad.BaseDir, bad.WorkflowsDir = tc.base, tc.workflows
+		before := changes()
+		if r, err := NewRuntime(t.Context(), bad); err == nil || r != nil {
+			t.Errorf("accepted invalid roots %+v", tc)
+		}
+		if n := changes() - before; n != 0 {
+			t.Errorf("invalid roots %+v caused %d database writes", tc, n)
+		}
+	}
+	for _, root := range []string{workdir, ambient, cfg.BaseDir, cfg.WorkflowsDir} {
+		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+			t.Errorf("unexpected files under %q: %v, %v", root, files, err)
+		}
+	}
+}
+
+// Sequential because neither the module's cwd nor its environment selects data.
+func TestRuntimeDataRoots(t *testing.T) {
+	ctx := t.Context()
+	st := storetest.Open(t)
+	cfg := runtimeTestConfig(t, st)
+	base, images := cfg.BaseDir, cfg.WorkflowsDir
+	cfg.BaseDir = filepath.Join(t.TempDir(), "selected")
+	cfg.WorkflowsDir = filepath.Join(t.TempDir(), "published")
+	if err := os.Symlink(base, cfg.BaseDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(images, cfg.WorkflowsDir); err != nil {
+		t.Fatal(err)
+	}
+	workdir, ambient := t.TempDir(), t.TempDir()
+	t.Chdir(workdir)
+	t.Setenv("TARIBOY_BASE_DIR", ambient)
+	r := openTestRuntime(t, cfg)
+	r.Bind(ctx, ctx, unreachableRuntimeClient(t))
+	dir := t.TempDir()
+	writeFlow(t, dir, flowSource)
+	src, err := parseWorkflowSource(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := r.module.cfg.WorkflowImages
+	m, _, err := registry.PublishChecked(ctx, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := registry.ContentDir(m.Name, m.Digest)
+	t.Cleanup(func() { os.Chmod(path, 0700) })
+	if path != filepath.Join(cfg.WorkflowsDir, m.Name, "refs", m.Digest) {
+		t.Fatalf("unexpected workflow path %q", path)
+	}
+	handler := r.module.Handler()
+	archive := workflowExport(handler, "latest")
+	if archive.Code != 200 {
+		t.Fatal(archive.Code, archive.Body)
+	}
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequest("POST", "/api/workflow-image-imports", archive.Body))
+	if res.Code != 200 {
+		t.Fatal(res.Code, res.Body)
+	}
+	if entries, err := os.ReadDir(filepath.Join(base, "workflow-image-imports")); err != nil || len(entries) != 0 {
+		t.Fatal("import staging", entries, err)
+	}
+	seedTask(t, r.goalStore, "T-1", "", "P1", "done", store.FormatTime(goalNow))
+	execGoalSQL(t, r.goalStore, "UPDATE tasks SET completed_at=created_at WHERE task_key='T-1'")
+	taskDir := filepath.Join(base, "tasks", "T-1")
+	if err := os.MkdirAll(taskDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := r.service.CleanupExpired(ctx, goalNow.Add(time.Hour)); err != nil || removed["tasks"] != 1 {
+		t.Fatal(removed, err)
+	}
+	if _, err := os.Stat(taskDir); !os.IsNotExist(err) {
+		t.Fatalf("task directory after cleanup: %v", err)
+	}
+	// With the image still available, losing the data root must prevent export.
+	if err := os.Remove(cfg.BaseDir); err != nil {
+		t.Fatal(err)
+	}
+	if out := workflowExport(handler, "latest"); out.Code != 500 || !strings.Contains(out.Body.String(), "cannot stage export") {
+		t.Fatal("export did not stage under the selected base")
+	}
+	for _, root := range []string{workdir, ambient} {
+		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+			t.Errorf("unexpected files under %q: %v, %v", root, files, err)
+		}
+	}
 }
 
 func TestRuntimeGlobalEnvUsesAdminRequest(t *testing.T) {
@@ -146,7 +256,7 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	if _, err := r.mailroom.get(); !errors.Is(err, modkit.ErrCoreNotReady) || r.module != nil {
 		t.Fatalf("before OpenModule: module %p, core error %v", r.module, err)
 	}
-	m := r.OpenModule(ctx, t.TempDir())
+	m := r.OpenModule(ctx)
 	t.Cleanup(m.StopWorkflowImages)
 	p, g := m.cfg.Prepare, m.cfg.GoalSet
 	if m != r.module || m.cfg.Control != r.service || p.Tasks != r.service || g.Tasks != r.service {

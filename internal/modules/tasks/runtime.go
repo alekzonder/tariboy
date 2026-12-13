@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -13,10 +14,11 @@ import (
 
 // RuntimeConfig supplies the host resources used by embedded Tasks.
 type RuntimeConfig struct {
-	DB, Read                                         *sql.DB
-	Version, BaseDir, CustomerLogin, LegacyPrincipal string
-	Log                                              *slog.Logger
-	StopReason                                       func() string
+	DB, Read                                *sql.DB
+	BaseDir, WorkflowsDir                   string // Absolute paths selected by the host.
+	Version, CustomerLogin, LegacyPrincipal string
+	Log                                     *slog.Logger
+	StopReason                              func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
 	PendingPrincipals func(int64) (map[string]bool, error)
 	Hooks             RuntimeHooks
@@ -53,6 +55,12 @@ type Runtime struct {
 
 // NewRuntime migrates task keys and prepares the service before the core API listens.
 func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
+	if !filepath.IsAbs(cfg.BaseDir) {
+		return nil, fmt.Errorf("task data directory must be absolute")
+	}
+	if !filepath.IsAbs(cfg.WorkflowsDir) {
+		return nil, fmt.Errorf("workflow image directory must be absolute")
+	}
 	if err := tasks.MigrateLegacyKeys(cfg.DB, time.Now); err != nil {
 		return nil, fmt.Errorf("migrate task keys: %w", err)
 	}
@@ -136,9 +144,9 @@ func (r *Runtime) closeOrphanWaits(ctx context.Context, core *modkit.Client) {
 }
 
 // OpenModule opens the workflow store shared by handlers, preparation and scripts.
-func (r *Runtime) OpenModule(ctx context.Context, workflowsDir string) *Module {
+func (r *Runtime) OpenModule(ctx context.Context) *Module {
 	svc := r.service
-	images := svc.OpenWorkflowImages(ctx, workflowsDir)
+	images := svc.OpenWorkflowImages(ctx, r.cfg.WorkflowsDir)
 	r.module = New(Config{
 		Version: r.cfg.Version, Control: svc, WorkflowImages: images, BaseDir: r.cfg.BaseDir,
 		Letters: svc, Events: r.hub, Ledger: &r.mailroom,

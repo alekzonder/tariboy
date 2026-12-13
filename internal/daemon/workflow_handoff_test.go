@@ -186,9 +186,9 @@ func (f *handoffFixture) waitExit(kinds ...string) {
 	}
 }
 
-func startWorkflowRuns(t *testing.T, watchTimeout string) *handoffFixture {
+func startWorkflowRuns(t *testing.T, base, watchTimeout string) *handoffFixture {
 	t.Helper()
-	f := &handoffFixture{t: t, base: newModuleBase(t), runtime: testutil.ShortDir(t), dir: t.TempDir()}
+	f := &handoffFixture{t: t, base: base, runtime: testutil.ShortDir(t), dir: t.TempDir()}
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "Workflowfile.yaml"), fmt.Appendf(nil, handoffWorkflow, f.dir, watchTimeout), 0600); err != nil {
 		t.Fatal(err)
@@ -240,10 +240,20 @@ func startWorkflowRuns(t *testing.T, watchTimeout string) *handoffFixture {
 }
 
 func TestWorkflowHandoff(t *testing.T) {
-	t.Parallel()
-	f := startWorkflowRuns(t, "1m")
+	// Sequential because the replacement starts in another working directory.
+	host := t.TempDir()
+	selected := filepath.Join(host, "selected")
+	if err := os.Symlink(newModuleBase(t), selected); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
+	t.Chdir(host)
+	f := startWorkflowRuns(t, "selected", "1m")
 	f.handoff()
 	for kind, r := range f.before {
+		if !strings.HasPrefix(r.log, selected+string(filepath.Separator)) {
+			t.Fatalf("%s log lost the selected root: %s", kind, r.log)
+		}
 		state, held, err := scriptproto.OpenState(scriptproto.StatePath(r.log))
 		if state != nil {
 			state.Close()
@@ -252,6 +262,8 @@ func TestWorkflowHandoff(t *testing.T) {
 			t.Fatalf("%s recorder lost at handoff: held=%v, %v", kind, held, err)
 		}
 	}
+	t.Chdir(t.TempDir())
+	f.base = selected
 	f.start()
 	workflowRequest(t, f.d.p.Socket(), "PUT", "/api/task-queues/DEV/secrets/TEST_TOKEN", `{"value":"rotated-fixture"}`)
 	f.release("check", "source", "watch")
@@ -264,6 +276,15 @@ func TestWorkflowHandoff(t *testing.T) {
 	f.count("SELECT count(*) FROM tasks WHERE title='From source'", 1)
 	f.count("SELECT count(*) FROM task_transition_requests WHERE state='applied'", 2)
 	f.count("SELECT count(*) FROM task_artifacts WHERE value='[redacted]'", 1)
+	for kind, route := range map[string]string{
+		"source": "/api/task-queues/DEV/source-runs/%d/log",
+		"check":  f.checkPath + "/workflow/runs/%d/log",
+	} {
+		path := fmt.Sprintf(route, f.before[kind].id)
+		if body := workflowRequest(t, f.d.p.Socket(), "GET", path, ""); !strings.Contains(body, "finished "+kind) {
+			t.Errorf("missing %s log after adoption", kind)
+		}
+	}
 	for kind, r := range f.rows("finished") {
 		if r != f.before[kind] {
 			t.Fatalf("%s changed from %+v to %+v", kind, f.before[kind], r)
@@ -281,7 +302,7 @@ func TestWorkflowHandoff(t *testing.T) {
 
 // Sequential because we capture the daemon's stderr to prove the SQL abort happened.
 func TestWorkflowHandoffGap(t *testing.T) {
-	f := startWorkflowRuns(t, "4s")
+	f := startWorkflowRuns(t, newModuleBase(t), "4s")
 	f.handoff()
 	gapStart := store.FormatTime(time.Now())
 	f.release("check", "source")
@@ -335,7 +356,7 @@ func TestWorkflowHandoffGap(t *testing.T) {
 
 func TestWorkflowHandoffThenStop(t *testing.T) {
 	t.Parallel()
-	f := startWorkflowRuns(t, "1m")
+	f := startWorkflowRuns(t, newModuleBase(t), "1m")
 	f.handoff()
 	f.release("source")
 	f.waitExit("source")
