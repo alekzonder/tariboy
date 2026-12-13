@@ -394,8 +394,17 @@ func TestGoalArchivePrivateTables(t *testing.T) {
 	t.Parallel()
 	s, dir := seed(t)
 	specs := privateGoalTables()
+	dst := storetest.Open(t)
+	refs := store.NewAgentReferences(dst)
+	dstDir := t.TempDir()
+	// Both sides must work without the shared table.
+	for _, st := range []*store.Store{s, dst} {
+		if _, err := st.DB.Exec("DROP TABLE task_agent_goals"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, section := range []string{`{}`, `{"current_task_key":"","last_delivery_at":""}`, `{"current_task_key":"T-1","last_delivery_at":"` + ownedGoalDelivery + `"}`} {
-		modules := &fakeModules{export: map[string]json.RawMessage{"tasks": json.RawMessage(section)}}
+		modules := &fakeModules{export: map[string]json.RawMessage{"tasks": json.RawMessage(section)}, available: map[string]bool{"tasks": true}}
 		for _, secrets := range []bool{false, true} {
 			var arc bytes.Buffer
 			if _, err := buildWith(&arc, s, dir, "bot", Options{Modules: modules, IncludeSecrets: secrets}, clk, specs); err != nil {
@@ -404,6 +413,15 @@ func TestGoalArchivePrivateTables(t *testing.T) {
 			m := readMeta(t, arc.Bytes())
 			if _, ok := m.Tables["task_agent_goals"]; ok || string(compactJSON(t, m.Modules["tasks"])) != section {
 				t.Fatalf("shared table=%v, data=%s", ok, m.Modules["tasks"])
+			}
+			modules.imports = nil
+			opts := RestoreOptions{NewName: "clone", Force: true, References: refs, Modules: modules}
+			if _, err := restoreWith(&arc, dst, dstDir, opts, specs); err != nil {
+				t.Fatal(err)
+			}
+			req := modules.imports["tasks"]
+			if req.Agent != "clone" || req.Incarnation != readLocalIdentity(t, dst, "clone").id || string(compactJSON(t, req.Data)) != section {
+				t.Fatalf("private restore: %+v", req)
 			}
 		}
 	}

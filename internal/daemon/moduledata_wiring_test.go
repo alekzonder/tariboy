@@ -1,8 +1,11 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,8 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/maintenance"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -89,4 +98,61 @@ func runMaintenance(t *testing.T, sock string) maintenance.Result {
 		t.Fatalf("maintenance.run = %d %s: %v", code, body, err)
 	}
 	return env.Result
+}
+
+func TestModuleDataGoalArchiveStatus(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	if _, err := st.DB.Exec("INSERT INTO agents(name,image_ref) VALUES ('bot','basic:latest')"); err != nil {
+		t.Fatal(err)
+	}
+	goal := moduleInfo("tasks", true, true, modproto.HookAgentExport, modproto.HookAgentImport)
+	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal}, answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{}`)}}
+	handler := api.NewServer(commands.BuildRegistry(), &registry.Ctx{Store: st, BaseDir: t.TempDir(), AgentReferences: store.NewAgentReferences(st), Modules: newModuleData(host)}).Handler()
+	call := func(t *testing.T, route string, args map[string]any, code int, want string) {
+		t.Helper()
+		data, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("POST", "/api/"+route, bytes.NewReader(data)))
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: want %d %q, got %d %s", route, code, want, w.Code, w.Body)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "archive")
+	save := map[string]any{"target": "bot", "output": path}
+	load := map[string]any{"file": path, "name": "clone", "force": true}
+	call(t, "backup", save, 200, "archive")
+	host.errs = map[string]error{"tasks": errors.New("hook failed")}
+	call(t, "restore", load, 400, "restore_failed")
+	save["output"] = filepath.Join(t.TempDir(), "retry")
+	call(t, "backup", save, 400, "backup_failed")
+	host.errs = nil
+	call(t, "restore", load, 200, "clone")
+	for _, state := range []string{"disabled", "down", "off", "missing"} {
+		t.Run(state, func(t *testing.T) {
+			host.modules = []plugins.ModuleInfo{goal}
+			host.modules[0].Running = false
+			host.modules[0].Enabled = state != "disabled"
+			host.off = state == "off"
+			if state == "missing" {
+				host.modules = nil
+				call(t, "backup", save, 200, "retry")
+				// A provider installed later sees no section from this backup.
+				host.modules = []plugins.ModuleInfo{goal}
+				host.calls = nil
+				call(t, "restore", map[string]any{"file": save["output"], "name": "another"}, 200, "another")
+				if len(host.calls) != 0 {
+					t.Fatalf("imported absent section: %v", host.calls)
+				}
+				host.modules = nil
+			} else {
+				call(t, "backup", save, 409, "module_unavailable")
+			}
+			call(t, "restore", load, 200, `"skipped_modules":["tasks"]`)
+		})
+	}
 }
