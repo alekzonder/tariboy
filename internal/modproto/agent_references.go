@@ -12,6 +12,13 @@ const (
 	MaxAgentReferenceBytes = 2 << 20
 )
 
+// Conflict codes distinguish a stale module set from a changed or removing agent.
+const (
+	CodeReferenceConflict = "reference_conflict"
+	CodeAgentChanged      = "agent_changed"
+	CodeAgentRemoving     = "agent_removing"
+)
+
 var (
 	ErrInvalidAgentReference  = errors.New("invalid agent reference request")
 	ErrAgentReferenceTooLarge = errors.New("agent reference exceeds byte limit")

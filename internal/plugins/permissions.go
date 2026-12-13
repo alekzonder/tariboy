@@ -42,6 +42,13 @@ func (id Identity) CanAuditRedelivery() bool {
 		id.Protocol == modproto.ProtocolV2 && slices.Contains(id.Permissions, modproto.PermAuditRedelivery)
 }
 
+// CanReferenceAgents requires host-issued embedded provenance. A disk-backed
+// module can also be bundled and declare the same permission on restart.
+func (id Identity) CanReferenceAgents() bool {
+	return id.embedded && id.Bundled && id.Protocol == modproto.ProtocolV2 &&
+		slices.Contains(id.Permissions, modproto.PermAgentsReferences)
+}
+
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, runtime.environment, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write
@@ -54,12 +61,16 @@ func (id Identity) CanAuditRedelivery() bool {
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
-// Disk installs are never eligible for audit.redelivery.
+// Disk installs are never eligible for audit.redelivery or agents.references.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
 
 func checkPermissions(m Manifest, bundled, embedded bool) error {
+	if m.HasPermission(modproto.PermAgentsReferences) && !(bundled && embedded) {
+		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for embedded modules", m.Name, modproto.PermAgentsReferences)}
+	}
 	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, embedded) {
 		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for embedded tasks", m.Name, modproto.PermAuditRedelivery)}

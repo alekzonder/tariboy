@@ -48,6 +48,8 @@ const (
 	PermMailSend = "mail.send"
 	// PermAgentsRead allows reading the agent list and one agent.
 	PermAgentsRead = "agents.read"
+	// PermAgentsReferences allows an embedded module to hold and release its own agent references.
+	PermAgentsReferences = "agents.references"
 	// PermAgentsFields allows projecting the agent fields declared in agent_fields.
 	// Shipped modules only.
 	PermAgentsFields = "agents.fields"

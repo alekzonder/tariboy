@@ -32,7 +32,7 @@ var (
 		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
-		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery,
+		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery, modproto.PermAgentsReferences,
 	}
 	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	knownHooks       = []string{

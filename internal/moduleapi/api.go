@@ -62,6 +62,7 @@ type Config struct {
 	Addresses       Addresses
 	Agents          AgentReader
 	Fields          AgentFieldWriter
+	References      AgentReferences
 	Runtime         RuntimeFunc
 	Environment     EnvironmentFunc
 	AuditRedelivery func(name string, req modproto.RedeliveryAuditRequest)
@@ -202,6 +203,12 @@ var routes = []route{
 	{method: http.MethodGet, path: "agents/{name}", permission: modproto.PermAgentsRead,
 		summary: "Get one agent", operation: "agents.get",
 		handler: (*API).getAgent, result: modproto.AgentView{}},
+	{method: http.MethodGet, path: "agent-references", permission: modproto.PermAgentsReferences,
+		summary: "Read a versioned page of the module's agent references", operation: "agents.references.list",
+		handler: (*API).getAgentReferences, query: referenceQuery, result: modproto.AgentReferencePage{}},
+	{method: http.MethodPatch, path: "agent-references", permission: modproto.PermAgentsReferences,
+		summary: "Conditionally hold or release the module's agent references", operation: "agents.references.patch",
+		handler: (*API).patchAgentReferences, request: modproto.AgentReferencePatch{}, result: modproto.AgentReferenceResult{}},
 	{method: http.MethodGet, path: "groups", permission: modproto.PermAgentsRead,
 		summary: "List stored groups", operation: "groups.list",
 		handler: (*API).listGroups, result: modproto.GroupView{}, list: true},
@@ -278,7 +285,7 @@ func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch rt.permission {
 		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
-			modproto.PermAuditRedelivery, modproto.PermAgentsFields:
+			modproto.PermAuditRedelivery, modproto.PermAgentsFields, modproto.PermAgentsReferences:
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)
