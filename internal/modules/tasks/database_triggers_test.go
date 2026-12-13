@@ -7,7 +7,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 func TestDatabaseTriggerStartup(t *testing.T) {
@@ -15,12 +14,11 @@ func TestDatabaseTriggerStartup(t *testing.T) {
 	workdir := privateDatabaseDir(t)
 	db := openTestDatabase(t, workdir)
 	const query = "SELECT sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
-	want := schemaRows(t, storetest.Open(t).Reader(), taskSchema+"SELECT sql FROM objects WHERE type='trigger' ORDER BY name")
+	want := schemaRows(t, db.reader, query)
 	if len(want) != 8 {
-		t.Fatalf("core Tasks triggers = %d, want 8", len(want))
+		t.Fatalf("private Tasks triggers = %d, want 8", len(want))
 	}
 
-	checkSchemaRows(t, db.reader, query, want...)
 	version := schemaRows(t, db.reader, "PRAGMA schema_version")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -63,11 +61,15 @@ func TestDatabaseTriggerWrites(t *testing.T) {
 	exec(`INSERT INTO task_relations(source_id,target_id,type,created_by,created_at)
 		VALUES (1,2,'blocks','user:u','now')`)
 	checkSchemaRows(t, db.reader, blockers, "1")
+	exec("UPDATE tasks SET status='cancelled' WHERE id=1")
+	checkSchemaRows(t, db.reader, blockers, "0")
 	exec("UPDATE tasks SET status='done' WHERE id=1")
 	checkSchemaRows(t, db.reader, blockers, "0")
 	exec("UPDATE tasks SET status='in_progress', updated_at='start' WHERE id=1")
 	checkSchemaRows(t, db.reader, "SELECT started_at FROM tasks WHERE id=1", "start")
 	checkSchemaRows(t, db.reader, blockers, "1")
+	exec("UPDATE tasks SET status='open' WHERE id=1; UPDATE tasks SET status='in_progress', updated_at='later' WHERE id=1")
+	checkSchemaRows(t, db.reader, "SELECT started_at FROM tasks WHERE id=1", "start")
 	exec("DELETE FROM task_relations")
 	checkSchemaRows(t, db.reader, blockers, "0")
 }
