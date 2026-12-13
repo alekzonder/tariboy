@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"unicode/utf8"
 )
 
 // Service body limits in bytes, including the response envelope.
@@ -53,7 +54,7 @@ func IsModuleUnavailable(err error) bool {
 
 // DecodeServiceResult checks a service success envelope and decodes its result.
 func DecodeServiceResult(raw []byte, out any) error {
-	if !json.Valid(raw) {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return errors.New("invalid service success envelope")
 	}
 	env := ExactJSONFields(raw, "ok", "result")
@@ -69,7 +70,7 @@ func DecodeServiceResult(raw []byte, out any) error {
 // DecodeServiceError returns a typed service error only for a valid error envelope.
 func DecodeServiceError(raw []byte, status int) error {
 	// A duplicate ok or code must never authorize the report's outage fallback.
-	if !json.Valid(raw) {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return errors.New("invalid service error envelope")
 	}
 	env := ExactJSONFields(raw, "ok", "error")

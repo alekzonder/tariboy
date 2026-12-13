@@ -52,23 +52,37 @@ type AIUsageByIterationRow struct {
 	ImageDigest      string  `json:"image_digest"`
 }
 
-// Check one row at a time so an absent or null field cannot silently turn
-// into an empty image version or a zero counter.
-func decodeIterationRow(data []byte, out any, keys ...string) error {
+// Require every listed field, including empty arrays and zero counters.
+func decodeIterationFields(data []byte, out any, keys ...string) error {
 	if len(ExactJSONFields(data, keys...)) != len(keys) {
 		return errors.New("invalid iteration projection fields")
 	}
 	return json.Unmarshal(data, out)
 }
 
+func (r *IterationImagesResponse) UnmarshalJSON(data []byte) error {
+	type response IterationImagesResponse
+	return decodeIterationFields(data, (*response)(r), "rows")
+}
+
+func (r *AIUsageByIterationResponse) UnmarshalJSON(data []byte) error {
+	// Only the caller knows whether fallback_versions was requested.
+	fields := ExactJSONFields(data, "rows", "fallback_versions")
+	if fields["rows"] == nil {
+		return errors.New("invalid iteration projection fields")
+	}
+	type response AIUsageByIterationResponse
+	return json.Unmarshal(data, (*response)(r))
+}
+
 func (r *IterationImage) UnmarshalJSON(data []byte) error {
 	type row IterationImage
-	return decodeIterationRow(data, (*row)(r), "id", "agent", "image_ref", "image_version", "image_digest")
+	return decodeIterationFields(data, (*row)(r), "id", "agent", "image_ref", "image_version", "image_digest")
 }
 
 func (r *AIUsageByIterationRow) UnmarshalJSON(data []byte) error {
 	type row AIUsageByIterationRow
-	return decodeIterationRow(data, (*row)(r), "iteration", "agent", "task_key", "started_at",
+	return decodeIterationFields(data, (*row)(r), "iteration", "agent", "task_key", "started_at",
 		"input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
 		"cost_usd", "image_ref", "image_version", "image_digest")
 }

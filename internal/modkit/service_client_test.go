@@ -105,6 +105,7 @@ func TestServiceClient(t *testing.T) {
 		"cut success":      cut(200, ok),
 		"cut outage":       cut(503, outage),
 		"malformed outage": readReply(503, outage+" {}"),
+		"invalid UTF-8":    readReply(503, strings.Replace(outage, "down", "d\xffwn", 1)),
 		"ambiguous outage": readReply(503, strings.Replace(outage, `"ok":false`, `"ok":true,"ok":false`, 1)),
 		"ambiguous code":   readReply(503, strings.Replace(outage, `"code":`, `"code":"internal","code":`, 1)),
 		"large error":      readReply(503, outage+strings.Repeat(" ", modproto.MaxServiceErrorBody)),

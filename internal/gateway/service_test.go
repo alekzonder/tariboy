@@ -303,6 +303,8 @@ func TestCallServiceProtocolErrors(t *testing.T) {
 	}{
 		{"empty", "", 200},
 		{"invalid status", `{"ok":false,"error":{"code":"invalid","message":"invalid"}}`, 0},
+		{"partial success", `{"ok":true,"result":{"value":"partial"}}`, http.StatusPartialContent},
+		{"invalid UTF-8 result", `{"ok":true,"result":{"value":"` + "\xff" + `"}}`, 200},
 		{"missing ok", `{"result":{}}`, 200},
 		{"wrong ok", `{"ok":false,"result":{}}`, 200},
 		{"missing result", `{"ok":true}`, 200},
