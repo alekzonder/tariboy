@@ -465,12 +465,15 @@ longer than 292 years stays in effect until the exact deadline. The same
 comparison applies separately to the cooldown since the last delivery.
 
 Before the pause ends, the reconciler sends no Goal letter. One shared
-timer wakes a full pass at the earliest pending deadline. If the remaining
-wait exceeds Go's `time.Duration` range, the reconciler schedules a recheck
-in 24 hours. An earlier deadline replaces that timer. Every pass, including
+timer tracks pauses after failed iterations. It triggers a full pass at
+the earliest pending deadline. If the remaining wait exceeds Go's
+`time.Duration` range, the reconciler schedules a recheck in 24 hours.
+An earlier deadline replaces that timer. Every pass, including
 the first one after a restart, checks the stored times and current settings
 again. If the timer does not fire, the one-minute pass can send the letter
-up to one minute late.
+up to one minute late. If only the cooldown since the last delivery remains,
+the reconciler sets no timer for it. The next pass checks the cooldown again.
+
 When the pause ends, the reconciler sends one `task.goal` letter with the
 reason `retry`. The usual delivery checks still apply: an open Goal letter
 blocks it, and so does the cooldown since the last delivery. Even a closed
