@@ -30,7 +30,7 @@ type WorkflowImages struct {
 func (s *WorkflowEngine) OpenWorkflowImages(ctx context.Context, dir string) *WorkflowImages {
 	r := &workflowimage.Registry{Store: &workflowimage.Store{Dir: dir}, DB: s.db}
 	if err := r.Reconcile(); err != nil {
-		s.logger().Warn("reconcile workflow images", "err", err)
+		s.logger().WarnContext(ctx, "reconcile workflow images", "err", err)
 	}
 	s.SetWorkflowResolver(func(ref string) (string, error) {
 		name, tag := ref, ""
@@ -39,11 +39,8 @@ func (s *WorkflowEngine) OpenWorkflowImages(ctx context.Context, dir string) *Wo
 		}
 		return r.Store.Resolve(name, tag)
 	})
-	if err := s.FollowQueueWorkflows(ctx, ""); err != nil {
-		s.logger().Warn("follow queue workflows", "err", err)
-	}
-	r.OnPublished = func(name string) {
-		if err := s.FollowQueueWorkflows(context.Background(), name); err != nil {
+	r.OnPublished = func(ctx context.Context, name string) {
+		if err := s.FollowQueueWorkflows(ctx, name); err != nil {
 			s.logger().Warn("follow queue workflows", "workflow", name, "err", err)
 		}
 	}
@@ -54,12 +51,12 @@ func (w *WorkflowImages) Validate(src *workflowfile.File) []workflowfile.Validat
 	return workflowimage.Validate(src)
 }
 
-func (w *WorkflowImages) PublishChecked(src *workflowfile.File, check func() error) (WorkflowImageManifest, bool, error) {
-	return w.registry.PublishChecked(src, w.clock(), check)
+func (w *WorkflowImages) PublishChecked(ctx context.Context, src *workflowfile.File, check func() error) (WorkflowImageManifest, bool, error) {
+	return w.registry.PublishChecked(ctx, src, w.clock(), check)
 }
 
-func (w *WorkflowImages) Import(archive io.Reader, size int64, stagingRoot string) (WorkflowImageManifest, bool, error) {
-	return w.registry.Import(archive, size, stagingRoot, w.clock())
+func (w *WorkflowImages) Import(ctx context.Context, archive io.Reader, size int64, stagingRoot string) (WorkflowImageManifest, bool, error) {
+	return w.registry.Import(ctx, archive, size, stagingRoot, w.clock())
 }
 
 func (w *WorkflowImages) Remove(name, tag string) (string, bool, error) {

@@ -173,7 +173,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -270,7 +270,7 @@ Besides validation, every install, operator or bundled, checks:
 
 | Check | Answer |
 | --- | --- |
-| An external module declares `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
+| An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -646,6 +646,8 @@ Tasks validates and publishes workflow images, manages tags and queue
 bindings and handles archives. It declares [`stores.workflows.read`](#store-workflow-sources)
 for Store selectors and [`operations.write`](#workflow-build-operations)
 for builds. The core owns the Store catalog and the operation runner.
+Tasks also declares [`runtime.environment`](#workflow-environments) for
+workflow scripts and required secret checks.
 
 #### Tasks startup
 
@@ -662,13 +664,15 @@ database move is planned for PR 7.
 2. `NewRuntime` migrates task keys, builds the service and seeds the default
    queue. After the daemon prepares the bare image, `OpenModule` opens the
    workflow image store shared by commands, archives, iteration preparation
-   and scripts. These local steps need no registry data.
+   and scripts. Tasks recovers publications and installs a local tag resolver
+   here. It waits for the authenticated client before following tags.
 3. After building the manager and API, the daemon serves the module API on
    a [private socket](/docs/security-controls) even with a custom Unix or
    TCP-only operator listener or `--modules=off`. The host sets the operator
    deadlines and registers Tasks. `Bind` attaches one `modkit.Client` with
-   this socket and the module token. Using the startup context, Tasks reads
-   both projections and checks for [orphaned waits](/docs/architecture/state-model).
+   this socket and the module token. Using the startup context, Tasks follows
+   queue workflow tags, reads both projections and checks for
+   [orphaned waits](/docs/architecture/state-model).
    The daemon then starts the embedded server and activates its routes
    before cleaning up data of missing modules, reattaching agents or
    starting installed plugins.
@@ -699,6 +703,8 @@ On shutdown the daemon stops operation leases and event long polls with the
 operator API, cancels and joins the workers, then stops the operation runner.
 The embedded server and private module API remain available through manager
 shutdown, including when an accepted agent call delivers its body late.
+Agent and group reads still work then. Environment preparation stops as
+soon as the daemon cancels or stops operation leases.
 On cancellation or listener loss the embedded server drains workflow image
 handlers and stops active builds. After Tasks stops and its token is revoked,
 the daemon gives the private server one second to drain, closes remaining
@@ -713,6 +719,14 @@ It runs even with `--modules=off`. Each check, watch or queue source gets a
 private `tariboyd --workflow-recorder` process. This mode starts no services,
 opens no database and needs no module token. The recorder and script each
 have their own process group.
+
+Before claiming a new run, the supervisor requests a
+[prepared environment](#workflow-environments). Preparation uses a worker
+slot and keeps the task or source busy while the supervisor continues to
+observe existing runs. The worker checks cancellation again at claim time.
+For a source it also verifies the bound digest, script and due time in the
+insert transaction. An adopted run keeps its original launch and never
+requests another environment to start the script.
 
 The worker claims a row, locks a new `run.state` beside its log and passes
 the open file as descriptor 3. It writes the task snapshot for a check or
@@ -941,6 +955,7 @@ the process ends.
 | `GET agents/{name}/iterations/terminal` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 ended iterations (`ended_at <> ''`, `ended_at DESC, id DESC`, read pool) |
 | `PUT agents/{name}/fields/{field}` | `agents.fields` | `{value, last_delivery_at, goal_config_revision}` | The agent view after the projection |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
+| `POST runtime/environment` | `runtime.environment` | `{scope:"global"}` or `{scope:"agent", agent}` | `{data}`, a [prepared environment](#workflow-environments) |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
 | `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
@@ -1138,6 +1153,41 @@ labels.
 
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
+### Workflow environments
+
+`POST runtime/environment` requires a live bundled identity with
+`runtime.environment`. Tasks uses `(*modkit.Client).GlobalShellEnv` and
+`ScriptRuntime` over the private Unix socket. The global scope runs the
+configured global profile. Agent scope also loads the named agent and
+its secrets in one read snapshot, releases the connection, and sources
+the global then agent profile in the holder's working directory.
+An invalid scope, missing or unexpected agent, or duplicate or unknown
+field gives `400 bad_request`. There is no command, directory or script
+parameter. See [Run modes](/docs/task-workflows#run-modes).
+
+The result's `data` is standard base64 of the working directory followed
+by a NUL and zero or more NUL-terminated `NAME=value` entries. The directory
+is empty for global and absolute for agent. Values may be empty or contain
+non-UTF-8 bytes. The limits are 65,536 entries, 8 MiB decoded including the
+directory, 12 MiB for the reply and 64 KiB for errors. The shell gets 30
+seconds plus up to one second for pipe cleanup. The SDK allows 40 seconds
+or the caller's earlier deadline and refuses redirects.
+
+Only a complete `422 launch_failed` or, for agent scope, `404 agent_not_found`
+confirms a setup failure. Tasks records a fixed local message and starts
+no process. Revocation, disconnection, `503 unavailable`, a missing route
+or an invalid response leaves checks and watches pending and sources due
+without inserting a run. Tasks waits at least one poll interval before
+retrying that job. It has no local fallback.
+
+For required secrets, Tasks uses only names with nonempty global values.
+It calls core before writing, or rolls back the entire write when a moved
+tag needs a lookup and retries with the names. This includes all items in
+a source completion, which keeps its ten-second deadline. Publication
+releases the registry lock before following tags. Builds follow with the
+operation lease even if a waiter disconnects. Imports use the request
+context. A failed follow leaves the publication available for a later retry.
+
 ### Store workflow sources
 
 For a `store/workflow` selector, Tasks opens a source over the private
@@ -1293,6 +1343,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
 | `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision`. Core modules only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
+| `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
 | `events.read` | The event log, limited to the types in `events` |
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
 | `ai.usage` | Reading the AI spending per label value. Core modules only |
@@ -1882,7 +1933,8 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`, `agents.fields`, `mail.send_as`, `mail.read`,
+  cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`,
+  `mail.send_as`, `mail.read`,
   `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write` or
   `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare

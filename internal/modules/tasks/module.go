@@ -251,7 +251,7 @@ func manifest(version string) modproto.Manifest {
 			modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
-			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
+			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
 		},
 		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
 		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged, modproto.EventCustomerRenamed},

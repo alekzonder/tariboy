@@ -1,6 +1,7 @@
 package tasksmodule
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/operations"
 )
 
@@ -347,5 +349,84 @@ func TestWorkflowBuildShutdownRevoke(t *testing.T) {
 	}
 	if rec := f.completed(t, 1); rec.ErrorCode != "module_unavailable" {
 		t.Fatal(rec)
+	}
+}
+
+func TestWorkflowBuildFollowsWithOperationLifetime(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowFixture(t, nil, nil)
+	f.build(t)
+	f.bindQueue(t)
+	writeFlow(t, f.dir, strings.Replace(flowSource, "1.0.0", "1.1.0", 1))
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	f.cfg.Control.(*tasks.Service).SetGlobalEnv(func(ctx context.Context) ([]string, error) {
+		close(entered)
+		select {
+		case <-ctx.Done():
+			t.Error("waiter canceled the operation")
+		case <-release:
+			if ctx.Err() != nil || ctx.Done() == nil {
+				t.Error("tag follow lost the operation lifetime")
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("build stuck after disconnect")
+		}
+		return nil, ctx.Err()
+	})
+	waiter, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reply := startWorkflowBuild(t, waiter, f.Handler, entered)
+	cancel()
+	select {
+	case <-reply:
+	case <-time.After(3 * time.Second):
+		t.Error("waiter did not leave")
+	}
+	close(release)
+	if rec := f.completed(t, 2); rec.Status != "succeeded" {
+		t.Fatal("build failed after waiter left")
+	}
+	if got, err := f.cfg.Control.GetQueueWorkflow(t.Context(), tasks.CustomerActor("customer"), "DEV"); err != nil || got.Version != "1.1.0" {
+		t.Errorf("binding after disconnect = %s, %v", got.Version, err)
+	}
+}
+
+func TestWorkflowImportFollowsWithRequestContext(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowFixture(t, nil, nil)
+	f.build(t)
+	f.bindQueue(t)
+	other := newWorkflowFixture(t, nil, nil)
+	writeFlow(t, other.dir, strings.Replace(flowSource, "1.0.0", "1.1.0", 1))
+	other.build(t)
+	var archive bytes.Buffer
+	if _, err := other.cfg.WorkflowImages.Export(&archive, "flow", "latest"); err != nil {
+		t.Fatal(err)
+	}
+	request, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	calls := 0
+	f.cfg.Control.(*tasks.Service).SetGlobalEnv(func(ctx context.Context) ([]string, error) {
+		calls++
+		if calls == 1 {
+			cancel()
+			if ctx.Err() == nil {
+				t.Error("import did not cancel its tag follow")
+			}
+			return nil, ctx.Err()
+		}
+		return nil, nil
+	})
+	// Cancellation leaves the publication intact. A duplicate retries the follow.
+	for i, ctx := range []context.Context{request, t.Context()} {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/api/workflow-image-imports", bytes.NewReader(archive.Bytes()))
+		if err := f.workflowImport(httptest.NewRecorder(), req); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.cfg.Control.GetQueueWorkflow(t.Context(), tasks.CustomerActor("customer"), "DEV")
+		if err != nil || got.Revision != int64(i+1) || calls != i+1 {
+			t.Fatalf("import %d: revision %d, lookups %d, err %v", i, got.Revision, calls, err)
+		}
 	}
 }

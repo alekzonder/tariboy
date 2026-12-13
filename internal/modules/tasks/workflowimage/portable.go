@@ -1,6 +1,7 @@
 package workflowimage
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"time"
@@ -39,13 +40,13 @@ func writeArchive(w io.Writer, root string, files []FileEntry, meta archiveMetad
 // it like a build: the version tag and "latest" point at it. Content whose
 // digest differs from the one the archive names is refused before anything is
 // written. The staged copy is always removed.
-func (r *Registry) Import(archive io.Reader, size int64, stagingRoot string, now time.Time) (Manifest, bool, error) {
+func (r *Registry) Import(ctx context.Context, archive io.Reader, size int64, stagingRoot string, now time.Time) (Manifest, bool, error) {
 	src, meta, cleanup, err := workflowarchive.StageArchive(archive, size, stagingRoot, "import-")
 	if err != nil {
 		return Manifest{}, false, err
 	}
 	defer cleanup()
-	return r.published(r.publish(src, meta.Digest, now, nil))
+	return r.publishAndNotify(ctx, src, meta.Digest, now, nil)
 }
 
 // VerifyArchive verifies a workflow image without publishing it.

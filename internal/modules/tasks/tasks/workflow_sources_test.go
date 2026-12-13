@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -156,6 +158,7 @@ func TestCompleteSourceRunCancelsGlobalEnvLookup(t *testing.T) {
 	// Creating a task for a new key follows the moved tag and checks its secrets.
 	next := sourceDefinition()
 	next.WorkflowVersion = "0.2.0"
+	next.RequiresSecrets = []string{"REMOTE"}
 	digest := seedEngineImage(t, svc, next)
 	done := itemsDone(now, SourceItem{Key: "pr-1", Title: "Review PR 1"})
 
@@ -188,7 +191,15 @@ func TestCompleteSourceRunCancelsGlobalEnvLookup(t *testing.T) {
 		t.Fatalf("canceled run = %s, created %d, want no changes", state, created)
 	}
 
-	svc.SetGlobalEnv(nil)
+	core := moduleapitest.NewClient(t, moduleapi.Config{Environment: func(ctx context.Context, agent string) (string, []string, error) {
+		probe, release := context.WithTimeout(ctx, time.Second)
+		defer release()
+		if err := svc.db.PingContext(probe); err != nil {
+			t.Errorf("source retry held writer: %v", err)
+		}
+		return "", []string{"REMOTE=present"}, nil
+	}}, moduleapitest.TasksIdentity())
+	svc.SetGlobalEnv(core.GlobalShellEnv)
 	completeSource(t, svc, id, done)
 	completeSource(t, svc, id, done)
 	checkItems(1)

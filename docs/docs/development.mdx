@@ -684,10 +684,11 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   builds the service, event hub, Goal store and notification publisher.
   `OpenModule` shares one workflow image store across handlers, iteration
   preparation and scripts. After registration and before serving, `Bind` uses
-  one authenticated client for startup cleanup and subsequent registry reads.
-  Pass the startup context for cleanup and the embedded module's longer
-  lifetime for workflow images. `StartWorkers` in `runtime_workers.go` adds
-  the workers to the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
+  one authenticated client for tag following, orphan cleanup, registry
+  reads and [workflow environments](/docs/architecture/modules#workflow-environments).
+  Pass the startup context for the first tag sweep and cleanup, the
+  operation context for builds and the request context for imports.
+  `StartWorkers` in `runtime_workers.go` adds the workers to the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   Only the embedded CLI registration applies `DecorateWorkflowCLI` for

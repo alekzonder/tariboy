@@ -12,7 +12,7 @@ import (
 
 // StartWorkers adds each worker to the host's shutdown group. Only the
 // publisher and Goal reconciler must wait for initial customer adoption.
-func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptRuntime func(context.Context, string) (string, []string, error)) {
+func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
 	// Enable drains once customer adoption can progress, before projection repair.
 	launch(func() { r.followCustomerEvents(ctx) })
 	if r.iterationEvents != nil {
@@ -25,10 +25,14 @@ func (r *Runtime) StartWorkers(ctx context.Context, launch func(func()), scriptR
 	launch(func() { r.goalProjection.Run(ctx) })
 	launch(func() { runWorkflowDispatcher(ctx, r.service, r.dispatch.C(), workflowDispatchInterval, r.cfg.Log) })
 
+	if r.module.workflowCore == nil {
+		return
+	}
 	wake, unsubscribe := r.hub.Subscribe()
 	runner := &Supervisor{
 		Jobs: r.service, Sources: r.service, Images: r.module.cfg.WorkflowImages, BaseDir: r.cfg.BaseDir,
-		BaseEnv: r.cfg.GlobalEnv, AgentRuntime: scriptRuntime, Clock: time.Now, Wake: wake, Log: r.cfg.Log,
+		BaseEnv: r.module.workflowCore.GlobalShellEnv, AgentRuntime: r.module.workflowCore.ScriptRuntime,
+		Clock: time.Now, Wake: wake, Log: r.cfg.Log,
 	}
 	launch(func() {
 		defer unsubscribe()

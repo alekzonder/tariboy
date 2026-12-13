@@ -308,7 +308,6 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
 			return pendingCustomerRenames(st.DB, cursor)
 		},
-		GlobalEnv:  func(ctx context.Context) ([]string, error) { return loop.GlobalShellEnv(ctx, p.Base) },
 		Audit:      func(a string) tasksmodule.Recorder { return c.audit.For(a) },
 		StopReason: moduleStopReason(p),
 		Hooks:      proc.taskHooks,
@@ -847,7 +846,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 	wg.Go(func() { px.catalog.Run(gctx) })
 	wg.Go(func() { px.ingester.Run(gctx) })
-	tk.runtime.StartWorkers(gctx, wg.Go, mg.manager.ScriptRuntime)
+	tk.runtime.StartWorkers(gctx, wg.Go)
 	wg.Go(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()

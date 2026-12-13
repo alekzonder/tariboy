@@ -889,8 +889,8 @@ without touching the filesystem; a unique index on name and version keeps one
 digest per published version. At startup Tasks restores missing rows from disk
 and removes rows for missing content unless a queue or task still needs
 them. It then installs a local tag resolver for queue transactions and
-checks every queue binding. The commands, prompt preparer and script
-worker share this registry.
+checks tag bindings once the [authenticated client](/docs/architecture/modules#tasks-startup)
+is ready. The commands, prompt preparer and script worker share this registry.
 
 If recording new content fails, the registry restores the previous tags
 before deleting the new content. If restoration fails it keeps the content.

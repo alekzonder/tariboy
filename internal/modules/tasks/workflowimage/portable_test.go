@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,7 @@ func exportArchive(t *testing.T, r *Registry, name, tag string) []byte {
 }
 
 func importArchive(r *Registry, archive []byte, staging string) (Manifest, bool, error) {
-	return r.Import(bytes.NewReader(archive), int64(len(archive)), staging, t0)
+	return r.Import(context.Background(), bytes.NewReader(archive), int64(len(archive)), staging, t0)
 }
 
 func TestExportImportRoundTrip(t *testing.T) {

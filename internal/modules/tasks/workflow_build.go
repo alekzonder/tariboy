@@ -102,7 +102,7 @@ func (m *Module) publishWorkflow(ctx context.Context, req modproto.OperationCrea
 	if err := lease.Append(ctx, fmt.Sprintf("validate and publish workflow %s %s", f.Name, f.WorkflowVersion)); err != nil {
 		return zero, err
 	}
-	manifest, created, err := m.cfg.WorkflowImages.PublishChecked(f, func() error {
+	manifest, created, err := m.cfg.WorkflowImages.PublishChecked(ctx, f, func() error {
 		if source != nil {
 			if err := source.Check(ctx); err != nil {
 				return err

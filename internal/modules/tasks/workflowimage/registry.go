@@ -1,6 +1,7 @@
 package workflowimage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ type Registry struct {
 	DB    *sql.DB
 	// OnPublished, when set, runs after a successful Publish or Import with
 	// the image name, outside the package lock: its tags may have moved.
-	OnPublished func(name string)
+	OnPublished func(ctx context.Context, name string)
 }
 
 // insert records m. An existing row for the digest is left as it is, except
@@ -52,19 +53,20 @@ func (r *Registry) insert(m Manifest) error {
 // under the package lock, so no other publication or removal can interleave
 // with the rollback.
 func (r *Registry) Publish(src *workflowfile.File, now time.Time) (Manifest, bool, error) {
-	return r.PublishChecked(src, now, nil)
+	return r.PublishChecked(context.Background(), src, now, nil)
 }
 
 // PublishChecked confirms ownership after capture, before even a duplicate
 // can backfill role metadata. The check runs under mu without a DB connection.
-func (r *Registry) PublishChecked(src *workflowfile.File, now time.Time, check func() error) (Manifest, bool, error) {
-	return r.published(r.publish(src, "", now, check))
+func (r *Registry) PublishChecked(ctx context.Context, src *workflowfile.File, now time.Time, check func() error) (Manifest, bool, error) {
+	return r.publishAndNotify(ctx, src, "", now, check)
 }
 
-// published runs OnPublished after a successful publication.
-func (r *Registry) published(m Manifest, created bool, err error) (Manifest, bool, error) {
+// Even a duplicate can repair a missed follow. Notify after publish releases mu.
+func (r *Registry) publishAndNotify(ctx context.Context, src *workflowfile.File, want string, now time.Time, check func() error) (Manifest, bool, error) {
+	m, created, err := r.publish(src, want, now, check)
 	if err == nil && r.OnPublished != nil {
-		r.OnPublished(m.Name)
+		r.OnPublished(ctx, m.Name)
 	}
 	return m, created, err
 }

@@ -43,7 +43,7 @@ func TestOpenWorkflowImages(t *testing.T) {
 	images := svc.OpenWorkflowImages(ctx, t.TempDir())
 	publish := func(images *WorkflowImages, version string, wantNew bool) WorkflowImageManifest {
 		t.Helper()
-		m, created, err := images.PublishChecked(workflowImageSource(t, version), nil)
+		m, created, err := images.PublishChecked(ctx, workflowImageSource(t, version), nil)
 		if err != nil || created != wantNew {
 			t.Fatalf("publish %s: created=%v err=%v", version, created, err)
 		}
@@ -70,7 +70,7 @@ func TestOpenWorkflowImages(t *testing.T) {
 	if _, err := from.Export(&archive, third.Name, "latest"); err != nil {
 		t.Fatal(err)
 	}
-	if m, created, err := images.Import(&archive, int64(archive.Len()), t.TempDir()); err != nil || !created || m.Digest != third.Digest {
+	if m, created, err := images.Import(ctx, &archive, int64(archive.Len()), t.TempDir()); err != nil || !created || m.Digest != third.Digest {
 		t.Fatalf("import = %s, %v, %v", m.Digest, created, err)
 	}
 	t.Cleanup(func() { os.Chmod(images.ContentDir(third.Name, third.Digest), 0700) })

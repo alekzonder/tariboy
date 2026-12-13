@@ -164,7 +164,7 @@ sequenceDiagram
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then serve the private module API
-  D->>D: bind the Tasks client, check orphaned waits and activate embedded Tasks
+  D->>D: bind the Tasks client, follow workflow tags, check orphaned waits and activate embedded Tasks
   D->>M: refresh shims and reconcile live iterations
   D->>P: install bundled plugins, then start installed plugins and modules
   D->>D: refresh stale prices without blocking clients; run background workers

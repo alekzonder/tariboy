@@ -229,6 +229,13 @@ Design and test each part against the preceding merge before moving on.
      and [design](../specs/2026-12-12-tasks-module-pr743-runtime-environment-design.md)
      to prepare workflow environments with bounded authenticated calls
      and preserve launch credentials, directory selection and cancellation.
+     Deploy the core route and the bundled Tasks permission together in the
+     same daemon. Bind the private client before following tags or admitting
+     work. Missing support leaves jobs waiting. Keep descriptors 3, 4 and 9
+     free in `BASH_ENV` during export capture. For rollback, stop the daemon
+     and restart the PR 7.4.2 build (#392) on the same base. No schema change
+     or restore is needed. This also restores the old profile handling,
+     including possible disclosure of shell diagnostics.
    - In PR 7.4.4 move Goal audit, pass explicit file roots and keep
      operator deadlines under host control.
 5. **Database and recovery.** Build and test a private schema, WAL writer,
@@ -276,6 +283,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.2 (measured) | 0 | 1 | 0 |
 | PR 7.3 (measured) | 0 | 1 | 0 |
 | PR 7.4.2 (measured) | 0 | 1 | 0 |
+| PR 7.4.3 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

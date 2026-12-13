@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -531,7 +534,7 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 	}
 	disk := &workflowimage.Store{Dir: proc.paths.WorkflowsDir()}
 	images := svc.OpenWorkflowImages(ctx, disk.Dir)
-	first, _, err := images.PublishChecked(phaseWorkflowSource(t, "1.0.0"), nil)
+	first, _, err := images.PublishChecked(ctx, phaseWorkflowSource(t, "1.0.0"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,17 +543,69 @@ func TestBuildTasksRecoversWorkflowImages(t *testing.T) {
 	if _, err := svc.SetQueueWorkflow(ctx, customer, "TASK", "demo", 0); err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := disk.Publish(phaseWorkflowSource(t, "1.1.0"), time.Now())
+	next := phaseWorkflowSource(t, "1.1.0")
+	next.RequiresSecrets = []string{"REMOTE"}
+	second, _, err := disk.Publish(next, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(disk.ContentDir(second.Name, second.Digest), 0700) })
-	if _, err := buildTasks(ctx, proc, c); err != nil {
+	tk, err := buildTasks(ctx, proc, c)
+	if err != nil {
 		t.Fatal(err)
 	}
 	reg := workflowimage.Registry{Store: disk, DB: c.st.DB}
 	if got, err := reg.Get(second.Digest); err != nil || got.Digest != second.Digest {
 		t.Fatalf("recovered row = %s, %v", got.Digest, err)
+	}
+	if got, err := svc.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != first.Digest || got.Revision != 1 {
+		t.Fatalf("followed tag before client binding: %+v, %v", got, err)
+	}
+	var blocked int
+	if err := c.st.DB.QueryRow("SELECT COUNT(*) FROM task_events WHERE kind='queue.workflow_follow_blocked'").Scan(&blocked); err != nil || blocked != 0 {
+		t.Fatalf("checked secrets before binding: %d blocked events, %v", blocked, err)
+	}
+	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	stopped := make(chan struct{})
+	var calls atomic.Int32
+	core := moduleapitest.NewClient(t, moduleapi.Config{Environment: func(ctx context.Context, agent string) (string, []string, error) {
+		probe, release := context.WithTimeout(ctx, time.Second)
+		defer release()
+		if err := c.st.DB.PingContext(probe); err != nil {
+			t.Errorf("startup tag lookup held writer: %v", err)
+		}
+		if calls.Add(1) == 1 {
+			defer close(stopped)
+			cancel()
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+				t.Error("startup cancellation did not reach core")
+			}
+			return "", nil, ctx.Err()
+		}
+		return "", []string{"REMOTE=present"}, nil
+	}}, moduleapitest.TasksIdentity())
+	tk.runtime.Bind(startup, ctx, core)
+	tk.module.StopWorkflowImages()
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Fatal("startup did not consult authenticated environment")
+	}
+	if got, err := svc.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Revision != 1 {
+		t.Fatalf("canceled binding = %+v, %v", got, err)
+	}
+
+	tk, err = buildTasks(ctx, proc, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk.runtime.Bind(ctx, ctx, core)
+	defer tk.module.StopWorkflowImages()
+	if calls.Load() != 2 {
+		t.Error("restart did not retry authenticated lookup")
 	}
 	if got, err := svc.GetQueueWorkflow(ctx, customer, "TASK"); err != nil || got.Digest != second.Digest || got.Revision != 2 {
 		t.Fatalf("recovered binding = %+v, %v", got, err)
