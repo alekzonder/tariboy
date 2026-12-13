@@ -424,7 +424,7 @@ func TestIterationEventsAnEventDeliveredAgainCountsOnce(t *testing.T) {
 		t.Fatalf("End ran %d times; want the event applied again after the restart", ends)
 	}
 	var idle int
-	if err := e.st.DB.QueryRow(`SELECT idle_iterations FROM task_status_visits WHERE task_id = ? AND left_at = ''`,
+	if err := e.goals.read.QueryRow(`SELECT idle_iterations FROM task_status_visits WHERE task_id = ? AND left_at = ''`,
 		task.ID).Scan(&idle); err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +785,7 @@ func TestIterationEventsTheReaderLifetimeEndsInsideEnd(t *testing.T) {
 		t.Fatalf("End ran %d times; want the event applied again by the next reader", n)
 	}
 	var idle int
-	if err := e.st.DB.QueryRow(`SELECT idle_iterations FROM task_status_visits WHERE task_id = ? AND left_at = ''`,
+	if err := e.goals.read.QueryRow(`SELECT idle_iterations FROM task_status_visits WHERE task_id = ? AND left_at = ''`,
 		task.ID).Scan(&idle); err != nil {
 		t.Fatal(err)
 	}
@@ -1256,7 +1256,7 @@ func TestIterationEventsDeletedAgentConfigAdvancesCursor(t *testing.T) {
 	goalKey := func(agent string) string {
 		t.Helper()
 		var key string
-		if err := e.st.DB.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, agent).Scan(&key); err != nil {
+		if err := e.goals.read.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, agent).Scan(&key); err != nil {
 			t.Fatal(err)
 		}
 		return key
@@ -1315,7 +1315,7 @@ func TestIterationEventsSkipObsoleteAndFailedGoalWork(t *testing.T) {
 			}
 			logs := &syncBuffer{}
 			r := &Runtime{
-				service:  tasks.NewService(openGoalStore(t).DB, "customer", time.Now),
+				service:  newService(t),
 				goal:     NewReconciler(ReconcilerConfig{Agents: p}),
 				dispatch: newWorkflowIngressSignal(),
 			}

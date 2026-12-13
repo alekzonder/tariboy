@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -52,9 +53,13 @@ func mustCall(t *testing.T, h http.Handler, path string, params map[string]any) 
 
 func newService(t *testing.T) *tasks.Service {
 	t.Helper()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", nil)
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
+	return testService(taskstest.Open(t), storetest.Open(t), nil)
+}
+
+func testService(private *taskstest.Store, core *store.Store, clock func() time.Time) *tasks.Service {
+	svc := tasks.NewService(private.DB, "customer", clock)
+	svc.SetReader(private.Reader())
+	svc.SetAgentSource(storetest.AgentSource(core.Reader()))
 	return svc
 }
 

@@ -80,17 +80,6 @@ var coreTables = []string{
 	"module_agent_references", "module_agent_reference_versions",
 }
 
-// taskMigrationMarker selects the migrations that define the tables of Tasks:
-// the files of internal/store/migrations with "task" in their name. The tables
-// are read from them, so a new task table is counted without editing the test.
-// A task-family table created by a migration whose name lacks "task" is not
-// found: add that file's base name to extraTaskMigrations below.
-const taskMigrationMarker = "task"
-
-// extraTaskMigrations are base names of migrations without the marker that
-// still create or change a table of Tasks. Empty today.
-var extraTaskMigrations = []string{}
-
 // knownTaskTables must always be in the computed set, so that a renamed
 // migration or table cannot silently shrink the set the SQL scan uses.
 var knownTaskTables = []string{"tasks", "task_queues", "task_events"}
@@ -422,7 +411,7 @@ func coreImportEntries(t *testing.T, root string) []string {
 
 var (
 	sqlKeyword  = regexp.MustCompile(`(?i)\b(SELECT|INSERT|UPDATE|DELETE|FROM|JOIN|CREATE|ALTER|DROP)\b`)
-	tableChange = regexp.MustCompile(`(?i)(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|RENAME\s+TO)\s+(\w+)`)
+	tableChange = regexp.MustCompile(`(?i)(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|RENAME\s+TO)\s+"?(\w+)`)
 	sqlComment  = regexp.MustCompile(`(?m)--.*$`)
 	// fromClause captures what follows a FROM up to a semicolon or a
 	// parenthesis; fromEnd cuts it at the first keyword that ends the list.
@@ -430,22 +419,17 @@ var (
 	fromEnd    = regexp.MustCompile(`(?i)\b(?:WHERE|GROUP|ORDER|LIMIT|HAVING|UNION|JOIN|ON|SET|VALUES)\b`)
 )
 
-// taskTables returns the tables that exist after the task migrations ran, in
-// file order: a table created and not dropped, plus the target of a rename
-// (migration 0025 rebuilds "tasks" through "tasks_new").
+// taskTables reads every migration in the module so that new private tables
+// are checked for crossings regardless of the migration's filename.
 func taskTables(t *testing.T, root string) []string {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(root, "internal", "store", "migrations", "*.sql"))
+	files, err := filepath.Glob(filepath.Join(root, tasksDir, "migrations", "*.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sort.Strings(files)
 	live := map[string]bool{}
 	for _, f := range files {
-		base := filepath.Base(f)
-		if !strings.Contains(base, taskMigrationMarker) && !slices.Contains(extraTaskMigrations, base) {
-			continue
-		}
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -458,11 +442,11 @@ func taskTables(t *testing.T, root string) []string {
 	}
 	sort.Strings(out)
 	if len(out) == 0 {
-		t.Fatal("no task tables found in internal/store/migrations")
+		t.Fatal("no task tables found in internal/modules/tasks/migrations")
 	}
 	for _, known := range knownTaskTables {
 		if !slices.Contains(out, known) {
-			t.Fatalf("task table %q is missing from the tables computed from internal/store/migrations (%v): a migration or table was renamed, or taskMigrationMarker no longer selects it", known, out)
+			t.Fatalf("task table %q is missing from the private migrations (%v)", known, out)
 		}
 	}
 	return out
@@ -548,9 +532,9 @@ func literalsOf(t *testing.T, fset *token.FileSet, file string) []string {
 type sqlPiece struct{ file, text string }
 
 // sqlTextOf returns the SQL source pieces of the package in dir: the string
-// literals of its non-test Go files, and, when migrations is set, the *.sql
+// literals of its non-test Go files, and the *.sql
 // files of its migrations directory with comments removed.
-func sqlTextOf(t *testing.T, dir string, migrations bool) []sqlPiece {
+func sqlTextOf(t *testing.T, dir string) []sqlPiece {
 	t.Helper()
 	fset := token.NewFileSet()
 	var out []sqlPiece
@@ -558,9 +542,6 @@ func sqlTextOf(t *testing.T, dir string, migrations bool) []sqlPiece {
 		for _, lit := range literalsOf(t, fset, file) {
 			out = append(out, sqlPiece{file, lit})
 		}
-	}
-	if !migrations {
-		return out
 	}
 	sqls, _ := filepath.Glob(filepath.Join(dir, "migrations", "*.sql"))
 	for _, f := range sqls {
@@ -575,9 +556,7 @@ func sqlTextOf(t *testing.T, dir string, migrations bool) []sqlPiece {
 
 // sqlEntries returns the file/table pairs across the boundary (the file path
 // is relative to the repository root): core tables named by family code, and
-// task tables named by other packages of internal/. The daemon's own
-// migrations (internal/store/migrations) define the task tables and are not
-// scanned; the Go files of internal/store are.
+// task tables named by other packages of internal/, including core migrations.
 func sqlEntries(t *testing.T, root string) []string {
 	t.Helper()
 	tasks := taskTables(t, root)
@@ -588,7 +567,7 @@ func sqlEntries(t *testing.T, root string) []string {
 			tables = coreTables
 		}
 		dir := filepath.Join(root, filepath.FromSlash(pkg))
-		for _, piece := range sqlTextOf(t, dir, pkg != "internal/store") {
+		for _, piece := range sqlTextOf(t, dir) {
 			rel, err := filepath.Rel(root, piece.file)
 			if err != nil {
 				t.Fatal(err)
@@ -658,7 +637,7 @@ func TestBoundaryScannersOnAFixture(t *testing.T) {
 		t.Fatalf("repoImports = %v", got)
 	}
 	var named []string
-	for _, piece := range sqlTextOf(t, dir, false) {
+	for _, piece := range sqlTextOf(t, dir) {
 		named = append(named, tablesNamed(piece.text, []string{"tasks", "mail", "task_events"})...)
 	}
 	if want := []string{"tasks", "mail"}; !slices.Equal(named, want) {
@@ -689,5 +668,29 @@ func TestBoundaryScannersOnAFixture(t *testing.T) {
 	applyTableChanges(live, "CREATE TABLE tasks (a);CREATE TABLE tasks_new (a);DROP TABLE tasks;ALTER TABLE tasks_new RENAME TO tasks;CREATE TABLE gone (a);DROP TABLE gone;")
 	if len(live) != 1 || !live["tasks"] {
 		t.Fatalf("live tables = %v, want only tasks", live)
+	}
+}
+
+func TestBoundaryScansCoreMigrationsForPrivateTables(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for dir, ddl := range map[string]string{
+		tasksDir:         "CREATE TABLE \"tasks\"(a); CREATE TABLE task_queues(b); CREATE TABLE task_events(c); CREATE TABLE private_state(id);",
+		"internal/store": "CREATE TABLE metadata(id REFERENCES private_state(id));",
+	} {
+		pkg := filepath.Join(root, dir)
+		if err := os.MkdirAll(filepath.Join(pkg, "migrations"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "store.go"), []byte("package store\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "migrations", "0001_init.sql"), []byte(ddl), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"internal/store/migrations/0001_init.sql : private_state"}
+	if got := sqlEntries(t, root); !slices.Equal(got, want) {
+		t.Errorf("SQL crossings = %v, want %v", got, want)
 	}
 }

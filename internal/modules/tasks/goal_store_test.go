@@ -10,6 +10,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -17,19 +18,19 @@ import (
 var goalNow = time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 
 func TestSetSelectsOnlyActiveAssignedGoal(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:other", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-3", "agent:worker", "P2", "done", "2026-09-01T00:00:00Z")
 
-	task, err := s.Set(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow)
+	task, err := s.Set(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Set active assigned goal: task=%#v err=%v", task, err)
 	}
 	assertStoredGoal(t, s, "T-1")
 
 	for _, key := range []string{"T-2", "T-3", "T-404"} {
-		if _, err := s.Set(context.Background(), testGoalView(t, s, "worker"), key, goalNow); err == nil {
+		if _, err := s.Set(context.Background(), testGoalView(t, base, "worker"), key, goalNow); err == nil {
 			t.Errorf("Set(%s) succeeded, want error", key)
 		}
 		assertStoredGoal(t, s, "T-1")
@@ -39,17 +40,17 @@ func TestSetSelectsOnlyActiveAssignedGoal(t *testing.T) {
 // TestCandidateReportsALetterTaskTheAgentMayWork: Candidate answers whether a
 // task could be the Goal now, and never changes the sticky Goal.
 func TestCandidateReportsALetterTaskTheAgentMayWork(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:other", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-3", "agent:worker", "P2", "done", "2026-09-01T00:00:00Z")
 
-	task, ok, err := s.Candidate(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow)
+	task, ok, err := s.Candidate(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow)
 	if err != nil || !ok || task.Key != "T-1" {
 		t.Fatalf("Candidate(T-1) = %#v, %v, %v; want the task", task, ok, err)
 	}
 	for _, key := range []string{"T-2", "T-3", "T-404"} {
-		if _, ok, err := s.Candidate(context.Background(), testGoalView(t, s, "worker"), key, goalNow); err != nil || ok {
+		if _, ok, err := s.Candidate(context.Background(), testGoalView(t, base, "worker"), key, goalNow); err != nil || ok {
 			t.Errorf("Candidate(%s) = %v, %v; want not a goal", key, ok, err)
 		}
 	}
@@ -57,11 +58,11 @@ func TestCandidateReportsALetterTaskTheAgentMayWork(t *testing.T) {
 }
 
 func TestSetDoesNotReplaceExistingGoal(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	assertSet := func(key string) error {
-		_, err := s.Set(context.Background(), testGoalView(t, s, "worker"), key, goalNow)
+		_, err := s.Set(context.Background(), testGoalView(t, base, "worker"), key, goalNow)
 		return err
 	}
 	if err := assertSet("T-1"); err != nil {
@@ -103,19 +104,19 @@ func TestCheckRefusesWhatSetRefuses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 			seedTask(t, s, "T-2", "agent:other", "P2", "open", "2026-09-01T00:00:00Z")
 			seedTask(t, s, "T-3", "agent:worker", "P2", "done", "2026-09-01T00:00:00Z")
 			seedTask(t, s, "T-4", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 			if tc.setup != "" {
-				execGoalSQL(t, s, tc.setup)
+				execGoalCoreSQL(t, base, tc.setup)
 			}
 			before := storedGoal(t, s)
-			_, checkErr := s.Check(context.Background(), testGoalView(t, s, "worker"), tc.key, goalNow)
+			_, checkErr := s.Check(context.Background(), testGoalView(t, base, "worker"), tc.key, goalNow)
 			assertGoalError(t, "Check", checkErr, tc.code, tc.msg)
 			assertStoredGoal(t, s, before)
-			_, setErr := s.Set(context.Background(), testGoalView(t, s, "worker"), tc.key, goalNow)
+			_, setErr := s.Set(context.Background(), testGoalView(t, base, "worker"), tc.key, goalNow)
 			assertGoalError(t, "Set", setErr, tc.code, tc.msg)
 			assertStoredGoal(t, s, before)
 		})
@@ -127,9 +128,9 @@ func TestCheckRefusesWhatSetRefuses(t *testing.T) {
 // connection.
 func TestCheckDoesNotTakeTheWriteConnection(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	tx, err := s.db.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -160,19 +161,19 @@ func TestCheckDoesNotTakeTheWriteConnection(t *testing.T) {
 // returns the task and leaves the stored Goal as it was; Set then stores it.
 func TestCheckWritesNothing(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
-	task, err := s.Check(context.Background(), testGoalView(t, s, "worker"), " T-1 ", goalNow)
+	task, err := s.Check(context.Background(), testGoalView(t, base, "worker"), " T-1 ", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Check = %#v, %v; want T-1", task, err)
 	}
 	assertStoredGoal(t, s, "")
-	if task, err := s.Set(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow); err != nil || task.Key != "T-1" {
+	if task, err := s.Set(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow); err != nil || task.Key != "T-1" {
 		t.Fatalf("Set = %#v, %v; want T-1", task, err)
 	}
 	assertStoredGoal(t, s, "T-1")
 	// The same Goal again passes both.
-	if _, err := s.Check(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow); err != nil {
+	if _, err := s.Check(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow); err != nil {
 		t.Fatalf("Check of the same Goal: %v", err)
 	}
 	assertStoredGoal(t, s, "T-1")
@@ -200,16 +201,16 @@ func storedGoal(t *testing.T, s *GoalStore) string {
 }
 
 func TestReconcileAgentPreemptsStickyGoalForHigherPriority(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-2", "agent:worker", "P2", "in_progress", "2026-09-02T00:00:00Z")
 
-	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-2" || goal.Reason != "selected" || goal.Waiting {
 		t.Fatalf("goal=%#v err=%v", goal, err)
 	}
 
 	seedTask(t, s, "T-1", "agent:worker", "P1", "open", "2026-09-01T00:00:00Z")
-	goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("preempted goal=%#v err=%v", goal, err)
 	}
@@ -217,20 +218,20 @@ func TestReconcileAgentPreemptsStickyGoalForHigherPriority(t *testing.T) {
 }
 
 func TestReconcileAgentKeepsStickyGoalForEqualOrLowerPriority(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P1", "open", "2026-09-02T00:00:00Z")
-	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("initial goal=%#v err=%v", goal, err)
 	}
 
 	seedTask(t, s, "T-2", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
-	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("sticky goal=%#v err=%v", goal, err)
 	}
 
 	seedTask(t, s, "T-3", "agent:worker", "P2", "in_progress", "2026-08-01T00:00:00Z")
-	goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("sticky goal with lower priority candidate=%#v err=%v", goal, err)
 	}
@@ -238,44 +239,44 @@ func TestReconcileAgentKeepsStickyGoalForEqualOrLowerPriority(t *testing.T) {
 }
 
 func TestReconcileAgentSkipsDependencyBlockedCandidate(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-blocker", "agent:other", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-blocked", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-ready", "agent:worker", "P1", "in_progress", "2026-09-02T00:00:00Z")
 	seedBlockingRelation(t, s, "T-blocker", "T-blocked")
 
-	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-ready" {
 		t.Fatalf("goal=%#v err=%v, want unblocked task", goal, err)
 	}
 }
 
 func TestReconcileAgentReleasesBlockedStickyGoal(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P1", "in_progress", "2026-09-02T00:00:00Z")
-	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("initial goal=%#v err=%v", goal, err)
 	}
 
 	execGoalSQL(t, s, `UPDATE tasks SET manual_block_reason='waiting' WHERE task_key='T-1'`)
-	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-2" {
 		t.Fatalf("replacement goal=%#v err=%v, want unblocked task", goal, err)
 	}
 }
 
 func TestReconcileAgentBlockedHigherPriorityDoesNotPreempt(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-current", "agent:worker", "P2", "in_progress", "2026-09-02T00:00:00Z")
-	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-current" {
+	if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-current" {
 		t.Fatalf("initial goal=%#v err=%v", goal, err)
 	}
 
 	seedTask(t, s, "T-blocker", "agent:other", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-blocked", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedBlockingRelation(t, s, "T-blocker", "T-blocked")
-	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || goal.TaskKey != "T-current" {
 		t.Fatalf("goal=%#v err=%v, want sticky unblocked task", goal, err)
 	}
@@ -323,11 +324,11 @@ func TestReconcileAgentOrdersCandidates(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			for _, task := range tt.tasks {
 				seedTask(t, s, task.key, "agent:worker", task.priority, task.status, task.createdAt)
 			}
-			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != tt.want || goal.Reason != "selected" || goal.Revision != 1 {
 				t.Fatalf("goal=%#v err=%v, want key %q revision 1", goal, err, tt.want)
 			}
@@ -337,10 +338,10 @@ func TestReconcileAgentOrdersCandidates(t *testing.T) {
 
 func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 	t.Run("candidate", func(t *testing.T) {
-		base := openGoalStore(t)
-		s := NewGoalStore(base.DB, base.Reader())
-		seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
-		svc := tasks.NewService(base.DB, "customer", func() time.Time { return goalNow })
+		s, base := openGoalStore(t)
+		seedAgent(t, base, "worker", goalNow.Add(-time.Hour))
+		svc := tasks.NewService(s.db, "customer", func() time.Time { return goalNow })
+		svc.SetReader(s.read)
 		svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 		actor := tasks.CustomerActor("customer")
 		if _, err := svc.CreateQueue(context.Background(), actor, tasks.CreateQueueInput{Prefix: "GOAL", Name: "Tasks"}); err != nil {
@@ -356,36 +357,36 @@ func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 		if err != nil || goal.TaskKey != task.Key {
 			t.Fatalf("goal=%#v err=%v, want task with pull request", goal, err)
 		}
 	})
 
 	t.Run("sticky", func(t *testing.T) {
-		s := goalStore(t, goalNow)
+		s, base := goalStore(t, goalNow)
 		seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
-		if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+		if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 			t.Fatalf("initial goal=%#v err=%v", goal, err)
 		}
 
 		updateTask(t, s, "T-1", "pull_request", "https://example.test/pull/1")
-		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 		if err != nil || goal.TaskKey != "T-1" {
 			t.Fatalf("goal=%#v err=%v, want sticky task with pull request", goal, err)
 		}
 	})
 
 	t.Run("higher_priority_candidate", func(t *testing.T) {
-		s := goalStore(t, goalNow)
+		s, base := goalStore(t, goalNow)
 		seedTask(t, s, "T-2", "agent:worker", "P2", "in_progress", "2026-09-02T00:00:00Z")
-		if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-2" {
+		if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-2" {
 			t.Fatalf("initial goal=%#v err=%v", goal, err)
 		}
 
 		seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
 		updateTask(t, s, "T-1", "pull_request", "https://example.test/pull/1")
-		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+		goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 		if err != nil || goal.TaskKey != "T-1" {
 			t.Fatalf("goal=%#v err=%v, want higher-priority task with pull request", goal, err)
 		}
@@ -395,29 +396,33 @@ func TestReconcileAgentIgnoresPullRequest(t *testing.T) {
 func TestReconcileAgentReleasesInvalidStickyGoal(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*testing.T, *GoalStore)
+		mutate func(*testing.T, *GoalStore, *basestore.Store)
 		want   string
 	}{
-		{name: "done", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "status", "done") }, want: "T-2"},
-		{name: "cancelled", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "status", "cancelled") }, want: "T-2"},
-		{name: "deleted", mutate: func(t *testing.T, s *GoalStore) { execGoalSQL(t, s, `DELETE FROM tasks WHERE task_key='T-1'`) }, want: "T-2"},
-		{name: "reassigned", mutate: func(t *testing.T, s *GoalStore) { updateTask(t, s, "T-1", "assignee", "agent:other") }, want: "T-2"},
-		{name: "goal_disabled", mutate: func(t *testing.T, s *GoalStore) {
-			execGoalSQL(t, s, `UPDATE agents SET goal_enabled=0 WHERE name='worker'`)
+		{name: "done", mutate: func(t *testing.T, s *GoalStore, _ *basestore.Store) { updateTask(t, s, "T-1", "status", "done") }, want: "T-2"},
+		{name: "cancelled", mutate: func(t *testing.T, s *GoalStore, _ *basestore.Store) { updateTask(t, s, "T-1", "status", "cancelled") }, want: "T-2"},
+		{name: "deleted", mutate: func(t *testing.T, s *GoalStore, _ *basestore.Store) {
+			execGoalSQL(t, s, `DELETE FROM tasks WHERE task_key='T-1'`)
+		}, want: "T-2"},
+		{name: "reassigned", mutate: func(t *testing.T, s *GoalStore, _ *basestore.Store) {
+			updateTask(t, s, "T-1", "assignee", "agent:other")
+		}, want: "T-2"},
+		{name: "goal_disabled", mutate: func(t *testing.T, _ *GoalStore, base *basestore.Store) {
+			execGoalCoreSQL(t, base, `UPDATE agents SET goal_enabled=0 WHERE name='worker'`)
 		}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 			seedTask(t, s, "T-2", "agent:worker", "P1", "in_progress", "2026-09-02T00:00:00Z")
-			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 				t.Fatalf("initial goal=%#v err=%v", goal, err)
 			}
 
-			tt.mutate(t, s)
-			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			tt.mutate(t, s, base)
+			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != tt.want {
 				t.Fatalf("goal=%#v err=%v, want key %q", goal, err, tt.want)
 			}
@@ -438,23 +443,23 @@ func TestReconcileAgentPreservesStickyGoalWhileAgentCannotRun(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 			seedTask(t, s, "T-2", "agent:worker", "P1", "in_progress", "2026-09-02T00:00:00Z")
-			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 				t.Fatalf("initial goal=%#v err=%v", goal, err)
 			}
 
-			execGoalSQL(t, s, tt.disable)
-			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			execGoalCoreSQL(t, base, tt.disable)
+			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != "" {
 				t.Fatalf("disabled goal=%#v err=%v", goal, err)
 			}
 			assertStoredGoal(t, s, "T-1")
 
 			updateTask(t, s, "T-1", "status", "done")
-			execGoalSQL(t, s, tt.reenable)
-			goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			execGoalCoreSQL(t, base, tt.reenable)
+			goal, err = s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != "T-2" {
 				t.Fatalf("re-enabled goal=%#v err=%v", goal, err)
 			}
@@ -480,9 +485,9 @@ func TestReconcileAgentAppliesCustomerWaitBoundary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
-			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 				t.Fatalf("initial goal=%#v err=%v", goal, err)
 			}
 
@@ -494,7 +499,7 @@ func TestReconcileAgentAppliesCustomerWaitBoundary(t *testing.T) {
 				updateTask(t, s, "T-1", "status", "in_progress")
 			}
 
-			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != tt.wantKey || goal.Waiting != tt.wantWait {
 				t.Fatalf("goal=%#v err=%v, want key %q waiting %t", goal, err, tt.wantKey, tt.wantWait)
 			}
@@ -516,19 +521,19 @@ func TestReconcileAgentReleasesTaskWaitingOnWorkflowCustomerStatus(t *testing.T)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := goalStore(t, goalNow)
+			s, base := goalStore(t, goalNow)
 			seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
 			if tt.workflow {
 				execGoalSQL(t, s, `INSERT INTO task_workflow_images(digest,name,version,manifest,built_at) VALUES ('d1','flow','1.0.0','{}','now')`)
 				execGoalSQL(t, s, `UPDATE tasks SET workflow_digest='d1', workflow_status='build' WHERE task_key='T-1'`)
 			}
-			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
+			if goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || goal.TaskKey != "T-1" {
 				t.Fatalf("initial goal=%#v err=%v", goal, err)
 			}
 			updateTask(t, s, "T-1", "status", "wait_customer")
 			seedCustomerWaitBy(t, s, "T-1", tt.requester, goalNow.Add(-time.Second), false)
 
-			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, s, "worker"), goalNow)
+			goal, err := s.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), goalNow)
 			if err != nil || goal.TaskKey != tt.wantKey || goal.Waiting != (tt.wantKey != "") {
 				t.Fatalf("goal=%#v err=%v, want key %q", goal, err, tt.wantKey)
 			}
@@ -538,12 +543,12 @@ func TestReconcileAgentReleasesTaskWaitingOnWorkflowCustomerStatus(t *testing.T)
 }
 
 func TestRepeatedCustomerQuestionKeepsOldestWaitGraceBoundary(t *testing.T) {
-	base := openGoalStore(t)
-	goals := NewGoalStore(base.DB, base.Reader())
+	goals, base := openGoalStore(t)
 	askedAt := goalNow.Add(-300 * time.Second)
 	now := askedAt
-	seedAgent(t, goals, "worker", askedAt.Add(-time.Hour))
-	svc := tasks.NewService(base.DB, "customer", func() time.Time { return now })
+	seedAgent(t, base, "worker", askedAt.Add(-time.Hour))
+	svc := tasks.NewService(goals.db, "customer", func() time.Time { return now })
+	svc.SetReader(goals.read)
 	svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 	actor := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(context.Background(), actor, tasks.CreateQueueInput{Prefix: "GOAL", Name: "Tasks"}); err != nil {
@@ -558,7 +563,7 @@ func TestRepeatedCustomerQuestionKeepsOldestWaitGraceBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if goal, err := goals.ReconcileAgent(context.Background(), testGoalView(t, goals, "worker"), now); err != nil || goal.TaskKey != task.Key {
+	if goal, err := goals.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), now); err != nil || goal.TaskKey != task.Key {
 		t.Fatalf("initial goal = %#v, %v", goal, err)
 	}
 	first, err := svc.AddComment(context.Background(), tasks.AgentActor("worker"), task.Key, tasks.AddCommentInput{Body: "@user:customer first question"})
@@ -576,18 +581,18 @@ func TestRepeatedCustomerQuestionKeepsOldestWaitGraceBoundary(t *testing.T) {
 		t.Fatalf("updated wait = %#v, first = %#v", wait, first.CreatedWaits[0])
 	}
 
-	goal, err := goals.ReconcileAgent(context.Background(), testGoalView(t, goals, "worker"), askedAt.Add(300*time.Second))
+	goal, err := goals.ReconcileAgent(context.Background(), testGoalView(t, base, "worker"), askedAt.Add(300*time.Second))
 	if err != nil || goal.TaskKey != "" || goal.Waiting {
 		t.Fatalf("goal at original grace boundary = %#v, %v", goal, err)
 	}
 }
 
 func TestCurrentReturnsAuthoritativeSelectedTask(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P1", "open", "2026-09-02T00:00:00Z")
 
-	task, ok, err := s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	task, ok, err := s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok {
 		t.Fatalf("Current initial: task=%#v ok=%t err=%v", task, ok, err)
 	}
@@ -596,33 +601,33 @@ func TestCurrentReturnsAuthoritativeSelectedTask(t *testing.T) {
 	}
 
 	updateTask(t, s, "T-1", "status", "done")
-	task, ok, err = s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	task, ok, err = s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok || task.Key != "T-2" {
 		t.Fatalf("Current after release: task=%#v ok=%t err=%v", task, ok, err)
 	}
 	assertStoredGoal(t, s, "T-2")
 
-	execGoalSQL(t, s, `UPDATE agents SET enabled=0 WHERE name='worker'`)
-	task, ok, err = s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	execGoalCoreSQL(t, base, `UPDATE agents SET enabled=0 WHERE name='worker'`)
+	task, ok, err = s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || ok || task.Key != "" {
 		t.Fatalf("Current disabled: task=%#v ok=%t err=%v", task, ok, err)
 	}
 	assertStoredGoal(t, s, "T-2")
 
-	execGoalSQL(t, s, `UPDATE agents SET enabled=1 WHERE name='worker'`)
-	task, ok, err = s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	execGoalCoreSQL(t, base, `UPDATE agents SET enabled=1 WHERE name='worker'`)
+	task, ok, err = s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok || task.Key != "T-2" {
 		t.Fatalf("Current re-enabled: task=%#v ok=%t err=%v", task, ok, err)
 	}
 }
 
 func TestSetSelectsWorkflowTaskByStoredCategory(t *testing.T) {
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "in_progress", "2026-09-01T00:00:00Z")
 	execGoalSQL(t, s, `INSERT INTO task_workflow_images(digest,name,version,manifest,built_at) VALUES ('d1','flow','1.0.0','{}','now')`)
 	execGoalSQL(t, s, `UPDATE tasks SET workflow_digest='d1', workflow_status='build' WHERE task_key='T-1'`)
 
-	task, err := s.Set(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow)
+	task, err := s.Set(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Set workflow task: task=%#v err=%v", task, err)
 	}
@@ -635,17 +640,16 @@ type goalTask struct {
 	key, priority, status, createdAt string
 }
 
-func goalStore(t *testing.T, now time.Time) *GoalStore {
+func goalStore(t *testing.T, now time.Time) (*GoalStore, *basestore.Store) {
 	t.Helper()
-	base := storetest.Open(t)
-	s := NewGoalStore(base.DB, base.Reader())
-	seedAgent(t, s, "worker", now.Add(-time.Hour))
-	return s
+	s, base := openGoalStore(t)
+	seedAgent(t, base, "worker", now.Add(-time.Hour))
+	return s, base
 }
 
-func seedAgent(t *testing.T, s *GoalStore, name string, createdAt time.Time) {
+func seedAgent(t *testing.T, base *basestore.Store, name string, createdAt time.Time) {
 	t.Helper()
-	if _, err := s.db.Exec(`INSERT INTO agents(name,image_ref,created_at,enabled,goal_enabled,goal_wait_customer_timeout_s) VALUES (?,?,?,?,?,?)`,
+	if _, err := base.DB.Exec(`INSERT INTO agents(name,image_ref,created_at,enabled,goal_enabled,goal_wait_customer_timeout_s) VALUES (?,?,?,?,?,?)`,
 		name, "basic:latest", basestore.FormatTime(createdAt), true, true, 300); err != nil {
 		t.Fatalf("insert agent %s: %v", name, err)
 	}
@@ -734,10 +738,17 @@ func execGoalSQL(t *testing.T, s *GoalStore, query string) {
 	}
 }
 
-func openGoalStore(t *testing.T) *basestore.Store {
+func openGoalStore(t *testing.T) (*GoalStore, *basestore.Store) {
 	t.Helper()
-	base := storetest.Open(t)
-	return base
+	private := taskstest.Open(t)
+	return NewGoalStore(private.DB, private.Reader()), storetest.Open(t)
+}
+
+func execGoalCoreSQL(t *testing.T, base *basestore.Store, query string) {
+	t.Helper()
+	if _, err := base.DB.Exec(query); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestPreviewReportsTheReconciledGoalWithoutWritingIt: a stored Goal that is
@@ -745,22 +756,22 @@ func openGoalStore(t *testing.T) *basestore.Store {
 // Current afterwards selects the same task and stores it.
 func TestPreviewReportsTheReconciledGoalWithoutWritingIt(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P1", "open", "2026-09-02T00:00:00Z")
-	if _, ok, err := s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow); err != nil || !ok {
+	if _, ok, err := s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow); err != nil || !ok {
 		t.Fatalf("Current initial: ok=%t err=%v", ok, err)
 	}
 	assertStoredGoal(t, s, "T-1")
 	updateTask(t, s, "T-1", "status", "done")
 
-	task, ok, err := s.Preview(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	task, ok, err := s.Preview(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok || task.Key != "T-2" || task.Title != "title T-2" {
 		t.Fatalf("Preview = %#v, %t, %v; want T-2", task, ok, err)
 	}
 	assertStoredGoal(t, s, "T-1")
 
-	current, ok, err := s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	current, ok, err := s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok || !reflect.DeepEqual(current, task) {
 		t.Fatalf("Current after Preview = %#v, %t, %v; want %#v", current, ok, err, task)
 	}
@@ -771,13 +782,13 @@ func TestPreviewReportsTheReconciledGoalWithoutWritingIt(t *testing.T) {
 // and Current answer the same task.
 func TestPreviewEqualsCurrentForAValidGoal(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P1", "in_progress", "2026-09-01T00:00:00Z")
-	current, ok, err := s.Current(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	current, ok, err := s.Current(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok {
 		t.Fatalf("Current: ok=%t err=%v", ok, err)
 	}
-	preview, ok, err := s.Preview(context.Background(), testGoalView(t, s, "worker"), goalNow)
+	preview, ok, err := s.Preview(context.Background(), testGoalView(t, base, "worker"), goalNow)
 	if err != nil || !ok || !reflect.DeepEqual(preview, current) {
 		t.Fatalf("Preview = %#v, %t, %v; want %#v", preview, ok, err, current)
 	}
@@ -786,11 +797,11 @@ func TestPreviewEqualsCurrentForAValidGoal(t *testing.T) {
 
 // testGoalView builds the same narrow snapshot the core supplies. Tests may
 // read agents; the production GoalStore must never do so.
-func testGoalView(t *testing.T, s *GoalStore, name string) modproto.AgentView {
+func testGoalView(t *testing.T, base *basestore.Store, name string) modproto.AgentView {
 	t.Helper()
 	var view modproto.AgentView
 	var revision uint64
-	if err := s.db.QueryRow(`SELECT name, enabled, "group", image_ref, goal_enabled,
+	if err := base.Reader().QueryRow(`SELECT name, enabled, "group", image_ref, goal_enabled,
 		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
 		last_goal_delivery_at, goal_config_revision, incarnation, event_after
 		FROM agents JOIN agent_identities USING (name) WHERE name = ?`, name).
@@ -813,17 +824,17 @@ func (p *goalProjectionLog) Enqueue(agent string) { p.agents = append(p.agents, 
 // the core projection synchronously nor enqueues before its own row commits.
 func TestSetWritesTasksOwnedStateBeforeProjection(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	projection := &goalProjectionLog{}
 	s.SetProjectionSink(projection)
 
-	task, err := s.Set(context.Background(), testGoalView(t, s, "worker"), "T-1", goalNow)
+	task, err := s.Set(context.Background(), testGoalView(t, base, "worker"), "T-1", goalNow)
 	if err != nil || task.Key != "T-1" {
 		t.Fatalf("Set = %#v, %v", task, err)
 	}
 	var projected string
-	if err := s.db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'worker'`).Scan(&projected); err != nil {
+	if err := base.Reader().QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = 'worker'`).Scan(&projected); err != nil {
 		t.Fatal(err)
 	}
 	if projected != "" {
@@ -846,10 +857,10 @@ func TestSetWritesTasksOwnedStateBeforeProjection(t *testing.T) {
 // cannot return when Goal is enabled again.
 func TestDisableClearsOnlyTheOwnedKeyAndReenableSelectsCurrentTasks(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
 	seedTask(t, s, "T-2", "agent:worker", "P1", "open", "2026-09-02T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	if goal, err := s.ReconcileAgent(context.Background(), view, goalNow); err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("initial Goal = %#v, %v", goal, err)
 	}
@@ -880,11 +891,11 @@ func TestDisableClearsOnlyTheOwnedKeyAndReenableSelectsCurrentTasks(t *testing.T
 // Preview or Candidate into a write or a projection enqueue.
 func TestReadOnlyGoalMethodsUseVirtualStateWithoutSeeding(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
 	projection := &goalProjectionLog{}
 	s.SetProjectionSink(projection)
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	view.CurrentGoalTaskKey = "T-1"
 	view.LastGoalDeliveryAt = basestore.FormatTime(goalNow.Add(-time.Minute))
 
@@ -910,9 +921,9 @@ func TestReadOnlyGoalMethodsUseVirtualStateWithoutSeeding(t *testing.T) {
 // preserves the delivery timestamp, enqueuing the projection repair.
 func TestResetClearsOnlyTheCurrentKey(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	if _, err := s.Set(context.Background(), view, "T-1", goalNow); err != nil {
 		t.Fatal(err)
 	}

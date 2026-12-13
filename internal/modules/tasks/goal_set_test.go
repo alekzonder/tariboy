@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
@@ -133,11 +134,10 @@ func (c *focusCore) state() (modproto.IterationLabels, string) {
 	return c.labels, c.key
 }
 
-// goalSetEnv is a GoalSetter over the real task service and Goal store of
-// one database, with the agent worker and the queue WQ, and a focusCore with
-// one live lease.
+// The task service and Goal store share the private queue WQ. The core
+// supplies the agent worker, and focusCore has one live lease.
 type goalSetEnv struct {
-	db     *sql.DB
+	agents *sql.DB
 	svc    *tasks.Service
 	store  *GoalStore
 	goals  *loggedGoals
@@ -150,16 +150,16 @@ type goalSetEnv struct {
 func newGoalSetEnv(t *testing.T) *goalSetEnv {
 	t.Helper()
 	st := storetest.Open(t)
+	private := taskstest.Open(t)
 	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES ('worker', 'basic:latest', 'sha', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
-	svc := tasks.NewService(st.DB, "customer", func() time.Time { return goalSetNow })
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
-	svc.SetMailroom(newCoreMail(t, st, nil))
+	svc := testService(private, st, func() time.Time { return goalSetNow })
+	svc.SetMailroom(newCoreMail(t, st, private.DB, nil))
 	if _, err := svc.CreateQueue(context.Background(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "WQ", Name: "Work"}); err != nil {
 		t.Fatal(err)
 	}
-	e := &goalSetEnv{db: st.DB, svc: svc, store: NewGoalStore(st.DB, st.Reader()), log: &callLog{}, logs: &bytes.Buffer{}}
+	e := &goalSetEnv{agents: st.Reader(), svc: svc, store: NewGoalStore(private.DB, private.Reader()), log: &callLog{}, logs: &bytes.Buffer{}}
 	e.goals = &loggedGoals{store: e.store, log: e.log}
 	e.core = &focusCore{log: e.log, leases: 1}
 	e.setter = &GoalSetter{Tasks: loggedReader{nativeTaskReader: svc, log: e.log}, Goals: e.goals, Focus: e.core.Focus,
@@ -173,7 +173,7 @@ func newGoalSetEnv(t *testing.T) *goalSetEnv {
 func (e *goalSetEnv) agentView(ctx context.Context, name string) (modproto.AgentView, error) {
 	var view modproto.AgentView
 	var revision uint64
-	err := e.db.QueryRowContext(ctx, `SELECT name, enabled, COALESCE("group", ''), image_ref, goal_enabled,
+	err := e.agents.QueryRowContext(ctx, `SELECT name, enabled, COALESCE("group", ''), image_ref, goal_enabled,
 		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
 		last_goal_delivery_at, goal_config_revision FROM agents WHERE name = ?`, name).
 		Scan(&view.Name, &view.Enabled, &view.Group, &view.Image, &view.GoalEnabled,
@@ -202,7 +202,7 @@ func (e *goalSetEnv) task(t *testing.T, in tasks.CreateTaskInput) tasks.Task {
 func (e *goalSetEnv) stored(t *testing.T) string {
 	t.Helper()
 	var key string
-	err := e.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key)
+	err := e.store.read.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = 'worker'`).Scan(&key)
 	if err == sql.ErrNoRows {
 		return ""
 	}
@@ -451,7 +451,7 @@ func TestGoalSetterRefusesATaskReadOnlyAsAFormerHolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, 'devs', 'worker', 'now')`, former.ID); err != nil {
+	if _, err := e.store.db.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, 'devs', 'worker', 'now')`, former.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, err = e.selectGoal(former.Key)

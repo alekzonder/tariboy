@@ -24,6 +24,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -41,9 +42,8 @@ func (closeDownRoom) CloseMail(context.Context, modproto.MailCloseRequest) (int,
 // tick.
 func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	t.Parallel()
-	base := openGoalStore(t)
-	s := NewGoalStore(base.DB, base.Reader())
-	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+	s, base := openGoalStore(t)
+	seedAgent(t, base, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "open", "2026-09-01T00:00:00Z")
 	var mu sync.Mutex
 	now := goalNow
@@ -62,7 +62,8 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	}
 	first := onlyGoalMessage(t, messageBus, "worker")
 
-	svc := tasks.NewService(base.DB, "customer", clock)
+	svc := tasks.NewService(s.db, "customer", clock)
+	svc.SetReader(s.read)
 	svc.SetAgentSource(storetest.AgentSource(base.Reader()))
 	svc.SetMailroom(closeDownRoom{core})
 	seedTerminalIteration(t, base, "iter-1", "worker")
@@ -83,7 +84,7 @@ func TestCloseIntentOfAnIterationEndWakesTheGoalReconciler(t *testing.T) {
 	now = now.Add(2 * time.Minute) // past the delivery cooldown
 	mu.Unlock()
 	svc.SetMailroom(core)
-	pub := NewPublisher(base.DB, core, clock, log)
+	pub := NewPublisher(s.db, core, clock, log)
 	pub.SetCloser(svc)
 	pub.SetAfterCloses(r.Signal)
 	if err := pub.Flush(ctx); err != nil {
@@ -158,8 +159,10 @@ func checkIterationClose(t *testing.T, phase string, replace bool) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "tariboyd.db")
 	st := storetest.OpenAt(t, path)
+	privatePath := filepath.Join(t.TempDir(), "tasks.db")
+	private := taskstest.OpenAt(t, privatePath)
 	clock := func() time.Time { return goalNow }
-	seedAgent(t, NewGoalStore(st.DB, st.Reader()), "worker", goalNow.Add(-time.Hour))
+	seedAgent(t, st, "worker", goalNow.Add(-time.Hour))
 	m := mail.New(st, clock, goalDirectory{st})
 	core := moduleapitest.NewCore(t, st, m, moduleapitest.TasksIdentity())
 	letters, err := m.Send(mail.Letter{To: "agent:worker", From: SenderGoal, Kind: KindGoal, Body: "work", Data: map[string]any{"task_key": "T-1"}})
@@ -182,7 +185,7 @@ func checkIterationClose(t *testing.T, phase string, replace bool) {
 			t.Fatalf("boundary %d, want %d: %v", v.EventAfter, event.Seq, err)
 		}
 	}
-	svc := tasks.NewService(st.DB, "customer", clock)
+	svc := testService(private, st, clock)
 	var room tasks.Mailroom = core
 	switch phase {
 	case "direct":
@@ -208,7 +211,7 @@ func checkIterationClose(t *testing.T, phase string, replace bool) {
 			t.Fatalf("before retry: %+v, %v", got, err)
 		}
 		var raw string
-		if err := st.DB.QueryRow("SELECT request FROM task_mail_close_outbox").Scan(&raw); err != nil {
+		if err := private.Reader().QueryRow("SELECT request FROM task_mail_close_outbox").Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		var req modproto.MailCloseRequest
@@ -221,10 +224,14 @@ func checkIterationClose(t *testing.T, phase string, replace bool) {
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
 		}
-		st, m = restartAndFlushCloses(t, path, clock)
+		if err := private.Close(); err != nil {
+			t.Fatal(err)
+		}
+		private = taskstest.OpenAt(t, privatePath)
+		m = restartAndFlushCloses(t, path, private, clock)
 	}
 	var pending int
-	if err := st.DB.QueryRow("SELECT count(*) FROM task_mail_close_outbox").Scan(&pending); err != nil || pending != 0 {
+	if err := private.Reader().QueryRow("SELECT count(*) FROM task_mail_close_outbox").Scan(&pending); err != nil || pending != 0 {
 		t.Fatalf("pending %d, %v", pending, err)
 	}
 	got, _, err := m.Show(letter.To, letter.ID)
@@ -234,7 +241,7 @@ func checkIterationClose(t *testing.T, phase string, replace bool) {
 }
 
 // Reopen the store and run a fresh publisher with only the intent on disk.
-func restartAndFlushCloses(t *testing.T, path string, clock func() time.Time) (*store.Store, *mail.Mail) {
+func restartAndFlushCloses(t *testing.T, path string, private *taskstest.Store, clock func() time.Time) *mail.Mail {
 	t.Helper()
 	st, err := store.Open(path)
 	if err != nil {
@@ -243,14 +250,14 @@ func restartAndFlushCloses(t *testing.T, path string, clock func() time.Time) (*
 	t.Cleanup(func() { st.Close() })
 	m := mail.New(st, clock, goalDirectory{st})
 	core := moduleapitest.NewCore(t, st, m, moduleapitest.TasksIdentity())
-	svc := tasks.NewService(st.DB, "customer", clock)
+	svc := testService(private, st, clock)
 	svc.SetMailroom(core)
-	pub := NewPublisher(st.DB, core, clock, slog.Default())
+	pub := NewPublisher(private.DB, core, clock, slog.Default())
 	pub.SetCloser(svc)
 	if err := pub.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return st, m
+	return m
 }
 
 // Sequential because each private fixture isolates the process environment.

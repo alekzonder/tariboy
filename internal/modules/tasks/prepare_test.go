@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -101,10 +102,8 @@ func (prepareDirectory) GroupMembers(string) ([]string, bool, error) { return ni
 
 // coreMail is the core's mail as the module reaches it through the module
 // API: close and read calls answered by the mail service of the test's
-// store. A call that arrives while the module holds the single write
-// connection fails the test, as the ledger of internal/modules/tasks/tasks/budget_test.go
-// does: the module API handler would need the same connection. With down
-// set every call fails as a core that does not listen yet.
+// core store. Probe the module's single writer on every call to catch RPCs
+// made inside a private transaction. With down set every call fails.
 type coreMail struct {
 	t  testing.TB
 	db *sql.DB
@@ -138,8 +137,8 @@ func (c *coreMail) call(read bool) error {
 }
 
 // newCoreMail is a coreMail over the mail of st.
-func newCoreMail(t testing.TB, st *store.Store, clock func() time.Time) *coreMail {
-	return &coreMail{t: t, db: st.DB, m: mail.New(st, clock, prepareDirectory{})}
+func newCoreMail(t testing.TB, st *store.Store, writer *sql.DB, clock func() time.Time) *coreMail {
+	return &coreMail{t: t, db: writer, m: mail.New(st, clock, prepareDirectory{})}
 }
 
 func (c *coreMail) setDown(down bool) {
@@ -191,8 +190,8 @@ func (c *coreMail) SetMailAddresses(context.Context, []string) error { return ni
 func (c *coreMail) AddMailAddress(context.Context, string) error     { return nil }
 func (c *coreMail) MailPosition(context.Context) (int64, error)      { return 0, nil }
 
-// prepareEnv is a real store with the real task service, Goal store,
-// workflow image store and mail: queue DEV follows demoWorkflow, queue BIG
+// prepareEnv pairs private task, Goal and workflow data with the core's
+// mail and agent registry. Queue DEV follows demoWorkflow, queue BIG
 // bigWorkflow, and queue FLEX has no workflow; dev-1 is the only member of
 // the pool devs of DEV and BIG.
 type prepareEnv struct {
@@ -209,14 +208,14 @@ type prepareEnv struct {
 func newPrepareEnv(t testing.TB) *prepareEnv {
 	t.Helper()
 	st := storetest.Open(t)
+	private := taskstest.Open(t)
 	clock := func() time.Time { return prepareAt }
-	e := &prepareEnv{st: st, svc: tasks.NewService(st.DB, "customer", clock), goals: NewGoalStore(st.DB, st.Reader()),
+	e := &prepareEnv{st: st, svc: testService(private, st, clock), goals: NewGoalStore(private.DB, private.Reader()),
 		images: &workflowimage.Store{Dir: filepath.Join(t.TempDir(), "workflows")}, logs: &syncBuffer{}}
 	e.log = slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	e.core = newCoreMail(t, st, clock)
+	e.core = newCoreMail(t, st, private.DB, clock)
 	e.mail = e.core.m
 	e.svc.SetMailroom(e.core)
-	e.svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	for _, name := range []string{prepareAgent, "dev-2"} {
 		if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES (?, 'basic:latest', 'sha', 1, 1)`, name); err != nil {
 			t.Fatal(err)
@@ -269,7 +268,7 @@ func (e *prepareEnv) publish(t testing.TB, workflowfileText string, files map[st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&workflowimage.Registry{Store: e.images, DB: e.st.DB}).Publish(file, prepareAt); err != nil {
+	if _, _, err := (&workflowimage.Registry{Store: e.images, DB: e.goals.db}).Publish(file, prepareAt); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -303,7 +302,7 @@ func (e *prepareEnv) workflowTask(t testing.TB, key, title, description string) 
 
 func (e *prepareEnv) exec(t testing.TB, query string, args ...any) {
 	t.Helper()
-	if _, err := e.st.DB.Exec(query, args...); err != nil {
+	if _, err := e.goals.db.Exec(query, args...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -438,7 +437,7 @@ func TestPrepareFailsOnAnEmptyAgentSnapshot(t *testing.T) {
 		t.Fatalf("err = %v; want read current agent goal: %v", err, sql.ErrNoRows)
 	}
 	var key string
-	if err := e.st.DB.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, prepareAgent).Scan(&key); err != nil {
+	if err := e.goals.db.QueryRow(`SELECT current_task_key FROM task_agent_goals WHERE agent = ?`, prepareAgent).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
 	if key != "FLEX-goal" {
@@ -518,25 +517,17 @@ func (g *countingGoals) Current(ctx context.Context, view modproto.AgentView, no
 func (e *prepareEnv) snapshot(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
-	for _, q := range []string{
-		`SELECT name || ':' || current_goal_task_key FROM agents ORDER BY name`,
-		`SELECT agent || ':' || current_task_key || ':' || last_delivery_at FROM task_agent_goals ORDER BY agent`,
-		`SELECT id || ':' || answered_at || ':' || close_note FROM mail ORDER BY id`,
-		`SELECT COUNT(*) FROM task_events`,
+	for _, row := range []struct {
+		db    *sql.DB
+		query string
+	}{
+		{e.st.Reader(), `SELECT name || ':' || current_goal_task_key FROM agents ORDER BY name`},
+		{e.goals.read, `SELECT agent || ':' || current_task_key || ':' || last_delivery_at FROM task_agent_goals ORDER BY agent`},
+		{e.st.Reader(), `SELECT id || ':' || answered_at || ':' || close_note FROM mail ORDER BY id`},
+		{e.goals.read, `SELECT COUNT(*) FROM task_events`},
 	} {
-		rows, err := e.st.DB.Query(q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				t.Fatal(err)
-			}
-			b.WriteString(s + "\n")
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
+		for _, value := range schemaRows(t, row.db, row.query) {
+			b.WriteString(value + "\n")
 		}
 	}
 	return b.String()

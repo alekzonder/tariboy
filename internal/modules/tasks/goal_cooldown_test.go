@@ -22,7 +22,7 @@ func TestGoalDeliveryCooldownSources(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			f := newRedeliveryFixture(t)
 			s := f.r.store
-			view := testGoalView(t, s, "worker")
+			view := testGoalView(t, f.base, "worker")
 			view.GoalDeliveryCooldownS = int(seconds)
 			view.LastGoalDeliveryAt = modkit.FormatTime(start.Add(-time.Hour))
 			switch source {
@@ -40,17 +40,13 @@ func TestGoalDeliveryCooldownSources(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				execGoalSQL(t, s, `UPDATE mail SET dead_at=created_at, dead_reason='attempts' WHERE kind='task.goal'`)
+				execGoalCoreSQL(t, f.base, `UPDATE mail SET dead_at=created_at, dead_reason='attempts' WHERE kind='task.goal'`)
 			}
 
-			// SQLite counts every write on the fixture's single writer, including a lazy seed.
-			changes := func() int {
+			// Include any lazy seed on the private writer and core mail writes.
+			changes := func() [2]string {
 				t.Helper()
-				var count int
-				if err := f.base.DB.QueryRow("SELECT total_changes()").Scan(&count); err != nil {
-					t.Fatal(err)
-				}
-				return count
+				return [2]string{schemaRows(t, s.db, "SELECT total_changes()")[0], schemaRows(t, f.base.DB, "SELECT total_changes()")[0]}
 			}
 			before := changes()
 			for _, now := range []time.Time{start.AddDate(0, 3, 0), due.Add(-1), due, due.Add(1)} {
@@ -71,7 +67,7 @@ func TestGoalDeliveryRejectsMalformedTime(t *testing.T) {
 	f := newRedeliveryFixture(t)
 	s := f.r.store
 	execGoalSQL(t, s, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at) VALUES ('worker','T-1','bad')`)
-	allowed, err := s.GoalDeliveryAllowed(t.Context(), f.core, testGoalView(t, s, "worker"), f.now)
+	allowed, err := s.GoalDeliveryAllowed(t.Context(), f.core, testGoalView(t, f.base, "worker"), f.now)
 	if err == nil || allowed {
 		t.Fatalf("malformed time: allowed = %v, err = %v", allowed, err)
 	}

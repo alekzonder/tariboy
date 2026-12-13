@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -36,7 +37,14 @@ const benchAgent = "runner"
 // one task, and the key of that task.
 func benchService(b *testing.B) (*tasks.Service, string) {
 	b.Helper()
-	svc := tasks.NewService(storetest.Open(b).DB, "customer", nil)
+	core := storetest.Open(b)
+	if _, err := core.DB.Exec("INSERT INTO agents(name,image_ref,enabled) VALUES (?, 'basic:latest',1)", benchAgent); err != nil {
+		b.Fatal(err)
+	}
+	private := taskstest.Open(b)
+	svc := tasks.NewService(private.DB, "customer", nil)
+	svc.SetReader(private.Reader())
+	svc.SetAgentSource(storetest.AgentSource(core.Reader()))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{

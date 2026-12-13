@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
@@ -144,7 +144,7 @@ func renamedSource(t *testing.T, version, name string) *workflowfile.File {
 
 func newRegistry(t *testing.T) (*Registry, *sql.DB) {
 	t.Helper()
-	st := storetest.Open(t)
+	st := taskstest.Open(t)
 	return &Registry{Store: newStore(t), DB: st.DB}, st.DB
 }
 

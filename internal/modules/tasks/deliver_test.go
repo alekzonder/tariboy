@@ -11,7 +11,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // deliver posts one letter to the module's POST /deliver as the plugin host
@@ -40,9 +39,7 @@ func (positionRoom) AddMailAddress(context.Context, string) error { return nil }
 // answers an error, so the core delivers it again.
 func TestDeliverRouteAppliesATrigger(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", nil)
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
+	svc := newService(t)
 	svc.SetMailroom(positionRoom{})
 	h := New(Config{Version: "0.200.0", Control: svc, Letters: svc}).Handler()
 	mustCall(t, h, "tasks.queue.create", map[string]any{"prefix": "OPS", "name": "Ops"})
