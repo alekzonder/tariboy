@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr751-handover-values.md`](2026-12-13-tasks-module-pr751-handover-values.md).
+> [`2026-12-13-tasks-module-pr752-private-database.md`](2026-12-13-tasks-module-pr752-private-database.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -39,7 +39,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.4.2 is merged as [#392](https://github.com/alekzonder/tariboy/pull/392).
 - Tasks PR 7.4.3 is merged as [#393](https://github.com/alekzonder/tariboy/pull/393).
 - Tasks PR 7.4.4 is merged as [#394](https://github.com/alekzonder/tariboy/pull/394).
-- The PR 7.5.1 base is `a9bee03a`, with 0 family imports, 1 core import and
+- Tasks PR 7.5.1 is merged as [#395](https://github.com/alekzonder/tariboy/pull/395).
+- The PR 7.5.2 base is `e61dff10`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -247,13 +248,16 @@ Design and test each part against the preceding merge before moving on.
      Both normal and `--modules=off` starts use embedded Tasks. For rollback,
      stop the daemon and start the PR 7.4.3 build (#393) on the same base.
      No database restore or file migration is needed.
-5. **Database and recovery.** Follow the [PR 7.5.1 plan](2026-12-13-tasks-module-pr751-handover-values.md)
+5. **Database and recovery.** Merged as #395 from the [PR 7.5.1 plan](2026-12-13-tasks-module-pr751-handover-values.md)
    and [design](../specs/2026-12-13-tasks-module-pr751-handover-values-design.md) for lossless
    pages, compaction conflicts, size limits and strict client validation.
    Deploy the host and SDK together. Tasks stays embedded with no legacy
    grant or schema change. Scripts retains compatibility with older hosts.
    For rollback, stop the daemon and start the PR 7.4.4 build (#394) on the
    same base. No restore is needed. Use the strict adapter for future imports.
+   Follow the [PR 7.5.2 plan](2026-12-13-tasks-module-pr752-private-database.md) and
+   [design](../specs/2026-12-13-tasks-module-pr752-private-database-design.md) to prepare
+   the private database and consistent snapshots.
    Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
