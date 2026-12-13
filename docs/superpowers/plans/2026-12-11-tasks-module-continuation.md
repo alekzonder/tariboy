@@ -250,6 +250,10 @@ Design and test each part against the preceding merge before moving on.
 5. **Database and recovery.** Follow the [PR 7.5.1 plan](2026-12-13-tasks-module-pr751-handover-values.md)
    and [design](../specs/2026-12-13-tasks-module-pr751-handover-values-design.md) for lossless
    pages, compaction conflicts, size limits and strict client validation.
+   Deploy the host and SDK together. Tasks stays embedded with no legacy
+   grant or schema change. Scripts retains compatibility with older hosts.
+   For rollback, stop the daemon and start the PR 7.4.4 build (#394) on the
+   same base. No restore is needed. Use the strict adapter for future imports.
    Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
@@ -316,6 +320,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.4.2 (measured) | 0 | 1 | 0 |
 | PR 7.4.3 (measured) | 0 | 1 | 0 |
 | PR 7.4.4 (measured) | 0 | 1 | 0 |
+| PR 7.5.1 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
