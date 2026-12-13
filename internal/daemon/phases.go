@@ -308,7 +308,6 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
 			return pendingCustomerRenames(st.DB, cursor)
 		},
-		Audit:      func(a string) tasksmodule.Recorder { return c.audit.For(a) },
 		StopReason: moduleStopReason(p),
 		Hooks:      proc.taskHooks,
 	})

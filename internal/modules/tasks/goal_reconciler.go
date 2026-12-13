@@ -47,9 +47,6 @@ type ReconcilerConfig struct {
 	Clock    func() time.Time
 	Interval time.Duration
 	Log      *slog.Logger
-	// Audit returns the agent's audit log for the goal_redelivered event;
-	// nil writes no event.
-	Audit func(agent string) Recorder
 	// AfterFunc arms the timer that wakes a pass when a Goal is due again
 	// after a failed iteration; nil uses time.AfterFunc.
 	AfterFunc func(time.Duration, func()) Stopper
@@ -74,7 +71,7 @@ type Reconciler struct {
 	signals  chan struct{}
 	mu       sync.Mutex
 
-	audit           func(agent string) Recorder
+	auditRedelivery func(context.Context, string, modproto.RedeliveryAuditRequest) error
 	afterFunc       func(time.Duration, func()) Stopper
 	adopted         <-chan struct{}
 	beforeReconcile func()
@@ -101,7 +98,7 @@ func NewReconciler(config ReconcilerConfig) *Reconciler {
 	return &Reconciler{
 		agents: config.Agents, store: config.GoalStore, mail: config.Mail,
 		clock: config.Clock, interval: config.Interval, log: config.Log, signals: make(chan struct{}, 1),
-		audit: config.Audit, afterFunc: config.AfterFunc, adopted: config.Adopted,
+		afterFunc: config.AfterFunc, adopted: config.Adopted,
 		beforeReconcile: config.BeforeReconcile,
 	}
 }

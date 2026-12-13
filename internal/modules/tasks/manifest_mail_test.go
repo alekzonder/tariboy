@@ -60,7 +60,7 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 		modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 		modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
-		modproto.PermRuntimeEnvironment}
+		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}
@@ -85,6 +85,32 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 // embedded module from its manifest.
 func TestTasksIdentityMatchesManifest(t *testing.T) {
 	t.Parallel()
+	tokens, token := embeddedTasksToken(t)
+	got, ok := tokens.Resolve(token)
+	if !ok {
+		t.Fatal("the token of the embedded module does not resolve")
+	}
+	if !got.CanAuditRedelivery() {
+		t.Fatal("embedded token cannot audit redelivery")
+	}
+	if got.Lifetime() == nil {
+		t.Fatal("embedded token has no lifetime")
+	}
+	// The fixture describes the manifest fields shared across token lifetimes.
+	actual, want := reflect.ValueOf(got), reflect.ValueOf(moduleapitest.TasksIdentity())
+	for field := range reflect.TypeFor[plugins.Identity]().Fields() {
+		if !field.IsExported() {
+			continue
+		}
+		a, w := actual.FieldByIndex(field.Index).Interface(), want.FieldByIndex(field.Index).Interface()
+		if !reflect.DeepEqual(a, w) {
+			t.Errorf("host identity %s = %#v, want %#v", field.Name, a, w)
+		}
+	}
+}
+
+func embeddedTasksToken(t *testing.T) (*plugins.TokenRegistry, string) {
+	t.Helper()
 	manifest, err := plugins.ManifestOf(Manifest("0.200.0"))
 	if err != nil {
 		t.Fatal(err)
@@ -101,22 +127,5 @@ func TestTasksIdentityMatchesManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { host.StopEmbedded(Name) })
-	got, ok := tokens.Resolve(env.Token)
-	if !ok {
-		t.Fatal("the token of the embedded module does not resolve")
-	}
-	if got.Lifetime() == nil {
-		t.Fatal("embedded token has no lifetime")
-	}
-	// The fixture describes the manifest fields shared across token lifetimes.
-	actual, want := reflect.ValueOf(got), reflect.ValueOf(moduleapitest.TasksIdentity())
-	for field := range reflect.TypeFor[plugins.Identity]().Fields() {
-		if !field.IsExported() {
-			continue
-		}
-		a, w := actual.FieldByIndex(field.Index).Interface(), want.FieldByIndex(field.Index).Interface()
-		if !reflect.DeepEqual(a, w) {
-			t.Errorf("host identity %s = %#v, want %#v", field.Name, a, w)
-		}
-	}
+	return tokens, env.Token
 }
