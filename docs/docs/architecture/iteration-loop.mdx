@@ -396,10 +396,13 @@ A confirmed obsolete finish skips Goal work. The caller's timeout ends
 its wait. Shutdown cancels and joins outstanding drains, including
 preloads, recovery and adoption waits, before the database closes.
 
-The sequence records when the core wrote the event. If a worker finishes
-after a restore recreates a running iteration with the same ID, its event
-can fall after the restored agent's boundary. This case still requires
-an ownership check at finalization.
+The sequence records when the core wrote the event. For both creation
+and completion, the core also checks the worker's original
+[agent incarnation](/docs/architecture/state-model#agent-lifetimes) in
+the transaction that writes the iteration. Reloading settings never changes
+that owner. Even if a restore recreates a running iteration with the same
+ID, the old worker cannot complete it or publish an event. A daemon restart
+preserves the incarnation, so adoption can finish the original row once.
 
 An operation that may change what an agent works on writes `agent.changed`:
 Start (`start`), Stop (`stop`), a change of the loop settings (`config`),
@@ -1006,8 +1009,32 @@ agent, so it never takes a lifecycle gate while it holds the image store lock.
 A normal iteration launch takes only the image store lock. The agent's handoff
 lock (see [the shim](/docs/architecture/shim)) is taken while no gate is held.
 
-Image activation can take long: it unpacks the image, prepares the skill
-bridge, and probes the harness. While a Restart launch waits in it, only the
-lifecycle operations of that same agent wait for it: Start, Stop, Restart,
-Remove, Reprovision, and the agent's own `loop start` and `loop stop`. Kill,
-state reads, wakes, other tools calls, and every other agent continue.
+During a Restart launch, image activation unpacks the image, prepares
+the skill bridge and probes the harness. Start, Exec, Stop, Restart,
+Remove, Reprovision, forced restore and the agent's own `loop start`
+and `loop stop` wait for that agent's gate. Kill, state reads, wakes,
+other tools calls and every other agent continue.
+
+### Forced agent restore
+
+For an existing destination, `restore --force` takes the removal marker
+and briefly enters that agent's lifecycle gate. The manager checks for
+active workers and reserves an idle name under the registry lock. It
+releases both locks before the restore transaction. The reservation lasts
+through file unpack and module import. Workers arriving during replacement
+wait outside the locks or exit on cancellation. Before acting, they check
+their original incarnation again. Start, Exec, Stop and Restart refuse a
+reserved name so the old tools server can finish outstanding requests.
+
+The manager counts a launch from the first session check through the
+runner's return, terminal write, policy updates and deferred transcript
+close. It also covers the separate mail check that calls `mail.tidy`,
+adoption through handoff, recovery of an unreachable shim, and Stop
+through Kill and any Restart. The current iteration ID alone would miss
+work before launch and after the runner returns.
+
+A busy destination returns `400 restore_failed`. Wait for processing to
+finish, or stop the agent and wait for cleanup, then retry the same
+archive. An enabled agent, a parked engine or a saved `running` row alone
+does not block replacement. The check applies to workers managed by this
+daemon. It does not establish whether independent processes have exited.
