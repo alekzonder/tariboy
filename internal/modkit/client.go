@@ -824,7 +824,8 @@ func (c *Client) SetMailAddresses(ctx context.Context, addresses []string) error
 	if addresses == nil {
 		addresses = []string{}
 	}
-	return c.do(ctx, callTimeout, http.MethodPut, "mail/addresses", modproto.MailAddressesRequest{Addresses: addresses}, nil)
+	_, err := c.registration(ctx, "mail/addresses", modproto.MailAddressesRequest{Addresses: addresses}, "addresses", len(addresses))
+	return err
 }
 
 // AddMailAddress implements Core.
@@ -849,11 +850,43 @@ func (c *Client) SetAILimits(ctx context.Context, limits []modproto.AILimit) (in
 	if limits == nil {
 		limits = []modproto.AILimit{}
 	}
-	var out modproto.AILimitsResponse
-	if err := c.do(ctx, callTimeout, http.MethodPut, "ai/limits", modproto.AILimitsRequest{Limits: limits}, &out); err != nil {
+	return c.registration(ctx, "ai/limits", modproto.AILimitsRequest{Limits: limits}, "limits", len(limits))
+}
+
+// A replacement may commit even if the answer is lost. Only an exact
+// confirmation of the complete set lets the caller finish startup.
+func (c *Client) registration(ctx context.Context, path string, body any, field string, want int) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.sendNoRedirect(ctx, http.MethodPut, path, body)
+	if err != nil {
 		return 0, err
 	}
-	return out.Changed, nil
+	defer resp.Body.Close()
+	invalid := errors.New("invalid " + path + " confirmation")
+	if resp.StatusCode/100 != 2 {
+		return 0, decodeCoreError(resp)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, invalid
+	}
+	result, err := successResult(json.NewDecoder(resp.Body), invalid)
+	if err != nil {
+		return 0, err
+	}
+	var count *int
+	changed := new(int)
+	fields := map[string]any{field: &count}
+	if field == "limits" {
+		fields["changed"] = &changed
+	}
+	if err := decodeReplyFields(json.NewDecoder(bytes.NewReader(result)), invalid, fields); err != nil {
+		return 0, err
+	}
+	if count == nil || *count != want || changed == nil || *changed < 0 {
+		return 0, invalid
+	}
+	return *changed, nil
 }
 
 // SetIterationFocus calls POST iterations/focus (permission iteration.focus):
@@ -985,11 +1018,15 @@ func (c *Client) leaseCall(ctx context.Context, path string, in, out any) error 
 }
 
 func (c *Client) postNoRedirect(ctx context.Context, path string, in any) (*http.Response, error) {
+	return c.sendNoRedirect(ctx, http.MethodPost, path, in)
+}
+
+func (c *Client) sendNoRedirect(ctx context.Context, method, path string, in any) (*http.Response, error) {
 	b, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://core"+modproto.APIPrefix+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, method, "http://core"+modproto.APIPrefix+path, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}

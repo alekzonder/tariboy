@@ -1,0 +1,126 @@
+package moduleapi_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/ailimits"
+	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
+)
+
+func TestRegistrationAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path, empty, body string
+		size              int
+	}{
+		{"ai/limits", `{"limits":[]}`, `{"limits":[{"id":"task","label":"task_id","values":["T"],"limit_usd":1,"message":"spent","scope":"task"}]}`, 16 << 20},
+		{"mail/addresses", `{"addresses":[]}`, `{"addresses":["queue:T"]}`, 4 << 20},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			st := storetest.Open(t)
+			reg := plugins.NewTokenRegistry(nil)
+			token, err := reg.Mint(moduleapitest.TasksIdentity())
+			if err != nil {
+				t.Fatal(err)
+			}
+			api := moduleapi.New(moduleapi.Config{Tokens: reg, Addresses: mail.New(st, time.Now, nil), AI: moduleapi.NewAI(ailimits.New(st), nil)})
+			put := func(body string) int {
+				r := httptest.NewRequest("PUT", modproto.APIPrefix+tc.path, strings.NewReader(body))
+				r.Header.Set("Authorization", "Bearer "+token)
+				r.ContentLength = -1
+				w := httptest.NewRecorder()
+				api.ServeHTTP(w, r)
+				return w.Code
+			}
+			exact := tc.empty + strings.Repeat(" ", tc.size-len(tc.empty))
+			if code := put(exact); code != 200 {
+				t.Fatalf("at body bound = %d", code)
+			}
+			if code := put(exact + " "); code != 413 {
+				t.Errorf("over body bound = %d", code)
+			}
+			conn, err := st.DB.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			waits := st.DB.Stats().WaitCount
+			done := make(chan int, 1)
+			go func() { done <- put(tc.body) }()
+			if !testutil.WaitFor(5*time.Second, func() bool { return st.DB.Stats().WaitCount > waits }) {
+				t.Fatal("PUT did not wait for writer")
+			}
+			reg.Revoke(token)
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case code := <-done:
+				if code != 401 {
+					t.Errorf("revoked while waiting = %d", code)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("PUT blocked")
+			}
+			var n int
+			if err := st.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM ai_limits)+(SELECT COUNT(*) FROM mail_addresses)`).Scan(&n); err != nil || n != 0 {
+				t.Errorf("stale registration committed: %d %v", n, err)
+			}
+		})
+	}
+}
+
+func TestRegistrationBounds(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	reg := plugins.NewTokenRegistry(nil)
+	token, err := reg.Mint(moduleapitest.TasksIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := moduleapi.New(moduleapi.Config{Tokens: reg, Addresses: mail.New(st, time.Now, nil), AI: moduleapi.NewAI(ailimits.New(st), nil)})
+	// Keep the full database writes outside the SDK deadline under -race.
+	put := func(route string, body any, want int) {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("PUT", modproto.APIPrefix+route, bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s = %d %s", route, w.Code, w.Body)
+		}
+	}
+	addresses := make([]string, 10001)
+	limits := make([]modproto.AILimit, 10001)
+	for i := range addresses {
+		addresses[i] = fmt.Sprintf("queue:Q%d", i)
+		limits[i] = limit(fmt.Sprintf("task:%d", i), 1, "a")
+	}
+	put("mail/addresses", modproto.MailAddressesRequest{Addresses: addresses[:10000]}, 200)
+	put("mail/addresses", modproto.MailAddressesRequest{Addresses: addresses}, 400)
+	put("ai/limits", modproto.AILimitsRequest{Limits: limits[:10000]}, 200)
+	put("ai/limits", modproto.AILimitsRequest{Limits: limits}, 400)
+	for _, values := range [][]string{{""}, {strings.Repeat("a", 129)}, make([]string, 100001)} {
+		put("ai/limits", modproto.AILimitsRequest{Limits: []modproto.AILimit{limit("task", 1, values...)}}, 400)
+	}
+	var n int
+	if err := st.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM ai_limits)+(SELECT COUNT(*) FROM mail_addresses)`).Scan(&n); err != nil || n != 20000 {
+		t.Errorf("replacement lost rows: %d %v", n, err)
+	}
+}

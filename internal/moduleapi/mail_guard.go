@@ -18,7 +18,12 @@ import (
 // Preserve the v1 empty-body behavior, but check the full request, including
 // trailing input and chunked bodies, before deciding a condition is absent.
 func decodeMailBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	data, err := readRequestBody(w, r, maxBodyBytes)
+	return decodeWholeBody(w, r, maxBodyBytes, dst)
+}
+
+// Bound the full document, including trailing bytes on chunked requests.
+func decodeWholeBody(w http.ResponseWriter, r *http.Request, limit int64, dst any) bool {
+	data, err := readRequestBody(w, r, limit)
 	if err == nil && len(bytes.Trim(data, " \r\n\t")) > 0 {
 		err = json.Unmarshal(data, dst)
 	}
@@ -48,7 +53,7 @@ func (a *API) mailRecipient(r *http.Request, id plugins.Identity, tx *sql.Tx, to
 	if _, err := a.liveIdentity(r, id); err != nil {
 		return modproto.AgentView{}, false, err
 	}
-	if a.stopping(r) {
+	if !a.toolCallbackAllowed(r, id) {
 		return modproto.AgentView{}, false, mailGuardUnavailable
 	}
 	name := strings.TrimPrefix(to, "agent:")

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -103,12 +104,33 @@ func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t modu
 		return
 	}
 	name := t.Module
+	var transport http.RoundTripper = backendTransport{backend: g.backend, module: name, timeout: g.AgentTimeout}
+	if b, ok := g.backend.(*socketBackend); ok && b.agentSocket != nil {
+		sock, release, admitted := b.agentSocket(name)
+		if !admitted {
+			api.WriteError(w, g.log, name, unavailable(name))
+			return
+		}
+		if release != nil {
+			// Reserve the socket through the final response byte. A context
+			// alone cannot unblock a stalled upload from the tools socket.
+			defer release()
+			transport = b.transport(sock)
+			deadline := time.Now().Add(g.AgentTimeout)
+			ctrl := http.NewResponseController(w)
+			_ = ctrl.SetReadDeadline(deadline)
+			_ = ctrl.SetWriteDeadline(deadline)
+			ctx, cancel := context.WithDeadline(r.Context(), deadline)
+			defer cancel()
+			r = r.WithContext(ctx)
+		}
+	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", moduleHost, moduleHost
 			setAgentIdentity(pr.Out.Header, agent, iteration)
 		},
-		Transport:     backendTransport{backend: g.backend, module: name, timeout: g.AgentTimeout},
+		Transport:     transport,
 		FlushInterval: -1,
 		ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

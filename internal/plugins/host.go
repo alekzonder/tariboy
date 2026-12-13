@@ -174,8 +174,9 @@ type Host struct {
 	// moduleMu serialises OnModuleState and the agent program links;
 	// serving holds the life whose running=true call was the last accepted,
 	// by module name, so a late running=false of an older life is dropped.
-	moduleMu sync.Mutex
-	serving  map[string]*runningPlugin
+	moduleMu  sync.Mutex
+	serving   map[string]*runningPlugin
+	taskCalls *taskCalls // supervised tool calls, under moduleMu
 
 	// embeddedMu guards embedded: the modules the daemon serves in its own
 	// process, by name (see AddEmbedded). Taken after moduleMu, never held
@@ -551,7 +552,12 @@ func (h *Host) Start(rec Record) error {
 		h.mu.Unlock()
 		return nil // already running or starting
 	}
-	ctx, cancel := context.WithCancel(h.rootCtx)
+	parent := h.rootCtx
+	if h.supervisedTasks(name) {
+		// StopAll stops Tasks explicitly after the manager drains tools.
+		parent = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithCancel(parent)
 	rp := &runningPlugin{rec: rec, ctx: ctx, cancel: cancel, state: "starting", health: map[string]any{}, done: make(chan struct{})}
 	h.running[name] = rp
 	// The reservation holds h.wg from here, under mu, so StopAll's Wait can
@@ -580,7 +586,9 @@ func (h *Host) Start(rec Record) error {
 			return fail(err)
 		}
 	}
-	h.awaitDrain(name)
+	if err := h.awaitDrain(name); err != nil {
+		return fail(err)
+	}
 	h.evictLeftover(name, sock)
 
 	packageDir := h.packageDir(rec)
@@ -939,19 +947,23 @@ func (h *Host) stop(name, reason string) {
 // awaitDrain waits, at most the drain grace, for a stopping life of name
 // that this host started, so that life finishes its module.stop hook before a
 // new one starts and is never treated as a leftover.
-func (h *Host) awaitDrain(name string) {
+func (h *Host) awaitDrain(name string) error {
 	h.mu.Lock()
 	prev := h.draining[name]
 	h.mu.Unlock()
 	if prev == nil {
-		return
+		return nil
 	}
 	select {
 	case <-prev.done:
-	case <-h.cfg.DrainAfter(h.drainGrace()):
+	case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
+		if h.supervisedTasks(name) {
+			return errors.New("previous Tasks process is still draining")
+		}
 		h.cfg.Log.Warn("plugin start: previous instance did not drain before deadline; starting anyway", "plugin", name)
 	}
 	h.clearDraining(name, prev)
+	return nil
 }
 
 // clearDraining forgets rp as the draining life of name once it has ended.
@@ -977,6 +989,14 @@ func (h *Host) drainGrace() time.Duration {
 		hook = modproto.HookTimeout
 	}
 	return hook + defaultStopGrace + drainMargin
+}
+
+// Supervised Tasks drains accepted tools before module.stop.
+func (h *Host) drainGraceFor(name string) time.Duration {
+	if h.supervisedTasks(name) {
+		return h.drainGrace() + h.tasks.ToolTimeout
+	}
+	return h.drainGrace()
 }
 
 // Restart cycles a single named plugin without disturbing any other plugin or
@@ -1015,7 +1035,10 @@ func (h *Host) Restart(name string) error {
 		h.stop(name, modproto.StopReasonHandoff)
 		select {
 		case <-rp.done:
-		case <-h.cfg.DrainAfter(h.drainGrace()):
+		case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
+			if h.supervisedTasks(name) {
+				return errors.New("previous Tasks process is still draining")
+			}
 			h.cfg.Log.Warn("plugin restart: previous instance did not drain before deadline; starting fresh instance anyway",
 				"plugin", name)
 		}
@@ -1157,7 +1180,7 @@ func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 	if previousRunning != nil {
 		select {
 		case <-previousRunning.done:
-		case <-h.cfg.DrainAfter(h.drainGrace()):
+		case <-h.cfg.DrainAfter(h.drainGraceFor(rec.Name)):
 			prior.restart(previousRunning)
 			return fmt.Errorf("plugin %s previous version did not drain before activation deadline", rec.Name)
 		}

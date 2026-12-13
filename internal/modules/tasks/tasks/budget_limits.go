@@ -142,3 +142,12 @@ func (s *Service) SyncBudgetLimits(ctx context.Context) error {
 // purge or a budget change. It is called after the commit, before signal, so the
 // worker's pass the signal wakes sends the set.
 func (s *core) markLimitsChanged() { s.limitsChanged.Store(true) }
+
+// RegistrationsConfirmed checks the result of a full startup pass. No other
+// callers can enter the private service yet. A retry skipped after a refusal
+// and a change committed during a PUT both leave the set unconfirmed.
+func (s *Service) RegistrationsConfirmed() bool {
+	s.limitsMu.Lock()
+	defer s.limitsMu.Unlock()
+	return !s.queueAddressesStale.Load() && !s.limitsSyncedAt.IsZero() && !s.limitsChanged.Load()
+}

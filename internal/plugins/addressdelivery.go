@@ -71,30 +71,36 @@ func (h *Host) startAddressDelivery(parent context.Context, m Manifest) (stop fu
 	}
 	ctx, cancel := context.WithCancel(parent)
 	stopWithRoot := context.AfterFunc(root, cancel)
+	go func() {
+		defer h.wg.Done()
+		defer stopWithRoot()
+		h.runAddressDelivery(ctx, m.Name)
+	}()
+	return cancel
+}
+
+// A supervised Tasks life runs this directly in its readiness goroutine.
+// Joining that goroutine also joins the final delivery and cursor write.
+func (h *Host) runAddressDelivery(ctx context.Context, name string) {
 	wake := make(chan struct{}, 1)
 	h.addressMu.Lock()
 	h.addressWakes[wake] = struct{}{}
 	h.addressMu.Unlock()
-	go func() {
-		defer h.wg.Done()
-		defer stopWithRoot()
-		defer func() {
-			h.addressMu.Lock()
-			delete(h.addressWakes, wake)
-			h.addressMu.Unlock()
-		}()
-		for {
-			for ctx.Err() == nil && h.deliverAddressed(ctx, m.Name) {
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-wake:
-			case <-h.cfg.AddressAfter(addressFallbackInterval):
-			}
-		}
+	defer func() {
+		h.addressMu.Lock()
+		delete(h.addressWakes, wake)
+		h.addressMu.Unlock()
 	}()
-	return cancel
+	for {
+		for ctx.Err() == nil && h.deliverAddressed(ctx, name) {
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		case <-h.cfg.AddressAfter(addressFallbackInterval):
+		}
+	}
 }
 
 // deliverAddressed runs one delivery pass for module name: it reads a batch

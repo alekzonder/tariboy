@@ -28,6 +28,8 @@ type Process struct {
 	reason       string
 	attempted    bool
 	handler      http.Handler
+	admitted     sync.WaitGroup
+	lifetime     context.Context
 }
 
 func NewProcess(cfg RuntimeConfig, installation string) *Process {
@@ -43,11 +45,24 @@ func NewProcess(cfg RuntimeConfig, installation string) *Process {
 
 func (p *Process) serve(w http.ResponseWriter, q *http.Request) {
 	p.mu.Lock()
-	h := p.handler
+	h, life := p.handler, p.lifetime
+	if h != nil {
+		p.admitted.Add(1)
+	}
 	p.mu.Unlock()
 	if h == nil {
 		modkit.WriteError(w, errUnavailable)
 		return
+	}
+	defer p.admitted.Done()
+	// Hijacked event streams outlive SDK HTTP shutdown. Tie them to this
+	// serving life so they release their subscriptions before database close.
+	if q.URL.Path == streamRoute {
+		ctx, cancel := context.WithCancel(q.Context())
+		stop := context.AfterFunc(life, cancel)
+		defer stop()
+		defer cancel()
+		q = q.WithContext(ctx)
 	}
 	h.ServeHTTP(w, q)
 }
@@ -137,9 +152,50 @@ func (p *Process) Start(parent context.Context, env modkit.Env) (result error) {
 		return fmt.Errorf("recover private Tasks: %w", err)
 	}
 	defer r.stopRecovery()
-	// Registration must confirm both complete sets before admission.
-	<-ctx.Done()
+	if p.register(ctx, r) {
+		var workers sync.WaitGroup
+		r.StartWorkers(ctx, workers.Go)
+		<-ctx.Done()
+		p.mu.Lock()
+		p.handler = nil
+		p.mu.Unlock()
+		p.admitted.Wait()
+		workers.Wait()
+	}
 	return nil
+}
+
+// First-attempt completion lets the daemon start the proxy even if a
+// replacement failed. Only successful current sets open ordinary traffic.
+func (p *Process) register(ctx context.Context, r *Runtime) bool {
+	for first := true; ctx.Err() == nil; first = false {
+		err := r.publisher.register(ctx, first)
+		ready := err == nil && r.service.RegistrationsConfirmed()
+		var handler http.Handler
+		if ready {
+			handler = r.module.Handler()
+		}
+		p.mu.Lock()
+		if ctx.Err() != nil || p.reason != "" {
+			p.mu.Unlock()
+			return false
+		}
+		p.attempted = true
+		p.handler, p.lifetime = handler, ctx
+		p.mu.Unlock()
+		if ready {
+			return true
+		}
+		if err != nil {
+			r.cfg.Log.Warn("register private Tasks", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(r.publisher.tick):
+		}
+	}
+	return false
 }
 
 // Ensure all eager closes stay in the local outbox, including effects
@@ -168,12 +224,19 @@ func (p *Process) recoverRuntime(ctx context.Context, db *database, client *modk
 		return verifyInstallation(ctx, db.reader, p.installation)
 	}
 	if err := db.preparePoolReferences(ctx, svc, core, verify); err != nil {
+		// Stop/disable can arrive before recovery observed any jobs. The
+		// shutdown pass enumerates prior recorders without claiming new work.
+		if p.stopReason() != modproto.StopReasonHandoff {
+			w := (&Supervisor{Jobs: svc, Sources: svc, BaseDir: cfg.BaseDir, Log: cfg.Log}).newWorker()
+			w.shutdown(ctx)
+		}
 		return nil, err
 	}
 	r := composeRuntime(cfg, svc, db.goals)
 	svc.SetMailroom(recoveringMail{&r.mailroom})
 	r.OpenModule(ctx)
 	r.Bind(ctx, ctx, core)
+	r.workflow = r.workflowWorker()
 	r.iterationEvents.setLifetime(ctx)
 	if err := p.recoverWork(ctx, r, db, core); err != nil {
 		r.stopRecovery()
@@ -198,7 +261,6 @@ func (p *Process) recoverWork(ctx context.Context, r *Runtime, db *database, cor
 	if err := drainBudgetEvents(ctx, core, r.budgetHandler(), r.cfg.Log); err != nil {
 		return fmt.Errorf("recover budget events: %w", err)
 	}
-	r.workflow = r.workflowWorker()
 	if !r.workflow.observeRunning(ctx) {
 		return errors.New("cannot account for running workflows")
 	}

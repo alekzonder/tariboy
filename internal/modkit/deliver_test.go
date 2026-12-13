@@ -65,7 +65,10 @@ func (f *fakeAddresses) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakeAddresses) SetAddresses(module string, addresses []string) error {
+func (f *fakeAddresses) SetAddressesGuarded(module string, addresses []string, admit func() error) (int, error) {
+	if err := admit(); err != nil {
+		return 0, err
+	}
 	f.record("set " + module + " " + strings.Join(addresses, ","))
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -73,7 +76,7 @@ func (f *fakeAddresses) SetAddresses(module string, addresses []string) error {
 	for _, a := range addresses {
 		f.held[a] = true
 	}
-	return nil
+	return len(f.held), nil
 }
 
 func (f *fakeAddresses) AddAddress(module, address string) error {

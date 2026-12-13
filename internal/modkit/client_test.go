@@ -770,3 +770,55 @@ func TestClientHandoverResult(t *testing.T) {
 		}
 	})
 }
+
+func TestRegistrationConfirmation(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"mail/addresses", "ai/limits"} {
+		t.Run(path, func(t *testing.T) {
+			result := `{"addresses":0}`
+			bad := []string{`{"addresses":1}`, `{"addresses":null}`, `{"addresses":0,"addresses":0}`}
+			if path == "ai/limits" {
+				result = `{"limits":0,"changed":0}`
+				bad = []string{`{"limits":1,"changed":0}`, `{"limits":0}`, `{"limits":0,"changed":null}`, `{"limits":0,"changed":-1}`, `{"limits":null,"changed":0}`}
+			}
+			replies := make(chan string, 1)
+			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "PUT" || r.URL.Path != modproto.APIPrefix+path {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+				reply := <-replies
+				if reply == "201" {
+					w.WriteHeader(201)
+					reply = `{"ok":true,"result":` + result + `}`
+				}
+				_, _ = io.WriteString(w, reply)
+			}))
+			client := NewClient(sock, "token")
+			call := func(reply string) error {
+				replies <- reply
+				if path == "mail/addresses" {
+					return client.SetMailAddresses(t.Context(), nil)
+				}
+				_, err := client.SetAILimits(t.Context(), nil)
+				return err
+			}
+			ok := `{"ok":true,"result":` + result + `}`
+			if err := call(ok); err != nil {
+				t.Fatal(err)
+			}
+			for _, reply := range []string{"201", ok + "{}", `{"result":` + result + `}`, `{"ok":false,"result":` + result + `}`, `{"ok":true,"result":{}}`} {
+				if err := call(reply); err == nil {
+					t.Errorf("accepted %s", reply)
+				}
+			}
+			for _, fields := range bad {
+				if err := call(`{"ok":true,"result":` + fields + `}`); err == nil {
+					t.Errorf("accepted %s", fields)
+				}
+			}
+			if err := call(ok[:len(ok)-1]); !IsUnreachable(err) {
+				t.Errorf("lost reply = %v", err)
+			}
+		})
+	}
+}

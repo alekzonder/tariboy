@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bufio"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
@@ -120,5 +122,75 @@ func TestSocketBackendUnavailableIs503(t *testing.T) {
 	mu.Unlock()
 	if rr := call(); rr.Code != 200 {
 		t.Fatalf("serving again: %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestTasksStartupToolDrain(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"response", "upload"} {
+		t.Run(mode, func(t *testing.T) {
+			finish := make(chan struct{})
+			module, _ := unixModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.ReadAll(r.Body); err != nil {
+					return
+				}
+				w.WriteHeader(200)
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					return
+				case <-finish:
+				}
+				_, _ = io.WriteString(w, "complete")
+			}))
+			released := make(chan struct{})
+			gw := New(registry.New(), NewDrainingSocketBackend(nil, func(name string) (string, func(), bool) {
+				return module, func() { close(released) }, name == "mod"
+			}), nil, nil, nil)
+			if mode == "upload" {
+				gw.AgentTimeout = 350 * time.Millisecond
+			}
+			if err := gw.Activate(testManifest("mod")); err != nil {
+				t.Fatal(err)
+			}
+			tools, _ := unixModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gw.ServeAgent("worker", "")(w, r, hasOnly("mod"))
+			}))
+			conn, err := net.Dial("unix", tools)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			body := "{}"
+			if mode == "upload" {
+				body = "{"
+			}
+			_, err = io.WriteString(conn, "POST /tools/mod/run HTTP/1.1\r\nHost: unix\r\nContent-Length: 2\r\nConnection: close\r\n\r\n"+body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "response" {
+				resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				select {
+				case <-released:
+					t.Fatal("released at headers")
+				default:
+				}
+				close(finish)
+				if got, err := io.ReadAll(resp.Body); err != nil || string(got) != "complete" {
+					t.Fatalf("body = %q %v", got, err)
+				}
+			}
+			select {
+			case <-released:
+			case <-time.After(3 * time.Second):
+				t.Fatal("request did not drain")
+			}
+		})
 	}
 }

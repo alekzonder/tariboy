@@ -208,14 +208,15 @@ func Run(ctx context.Context, o Options) error {
 	} else {
 		tk.launch.CoreSocket = coreSocket
 		tk.launch.CallService = pl.modules.gateway.CallService
+		tk.launch.Attempted = make(chan struct{})
+		tk.launch.ToolTimeout = pl.modules.gateway.AgentTimeout
 		enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
 		if err != nil {
 			return fmt.Errorf("prepare Tasks provider: %w", err)
 		}
+		registrations = tk.launch.Attempted
 		if !enabled {
-			skipped := make(chan struct{})
-			close(skipped)
-			registrations = skipped
+			close(tk.launch.Attempted)
 		}
 	}
 	// Keep only the program links of the modules that will start.

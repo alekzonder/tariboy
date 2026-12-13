@@ -25,6 +25,7 @@ type TasksLaunch struct {
 	CustomerLogin string
 	CallService   taskproto.ServiceCallFunc
 	Attempted     chan struct{}
+	ToolTimeout   time.Duration
 }
 
 func (h *Host) supervisedTasks(name string) bool { return h.tasks != nil && name == "tasks" }
@@ -196,10 +197,12 @@ func (h *Host) verifyTasksFiles(src BundledModule) error {
 func (h *Host) tasksActivation(rp *runningPlugin, m Manifest, dir string) func(bool) error {
 	var cancel context.CancelFunc
 	var done chan struct{}
+	var calls *taskCalls
 	return func(running bool) error {
 		if !running {
 			cancel()
 			<-done
+			h.drainTasks(calls)
 			return h.moduleServing(rp, m, dir, false)
 		}
 		if err := h.moduleServing(rp, m, dir, true); err != nil {
@@ -207,9 +210,18 @@ func (h *Host) tasksActivation(rp *runningPlugin, m Manifest, dir string) func(b
 		}
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(rp.ctx)
+		h.mu.Lock()
+		parent := h.rootCtx
+		h.mu.Unlock()
+		stop := context.AfterFunc(parent, cancel)
+		calls = &taskCalls{ctx: ctx, life: h.servingLifetime(m.Name), drained: make(chan struct{})}
+		h.moduleMu.Lock()
+		h.taskCalls = calls
+		h.moduleMu.Unlock()
 		done = make(chan struct{})
 		go func() {
 			defer close(done)
+			defer stop()
 			h.pollTasks(ctx, rp)
 		}()
 		return nil
@@ -228,7 +240,13 @@ func (h *Host) pollTasks(ctx context.Context, rp *runningPlugin) {
 			return
 		}
 		if valid && status.Attempted {
-			if !h.confirmTasksAttempt(ctx, rp, life) || status.Ready {
+			if !h.confirmTasksAttempt(ctx, rp, life) {
+				return
+			}
+			if status.Ready {
+				if h.cfg.AddressMail != nil && len(rp.manifest.Mail.AddressSchemes) > 0 {
+					h.runAddressDelivery(ctx, rp.manifest.Name)
+				}
 				return
 			}
 		}
@@ -258,4 +276,63 @@ func (h *Host) confirmTasksAttempt(ctx context.Context, rp *runningPlugin, life 
 		}
 	}
 	return true
+}
+
+// A call accepted before withdrawal may still be uploading its body when
+// the host would otherwise send module.stop. Count it until the module
+// answers. A later life, even of the same supervisor, starts a new count.
+type taskCalls struct {
+	ctx      context.Context
+	life     <-chan struct{}
+	active   int
+	drained  chan struct{}
+	stopping bool
+}
+
+// AgentSocket reserves the current Tasks socket until release. A nil
+// release leaves the gateway's usual socket resolution in place.
+func (h *Host) AgentSocket(name string) (string, func(), bool) {
+	if !h.supervisedTasks(name) {
+		return "", nil, true // ordinary resolution by the gateway
+	}
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	c := h.taskCalls
+	if c == nil || c.stopping || c.ctx.Err() != nil || c.life == nil || h.servingLifetime(name) != c.life {
+		return "", nil, false
+	}
+	c.active++
+	return h.SocketPath(name), func() {
+		h.moduleMu.Lock()
+		defer h.moduleMu.Unlock()
+		c.active--
+		if c.active == 0 && c.stopping {
+			close(c.drained)
+		}
+	}, true
+}
+
+// Only the authenticated life with accepted tools retains guarded callbacks
+// during daemon shutdown. Operation leases still end at StopOperations.
+func (h *Host) HasActiveTools(id Identity) bool {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	c := h.taskCalls
+	return c != nil && c.life == id.Lifetime() && c.active > 0
+}
+
+func (h *Host) drainTasks(c *taskCalls) {
+	h.moduleMu.Lock()
+	c.stopping = true
+	active := c.active
+	h.moduleMu.Unlock()
+	if active > 0 {
+		// The gateway bounds upload, execution and response writes.
+		<-c.drained
+	}
+	h.moduleMu.Lock()
+	if h.taskCalls == c {
+		h.taskCalls = nil
+	}
+	h.moduleMu.Unlock()
 }

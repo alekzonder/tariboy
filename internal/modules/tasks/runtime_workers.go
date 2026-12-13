@@ -16,7 +16,11 @@ func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
 	if r.iterationEvents != nil {
 		r.iterationEvents.setLifetime(ctx)
 	}
-	launch(func() { r.gatedTaskWorker(ctx, r.publisher.Run) })
+	publish := r.publisher.Run
+	if r.goalStore != nil && r.goalStore.private { // Private startup has already registered both sets.
+		publish = r.publisher.runFlushes
+	}
+	launch(func() { r.gatedTaskWorker(ctx, publish) })
 	launch(func() { r.followBudgetEvents(ctx) })
 	launch(func() { r.followIterationEvents(ctx) })
 	launch(func() { r.gatedTaskWorker(ctx, r.goal.Run) })

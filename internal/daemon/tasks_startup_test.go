@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -314,4 +315,108 @@ func TestTasksStartupInstallation(t *testing.T) {
 	if reopened, err := os.Stat(dbPath); err != nil || !os.SameFile(info, reopened) {
 		t.Fatalf("private database replaced: %v", err)
 	}
+}
+
+// Sequential because supervisedOptions isolates environment variables.
+func TestTasksStartupRegistrationReady(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	o := supervisedOptions(t, dir)
+	p := paths.New(o.BaseDir)
+	storetest.Seed(t, p.DB())
+	buildBasicImage(t, p.ImagesDir(), "tasks")
+	o.Spawner = &endSpawner{}
+	start := time.Now()
+	d := startModuleDaemon(t, o.BaseDir, dir, o)
+	if time.Since(start) >= taskRegistrationsWait {
+		t.Fatal("proxy readiness waited for timeout despite registration")
+	}
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+	d.createAgent(t, "worker", "context,tasks")
+	if _, err := d.cl.Call("POST", "/api/agents/worker/start", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Call("POST", "/api/tasks", map[string]any{"queue": "TASK", "title": "late body", "assignee": "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	sock := toolsSocket(d.p, "worker")
+	waitAnswer(t, sock, "POST", "/tools/tasks/mine", 200, "late body")
+	release := make(chan struct{})
+	late, err := holdUntil(sock, func() bool {
+		select {
+		case <-release:
+			return true
+		default:
+			return false
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := make(chan error, 1)
+	go func() { _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); disabled <- err }()
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 404, "not_found")
+	waitAnswer(t, sock, "POST", "/tools/tasks/mine", 503, modproto.CodeModuleUnavailable)
+	select {
+	case <-disabled:
+		t.Fatal("disabled before accepted tool drained")
+	// Hold beyond SDK HTTP shutdown so its grace alone cannot pass this test.
+	case <-time.After(3200 * time.Millisecond):
+	}
+	if !socketAnswers(filepath.Join(d.p.PluginsDir(), "tasks", "plugin.sock")) {
+		t.Error("module.stop ran before accepted tool drained")
+	}
+	close(release)
+	if h := <-late; h.err != nil || h.code != 200 || !strings.Contains(h.body, "late body") {
+		t.Fatalf("late body on disable = %+v", h)
+	}
+	select {
+	case err := <-disabled:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("disable did not finish")
+	}
+	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitAnswer(t, sock, "POST", "/tools/tasks/mine", 200, "late body")
+	held, err := holdCall(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	if h := <-held; h.err != nil || h.code != 200 || !strings.Contains(h.body, "late body") {
+		t.Fatalf("late body = %+v", h)
+	}
+}
+
+// Sequential because supervisedOptions isolates environment variables.
+func TestTasksStartupRegistrationLastBudget(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	o := supervisedOptions(t, dir)
+	db := paths.New(o.BaseDir).DB()
+	st := storetest.OpenAt(t, db)
+	if err := st.ConfigSet("proxy", `{"upstreams":{"anthropic":{"BaseURL":"http://127.0.0.1:1"}}}`); err != nil {
+		t.Fatal(err)
+	}
+	var px *aiproxy.Proxy
+	o.onProxy = func(p *aiproxy.Proxy) { px = p }
+	d := startModuleDaemon(t, o.BaseDir, dir, o)
+	first := &budgetDaemon{moduleDaemon: d, proxy: px}
+	task := first.budgetTask(t, "TASK", 1)
+	d.stop()
+	spendOn(t, db, task.Key, 1)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_limits BEFORE DELETE ON ai_limits BEGIN SELECT RAISE(FAIL,'refused'); END;
+	UPDATE ai_limits SET digest='different',message='budget exceeded: task previous';
+	CREATE TRIGGER reject_update BEFORE UPDATE ON ai_limits BEGIN SELECT RAISE(FAIL,'refused'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	d = startModuleDaemon(t, o.BaseDir, dir, o)
+	if time.Since(start) >= taskRegistrationsWait {
+		t.Error("did not report failed attempt")
+	}
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
+	(&budgetDaemon{moduleDaemon: d, proxy: px}).mustRefuse(t, task.Key, "previous")
 }

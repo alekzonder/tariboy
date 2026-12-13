@@ -113,6 +113,10 @@ type heldCall struct {
 // the server's graceful shutdown has closed its listener and waits for this
 // call.
 func holdCall(sock string) (<-chan heldCall, error) {
+	return holdUntil(sock, func() bool { return !socketAnswers(sock) })
+}
+
+func holdUntil(sock string, release func() bool) (<-chan heldCall, error) {
 	conn, err := net.Dial("unix", sock)
 	if err != nil {
 		return nil, err
@@ -133,9 +137,9 @@ func holdCall(sock string) (<-chan heldCall, error) {
 	out := make(chan heldCall, 1)
 	go func() {
 		defer conn.Close()
-		closed := testutil.WaitFor(20*time.Second, func() bool { return !socketAnswers(sock) })
+		closed := testutil.WaitFor(20*time.Second, release)
 		if !closed {
-			out <- heldCall{err: fmt.Errorf("the tools socket never stopped accepting connections")}
+			out <- heldCall{err: fmt.Errorf("the tools call was never released")}
 			return
 		}
 		_ = conn.SetDeadline(time.Now().Add(20 * time.Second)) // for the write and finalResponse

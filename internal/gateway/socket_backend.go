@@ -11,7 +11,8 @@ import (
 // socketBackend sends requests over HTTP to the unix socket of a running
 // module.
 type socketBackend struct {
-	socketOf func(module string) (string, bool)
+	socketOf    func(module string) (string, bool)
+	agentSocket func(module string) (string, func(), bool)
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport // by socket path
@@ -24,7 +25,13 @@ type socketBackend struct {
 // error, which the gateway answers with 503 module_unavailable. Do does not
 // retry. The response body is passed through as the module sent it.
 func NewSocketBackend(socketOf func(module string) (string, bool)) Backend {
-	return &socketBackend{socketOf: socketOf, transports: map[string]*http.Transport{}}
+	return NewDrainingSocketBackend(socketOf, nil)
+}
+
+// NewDrainingSocketBackend reserves an agent request on the selected life
+// before reading its body. The gateway sets the caller header itself.
+func NewDrainingSocketBackend(socketOf func(string) (string, bool), agentSocket func(string) (string, func(), bool)) Backend {
+	return &socketBackend{socketOf: socketOf, agentSocket: agentSocket, transports: map[string]*http.Transport{}}
 }
 
 func (b *socketBackend) Do(module string, r *http.Request) (*http.Response, error) {
