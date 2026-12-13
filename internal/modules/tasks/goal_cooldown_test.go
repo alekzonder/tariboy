@@ -87,6 +87,8 @@ func TestCooldownWait(t *testing.T) {
 		}
 	}
 	check(1, start.Add(-1), time.Second+1)
+	check(math.MaxInt32, start, math.MaxInt32*time.Second)
+	check(math.MaxInt32, start.Add(-1), math.MaxInt32*time.Second+1)
 	check(60, start.Add(250*time.Millisecond), 59750*time.Millisecond)
 	for _, seconds := range []int64{1, 60, 600, 601, 9_223_372_036, 9_223_372_037, 10_000_000_000} {
 		if seconds > math.MaxInt {

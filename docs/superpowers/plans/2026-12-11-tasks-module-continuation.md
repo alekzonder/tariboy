@@ -361,18 +361,19 @@ Design and test each part against the preceding merge before moving on.
      teardown race. Roll back by stopping the daemon and starting PR
      7.6.2a (#399) on the unchanged shared database.
 
-   - Follow the [PR 7.6.3a plan](2026-12-13-tasks-module-pr763a-goal-continuity.md) and
-     [design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md) for
-     overflow-safe Goal delivery timing.
-
-   - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
-     scheduling and the audit field `pause_s`. On 64-bit hosts, converting
-     `goal_delivery_cooldown_s=10000000000` to `time.Duration` wraps negative.
-     Both #393 and PR 7.4.4 retried after only three months. The former
-     logged `pause_s=-8446744073`. The new audit endpoint rejects that
-     value, leaving the retry unlogged. Test the largest whole-second
-     duration, one second above it and this example. Verify that no retry
-     occurs early and that a due retry reports the correct positive pause.
+   - **PR 7.6.3a Goal cooldowns.** On 64-bit Linux, #393 and #394
+     retried after three months because `goal_delivery_cooldown_s=10000000000`
+     overflowed `time.Duration`. #393 logged `pause_s=-8446744073`. The
+     audit endpoint in #394 rejected that value, leaving the retry unlogged.
+     The [plan](2026-12-13-tasks-module-pr763a-goal-continuity.md) keeps
+     the two cooldown checks and the audit in integer seconds.
+     `TestRedeliveryLongCooldown` reproduces the early letter with no prior
+     delivery and checks both deadlines to the nanosecond. The private
+     socket test verifies one audit entry with `pause_s=10000000000`.
+   - The [Goal continuity design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md)
+     leaves agent identity checks at delivery and close for PR 7.6.3b.
+     PR 7.6.3c covers ownership after handover and recovery from gaps in
+     the event log. Tasks still runs embedded against the shared database.
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
    PR 7.7 must prove the installation pair, frozen source and process
