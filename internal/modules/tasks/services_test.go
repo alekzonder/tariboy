@@ -43,7 +43,7 @@ func TestMetricsSnapshotOverModuleSocket(t *testing.T) {
 		len(snapshot.Changes) != 1 || snapshot.Changes[0].Status != "open" {
 		t.Fatalf("socket metrics snapshot lists = %#v, workflows %#v", snapshot, got.Workflows)
 	}
-	if routes := tasksmodule.Manifest("1.0.0").API.ServiceRoutes; len(routes) != 0 {
+	if routes := tasksmodule.New(tasksmodule.Config{Version: "1.0.0"}).FullManifest().API.ServiceRoutes; len(routes) != 0 {
 		t.Errorf("service routes with no providers = %v", routes)
 	}
 }

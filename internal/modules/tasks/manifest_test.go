@@ -25,7 +25,7 @@ import (
 // plugin.json: through JSON, the daemon's manifest parser and Validate.
 func parsedManifest(t *testing.T) plugins.Manifest {
 	t.Helper()
-	raw, err := json.Marshal(Manifest("0.200.0"))
+	raw, err := json.Marshal(ProcessManifest("0.200.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,23 +33,36 @@ func parsedManifest(t *testing.T) plugins.Manifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Exec != "" {
-		t.Fatalf("exec = %q, want empty: the embedded module has no executable", m.Exec)
-	}
-	// Validate requires an executable, which an embedded module does not
-	// have (the host checks it with AddEmbedded). A placeholder on the parsed
-	// copy lets every other rule run.
-	checked := m
-	checked.Exec = "embedded-placeholder"
-	if err := checked.Validate(); err != nil {
+	if err := m.Validate(); err != nil {
 		t.Fatalf("manifest rejected: %v", err)
 	}
 	return m
 }
 
+func TestTasksManifestProcess(t *testing.T) {
+	t.Parallel()
+	m := parsedManifest(t)
+	if m.Name != "tasks" || m.Version != "0.200.0" || m.ProtocolVersion != modproto.ProtocolV2 || m.Exec != "tariboy-module-tasks" {
+		t.Fatalf("identity = %s %s %d %s", m.Name, m.Version, m.ProtocolVersion, m.Exec)
+	}
+	if want := []modproto.AgentBin{{Name: "ttasks", Exec: "tariboy-tasks"}}; !slices.Equal(m.AgentBins, want) {
+		t.Errorf("agent_bins = %+v, want %+v", m.AgentBins, want)
+	}
+	if want := []modproto.AgentData{{Name: "task_agent_goals", OnRemove: "delete", Backup: true}}; !slices.Equal(m.AgentData, want) {
+		t.Errorf("agent_data = %+v, want %+v", m.AgentData, want)
+	}
+	if len(m.LegacyTables) != 0 {
+		t.Errorf("unexpected legacy_tables = %v", m.LegacyTables)
+	}
+	wantHooks := []string{"agent.export", "agent.import", "agent.remove.check", "data.snapshot", "iteration.prepare", "mail.tidy", "maintenance.nightly", "module.stop"}
+	if !slices.Equal(m.Hooks, wantHooks) {
+		t.Errorf("hooks = %v, want %v", m.Hooks, wantHooks)
+	}
+}
+
 func TestTasksManifestDeclaresExactlyTheGoalAgentField(t *testing.T) {
 	t.Parallel()
-	m := Manifest("0.200.0")
+	m := ProcessManifest("0.200.0")
 	want := []string{modproto.AgentFieldCurrentGoalTaskKey}
 	if !slices.Equal(m.AgentFields, want) {
 		t.Fatalf("agent_fields = %v; want %v", m.AgentFields, want)
@@ -94,12 +107,9 @@ func TestManifestGroupsKeepTheDaemonSummaries(t *testing.T) {
 	}
 }
 
-// With a Preparer the module declares iteration.prepare and mail.tidy, and
-// the host takes the manifest as that of an embedded module; without one it
-// declares no hook.
 func TestManifestDeclaresTheIterationHooksWithAPreparer(t *testing.T) {
 	t.Parallel()
-	if hooks := Manifest("0.200.0").Hooks; len(hooks) != 0 {
+	if hooks := New(Config{Version: "0.200.0"}).FullManifest().Hooks; len(hooks) != 0 {
 		t.Fatalf("hooks without a Preparer = %v; want none", hooks)
 	}
 	m, err := plugins.ManifestOf(New(Config{Version: "0.200.0", Prepare: &Preparer{}}).FullManifest())
@@ -109,9 +119,7 @@ func TestManifestDeclaresTheIterationHooksWithAPreparer(t *testing.T) {
 	if want := []string{modproto.HookIterationPrepare, modproto.HookMailTidy}; !slices.Equal(m.Hooks, want) {
 		t.Fatalf("hooks = %v; want %v", m.Hooks, want)
 	}
-	checked := m
-	checked.Exec = "embedded-placeholder"
-	if err := checked.Validate(); err != nil {
+	if err := m.Validate(); err != nil {
 		t.Fatalf("manifest rejected: %v", err)
 	}
 	host := plugins.NewHost(plugins.HostConfig{
@@ -175,7 +183,7 @@ func TestModuleServesTheIterationHooks(t *testing.T) {
 func TestMaintenanceNightlyManifest(t *testing.T) {
 	t.Parallel()
 	const hook = modproto.HookMaintenanceNightly
-	if parsedManifest(t).HasHook(hook) {
+	if hooks := New(Config{Version: "0.200.0"}).FullManifest().Hooks; slices.Contains(hooks, hook) {
 		t.Fatal("nightly hook declared without cleanup")
 	}
 

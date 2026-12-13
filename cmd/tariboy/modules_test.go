@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
+	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -21,22 +23,27 @@ import (
 // to list its commands.
 func installScriptsModule(t *testing.T) {
 	t.Helper()
+	installModuleManifest(t, scripts.Manifest(version.Version))
+}
+
+func installModuleManifest(t *testing.T, m modproto.Manifest) {
+	t.Helper()
 	p, err := paths.Resolve(os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(scripts.Manifest(version.Version))
+	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(p.PluginsDir(), scripts.Name)
-	if err := os.MkdirAll(filepath.Join(dir, version.Version), 0o700); err != nil {
+	dir := filepath.Join(p.PluginsDir(), m.Name)
+	if err := os.MkdirAll(filepath.Join(dir, m.Version), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, version.Version, "plugin.json"), raw, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, m.Version, "plugin.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "active-version"), []byte(version.Version+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "active-version"), []byte(m.Version+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -64,9 +71,21 @@ func TestHelpListsInstalledModuleCommands(t *testing.T) {
 	}
 }
 
-// The tasks group comes from the tasks module, which the daemon serves in
-// its own process: help lists it with no installed module and with modules
-// off, and its commands stay CLI-hidden.
+// Sequential because isolate changes the environment.
+func TestInstalledTasksCommands(t *testing.T) {
+	isolate(t)
+	installModuleManifest(t, tasksmodule.ProcessManifest(version.Version))
+	installScriptsModule(t)
+	for _, group := range []string{"tasks", "workflow", "script"} {
+		out, errOut, code := runCLI(t, group, "--help")
+		if code != 0 || errOut != "" || out == "" {
+			t.Errorf("%s help: exit %d, stderr %q, stdout %.180q", group, code, errOut, out)
+		}
+	}
+}
+
+// The CLI registers the tasks group before discovery. Help lists it with no
+// installed module and with modules off, and its commands stay CLI-hidden.
 func TestHelpListsTheTasksModuleGroup(t *testing.T) {
 	isolate(t)
 	group := "\n  tasks            Manage native Tariboy tasks"

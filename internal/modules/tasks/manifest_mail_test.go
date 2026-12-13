@@ -33,7 +33,7 @@ func TestTasksManifestMailKinds(t *testing.T) {
 		{Kind: "task.goal"},
 		{Kind: "task.budget_exhausted"},
 	}
-	got := Manifest("0.200.0").Mail.Kinds
+	got := ProcessManifest("0.200.0").Mail.Kinds
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mail kinds = %+v\nwant %+v", got, want)
 	}
@@ -56,16 +56,20 @@ func TestTasksManifestMailKinds(t *testing.T) {
 // the iteration's lease labels and focus key (iteration.focus).
 func TestTasksManifestMailPermissions(t *testing.T) {
 	t.Parallel()
-	m := Manifest("0.200.0")
+	m := ProcessManifest("0.200.0")
 	wantPerms := []string{modproto.PermMailSend, modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead,
 		modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 		modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
-		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery}
+		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery, modproto.PermAgentsReferences}
 	if !reflect.DeepEqual(m.Permissions, wantPerms) {
 		t.Fatalf("permissions = %v, want %v", m.Permissions, wantPerms)
 	}
-	if want := []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged}; !reflect.DeepEqual(m.Events, want) {
-		t.Fatalf("events = %v, want %v", m.Events, want)
+	wantEvents := []string{
+		modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged,
+		modproto.EventAgentConfigChanged, modproto.EventAgentCreated, modproto.EventAgentRemoved,
+	}
+	if !reflect.DeepEqual(m.Events, wantEvents) {
+		t.Fatalf("events = %v, want %v", m.Events, wantEvents)
 	}
 	if !reflect.DeepEqual(m.Mail.AddressSchemes, []string{"queue"}) {
 		t.Fatalf("address schemes = %v, want [queue]", m.Mail.AddressSchemes)
@@ -82,13 +86,16 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 
 // moduleapitest.TasksIdentity, the identity the tests of the Tasks family
 // call the module API with, is the identity the plugin host mints for the
-// embedded module from its manifest.
+// shipped module from its manifest.
 func TestTasksIdentityMatchesManifest(t *testing.T) {
 	t.Parallel()
 	tokens, token := embeddedTasksToken(t)
 	got, ok := tokens.Resolve(token)
 	if !ok {
 		t.Fatal("the token of the embedded module does not resolve")
+	}
+	if !got.CanReferenceAgents() {
+		t.Fatal("Tasks identity cannot hold agent references")
 	}
 	if !got.CanAuditRedelivery() {
 		t.Fatal("embedded token cannot audit redelivery")
@@ -111,7 +118,7 @@ func TestTasksIdentityMatchesManifest(t *testing.T) {
 
 func embeddedTasksToken(t *testing.T) (*plugins.TokenRegistry, string) {
 	t.Helper()
-	manifest, err := plugins.ManifestOf(Manifest("0.200.0"))
+	manifest, err := plugins.ManifestOf(ProcessManifest("0.200.0"))
 	if err != nil {
 		t.Fatal(err)
 	}

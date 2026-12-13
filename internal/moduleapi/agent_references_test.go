@@ -131,14 +131,19 @@ func (f *referenceFixture) call(t *testing.T, method, query, body string, status
 func TestAgentReferenceAccess(t *testing.T) {
 	t.Parallel()
 	f := newReferenceFixture(t)
-	production, err := plugins.ManifestOf(tasksmodule.Manifest("1"))
+	production, err := plugins.ManifestOf(tasksmodule.ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if production.HasPermission("agents.references") {
-		t.Fatal("production Tasks must not hold references")
+	if !production.HasPermission(modproto.PermAgentsReferences) {
+		t.Fatal("production Tasks must declare agent references")
 	}
-	tasksToken := f.register(t, production)
+	// A trusted Tasks identity still needs the explicit grant.
+	withoutGrant := production
+	withoutGrant.Permissions = slices.DeleteFunc(slices.Clone(production.Permissions), func(p string) bool {
+		return p == modproto.PermAgentsReferences
+	})
+	tasksToken := f.register(t, withoutGrant)
 	id, ok := f.tokens.Resolve(f.token)
 	if !ok || !id.Bundled {
 		t.Fatal("missing host identity")

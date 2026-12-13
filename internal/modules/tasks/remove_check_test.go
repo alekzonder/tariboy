@@ -88,7 +88,7 @@ func TestRemoveCheckHookWithoutPreparer(t *testing.T) {
 		t.Fatalf("manifest hooks = %v", checked.Hooks)
 	}
 	// Neither checker: no hooks at all.
-	if hooks := Manifest("0.200.0").Hooks; len(hooks) != 0 {
+	if hooks := New(Config{Version: "0.200.0"}).FullManifest().Hooks; len(hooks) != 0 {
 		t.Fatalf("hooks without a checker = %v; want none", hooks)
 	}
 }

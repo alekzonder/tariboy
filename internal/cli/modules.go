@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/gateway"
@@ -21,10 +22,12 @@ import (
 // commands through the daemon instead (LoadPluginCommands). A command runs
 // over the normal transport: the daemon serves it while the module runs.
 //
+// Skip modules already registered by the CLI so their local behavior stays
+// available even before their first installation.
 // An empty or missing pluginsDir registers nothing. A module that cannot be
 // read or whose commands clash with registered ones is skipped and its
 // error joined into the result; the other modules still load.
-func LoadModuleCommands(reg *registry.Registry, pluginsDir string) error {
+func LoadModuleCommands(reg *registry.Registry, pluginsDir string, registered ...string) error {
 	if pluginsDir == "" {
 		return nil
 	}
@@ -37,7 +40,7 @@ func LoadModuleCommands(reg *registry.Registry, pluginsDir string) error {
 	}
 	var errs []error
 	for _, e := range entries {
-		if !e.IsDir() || !plugins.ValidName(e.Name()) {
+		if !e.IsDir() || !plugins.ValidName(e.Name()) || slices.Contains(registered, e.Name()) {
 			continue
 		}
 		m, ok, err := installedModule(filepath.Join(pluginsDir, e.Name()))
@@ -79,7 +82,7 @@ func installedModule(dir string) (plugins.Manifest, bool, error) {
 }
 
 // RegisterModule registers the groups and commands of m, all or nothing.
-// Only embedded modules receive a decorator for CLI behavior.
+// The CLI can supply a decorator when registering a module locally.
 func RegisterModule(reg *registry.Registry, m plugins.Manifest, decorate func(*registry.Command)) error {
 	cmds, groups, err := gateway.RegistryCommands(m)
 	if err != nil {

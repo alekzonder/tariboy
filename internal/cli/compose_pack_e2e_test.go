@@ -18,10 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/compose"
-	"github.com/alekzonder/tariboy/internal/daemon"
-	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 const packWorkflowFile = `schema_version: 1
@@ -113,42 +110,6 @@ func isolateEnv(t *testing.T) {
 	t.Setenv("TARIBOY_NO_AUTOSTART", "1")
 	t.Setenv("PACK_TEST_AGENT_TOKEN", packAgentSecret)
 	t.Setenv("PACK_TEST_QUEUE_TOKEN", packQueueSecret)
-}
-
-// startIsolatedDaemon starts an in-process daemon (unix socket only, no TCP
-// listener) whose TARIBOY_BASE_DIR and TARIBOY_RUNTIME_DIR are its own
-// temporary directory, set while it starts. The live daemon is never used.
-func startIsolatedDaemon(t *testing.T) (sock string, c *client.Client) {
-	t.Helper()
-	base := t.TempDir()
-	t.Setenv("TARIBOY_BASE_DIR", base)
-	t.Setenv("TARIBOY_RUNTIME_DIR", base)
-	storetest.Seed(t, paths.New(base).DB())
-	// Stored workflow images are read-only; make them removable once the
-	// daemon stopped (cleanups run in reverse order).
-	t.Cleanup(func() {
-		_ = filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
-			if d != nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700)
-			}
-			return nil
-		})
-	})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	t.Cleanup(func() {
-		cancel()
-		<-done
-	})
-	ready := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = daemon.Run(ctx, inProcessDaemonOptions(daemon.Options{BaseDir: base, Listen: "unix", LogLevel: "error",
-			Ready: func() { close(ready) }}))
-	}()
-	waitReady(t, ready, done)
-	sock = paths.New(base).Socket()
-	return sock, client.New(sock)
 }
 
 // runCompose runs `tariboy compose ARGS` through the CLI registry.

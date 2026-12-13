@@ -187,32 +187,35 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 		cmd.HTTP = &modproto.HTTPRoute{Method: "POST", Path: "/api/workflow-images/" + verb}
 		m.API.Commands = append(m.API.Commands, cmd)
 	}
-	embedded := registry.New()
-	if err := RegisterModule(embedded, m, commands.DecorateWorkflowCLI); err != nil {
+	local := registry.New()
+	if err := RegisterModule(local, m, commands.DecorateWorkflowCLI); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	installModule(t, dir, m, true)
+	if err := LoadModuleCommands(local, dir, m.Name); err != nil {
+		t.Fatal(err)
+	}
 	disk := registry.New()
 	if err := LoadModuleCommands(disk, dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range m.API.Commands {
-		for _, reg := range []*registry.Registry{embedded, disk} {
+		for _, reg := range []*registry.Registry{local, disk} {
 			cmd, ok := reg.Get(want.Path)
 			if !ok || cmd.Module != m.Name || cmd.CLIHidden != want.CLIHidden ||
 				cmd.HTTP == nil || cmd.HTTP.Method != want.HTTP.Method || cmd.HTTP.Path != want.HTTP.Path ||
 				!reflect.DeepEqual(cmd.ResultSchema, want.ResultSchema) || !reflect.DeepEqual(cmd.Schemas, want.Schemas) {
 				t.Fatalf("changed module command %s: %+v", want.Path, cmd)
 			}
-			validate := reg == embedded && want.Path == "workflow.validate"
-			build := reg == embedded && want.Path == "workflow.build"
+			validate := reg == local && want.Path == "workflow.validate"
+			build := reg == local && want.Path == "workflow.build"
 			var paths []string
 			if validate || build {
 				paths = []string{"path"}
 			}
 			if !slices.Equal(cmd.AbsPathArgs, paths) || (cmd.Local != nil) != build || (cmd.ExitCodeFrom != nil) != validate {
-				t.Fatalf("wrong CLI behavior for %s (embedded=%t): %+v", want.Path, reg == embedded, cmd)
+				t.Fatalf("wrong CLI behavior for %s (local=%t): %+v", want.Path, reg == local, cmd)
 			}
 			if validate {
 				for raw, code := range map[string]int{`{"valid":false}`: 1, `{"valid":true}`: 0, `{}`: 0, `{"valid":null}`: 0} {
