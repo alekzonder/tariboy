@@ -307,12 +307,17 @@ does not record the end and does not wake the Goal reconciler.
    application, so the events are applied one at a time, in the order of the
    log, and each once by this reader. For an `iteration.finished`, the module
    records the end (step 3), then reconciles the Goal of that agent and wakes
-   the workflow dispatcher. A failure to record the end is logged as
+   the workflow dispatcher. For both finishes and configuration changes,
+   the reader compares the event sequence with the preloaded agent's
+   `event_after` before reading either iteration history. An event at or
+   below that boundary skips Goal work, including any selection reset.
+   Iteration accounting and the dispatcher wake still run for a finish.
+   A failure to record the end is logged as
    `record iteration end` (at debug level when only the mail could not be
    reached, as a warning otherwise), and the reader goes on. A close of letters
-   that failed stays an intent that the notification worker runs. For an
-   `agent.config_changed`, the module preloads the agent projection and both
-   iteration histories before the lock, then under it resets the agent's Goal
+   that failed stays an intent that the notification worker runs. For a
+   current `agent.config_changed`, the module preloads the projection and
+   both histories before the lock, then under it resets the agent's Goal
    selection and lets the event's own `enabled` value decide: a disable stops
    there (the clearing happens before any later send), an enable completes the
    reconcile, which selects from current task state. The event value, not the
@@ -334,6 +339,11 @@ does not record the end and does not wake the Goal reconciler.
    **Idle counting** below. An iteration with a focus key and the status
    `harness_error` closes only its Goal letters and does not count. An end
    without a moment of preparation closes its letters and never counts.
+   The close and every retry carry the original event sequence, even if
+   the projection or history read failed. The core rechecks the agent
+   lifetime inside the write. A missing or replaced recipient closes zero
+   letters. See [legacy iteration closes](/docs/architecture/messaging#legacy-iteration-closes)
+   for older intents without a sequence.
 4. **The drain.** Before the module answers `mail.tidy` or `iteration.prepare`
    (not the dry run of the prompt preview), it applies every event still
    pending in the log. The end of the agent's previous iteration is therefore
@@ -367,6 +377,11 @@ does not record the end and does not wake the Goal reconciler.
    the deleted part are lost; the stale notices they would have closed are
    closed by the next `mail.tidy`. A drain at an expired cursor fails and is
    logged; it does not resync.
+
+The sequence records when the core wrote the event. If a worker finishes
+after a restore recreates a running iteration with the same ID, its event
+can fall after the restored agent's boundary. This case still requires
+an ownership check at finalization.
 
 An operation that may change what an agent works on writes `agent.changed`:
 Start (`start`), Stop (`stop`), a change of the loop settings (`config`),

@@ -622,8 +622,12 @@ the `incarnation` and `goal_config_revision` captured before the drain.
 A conflict leaves the projection untouched. Each retry starts with a fresh
 read and recomputes the pair. The worker drops a deleted agent on
 `404 not_found`, retries an unreachable core after 1 second and other
-failures after 1 minute. These checks protect the core projection only.
-Local seeding, Goal delivery and event handling still use the agent name.
+failures after 1 minute. The core also checks the intended agent during
+[Goal delivery](/docs/architecture/messaging#goal-delivery) and iteration
+closes. Tasks still shares the core database. A local selection, a seed
+from the projection, an update to an unpublished notification or a
+delivery timestamp recorded after a successful send can still race with
+replacement of the agent under the same name.
 
 A `goal_enabled` transition bumps the revision, clears the projected key and
 writes `agent.config_changed` in the same core transaction. Backup and
@@ -968,8 +972,8 @@ the process ends.
 
 | Method and path | Permission | Request | Result |
 | --- | --- | --- | --- |
-| `POST mail/send` | `mail.send` | `{from, to, subject, text, kind, data, notice, instant, idempotency_key}` | `{letters}` |
-| `POST mail/close` | `mail.close` | `{ids, kinds, to, data, author, created_before, note}` | `{closed}` |
+| `POST mail/send` | `mail.send` | `{from, to, subject, text, kind, data, notice, instant, idempotency_key, if_goal}` | `{letters}` |
+| `POST mail/close` | `mail.close` | `{ids, kinds, to, data, author, created_before, note, if_recipient}` | `{closed}` |
 | `GET mail/letters` | `mail.read` | Query `to`, `kinds`, `state`, `idempotency_key`, `order`, `limit` | `{letters}` |
 | `PUT mail/addresses` | `mail.addresses` | `{addresses}` | `{addresses}`, the number the module holds |
 | `POST mail/addresses` | `mail.addresses` | `{address}` | `{addresses}` |
@@ -1013,10 +1017,25 @@ its own kind, a kind nobody declares and no kind pass (see
 [Letter kinds](#letter-kinds)). The letter is a request unless `notice` is true. An `idempotency_key` longer than 256 bytes is
 `400 bad_idempotency_key`. A key is stored as `plugin:<name>:<key>`, except a
 key that starts with one of the module's `mail.legacy_key_prefixes`, which is
-stored unchanged. A repeated key returns the first letter. When the
-recipient's inbox is full, the letter is stored dead and the answer is
+stored unchanged. A repeated key returns the first letter once any
+condition has passed. When the recipient's inbox is full, the letter is
+stored dead and the answer is
 `409 inbox_full` with the letter under `error.details.letter`. Recipient and
 other mail errors have the codes of the operator mail API.
+
+The optional `if_goal` object requires both `incarnation` (32 lowercase
+hexadecimal digits) and `goal_config_revision` (an unsigned 64-bit integer,
+including zero) from the same agent view. Embedded Tasks must supply it
+when sending `task.goal`. Omission gives `400 bad_request`. The host sets
+this policy at embedded registration. Other v1 callers retain the original
+behavior when they omit the field.
+
+In the mail transaction, before looking up a duplicate or inserting a
+letter, the core checks that the agent still exists, is enabled, has Goal
+enabled, uses an image other than `bare:latest` and matches both values.
+A mismatch gives `409 goal_conflict` without returning any previous letter.
+A recipient missing during initial address resolution still gives
+`unknown_recipient`.
 
 A letter in an answer of `mail/send`, `mail/letters` and `error.details.letter`
 is the whole letter of the operator mail API (`id`, `seq`, `from`, `to`,
@@ -1038,6 +1057,7 @@ combine with AND:
 | `author` | The asker: `data.from` when it is set, else the sender. Empty means no author filter |
 | `created_before` | An RFC 3339 time; the letter was created at or before it |
 | `note` | Required, at most 200 bytes |
+| `if_recipient` | Optional object with required `source_seq`, a nonnegative signed 64-bit integer |
 
 Neither `ids` nor `kinds` is `400 invalid_argument`, and so is a missing or
 long note, a bad data key, an empty string in `author`, and a
@@ -1047,6 +1067,33 @@ module's kinds, also when it names letters by id, so a module cannot close a
 letter of another kind. A module that declares no kind is `403 forbidden`.
 A close changes only the letter: it emits nothing, neither a mail hint to the
 recipient nor an audit event.
+
+With `if_recipient`, the core applies the filters in the same writer
+transaction only if the agent exists and `source_seq` is strictly greater
+than its [lifetime boundary](/docs/architecture/state-model#agent-lifetimes)
+`event_after`. A disabled agent can still match. An absent agent or an
+earlier or equal sequence gives `closed: 0`. Zero explicitly matches no
+lifetime and is reserved for [legacy recovery](/docs/architecture/messaging#legacy-iteration-closes).
+Omitting the condition keeps the ordinary close semantics.
+
+**Conditions on both routes.** Each requires `agents.read` in addition
+to the route's permission and exactly one canonical `agent:<name>` in
+`to`. A conditional send also requires `agents.fields`, declaration of
+`current_goal_task_key`, the declared sender `system:goal` and the declared
+kind `task.goal`. Null, missing, repeated or unknown condition members are
+invalid. A missing guard implementation or removal marker reader gives
+`503 unavailable`. Both calls recheck the token and shutdown state at
+writer admission. A marked agent gives retryable `409 agent_removing`.
+A database error or missing identity for an existing agent fails the call.
+
+For conditional sends and all closes, the SDK requires a complete HTTP
+200 success envelope with `ok: true`. A conditional send must return
+one letter with a nonblank ID and the expected sender, recipient and
+kind. The one delivery exception is a complete `409 inbox_full` carrying
+that matching letter marked dead with
+`queue_limit`. Every close must return an explicit nonnegative integer
+`closed`, even when zero. A missing or malformed reply cannot confirm
+either operation.
 
 **`GET mail/letters`.** Reads the letters of the module's kinds to one
 recipient. `to` and `kinds` (comma-separated) are required
