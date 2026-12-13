@@ -44,20 +44,26 @@ func SourceEnv(job tasks.SourceJob, workflowDir, sourceDir, resultFile string) [
 }
 
 // Check the binding even when there is no capacity for another process.
-func (w *worker) passSources(ctx context.Context, ready bool) {
+func (w *worker) passSources(ctx context.Context) []candidate {
 	if w.s.Sources == nil || ctx.Err() != nil {
-		return
+		return nil
 	}
 	jobs, err := w.s.Sources.QueueSourceJobs(ctx, w.clock())
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Error("list workflow sources", "err", err)
 		}
-		return
+		return nil
 	}
 	live := map[string]bool{}
+	var pending []candidate
 	for _, job := range jobs {
 		live[job.Key()] = true
+		if job.Due {
+			pending = append(pending, candidate{key: sourceKey(job), prepare: func(ctx context.Context) claim {
+				return w.sourceClaim(ctx, job)
+			}})
+		}
 	}
 	for _, run := range w.runs {
 		if run.Kind == tasks.RunKindSource && !run.cancelled && !live[run.Queue+"/"+run.Source] {
@@ -65,42 +71,59 @@ func (w *worker) passSources(ctx context.Context, ready bool) {
 			w.notify()
 		}
 	}
-	if !ready {
-		return
-	}
-	for _, job := range jobs {
-		if !job.Due || ctx.Err() != nil {
-			continue
-		}
-		all, nonCheck := w.load()
-		if all >= w.parallel || (w.parallel > 1 && nonCheck >= w.parallel-1) {
-			return
-		}
-		busy := false
-		for _, run := range w.runs {
-			if run.Queue == job.Queue && run.Source == job.Source {
-				busy = true
-				break
-			}
-		}
-		if !busy {
-			w.startSource(ctx, job)
-		}
-	}
+	w.reconcilePreparations(pending, true)
+	return pending
 }
 
-func (w *worker) startSource(ctx context.Context, job tasks.SourceJob) {
+func (w *worker) sourceBusy(source string) bool {
+	for key := range w.preparing {
+		if key.source == source {
+			return true
+		}
+	}
+	for _, run := range w.runs {
+		if run.Kind == tasks.RunKindSource && run.Queue+"/"+run.Source == source {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *worker) sourceClaim(ctx context.Context, job tasks.SourceJob) claim {
+	var baseline []string
+	var reason string
+	if w.s.BaseEnv != nil {
+		var err error
+		baseline, err = w.s.BaseEnv(ctx)
+		if err != nil {
+			failure := environmentError(err)
+			if failure == errEnvironmentUnavailable {
+				return nil
+			}
+			reason = fmt.Sprintf("cannot prepare the environment of source %s: %v", job.Source, failure)
+		}
+	}
+	return func(ctx context.Context) bool { return w.startSource(ctx, job, baseline, reason) }
+}
+
+func (w *worker) startSource(ctx context.Context, job tasks.SourceJob, baseline []string, reason string) bool {
 	started := w.clock()
 	id, err := w.s.Sources.StartSourceRun(ctx, job, started)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.log.Error("start workflow source run", "source", job.Key(), "err", err)
 		}
-		return
+		return false
 	}
 	identity := workflowIdentity{Kind: tasks.RunKindSource, ID: id, Queue: job.Queue, Source: job.Source, StartedAt: modkit.FormatTime(started)}
 	run := w.track(identity, "", nil)
-	w.launch(ctx, run, job.QueueSecrets, func(ctx context.Context) (Spec, string) { return w.prepareSource(ctx, job, id) })
+	w.launch(ctx, run, job.QueueSecrets, func() (Spec, string) {
+		if reason != "" {
+			return Spec{}, reason
+		}
+		return w.prepareSource(job, id, baseline)
+	})
+	return true
 }
 
 func (w *worker) finishSource(ctx context.Context, id int64, done workflowCompletion, logPath string) error {
@@ -118,7 +141,7 @@ func (w *worker) finishSource(ctx context.Context, id int64, done workflowComple
 // prepareSource builds the Spec of a source run without touching the file
 // system. A non-empty reason says why it cannot run; it names no environment
 // value.
-func (w *worker) prepareSource(ctx context.Context, job tasks.SourceJob, id int64) (Spec, string) {
+func (w *worker) prepareSource(job tasks.SourceJob, id int64, baseline []string) (Spec, string) {
 	if !tasks.IsTaskDirKey(job.Queue) || !tasks.IsTaskDirKey(job.Source) {
 		return Spec{}, fmt.Sprintf("queue %q or source %q is not a valid directory name", job.Queue, job.Source)
 	}
@@ -136,12 +159,6 @@ func (w *worker) prepareSource(ctx context.Context, job tasks.SourceJob, id int6
 	}
 	stateDir := filepath.Join(tasks.SourceDir(base, job.Queue, job.Source), "state")
 	runDir := tasks.SourceRunDir(base, job.Queue, job.Source, id)
-	var baseline []string
-	if w.s.BaseEnv != nil {
-		if baseline, err = w.s.BaseEnv(ctx); err != nil {
-			return Spec{}, fmt.Sprintf("cannot prepare the environment of source %s: %v", job.Source, err)
-		}
-	}
 	reserved := append(slices.Clone(protocolNames), sourceNames...)
 	env := mergeEnv(
 		withoutNames(baseline, reserved),

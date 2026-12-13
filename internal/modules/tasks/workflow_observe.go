@@ -74,7 +74,7 @@ func (w *worker) enumerate(ctx context.Context) {
 
 // A claimed row is busy but cannot be probed until the launcher either
 // transfers the whole frame or abandons the launch and closes its lock.
-func (w *worker) launch(ctx context.Context, run *observedRun, secrets map[string]string, prepare func(context.Context) (Spec, string)) {
+func (w *worker) launch(ctx context.Context, run *observedRun, secrets map[string]string, prepare func() (Spec, string)) {
 	setupCtx, cancel := context.WithCancel(ctx)
 	setup := make(chan *workflowCompletion, 1)
 	run.setup, run.cancelSetup = setup, cancel
@@ -89,7 +89,7 @@ func (w *worker) launch(ctx context.Context, run *observedRun, secrets map[strin
 		if ctx.Err() != nil {
 			return
 		}
-		spec, reason := prepare(setupCtx)
+		spec, reason := prepare()
 		if ctx.Err() != nil {
 			return
 		}

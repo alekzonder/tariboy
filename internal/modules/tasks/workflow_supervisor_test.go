@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
@@ -197,7 +198,7 @@ func (f *fakeJobs) PendingRunJobs(context.Context) ([]tasks.RunJob, error) {
 func (f *fakeJobs) ClaimScriptRun(_ context.Context, id int64, startedAt time.Time, logPath string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.refuse[id] {
+	if f.refuse[id] || f.taskOf(id) == "" {
 		return false, nil
 	}
 	if startedAt.IsZero() {
@@ -621,7 +622,7 @@ func TestSupervisorStopsDuringWorkflowSetup(t *testing.T) {
 			if len(h.jobs.claimed) != 0 || len(h.jobs.pids) != 0 || len(h.jobs.completions) != 0 {
 				t.Fatal("task claimed, started or completed after cancellation")
 			}
-			if len(sources.pids) != 0 || len(sources.done) != 0 {
+			if sources.nextID != 0 || len(sources.pids) != 0 || len(sources.done) != 0 {
 				t.Fatal("source started or completed after cancellation")
 			}
 		})
@@ -646,7 +647,7 @@ func TestSupervisorPreExecutionFailures(t *testing.T) {
 	}
 	h := newHarness(t, jobs...)
 	h.sup.AgentRuntime = func(_ context.Context, agent string) (string, []string, error) {
-		return "", nil, errors.New("agent " + agent + " is not available")
+		return "", nil, &modproto.LaunchError{Msg: "agent not found"}
 	}
 	h.start()
 	for _, tc := range []struct {
@@ -1245,31 +1246,40 @@ func TestPrepareGivesAQueueRunADefaultPath(t *testing.T) {
 	job := checkJob(1, "DEV-1", "scripts/env.sh")
 	job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
 	h.sup.BaseEnv = func(context.Context) ([]string, error) { return []string{"MARK_DIR=" + h.marks}, nil }
-	spec, reason := w.prepare(t.Context(), job)
-	if reason != "" || !slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
-		t.Fatalf("env = %v, reason %q", spec.Env, reason)
+	spec, err := w.prepare(t.Context(), job)
+	if err != nil || !slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
+		t.Fatalf("missing default path, error %v", err)
 	}
 	job.WorkflowEnv = map[string]string{"PATH": "/opt/bin"}
-	spec, reason = w.prepare(t.Context(), job)
-	if reason != "" || !slices.Contains(spec.Env, "PATH=/opt/bin") || slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
-		t.Fatalf("env with a workflow PATH = %v, reason %q", spec.Env, reason)
+	spec, err = w.prepare(t.Context(), job)
+	if err != nil || !slices.Contains(spec.Env, "PATH=/opt/bin") || slices.Contains(spec.Env, "PATH=/usr/bin:/bin") {
+		t.Fatalf("workflow PATH override failed, error %v", err)
 	}
 }
 
-func TestPrepareRefusesAQueueRunWhoseBaseEnvFails(t *testing.T) {
+func TestSupervisorPersistsOnlyConfirmedEnvironmentFailures(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t)
-	w := &worker{s: h.sup}
+	job := checkJob(1, "DEV-1", "scripts/pass.sh")
+	job.QueueSecrets["TOKEN"] = "denied"
+	h := newHarness(t, job)
+	source := sourceJob(h, "scripts/items.sh")
+	source.QueueSecrets["TOKEN"] = "denied"
+	sources := newFakeSources(source)
+	h.sup.Sources = sources
 	h.sup.BaseEnv = func(context.Context) ([]string, error) {
-		return nil, errors.New("global agent shell script: exit status 3")
+		return nil, &modproto.LaunchError{Msg: "setup denied"}
 	}
-	job := checkJob(1, "DEV-1", "scripts/env.sh")
-	job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
-	if _, reason := w.prepare(t.Context(), job); !strings.Contains(reason, "exit status 3") {
-		t.Fatalf("check reason = %q; want the global environment failure", reason)
+	h.start()
+	check := h.awaitCompletion(1, 5*time.Second)
+	done := sources.await(t, 1)
+	h.stop()
+	for _, message := range []string{check.Message, done.Message} {
+		if !strings.HasSuffix(message, "setup [redacted]") {
+			t.Error("setup failure was lost or not redacted")
+		}
 	}
-	if _, reason := w.prepareSource(t.Context(), sourceJob(h, "scripts/env.sh"), 1); !strings.Contains(reason, "exit status 3") {
-		t.Fatalf("source reason = %q; want the global environment failure", reason)
+	if check.Verdict != tasks.VerdictFailure || done.Verdict != tasks.VerdictFailure || len(h.jobs.pids)+len(sources.pids) != 0 {
+		t.Fatal("setup failure should be recorded without a process")
 	}
 }
 
@@ -1280,7 +1290,7 @@ func TestPrepareRefusesATaskKeyThatIsNotOneDirectory(t *testing.T) {
 	for _, key := range []string{"", ".", "..", "a/b", "../x"} {
 		job := checkJob(1, key, "scripts/pass.sh")
 		job.WorkflowName, job.WorkflowVersion, job.WorkflowDigest = h.image.Name, h.image.Version, h.image.Digest
-		if _, reason := w.prepare(t.Context(), job); reason == "" {
+		if _, err := w.prepare(t.Context(), job); err == nil {
 			t.Errorf("key %q was accepted", key)
 		}
 	}

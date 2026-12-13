@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -269,16 +270,46 @@ func (s *RunService) QueueSourceJobs(ctx context.Context, now time.Time) ([]Sour
 	return jobs, nil
 }
 
-// StartSourceRun records a running run of job and returns its id. A source
-// that already has a running run is refused by the database.
+// StartSourceRun rechecks the prepared job in the insert transaction. A
+// binding or schedule can change while the worker waits for the environment.
 func (s *RunService) StartSourceRun(ctx context.Context, job SourceJob, startedAt time.Time) (int64, error) {
-	result, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	bound, err := boundSourcesTx(ctx, tx, job.Queue)
+	if err != nil {
+		return 0, err
+	}
+	i := slices.IndexFunc(bound, func(b boundSource) bool {
+		return b.queue == job.Queue && b.source.Name == job.Source &&
+			b.manifest.Digest == job.WorkflowDigest && b.source.Script == job.Script
+	})
+	if i < 0 {
+		return 0, errors.New("workflow source binding changed")
+	}
+	last, found, err := lastSourceRunTx(ctx, tx, job.Queue, job.Source)
+	if err != nil {
+		return 0, err
+	}
+	if next := nextSourceRun(bound[i].source, last, found, startedAt); next.IsZero() || next.After(startedAt) {
+		return 0, errors.New("workflow source no longer due")
+	}
+	result, err := tx.ExecContext(ctx, `
 		INSERT INTO task_queue_source_runs(queue_prefix, source, script, workflow_digest, state, started_at)
 		VALUES (?, ?, ?, ?, 'running', ?)`, job.Queue, job.Source, job.Script, job.WorkflowDigest, modkit.FormatTime(startedAt))
 	if err != nil {
 		return 0, err
 	}
-	return result.LastInsertId()
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // SetSourceRunPID records the process and log of a running source run, so its

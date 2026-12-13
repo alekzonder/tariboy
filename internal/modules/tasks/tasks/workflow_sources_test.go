@@ -539,8 +539,8 @@ func TestRecoverSourceRunPreservesLog(t *testing.T) {
 	svc.SetRunBaseDir(base)
 	ctx := t.Context()
 	now := svc.clock()
-	job := sourceJobs(t, svc, now)[0]
 	for _, published := range []bool{false, true} {
+		job := sourceJobs(t, svc, now)[0]
 		id := startSource(t, svc, job, now)
 		path := filepath.Join(SourceRunDir(base, job.Queue, job.Source, id), "run.log")
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -566,5 +566,48 @@ func TestRecoverSourceRunPreservesLog(t *testing.T) {
 		if err != nil || text != "polling" {
 			t.Fatalf("published=%t, log %q, err %v", published, text, err)
 		}
+		now = now.Add(2 * time.Minute)
 	}
+}
+
+func TestStartSourceRunRechecksPreparedJob(t *testing.T) {
+	t.Parallel()
+	svc, actor := sourceFixture(t)
+	now := svc.clock()
+	job := sourceJobs(t, svc, now)[0]
+	refuse := func(job SourceJob, at time.Time) {
+		t.Helper()
+		if id, err := svc.StartSourceRun(t.Context(), job, at); err == nil || id != 0 {
+			t.Fatalf("claimed stale source, id %d, err %v", id, err)
+		}
+		if n := countRows(t, svc, "SELECT COUNT(*) FROM task_queue_source_runs WHERE state='running'"); n != 0 {
+			t.Fatal("stale claim inserted a row")
+		}
+	}
+	changed := job
+	changed.Script = "./scripts/changed.sh"
+	refuse(changed, now)
+	changed = job
+	changed.Source = "other"
+	refuse(changed, now)
+	next := sourceDefinition()
+	next.WorkflowVersion = "0.2.0"
+	seedEngineImage(t, svc, next)
+	if _, err := svc.SetQueueWorkflow(t.Context(), actor, "DEV", "development:0.2.0", 1); err != nil {
+		t.Fatal(err)
+	}
+	refuse(job, now)
+	job = sourceJobs(t, svc, now)[0]
+	id := startSource(t, svc, job, now)
+	if err := svc.RecoverSourceRun(t.Context(), id, now, ""); err != nil {
+		t.Fatal(err)
+	}
+	due := now.Add(2 * time.Minute)
+	refuse(job, due.Add(-time.Nanosecond))
+	id = startSource(t, svc, job, due)
+	completeSource(t, svc, id, SourceCompletion{Verdict: VerdictQuiet, FinishedAt: due})
+	if err := svc.ClearQueueWorkflow(t.Context(), actor, "DEV", 2); err != nil {
+		t.Fatal(err)
+	}
+	refuse(job, due.Add(time.Hour))
 }
