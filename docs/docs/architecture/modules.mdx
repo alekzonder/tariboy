@@ -173,7 +173,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -271,7 +271,7 @@ Besides validation, every install, operator or bundled, checks:
 | Check | Answer |
 | --- | --- |
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
-| A disk install, including a bundled one, requests `audit.redelivery` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
+| A disk install, including a bundled one, requests `audit.redelivery` or `agents.references` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -958,7 +958,7 @@ operator API.
 | No token, or a token that is not live | `401 unauthorized` |
 | The token belongs to a protocol 1 plugin, or the manifest lacks the route's permission | `403 forbidden` |
 | Unknown route or method | `404 not_found` |
-| Body larger than 1 MiB (16 MiB for `PUT ai/limits` and `POST ai/usage/sum`, 4 MiB for `PUT mail/addresses`) | `413 too_large` |
+| Body larger than 1 MiB (16 MiB for `PUT ai/limits` and `POST ai/usage/sum`, 4 MiB for `PUT mail/addresses`, 2 MiB for `PATCH agent-references`) | `413 too_large` |
 | Body that is not valid JSON | `400 bad_json` |
 
 A token is valid only for one life of the module process. It is revoked when
@@ -977,6 +977,8 @@ the process ends.
 | `GET mail/position` | `mail.addresses` | — | `{seq}` |
 | `GET agents` | `agents.read` | — | `[{name, incarnation, event_after, enabled, group, image, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key, last_goal_delivery_at, goal_config_revision, policy_halted, halted}]` |
 | `GET agents/{name}` | `agents.read` | — | The same fields for one agent |
+| `GET agent-references` | `agents.references` | Query `offset`, `limit`, `version` | `{version, references, total}` |
+| `PATCH agent-references` | `agents.references` | `{version, hold, release}` | `{version}` |
 | `GET groups` | `agents.read` | — | `[{name}]`, the stored group names |
 | `GET agents/{name}/iterations` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 iterations of any status, insertion order (`rowid DESC`, read pool) |
 | `GET agents/{name}/iterations/terminal` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 ended iterations (`ended_at <> ''`, `ended_at DESC, id DESC`, read pool) |
@@ -1204,6 +1206,52 @@ labels.
 
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
+### Agent references
+
+No shipped manifest requests `agents.references`. Only test fixtures
+connect the API, agent manager and restore to one reference store. Both
+routes require a host-issued embedded module token with that permission.
+The token identifies the owner. An authorized request without a configured
+reference store gets `503 unavailable`. After acquiring the writer, the
+core rechecks the token lifetime, permission, cancellation and shutdown
+before applying a patch.
+
+- `GET agent-references` returns the owner's set in binary name order.
+  Start at `offset=0`. Use the first page's `version` on every later page
+  and advance by the number returned until reaching `total`. The limit
+  defaults to 500 and accepts 1 through 500. The 2 MiB reply limit can end
+  a page early. The SDK rejects a change of version or total, missing
+  progress, duplicates and out-of-order names.
+- `PATCH agent-references` requires the expected `version` and both arrays
+  `hold` and `release`. At most one array may be nonempty. Each entry is
+  a unique agent name paired with its `incarnation` from the agent view.
+  The core checks the version and every pair in one transaction. Each
+  patch can contain up to 500 pairs in at most 2 MiB. A pair must also
+  fit a future page and release with a full-width version. A successful
+  patch always [changes the version](/docs/architecture/state-model#module-agent-references),
+  even when both arrays are empty.
+- HTTP 409 distinguishes `reference_conflict` (the set version changed),
+  `agent_changed` (the agent is missing or replaced) and `agent_removing`
+  (a new hold on a marked name). A refusal changes nothing. A missing
+  reply leaves the commit uncertain. Read the full set again before
+  deciding what to hold or release.
+
+In the fixture, removal marks the name before taking the runtime gate.
+A hold that sees the marker fails and a release remains possible. Every
+enabled `agent.remove.check` hook runs in name order. Incomplete
+inventory, a failed call, a stopped provider or a change of token lifetime
+during dispatch gives `503 module_unavailable` ahead of any refusal. If all
+providers allow removal, the core reads the first owner through the single
+writer so an earlier hold has committed or rolled back before shutdown.
+A remaining owner, even a disabled or absent module, gives `400 rm_failed` with
+`agent <name> is referenced by module <module>`.
+
+The marker stays through teardown. `keep` and a purge of leftovers also
+serialize on the name and temporarily block new holds, but skip hooks
+and owner reads. Restore marks the destination through file unpack and
+module import. A forced replacement uses the [foreign key](/docs/architecture/state-model#module-agent-references)
+in the restore transaction and makes no removal hook call.
+
 ### Goal redelivery audit
 
 Embedded Tasks calls `POST agents/{name}/audit/redelivery` once after it
@@ -1430,6 +1478,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
 | `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision` and, for embedded writers, `incarnation`. Core modules only |
+| `agents.references` | Reading and changing the module's own [agent references](#agent-references). Reserved for embedded modules, currently ungranted |
 | `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Embedded Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
@@ -1596,6 +1645,12 @@ The `tasks` module answers from its pool memberships: an agent in a task
 queue pool is refused with the message naming each queue and pool; the pool
 table's `ON DELETE RESTRICT` foreign key stays as defense in depth behind the
 check. Each provider gets 10 seconds (`AgentRemoveCheckTimeout`).
+
+Embedded Tasks still shares the core database. A pool bind can commit
+after the hook allows removal. In that case the existing foreign key can
+reject deletion after runtime shutdown has already begun. The
+[agent reference guard](#agent-references) is only connected in tests.
+This race remains until the private database path is active.
 
 ### `module.stop`
 
@@ -2038,7 +2093,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
-  cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`,
+  cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`, `agents.references`,
   `mail.send_as`, `mail.read`, `audit.redelivery`,
   `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write` or
   `stores.workflows.read`, send as a

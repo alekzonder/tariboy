@@ -162,8 +162,8 @@ requires a destination database with at least as many applied migrations
 as the archive records. This migration adds one. Starting an older binary
 on an upgraded database leaves that count in place, so this check cannot
 protect a downgrade. Keep a database snapshot from before upgrading.
-While Tasks is embedded the previous daemon still uses the shared tables,
-but it lacks the [projection guard](/docs/architecture/modules#routes)
+Older daemons with embedded Tasks still use the shared tables. Builds before
+migration `0091` lack the [projection guard](/docs/architecture/modules#routes)
 against agent replacement. After Tasks moves to its own database, downgrade
 is unsupported.
 
@@ -265,6 +265,37 @@ for modules.
 The enabled state of a plugin or module stays in `plugins.enabled`; the file
 `<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
 rewrites the marker to match the database.
+
+### Module agent references
+
+Migration `0092_module_agent_references.sql` creates two empty tables.
+Embedded Tasks continues to use `task_agent_pool_members` and its existing
+foreign key. Neither normal startup nor `--modules=off` populates these
+tables. The migration raises the applied count from 96 to 97. Older
+archives remain readable. A fresh database with 96 migrations rejects
+a portable archive made at 97.
+
+- `module_agent_references` has one row per `(module, agent)`, indexed
+  also by `(agent, module)`. The agent name references `agents(name)` with
+  `ON DELETE RESTRICT`. An agent cannot be deleted and recreated while
+  held, so the [reference API](/docs/architecture/modules#agent-references)
+  reads its current incarnation from `agent_identities`. A forced restore
+  of a held name rolls back the entire overwrite with `restore_failed`
+  before file unpack or module import.
+- `module_agent_reference_versions` holds the last version per module.
+  The initial version is the string `"0"`. Every successful patch assigns
+  a fresh random 128-bit version encoded as 32 lowercase hexadecimal
+  digits, even for an empty patch, repeated hold or absent release.
+  Releasing the last name retains the version, so a delayed release
+  cannot erase a newer hold after a restart.
+
+Both tables belong to the core database snapshot. They stay outside
+portable agent archives, removal reports and the agent's deletion list.
+Disabling or forgetting a plugin record cannot cascade to its references.
+At the private database switch the host must seed every distinct pool
+member before dropping the shared foreign key, including on a first
+start with modules off. Keep references until deletion of the owner's
+data is confirmed.
 
 ### Legacy script tables
 

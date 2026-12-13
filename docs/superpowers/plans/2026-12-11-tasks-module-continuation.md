@@ -336,9 +336,28 @@ Design and test each part against the preceding merge before moving on.
      name cannot select that policy and that switching to the process
      never restores unguarded Goal writes.
 
-   - Follow the [PR 7.6.2a plan](2026-12-13-tasks-module-pr762a-pool-references.md) and
+   - **PR 7.6.2a** adds migration `0092` and the conditional
+     `agent-references` routes. See the [plan](2026-12-13-tasks-module-pr762a-pool-references.md) and
      [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) for
-     the host API and removal ordering.
+     the host API and removal ordering. No shipped manifest requests
+     `agents.references`. Only fixtures connect removal and restore to the
+     same coordinator as the API. Embedded Tasks still uses the shared
+     pool foreign key, including with `--modules=off`. A bind after hook
+     allowance can still reach that constraint after shutdown starts.
+     For rollback while both new tables are empty, stop the daemon and
+     start #398 on the upgraded database. It retains the applied migration
+     count of 97. A fresh #398 database at 96 rejects new agent archives.
+     Keep a pre-upgrade snapshot for schema rollback.
+
+   - **PR 7.6.2b** rehearses reservation, release and recovery against two
+     isolated databases. At PR 7.8 freeze shared writes and seed every
+     distinct member before dropping the old constraint, even with no
+     module running. Enable guarded removal and restore before accepting
+     holds. Grant the routes only to the verified process. Reconcile
+     identities and reservations before admitting work. Keep references
+     across disablement and interrupted uninstall until data deletion is
+     confirmed, then retire the transfer and references together before
+     reinstall.
 
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
@@ -403,6 +422,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.5.2 (measured) | 0 | 1 | 0 |
 | PR 7.5.3 (measured) | 0 | 1 | 0 |
 | PR 7.6.1 (measured) | 0 | 1 | 0 |
+| PR 7.6.2a (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
