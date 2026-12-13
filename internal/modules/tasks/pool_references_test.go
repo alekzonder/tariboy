@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -45,6 +46,7 @@ func (h *rehearsal) privateService(client *modkit.Client) *tasks.Service {
 type referenceTrace struct {
 	h           *rehearsal
 	beforePatch func(modproto.AgentReferencePatch)
+	afterPatch  func(modproto.AgentReferencePatch)
 	shorten     bool
 	losePatch   int
 
@@ -81,6 +83,9 @@ func (tr *referenceTrace) wrap(api http.Handler) http.Handler {
 		}
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, r)
+		if tr.afterPatch != nil && r.Method == http.MethodPatch {
+			tr.afterPatch(tr.patches[len(tr.patches)-1])
+		}
 		if rec.Code == http.StatusConflict {
 			tr.conflicts++
 		}
@@ -468,21 +473,27 @@ func TestPoolReferenceSharedMember(t *testing.T) {
 		}
 	}
 	tr.mu.Unlock()
-	done := make(chan error, 2)
+	done := make(chan error, 1)
 	go func() { _, err := svc.RebindAgentPool(ctx, actor, "FIX", "devs", []string{"next"}, 3, ""); done <- err }()
 	select {
 	case <-arrived:
 	case err := <-done:
 		t.Fatalf("no hold: %v", err)
 	}
-	started := make(chan struct{})
-	go func() { close(started); _, err := svc.DeleteAgentPool(ctx, actor, "TASK", "devs", 1, ""); done <- err }()
-	<-started
+	// A delete that overtakes the hold could retire the shared identity.
+	wait, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	_, err := svc.DeleteAgentPool(wait, actor, "TASK", "devs", 1, "")
 	close(proceed)
-	for range 2 {
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("delete overtook reservation: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	tr.checkMembers("next", "worker")
+	if _, err := svc.DeleteAgentPool(ctx, actor, "TASK", "devs", 1, ""); err != nil {
+		t.Fatal(err)
 	}
 	tr.checkEdits(0, "+worker", "+next", "-worker")
 	tr.checkMembers("next")

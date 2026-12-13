@@ -59,11 +59,12 @@ func newRehearsal(t *testing.T) *rehearsal {
 	t.Cleanup(func() { delete(store.LegacyModuleTables, rehearsalModule) })
 	core := storetest.Open(t)
 	h := &rehearsal{t: t, core: core, dir: privateDatabaseDir(t), tokens: plugins.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
-	h.host = plugins.NewHost(plugins.HostConfig{Tokens: h.tokens, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	h.host = plugins.NewHost(plugins.HostConfig{Tokens: h.tokens, Store: plugins.NewStore(core, nil), PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
 	t.Cleanup(h.host.StopAll)
 	env, err := h.host.AddEmbedded(plugins.Manifest{
 		Name: rehearsalModule, ProtocolVersion: 2, Version: "1", LegacyTables: handoverTables,
 		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsReferences},
+		Hooks:       []string{modproto.HookAgentRemoveCheck},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -104,9 +105,14 @@ func (h *rehearsal) reopen() {
 // context so test cleanup closes the database before releasing the lock.
 func holdRehearsalLock(t *testing.T, dir string) func() {
 	t.Helper()
+	return holdRehearsalLockAt(t, dir, filepath.Join(testutil.ShortDir(t), "lock.sock"))
+}
+
+func holdRehearsalLockAt(t *testing.T, dir, socket string) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	listening, done := make(chan struct{}), make(chan error, 1)
-	cfg := modkit.ServeConfig{Workdir: dir, Socket: filepath.Join(testutil.ShortDir(t), "lock.sock"), OnListening: func() { close(listening) }}
+	cfg := modkit.ServeConfig{Workdir: dir, Socket: socket, OnListening: func() { close(listening) }}
 	go func() { done <- modkit.Serve(ctx, &modkit.Module{Name: rehearsalModule}, nil, cfg) }()
 	select {
 	case <-listening:
