@@ -86,11 +86,16 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
   await desktop.elementClick(
     await desktop.findElement("css selector", `[data-testid="task-row-${low}"] .task-row-main`),
   );
+  // WebKit can expose the controls while the opening zoom still moves the Save button.
   await expect
     .poll(() =>
       desktop.execute<boolean>(`
-    return [...document.querySelectorAll('.task-detail-panel label')]
-      .some((label) => label.textContent.trim().startsWith("Priority") && label.querySelector("select"));
+    const dialog = document.querySelector('.task-detail-dialog');
+    if (dialog?.querySelector('header h2')?.textContent !== "${low}") return false;
+    if (dialog.getAnimations().length || getComputedStyle(dialog).opacity !== "1") return false;
+    const label = [...dialog.querySelectorAll('label')]
+      .find((candidate) => candidate.textContent.trim().startsWith("Priority"));
+    return label?.querySelector("select:enabled")?.value === "P3";
   `),
     )
     .toBe(true);
@@ -102,12 +107,12 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
     select.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   `);
-  await desktop.elementClick(
-    await desktop.findElement(
-      "xpath",
-      "//*[contains(@class,'task-detail-panel')]//button[normalize-space(.)='Save task']",
-    ),
+  const save = await desktop.findElement(
+    "xpath",
+    "//*[contains(@class,'task-detail-panel')]//button[normalize-space(.)='Save task']",
   );
+  await expect.poll(() => desktop.elementProperty(save, "disabled")).toBe(false);
+  await desktop.elementClick(save);
   await expect
     .poll(() =>
       desktop.execute<string>(`
