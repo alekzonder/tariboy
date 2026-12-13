@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 
@@ -240,4 +241,59 @@ func (r *poolReferenceState) patchLocked(ctx context.Context, hold, release []mo
 			return nil
 		}
 	}
+}
+
+// One parameter keeps these indexed lookups independent of pool and batch
+// sizes. Check both storage classes so damage cannot hide a live membership
+// from a text lookup. Only an absent member and absent ID return ("", nil).
+func poolIdentityTx(ctx context.Context, tx *sql.Tx, name string) (string, error) {
+	var member, blob bool
+	var raw any
+	err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM task_agent_pool_members WHERE agent=?1),
+		(SELECT incarnation FROM pool_member_identities WHERE agent=?1),
+		EXISTS(SELECT 1 FROM task_agent_pool_members WHERE agent=CAST(?1 AS BLOB)) OR
+		EXISTS(SELECT 1 FROM pool_member_identities WHERE agent=CAST(?1 AS BLOB))`, name).Scan(&member, &raw, &blob)
+	if err != nil {
+		return "", err
+	}
+	if !blob && !member && raw == nil {
+		return "", nil
+	}
+	id, _ := raw.(string)
+	ref := modproto.AgentReference{Name: name, Incarnation: id}
+	if blob || !member || ref.Validate() != nil {
+		return "", errors.New("invalid tasks pool member identity")
+	}
+	return id, nil
+}
+
+func (c *core) releaseUnusedPoolReferencesLocked(ctx context.Context, affected []modproto.AgentReference) error {
+	if len(affected) == 0 {
+		return nil
+	}
+	tx, err := c.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var release []modproto.AgentReference
+	for _, ref := range affected {
+		saved, err := poolIdentityTx(ctx, tx, ref.Name)
+		if err != nil {
+			return err
+		}
+		if saved == "" {
+			release = append(release, ref)
+		} else if saved != ref.Incarnation {
+			return errors.New("tasks pool member identity changed")
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(release) == 0 {
+		return nil
+	}
+	return c.poolRefs.patchLocked(ctx, nil, release)
 }
