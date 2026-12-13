@@ -249,10 +249,11 @@ func TestRemoveCallsOnModuleRemoved(t *testing.T) {
 	var mu sync.Mutex
 	var removed []string
 	h := moduleHost(t, func(c *HostConfig) {
-		c.OnModuleRemoved = func(name string) {
+		c.OnModuleRemoved = func(name string) error {
 			mu.Lock()
 			removed = append(removed, name)
 			mu.Unlock()
+			return nil
 		}
 	})
 	rec := sampleRecord("echo")

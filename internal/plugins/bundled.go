@@ -60,6 +60,11 @@ func (h *Host) bundledSource(name string) (BundledModule, bool) {
 // a running process alone. It reports whether the sibling's content is
 // installed: false for a missing binary or a tombstoned name.
 func (h *Host) EnsureBundled(executable string, manifest Manifest) (bool, error) {
+	release, err := h.reserveTasks(manifest.Name)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	return h.ensureBundled(context.Background(), executable, manifest, false)
 }
 
@@ -75,6 +80,9 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 	if h.supervisedTasks(manifest.Name) {
 		if executable != h.tasks.Source.Executable || !sameManifest(manifest, h.tasks.Source.Manifest) {
 			return false, fmt.Errorf("unexpected Tasks source")
+		}
+		if err := h.checkTasksInstall(enable); err != nil {
+			return false, err
 		}
 		if err := h.verifySibling(ctx); err != nil {
 			return false, err
@@ -98,6 +106,11 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 	}
 	if !enable {
 		unchanged, err := h.bundledUnchanged(executable, manifest)
+		if unchanged && h.supervisedTasks(manifest.Name) {
+			if err := h.repairTasksMarker(); err != nil {
+				return false, err
+			}
+		}
 		if err != nil || unchanged {
 			return unchanged, err
 		}

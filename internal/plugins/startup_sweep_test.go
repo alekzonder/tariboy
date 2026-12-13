@@ -27,14 +27,15 @@ func TestSweepOwnerlessRemovesOnlyOwnersThatAreGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	var removed []string
-	gone := h.SweepOwnerless([]string{"demo", "on", "off", "ghost", "buried"}, func(module string) {
+	gone := h.SweepOwnerless([]string{"demo", "on", "off", "ghost", "buried"}, func(module string) error {
 		removed = append(removed, module)
+		return nil
 	})
 	want := []string{"ghost", "buried"}
 	if !reflect.DeepEqual(gone, want) || !reflect.DeepEqual(removed, want) {
 		t.Fatalf("SweepOwnerless = %v, removed %v; want %v", gone, removed, want)
 	}
-	if gone := h.SweepOwnerless(nil, func(string) { t.Fatal("remove without owners") }); len(gone) != 0 {
+	if gone := h.SweepOwnerless(nil, func(string) error { t.Fatal("remove without owners"); return nil }); len(gone) != 0 {
 		t.Fatalf("SweepOwnerless(nil) = %v", gone)
 	}
 }

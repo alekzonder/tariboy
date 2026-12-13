@@ -30,6 +30,14 @@ func (h *Host) ModulesOff() bool { return h.cfg.ModulesOff }
 // written and the process is stopped. The state survives a daemon restart. It
 // returns the plugin's Inspect view.
 func (h *Host) Disable(name string) (map[string]any, error) {
+	release, err := h.reserveTasks(name)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := h.checkTasksPending(name); err != nil {
+		return nil, err
+	}
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
@@ -58,6 +66,15 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 // is installed again from that source and its tombstone cleared. It returns
 // the plugin's Inspect view.
 func (h *Host) Enable(name string) (map[string]any, error) {
+	release, err := h.reserveTasks(name)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return h.enable(name)
+}
+
+func (h *Host) enable(name string) (map[string]any, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
@@ -71,6 +88,9 @@ func (h *Host) Enable(name string) (map[string]any, error) {
 	if !ok {
 		return h.enableFromBundled(name)
 	}
+	if err := h.checkTasksPending(name); err != nil {
+		return nil, err
+	}
 	if err := h.removeDisabledMarker(name); err != nil {
 		return nil, err
 	}
@@ -79,7 +99,7 @@ func (h *Host) Enable(name string) (map[string]any, error) {
 	}
 	h.rebuildMailKinds()
 	rec.Enabled = true
-	if err := h.Start(rec); err != nil && !errors.Is(err, ErrModulesOff) {
+	if err := h.start(rec); err != nil && !errors.Is(err, ErrModulesOff) {
 		return nil, err
 	}
 	return h.Inspect(name)
@@ -98,7 +118,7 @@ func (h *Host) enableFromBundled(name string) (map[string]any, error) {
 		return nil, ErrNotFound
 	}
 	if h.supervisedTasks(name) {
-		return h.Enable(name)
+		return h.enable(name)
 	}
 	return h.Inspect(name)
 }
@@ -203,7 +223,7 @@ func (h *Host) checkNameFree(name string) error {
 		return api.UserError{Code: "name_reserved", Status: http.StatusConflict,
 			Msg: fmt.Sprintf("plugin name %s is reserved for a module shipped with tariboy", name)}
 	}
-	if h.isEmbedded(name) {
+	if h.isEmbedded(name) || h.supervisedTasks(name) {
 		return reserved()
 	}
 	if _, ok := h.bundledSource(name); ok {

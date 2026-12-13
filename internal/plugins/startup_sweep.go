@@ -13,8 +13,9 @@ package plugins
 // nothing: the sweep is repeated at the next start.
 //
 // A provider with durable data must register or install before this sweep.
-// The private Tasks fixture selects the installed version without starting it.
-func (h *Host) SweepOwnerless(owners []string, remove func(module string)) []string {
+// Tasks cleanup requires a committed explicit removal. A missing record
+// alone does not establish that the operator discarded the installation.
+func (h *Host) SweepOwnerless(owners []string, remove func(module string) error) []string {
 	if len(owners) == 0 || h.cfg.Store == nil {
 		return nil
 	}
@@ -32,8 +33,12 @@ func (h *Host) SweepOwnerless(owners []string, remove func(module string)) []str
 		if recorded[owner] || h.isEmbedded(owner) {
 			continue
 		}
-		remove(owner)
-		gone = append(gone, owner)
+		if h.supervisedTasks(owner) && h.checkTasksRemoved() != nil {
+			continue
+		}
+		if err := remove(owner); err == nil {
+			gone = append(gone, owner)
+		}
 	}
 	return gone
 }

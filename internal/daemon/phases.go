@@ -565,7 +565,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		// received is dead) and its AI limits.
 		AddressMail:     c.mail,
 		AddressAfter:    proc.addressAfter,
-		OnModuleRemoved: func(name string) { removeModuleData(moduleOwnedDataOf(c, log), name) },
+		OnModuleRemoved: func(name string) error { return removeModuleData(moduleOwnedDataOf(c, log), name) },
 	})
 	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))

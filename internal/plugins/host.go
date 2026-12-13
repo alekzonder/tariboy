@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -136,18 +137,21 @@ type HostConfig struct {
 	AddressAfter func(time.Duration) <-chan time.Time
 	// OnModuleRemoved is told that Remove deleted the record of name. It is
 	// not called on Disable, on an upgrade or on a failed install's
-	// rollback. The daemon drops the module's mail addresses there.
-	OnModuleRemoved func(name string)
+	// rollback. The daemon drops the module's mail addresses and limits.
+	// Tasks may retry after a cleanup error, including before reinstallation.
+	OnModuleRemoved func(name string) error
 }
 
 // Host is the registry of running plugins: it starts a Supervisor per enabled
 // plugin, tracks them concurrency-safely, and drains them all (cancel + wait)
 // before the daemon closes the store.
 type Host struct {
-	cfg         HostConfig
-	tasks       *TasksLaunch      // set once before agent or plugin startup
-	tasksDigest [sha256.Size]byte // first verified sibling, under bundledMu
-	mu          sync.Mutex
+	cfg           HostConfig
+	tasks         *TasksLaunch      // set once before agent or plugin startup
+	tasksChanging atomic.Bool       // one operator or installer at a time
+	tasksExit     <-chan struct{}   // latest supervised child, under mu
+	tasksDigest   [sha256.Size]byte // first verified sibling, under bundledMu
+	mu            sync.Mutex
 	// rootCtx parents every plugin life and background worker; StopAll cancels
 	// it through rootCancel. stopping refuses Start and new workers once StopAll
 	// has begun, so nothing joins h.wg after its Wait. All three are under mu.
@@ -454,6 +458,11 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 	if h.cfg.ModulesOff {
 		return nil, nil
 	}
+	release, err := h.reserveTasks("tasks")
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	h.mu.Lock()
 	if h.stopping {
 		h.mu.Unlock()
@@ -471,7 +480,7 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 	}
 	ready := []Record{}
 	for _, rec := range recs {
-		if h.tasksUnavailable(rec.Name) {
+		if h.checkTasksPending(rec.Name) != nil {
 			continue
 		}
 		if err := h.migrateLegacyPackage(rec); err != nil {
@@ -528,6 +537,15 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 // Start launches and supervises one plugin. Never returns the plugin's own
 // runtime errors (those become health state); it only fails on setup errors.
 func (h *Host) Start(rec Record) error {
+	release, err := h.reserveTasks(rec.Name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return h.start(rec)
+}
+
+func (h *Host) start(rec Record) error {
 	name := rec.Name
 	if err := h.refuseEmbedded(name); err != nil {
 		return err
@@ -535,8 +553,10 @@ func (h *Host) Start(rec Record) error {
 	if h.cfg.ModulesOff {
 		return ErrModulesOff
 	}
-	if h.tasksUnavailable(name) {
-		return ErrNotFound
+	if h.supervisedTasks(name) {
+		if err := h.checkTasksStart(rec); err != nil {
+			return err
+		}
 	}
 
 	// Reserve the name atomically under the lock (TOCTOU-safe): a concurrent
@@ -720,6 +740,9 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
 		MintToken: func() (string, error) {
 			if trusted {
+				if err := h.tasksExited(); err != nil {
+					return "", err
+				}
 				if err := h.verifyTasksLaunch(rp.ctx, rp.rec); err != nil {
 					return "", fmt.Errorf("tasks launch verification: %w", err)
 				}
@@ -744,6 +767,11 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		HookTimeout: h.cfg.HookTimeout,
 	}
 	if trusted {
+		cfg.onSpawn = func(done <-chan struct{}) {
+			h.mu.Lock()
+			h.tasksExit = done
+			h.mu.Unlock()
+		}
 		cfg.OnRunning = h.tasksActivation(rp, manifest, packageDir)
 	} else if manifest.IsModule() {
 		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
@@ -1009,6 +1037,11 @@ func (h *Host) drainGraceFor(name string) time.Duration {
 // disabled plugin is not meant to run — so it returns an error rather than
 // silently enabling one.
 func (h *Host) Restart(name string) error {
+	release, err := h.reserveTasks(name)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -1043,7 +1076,7 @@ func (h *Host) Restart(name string) error {
 				"plugin", name)
 		}
 	}
-	return h.Start(rec)
+	return h.start(rec)
 }
 
 // StopAll gracefully stops every plugin and waits, so nothing touches the
@@ -1116,13 +1149,6 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	// From here the record may change, or be rolled back: the kind rules
 	// follow whatever the install leaves.
 	defer h.rebuildMailKinds()
-	dest := h.versionDir(m.Name, m.Version)
-	if err := placeVersion(sourcePath, dest, m); err != nil {
-		return nil, err
-	}
-	if err := makeExecutables(dest, m); err != nil {
-		return nil, err
-	}
 	prior, err := h.capturePriorInstall(m.Name)
 	if err != nil {
 		return nil, err
@@ -1138,21 +1164,44 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if opts.bundled && !opts.enable && prior.hasRecord {
 		rec.Enabled = prior.record.Enabled
 	}
-	if opts.tasks {
-		rec.installationID = rand.Text()
+	if err := h.placeAndActivate(sourcePath, m, rec, prior, opts.tasks); err != nil {
+		return nil, err
 	}
-	if !rec.Enabled || h.cfg.ModulesOff || opts.tasks {
+	return map[string]any{"name": m.Name, "version": m.Version, "types": m.Types, "installed": true}, nil
+}
+
+func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior *priorInstall, tasks bool) error {
+	if tasks {
+		if err := h.drainTasksInstallation(modproto.StopReasonHandoff); err != nil {
+			return err
+		}
+		if !prior.hasRecord {
+			rec.installationID = rand.Text()
+			if err := h.cfg.Store.createTasks(rec); err != nil {
+				return err
+			}
+		}
+	}
+	dest := h.versionDir(m.Name, m.Version)
+	if err := placeVersion(sourcePath, dest, m); err != nil {
+		return err
+	}
+	if err := makeExecutables(dest, m); err != nil {
+		return err
+	}
+	if tasks && !prior.hasRecord {
+		return writeActiveVersion(h.dir(rec.Name), rec.Version)
+	}
+	var err error
+	if !rec.Enabled || h.cfg.ModulesOff || tasks {
 		err = h.activateStopped(rec, prior)
 	} else {
 		err = h.activateRunning(rec, prior)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := h.afterInstall(rec); err != nil {
-		return nil, err
-	}
-	return map[string]any{"name": m.Name, "version": m.Version, "types": m.Types, "installed": true}, nil
+	return h.afterInstall(rec)
 }
 
 // makeExecutables gives the exec and every agent bin of the placed version the
@@ -1369,6 +1418,9 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 // OnModuleRemoved once the row is gone. Removing a bundled plugin writes its
 // tombstone, so EnsureBundled does not install it again.
 func (h *Host) Remove(name string) error {
+	if h.supervisedTasks(name) {
+		return h.removeTasks()
+	}
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -1391,7 +1443,7 @@ func (h *Host) Remove(name string) error {
 		return err
 	}
 	if h.cfg.OnModuleRemoved != nil {
-		h.cfg.OnModuleRemoved(name)
+		_ = h.cfg.OnModuleRemoved(name)
 	}
 	return os.RemoveAll(h.dir(name))
 }
