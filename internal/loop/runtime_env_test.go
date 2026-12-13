@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,6 +84,57 @@ func checkProfileExports(t *testing.T, env []string, initial, shared string) {
 			return
 		}
 		seen[name] = true
+	}
+}
+
+func TestWorkflowShellExportedOptions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, options, pattern string }{
+		{"wildcards", "set +f", "match.json"},
+		{"noglob", "set -f", "*.json"},
+		{"no errexit", "set +e", "match.json"},
+		{"trace", "set -x", "match.json"},
+		{"allexport", "set -a", "match.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			profile := "set -o pipefail\nexport SHELLOPTS\n" + tc.options + "\nexport EXPECTED=$SHELLOPTS\n"
+			if err := os.WriteFile(filepath.Join(dir, "global-agent-shell.sh"), []byte(profile), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "match.json"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			env, err := agentShellEnv(t.Context(), dir, "", dir, []string{"PATH=/usr/bin:/bin"})
+			if err != nil {
+				t.Fatal("could not capture exported shell options")
+			}
+			if slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, "IFS=") }) {
+				t.Error("capture added a private IFS to the environment")
+			}
+			cmd := exec.CommandContext(t.Context(), "/bin/bash", "-c", `printf '%s' *.json
+[[ $SHELLOPTS == "$EXPECTED" ]]`)
+			cmd.Dir, cmd.Env = dir, env
+			out, err := cmd.Output()
+			if err != nil {
+				t.Error("downstream Bash did not inherit the profile's shell options")
+			}
+			if string(out) != tc.pattern {
+				t.Error("downstream wildcard expansion changed")
+			}
+		})
+	}
+}
+
+func TestWorkflowShellExportedIFS(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "global-agent-shell.sh"), []byte("export IFS REPLY=preserved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env, err := agentShellEnv(t.Context(), dir, "", dir, []string{"PATH=/usr/bin:/bin"})
+	if err != nil || !slices.Contains(env, "IFS= \t\n") || !slices.Contains(env, "REPLY=preserved") {
+		t.Error("capture changed the profile's exported IFS or REPLY")
 	}
 }
 
@@ -368,11 +420,11 @@ func TestWorkflowShellStartupRedirection(t *testing.T) {
 		}
 	}
 
-	if err := os.WriteFile(startup, []byte("IFS=' '"), 0600); err != nil {
+	if err := os.WriteFile(startup, []byte("export IFS=' '"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	env, err := agentShellEnv(t.Context(), dir, "", dir, base)
-	if err != nil || !slices.Contains(env, "SYNTHETIC=fixture") {
-		t.Error("startup IFS corrupted the dump")
+	if err != nil || !slices.Contains(env, "SYNTHETIC=fixture") || !slices.Contains(env, "IFS= ") {
+		t.Error("startup IFS was changed or corrupted the dump")
 	}
 }
