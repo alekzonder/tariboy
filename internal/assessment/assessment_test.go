@@ -562,3 +562,18 @@ func TestAssessmentAddKeepsSnapshotAfterTaskChanges(t *testing.T) {
 		t.Fatalf("Get after task changed = %+v, %v; want %+v", saved, err, got)
 	}
 }
+
+func TestAssessmentSnapshotSameIteration(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	got, err := f.svc.Add("dev", "it-dev", validInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := got.Assessment
+	if a.AssessorAgent != "dev" || a.SubjectAgent != "dev" ||
+		a.ImageRef != "developer:latest" || a.ImageVersion != "0.23.1" || a.ImageDigest != "sha-dev" ||
+		a.AssessorImageRef != a.ImageRef || a.AssessorImageVersion != a.ImageVersion || a.AssessorImageDigest != a.ImageDigest {
+		t.Fatalf("shared iteration snapshot = %+v", a)
+	}
+}

@@ -206,19 +206,26 @@ func (s *Service) iterationSnapshot(ctx context.Context, assessor, assessorItera
 
 	rec := AssessmentRecord{AssessorAgent: assessor, RubricVersion: in.RubricVersion, IterationID: in.IterationID,
 		Summary: in.Summary, Axes: in.Axes}
-	if err := tx.QueryRowContext(ctx, `SELECT image_ref, image_version, image_digest FROM iterations WHERE id = ?`, assessorIteration).
-		Scan(&rec.AssessorImageRef, &rec.AssessorImageVersion, &rec.AssessorImageDigest); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	ids := []string{assessorIteration}
+	if in.IterationID != "" && in.IterationID != assessorIteration {
+		ids = append(ids, in.IterationID)
+	}
+	images, err := store.IterationImages(ctx, tx, modproto.IterationImagesRequest{IDs: ids})
+	if err != nil {
 		return rec, err
 	}
-	if in.IterationID != "" {
-		err := tx.QueryRowContext(ctx, `SELECT agent, image_ref, image_version, image_digest FROM iterations WHERE id = ?`, in.IterationID).
-			Scan(&rec.SubjectAgent, &rec.ImageRef, &rec.ImageVersion, &rec.ImageDigest)
-		if errors.Is(err, sql.ErrNoRows) {
-			return rec, errInvalid("iteration %q not found", in.IterationID)
+	foundSubject := false
+	for _, row := range images.Rows {
+		if row.ID == assessorIteration {
+			rec.AssessorImageRef, rec.AssessorImageVersion, rec.AssessorImageDigest = row.ImageRef, row.ImageVersion, row.ImageDigest
 		}
-		if err != nil {
-			return rec, err
+		if row.ID == in.IterationID {
+			foundSubject = true
+			rec.SubjectAgent, rec.ImageRef, rec.ImageVersion, rec.ImageDigest = row.Agent, row.ImageRef, row.ImageVersion, row.ImageDigest
 		}
+	}
+	if in.IterationID != "" && !foundSubject {
+		return rec, errInvalid("iteration %q not found", in.IterationID)
 	}
 	return rec, nil
 }

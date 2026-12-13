@@ -352,6 +352,13 @@ func TestReportReadsPeriodThenTasksThenLifetime(t *testing.T) {
 	if v2.Usage.Iterations != 2 || v2.Tasks.Mixed != 1 {
 		t.Fatalf("retained iteration split across image versions: %+v", rep.Images)
 	}
+
+	// A single-task read starts with Tasks and gets its own fallback map in C.
+	r.snapshots = provider
+	task, err := r.Task(t.Context(), "DEV-2")
+	if err != nil || len(task.Images) != 2 || task.Images[1].ImageVersion != "9.0.0" {
+		t.Fatalf("single-task fallback = %+v, %v", task.Images, err)
+	}
 }
 
 func TestReportTotalsAndSlices(t *testing.T) {
