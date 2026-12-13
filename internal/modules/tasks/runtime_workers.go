@@ -10,17 +10,13 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-// StartWorkers adds each worker to the host's shutdown group.
+// StartWorkers adds each worker to the process shutdown group after registration.
 func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
 	// Enable drains before projection repair.
 	if r.iterationEvents != nil {
 		r.iterationEvents.setLifetime(ctx)
 	}
-	publish := r.publisher.Run
-	if r.goalStore != nil && r.goalStore.private { // Private startup has already registered both sets.
-		publish = r.publisher.runFlushes
-	}
-	launch(func() { r.gatedTaskWorker(ctx, publish) })
+	launch(func() { r.gatedTaskWorker(ctx, r.publisher.runFlushes) })
 	launch(func() { r.followBudgetEvents(ctx) })
 	launch(func() { r.followIterationEvents(ctx) })
 	launch(func() { r.gatedTaskWorker(ctx, r.goal.Run) })
@@ -69,9 +65,6 @@ func (cfg RuntimeConfig) workflowContext(parent context.Context) context.Context
 	}
 	return ctx
 }
-
-// QueueAddressesSynced closes after the initial address and budget sync.
-func (r *Runtime) QueueAddressesSynced() <-chan struct{} { return r.publisher.QueueAddressesSynced() }
 
 func (r *Runtime) gatedTaskWorker(ctx context.Context, run func(context.Context)) {
 	if r.waitGoals(ctx) {

@@ -2,11 +2,8 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -23,17 +21,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-func tasksModuleBinaries(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "tariboy-module-tasks"), "./testdata/tasks-module")
-	cmd.Env = append(os.Environ(), "HOME="+testutil.RealHome())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build tasks sibling: %v\n%s", err, out)
-	}
-	return dir
-}
-
 func supervisedOptions(t *testing.T, dir string) Options {
 	t.Helper()
 	base, runtime := testutil.ShortDir(t), testutil.ShortDir(t)
@@ -41,32 +28,46 @@ func supervisedOptions(t *testing.T, dir string) Options {
 	t.Setenv("TARIBOY_BASE_DIR", base)
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
-	return Options{supervisedTasks: true, BaseDir: base, runtimeDir: runtime, exeDir: dir, Listen: "unix", LogLevel: "error", Onboarding: "off"}
+	return Options{BaseDir: base, runtimeDir: runtime, exeDir: dir, Listen: "unix", LogLevel: "error", Onboarding: "off"}
 }
 
-type tasksProbe struct {
-	PID                                    int
-	ID, Login, Base, Workflows, References string
+// Pause each verified launch before exec and observe the assigned identity
+// through the same private API that the child will call.
+func gateTaskLaunch(ctx context.Context, o *Options) (<-chan taskLaunch, <-chan plugins.ProcHandle, chan<- struct{}) {
+	launches := make(chan taskLaunch)
+	started := make(chan plugins.ProcHandle, 1)
+	proceed := make(chan struct{})
+	o.pluginRunner = taskRunner{
+		before: func(l taskLaunch) {
+			select {
+			case launches <- l:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-proceed:
+			case <-ctx.Done():
+			}
+		}, started: func(child plugins.ProcHandle) {
+			select {
+			case started <- child:
+			case <-ctx.Done():
+			}
+		},
+	}
+	return launches, started, proceed
 }
 
-func holdTasks(t *testing.T, l *net.UnixListener) (tasksProbe, func()) {
+func awaitTaskLaunch[T any](t *testing.T, ch <-chan T) T {
 	t.Helper()
-	_ = l.SetDeadline(time.Now().Add(10 * time.Second))
-	c, err := l.Accept()
-	if err != nil {
-		t.Fatal(err)
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatal("no Tasks launch")
 	}
-	t.Cleanup(func() { _ = c.Close() })
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-	var p tasksProbe
-	if err := json.NewDecoder(c).Decode(&p); err != nil {
-		t.Fatal(err)
-	}
-	return p, func() {
-		if _, err := c.Write([]byte{1}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	var zero T
+	return zero
 }
 
 // Sequential because each daemon and its child use isolated environment variables.
@@ -122,11 +123,6 @@ func TestTasksStartupProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			buildBasicImage(t, p.ImagesDir(), "tasks", "goal")
-			l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(p.PluginsDir(), "tasks", "probe"), Net: "unix"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer l.Close()
 			prepared := make(chan error, 1)
 			o.onPrepare = func(_ modproto.IterationPrepareRequest, _ modproto.IterationPrepareResponse, handled bool, err error) {
 				if !handled {
@@ -137,8 +133,8 @@ func TestTasksStartupProvider(t *testing.T) {
 				default:
 				}
 			}
-			o.onTasksModule = func(plugins.EmbeddedEnv) { t.Error("embedded Tasks started beside the sibling") }
 			ctx, cancel := context.WithCancel(t.Context())
+			launches, started, proceed := gateTaskLaunch(ctx, &o)
 			done := make(chan error, 1)
 			o.Ready = func() {}
 			go func() { done <- Run(ctx, daemonTestOptions(o)) }()
@@ -153,9 +149,12 @@ func TestTasksStartupProvider(t *testing.T) {
 					t.Error("daemon did not stop")
 				}
 			}()
-			first, release := holdTasks(t, l)
-			if first.ID == "" || first.Login != "alice" || first.Base != p.Base || first.Workflows != p.WorkflowsDir() || first.References != revision {
-				t.Fatalf("bad launch: %+v", first)
+			first := awaitTaskLaunch(t, launches)
+			probe, stop := context.WithTimeout(ctx, 2*time.Second)
+			refs, err := modkit.NewClient(first.DaemonSocket, first.Token).AgentReferences(probe)
+			stop()
+			if first.ID == "" || first.Login != "alice" || first.Base != p.Base || first.Workflows != p.WorkflowsDir() || err != nil || refs.Version != revision {
+				t.Fatalf("unexpected Tasks launch or reference version %q, err=%v", refs.Version, err)
 			}
 			var kept int
 			if err := st.DB.QueryRow(`SELECT count(*) FROM mail_addresses a JOIN mail_address_cursors c USING(module) JOIN ai_limits l USING(module) WHERE a.address='queue:OLD' AND c.delivered_seq=42 AND l.id='budget'`).Scan(&kept); err != nil || kept != 1 {
@@ -185,7 +184,8 @@ func TestTasksStartupProvider(t *testing.T) {
 					t.Fatal("unexpected proxy lease", err)
 				}
 			}
-			release()
+			proceed <- struct{}{}
+			child := awaitTaskLaunch(t, started)
 			if network == "tcp" {
 				return
 			}
@@ -202,26 +202,25 @@ func TestTasksStartupProvider(t *testing.T) {
 			if err := os.WriteFile(installed, []byte("#!/bin/sh\ntouch wrong-child\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			child, err := os.FindProcess(first.PID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := child.Kill(); err != nil {
-				t.Fatal(err)
-			}
+			killTaskChild(t, child)
 			waitAnswer(t, sock, "GET", "/api/plugins", 200, "verification")
 			waitAnswer(t, sock, "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
+			checkTaskLink(t, p, true)
 			if _, err := os.Stat(filepath.Join(p.PluginsDir(), "tasks", "workdir", "wrong-child")); !os.IsNotExist(err) {
 				t.Fatal("changed child executed")
 			}
 			if err := os.Rename(installed+".saved", installed); err != nil {
 				t.Fatal(err)
 			}
-			next, release := holdTasks(t, l)
-			if next.PID == first.PID || next.ID != first.ID || next.Login != first.Login || next.Base != first.Base || next.Workflows != first.Workflows {
-				t.Fatalf("unexpected replacement: %+v", next)
+			next := awaitTaskLaunch(t, launches)
+			if next.Token == first.Token || next.ID != first.ID || next.Login != first.Login || next.Base != first.Base || next.Workflows != first.Workflows {
+				t.Fatal("unexpected replacement identity")
 			}
-			release()
+			checkModuleResponse(t, next.DaemonSocket, first.Token, modproto.APIPrefix+"agents", 401)
+			proceed <- struct{}{}
+			if nextChild := awaitTaskLaunch(t, started); nextChild.Pid() == child.Pid() {
+				t.Fatal("same process")
+			}
 			waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
 		})
 	}
@@ -234,23 +233,27 @@ func TestTasksStartupAbsent(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			o := supervisedOptions(t, dir)
 			p := paths.New(o.BaseDir)
-			st := storetest.OpenAt(t, p.DB())
-			records := plugins.NewStore(st, time.Now)
+			storetest.Seed(t, p.DB())
 			switch mode {
 			case "absent":
 				o.exeDir = t.TempDir()
-			case "tombstoned":
-				if err := records.AddTombstone("tasks"); err != nil {
-					t.Fatal(err)
-				}
-			case "disabled", "off":
-				if err := records.Upsert(plugins.Record{Name: "tasks", ProtocolVersion: 2, Exec: "tariboy-module-tasks", Version: version.Version, Enabled: mode == "off", Bundled: true}); err != nil {
-					t.Fatal(err)
-				}
-				if mode == "off" {
+			case "tombstoned", "disabled", "off":
+				d := startTasksDaemon(t, p.Base, o)
+				switch mode {
+				case "tombstoned":
+					if _, err := d.cl.Call("DELETE", "/api/plugins/tasks?force=true", nil); err != nil {
+						t.Fatal(err)
+					}
+				case "disabled":
+					if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+						t.Fatal(err)
+					}
+				case "off":
 					o.Modules = "off"
 				}
+				d.stop()
 			}
+			o.pluginRunner = taskRunner{before: func(taskLaunch) { t.Errorf("started Tasks in %s", mode) }}
 			buildBasicImage(t, p.ImagesDir(), "goal")
 			sp := &survivingShimSpawner{fired: make(chan struct{})}
 			t.Cleanup(sp.close)
@@ -261,6 +264,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 				}
 			}
 			d := startModuleDaemon(t, p.Base, o.exeDir, o)
+			checkTaskLink(t, p, false)
 			if code, body := unixCall(t, p.Socket(), "GET", "/api/task-queues", ""); code != 404 {
 				t.Fatalf("queue route = %d, want 404: %s", code, body)
 			}
@@ -389,7 +393,7 @@ func TestTasksStartupRegistrationReady(t *testing.T) {
 	// Hold beyond SDK HTTP shutdown so its grace alone cannot pass this test.
 	case <-time.After(3200 * time.Millisecond):
 	}
-	if !socketAnswers(filepath.Join(d.p.PluginsDir(), "tasks", "plugin.sock")) {
+	if !socketAnswers(tasksSocket(d.p)) {
 		t.Error("module.stop ran before accepted tool drained")
 	}
 	close(release)
@@ -446,4 +450,133 @@ func TestTasksStartupRegistrationLastBudget(t *testing.T) {
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
 	(&budgetDaemon{moduleDaemon: d, proxy: px}).mustRefuse(t, task.Key, "previous")
+}
+
+func killTaskChild(t *testing.T, child plugins.ProcHandle) {
+	t.Helper()
+	proc, err := os.FindProcess(child.Pid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.Kill(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkTaskLink(t *testing.T, p paths.Paths, present bool) {
+	t.Helper()
+	alias := filepath.Join(p.RuntimeDir(), "bin", "ttasks")
+	target, err := os.Readlink(alias)
+	if !present {
+		if !os.IsNotExist(err) {
+			t.Fatalf("unexpected alias %s -> %s (%v)", alias, target, err)
+		}
+		return
+	}
+	want := filepath.Join(p.PluginsDir(), "tasks", version.Version, "tariboy-tasks")
+	if err != nil || target != want {
+		t.Fatalf("ttasks -> %q (%v), want %q", target, err, want)
+	}
+}
+
+// Sequential because the daemon sets the default command search path.
+func TestTasksStartupAgentAlias(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	o := supervisedOptions(t, dir)
+	t.Setenv("PATH", os.Getenv("PATH"))
+	d := startTasksDaemon(t, o.BaseDir, o)
+	checkTaskLink(t, d.p, true)
+	if first := filepath.SplitList(os.Getenv("PATH"))[0]; first != filepath.Join(o.runtimeDir, "bin") {
+		t.Fatalf("runtime bin was not prepended without tmail")
+	}
+	if err := os.WriteFile(d.p.HandoffMarker(), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	checkTaskLink(t, d.p, true)
+	d = startTasksDaemon(t, o.BaseDir, o)
+	checkTaskLink(t, d.p, true)
+	if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+		t.Fatal(err)
+	}
+	checkTaskLink(t, d.p, false)
+	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+	checkTaskLink(t, d.p, true)
+	d.stop()
+	checkTaskLink(t, d.p, false)
+}
+
+// Sequential because each installation has its own process environment.
+func TestTasksStartupRequiresOriginalDatabase(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	other := supervisedOptions(t, dir)
+	foreign := startTasksDaemon(t, other.BaseDir, other)
+	foreign.stop()
+	o, st, d := pooledWorker(t, dir)
+	if _, err := d.cl.Call("POST", "/api/task-queues/TASK/workflow-triggers",
+		map[string]any{"pattern": "user:*", "action": "create_task"}); err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	if _, err := st.DB.Exec(`INSERT INTO ai_limits VALUES ('tasks','budget','task_id',1,'limited','one',1,'digest')`); err != nil {
+		t.Fatal(err)
+	}
+	const held = `SELECT version FROM module_agent_references JOIN module_agent_reference_versions USING(module)
+		JOIN ai_limits USING(module) WHERE agent='worker' AND module='tasks' AND id='budget'`
+	var revision string
+	if err := st.Reader().QueryRow(held).Scan(&revision); err != nil || revision == "0" {
+		t.Fatalf("initial hold: %q, %v", revision, err)
+	}
+	path := filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "tasks.db")
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	cursor := tasksCursor(t, d.p.DB())
+	for _, failure := range []string{"lost", "mismatched"} {
+		t.Run(failure, func(t *testing.T) {
+			otherDB := filepath.Join(foreign.p.PluginsDir(), "tasks", "workdir", "tasks.db")
+			if failure == "mismatched" {
+				if err := os.Rename(otherDB, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			started := make(chan plugins.ProcHandle, 1)
+			o.pluginRunner = taskRunner{started: func(p plugins.ProcHandle) {
+				select {
+				case started <- p:
+				default:
+				}
+			}}
+			refused := startModuleDaemon(t, o.BaseDir, dir, o)
+			child := awaitTaskLaunch(t, started)
+			awaitTaskLaunch(t, child.Done())
+			waitAnswer(t, refused.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
+			refused.sendToQueue(t, "TASK", failure)
+			refused.stop()
+			var got string
+			if err := st.Reader().QueryRow(held).Scan(&got); err != nil || got != revision || tasksCursor(t, d.p.DB()) != cursor {
+				t.Fatalf("lost hold, limit or cursor: %q, %v", got, err)
+			}
+			if failure == "lost" {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("lost database was replaced: %v", err)
+				}
+			} else if err := os.Rename(path, otherDB); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	o.pluginRunner = nil
+	startTasksDaemon(t, o.BaseDir, o)
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		return tasksTitled(t, d.base, "TASK", "lost") == 1 && tasksTitled(t, d.base, "TASK", "mismatched") == 1
+	}) {
+		t.Fatal("restored service did not process both waiting letters")
+	}
 }

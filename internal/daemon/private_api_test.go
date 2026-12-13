@@ -32,6 +32,7 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 	for _, name := range []string{"unix", "custom", "tcp", "modules-off"} {
 		t.Run(name, func(t *testing.T) {
 			o := phaseOptions(t)
+			o.exeDir = tasksModuleBinaries(t)
 			dir := testutil.ShortDir(t)
 			o.runtimeDir = filepath.Join(dir, strings.Repeat("r", paths.MaxSockPath-len(dir)-1-len("/modules/tasks.sock")))
 			switch name {
@@ -48,7 +49,7 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			var env plugins.EmbeddedEnv
+			var env taskLaunch
 			var probes int
 			probe := func(phase string) {
 				probes++
@@ -59,11 +60,32 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 					t.Errorf("%s: expected authenticated empty list, got %d agents, err %v", phase, len(agents), err)
 				}
 			}
-			o.onTasksModule = func(e plugins.EmbeddedEnv) {
-				env = e
-				probe("before operator listen")
-			}
+			launches := make(chan taskLaunch, 1)
+			o.pluginRunner = taskRunner{before: func(e taskLaunch) {
+				checkModuleResponse(t, e.DaemonSocket, e.Token, modproto.APIPrefix+"agents", 200)
+				select {
+				case launches <- e:
+				default:
+					t.Error("unexpected relaunch")
+				}
+			}}
+			o.onPrivateAPI = func(api *privateAPI) { env.DaemonSocket = api.listener.Addr().String() }
 			o.Ready = func() {
+				if o.Modules == "off" {
+					select {
+					case <-launches:
+						t.Error("started Tasks with modules off")
+					default:
+					}
+					cancel()
+					return
+				}
+				select {
+				case env = <-launches:
+				case <-ctx.Done():
+					t.Error("missing launch")
+					return
+				}
 				probe("serving")
 				dir := filepath.Dir(env.DaemonSocket)
 				if filepath.Dir(dir) != o.runtimeDir || len(env.DaemonSocket) > paths.MaxSockPath {
@@ -78,6 +100,9 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 				cancel()
 			}
 			o.onShutdownStep = func(step string) {
+				if o.Modules == "off" {
+					return
+				}
 				switch step {
 				case "manager":
 					probe("after operator close")
@@ -88,8 +113,8 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 			if err := Run(ctx, o); err != nil {
 				t.Fatal(err)
 			}
-			if probes != 3 {
-				t.Fatalf("got %d probes, want 3", probes)
+			if (o.Modules != "off" && probes != 2) || (o.Modules == "off" && probes != 0) {
+				t.Fatalf("unexpected probe count %d", probes)
 			}
 			if _, err := modkit.NewClient(env.DaemonSocket, env.Token).Agents(t.Context()); err == nil {
 				t.Error("the private API still answers after shutdown")
@@ -168,9 +193,10 @@ func TestPrivateAPIFailure(t *testing.T) {
 	for _, phase := range []string{"before-tasks", "before-ready", "after-ready", "tasks-serve"} {
 		t.Run(phase, func(t *testing.T) {
 			o := phaseOptions(t)
+			o.exeDir = tasksModuleBinaries(t)
 			o.runtimeDir = testutil.ShortDir(t)
 			var p *privateAPI
-			var env plugins.EmbeddedEnv
+			var env taskLaunch
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			fail := func() {
@@ -189,12 +215,12 @@ func TestPrivateAPIFailure(t *testing.T) {
 					fail()
 				}
 			}
-			o.onTasksModule = func(e plugins.EmbeddedEnv) {
+			o.pluginRunner = taskRunner{before: func(e taskLaunch) {
 				env = e
 				if phase == "before-ready" {
 					fail()
 				}
-			}
+			}}
 			ready := false
 			o.Ready = func() {
 				ready = true
@@ -215,8 +241,8 @@ func TestPrivateAPIFailure(t *testing.T) {
 			}
 			err := Run(ctx, o)
 			if phase == "tasks-serve" {
-				if err == nil || !strings.Contains(err.Error(), "tasks module") {
-					t.Fatalf("Run = %v, want Tasks serve error", err)
+				if err != nil || !ready {
+					t.Fatalf("Run = %v, child failure should leave the core ready", err)
 				}
 			} else if !errors.Is(err, net.ErrClosed) {
 				t.Fatalf("Run = %v, want private listener error", err)
@@ -224,7 +250,7 @@ func TestPrivateAPIFailure(t *testing.T) {
 			if phase == "before-tasks" && env.Socket != "" {
 				t.Error("activated Tasks after listener failure")
 			}
-			if ready != (phase == "after-ready") {
+			if ready != (phase == "after-ready" || phase == "tasks-serve") {
 				t.Errorf("Ready = %t", ready)
 			}
 			if env.Socket != "" && socketAnswers(env.Socket) {
@@ -285,11 +311,12 @@ func TestPrivateAPIJoinsStalledHandler(t *testing.T) {
 func TestPrivateAPIRestart(t *testing.T) {
 	t.Parallel()
 	o := phaseOptions(t)
+	o.exeDir = tasksModuleBinaries(t)
 	o.runtimeDir = testutil.ShortDir(t)
-	var old plugins.EmbeddedEnv
+	var old taskLaunch
 	for range 2 {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		o.onTasksModule = func(env plugins.EmbeddedEnv) {
+		o.pluginRunner = taskRunner{before: func(env taskLaunch) {
 			if old.DaemonSocket != "" {
 				if env.DaemonSocket == old.DaemonSocket || env.Token == old.Token {
 					t.Error("reused the previous private API socket or credential")
@@ -297,7 +324,7 @@ func TestPrivateAPIRestart(t *testing.T) {
 				checkModuleResponse(t, env.DaemonSocket, old.Token, modproto.APIPrefix+"agents", 401)
 			}
 			old = env
-		}
+		}}
 		o.Ready = cancel
 		err := Run(ctx, o)
 		cancel()

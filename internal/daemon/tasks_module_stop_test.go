@@ -230,7 +230,7 @@ func TestGracefulStopKeepsAgentTaskCallsAnswered(t *testing.T) {
 			}
 		}
 	}
-	d := startModuleDaemon(t, base, "", Options{onShutdownStep: hook})
+	d := startTasksDaemon(t, base, Options{onShutdownStep: hook})
 	d.createAgent(t, "tasker", "context,tasks")
 	if _, err := d.cl.Call("POST", "/api/agents/tasker/start", nil); err != nil {
 		t.Fatal(err)

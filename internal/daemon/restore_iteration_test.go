@@ -74,11 +74,11 @@ func checkRestoreDuringIteration(t *testing.T, modules string) {
 			t.Fatalf("tools socket replaced during refusal: %v", err)
 		}
 	}
-	d.sql(t, "INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DAO','DAO','t','t')")
-	d.sql(t, "INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'DAO','developers','t','t')")
-	d.sql(t, "INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'worker',0)")
-	refused("FOREIGN KEY")
-	d.sql(t, "DELETE FROM task_agent_pool_members WHERE pool_id=1")
+	if modules != "off" {
+		setWorkerPool(t, d.moduleDaemon, "developers", true)
+		refused("referenced by module tasks")
+		setWorkerPool(t, d.moduleDaemon, "developers", false)
+	}
 	refused("retry")
 
 	sp.release()

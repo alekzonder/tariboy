@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// snapshot is for the process module after import. Embedded Tasks is
-// already included in the core backup.
+// snapshot backs up the private Tasks store separately from the core backup.
 func (db *database) snapshot(ctx context.Context, dir string) (string, error) {
 	return db.snapshotWith(ctx, dir, vacuumInto)
 }

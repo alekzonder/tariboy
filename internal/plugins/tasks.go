@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,10 +12,39 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
-// TasksLaunch is supplied only by the daemon's private startup fixture.
+// The sibling may only request the privileges and API compiled into the
+// host. TestTasksManifestHostContract checks this against its live handlers.
+//
+//go:embed tasks-manifest.json
+var tasksManifest []byte
+
+// TasksManifest returns a fresh declaration pinned to the host version.
+// It remains available when an installed executable is missing or damaged.
+func TasksManifest(version string) (Manifest, error) {
+	m, err := ParseManifest(tasksManifest)
+	m.Version = version
+	return m, err
+}
+
+// TasksOperatorDeadlines returns fresh host rules for verified Tasks.
+// Manifests cannot declare these rules.
+func TasksOperatorDeadlines() map[string]modproto.OperatorDeadline {
+	return map[string]modproto.OperatorDeadline{
+		"POST /api/workflow-images/validate":           modproto.DeadlineCaller,
+		"POST /api/workflow-images/build":              modproto.DeadlineWait,
+		"GET /api/workflow-images":                     modproto.DeadlineCaller,
+		"GET /api/workflow-images/{name}/{tag}":        modproto.DeadlineCaller,
+		"DELETE /api/workflow-images/{name}/{tag}":     modproto.DeadlineCaller,
+		"GET /api/workflow-images/{name}/{tag}/export": modproto.DeadlineCaller,
+		"POST /api/workflow-image-imports":             modproto.DeadlineCaller,
+	}
+}
+
+// TasksLaunch is supplied by the daemon before agent startup.
 // The declarations come from code. Neither a record nor a manifest on disk
 // can opt into this launch path.
 type TasksLaunch struct {
@@ -51,8 +81,12 @@ func (h *Host) PrepareTasks(ctx context.Context, launch TasksLaunch) (bool, erro
 		return false, nil
 	}
 	h.RegisterBundled(src.Executable, m)
-	if _, err := h.ensureBundled(ctx, src.Executable, m, false); err != nil {
-		h.cfg.Log.Warn("Tasks sibling not installed", "err", err)
+	// A missing sibling is normal in a core-only build. Still announce a
+	// previously enabled provider so its required hooks fail closed.
+	if _, statErr := os.Lstat(src.Executable); !os.IsNotExist(statErr) {
+		if _, err := h.ensureBundled(ctx, src.Executable, m, false); err != nil {
+			h.cfg.Log.Warn("Tasks sibling not installed", "err", err)
+		}
 	}
 	h.rebuildMailKinds()
 	rec, ok, err := h.cfg.Store.Get(m.Name)
@@ -69,6 +103,7 @@ func (h *Host) PrepareTasks(ctx context.Context, launch TasksLaunch) (bool, erro
 // remove must be able to withdraw it even before the first successful health.
 func (h *Host) declareTasks() error {
 	m := h.tasks.Source.Manifest
+	m.OperatorDeadlines = TasksOperatorDeadlines()
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	if h.serving[m.Name] != nil {
@@ -111,6 +146,11 @@ func (h *Host) verifySibling(ctx context.Context) error {
 	src := h.tasks.Source
 	if !executable(src.Executable) || filepath.Base(src.Executable) != src.Manifest.Exec {
 		return errors.New("missing Tasks sibling executable")
+	}
+	for _, bin := range src.Manifest.AgentBins {
+		if !executable(filepath.Join(filepath.Dir(src.Executable), bin.Exec)) {
+			return errors.New("invalid Tasks sibling client")
+		}
 	}
 	sum, err := fileSHA256(src.Executable)
 	if err != nil {
@@ -212,6 +252,11 @@ func (h *Host) verifyTasksFiles(src BundledModule) error {
 	}
 	if !executable(filepath.Join(dir, m.Exec)) {
 		return errors.New("missing Tasks executable")
+	}
+	for _, bin := range m.AgentBins {
+		if !executable(filepath.Join(dir, bin.Exec)) {
+			return errors.New("invalid installed Tasks client")
+		}
 	}
 	if info, err := os.Lstat(filepath.Join(dir, "plugin.json")); err != nil || !info.Mode().IsRegular() {
 		return errors.New("invalid Tasks manifest")
@@ -328,7 +373,9 @@ func (h *Host) currentTasksLocked(ctx context.Context, rp *runningPlugin, life <
 
 func (h *Host) currentTaskCallsLocked() *taskCalls {
 	c := h.taskCalls
-	if c == nil || c.stopping || !h.currentTasksLocked(c.ctx, c.rp, c.life) {
+	// Parent cancellation stops polling and delivery via c.ctx. Tools
+	// stay admitted until the manager drains and the host stops this run.
+	if c == nil || c.stopping || !h.currentTasksLocked(c.rp.ctx, c.rp, c.life) {
 		return nil
 	}
 	return c

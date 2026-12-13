@@ -349,3 +349,59 @@ func TestTasksStartupInterruptedMarker(t *testing.T) {
 		t.Fatal("replaced a conflicting marker")
 	}
 }
+
+func TestTasksStartupVerifiesAgentProgram(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	launch := testTasksLaunch(t)
+	src := &launch.Source
+	src.Manifest.AgentBins = []modproto.AgentBin{{Name: "ttasks", Exec: "tariboy-tasks"}}
+	raw, err := json.Marshal(src.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src.Executable, []byte("#!/bin/sh\necho '"+string(raw)+"'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(filepath.Dir(src.Executable), "tariboy-tasks")
+	if err := os.WriteFile(sibling, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+		t.Fatalf("prepare = %v %v", enabled, err)
+	}
+	rec, _, err := h.cfg.Store.Get("tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(h.versionDir("tasks", rec.Version), "tariboy-tasks")
+	if got := h.AgentPrograms()["ttasks"]; got != installed {
+		t.Fatalf("handoff program %q", got)
+	}
+	for _, path := range []string{installed, sibling} {
+		if err := os.Rename(path, path+".saved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path+".saved", path); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.verifyTasksLaunch(t.Context(), rec); err == nil {
+			t.Errorf("accepted a symlink as the client at %s", path)
+		}
+		if got := h.AgentPrograms()["ttasks"]; got != "" {
+			t.Errorf("kept unverified client at %s", got)
+		}
+		if err := os.Rename(path+".saved", path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.verifyTasksLaunch(t.Context(), rec); err == nil {
+			t.Errorf("accepted non-executable client %s", path)
+		}
+		if err := os.Chmod(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

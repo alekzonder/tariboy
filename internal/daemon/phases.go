@@ -32,7 +32,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/modevents"
-	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -64,12 +63,9 @@ type process struct {
 	exeDir string
 	// modulesOff is the modules-off mode (--modules=off or
 	// TARIBOY_MODULES=off): no managed process starts.
-	modulesOff      bool
-	supervisedTasks bool
-	// onTasksModule is Options.onTasksModule, a test-only seam.
-	onTasksModule func(plugins.EmbeddedEnv)
-	addressAfter  func(time.Duration) <-chan time.Time
-	taskHooks     tasksmodule.RuntimeHooks
+	modulesOff   bool
+	pluginRunner plugins.Runner
+	addressAfter func(time.Duration) <-chan time.Time
 }
 
 func processPaths(o Options) (paths.Paths, error) {
@@ -84,17 +80,16 @@ func processPaths(o Options) (paths.Paths, error) {
 	if o.runtimeDir != "" {
 		p.Runtime = o.runtimeDir
 	}
-	if o.supervisedTasks {
-		// The child starts in its own workdir. Anchor both roots here before
-		// deriving the installed executable, workdir and both socket paths.
-		p.Base, err = absoluteTaskRoot(p.Base)
-		if err != nil {
-			return paths.Paths{}, fmt.Errorf("resolve task data directory: %w", err)
-		}
-		p.Runtime, err = absoluteTaskRoot(p.RuntimeDir())
-		if err != nil {
-			return paths.Paths{}, fmt.Errorf("resolve task runtime directory: %w", err)
-		}
+
+	// The child starts in its own workdir. Anchor both roots here before
+	// deriving the installed executable, workdir and both socket paths.
+	p.Base, err = absoluteTaskRoot(p.Base)
+	if err != nil {
+		return paths.Paths{}, fmt.Errorf("resolve task data directory: %w", err)
+	}
+	p.Runtime, err = absoluteTaskRoot(p.RuntimeDir())
+	if err != nil {
+		return paths.Paths{}, fmt.Errorf("resolve task runtime directory: %w", err)
 	}
 	return p, nil
 }
@@ -179,26 +174,16 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	}
 
 	exeDir := daemonExeDir(o, log)
-	tasksBinDir, err := installTasksAlias(firstNonEmpty(exeDir, "."), p.RuntimeDir())
+	binDir, err := prepareRuntimeBin(exeDir, p.RuntimeDir())
 	if err != nil {
-		return nil, fmt.Errorf("prepare bundled Tasks command: %w", err)
+		return nil, fmt.Errorf("prepare runtime commands: %w", err)
 	}
-	if tasksBinDir != "" {
-		if err := os.Setenv("PATH", tasksBinDir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
-			return nil, err
-		}
+	if err := os.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		return nil, err
 	}
 	return &process{
-		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, supervisedTasks: o.supervisedTasks,
-		onTasksModule: o.onTasksModule, addressAfter: o.addressAfter,
-		taskHooks: tasksmodule.RuntimeHooks{
-			BeforeLimitsSync:         o.beforeLimitsSync,
-			BeforeDrain:              o.beforeDrain,
-			BeforeIterationCompleted: o.beforeIterationCompleted,
-			BeforeGoalReconcile:      o.beforeGoalReconcile,
-			BeforeIterationEvents:    o.beforeIterationEvents,
-			BudgetEventHook:          o.budgetEventHook,
-		},
+		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff,
+		pluginRunner: o.pluginRunner, addressAfter: o.addressAfter,
 	}, nil
 }
 
@@ -316,10 +301,8 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 }
 
 type taskParts struct {
-	launch  *plugins.TasksLaunch
-	images  *image.Store
-	runtime *tasksmodule.Runtime
-	module  *tasksmodule.Module
+	launch *plugins.TasksLaunch
+	images *image.Store
 }
 
 // Keep the operator's symlink spelling in persisted run and log paths.
@@ -330,10 +313,10 @@ func absoluteTaskRoot(dir string) (string, error) {
 	return filepath.Abs(dir)
 }
 
-// buildTasks initializes images for either provider. Only embedded Tasks
-// opens the service on the core database.
-func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
-	log, p, st := proc.log, proc.paths, c.st
+// buildTasks initializes the core image store and prepares the host's
+// expected Tasks declaration. Discovery is deferred until provider selection.
+func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
+	log, p := proc.log, proc.paths
 	base, err := absoluteTaskRoot(p.Base)
 	if err != nil {
 		return nil, fmt.Errorf("resolve task data directory: %w", err)
@@ -349,31 +332,18 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
-	if proc.supervisedTasks {
-		m, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
-		if err != nil {
-			return nil, err
-		}
-		var executable string
-		if proc.exeDir != "" {
-			executable = filepath.Join(proc.exeDir, m.Exec)
-		}
-		return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
-			Source:        plugins.BundledModule{Executable: executable, Manifest: m},
-			CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
-		}}, nil
-	}
-	runtime, err := tasksmodule.NewRuntime(ctx, tasksmodule.RuntimeConfig{
-		DB: st.DB, Read: st.Reader(), Version: version.Version, Log: log,
-		BaseDir: base, WorkflowsDir: workflows,
-		CustomerLogin: c.customerLogin,
-		StopReason:    moduleStopReason(p),
-		Hooks:         proc.taskHooks,
-	})
+	m, err := plugins.TasksManifest(version.Version)
 	if err != nil {
 		return nil, err
 	}
-	return &taskParts{images: imgStore, runtime: runtime, module: runtime.OpenModule(ctx)}, nil
+	var executable string
+	if proc.exeDir != "" {
+		executable = filepath.Join(proc.exeDir, m.Exec)
+	}
+	return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
+		Source:        plugins.BundledModule{Executable: executable, Manifest: m},
+		CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
+	}}, nil
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -550,9 +520,9 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		bins:   newAgentBins(p, log),
 	}
 	pl.host = plugins.NewHost(plugins.HostConfig{
-		Store: pl.store, Mail: c.mail, Tokens: pl.tokens,
+		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.pluginRunner,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
-		// The embedded modules' sockets live in the runtime directory, the
+		// Tasks and embedded module sockets live in the runtime directory, the
 		// socket directory: the base directory may be too long for one.
 		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modules"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
@@ -785,13 +755,8 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 	}
 	// The supervised provider serves accepted tool calls until the manager
 	// drains its sockets. Other supervisors still follow parent cancellation.
-	if proc.supervisedTasks {
-		stack.push("plugins", pl.host.StopAll)
-		stack.push("manager", mg.manager.Shutdown)
-	} else {
-		stack.push("manager", mg.manager.Shutdown)
-		stack.push("plugins", pl.host.StopAll)
-	}
+	stack.push("plugins", pl.host.StopAll)
+	stack.push("manager", mg.manager.Shutdown)
 
 	if proc.modulesOff {
 		log.Info("modules are off: no plugin or module starts")
@@ -840,12 +805,9 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	if _, err := os.Stat(telegram); err == nil {
 		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
 	}
-	var skip []string
-	if proc.supervisedTasks {
-		skip = []string{plugins.BundledModulePrefix + "tasks"}
-	}
-	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log, skip...) {
-		if !proc.supervisedTasks || src.Manifest.Name != "tasks" {
+	// Tasks was verified and declared before reattaching agents.
+	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log, plugins.BundledModulePrefix+"tasks") {
+		if src.Manifest.Name != "tasks" {
 			sources = append(sources, src)
 		}
 	}
@@ -890,7 +852,7 @@ func installBundled(host *plugins.Host, sources []plugins.BundledModule, log *sl
 // Every worker touches the store, so the "workers" step cancels them and waits
 // for their final flush (the ingester's last batch, an in-flight maintenance
 // run or build) before the store closes (spec §13).
-func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, mg *managerParts, stack *shutdownStack) {
+func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, mg *managerParts, stack *shutdownStack) {
 	log := proc.log
 	gctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -910,9 +872,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 	wg.Go(func() { px.catalog.Run(gctx) })
 	wg.Go(func() { px.ingester.Run(gctx) })
-	if tk.runtime != nil {
-		tk.runtime.StartWorkers(gctx, wg.Go)
-	}
 	wg.Go(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()

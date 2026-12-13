@@ -44,10 +44,7 @@ type moduleParts struct {
 // proxy writes to it too), and wires the event log to the agent store. taken reports the routes the API server serves outside
 // the registry.
 func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
-	backend := gateway.NewSocketBackend(pl.host.RunningSocket)
-	if proc.supervisedTasks {
-		backend = gateway.NewDrainingSocketBackend(pl.host.RunningSocket, pl.host.AgentSocket)
-	}
+	backend := gateway.NewDrainingSocketBackend(pl.host.RunningSocket, pl.host.AgentSocket)
 	gw := gateway.New(reg, backend, operator, proc.log, taken)
 	gw.AgentRouteTaken = agentapi.CoreRouteTaken
 	c.agents.SetEventHook(c.events.Notify)

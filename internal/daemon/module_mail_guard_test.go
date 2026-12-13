@@ -26,8 +26,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// Start through the embedded Tasks socket and the manager, leaving background
-// workers stopped so only the test sends and closes mail.
+// Give the isolated guard matrix a trusted Goal sender without a worker
+// racing its sends. The real child's reference privileges are checked at launch.
 func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.Client, *plugins.Host) {
 	t.Helper()
 	p := paths.New(t.TempDir())
@@ -41,14 +41,14 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 	storetest.Seed(t, p.DB())
 	ctx := t.Context()
 	var stack shutdownStack
-	var env plugins.EmbeddedEnv
-	proc := &process{paths: p, log: slog.Default(), modulesOff: off, onTasksModule: func(e plugins.EmbeddedEnv) { env = e }}
+
+	proc := &process{paths: p, log: slog.Default(), modulesOff: off}
 	t.Cleanup(func() { stack.run(proc.log, nil) })
 	c, err := openStore(ctx, proc, &stack)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, err := buildTasks(ctx, proc, c)
+	tk, err := buildTasks(proc, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +61,7 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 	mg := buildManager(ctx, Options{}, proc, c, tk, px, pl)
 	stack.push("operations", mg.cctx.Operations.Shutdown)
 	stack.push("module operations", pl.modules.api.StopOperations)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/agent-references") {
-			t.Error("embedded startup attempted a reference patch")
-		}
-		pl.modules.api.ServeHTTP(w, r)
-	})
-	private, err := startPrivateAPI(p.RuntimeDir(), handler, make(chan error, 1))
+	private, err := startPrivateAPI(p.RuntimeDir(), pl.modules.api, make(chan error, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,19 +70,24 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 			t.Error(err)
 		}
 	})
-	stop, err := startTasksModule(ctx, proc, tk, pl, private.listener.Addr().String())
+	env, err := pl.host.AddEmbedded(plugins.Manifest{
+		Name: "guard", Version: "1", ProtocolVersion: 2,
+		Permissions: []string{modproto.PermMailSend, modproto.PermMailClose, modproto.PermAgentsRead, modproto.PermAgentsFields},
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+		Mail:        plugins.MailCaps{Senders: []string{"system:goal"}, Kinds: []modproto.MailKind{{Kind: "task.goal"}}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stack.push("tasks-module", stop)
+	stack.push("goal-sender", func() { pl.host.StopEmbedded(env.Name) })
 	startRuntime(ctx, proc, mg, pl, &stack)
 	if id, ok := pl.tokens.Resolve(env.Token); !ok || !id.RequiresAgentIncarnation() || id.CanReferenceAgents() {
-		t.Fatal("expected embedded Tasks without reference privileges")
+		t.Fatal("expected a trusted sender without reference privileges")
 	}
-	return c, mg, modkit.NewClient(env.DaemonSocket, env.Token), pl.host
+	return c, mg, modkit.NewClient(private.listener.Addr().String(), env.Token), pl.host
 }
 
-// This provider sorts after Tasks. Pause in the real hook dispatch, which
+// This provider sorts after the trusted sender. Pause in the real hook dispatch, which
 // must leave both the marker mutex and the database writer free for mail.
 func mailGuardHooks(t *testing.T, host *plugins.Host) (<-chan string, chan<- bool) {
 	t.Helper()
@@ -195,7 +194,7 @@ func checkMailGuard(t *testing.T, off bool) {
 	unguarded.IfGoal = nil
 	var ce *modkit.CoreError
 	if _, err := client.SendMail(t.Context(), unguarded); !errors.As(err, &ce) || ce.Status != 400 || ce.Code != "bad_request" {
-		t.Errorf("embedded Goal without condition: %v", err)
+		t.Errorf("trusted Goal without condition: %v", err)
 	}
 	send := func(name string) {
 		t.Helper()

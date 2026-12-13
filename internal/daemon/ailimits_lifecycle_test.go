@@ -29,11 +29,14 @@ func aiLimitOwners(t *testing.T, db string) []string {
 }
 
 // seedAILimits gives the gone module ghost (no record), the disabled
-// installed module parked and the embedded module tasks one AI limit each.
+// installed module parked and the installed module Tasks one AI limit each.
 // The task BUD-a has a budget, so tasks, which replaces its whole set with
 // the limits of its budgets when it starts, holds a limit after the start.
-func seedAILimits(t *testing.T, db string) {
+func seedAILimits(t *testing.T, base string) {
 	t.Helper()
+	startTasksDaemon(t, base, Options{}).stop()
+	db := paths.New(base).DB()
+	private := openTasksDB(t, base)
 	st, err := store.Open(db)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +53,7 @@ func seedAILimits(t *testing.T, db string) {
 			VALUES ('BUD-a', 'BUD', 'budgeted', 'open', 'user:customer', 'user:customer', 1,
 			'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
 	} {
-		if _, err := st.DB.Exec(stmt); err != nil {
+		if _, err := private.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -65,7 +68,7 @@ func seedAILimits(t *testing.T, db string) {
 
 // TestAILimitsFollowModuleLifecycle: at start the daemon drops the AI limits
 // of a module that is gone and keeps those of a disabled installed module and
-// of an embedded one; plugin rm then drops the removed module's limits. It
+// of the installed Tasks module; plugin rm then drops the removed module's limits. It
 // does so with modules off too.
 func TestAILimitsFollowModuleLifecycle(t *testing.T) {
 	t.Parallel()
@@ -74,8 +77,8 @@ func TestAILimitsFollowModuleLifecycle(t *testing.T) {
 			t.Parallel()
 			base := newModuleBase(t)
 			p := paths.New(base)
-			seedAILimits(t, p.DB())
-			d := startModuleDaemon(t, base, "", Options{Modules: modules})
+			seedAILimits(t, base)
+			d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: modules})
 			if _, err := d.cl.Call("DELETE", "/api/plugins/parked", nil); err != nil {
 				t.Fatalf("plugin rm parked: %v", err)
 			}
@@ -93,8 +96,8 @@ func TestAILimitsSweptAtStartKeepDisabled(t *testing.T) {
 	t.Parallel()
 	base := newModuleBase(t)
 	p := paths.New(base)
-	seedAILimits(t, p.DB())
-	d := startModuleDaemon(t, base, "", Options{})
+	seedAILimits(t, base)
+	d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{})
 	d.stop()
 	if owners := aiLimitOwners(t, p.DB()); !reflect.DeepEqual(owners, []string{"parked", "tasks"}) {
 		t.Fatalf("AI limit owners = %v; want parked, tasks", owners)

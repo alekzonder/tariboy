@@ -37,17 +37,13 @@ func (d *moduleDaemon) sendToQueue(t *testing.T, prefix, subject string) mail.Le
 	return res.Letters[0]
 }
 
-// tasksTitled counts the tasks of queue whose title is title, read from the
-// daemon's database.
-func tasksTitled(t *testing.T, db, queue, title string) int {
+// tasksTitled reads the installed child's database separately from core mail.
+func tasksTitled(t *testing.T, base, queue, title string) int {
 	t.Helper()
-	st, err := store.Open(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	private := openTasksDB(t, base)
+	defer private.Close()
 	var n int
-	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM tasks WHERE queue_prefix = ? AND title = ?`, queue, title).Scan(&n); err != nil {
+	if err := private.QueryRow(`SELECT COUNT(*) FROM tasks WHERE queue_prefix = ? AND title = ?`, queue, title).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -73,7 +69,7 @@ func tasksCursor(t *testing.T, db string) int64 {
 func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
 	t.Parallel()
 	base := newModuleBase(t)
-	d := startModuleDaemon(t, base, "", Options{})
+	d := startTasksDaemon(t, base, Options{})
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "IN", "name": "Inbound"}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +81,7 @@ func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
 	if first.AnsweredAt == "" {
 		t.Fatalf("the queue letter is stored open: %+v", first)
 	}
-	if !testutil.WaitFor(10*time.Second, func() bool { return tasksTitled(t, d.p.DB(), "IN", "first incident") == 1 }) {
+	if !testutil.WaitFor(10*time.Second, func() bool { return tasksTitled(t, d.base, "IN", "first incident") == 1 }) {
 		t.Fatal("the queue letter made no task")
 	}
 	// The module received it: the core's cursor for tasks is past it, so a
@@ -95,12 +91,12 @@ func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
 	}
 	d.stop()
 
-	d = startModuleDaemon(t, base, "", Options{})
+	d = startTasksDaemon(t, base, Options{})
 	d.sendToQueue(t, "IN", "second incident")
-	if !testutil.WaitFor(10*time.Second, func() bool { return tasksTitled(t, d.p.DB(), "IN", "second incident") == 1 }) {
+	if !testutil.WaitFor(10*time.Second, func() bool { return tasksTitled(t, d.base, "IN", "second incident") == 1 }) {
 		t.Fatal("the queue letter after the restart made no task")
 	}
-	if n := tasksTitled(t, d.p.DB(), "IN", "first incident"); n != 1 {
+	if n := tasksTitled(t, d.base, "IN", "first incident"); n != 1 {
 		t.Fatalf("tasks of the first letter after the restart = %d; want 1", n)
 	}
 }
@@ -110,7 +106,7 @@ func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
 // that just started on a new base.
 func TestNewQueueIsAddressableAtOnce(t *testing.T) {
 	t.Parallel()
-	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	d.sendToQueue(t, "TASK", "to the default queue")
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "NEW", "name": "New"}); err != nil {
 		t.Fatal(err)
@@ -181,7 +177,7 @@ func seedModuleMail(t *testing.T, db string) string {
 // TestStartDropsMailAddressesOfAModuleThatIsGone: at start the daemon drops
 // the addresses and the cursor of a module that has no record and is not
 // embedded (a removal whose mail step failed), and marks its undelivered
-// letters dead; the addresses of the embedded tasks module and of a disabled
+// letters dead; the addresses of the installed Tasks module and of a disabled
 // installed module stay. It does so with modules off too.
 func TestStartDropsMailAddressesOfAModuleThatIsGone(t *testing.T) {
 	t.Parallel()
@@ -190,8 +186,9 @@ func TestStartDropsMailAddressesOfAModuleThatIsGone(t *testing.T) {
 			t.Parallel()
 			base := newModuleBase(t)
 			p := paths.New(base)
+			startTasksDaemon(t, base, Options{}).stop()
 			letter := seedModuleMail(t, p.DB())
-			d := startModuleDaemon(t, base, "", Options{Modules: modules})
+			d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: modules})
 			d.stop()
 			if addresses, cursor := moduleMailRows(t, p.DB(), "ghost"); len(addresses) != 0 || cursor {
 				t.Errorf("ghost after start: addresses %v, cursor %v; want none", addresses, cursor)
@@ -256,7 +253,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	o := supervisedOptions(t, dir)
 	p := paths.New(o.BaseDir)
 	work := filepath.Join(p.PluginsDir(), "tasks", "workdir")
-	logPath := filepath.Join(work, "deliver.log")
+	var deliveries deliveryProxy
 	storetest.Seed(t, p.DB())
 	start := func() *moduleDaemon { return startModuleDaemon(t, p.Base, dir, o) }
 	d := start()
@@ -295,9 +292,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := os.WriteFile(logPath, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	o.pluginRunner = &deliveries
 	core := func(query string, args ...any) {
 		t.Helper()
 		st, err := store.Open(p.DB())
@@ -333,25 +328,12 @@ func TestQueueDeliveryRestart(t *testing.T) {
 			return nil
 		}
 	}
-	// The sibling records every POST, including one whose reply we lose.
+	// The proxy records every POST, including one whose reply we lose.
 	var history []string
 	check := func(cursor int64, more ...string) int {
 		t.Helper()
 		history = append(history, more...)
-		raw, err := os.ReadFile(logPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		var pid int
-		for line := range strings.Lines(string(raw)) {
-			var seq int64
-			var status int
-			if _, err := fmt.Sscan(line, &pid, &seq, &status); err != nil {
-				t.Fatal(err)
-			}
-			got = append(got, fmt.Sprintf("%d:%d", seq, status))
-		}
+		got, pid := deliveries.snapshot()
 		if pos := tasksCursor(t, p.DB()); pos != cursor || !slices.Equal(got, history) {
 			t.Fatalf("cursor=%d deliveries=%v, want %d %v", pos, got, cursor, history)
 		}
@@ -380,16 +362,11 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	core(`CREATE TABLE test_marks(seq INTEGER);
 	CREATE TRIGGER reject_cursor BEFORE UPDATE ON mail_address_cursors WHEN NEW.module='tasks'
 	BEGIN INSERT INTO test_marks VALUES(NEW.delivered_seq); SELECT RAISE(FAIL,'cursor'); END`)
-	interrupt := filepath.Join(work, "interrupt")
-	if err := os.WriteFile(interrupt, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	deliveries.interrupt.Store(true)
 	d = start()
 	retry := idle()
 	check(first.Seq, ok(a))
-	if err := os.Remove(interrupt); err != nil {
-		t.Fatal(err)
-	}
+	deliveries.interrupt.Store(false)
 	retry <- time.Now()
 	stale := idle()
 	pid := check(first.Seq, ok(a))
@@ -439,7 +416,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	later := d.sendToQueue(t, "TASK", "later")
 	idle()
 	check(later.Seq, ok(later))
-	if err := plugins.NewClient(filepath.Join(p.PluginsDir(), "tasks", "plugin.sock")).Deliver(t.Context(), a); err != nil {
+	if err := plugins.NewClient(tasksSocket(p)).Deliver(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	d.stop()

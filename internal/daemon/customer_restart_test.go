@@ -50,8 +50,8 @@ func checkCustomerRestart(t *testing.T, mode, retention string) {
 			t.Fatal(err)
 		}
 	})
-	opts := Options{Modules: mode, Onboarding: "off"}
-	first := startModuleDaemon(t, base, "", opts)
+	opts := Options{Onboarding: "off"}
+	first := startTasksDaemon(t, base, opts)
 	first.createAgent(t, "worker", "context")
 	task := customerTask(t, first, "user:customer")
 	if _, err := first.cl.Call("POST", "/api/tasks/"+task.Key+"/comments", map[string]any{"body": "original"}); err != nil {
@@ -76,24 +76,30 @@ func checkCustomerRestart(t *testing.T, mode, retention string) {
 			}
 		}
 	})
-	second := startModuleDaemon(t, base, "", opts)
+	if mode == "off" {
+		d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: "off", Onboarding: "off"})
+		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 404, "not_found")
+		d.stop()
+	}
+	second := startTasksDaemon(t, base, opts)
 	customerTask(t, second, "user:shared")
 	if _, err := second.cl.Call("POST", "/api/mail", map[string]any{"as": "agent:worker", "to": "user:shared", "subject": "new mail", "text": "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	second.stop()
-	withStore(t, db, func(st *store.Store) {
-		for _, query := range []string{
-			`SELECT customer FROM tasks WHERE task_key=?`,
-			`SELECT author FROM tasks WHERE task_key=?`,
-			`SELECT author FROM task_comments WHERE task_id=(SELECT id FROM tasks WHERE task_key=?)`,
-			`SELECT group_concat(DISTINCT actor) FROM task_events WHERE task_id=(SELECT id FROM tasks WHERE task_key=?)`,
-		} {
-			var got string
-			if err := st.DB.QueryRow(query, task.Key).Scan(&got); err != nil || got != "user:customer" {
-				t.Errorf("%s = %q, %v", query, got, err)
-			}
+	private := openTasksDB(t, base)
+	for _, query := range []string{
+		`SELECT customer FROM tasks WHERE task_key=?`,
+		`SELECT author FROM tasks WHERE task_key=?`,
+		`SELECT author FROM task_comments WHERE task_id=(SELECT id FROM tasks WHERE task_key=?)`,
+		`SELECT group_concat(DISTINCT actor) FROM task_events WHERE task_id=(SELECT id FROM tasks WHERE task_key=?)`,
+	} {
+		var got string
+		if err := private.QueryRow(query, task.Key).Scan(&got); err != nil || got != "user:customer" {
+			t.Errorf("%s = %q, %v", query, got, err)
 		}
+	}
+	withStore(t, db, func(st *store.Store) {
 		for subject, want := range map[string]string{
 			"from customer": "user:customer>agent:worker",
 			"to customer":   "agent:worker>user:customer",

@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestWorkflowRecorderEntry(t *testing.T) {
+func TestDaemonEntry(t *testing.T) {
 	t.Parallel()
 	const mode = "--workflow-recorder"
 	for _, tc := range []struct {
@@ -31,11 +31,7 @@ func TestWorkflowRecorderEntry(t *testing.T) {
 		exit   int
 		output string
 	}{
-		{[]string{mode}, 1, ""}, // No inherited state descriptor.
-		{[]string{mode, "extra"}, 1, ""},
-		{[]string{"--version", mode}, 1, ""},
-		{[]string{"--http-addr", "", "--", mode}, 1, ""},
-		{[]string{"--http-addr", "", "junk", mode}, 1, ""},
+		{[]string{mode}, 2, "flag provided but not defined"},
 		{[]string{"--help"}, 0, "Usage of tariboyd"},
 		{[]string{"--version"}, 0, version.Version},
 		{[]string{mode + "-other"}, 2, "flag provided but not defined"},
@@ -62,6 +58,15 @@ func TestWorkflowRecorderEntry(t *testing.T) {
 				t.Fatalf("unexpected daemon startup: %v, %v", entries, err)
 			}
 		})
+	}
+}
+
+// A misplaced private module argument must not start a daemon.
+func TestParseFlagsRejectsPositionals(t *testing.T) {
+	for _, args := range [][]string{{"--", "--workflow-recorder"}, {"junk", "--workflow-recorder"}, {"junk"}} {
+		if _, _, err := parseFlags(args); err == nil || err.Error() != "unexpected positional argument" {
+			t.Errorf("parseFlags(%q) = %v, want generic usage error", args, err)
+		}
 	}
 }
 

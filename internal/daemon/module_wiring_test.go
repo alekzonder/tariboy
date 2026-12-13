@@ -190,7 +190,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		return path
 	}
 	bin := filepath.Join(p.RuntimeDir(), "bin")
-	for _, name := range []string{"ttasks", "tmail", "tariboy", "tariboy-mail"} {
+	for _, name := range []string{"tmail", "tariboy", "tariboy-mail"} {
 		if err := b.link(name, file("mod", name)); err == nil {
 			t.Errorf("link(%s) = nil, want a refusal of a core name", name)
 		}
@@ -210,16 +210,19 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	if err := b.link("tmod", file("mod", "tmod2")); err != nil {
 		t.Errorf("the same module could not relink its program: %v", err)
 	}
-	// A core alias link is left alone by unlink and sweep.
+	// A foreign client link is left alone by link, unlink and sweep.
 	if err := os.Symlink("/opt/tariboy/tariboy-tasks", filepath.Join(bin, "ttasks")); err != nil {
 		t.Fatal(err)
+	}
+	if err := b.link("ttasks", file("tasks", "tariboy-tasks")); err == nil {
+		t.Fatal("replaced foreign ttasks")
 	}
 	if err := b.unlink("ttasks"); err != nil {
 		t.Fatal(err)
 	}
 	b.sweep(nil)
 	if _, err := os.Lstat(filepath.Join(bin, "ttasks")); err != nil {
-		t.Fatalf("core link removed: %v", err)
+		t.Fatalf("foreign link removed: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(bin, "tmod")); !os.IsNotExist(err) {
 		t.Fatalf("sweep left the module link: %v", err)

@@ -35,19 +35,29 @@ func (h *Host) Modules() []ModuleInfo {
 	return out
 }
 
-// ModulesWithError keeps embedded modules on a store failure and reports
+// ModulesWithError keeps known modules on a store failure and reports
 // unreadable manifests of enabled modules without exposing their contents.
 func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 	var out []ModuleInfo
 	for _, e := range h.embeddedModules() {
 		out = append(out, ModuleInfo{Name: e.manifest.Name, Manifest: e.manifest, Enabled: true, Running: e.running, Bundled: true})
 	}
+	var errs []error
 	recs, err := h.cfg.Store.List()
 	if err != nil {
 		h.cfg.Log.Warn("list modules", "err", err)
-		return out, errListModules
+		// An unrelated corrupt row must not prevent maintenance of the
+		// known supervised provider. Confirm its own record independently.
+		if !h.supervisedTasks("tasks") {
+			return out, errListModules
+		}
+		rec, ok, err := h.cfg.Store.Get("tasks")
+		if err != nil || !ok {
+			return out, errListModules
+		}
+		recs = []Record{rec}
+		errs = append(errs, errListModules)
 	}
-	var errs []error
 	for _, rec := range recs {
 		if !h.hasModuleDeclaration(rec) {
 			continue
@@ -97,6 +107,11 @@ func (h *Host) AgentPrograms() map[string]string {
 	}
 	for _, rec := range recs {
 		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
+			continue
+		}
+		// A retained link is executable before the supervisor starts.
+		// Apply the same verification as a new launch.
+		if h.supervisedTasks(rec.Name) && h.verifyTasksLaunch(context.Background(), rec) != nil {
 			continue
 		}
 		dir := h.packageDir(rec)

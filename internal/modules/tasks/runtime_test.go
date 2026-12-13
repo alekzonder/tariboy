@@ -41,9 +41,21 @@ func runtimeTestConfig(t *testing.T, st *store.Store) RuntimeConfig {
 	}
 }
 
+// Compose a runtime without the process's recovery barriers for unit tests.
+func newTestRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
+	if err := cfg.validateRoots(); err != nil {
+		return nil, err
+	}
+	svc := tasks.NewService(cfg.DB, cfg.CustomerLogin, time.Now)
+	if err := svc.EnsureDefaultQueue(ctx); err != nil {
+		return nil, err
+	}
+	return composeRuntime(cfg, svc, NewGoalStore(cfg.DB, cfg.Read)), nil
+}
+
 func openTestRuntime(t *testing.T, cfg RuntimeConfig) *Runtime {
 	t.Helper()
-	r, err := NewRuntime(t.Context(), cfg)
+	r, err := newTestRuntime(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +69,7 @@ func unreachableRuntimeClient(t *testing.T) *modkit.Client {
 }
 
 // Sequential because a relative path must not write under the working directory.
-func TestRuntimeRejectsInvalidRootsBeforeMigration(t *testing.T) {
+func TestRuntimeRejectsInvalidRootsBeforeOpening(t *testing.T) {
 	workdir, ambient := t.TempDir(), t.TempDir()
 	t.Chdir(workdir)
 	t.Setenv("TARIBOY_BASE_DIR", ambient)
@@ -76,7 +88,7 @@ func TestRuntimeRejectsInvalidRootsBeforeMigration(t *testing.T) {
 		bad := cfg
 		bad.BaseDir, bad.WorkflowsDir = tc.base, tc.workflows
 		before := changes()
-		if r, err := NewRuntime(t.Context(), bad); err == nil || r != nil {
+		if r, err := newTestRuntime(t.Context(), bad); err == nil || r != nil {
 			t.Errorf("accepted invalid roots %+v", tc)
 		}
 		if n := changes() - before; n != 0 {
@@ -228,7 +240,7 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	cfg := runtimeTestConfig(t, st)
 	drains := 0
 	cfg.Hooks.BeforeDrain = func(context.Context) error { drains++; return modkit.ErrCoreNotReady }
-	r, err := NewRuntime(ctx, cfg)
+	r, err := newTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,26 +379,24 @@ func TestRuntimeWorkersCancelDuringRegistration(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	cfg := runtimeTestConfig(t, st)
-	var stops atomic.Int32
-	cfg.StopReason = func() string {
-		stops.Add(1)
-		return modproto.StopReasonHandoff
-	}
 	held := make(chan struct{})
 	var first sync.Once
 	cfg.Hooks.BeforeLimitsSync = func(ctx context.Context) {
 		first.Do(func() { close(held); <-ctx.Done() })
 	}
 	r := boundWorkerRuntime(t, st, cfg)
-	cancelRuntimeWorkers(t, r, held)
-	if stops.Load() != 1 {
-		t.Fatalf("stop reason read %d times", stops.Load())
-	}
-	if r.QueueAddressesSynced() != r.publisher.QueueAddressesSynced() {
-		t.Fatal("lost the publisher's registration channel")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := NewProcess(cfg, "id")
+	registered := make(chan bool, 1)
+	go func() { registered <- p.register(ctx, r) }()
+	awaitRecovery(t, held)
+	cancel()
+	if awaitRecovery(t, registered) {
+		t.Fatal("canceled registration started workers")
 	}
 	select {
-	case <-r.QueueAddressesSynced():
+	case <-r.publisher.QueueAddressesSynced():
 	default:
 		t.Fatal("canceled registration did not finish")
 	}

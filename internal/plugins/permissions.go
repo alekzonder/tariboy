@@ -69,11 +69,11 @@ func CheckPermissions(m Manifest, bundled bool) error {
 func checkPermissions(m Manifest, bundled, trusted bool) error {
 	if m.HasPermission(modproto.PermAgentsReferences) && !(bundled && trusted) {
 		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for embedded modules", m.Name, modproto.PermAgentsReferences)}
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted modules", m.Name, modproto.PermAgentsReferences)}
 	}
 	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, trusted) {
 		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for embedded tasks", m.Name, modproto.PermAuditRedelivery)}
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Tasks", m.Name, modproto.PermAuditRedelivery)}
 	}
 	for _, sender := range m.Mail.Senders {
 		if slices.Contains(CoreMailSenders, sender) {

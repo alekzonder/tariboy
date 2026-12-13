@@ -147,7 +147,7 @@ func (h *Host) admitAddressDelivery(ctx context.Context, name string, life <-cha
 		h.moduleMu.Lock()
 		defer h.moduleMu.Unlock()
 		c := h.currentTaskCallsLocked()
-		if c == nil || c.life != life {
+		if c == nil || c.life != life || c.ctx.Err() != nil {
 			return false
 		}
 	}

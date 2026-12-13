@@ -182,9 +182,6 @@ func (p *Process) openInstallation(ctx context.Context, workdir string, core *mo
 			return nil, err
 		}
 	}
-	if before := p.cfg.Hooks.BeforeInstallationCheck; before != nil {
-		before(ctx)
-	}
 	if err := verifyInstallationFile(ctx, path, p.installation); err != nil {
 		return nil, err
 	}
