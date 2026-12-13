@@ -152,8 +152,20 @@ For a new row, `event_after` is the last sequence allocated anywhere in
 keeps this counter through retention and compaction. Events at or below
 that number predate the new row. The migration sets it to zero for all
 existing agents because the log cannot establish every earlier restore.
-This preserves pending work at the saved cursors. The boundary says when
-an event was recorded. An old worker may still finish after a restore.
+This preserves pending work at the saved cursors.
+
+The iteration writer checks its captured incarnation against
+`agent_identities` in the same transaction as the insert or terminal
+update. Only the first successful finish of a running row writes
+`iteration.finished`. An event committed before a restore stays in the log.
+
+A [forced restore](/docs/architecture/iteration-loop#forced-agent-restore)
+of a busy destination rolls back with `400 restore_failed` before unpacking
+files. A foreign-key constraint on a held agent still takes precedence.
+Rollback keeps the current runtime. Once the core commit succeeds, the
+manager retires the parked engine, pending restart and tools server, even
+if unpacking or module import later fails. The next Start or Exec uses
+the new identity.
 
 A full core database snapshot preserves these identities. The local table
 stays outside `store.AgentTables`, portable agent archives and removal

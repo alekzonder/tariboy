@@ -275,14 +275,19 @@ registration.
    retained toggles once and saves completion IDs across restarts. Tests
    cover admission, crash recovery and shutdown with two stores. Both
    daemon startup modes still use embedded Tasks.
+9. [Iteration ownership](2026-12-13-tasks-module-pr764a-iteration-ownership.md)
+   binds core iteration writes to the original agent incarnation. A forced
+   overwrite waits for the destination marker and refuses active iteration
+   work with `400 restore_failed`. An operator can retry after cleanup.
+   An idle overwrite retires the old runtime after the core commit, even
+   when a same-version archive contains the same running iteration ID.
 
 #### Remaining work
 
 1. **Current archives.** Preserve explicit archive operations for data
-   created on this version. Guard destination writes and prevent previous
-   workers from finishing an iteration after a forced restore, even when
-   the restored iteration retains its ID. A later event sequence alone
-   cannot establish worker ownership.
+   created on this version when Tasks uses its private database. Coordinate
+   the module's export and import with the destination owner and verify
+   retry after a failed import.
 2. **Process startup.** Register the provider before cleanup. Verify the
    shipped executable, attach permissions and data roots, initialize the
    configured customer, and reconcile addresses, limits, events and
