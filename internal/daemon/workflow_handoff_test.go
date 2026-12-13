@@ -391,7 +391,7 @@ func TestWorkflowHandoffThenStop(t *testing.T) {
 // Sequential because the daemon and the sibling use isolated environment variables.
 func TestWorkflowHandoffTasksStartup(t *testing.T) {
 	dir := tasksModuleBinaries(t)
-	for _, mode := range []string{"stop", "disable", "recover"} {
+	for _, mode := range []string{"stop", "disable", "verify", "seed", "recover"} {
 		t.Run(mode, func(t *testing.T) {
 			o := supervisedOptions(t, dir)
 			p := paths.New(o.BaseDir)
@@ -434,7 +434,11 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 
 func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
 	t := f.t
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(work, "recovery"), Net: "unix"})
+	stage := "recovery"
+	if mode == "verify" || mode == "seed" {
+		stage = mode
+	}
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(work, stage), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +462,11 @@ func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
 	t.Cleanup(stop)
 	first, _ := holdTasks(t, l)
 	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
-	if mode == "disable" {
+	if mode == "verify" {
+		stop()
+		return
+	}
+	if mode == "disable" || mode == "seed" {
 		if _, err := f.d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
 			t.Fatal(err)
 		}

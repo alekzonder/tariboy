@@ -147,22 +147,30 @@ func privateDatabaseFile(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
+func (p *Process) installationPath(workdir string) (string, bool, error) {
+	if p.installation == "" {
+		return "", false, errors.New("missing Tasks installation ID")
+	}
+	if err := checkPrivateDirectory(workdir); err != nil {
+		return "", false, err
+	}
+	path := filepath.Join(workdir, "tasks.db")
+	file, err := checkDatabaseFiles(path)
+	return path, file != nil, err
+}
+
 // openInstallation runs only under the SDK lock. Check the original file
 // before SQLite can create tables, replay a journal or apply a foreign WAL.
 // The installation row is checkpointed into the main file before publication.
-func openInstallation(ctx context.Context, workdir, id string, core *modkit.Client) (*database, error) {
-	if id == "" {
-		return nil, errors.New("missing Tasks installation ID")
-	}
-	if err := checkPrivateDirectory(workdir); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(workdir, "tasks.db")
-	main, err := checkDatabaseFiles(path)
+func (p *Process) openInstallation(ctx context.Context, workdir string, core *modkit.Client) (*database, error) {
+	path, exists, err := p.installationPath(workdir)
 	if err != nil {
 		return nil, err
 	}
-	if main == nil {
+	if !exists {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		refs, err := core.AgentReferences(ctx)
 		if err != nil {
 			return nil, err
@@ -170,22 +178,51 @@ func openInstallation(ctx context.Context, workdir, id string, core *modkit.Clie
 		if refs.Version != "0" {
 			return nil, errors.New("missing private Tasks database")
 		}
-		if err := createInstallation(ctx, workdir, id); err != nil {
+		if err := createInstallation(ctx, workdir, p.installation); err != nil {
 			return nil, err
 		}
 	}
-	probe, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&immutable=1")
-	if err != nil {
-		return nil, err
+	if before := p.cfg.Hooks.BeforeInstallationCheck; before != nil {
+		before(ctx)
 	}
-	if err := errors.Join(verifyInstallation(ctx, probe, id), probe.Close()); err != nil {
+	if err := verifyInstallationFile(ctx, path, p.installation); err != nil {
 		return nil, err
 	}
 	db, err := openDatabase(workdir)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyInstallation(ctx, db.reader, id); err != nil {
+	if err := verifyInstallation(ctx, db.reader, p.installation); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+func verifyInstallationFile(ctx context.Context, path, id string) error {
+	probe, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	return errors.Join(verifyInstallation(ctx, probe, id), probe.Close())
+}
+
+// Open only an existing installation for interrupted startup. Check the
+// checkpointed ID before SQLite can replay a journal, then check the live
+// ID as well. Never create a database, migrate, seed or call the core here.
+func (p *Process) openStoppingInstallation(ctx context.Context, workdir string) (*sql.DB, error) {
+	path, exists, err := p.installationPath(workdir)
+	if err != nil || !exists {
+		return nil, err
+	}
+	if err := verifyInstallationFile(ctx, path, p.installation); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=rw&_pragma=foreign_keys(ON)&_pragma=busy_timeout(250)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := verifyInstallation(ctx, db, p.installation); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
