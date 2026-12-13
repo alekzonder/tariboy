@@ -55,6 +55,11 @@ func TestGoalStateArchiveRoundTrip(t *testing.T) {
 	if _, err := src.DB.Exec(`INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at) VALUES ('bot', 'TASK-owned', ?)`, ownedGoalDelivery); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := src.DB.Exec(`
+		INSERT INTO module_agent_references(module, agent) VALUES ('owner','bot');
+		INSERT INTO module_agent_reference_versions(module, version) VALUES ('owner', lower(hex(randomblob(16))))`); err != nil {
+		t.Fatal(err)
+	}
 	var built bytes.Buffer
 	if _, err := Build(&built, src, agentsDir, "bot", Options{}, clk); err != nil {
 		t.Fatal(err)
@@ -63,8 +68,10 @@ func TestGoalStateArchiveRoundTrip(t *testing.T) {
 	if meta.Manifest.FormatVersion != 1 || meta.Modules != nil {
 		t.Fatalf("unexpected archive manifest or modules: %+v, %v", meta.Manifest, meta.Modules)
 	}
-	if _, ok := meta.Tables["agent_identities"]; ok {
-		t.Fatal("local identity table was exported")
+	for _, table := range []string{"agent_identities", "module_agent_references", "module_agent_reference_versions"} {
+		if _, ok := meta.Tables[table]; ok {
+			t.Fatalf("local table %s was exported", table)
+		}
 	}
 	for _, column := range []string{"incarnation", "event_after"} {
 		if _, ok := meta.Tables["agents"][0][column]; ok {

@@ -4,6 +4,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func TestGenerateName(t *testing.T) {
@@ -19,15 +21,15 @@ func TestGenerateName(t *testing.T) {
 }
 
 func TestValidName(t *testing.T) {
-	valid := []string{"echo", "my-agent", "a", "quiet-otter", "a1_b-2"}
+	valid := []string{"echo", "my-agent", "a", "quiet-otter", "a1_b-2", "7", strings.Repeat("a", 1<<20)}
 	for _, n := range valid {
-		if !ValidName(n) {
+		if !ValidName(n) || !modproto.ValidAgentName(n) {
 			t.Errorf("ValidName(%q) = false, want true", n)
 		}
 	}
-	invalid := []string{"../x", "a/b", "..", "", "/etc", "Upper", "-lead", "sp ace", ".hidden", "a..b/c"}
+	invalid := []string{"../x", "a/b", "..", "", "/etc", "Upper", "-lead", "sp ace", ".hidden", "a..b/c", "x<", "x&", "x\"", "é", "x\n"}
 	for _, n := range invalid {
-		if ValidName(n) {
+		if ValidName(n) || modproto.ValidAgentName(n) {
 			t.Errorf("ValidName(%q) = true, want false", n)
 		}
 	}

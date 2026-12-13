@@ -3,7 +3,8 @@ package agent
 import (
 	"errors"
 	"math/rand"
-	"regexp"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // ErrInvalidName is returned by Store.Create (and reported by callers) when an
@@ -11,18 +12,9 @@ import (
 // distinguished from other persistence errors.
 var ErrInvalidName = errors.New("invalid agent name")
 
-// nameRE anchors the legal agent-name charset: lowercase alnum start, then
-// alnum/underscore/dash. No dots, slashes or separators, so a name can never
-// lexically escape a directory it is joined into (filepath.Join(agentsDir,
-// name, ...)). This mirrors plugins.ValidName and the retention CLI's
-// checkAgentOrKeyword, and every generated adjective-noun name satisfies it.
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-
-// ValidName reports whether name is a legal agent name. It is the single source
-// of truth reused by the loop manager and the store to refuse path-traversal
-// names such as "../victim" at agent creation — never duplicate the regex, call
-// this instead.
-func ValidName(name string) bool { return nameRE.MatchString(name) }
+// ValidName shares the module protocol's agent grammar. The loop manager and
+// store rely on it to reject path traversal before joining agent paths.
+func ValidName(name string) bool { return modproto.ValidAgentName(name) }
 
 var adjectives = []string{
 	"quiet", "brave", "calm", "eager", "gentle", "keen", "lively", "mellow",

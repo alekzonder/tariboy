@@ -73,10 +73,12 @@ var allowedForFamily = map[string]bool{
 	"internal/workflowproto/workflowarchive": true,
 }
 
-// coreTables are the tables of core that family code must not name: the list
-// of the design. Other tables that core owns (plugins, secrets, chats, the
-// module tables) are not in the design's list and are not counted.
-var coreTables = []string{"mail", "agents", "agent_identities", "groups", "iterations", "ai_requests", "daemon_config"}
+// coreTables are the tables of core that family code must not name. This is
+// the design's list plus the core metadata for agent lifetimes and references.
+var coreTables = []string{
+	"mail", "agents", "agent_identities", "groups", "iterations", "ai_requests", "daemon_config",
+	"module_agent_references", "module_agent_reference_versions",
+}
 
 // taskMigrationMarker selects the migrations that define the tables of Tasks:
 // the files of internal/store/migrations with "task" in their name. The tables
