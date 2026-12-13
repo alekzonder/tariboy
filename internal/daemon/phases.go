@@ -64,7 +64,8 @@ type process struct {
 	exeDir string
 	// modulesOff is the modules-off mode (--modules=off or
 	// TARIBOY_MODULES=off): no managed process starts.
-	modulesOff bool
+	modulesOff      bool
+	supervisedTasks bool
 	// onTasksModule is Options.onTasksModule, a test-only seam.
 	onTasksModule func(plugins.EmbeddedEnv)
 	taskHooks     tasksmodule.RuntimeHooks
@@ -167,7 +168,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		}
 	}
 	return &process{
-		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff,
+		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, supervisedTasks: o.supervisedTasks,
 		onTasksModule: o.onTasksModule,
 		taskHooks: tasksmodule.RuntimeHooks{
 			BeforeLimitsSync:         o.beforeLimitsSync,
@@ -294,6 +295,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 }
 
 type taskParts struct {
+	launch  *plugins.TasksLaunch
 	images  *image.Store
 	runtime *tasksmodule.Runtime
 	module  *tasksmodule.Module
@@ -307,8 +309,8 @@ func absoluteTaskRoot(dir string) (string, error) {
 	return filepath.Abs(dir)
 }
 
-// buildTasks builds the Tasks service, seeds the default queue and the bare
-// image, and reconciles workflow images.
+// buildTasks initializes images for either provider. Only embedded Tasks
+// opens the service on the core database.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
 	log, p, st := proc.log, proc.paths, c.st
 	base, err := absoluteTaskRoot(p.Base)
@@ -319,6 +321,27 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve workflow image directory: %w", err)
 	}
+	imgStore := &image.Store{Dir: p.ImagesDir()}
+	if err := image.WithStoreLock(imgStore.Migrate); err != nil {
+		return nil, fmt.Errorf("migrate image store: %w", err)
+	}
+	if err := image.EnsureBare(imgStore, time.Now); err != nil {
+		log.Error("seed bare image", "err", err)
+	}
+	if proc.supervisedTasks {
+		m, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
+		if err != nil {
+			return nil, err
+		}
+		var executable string
+		if proc.exeDir != "" {
+			executable = filepath.Join(proc.exeDir, m.Exec)
+		}
+		return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
+			Source:        plugins.BundledModule{Executable: executable, Manifest: m},
+			CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
+		}}, nil
+	}
 	runtime, err := tasksmodule.NewRuntime(ctx, tasksmodule.RuntimeConfig{
 		DB: st.DB, Read: st.Reader(), Version: version.Version, Log: log,
 		BaseDir: base, WorkflowsDir: workflows,
@@ -328,13 +351,6 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	})
 	if err != nil {
 		return nil, err
-	}
-	imgStore := &image.Store{Dir: p.ImagesDir()}
-	if err := image.WithStoreLock(imgStore.Migrate); err != nil {
-		return nil, fmt.Errorf("migrate image store: %w", err)
-	}
-	if err := image.EnsureBare(imgStore, time.Now); err != nil {
-		log.Error("seed bare image", "err", err)
 	}
 	return &taskParts{images: imgStore, runtime: runtime, module: runtime.OpenModule(ctx)}, nil
 }
@@ -529,8 +545,6 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		AddressMail:     c.mail,
 		OnModuleRemoved: func(name string) { removeModuleData(moduleOwnedDataOf(c, log), name) },
 	})
-	// No module serves yet: keep only the links of the modules that start.
-	pl.bins.sweep(pl.host.AgentPrograms())
 	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
 		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
 	}, pl.host.MailKindOwner)
@@ -748,6 +762,9 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 		log.Error("reattach failed", "err", err)
 	}
 	stack.push("manager", mg.manager.Shutdown)
+	// StopAll cancels every supervisor + sink drainer and waits, so plugins
+	// stop and their outbox drains before the manager and the store (spec §13).
+	stack.push("plugins", pl.host.StopAll)
 
 	if proc.modulesOff {
 		log.Info("modules are off: no plugin or module starts")
@@ -763,9 +780,6 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 			log.Error("plugin host start", "err", err)
 		}
 	}
-	// StopAll cancels every supervisor + sink drainer and waits, so plugins
-	// stop and their outbox drains before the manager and the store (spec §13).
-	stack.push("plugins", pl.host.StopAll)
 }
 
 // resolveModulesOff reads the modules mode: the option wins over the
@@ -799,7 +813,15 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	if _, err := os.Stat(telegram); err == nil {
 		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
 	}
-	sources = append(sources, plugins.DiscoverBundled(ctx, proc.exeDir, proc.log)...)
+	var skip []string
+	if proc.supervisedTasks {
+		skip = []string{plugins.BundledModulePrefix + "tasks"}
+	}
+	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log, skip...) {
+		if !proc.supervisedTasks || src.Manifest.Name != "tasks" {
+			sources = append(sources, src)
+		}
+	}
 	for _, src := range sources {
 		host.RegisterBundled(src.Executable, src.Manifest)
 	}
@@ -861,7 +883,9 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 	wg.Go(func() { px.catalog.Run(gctx) })
 	wg.Go(func() { px.ingester.Run(gctx) })
-	tk.runtime.StartWorkers(gctx, wg.Go)
+	if tk.runtime != nil {
+		tk.runtime.StartWorkers(gctx, wg.Go)
+	}
 	wg.Go(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()

@@ -75,6 +75,8 @@ type Options struct {
 	// plugin records and markers stay as they are. Empty follows
 	// $TARIBOY_MODULES; any other value is a start-up error.
 	Modules string
+	// supervisedTasks substitutes the private test sibling for embedded Tasks.
+	supervisedTasks bool
 	// exeDir replaces the directory of the daemon executable, where the
 	// daemon finds tariboy-shim, the agent command payloads and the bundled
 	// modules; test-only seam.
@@ -193,23 +195,34 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	default:
 	}
-	// The tasks module is registered before the plugins start and serves
-	// before the operator listeners bind. It serves the operator listeners and the
-	// agents' tools sockets, which the manager closes, so its stop goes on
-	// the stack before the manager's and after the callback API's.
-	stopTasks, err := startTasksModule(ctx, proc, tk, pl, private.listener.Addr().String())
-	if err != nil {
-		return err
+	// Select the provider before owner cleanup and agent reattachment.
+	var registrations <-chan struct{}
+	coreSocket := private.listener.Addr().String()
+	if tk.runtime != nil {
+		stopTasks, err := startTasksModule(ctx, proc, tk, pl, coreSocket)
+		if err != nil {
+			return err
+		}
+		stack.push("tasks-module", stopTasks)
+		registrations = tk.runtime.QueueAddressesSynced()
+	} else {
+		tk.launch.CoreSocket = coreSocket
+		enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
+		if err != nil {
+			return fmt.Errorf("prepare Tasks provider: %w", err)
+		}
+		if !enabled {
+			skipped := make(chan struct{})
+			close(skipped)
+			registrations = skipped
+		}
 	}
-	stack.push("tasks-module", stopTasks)
-	// The embedded modules are added and no installed module serves yet.
-	// The bundled modules are not installed yet either (startRuntime does
-	// that): a module that moves from embedded to bundled must not hold data
-	// here on its first start; see plugins.Host.SweepOwnerless.
+	// Keep only the program links of the modules that will start.
+	pl.bins.sweep(pl.host.AgentPrograms())
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
-	return serve(ctx, o, proc, c, px, pl, mg, tk.runtime.QueueAddressesSynced(), failures, &stack)
+	return serve(ctx, o, proc, c, px, pl, mg, registrations, failures, &stack)
 }
 
 const maxPricingDiagnosticSourceBytes = 256

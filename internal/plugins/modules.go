@@ -49,10 +49,10 @@ func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 	}
 	var errs []error
 	for _, rec := range recs {
-		if rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
+		if !h.hasModuleDeclaration(rec) {
 			continue
 		}
-		m, err := LoadManifest(h.packageDir(rec))
+		m, err := h.declaredManifest(rec)
 		if err != nil {
 			h.cfg.Log.Warn("module manifest unreadable", "plugin", rec.Name, "err", err)
 			if rec.Enabled && !h.cfg.ModulesOff {
@@ -61,10 +61,23 @@ func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 			continue
 		}
 		_, running := h.RunningSocket(rec.Name)
-		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled, Running: running, Bundled: rec.Bundled})
+		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled && !h.tasksUnavailable(rec.Name), Running: running, Bundled: rec.Bundled})
 	}
 	slices.SortStableFunc(out, func(a, b ModuleInfo) int { return strings.Compare(a.Name, b.Name) })
 	return out, errors.Join(errs...)
+}
+
+func (h *Host) hasModuleDeclaration(rec Record) bool {
+	return !h.isEmbedded(rec.Name) && (rec.ProtocolVersion == modproto.ProtocolV2 || h.supervisedTasks(rec.Name))
+}
+
+// Keep the verified declaration while the process or its installed files
+// are unavailable. Changed plugin.json bytes cannot supply hooks or bins.
+func (h *Host) declaredManifest(rec Record) (Manifest, error) {
+	if h.supervisedTasks(rec.Name) {
+		return h.tasks.Source.Manifest, nil
+	}
+	return LoadManifest(h.packageDir(rec))
 }
 
 // AgentPrograms returns the agent programs of the installed and enabled
@@ -87,7 +100,7 @@ func (h *Host) AgentPrograms() map[string]string {
 			continue
 		}
 		dir := h.packageDir(rec)
-		m, err := LoadManifest(dir)
+		m, err := h.declaredManifest(rec)
 		if err != nil {
 			continue
 		}

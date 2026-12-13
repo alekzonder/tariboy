@@ -3,6 +3,7 @@ package plugins
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -143,8 +144,10 @@ type HostConfig struct {
 // plugin, tracks them concurrency-safely, and drains them all (cancel + wait)
 // before the daemon closes the store.
 type Host struct {
-	cfg HostConfig
-	mu  sync.Mutex
+	cfg         HostConfig
+	tasks       *TasksLaunch      // set once before agent or plugin startup
+	tasksDigest [sha256.Size]byte // first verified sibling, under bundledMu
+	mu          sync.Mutex
 	// rootCtx parents every plugin life and background worker; StopAll cancels
 	// it through rootCancel. stopping refuses Start and new workers once StopAll
 	// has begun, so nothing joins h.wg after its Wait. All three are under mu.
@@ -467,6 +470,9 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 	}
 	ready := []Record{}
 	for _, rec := range recs {
+		if h.tasksUnavailable(rec.Name) {
+			continue
+		}
 		if err := h.migrateLegacyPackage(rec); err != nil {
 			h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
 			continue
@@ -480,6 +486,9 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 }
 
 func (h *Host) migrateLegacyPackage(rec Record) error {
+	if h.supervisedTasks(rec.Name) {
+		return nil
+	}
 	dest := h.versionDir(rec.Name, rec.Version)
 	if _, err := os.Stat(dest); err == nil {
 		return nil
@@ -524,6 +533,9 @@ func (h *Host) Start(rec Record) error {
 	}
 	if h.cfg.ModulesOff {
 		return ErrModulesOff
+	}
+	if h.tasksUnavailable(name) {
+		return ErrNotFound
 	}
 
 	// Reserve the name atomically under the lock (TOCTOU-safe): a concurrent
@@ -571,26 +583,9 @@ func (h *Host) Start(rec Record) error {
 	h.awaitDrain(name)
 	h.evictLeftover(name, sock)
 
-	// SECURITY (CF-1 containment): resolve the exec through the symlink-safe gate
-	// before spawning. Manifest.Validate is string-only and cannot see through
-	// symlinks; a same-dir-looking exec (e.g. ok.py -> /bin/sh) must be refused.
-	// The plugin is marked "error" (persisted + system:plugins event via onState)
-	// and NOT spawned.
 	packageDir := h.packageDir(rec)
-	resolved, err := ResolveExec(packageDir, rec.Exec)
+	resolved, manifest, identity, err := h.launchManifest(rec, packageDir)
 	if err != nil {
-		h.cfg.Log.Warn("plugin exec failed containment check; refusing to start",
-			"plugin", name, "exec", rec.Exec, "err", err)
-		h.onState(name, "error", map[string]any{
-			"checked_at": store.FormatTime(h.cfg.Clock()),
-			"detail":     "exec containment: " + err.Error(),
-		})
-		return fail(err)
-	}
-
-	manifest, identity, err := lifeManifest(rec, packageDir)
-	if err != nil {
-		h.cfg.Log.Warn("module manifest unreadable; refusing to start", "plugin", name, "err", err)
 		return fail(err)
 	}
 
@@ -613,6 +608,10 @@ func (h *Host) Start(rec Record) error {
 	// plugins can only ever reach an LLM through the scoped proxy
 	// token — the real key never reaches the plugin process. This isolation is
 	// structural (the key is absent from the child env), not merely by convention.
+	coreSocket := h.cfg.DaemonSocket
+	if h.supervisedTasks(name) {
+		coreSocket = h.tasks.CoreSocket
+	}
 	spec := SpawnSpec{
 		Name:   name,
 		Exec:   resolved, // containment-checked absolute path (never the raw join)
@@ -622,10 +621,17 @@ func (h *Host) Start(rec Record) error {
 			"TARIBOY_PLUGIN_NAME="+name,
 			"TARIBOY_PLUGIN_SOCKET="+sock,
 			"TARIBOY_PLUGIN_WORKDIR="+h.workdir(name),
-			"TARIBOY_DAEMON_SOCKET="+h.cfg.DaemonSocket),
+			"TARIBOY_DAEMON_SOCKET="+coreSocket),
 	}
 
-	// Carry-forward (b): the token scope is the plugin's declared mail surface.
+	if h.supervisedTasks(name) {
+		task := h.tasks
+		spec.Env = append(spec.Env,
+			"TARIBOY_TASKS_CUSTOMER_LOGIN="+task.CustomerLogin,
+			"TARIBOY_TASKS_INSTALLATION_ID="+rec.installationID,
+			"TARIBOY_TASKS_BASE_DIR="+task.BaseDir,
+			"TARIBOY_TASKS_WORKFLOWS_DIR="+task.WorkflowsDir)
+	}
 
 	sup := NewSupervisor(h.supervisorConfig(rp, manifest, identity, spec, packageDir, logtw))
 
@@ -659,17 +665,58 @@ func (h *Host) Start(rec Record) error {
 	return nil
 }
 
+func (h *Host) launchManifest(rec Record, packageDir string) (string, Manifest, Identity, error) {
+	if h.supervisedTasks(rec.Name) {
+		m := h.tasks.Source.Manifest
+		m.OperatorDeadlines = TasksOperatorDeadlines()
+		if err := h.declareTasks(); err != nil {
+			return "", Manifest{}, Identity{}, err
+		}
+		return filepath.Join(h.versionDir(m.Name, m.Version), m.Exec), m, moduleIdentity(m, true), nil
+	}
+	// SECURITY (CF-1 containment): resolve the exec through the symlink-safe gate
+	// before spawning. Manifest.Validate is string-only and cannot see through
+	// symlinks; a same-dir-looking exec (e.g. ok.py -> /bin/sh) must be refused.
+	// The plugin is marked "error" (persisted + system:plugins event via onState)
+	// and NOT spawned.
+	name := rec.Name
+	resolved, err := ResolveExec(packageDir, rec.Exec)
+	if err != nil {
+		h.cfg.Log.Warn("plugin exec failed containment check; refusing to start",
+			"plugin", name, "exec", rec.Exec, "err", err)
+		h.onState(name, "error", map[string]any{
+			"checked_at": store.FormatTime(h.cfg.Clock()),
+			"detail":     "exec containment: " + err.Error(),
+		})
+		return "", Manifest{}, Identity{}, err
+	}
+
+	manifest, identity, err := lifeManifest(rec, packageDir)
+	if err != nil {
+		h.cfg.Log.Warn("module manifest unreadable; refusing to start", "plugin", name, "err", err)
+		return "", Manifest{}, Identity{}, err
+	}
+
+	return resolved, manifest, identity, nil
+}
+
 // supervisorConfig is the supervisor configuration of one life of rp. A
 // protocol 2 module also gets the stop reason and the serving callback.
 func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity Identity, spec SpawnSpec, packageDir string, logw io.Writer) SupervisorConfig {
 	name := spec.Name
+	trusted := h.supervisedTasks(name)
 	cfg := SupervisorConfig{
 		Name: name, Manifest: manifest, Spec: spec,
 		Runner: h.cfg.Runner, Client: NewClient(spec.Socket), LogWriter: logw,
 		Clock: h.cfg.Clock, After: h.cfg.After, Log: h.cfg.Log,
 		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
 		MintToken: func() (string, error) {
-			tok, err := h.cfg.Tokens.Mint(identity)
+			if trusted {
+				if err := h.verifyTasksLaunch(rp.ctx, rp.rec); err != nil {
+					return "", fmt.Errorf("tasks launch verification: %w", err)
+				}
+			}
+			tok, err := h.cfg.Tokens.mint(identity, trusted)
 			if err == nil {
 				rp.mu.Lock()
 				rp.token = tok
@@ -1006,6 +1053,7 @@ func (h *Host) Install(sourcePath string) (map[string]any, error) {
 // installOptions tell an install apart: an operator install from a path (the
 // zero value) or a bundled install from EnsureBundled.
 type installOptions struct {
+	tasks bool // verified Tasks sibling, selected before supervisors start
 	// bundled marks a plugin shipped with tariboy: it may use privileged
 	// fields, and a disabled record of it stays disabled.
 	bundled bool
@@ -1031,7 +1079,10 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err := h.refuseEmbedded(m.Name); err != nil {
 		return nil, err
 	}
-	if err := h.checkInstall(m, opts.bundled); err != nil {
+	if opts.tasks && (!h.supervisedTasks(m.Name) || !sameManifest(m, h.tasks.Source.Manifest)) {
+		return nil, errors.New("tasks manifest changed during installation")
+	}
+	if err := h.checkInstall(m, opts); err != nil {
 		return nil, err
 	}
 	// From here the record may change, or be rolled back: the kind rules
@@ -1059,7 +1110,10 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if opts.bundled && !opts.enable && prior.hasRecord {
 		rec.Enabled = prior.record.Enabled
 	}
-	if !rec.Enabled || h.cfg.ModulesOff {
+	if opts.tasks {
+		rec.installationID = rand.Text()
+	}
+	if !rec.Enabled || h.cfg.ModulesOff || opts.tasks {
 		err = h.activateStopped(rec, prior)
 	} else {
 		err = h.activateRunning(rec, prior)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -59,15 +60,23 @@ func (h *Host) bundledSource(name string) (BundledModule, bool) {
 // a running process alone. It reports whether the sibling's content is
 // installed: false for a missing binary or a tombstoned name.
 func (h *Host) EnsureBundled(executable string, manifest Manifest) (bool, error) {
-	return h.ensureBundled(executable, manifest, false)
+	return h.ensureBundled(context.Background(), executable, manifest, false)
 }
 
 // ensureBundled is EnsureBundled; enable installs a tombstoned name too and
 // turns a disabled record on (plugin enable).
-func (h *Host) ensureBundled(executable string, manifest Manifest, enable bool) (bool, error) {
+func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Manifest, enable bool) (bool, error) {
 	if !enable {
 		tombstoned, err := h.cfg.Store.HasTombstone(manifest.Name)
 		if err != nil || tombstoned {
+			return false, err
+		}
+	}
+	if h.supervisedTasks(manifest.Name) {
+		if executable != h.tasks.Source.Executable || !sameManifest(manifest, h.tasks.Source.Manifest) {
+			return false, fmt.Errorf("unexpected Tasks source")
+		}
+		if err := h.verifySibling(ctx); err != nil {
 			return false, err
 		}
 	}
@@ -98,7 +107,7 @@ func (h *Host) ensureBundled(executable string, manifest Manifest, enable bool) 
 		return false, err
 	}
 	defer os.RemoveAll(staging)
-	opts := installOptions{bundled: true, enable: enable, sourcePath: filepath.Dir(executable)}
+	opts := installOptions{tasks: h.supervisedTasks(manifest.Name), bundled: true, enable: enable, sourcePath: filepath.Dir(executable)}
 	if _, err := h.install(staging, opts); err != nil {
 		return false, err
 	}
@@ -225,7 +234,7 @@ func copyBundledExecutable(source, destination string) error {
 // scrubbed), parses and validates the printed manifest as a bundled one, and
 // returns the modules that pass. A failing executable is logged and skipped;
 // a missing dir yields none.
-func DiscoverBundled(ctx context.Context, dir string, log *slog.Logger) []BundledModule {
+func DiscoverBundled(ctx context.Context, dir string, log *slog.Logger, skip ...string) []BundledModule {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -238,7 +247,7 @@ func DiscoverBundled(ctx context.Context, dir string, log *slog.Logger) []Bundle
 	}
 	var out []BundledModule
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), BundledModulePrefix) || !entry.Type().IsRegular() {
+		if slices.Contains(skip, entry.Name()) || !strings.HasPrefix(entry.Name(), BundledModulePrefix) || !entry.Type().IsRegular() {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -246,7 +255,7 @@ func DiscoverBundled(ctx context.Context, dir string, log *slog.Logger) []Bundle
 		if err != nil || info.Mode().Perm()&0o111 == 0 {
 			continue
 		}
-		m, err := readBundledManifest(ctx, path)
+		m, err := readBundledManifest(ctx, path, false)
 		if err != nil {
 			log.Warn("bundled module skipped", "executable", path, "err", err)
 			continue
@@ -258,7 +267,7 @@ func DiscoverBundled(ctx context.Context, dir string, log *slog.Logger) []Bundle
 
 // readBundledManifest runs `<path> manifest` and returns the validated
 // manifest it prints.
-func readBundledManifest(ctx context.Context, path string) (Manifest, error) {
+func readBundledManifest(ctx context.Context, path string, trusted bool) (Manifest, error) {
 	ctx, cancel := context.WithTimeout(ctx, bundledManifestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "manifest")
@@ -285,7 +294,7 @@ func readBundledManifest(ctx context.Context, path string) (Manifest, error) {
 	if err := m.Validate(); err != nil {
 		return Manifest{}, err
 	}
-	if err := CheckPermissions(m, true); err != nil {
+	if err := checkPermissions(m, true, trusted); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil

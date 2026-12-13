@@ -104,10 +104,10 @@ func (h *Host) rebuildMailKinds() {
 	}
 	kinds, owners, hooks := map[string]modproto.MailKind{}, map[string]string{}, map[string]string{}
 	for _, rec := range recs {
-		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
+		if !rec.Enabled || !h.hasModuleDeclaration(rec) {
 			continue
 		}
-		m, err := LoadManifest(h.packageDir(rec))
+		m, err := h.declaredManifest(rec)
 		if err != nil {
 			h.cfg.Log.Warn("module manifest unreadable", "plugin", rec.Name, "err", err)
 			continue
@@ -116,6 +116,9 @@ func (h *Host) rebuildMailKinds() {
 			if _, taken := kinds[k.Kind]; !taken {
 				kinds[k.Kind], owners[k.Kind] = k, rec.Name
 			}
+		}
+		if h.tasksUnavailable(rec.Name) {
+			continue
 		}
 		for _, hook := range oneProviderHooks(m) {
 			if _, taken := hooks[hook]; !taken {
