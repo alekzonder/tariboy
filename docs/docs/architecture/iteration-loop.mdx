@@ -1023,15 +1023,19 @@ active workers and reserves an idle name under the registry lock. It
 releases both locks before the restore transaction. The reservation lasts
 through file unpack and module import. Workers arriving during replacement
 wait outside the locks or exit on cancellation. Before acting, they check
-their original incarnation again. Start, Exec, Stop and Restart refuse a
-reserved name so the old tools server can finish outstanding requests.
+their original incarnation again. Start, Exec, Stop, Restart, Reprovision
+and shim control requests refuse a reserved name so the old tools server
+can finish outstanding requests. Reprovision checks before changing the
+agent's files or settings.
 
 The manager counts a launch from the first session check through the
 runner's return, terminal write, policy updates and deferred transcript
 close. It also covers the separate mail check that calls `mail.tidy`,
 adoption through handoff, recovery of an unreachable shim, and Stop
-through Kill and any Restart. The current iteration ID alone would miss
-work before launch and after the runner returns.
+through Kill and any Restart. A shim control request such as Kill counts
+from target lookup until the socket connects or the dial fails. The
+current iteration ID alone would miss work before launch and after the
+runner returns.
 
 A busy destination returns `400 restore_failed`. Wait for processing to
 finish, or stop the agent and wait for cleanup, then retry the same

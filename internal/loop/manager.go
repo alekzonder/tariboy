@@ -1574,6 +1574,11 @@ func (m *Manager) Reprovision(name, imageRef string) error {
 		return err
 	}
 	defer release()
+	// Check before swapping files or saving settings. The gate keeps a new
+	// restore from reserving this name until the swap and start are complete.
+	if _, err := m.runtimes.forStart(name); err != nil && !errors.Is(err, errIterationAdopting) {
+		return err
+	}
 	// The store lock, not a name lock: the swap replaces the agent's image
 	// tree, which pending activation of the same agent also writes, and it
 	// can move the agent between image names.
@@ -1657,6 +1662,13 @@ func (m *Manager) Resize(name string, cols, rows int) error {
 // socket path cannot be rebound to a replacement iteration between resolution
 // and connection.
 func (m *Manager) currentShimClient(name string) (*shim.Client, iterationTarget, error) {
+	// The engine can finish while we dial. Keep a forced restore from
+	// replacing the target until the connection is bound to the old shim.
+	release, restoring := m.runtimes.tryUse(name)
+	if restoring != nil {
+		return nil, iterationTarget{}, fmt.Errorf("agent %q is being restored", name)
+	}
+	defer release()
 	handoff := &m.runtimes.locksFor(name).handoff
 	handoff.RLock()
 	defer handoff.RUnlock()
