@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/migrate"
@@ -374,5 +376,73 @@ func TestAgentReferenceForcedRestore(t *testing.T) {
 	modules.importErr = map[string]error{"demo": errors.New("import failed")}
 	if err := restore(); err == nil || !strings.Contains(err.Error(), "import failed") || refs.Removing("clone") {
 		t.Fatalf("failed import: %v", err)
+	}
+}
+
+func TestRestoreRunningIterationIncarnation(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"restore first", "finish first"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			s, dir := seed(t)
+			as := agent.NewStore(s)
+			ag, err := as.Get("bot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := as.CreateIteration(agent.Iteration{ID: "bot-1", Agent: ag.Name, Trigger: "manual",
+				Status: agent.IterationRunning, StartedAt: store.FormatTime(clk())}); err != nil {
+				t.Fatal(err)
+			}
+			running, err := as.GetIteration(ag.Name, "bot-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := running
+			result.Status, result.EndedAt = agent.IterationDone, store.FormatTime(clk().Add(time.Minute))
+			var archive bytes.Buffer
+			if _, err := Build(&archive, s, dir, ag.Name, Options{}, clk); err != nil {
+				t.Fatal(err)
+			}
+			wakes := 0
+			as.SetEventHook(func() { wakes++ })
+			finish := func(want bool) {
+				t.Helper()
+				committed, err := as.FinalizeRunningIteration(result, agent.IterationEnd{FocusKey: "K", PreparedAt: clk()}, ag.ModuleView().Incarnation)
+				if err != nil || committed != want {
+					t.Errorf("finish committed = %v, %v, want %v", committed, err, want)
+				}
+			}
+			want := 0
+			if order == "finish first" {
+				finish(true)
+				want = 1
+			}
+			if _, err := Restore(&archive, s, dir, RestoreOptions{Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			id := readLocalIdentity(t, s, ag.Name)
+			if id.id == "" || id.id == ag.ModuleView().Incarnation {
+				t.Fatalf("restore did not assign a fresh identity: %+v", id)
+			}
+			checkRunning := func() {
+				t.Helper()
+				if got, err := as.GetIteration(ag.Name, running.ID); err != nil || !reflect.DeepEqual(got, running) {
+					t.Fatalf("restored iteration = %+v, %v, want %+v", got, err, running)
+				}
+			}
+			checkRunning()
+			finish(false)
+			var count int
+			var last int64
+			if err := s.DB.QueryRow(`SELECT count(*), coalesce(max(seq), 0) FROM module_events WHERE type=?`,
+				modproto.EventIterationFinished).Scan(&count, &last); err != nil {
+				t.Fatal(err)
+			}
+			if count != want || wakes != want || last > id.after {
+				t.Errorf("events = %d, wakes = %d, last = %d, want %d before boundary %d", count, wakes, last, want, id.after)
+			}
+			checkRunning()
+		})
 	}
 }

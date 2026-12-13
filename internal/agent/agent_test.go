@@ -661,6 +661,10 @@ func TestFinalizeRunningIterationOnlyFirstTerminalWriterCommits(t *testing.T) {
 	if err := st.Create(sampleAgent()); err != nil {
 		t.Fatal(err)
 	}
+	ag, err := st.Get("smoke")
+	if err != nil {
+		t.Fatal(err)
+	}
 	original := Iteration{ID: "race", Agent: "smoke", Trigger: "manual", Status: "running"}
 	if err := st.CreateIteration(original); err != nil {
 		t.Fatal(err)
@@ -671,7 +675,7 @@ func TestFinalizeRunningIterationOnlyFirstTerminalWriterCommits(t *testing.T) {
 	winner.Status = "harness_error"
 	winner.EndedAt = "2026-09-03T19:00:00Z"
 	winner.ExitCode = &winnerExit
-	committed, err := st.FinalizeRunningIteration(winner, IterationEnd{})
+	committed, err := st.FinalizeRunningIteration(winner, IterationEnd{}, ag.ModuleView().Incarnation)
 	if err != nil || !committed {
 		t.Fatalf("first finalize committed=%v err=%v, want true/nil", committed, err)
 	}
@@ -681,7 +685,7 @@ func TestFinalizeRunningIterationOnlyFirstTerminalWriterCommits(t *testing.T) {
 	loser.Status = "done"
 	loser.EndedAt = "2026-09-03T19:00:01Z"
 	loser.ExitCode, loser.CPUMs, loser.MemPeakKB = &loserExit, &loserCPU, &loserMem
-	committed, err = st.FinalizeRunningIteration(loser, IterationEnd{})
+	committed, err = st.FinalizeRunningIteration(loser, IterationEnd{}, ag.ModuleView().Incarnation)
 	if err != nil || committed {
 		t.Fatalf("second finalize committed=%v err=%v, want false/nil", committed, err)
 	}

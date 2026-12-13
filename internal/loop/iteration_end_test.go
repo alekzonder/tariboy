@@ -241,6 +241,7 @@ func TestIterationFinishedEventOfAManualCollision(t *testing.T) {
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
+	ag = persistedAgent(t, as, ag.Name)
 	e := NewEngine(ag, as, &blockingRunner{}, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 	if res := e.runOnce(context.Background(), "manual", ""); res != TickError {
 		t.Fatalf("runOnce = %q, want tick_error", res)
@@ -284,7 +285,8 @@ func TestIterationFinishedEventOfAManagerFinalization(t *testing.T) {
 					// The memory holds another iteration of the agent.
 					m.noteIterationGoal("smoke", "it-0", "OLD", at)
 				}
-				if err := path.run(m, l, agentdir.LiveIteration{Agent: "smoke", ID: "it-1", ShimSock: l.ShimSock()}); err != nil {
+				owner := persistedAgent(t, as, "smoke").ModuleView().Incarnation
+				if err := path.run(m, l, agentdir.LiveIteration{Agent: "smoke", ID: "it-1", ShimSock: l.ShimSock()}, owner); err != nil {
 					t.Fatal(err)
 				}
 				ev := finishedEvents(t, s)
@@ -304,5 +306,41 @@ func TestIterationFinishedEventOfAManagerFinalization(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestIterationOwnerCannotFinalizeAfterReplacement(t *testing.T) {
+	t.Parallel()
+	for _, path := range finalizePaths {
+		t.Run(path.name, func(t *testing.T) {
+			t.Parallel()
+			m, as, dir, s := newManager(t, &fakeRunner{})
+			ag := baseAgent()
+			if err := as.Create(ag); err != nil {
+				t.Fatal(err)
+			}
+			owner := persistedAgent(t, as, ag.Name).ModuleView().Incarnation
+			if err := as.Remove(ag.Name); err != nil {
+				t.Fatal(err)
+			}
+			if err := as.Create(ag); err != nil {
+				t.Fatal(err)
+			}
+			l := agentdir.New(dir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
+			li := agentdir.LiveIteration{Agent: ag.Name, ID: "it-1", ShimSock: l.ShimSock()}
+			if err := as.CreateIteration(agent.Iteration{ID: li.ID, Agent: ag.Name, Status: agent.IterationRunning}); err != nil {
+				t.Fatal(err)
+			}
+			m.noteIterationGoal(li.Agent, li.ID, "NEW", time.Now())
+			if err := path.run(m, l, li, owner); err != nil {
+				t.Fatal(err)
+			}
+			if it, err := as.GetIteration(li.Agent, li.ID); err != nil || it.Status != agent.IterationRunning {
+				t.Fatalf("replacement row = %+v, %v", it, err)
+			}
+			if key, ok := m.iterationTask(li.Agent, li.ID); !ok || key != "NEW" || len(finishedEvents(t, s)) != 0 {
+				t.Fatal("stale worker cleared focus or signaled completion")
+			}
+		})
 	}
 }

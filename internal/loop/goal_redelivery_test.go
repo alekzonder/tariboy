@@ -136,6 +136,7 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	taskService := tasks.NewService(g.st.DB, "customer", g.clock)
 	// The iteration end closes the Goal letter through the module API.
 	taskService.SetMailroom(core)
+	ag = persistedAgent(t, g.as, ag.Name)
 	g.engine = NewEngine(ag, g.as, &letterRunner{g: g, outcomes: outcomes}, slog.New(slog.NewTextHandler(io.Discard, nil)), g.clock)
 	g.engine.newTimer = g.timers.newTimer
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
