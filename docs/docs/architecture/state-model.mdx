@@ -302,18 +302,18 @@ core references or lose the wake after commit. Replaying a committed key
 returns the original result, even for a different request body, without
 another reservation, event or wake.
 
-The daemon still uses the shared database. To roll back PR 7.6.2b, stop
-the daemon and restart PR 7.6.2a (#399) on the same base. Both use the
-same 97 core migrations. The private rehearsal requires no production
-migration or restore.
+In the same tests, an ordinary restart reopens `tasks.db` with its
+queues, tasks, event cursors and pool identities intact. Task keys keep
+their values even when the suffix is all digits. If the database cannot
+be opened, startup fails without resetting it.
 
-At the future switch, one migration must seed the owner version and all
-distinct legacy members before rebuilding the member table without its
-agent foreign key. Keep the pool foreign key, uniqueness, positions and
-index. The core must protect those names even on a first boot without
-a module process. Disablement, a missing package, modules off and the
-ownerless data sweep must preserve references until the host confirms
-deletion of the owning workdir.
+When Tasks moves to a separate process, the operator will prepare an
+empty data directory before the first start of that version. Tasks
+will neither clear the directory nor transfer data from an earlier
+installation. Once the new installation has pool members, the core must
+retain their references while the module is disabled, missing or otherwise
+unavailable, including with `--modules=off`. Automatic cleanup must keep
+them until the host confirms removal of the module's working directory.
 
 ### Legacy script tables
 

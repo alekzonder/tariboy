@@ -1306,16 +1306,20 @@ Only the two-database tests run this path. Embedded Tasks still uses
 with `--modules=off`. A bind after the hook allows removal can still
 make that key reject deletion after shutdown has begun.
 
-The private service holds the SDK workdir lock from before opening
-`tasks.db` through close. The fixture verifies the installation pair
-before import and again before admission. Import records each member’s
-[incarnation](/docs/architecture/state-model#agent-lifetimes) from the
-frozen source projection before the first handover acknowledgement.
-Admission requires all local confirmations and core receipts. It checks
-the current private memberships and saved identities against the full
-agent projection, including disabled agents. A missing or mismatched
-identity blocks work. A sticky or manually selected holder must also
-match the operation’s captured identity inside the assignment transaction.
+The fixture takes the SDK workdir lock before opening `tasks.db` and
+holds it until the database closes. On first open, the SDK installs
+the private schema, including the pool member identity table and all eight
+triggers. The service creates the default `TASK` queue if absent. Tasks
+declares no `legacy_tables` and copies no task data from the core.
+
+On every start, the fixture verifies that the core and the private
+database belong to the same installation before Tasks can change core
+references. Tasks checks local memberships and saved
+[incarnations](/docs/architecture/state-model#agent-lifetimes) against
+the full agent projection, including disabled agents. Work and snapshots
+wait for successful reconciliation. A failed check blocks startup.
+A sticky or manually selected holder must also match the operation’s
+captured identity inside the assignment transaction.
 
 One cancellable lock serializes pool edits, reconciliation and the
 read-only removal hook. Tasks releases SQL connections before every
