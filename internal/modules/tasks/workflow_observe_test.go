@@ -815,3 +815,68 @@ func TestSupervisorDiscardsPreparationAfterDigestChange(t *testing.T) {
 		t.Fatal("stale claim, duplicate preparation, or inconsistent redaction")
 	}
 }
+
+// A run takes longer than the other source's interval, so there is always
+// another healthy source due by the time the slot opens again.
+type recurringSources struct {
+	*fakeSources
+	starts atomic.Int32
+}
+
+func (s *recurringSources) StartSourceRun(ctx context.Context, job tasks.SourceJob, at time.Time) (int64, error) {
+	id, err := s.fakeSources.StartSourceRun(ctx, job, at)
+	if err != nil {
+		return 0, err
+	}
+	s.starts.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.jobs {
+		s.jobs[i].Due = s.jobs[i].Key() != job.Key()
+	}
+	return id, nil
+}
+
+func TestSupervisorRecurringSourcesYieldToCheckRetry(t *testing.T) {
+	t.Parallel()
+	job := checkJob(1, "DEV-1", "scripts/pass.sh")
+	job.Run.RunAs, job.Holder = "agent", "worker"
+	h := newHarness(t, job)
+	a := sourceJob(h, "scripts/items.sh")
+	b := a
+	b.Queue = "NEXT"
+	sources := &recurringSources{fakeSources: newFakeSources(a, b)}
+	h.sup.Sources = sources
+	h.sup.Parallel = 1
+	now := time.Now()
+	h.sup.Clock = func() time.Time { return now.Add(time.Duration(sources.starts.Load()) * time.Minute) }
+	var calls atomic.Int32
+	h.sup.AgentRuntime = func(ctx context.Context, _ string) (string, []string, error) {
+		if calls.Add(1) == 1 {
+			return "", nil, context.DeadlineExceeded
+		}
+		if n := sources.starts.Load(); n != 2 {
+			t.Errorf("check retried after %d source starts, want both already waiting sources first", n)
+		}
+		env, err := h.sup.BaseEnv(ctx)
+		return h.base, env, err
+	}
+	h.start()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case id := <-sources.completed:
+			if id > 2 && calls.Load() < 2 {
+				t.Fatal("recurring source overtook an overdue retry")
+			}
+		case <-h.jobs.completed:
+			h.stop()
+			if h.jobs.completions[1].Verdict != tasks.VerdictPass || calls.Load() != 2 {
+				t.Fatal("check did not recover")
+			}
+			return
+		case <-deadline:
+			t.Fatal("check retry starved")
+		}
+	}
+}
