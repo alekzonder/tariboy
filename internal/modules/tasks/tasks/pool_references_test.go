@@ -27,7 +27,7 @@ func TestPoolReferenceInvalidInputs(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	ref := modproto.AgentReference{Name: "worker", Incarnation: id}
 	agent := modproto.AgentView{Name: ref.Name, Incarnation: id}
-	if err := NewService(nil, "", nil).InitPoolReferences(t.Context(), &referenceSource{}); err == nil {
+	if err := NewService(nil, "", nil).InitPoolReferences(t.Context(), &referenceSource{}, selectionOwnerCheck); err == nil {
 		t.Fatal("accepted absent agent source")
 	}
 	for name, views := range map[string][]modproto.AgentView{

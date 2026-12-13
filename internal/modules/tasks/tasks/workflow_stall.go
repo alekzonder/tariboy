@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -62,7 +63,7 @@ func (s *WorkflowEngine) pauseAtLimitTx(ctx context.Context, tx *sql.Tx, task *T
 // iteration that worked the task saw it, so they wake nobody afterwards.
 var staleNoticeKinds = []string{"task.goal", "task.assigned", "task.answered"}
 
-// closeIterationNoticesTx closes the notices about key to the agent that were
+// closeIterationNoticesTx closes notices about the Goal task to the agent that were
 // created up to the end of an iteration that ran with key as its Goal, and
 // drops such notifications not sent yet. A later wake comes from the Goal
 // reconciler only when the task still needs the agent. After a harness error
@@ -74,10 +75,23 @@ var staleNoticeKinds = []string{"task.goal", "task.assigned", "task.answered"}
 // fails, the transaction keeps the same close as an intent for the
 // notification worker, and the call's error is returned as closeErr; err is
 // a failure to record the intent or the rest of the transaction.
-func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd, key string) (closeErr, err error) {
+func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd) (closeErr, err error) {
 	req, err := IterationClose(end)
 	if err != nil || req.To == "" {
 		return nil, err
+	}
+	// A zero count says nothing about who owns unpublished notices.
+	view := end.Recipient
+	suppress := !end.HarnessError && view != nil && view.Name == strings.TrimSpace(end.Agent) && end.SourceSeq > view.EventAfter
+	var ownerErr error
+	if suppress && s.poolRefs != nil {
+		var captured context.Context
+		captured, ownerErr = CaptureGoalGeneration(ctx, s.read)
+		if ownerErr == nil {
+			ctx = captured
+		} else {
+			suppress = false
+		}
 	}
 	callCtx, cancel := MailContext(ctx)
 	_, callErr := s.mailroom().CloseMail(callCtx, req)
@@ -85,20 +99,38 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 	if callErr != nil {
 		closeErr = fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
 	}
-	// A zero count says nothing about who owns unpublished notices.
-	view := end.Recipient
-	suppress := !end.HarnessError && view != nil && view.Name == strings.TrimSpace(end.Agent) && end.SourceSeq > view.EventAfter
 	if callErr == nil && !suppress {
-		return nil, nil
+		return nil, ownerErr
 	}
+	err = s.commitIterationNotices(ctx, end, req, suppress, callErr != nil)
+	if err != nil && callErr != nil && suppress && s.poolRefs != nil {
+		// Suppression rolled back. Retain the sequenced close independently,
+		// and return the original failure so the event is retried.
+		err = errors.Join(err, s.commitIterationNotices(ctx, end, req, false, true))
+	}
+	return closeErr, errors.Join(ownerErr, err)
+}
+
+// Commit the close intent and suppression together before waking the publisher.
+func (s *WorkflowEngine) commitIterationNotices(ctx context.Context, end IterationEnd, req modproto.MailCloseRequest, suppress, queue bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return closeErr, err
+		return err
 	}
 	defer tx.Rollback()
-	if callErr != nil {
-		if err := enqueueMailCloseTx(ctx, tx, req, s.now()); err != nil {
-			return closeErr, err
+	if suppress && s.poolRefs != nil {
+		// A later config event can still be queued behind this finish.
+		// Only a confirmed superseded lifetime may skip suppression silently.
+		_, err = s.poolRefs.ownerRevision(ctx, tx, *end.Recipient)
+		if errors.Is(err, ErrGoalLifetimeChanged) {
+			suppress = false
+		} else if err != nil {
+			return err
+		}
+	}
+	if queue {
+		if err := s.enqueueIterationCloseTx(ctx, tx, req); err != nil {
+			return err
 		}
 	}
 	if suppress {
@@ -107,17 +139,34 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 			WHERE published_at = '' AND channel = ? AND message_type IN ('task.assigned', 'task.answered')
 			AND json_extract(data, '$.task_key') = ?
 			AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
-			modkit.FormatTime(s.clock()), req.To, key, modkit.FormatTime(end.FinishedAt)); err != nil {
-			return closeErr, err
+			modkit.FormatTime(s.clock()), req.To, req.Data["task_key"], modkit.FormatTime(end.FinishedAt)); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return closeErr, err
+		return err
 	}
-	if callErr != nil {
+	if queue {
 		s.signalOutbox()
 	}
-	return closeErr, nil
+	return nil
+}
+
+// A private retry of the same end must retain a pending close's backoff.
+// The serialized request includes the original source sequence.
+func (s *WorkflowEngine) enqueueIterationCloseTx(ctx context.Context, tx *sql.Tx, req modproto.MailCloseRequest) error {
+	if s.poolRefs == nil {
+		return enqueueMailCloseTx(ctx, tx, req, s.now())
+	}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at)
+		SELECT ?1,?2,?2 WHERE NOT EXISTS (SELECT 1 FROM task_mail_close_outbox WHERE request=?1)`, string(raw), now)
+	return err
 }
 
 // staleLettersLimit is the largest page of letters the core returns
@@ -307,6 +356,17 @@ func (s *Service) staleLetterIDs(ctx context.Context, recipient string, letters 
 	return ids, rows.Err()
 }
 
+// Only a remote failure with a durable intent is safe to advance past.
+type deferredIterationClose struct{ error }
+
+func (e deferredIterationClose) Unwrap() error { return e.error }
+
+// IterationCloseDeferred reports whether only the remote close remains pending.
+func IterationCloseDeferred(err error) bool {
+	_, ok := err.(deferredIterationClose)
+	return ok
+}
+
 // RecordIterationEnd closes the agent's notices about its Goal task that the
 // iteration already covered. It counts the iteration as idle for that task when the
 // agent is the holder of a pool status it already held when the iteration
@@ -319,15 +379,24 @@ func (s *WorkflowEngine) RecordIterationEnd(ctx context.Context, end IterationEn
 	}
 	// A failed close of the notices is left to its intent: the iteration
 	// still counts, and the close error is returned with the result.
-	closeErr, err := s.closeIterationNoticesTx(ctx, end, key)
-	if err != nil {
-		return errors.Join(closeErr, err)
+	closeErr, err := s.closeIterationNoticesTx(ctx, end)
+	if s.poolRefs == nil {
+		if err != nil {
+			return errors.Join(closeErr, err)
+		}
+		if end.HarnessError {
+			return closeErr
+		}
+		return errors.Join(closeErr, s.countIdleIteration(ctx, end, key))
 	}
-	if end.HarnessError {
-		// A harness that did no work left none undone: not an idle iteration.
-		return closeErr
+	// A failed private owner check holds progress but never loses accounting.
+	if !end.HarnessError {
+		err = errors.Join(err, s.countIdleIteration(ctx, end, key))
 	}
-	return errors.Join(closeErr, s.countIdleIteration(ctx, end, key))
+	if err == nil && closeErr != nil {
+		return deferredIterationClose{closeErr}
+	}
+	return errors.Join(closeErr, err)
 }
 
 // countIdleIteration counts an iteration that ended without a transition
@@ -518,6 +587,15 @@ func (s *WorkflowEngine) CheckHolders(ctx context.Context, now time.Time) (int, 
 			break
 		}
 		ok, err := s.checkHolder(ctx, snap, id, now)
+		if errors.Is(err, errWorkflowGoalChanged) {
+			fresh, loadErr := s.snapshot(snap.ownerGeneration.Bind(ctx))
+			if loadErr != nil {
+				err = loadErr
+			} else {
+				snap = fresh
+				ok, err = s.checkHolder(ctx, snap, id, now)
+			}
+		}
 		if err != nil {
 			if ctx.Err() == nil && s.firstHolderFailure(id, err) {
 				s.logger().Warn("check workflow holder", "task_id", id, "err", err)
@@ -662,7 +740,7 @@ func (s *WorkflowEngine) checkHolder(ctx context.Context, snap AgentSnapshot, id
 	pool := poolKey{Queue: task.Queue, Name: status.Owner.Pool}
 	cause, err := s.holderUnavailableCauseTx(ctx, tx, snap, pool, name)
 	if err != nil {
-		return false, err
+		return false, rollbackGoalChange(ctx, tx, err)
 	}
 	const setSince = `UPDATE task_workflow_holders SET unavailable_since = ? WHERE task_id = ? AND pool = ?`
 	if cause == "" {

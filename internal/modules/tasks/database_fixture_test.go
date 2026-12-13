@@ -37,6 +37,8 @@ func (h *privateFixture) populate() RuntimeConfig {
 		t.Fatal(err)
 	}
 	h.seed("INSERT INTO agents(name,image_ref,enabled) VALUES ('worker','bare',0)")
+	h.privateExec("INSERT INTO goal_owners VALUES ('worker',?,0,0,23,'iteration-93')", h.identity("worker"))
+	h.privateExec("UPDATE goal_owner_epoch SET generation=17")
 	h.privateExec("INSERT INTO pool_member_identities VALUES('worker',?)", h.identity("worker"))
 	h.privateExec(`
 	INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('FIX','Fixture','then','now'),('TASK','Existing','then','now');
@@ -155,6 +157,8 @@ func TestPrivateWorkflowRestart(t *testing.T) {
 		checkSchemaRows(t, h.db.reader, "SELECT task_key FROM tasks ORDER BY id", "FIX-abcd", "FIX-2345")
 		checkSchemaRows(t, h.db.reader, "SELECT old_key FROM task_key_aliases")
 		checkSchemaRows(t, h.db.reader, "SELECT seq FROM task_event_cursor WHERE name='customer'", "9007199254740993")
+		checkSchemaRows(t, h.db.reader, "SELECT incarnation||':'||completion_seq||':'||completion_id FROM goal_owners", h.identity("worker")+":23:iteration-93")
+		checkSchemaRows(t, h.db.reader, "SELECT generation FROM goal_owner_epoch", "17")
 		h.adopt(rt)
 	}
 	h.checkMailReplay()

@@ -114,11 +114,8 @@ func (s *WorkflowEngine) pickStateHolderTx(ctx context.Context, tx *sql.Tx, snap
 		return err
 	}
 	sticky := manifest.Definition.StatusStickyHolder(state.Status)
-	pick, err := pickHolderTx(ctx, tx, snap, task, state.Pool, sticky, nil)
+	pick, err := s.pickHolderTx(ctx, tx, snap, task, state.Pool, sticky, nil)
 	if err != nil || pick.Agent == "" {
-		return err
-	}
-	if err := s.checkPoolIdentityTx(ctx, tx, snap, pick.Agent); err != nil {
 		return err
 	}
 	if err := s.recordHolderTx(ctx, tx, task, state.Pool, pick.Agent); err != nil {

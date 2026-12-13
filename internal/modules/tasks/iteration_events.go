@@ -65,6 +65,7 @@ type EventCursor interface {
 // after a restart; recording the same end twice counts one idle iteration
 // (tasks.RecordIterationEnd).
 type IterationEvents struct {
+	goals  *GoalStore
 	Core   modkit.Core
 	Cursor EventCursor
 	// End records one iteration's end (tasks.Service.RecordIterationEnd).
@@ -109,7 +110,8 @@ type IterationEvents struct {
 }
 
 // Drain applies every event in the log after the cursor and returns after an
-// empty read. It returns the error of a read; an error of End is logged.
+// empty read. Read failures and private recording failures hold progress.
+// An error from End in shared mode is logged.
 // An expired cursor is returned as the read's error: Run resyncs it.
 //
 // The preparation and application run in a goroutine under the reader's
@@ -345,17 +347,20 @@ type preparedEvent struct {
 // applyEvent prepares e before the lock, then applies it under the lock:
 // stale prepared work is discarded and reprepared when the generation
 // advanced meanwhile, and an already-applied event is skipped by cursor.
-// It returns an error only when ctx ended (inside End or while waiting for
-// the lock) or, for agent.config_changed, when preparation or completion
-// failed -- in every such case the cursor and generation do not advance.
+// Cancellation, private recording errors and failed configuration work
+// hold the cursor and generation for retry.
 func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) error {
 	for {
 		generation := p.generation.Load()
+		eventCtx, err := p.goals.captureOwner(ctx)
+		if err != nil {
+			return err
+		}
 		var prepared preparedEvent
 		if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
-			prepared.recipient, prepared.complete, prepared.err = p.PrepareEnd(ctx, e)
+			prepared.recipient, prepared.complete, prepared.err = p.PrepareEnd(eventCtx, e)
 		} else {
-			prepared.complete, prepared.err = p.prepareEvent(ctx, e, generation)
+			prepared.complete, prepared.err = p.prepareEvent(eventCtx, e, generation)
 		}
 		if err := p.acquire(ctx); err != nil {
 			return err
@@ -368,7 +373,7 @@ func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) erro
 			p.release()
 			continue
 		}
-		err := p.applyPreparedLocked(ctx, e, prepared)
+		err = p.applyPreparedLocked(eventCtx, e, prepared)
 		p.release()
 		return err
 	}
@@ -390,6 +395,9 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 		}
 		end.Recipient = prepared.recipient
 		if err := p.recordEnd(ctx, end); err != nil {
+			if p.goals != nil && p.goals.private && p.Completed != nil {
+				p.Completed(end.Agent, end.IterationID)
+			}
 			return err
 		}
 		p.logCompletionError(e, prepareErr, complete)
@@ -460,7 +468,7 @@ func (p *IterationEvents) saveLocked(seq int64) error {
 // recordEnd runs End and logs its error as the loop did: Debug when only the
 // mail could not be reached (a close left to its intent, which the tasks
 // worker runs once the core serves), Warn otherwise. It returns an error
-// only when ctx ended.
+// when ctx ended or a private operation needs retry.
 func (p *IterationEvents) recordEnd(ctx context.Context, end tasks.IterationEnd) error {
 	if p.End == nil {
 		return nil
@@ -478,6 +486,9 @@ func (p *IterationEvents) recordEnd(ctx context.Context, end tasks.IterationEnd)
 	}
 	p.logger().Log(context.Background(), level, "record iteration end",
 		"agent", end.Agent, "id", end.IterationID, "goal", end.GoalTaskKey, "err", err)
+	if p.goals != nil && p.goals.private && !tasks.IterationCloseDeferred(err) {
+		return err
+	}
 	return nil
 }
 

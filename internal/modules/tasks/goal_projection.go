@@ -81,6 +81,10 @@ func validProjectionView(view modproto.AgentView) bool {
 // or a configuration change after this read must conflict with the PUT.
 func (w *ProjectionWorker) Sync(ctx context.Context, agent string) error {
 	w.init()
+	ctx, err := w.Store.captureOwner(ctx)
+	if err != nil {
+		return err
+	}
 	view, err := w.Agents.Agent(ctx, agent)
 	if err != nil {
 		return err
@@ -99,7 +103,7 @@ func (w *ProjectionWorker) Sync(ctx context.Context, agent string) error {
 // syncCaptured reads the latest owned pair after the drain, retaining both
 // guards from the original view. Only a separate retry may read a new view.
 func (w *ProjectionWorker) syncCaptured(ctx context.Context, view modproto.AgentView) error {
-	state, _, err := readGoalState(ctx, w.Store.read, view)
+	state, err := w.Store.goalState(ctx, view)
 	if err != nil {
 		return err
 	}
@@ -107,13 +111,20 @@ func (w *ProjectionWorker) syncCaptured(ctx context.Context, view modproto.Agent
 		Value: state.CurrentTaskKey, LastDeliveryAt: state.LastDeliveryAt,
 		GoalConfigRevision: view.GoalConfigRevision, Incarnation: view.Incarnation,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return w.Store.recheckOwner(ctx, view)
 }
 
 // SyncAll captures every view before the barrier, lazily seeds rows missing
 // from old archives, then projects only with those captured views/revisions.
 func (w *ProjectionWorker) SyncAll(ctx context.Context) error {
 	w.init()
+	ctx, err := w.Store.captureOwner(ctx)
+	if err != nil {
+		return err
+	}
 	views, err := w.Agents.Agents(ctx)
 	if err != nil {
 		return err

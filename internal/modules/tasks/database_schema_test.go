@@ -56,7 +56,7 @@ func TestDatabaseSchema(t *testing.T) {
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE name GLOB 'handover_*'")
 	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "pool_member_identities")
+	names = append(names, "pool_member_identities", "goal_owners", "goal_owner_epoch")
 	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,
@@ -92,6 +92,10 @@ func TestDatabaseSchema(t *testing.T) {
 	checkSchemaRows(t, db.reader, indexes, schemaRows(t, core, indexes)...)
 	checkTaskForeignKeys(t, core, db.reader)
 	for _, table := range names {
+		if table == "goal_owner_epoch" {
+			checkSchemaRows(t, db.reader, "SELECT json_array(singleton,generation) FROM goal_owner_epoch", "[1,0]")
+			continue
+		}
 		if table == "task_legacy_keys_migrated" {
 			checkSchemaRows(t, db.reader, "SELECT id FROM task_legacy_keys_migrated", "1")
 			continue
@@ -136,4 +140,38 @@ func TestDatabaseSchemaPoolIdentity(t *testing.T) {
 	if _, err := db.writer.Exec(insert, valid); err == nil {
 		t.Fatal("accepted duplicate member identity")
 	}
+}
+
+func TestDatabaseSchemaGoalOwners(t *testing.T) {
+	t.Parallel()
+	db := openTestDatabase(t, privateDatabaseDir(t))
+	checkSchemaRows(t, db.reader, `SELECT name FROM pragma_table_list WHERE name GLOB 'goal_*' AND strict ORDER BY name`, "goal_owner_epoch", "goal_owners")
+	const insert = "INSERT INTO goal_owners(agent,incarnation,event_after,applied_revision) VALUES ('worker',?,0,1)"
+	const id = "0123456789abcdef0123456789abcdef"
+	for _, bad := range []any{nil, "", id[:31], id + "a", strings.ToUpper(id), id + "\x00", id[:31] + "g", []byte(id)} {
+		if _, err := db.writer.Exec(insert, bad); err == nil {
+			t.Fatalf("accepted invalid identity %q", bad)
+		}
+	}
+	if _, err := db.writer.Exec(insert, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"UPDATE goal_owner_epoch SET singleton=2",
+		"UPDATE goal_owner_epoch SET generation=-1",
+		"UPDATE goal_owners SET event_after=-1",
+		"UPDATE goal_owners SET applied_revision=-1",
+		"UPDATE goal_owners SET completion_seq=-1,completion_id='i'",
+		"UPDATE goal_owners SET completion_seq=1",
+		"UPDATE goal_owners SET completion_id='i'",
+		"UPDATE goal_owners SET completion_id=NULL",
+		"INSERT INTO goal_owners SELECT 'other',incarnation,0,0,0,'' FROM goal_owners",
+		"INSERT INTO goal_owners SELECT agent,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',0,0,0,'' FROM goal_owners",
+	} {
+		if _, err := db.writer.Exec(stmt); err == nil {
+			t.Errorf("accepted %s", stmt)
+		}
+	}
+	checkSchemaRows(t, db.reader, "SELECT completion_seq||completion_id FROM goal_owners", "0")
+	checkSchemaRows(t, db.reader, "SELECT agent FROM task_agent_goals")
 }

@@ -18,6 +18,7 @@ import (
 
 type database struct {
 	writer, reader *sql.DB
+	goals          *GoalStore
 	path           string
 	file           os.FileInfo
 
@@ -53,7 +54,11 @@ func openDatabaseWithMigrations(workdir string, migrations fs.FS) (*database, er
 		return nil, errors.Join(fmt.Errorf("open tasks reader: %w", err), writer.Close())
 	}
 	reader.SetMaxOpenConns(4)
-	db := &database{writer: writer, reader: reader, path: path, file: file}
+	goals, err := NewPrivateGoalStore(writer, reader)
+	if err != nil {
+		return nil, errors.Join(err, reader.Close(), writer.Close())
+	}
+	db := &database{writer: writer, reader: reader, path: path, file: file, goals: goals}
 	if err := reader.Ping(); err != nil {
 		return nil, errors.Join(fmt.Errorf("connect tasks reader: %w", err), db.Close())
 	}

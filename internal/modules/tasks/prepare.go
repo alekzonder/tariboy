@@ -84,6 +84,11 @@ type prepared struct {
 
 // Prepare answers iteration.prepare for req.Agent.
 func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, error) {
+	store, _ := p.Goals.(*GoalStore)
+	ctx, err := store.captureOwner(ctx)
+	if err != nil {
+		return modproto.IterationPrepareResponse{}, err
+	}
 	if !req.DryRun {
 		p.drain(ctx)
 	}
@@ -93,13 +98,15 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 	}
 	var labels modproto.IterationLabels
 	if !req.DryRun {
-		p.chooseTask(ctx, req, &in)
+		if err := p.chooseTask(ctx, req, &in); err != nil {
+			return modproto.IterationPrepareResponse{}, err
+		}
 		if labels, err = p.labels(ctx, req.Agent, in); err != nil {
 			return modproto.IterationPrepareResponse{}, err
 		}
 	}
 	mode := iterationModeFor(in.goal, in.hasGoal)
-	return modproto.IterationPrepareResponse{
+	out := modproto.IterationPrepareResponse{
 		Focus:          modproto.IterationFocus{Key: in.key, Mode: mode},
 		LettersByFocus: in.lettersByFocus,
 		Labels:         labels,
@@ -107,7 +114,12 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 			modproto.SlotMode: iterationModeText[mode],
 			modproto.SlotGoal: goalSlot(p.goalText(ctx, req, in)),
 		},
-	}, nil
+	}
+	// Letter cleanup, attribution and prompt construction can outlive a replacement.
+	if err := store.recheckOwner(ctx, req.AgentConfig); err != nil {
+		return modproto.IterationPrepareResponse{}, err
+	}
+	return out, nil
 }
 
 // Tidy answers mail.tidy: it applies the pending iteration events, then
@@ -196,37 +208,41 @@ func (p *Preparer) readGoal(ctx context.Context, req modproto.IterationPrepareRe
 // about that task. Stale notices are closed first and do not count. When the
 // core could not read the letters, the Goal stays and every letter is
 // rendered.
-func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepareRequest, in *prepared) {
+func (p *Preparer) chooseTask(ctx context.Context, req modproto.IterationPrepareRequest, in *prepared) error {
 	if !req.LettersKnown {
 		// The stale notices are closed whether or not the core could read
 		// the letters, so the module reads them itself here.
 		if _, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent); err != nil {
 			p.logStaleClose(req.Agent, err)
 		}
-		return
+		return nil
 	}
 	in.lettersByFocus = true
 	key := chooseIterationTask(in.key, in.hasGoal, p.letterKeys(ctx, req.Agent, req.Letters))
 	if key == in.key {
-		return
+		return nil
 	}
 	in.key, in.goal, in.hasGoal = key, tasks.Task{}, false
 	if key == "" {
-		return
+		return nil
 	}
 	view, viewOK := agentViewFor(req)
 	if !viewOK {
 		p.log().Warn("read letter task as a goal", "agent", req.Agent, "task", key, "err", sql.ErrNoRows)
 		in.goal, in.hasGoal = tasks.Task{}, false
 		in.letterTaskOnly = true
-		return
+		return nil
 	}
 	task, ok, err := p.Goals.Candidate(ctx, view, key, req.At)
 	if err != nil {
+		if tasks.CapturedGoalGeneration(ctx) != nil {
+			return err
+		}
 		p.log().Warn("read letter task as a goal", "agent", req.Agent, "task", key, "err", err)
 	}
 	in.goal, in.hasGoal = task, ok && err == nil
 	in.letterTaskOnly = !in.hasGoal
+	return nil
 }
 
 // letterKeys closes the stale notices among letters through the core and
