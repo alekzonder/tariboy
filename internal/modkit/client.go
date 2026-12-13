@@ -218,7 +218,11 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 		return decodeCoreError(resp)
 	}
 	if path == "agents" || path == "groups" {
-		return decodeProjectionReply(json.NewDecoder(resp.Body), out)
+		// A partial list cannot establish that an agent is absent.
+		if path == "agents" && resp.StatusCode != http.StatusOK {
+			return errors.New("incomplete agent registry")
+		}
+		return decodeProjectionReply(json.NewDecoder(resp.Body), path, out)
 	}
 	var env struct {
 		Result json.RawMessage `json:"result"`
@@ -345,23 +349,30 @@ func goalConflict(resp *http.Response, req modproto.MailSendRequest) error {
 	return ce
 }
 
-// The core sends a larger Letter than the SDK reads. Accept its additive
-// fields but reject duplicate keys and case aliases of confirmation fields.
+// Accept additive fields but reject duplicate keys and case aliases of
+// identity fields before encoding/json can merge or overwrite them.
+func unambiguousReplyObject(dec *json.Decoder, exact ...string) bool {
+	value, valid := handoverValue(dec, 0)
+	fields, ok := value.(map[string]any)
+	if !valid || !ok {
+		return false
+	}
+	for key := range fields {
+		for _, name := range exact {
+			if key != name && strings.EqualFold(key, name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func goalReplyLetter(raw json.RawMessage) (modproto.Letter, bool) {
 	var l modproto.Letter
 	dec := json.NewDecoder(&handoverText{r: bufio.NewReader(bytes.NewReader(raw))})
 	dec.UseNumber()
-	value, valid := handoverValue(dec, 0)
-	fields, ok := value.(map[string]any)
-	if !valid || !ok || json.Unmarshal(raw, &l) != nil {
+	if !unambiguousReplyObject(dec, "id", "from", "to", "kind", "dead_at", "dead_reason") || json.Unmarshal(raw, &l) != nil {
 		return l, false
-	}
-	for key := range fields {
-		for _, name := range []string{"id", "from", "to", "kind", "dead_at", "dead_reason"} {
-			if key != name && strings.EqualFold(key, name) {
-				return l, false
-			}
-		}
 	}
 	return l, true
 }
@@ -436,8 +447,8 @@ func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]mo
 }
 
 // A second result could overwrite a populated list with [] and authorize cleanup.
-// Read the envelope keys individually, keeping ordinary typed decoding for rows.
-func decodeProjectionReply(dec *json.Decoder, out any) error {
+// Check the envelope and agent identities before typed decoding.
+func decodeProjectionReply(dec *json.Decoder, path string, out any) error {
 	invalid := errors.New("invalid projection reply")
 	var ok, result json.RawMessage
 	if err := decodeReplyFields(dec, invalid, map[string]any{"ok": &ok, "result": &result}); err != nil {
@@ -445,6 +456,18 @@ func decodeProjectionReply(dec *json.Decoder, out any) error {
 	}
 	if string(ok) != "true" {
 		return invalid
+	}
+	if path == "agents" {
+		rows := json.NewDecoder(bytes.NewReader(result))
+		rows.UseNumber()
+		if start, err := rows.Token(); err != nil || start != json.Delim('[') {
+			return invalid
+		}
+		for rows.More() {
+			if !unambiguousReplyObject(rows, "name", "incarnation", "event_after") {
+				return invalid
+			}
+		}
 	}
 	return json.Unmarshal(result, out)
 }

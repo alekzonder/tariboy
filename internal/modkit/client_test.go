@@ -214,6 +214,27 @@ func TestClientProjectionLists(t *testing.T) {
 	}
 }
 
+func TestClientProjectionListAgentIdentity(t *testing.T) {
+	t.Parallel()
+	for _, fields := range []string{
+		`"Name":"worker"`,
+		`"name":"worker","na\u006de":"other"`,
+		`"name":"worker","NAME":"other"`,
+		`"name":"worker","incarnation":"old","incarnation":"new"`,
+		`"name":"worker","Incarnation":"new"`,
+		`"name":"worker","event_after":42,"Event_After":0`,
+	} {
+		t.Run(fields, func(t *testing.T) {
+			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"ok":true,"result":[{`+fields+`}]}`)
+			}))
+			if got, err := NewClient(sock, "t").Agents(t.Context()); err == nil || got != nil {
+				t.Fatalf("ambiguous agent identity accepted: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestClientProjectionListExtraFields(t *testing.T) {
 	t.Parallel()
 	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
