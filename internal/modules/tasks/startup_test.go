@@ -123,7 +123,7 @@ func TestPrivateStartupInstallation(t *testing.T) {
 	holdPrivateLock(t, dir)
 	open := func(id string) *database {
 		t.Helper()
-		db, err := openInstallation(ctx, dir, id, core)
+		db, err := NewProcess(RuntimeConfig{}, id).openInstallation(ctx, dir, core)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestPrivateStartupInstallation(t *testing.T) {
 	}
 	refuse := func(id string) {
 		t.Helper()
-		if db, err := openInstallation(ctx, dir, id, core); err == nil {
+		if db, err := NewProcess(RuntimeConfig{}, id).openInstallation(ctx, dir, core); err == nil {
 			db.Close()
 			t.Fatal("accepted uncertain database")
 		}
@@ -192,6 +192,57 @@ func TestPrivateStartupInstallation(t *testing.T) {
 	}
 	tr.checkEdits(4, "confirm")
 	checkSchemaRows(t, h.core.Reader(), "SELECT agent FROM module_agent_references", "worker")
+}
+
+// A stop racing the SDK start callback may only touch a verified, existing
+// installation after activation. No core client is available for this path.
+func TestPrivateStartupStopDuringOpen(t *testing.T) {
+	// Sequential because the SDK lock fixture starts a module server.
+	dir := privateDatabaseDir(t)
+	holdPrivateLock(t, dir)
+	cfg := startupConfig(t)
+	stop := func(activated bool, reason string) error {
+		t.Helper()
+		p := NewProcess(cfg, "id")
+		if activated {
+			if _, err := p.status(t.Context(), taskproto.StartupStatusRequest{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := json.Marshal(modproto.StopRequest{Reason: reason})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.stop(t.Context(), data); err != nil {
+			t.Fatal(err)
+		}
+		return p.Start(t.Context(), modkit.Env{Workdir: dir})
+	}
+	if err := stop(true, modproto.StopReasonStop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tasks.db")); !os.IsNotExist(err) {
+		t.Fatal("created database during stop")
+	}
+	db := openTestDatabase(t, dir)
+	if _, err := db.writer.Exec("INSERT INTO installation VALUES(1,'other')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(false, modproto.StopReasonStop); err != nil {
+		t.Fatalf("read installation before activation: %v", err)
+	}
+	if err := stop(true, modproto.StopReasonHandoff); err != nil {
+		t.Fatalf("read installation during handoff: %v", err)
+	}
+	if err := stop(true, modproto.StopReasonDisable); err == nil || !strings.Contains(err.Error(), "installation mismatch") {
+		t.Fatalf("did not verify installation on disable: %v", err)
+	}
+	db = openTestDatabase(t, dir)
+	checkSchemaRows(t, db.reader, "SELECT id FROM installation", "other")
+	checkSchemaRows(t, db.reader, "SELECT prefix FROM task_queues")
 }
 
 // Sequential because the private fixture owns its environment.

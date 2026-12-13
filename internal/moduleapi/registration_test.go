@@ -116,7 +116,11 @@ func TestRegistrationBounds(t *testing.T) {
 	put("mail/addresses", modproto.MailAddressesRequest{Addresses: addresses}, 400)
 	put("ai/limits", modproto.AILimitsRequest{Limits: limits[:10000]}, 200)
 	put("ai/limits", modproto.AILimitsRequest{Limits: limits}, 400)
-	for _, values := range [][]string{{""}, {strings.Repeat("a", 129)}, make([]string, 100001)} {
+	tooMany := make([]string, 100001)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("T-%d", i)
+	}
+	for _, values := range [][]string{{""}, {strings.Repeat("a", 129)}, tooMany} {
 		put("ai/limits", modproto.AILimitsRequest{Limits: []modproto.AILimit{limit("task", 1, values...)}}, 400)
 	}
 	var n int

@@ -22,8 +22,10 @@ type RuntimeConfig struct {
 	Hooks                  RuntimeHooks
 }
 
-// RuntimeHooks are optional test callbacks for the embedded worker lifecycle.
+// RuntimeHooks are optional test callbacks for startup and the worker lifecycle.
 type RuntimeHooks struct {
+	BeforeInstallationCheck  func(context.Context)
+	BeforeDefaultQueue       func(context.Context)
 	BeforeLimitsSync         func(context.Context)
 	BeforeDrain              func(context.Context) error
 	BeforeIterationCompleted func(agent, iterationID string)

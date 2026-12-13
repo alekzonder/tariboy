@@ -122,11 +122,11 @@ func (p *Process) Start(parent context.Context, env modkit.Env) (result error) {
 	stopped := p.reason != ""
 	p.mu.Unlock()
 	if stopped {
-		return nil
+		return p.stopDuringOpen(env.Workdir)
 	}
 	select {
 	case <-ctx.Done():
-		return nil
+		return p.stopDuringOpen(env.Workdir)
 	case <-p.activated:
 	}
 	if err := p.cfg.validateRoots(); err != nil {
@@ -136,10 +136,10 @@ func (p *Process) Start(parent context.Context, env modkit.Env) (result error) {
 	if !ok || core == nil {
 		return modkit.ErrCoreNotReady
 	}
-	db, err := openInstallation(ctx, env.Workdir, p.installation, core)
+	db, err := p.openInstallation(ctx, env.Workdir, core)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil
+			return p.stopDuringOpen(env.Workdir)
 		}
 		return fmt.Errorf("open private Tasks: %w", err)
 	}
@@ -163,6 +163,40 @@ func (p *Process) Start(parent context.Context, env modkit.Env) (result error) {
 		workers.Wait()
 	}
 	return nil
+}
+
+// A stop can cancel either installation read before the runtime exists.
+// Keep the SDK lock and leave enough of StopGrace for worker shutdown.
+func (p *Process) stopDuringOpen(workdir string) error {
+	select {
+	case <-p.activated:
+	default:
+		return nil
+	}
+	if p.stopReason() == modproto.StopReasonHandoff {
+		return nil
+	}
+	if err := p.cfg.validateRoots(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	db, err := p.openStoppingInstallation(ctx, workdir)
+	if err != nil || db == nil {
+		return err
+	}
+	p.stopRecorders(tasks.NewService(db, p.cfg.CustomerLogin, time.Now))
+	return db.Close()
+}
+
+// Until the normal worker takes over, only enumerate prior recorders.
+// The shutdown pass has its own grace and cannot claim new work.
+func (p *Process) stopRecorders(svc *tasks.Service) {
+	if p.stopReason() == modproto.StopReasonHandoff {
+		return
+	}
+	w := (&Supervisor{Jobs: svc, Sources: svc, BaseDir: p.cfg.BaseDir, Log: p.cfg.Log}).newWorker()
+	w.shutdown(context.Background())
 }
 
 // First-attempt completion lets the daemon start the proxy even if a
@@ -214,7 +248,11 @@ func (p *Process) recoverRuntime(ctx context.Context, db *database, client *modk
 	cfg := p.cfg
 	cfg.DB, cfg.Read, cfg.StopReason = db.writer, db.reader, p.stopReason
 	svc := tasks.NewService(db.writer, cfg.CustomerLogin, time.Now)
+	if before := cfg.Hooks.BeforeDefaultQueue; before != nil {
+		before(ctx)
+	}
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {
+		p.stopRecorders(svc)
 		return nil, fmt.Errorf("seed default queue: %w", err)
 	}
 	verify := func(ctx context.Context) error {
@@ -224,12 +262,7 @@ func (p *Process) recoverRuntime(ctx context.Context, db *database, client *modk
 		return verifyInstallation(ctx, db.reader, p.installation)
 	}
 	if err := db.preparePoolReferences(ctx, svc, core, verify); err != nil {
-		// Stop/disable can arrive before recovery observed any jobs. The
-		// shutdown pass enumerates prior recorders without claiming new work.
-		if p.stopReason() != modproto.StopReasonHandoff {
-			w := (&Supervisor{Jobs: svc, Sources: svc, BaseDir: cfg.BaseDir, Log: cfg.Log}).newWorker()
-			w.shutdown(ctx)
-		}
+		p.stopRecorders(svc)
 		return nil, err
 	}
 	r := composeRuntime(cfg, svc, db.goals)

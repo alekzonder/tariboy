@@ -27,10 +27,13 @@ func main() {
 	probe(context.Background(), "probe")
 	var recovery sync.Once
 	p := tasksmodule.NewProcess(tasksmodule.RuntimeConfig{
-		Hooks: tasksmodule.RuntimeHooks{BeforeDrain: func(ctx context.Context) error {
-			recovery.Do(func() { probe(ctx, "recovery") })
-			return ctx.Err()
-		}},
+		Hooks: tasksmodule.RuntimeHooks{
+			BeforeInstallationCheck: func(ctx context.Context) { probe(ctx, "verify") },
+			BeforeDefaultQueue:      func(ctx context.Context) { probe(ctx, "seed") },
+			BeforeDrain: func(ctx context.Context) error {
+				recovery.Do(func() { probe(ctx, "recovery") })
+				return ctx.Err()
+			}},
 		Version: version.Version, CustomerLogin: os.Getenv("TARIBOY_TASKS_CUSTOMER_LOGIN"),
 		BaseDir: os.Getenv("TARIBOY_TASKS_BASE_DIR"), WorkflowsDir: os.Getenv("TARIBOY_TASKS_WORKFLOWS_DIR"),
 	}, os.Getenv("TARIBOY_TASKS_INSTALLATION_ID"))
