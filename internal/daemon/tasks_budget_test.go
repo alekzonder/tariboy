@@ -1,9 +1,9 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,15 +18,27 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/aiproxy"
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
-	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
+
+// These tests run sequentially because each daemon and child get their own
+// environment, including on a restart over the same base directory.
+func workerOptions(t *testing.T, base string, opts Options) Options {
+	t.Helper()
+	if opts.runtimeDir == "" {
+		opts.runtimeDir = testutil.ShortDir(t)
+	}
+	t.Setenv("HOME", testutil.ShortDir(t))
+	t.Setenv("TARIBOY_BASE_DIR", base)
+	t.Setenv("TARIBOY_RUNTIME_DIR", opts.runtimeDir)
+	opts.BaseDir, opts.Onboarding = base, "off"
+	return opts
+}
 
 // budgetDaemon is an isolated daemon whose AI proxy the test calls in
 // process, with leases it mints itself.
@@ -67,7 +79,7 @@ func startBudgetDaemon(t *testing.T, base string, opts Options) *budgetDaemon {
 	t.Helper()
 	var px atomic.Pointer[aiproxy.Proxy]
 	opts.onProxy = func(p *aiproxy.Proxy) { px.Store(p) }
-	d := startModuleDaemon(t, base, "", opts)
+	d := startTasksDaemon(t, base, workerOptions(t, base, opts))
 	return &budgetDaemon{moduleDaemon: d, proxy: px.Load()}
 }
 
@@ -161,6 +173,16 @@ func countRows(t *testing.T, db, query string, args ...any) int {
 	return n
 }
 
+// tasksValue reads a single value from the existing private store.
+func tasksValue(t *testing.T, db *sql.DB, query string, args ...any) string {
+	t.Helper()
+	var value string
+	if err := db.QueryRow(query, args...).Scan(&value); err != nil && err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	return value
+}
+
 // blockedText is the block reason of a flexible task whose budget refused a
 // request.
 func blockedText(key string, spent, limit float64) string {
@@ -174,7 +196,6 @@ func blockedText(key string, spent, limit float64) string {
 // letter task.budget_exhausted from system:budget. More refusals change
 // nothing.
 func TestBudgetRefusalBlocksAFlexibleTask(t *testing.T) {
-	t.Parallel()
 	d := startBudgetDaemon(t, newBudgetBase(t), Options{})
 	task := d.budgetTask(t, "TASK", 1)
 	spendOn(t, d.p.DB(), task.Key, 1.5)
@@ -191,9 +212,9 @@ func TestBudgetRefusalBlocksAFlexibleTask(t *testing.T) {
 	}) {
 		t.Fatal("the refusal was not recorded as budget_block")
 	}
-	if n := countRows(t, db, `SELECT COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id
-		WHERE t.task_key = ? AND c.author = 'system:budget' AND c.body LIKE ?`, task.Key, "%"+want+".%"); n != 1 {
-		t.Fatalf("budget comments = %d; want 1", n)
+	if n := tasksValue(t, openTasksDB(t, d.base), `SELECT COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id
+		WHERE t.task_key = ? AND c.author = 'system:budget' AND c.body LIKE ?`, task.Key, "%"+want+".%"); n != "1" {
+		t.Fatalf("budget comments = %s; want 1", n)
 	}
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		return countRows(t, db, `SELECT COUNT(*) FROM mail WHERE kind = 'task.budget_exhausted'
@@ -208,54 +229,20 @@ func TestBudgetRefusalBlocksAFlexibleTask(t *testing.T) {
 	}
 }
 
-// seedCustomerWorkflow binds the queue FLOW of the database at db, before
-// the daemon starts, to a workflow whose only open status the customer owns,
-// so no agent is dispatched.
-func seedCustomerWorkflow(t *testing.T, db string) {
-	t.Helper()
-	def := workflowfile.File{SchemaVersion: 1, Name: "approval", WorkflowVersion: "0.1.0", InitialStatus: "approval",
-		Statuses: []workflowfile.Status{
-			{ID: "approval", Owner: workflowfile.Owner{Kind: workflowfile.OwnerCustomer}, Instructions: "Approve.",
-				Transitions: []workflowfile.Transition{{On: "approved", To: "done"}}},
-			{ID: "done", Terminal: true},
-		}}
-	raw, err := json.Marshal(def)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(raw)
-	digest := hex.EncodeToString(sum[:])
-	manifest, err := json.Marshal(workflowimage.Manifest{SchemaVersion: 1, Name: def.Name, Version: def.WorkflowVersion,
-		Digest: digest, BuiltAt: "2026-12-01T00:00:00Z", Definition: def})
-	if err != nil {
-		t.Fatal(err)
-	}
-	withStore(t, db, func(st *store.Store) {
-		if _, err := st.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
-			VALUES (?, ?, ?, ?, ?)`, digest, def.Name, def.WorkflowVersion, string(manifest), "2026-12-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-		ctx := context.Background()
-		svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
-		svc.SetWorkflowResolver(func(string) (string, error) { return digest, nil })
-		customer := tasks.CustomerActor(tasks.DefaultCustomerLogin)
-		if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := svc.SetQueueWorkflow(ctx, customer, "FLOW", "approval:0.1.0", 0); err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
 // TestBudgetRefusalPausesAWorkflowTask: a refused request under a workflow
 // task whose budget is spent pauses the task with the reason
 // budget_exhausted and the note of the spending, and does not block it.
 func TestBudgetRefusalPausesAWorkflowTask(t *testing.T) {
-	t.Parallel()
 	base := newBudgetBase(t)
-	seedCustomerWorkflow(t, paths.New(base).DB())
 	d := startBudgetDaemon(t, base, Options{})
+	sock := d.p.Socket()
+	dir := workflowSourceDir(t, "1.0.0")
+	op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q,"wait":true}`, dir))
+	if op.Status != "succeeded" {
+		t.Fatal(op)
+	}
+	workflowRequest(t, sock, "POST", "/api/task-queues", `{"prefix":"FLOW","name":"Flow"}`)
+	workflowRequest(t, sock, "PUT", "/api/task-queues/FLOW/workflow", `{"ref":"flow:latest"}`)
 	task := d.budgetTask(t, "FLOW", 1)
 	if task.WorkflowDigest == "" {
 		t.Fatalf("task = %+v; want a workflow task", task)
@@ -268,9 +255,9 @@ func TestBudgetRefusalPausesAWorkflowTask(t *testing.T) {
 		t.Fatalf("task = %+v; want paused for its budget and not blocked", paused)
 	}
 	note := blockedText(task.Key, 1.5, 1) + "."
-	if n := countRows(t, d.p.DB(), `SELECT COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id
-		WHERE t.task_key = ? AND c.body LIKE ?`, task.Key, "%"+note+"%"); n != 1 {
-		t.Fatalf("pause comments with %q = %d; want 1", note, n)
+	if n := tasksValue(t, openTasksDB(t, d.base), `SELECT COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id
+		WHERE t.task_key = ? AND c.body LIKE ?`, task.Key, "%"+note+"%"); n != "1" {
+		t.Fatalf("pause comments with %q = %s; want 1", note, n)
 	}
 }
 
@@ -278,7 +265,6 @@ func TestBudgetRefusalPausesAWorkflowTask(t *testing.T) {
 // for its budget and unblocked by hand while still over the limit is
 // blocked again by a refusal once the throttle window of the event passed.
 func TestBudgetRefusalBlocksAgainAfterAManualUnblock(t *testing.T) {
-	t.Parallel()
 	d := startBudgetDaemon(t, newBudgetBase(t), Options{limitEventWindow: 200 * time.Millisecond})
 	task := d.budgetTask(t, "TASK", 1)
 	spendOn(t, d.p.DB(), task.Key, 1.5)
@@ -304,27 +290,16 @@ func TestBudgetRefusalBlocksAgainAfterAManualUnblock(t *testing.T) {
 	}
 }
 
-// failingBudgetHook fails the first call of the budget follower's handler
-// as a core that cannot be reached, and records the keys of every call.
-type failingBudgetHook struct {
-	mu   sync.Mutex
-	keys []string
-}
-
-func (h *failingBudgetHook) call(key string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.keys = append(h.keys, key)
-	if len(h.keys) == 1 {
-		return modkit.ErrCoreNotReady
+// Intercept one private callback route before any core locks are held.
+func beforeWorkerRequest(path string, before func(*http.Request)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if q.URL.Path == modproto.APIPrefix+path {
+				before(q)
+			}
+			next.ServeHTTP(w, q)
+		})
 	}
-	return nil
-}
-
-func (h *failingBudgetHook) calls() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return slices.Clone(h.keys)
 }
 
 // TestBudgetEventIsReadAgainAfterAFailedHandler: when the reaction to an
@@ -332,70 +307,83 @@ func (h *failingBudgetHook) calls() []string {
 // stays before it and the same event is handled again, with no second
 // refusal and no second event.
 func TestBudgetEventIsReadAgainAfterAFailedHandler(t *testing.T) {
-	t.Parallel()
-	hook := &failingBudgetHook{}
-	d := startBudgetDaemon(t, newBudgetBase(t), Options{budgetEventHook: hook.call})
+	var armed atomic.Bool
+	var attempts atomic.Int32
+	wrap := beforeWorkerRequest("ai/usage/sum", func(*http.Request) {
+		if armed.Load() && attempts.Add(1) == 1 {
+			// A transport failure is retried. An HTTP refusal would skip the event.
+			panic(http.ErrAbortHandler)
+		}
+	})
+	d := startBudgetDaemon(t, newBudgetBase(t), Options{wrapCoreAPI: wrap})
 	task := d.budgetTask(t, "TASK", 1)
 	spendOn(t, d.p.DB(), task.Key, 1.5)
 
+	armed.Store(true)
 	d.mustRefuse(t, task.Key, task.Key)
 	want := blockedText(task.Key, 1.5, 1)
 	d.waitTask(t, task.Key, "blocked", func(got tasks.Task) bool { return got.ManualBlockReason == want })
-	if calls := hook.calls(); !slices.Equal(calls, []string{task.Key, task.Key}) {
-		t.Fatalf("handler calls = %v; want the failed one and the repeat", calls)
+	if n := attempts.Load(); n != 2 {
+		t.Fatalf("usage requests = %d, want the failed request and retry", n)
 	}
 	db := d.p.DB()
-	if n := countRows(t, db, `SELECT COUNT(*) FROM module_events WHERE type = 'ai.limit.exhausted'`); n != 1 {
-		t.Fatalf("events = %d; want the one event", n)
+	if n := countRows(t, db, `SELECT COUNT(*) FROM module_events WHERE type='ai.limit.exhausted'`); n != 1 {
+		t.Fatalf("refusal events = %d, want one", n)
 	}
+	seq := countRows(t, db, `SELECT seq FROM module_events WHERE type='ai.limit.exhausted'`)
+	private := openTasksDB(t, d.base)
 	if !testutil.WaitFor(10*time.Second, func() bool {
-		return countRows(t, db, `SELECT COUNT(*) FROM task_event_cursor c
-			WHERE c.name = 'budget' AND c.seq = (SELECT MAX(seq) FROM module_events)`) == 1
+		return tasksValue(t, private, `SELECT seq FROM task_event_cursor WHERE name='budget'`) == fmt.Sprint(seq)
 	}) {
-		t.Fatal("the cursor budget never reached the event")
+		t.Fatalf("the budget cursor never reached event %d", seq)
 	}
 }
 
-// TestUpgradeKeepsARefusal: a store the previous daemon wrote, with a task
-// whose subtree spent its budget and no limits in the core, refuses the
-// first request under the task after the start with the same answer.
-func TestUpgradeKeepsARefusal(t *testing.T) {
-	t.Parallel()
+// A restart must register the current tree before accepting an AI request
+// even if the previous worker could not tell the core about the new budget.
+func TestBudgetRestartKeepsARefusal(t *testing.T) {
 	base := newBudgetBase(t)
-	db := paths.New(base).DB()
-	seedSpentTree(t, db)
-	if n := countRows(t, db, `SELECT COUNT(*) FROM ai_limits`); n != 0 {
-		t.Fatalf("limits before the start = %d; want none", n)
-	}
-	d := startBudgetDaemon(t, base, Options{})
-	d.mustRefuse(t, "UP-kid", "UP-root")
-	want := blockedText("UP-root", 2.25, 2)
-	d.waitTask(t, "UP-kid", "blocked", func(got tasks.Task) bool { return got.ManualBlockReason == want })
+	root, child := spentTree(t, base, 2)
+	// Exercise the first request at Ready, before any Tasks API probe.
+	var px atomic.Pointer[aiproxy.Proxy]
+	opts := workerOptions(t, base, Options{onProxy: func(p *aiproxy.Proxy) { px.Store(p) }})
+	daemon := startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+	d := &budgetDaemon{moduleDaemon: daemon, proxy: px.Load()}
+	d.mustRefuse(t, child, root)
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	want := blockedText(root, 2.25, 2)
+	d.waitTask(t, child, "blocked", func(got tasks.Task) bool { return got.ManualBlockReason == want })
 }
 
-// seedSpentTree writes into the database at db, as the previous daemon
-// would, the tree UP-root (budget $2) over UP-kid, which spent $2.25, and no
-// limits.
-func seedSpentTree(t *testing.T, db string) {
+// Build the tree through the running child. Interrupt its limits callback
+// only after startup, leaving a committed budget with no registered limit.
+func spentTree(t *testing.T, base string, limit float64) (string, string) {
 	t.Helper()
-	withStore(t, db, func(st *store.Store) {
-		for _, stmt := range []string{
-			`INSERT INTO task_queues(prefix, name, created_at, updated_at)
-				VALUES ('UP', 'Upgrade', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-			`INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, budget_usd, created_at, updated_at)
-				VALUES (1, 'UP-root', 'UP', 'root', 'open', 'user:customer', 'user:customer', 2,
-				'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-			`INSERT INTO tasks(id, task_key, queue_prefix, parent_id, title, status, author, customer, created_at, updated_at)
-				VALUES (2, 'UP-kid', 'UP', 1, 'child', 'open', 'user:customer', 'user:customer',
-				'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-			`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id)
-				VALUES ('r1', '2026-12-01T12:00:00.000000000Z', 'dev', 2.25, 'UP-kid')`,
-		} {
-			if _, err := st.DB.Exec(stmt); err != nil {
-				t.Fatal(err)
-			}
+	var refuse atomic.Bool
+	attempted := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(attempted) })
+	wrap := beforeWorkerRequest("ai/limits", func(*http.Request) {
+		if refuse.Load() {
+			signal()
+			panic(http.ErrAbortHandler)
 		}
 	})
+	d := startBudgetDaemon(t, base, Options{wrapCoreAPI: wrap})
+	refuse.Store(true)
+	root := d.callTask(t, "POST", "/api/tasks", map[string]any{"queue": "TASK", "title": "root"})
+	d.callTask(t, "PATCH", "/api/tasks/"+root.Key, map[string]any{"revision": root.Revision, "budget_usd": limit})
+	child := d.callTask(t, "POST", "/api/tasks", map[string]any{"parent_key": root.Key, "title": "child"})
+	spendOn(t, d.p.DB(), child.Key, limit+0.25)
+	select {
+	case <-attempted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no limits callback after setting the budget")
+	}
+	d.stop()
+	if n := countRows(t, d.p.DB(), `SELECT COUNT(*) FROM ai_limits`); n != 0 {
+		t.Fatalf("limits before restart = %d, want none", n)
+	}
+	return root.Key, child.Key
 }
 
 // proxyAnswer is the status and the body of an answer of the proxy, or the
@@ -430,25 +418,37 @@ type heldSyncDaemon struct {
 	steps   *shutdownRecorder
 }
 
+// holdFirstLimits pauses the first registration until release or shutdown.
+func holdFirstLimits(held chan struct{}, release <-chan struct{}) func(http.Handler) http.Handler {
+	var first sync.Once
+	return beforeWorkerRequest("ai/limits", func(q *http.Request) {
+		first.Do(func() {
+			// net/http observes a disconnect only after reading the request.
+			// Preserve the body for the real handler once the gate opens.
+			raw, err := io.ReadAll(q.Body)
+			if err != nil {
+				panic(http.ErrAbortHandler)
+			}
+			q.Body = io.NopCloser(bytes.NewReader(raw))
+			close(held)
+			select {
+			case <-release:
+			case <-q.Context().Done():
+			}
+		})
+	})
+}
+
 // startHeldSyncDaemon starts the daemon on base and returns once its tasks
 // worker began the first sync of the limits, which it holds.
 func startHeldSyncDaemon(t *testing.T, base string) *heldSyncDaemon {
 	t.Helper()
 	held := make(chan struct{})
 	d := &heldSyncDaemon{release: make(chan struct{}), done: make(chan error, 1), steps: &shutdownRecorder{}}
-	var first sync.Once
 	var px atomic.Pointer[aiproxy.Proxy]
-	opts := daemonTestOptions(Options{BaseDir: base, Listen: "unix", LogLevel: "error", Ready: func() {},
+	opts := daemonTestOptions(workerOptions(t, base, Options{exeDir: tasksModuleBinaries(t), Listen: "unix", LogLevel: "error", Ready: func() {},
 		onProxy: func(p *aiproxy.Proxy) { px.Store(p) }, onShutdownStep: d.steps.observe,
-		beforeLimitsSync: func(ctx context.Context) {
-			first.Do(func() {
-				close(held)
-				select {
-				case <-d.release:
-				case <-ctx.Done():
-				}
-			})
-		}})
+		wrapCoreAPI: holdFirstLimits(held, d.release)}))
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
 	go func() { d.done <- Run(ctx, opts) }()
@@ -502,17 +502,16 @@ func mustNotAnswerYet(t *testing.T, answer <-chan proxyAnswer) {
 // spent that arrives then gets no answer until the first sync of the limits
 // ended, and is then refused, never served.
 func TestProxyServesAfterTheFirstLimitsSync(t *testing.T) {
-	t.Parallel()
 	base := newBudgetBase(t)
-	seedSpentTree(t, paths.New(base).DB())
+	root, child := spentTree(t, base, 2)
 	d := startHeldSyncDaemon(t, base)
-	answer := d.post(t, "UP-kid")
+	answer := d.post(t, child)
 	mustNotAnswerYet(t, answer)
 	close(d.release)
 	select {
 	case got := <-answer:
-		if got.err != nil || got.code != http.StatusTooManyRequests || got.body != refusalBody("UP-root") {
-			t.Fatalf("answer = %d %q (err %v); want 429 %s", got.code, got.body, got.err, refusalBody("UP-root"))
+		if got.err != nil || got.code != http.StatusTooManyRequests || got.body != refusalBody(root) {
+			t.Fatalf("answer = %d %q (err %v); want 429 %s", got.code, got.body, got.err, refusalBody(root))
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the proxy never answered after the first sync of the limits")
@@ -523,12 +522,11 @@ func TestProxyServesAfterTheFirstLimitsSync(t *testing.T) {
 // for the first sync of the limits returns without error, never serves the
 // waiting request, and closes the proxy's listener in its stop.
 func TestStopDuringTheFirstLimitsSync(t *testing.T) {
-	t.Parallel()
 	base := newBudgetBase(t)
-	seedSpentTree(t, paths.New(base).DB())
+	_, child := spentTree(t, base, 2)
 	d := startHeldSyncDaemon(t, base)
 	addr := d.proxy.Addr()
-	answer := d.post(t, "UP-kid")
+	answer := d.post(t, child)
 	mustNotAnswerYet(t, answer)
 	d.cancel()
 	select {

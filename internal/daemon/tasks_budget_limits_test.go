@@ -11,7 +11,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -77,8 +76,9 @@ func (d *moduleDaemon) callTask(t *testing.T, method, path string, body map[stri
 // TestBudgetLimitFollowsTheTaskTree: the budget of a task is a limit the
 // core holds, over the keys of its subtree, kept true as the tree changes.
 func TestBudgetLimitFollowsTheTaskTree(t *testing.T) {
-	t.Parallel()
-	d := startModuleDaemon(t, newModuleBase(t), "", Options{})
+	// Sequential because workerOptions isolates the daemon environment.
+	base := newBudgetBase(t)
+	d := startTasksDaemon(t, base, workerOptions(t, base, Options{}))
 	for _, q := range []string{"BL", "OPS"} {
 		if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": q, "name": q}); err != nil {
 			t.Fatal(err)
@@ -130,42 +130,21 @@ func TestBudgetLimitFollowsTheTaskTree(t *testing.T) {
 // TestBudgetLimitsAreRegisteredBeforeReady: a budget stored before the
 // daemon starts is a limit of the core when the daemon reports ready.
 func TestBudgetLimitsAreRegisteredBeforeReady(t *testing.T) {
-	t.Parallel()
-	base := testutil.ShortDir(t)
+	// Sequential because workerOptions isolates the daemon environment.
+	base := newBudgetBase(t)
 	db := paths.New(base).DB()
-	storetest.Seed(t, db)
-	st, err := store.Open(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{
-		`INSERT INTO task_queues(prefix, name, created_at, updated_at)
-			VALUES ('BL', 'Budgets', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-		`INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, budget_usd, created_at, updated_at)
-			VALUES (1, 'BL-root', 'BL', 'root', 'open', 'user:customer', 'user:customer', 3,
-			'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-		`INSERT INTO tasks(id, task_key, queue_prefix, parent_id, title, status, author, customer, created_at, updated_at)
-			VALUES (2, 'BL-kid', 'BL', 1, 'child', 'open', 'user:customer', 'user:customer',
-			'2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
-	} {
-		if _, err := st.DB.Exec(stmt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
+	root, child := spentTree(t, base, 3)
 
 	type atReady struct {
 		limits map[string]heldLimit
 		err    error
 	}
 	ready := make(chan atReady, 1)
-	opts := daemonTestOptions(Options{BaseDir: base, Listen: "unix", LogLevel: "error",
+	opts := daemonTestOptions(workerOptions(t, base, Options{exeDir: tasksModuleBinaries(t), Listen: "unix", LogLevel: "error",
 		Ready: func() {
 			limits, err := readTasksLimits(db)
 			ready <- atReady{limits, err}
-		}})
+		}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, opts) }()
@@ -185,7 +164,9 @@ func TestBudgetLimitsAreRegisteredBeforeReady(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("daemon never became ready")
 	}
-	want := map[string]heldLimit{"task:BL-root": {LimitUSD: 3, Values: []string{"BL-kid", "BL-root"}}}
+	keys := []string{root, child}
+	slices.Sort(keys)
+	want := map[string]heldLimit{"task:" + root: {LimitUSD: 3, Values: keys}}
 	if held.err != nil || !reflect.DeepEqual(held.limits, want) {
 		t.Fatalf("limits at ready = %+v, %v; want %+v", held.limits, held.err, want)
 	}
