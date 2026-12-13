@@ -2,7 +2,7 @@ GO      ?= go
 BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
-BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-store tariboy-plugin-telegram tbox
+BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-store tariboy-plugin-telegram tbox
 MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-store:tariboy-store tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox
 # Payload files `install` copies that have no managed link (the module
 # executables the daemon discovers beside itself). `uninstall` removes them too.
@@ -57,6 +57,7 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-store ./cmd/tariboy-store
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-plugin-telegram ./cmd/tariboy-plugin-telegram
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-tasks ./cmd/tariboy-tasks
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-tasks ./cmd/tariboy-module-tasks
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-scripts ./cmd/tariboy-scripts
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scripts ./cmd/tariboy-module-scripts
@@ -75,11 +76,11 @@ build-core:
 install:
 	$(MAKE) build
 	mkdir -p $(INSTALLDIR)
-	@for b in $(BINARIES); do \
+	@set -e; for b in $(BINARIES); do \
 		echo "install $(BINDIR)/$$b -> $(INSTALLDIR)/$$b"; \
 		install -m 0755 $(BINDIR)/$$b $(INSTALLDIR)/$$b; \
 	done
-	@for link in $(MANAGED_LINKS); do \
+	@set -e; for link in $(MANAGED_LINKS); do \
 		name=$${link%%:*}; source=$${link#*:}; \
 		test "$$name" != "$$source" || continue; \
 		echo "ln -s $$source -> $(INSTALLDIR)/$$name"; \
@@ -364,7 +365,7 @@ RELEASE_VERSION := $(shell cat scripts/release-version.txt 2>/dev/null)
 # macOS bundle metadata uses x.y.z. Keep the full canonical string available to
 # Rust as TARIBOY_VERSION while SEMVER owns the Cargo/Tauri comparison.
 SEMVER      := $(firstword $(subst -, ,$(VERSION)))
-DESKTOP_BINARIES := tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram tbox
+DESKTOP_BINARIES := $(filter-out tariboy-store,$(BINARIES))
 # tbox is a separate Go module (tbox/go.mod), so the cross-compiling recipes
 # build it from inside tbox/ and every other binary from the repository root.
 # The build may run in another directory, so its output path is absolute.
