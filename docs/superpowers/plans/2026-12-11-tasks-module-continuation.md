@@ -371,14 +371,23 @@ Design and test each part against the preceding merge before moving on.
      `TestRedeliveryLongCooldown` reproduces the early letter with no prior
      delivery and checks both deadlines to the nanosecond. The private
      socket test verifies one audit entry with `pause_s=10000000000`.
-   - The [Goal continuity design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md)
-     leaves agent identity checks at delivery and close for PR 7.6.3b.
-     PR 7.6.3c covers ownership after handover and recovery from gaps in
-     the event log. Tasks still runs embedded against the shared database.
-
-   - Follow the [PR 7.6.3b plan](2026-12-13-tasks-module-pr763b-goal-mail.md) and
-     [design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md) for
-     conditional mail writes for the intended agent.
+   - **[PR 7.6.3b](2026-12-13-tasks-module-pr763b-goal-mail.md)** checks
+     `if_goal` before insertion or duplicate lookup and
+     `if_recipient.source_seq` on every iteration close attempt. Both
+     consult the same removal and restore marker inside the mail writer.
+     Legacy intents may predate completion events. If the recipient still
+     exists, even an exact match cannot prove its lifetime. Absence permits
+     only a temporary zero sequence and an explicit zero count. Older
+     binaries may ignore the condition. Downgrade with a guarded close
+     pending is unsupported. Test rollback on a matching pre-upgrade
+     snapshot or verify there are no affected pending closes and prevent
+     concurrent replacements.
+   - **PR 7.6.3c** in the [Goal continuity design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md)
+     covers ownership after handover and recovery from gaps in the event
+     log. Tasks still runs embedded against the shared database. Local
+     selection, seeding, notification suppression and post-send delivery
+     marks can still cross a replacement. PR 7.6.4 must protect finalization
+     when a worker ends after restoration of the same iteration ID.
 
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
@@ -458,6 +467,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.6.2a (measured) | 0 | 1 | 0 |
 | PR 7.6.2b (measured) | 0 | 1 | 0 |
 | PR 7.6.3a (measured) | 0 | 1 | 0 |
+| PR 7.6.3b (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

@@ -354,6 +354,29 @@ limit what it gets from the core and what reaches it.
   install that declares one is `403 permission_denied` naming the permission.
   The tasks module holds both: it sends a task notification as the principal
   that caused it, and reads an agent's open task notices and Goal letters.
+- **[Conditional mail](/docs/architecture/modules#routes).** A module needs
+  `agents.read` and the ordinary mail permission for either condition.
+  Sending with `if_goal` also requires `agents.fields` and the declared
+  Goal field, sender and kind. Only the host-issued embedded identity
+  makes that condition mandatory for Tasks Goal sends. A copied manifest
+  cannot select that policy. Both `if_goal` and `if_recipient` restrict
+  the operation to one named agent. The core checks the token, the name's
+  removal marker and the agent identity inside the mail transaction.
+- **Removal and restore.** In both normal startup and `--modules=off`,
+  removal marks the name before taking the runtime lock and keeps it
+  marked through shutdown, database and filesystem work, including
+  `keep` and purge of leftovers. Restore marks the destination after
+  reading the archive and resolving its name, before target validation.
+  It keeps the marker through the transaction, file unpack and module
+  import, including forced replacement. All exit paths release it.
+  A conditional mail write that sees the marker fails with
+  `409 agent_removing`. This adds no pool reference grants or removal
+  checks.
+- **Rollback.** Older binaries may ignore `if_recipient` and close mail
+  belonging to a replacement. Downgrade with any guarded close pending
+  is unsupported. Test rollback only on a matching pre-upgrade snapshot
+  or after verifying there are no affected pending closes and excluding
+  concurrent replacements.
 - **AI limits and usage.** `ai.limits` lets a module replace its own set of
   AI spending limits, which the AI proxy enforces on every agent's requests:
   a limit refuses the requests whose `task_id` is one of its values, whatever
