@@ -300,6 +300,7 @@ for modules.
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
+| `plugins.installation_id` | The random installation ID for the supervised Tasks test fixture (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Migration `0084` registered the existing task queues as `queue:<prefix>` of the module `tasks`. |
 | `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` delivered to its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
@@ -308,6 +309,16 @@ for modules.
 The enabled state of a plugin or module stays in `plugins.enabled`; the file
 `<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
 rewrites the marker to match the database.
+
+In the [supervised Tasks fixture](/docs/architecture/modules#supervised-tasks-startup),
+`plugins/tasks/workdir/tasks.db` records the same ID in `installation` before
+the first pool reconciliation. The SDK holds its working directory lock
+from before open until after close. The child can initialize a fresh database
+only while the core reference version is zero. Even an empty reconciliation
+advances that version. A lost reply then requires reopening the original
+database. A missing, mismatched or unverifiable installation keeps Tasks
+unavailable and preserves the files and core references. Production uses
+embedded Tasks in both startup modes.
 
 ### Module agent references
 
@@ -697,50 +708,25 @@ whose archive fails stays untouched. Archives are not rotated. The legacy
 
 ## Customer identity and read state
 
-`customer_login` in `daemon_config` is the fixed customer login, defaulted to
-`customer` and adopted once instead of following whichever account runs
-`tariboyd`. The adoption runs in two parts. Before its transaction opens, the
-daemon discovers the previous customer principals (the distinct
-`tasks.customer` values plus the account principal, excluding the current
-one, in sorted order). `openStore` resolves the login before starting the
-embedded Tasks module, so discovery reads the task tables in `tariboyd.db`
-directly until PR 7. The core transaction rewrites the sender and recipient
-of existing letters, writes the login and writes one `customer.renamed`
-event per previous principal —
-`{"previous", "current"}` with full `user:<login>` principals, in that sorted
-order — in the same transaction. The tasks module's follower (cursor
-`customer` in `task_event_cursor`) applies each event to the task tables in
-one transaction per rename: `tasks.customer`, `author` and `assignee`, the
-expected and requesting principals of open and closed waits, comment authors,
-event actors, and the channel of notifications not sent yet. Applying a
-rename again changes nothing, and the cursor is saved only after a successful
-apply, so a restart between the core transaction and the apply replays the
-event from the log. On an expired cursor the follower resyncs (one full
-discovery/adoption) before reading on from `first_seq - 1`, or from `0` when
-the log answers it again. Changing the key later rewrites nothing and writes
-no event. Read state is the letter's own `read_at`: opening a letter in the
-Desktop or `tariboy mail read` sets it. A read notice to an agent closes; a
-read notice to the customer stays in the inbox until the customer archives it.
+The daemon reads `customer_login` from `daemon_config` once at startup.
+It saves `customer` when the setting is absent or blank. It strips surrounding
+whitespace and accepts a `user:` prefix. Mail, commands and Tasks share
+the resolved login and its `user:<login>` principal for this daemon run.
+A change applies to new work after the next daemon start. It leaves existing
+mail senders and recipients, task ownership, assignments, comment authors,
+wait principals, notification recipients and event history intact, even
+after the event log is pruned. There is no customer event cursor.
 
-At [startup](/docs/architecture/modules#tasks-startup), after binding its
-authenticated client and before serving requests, Tasks reads the agent and
-group projections over the private module API. The core reads pending
-renames past the saved `customer` cursor and releases the writer connection.
-If a previous name still has an open wait, Tasks skips cleanup until a later
-start so the follower can adopt that wait. A failed projection,
-cursor or rename check also skips the entire cleanup. A valid empty registry
-allows cleanup. The transaction closes waits on missing principals, keeps
-waits on the customer and registered agents (including disabled agents) and
-records question-letter close intents for the notification worker.
+At [startup](/docs/architecture/modules#tasks-startup), Tasks reads the agent
+and group projections over the private module API. A failed read skips
+orphan cleanup. A valid empty registry allows it. Tasks closes waits on
+missing principals, keeps waits on the configured customer and registered
+agents (including disabled agents) and records question-letter close intents
+for the notification worker.
 
-The follower's initial drain (every pending rename applied, then an empty
-read) is also the startup barrier for sends: the task notification publisher
-and the Goal reconciler wait on it before they send anything, so no letter
-goes out under a previous principal. Non-send paths are not gated — task
-reads and writes commit normally with their notifications queued in the
-outbox, and projection/prepare reads proceed — because only a send would
-publish the stale principal to a mailbox; the queued sends go out once the
-barrier opens.
+Opening a letter in the Desktop or running `tariboy mail read` sets its
+`read_at`. A read notice to an agent closes. A read notice to the customer
+stays in the inbox until the customer archives it.
 
 ## Inbox state
 

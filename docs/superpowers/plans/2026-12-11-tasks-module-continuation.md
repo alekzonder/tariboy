@@ -99,7 +99,8 @@ Merged as #382 (`86ea6bb0`) from
   `iterations` and `daemon_config`.
 - Moved pool-based removal refusal to `agent.remove.check`.
 - Moved customer-login adoption to `customer.renamed`, including startup
-  ordering, cursor-expiry recovery and initial cursor-load retry.
+  ordering, cursor-expiry recovery and initial cursor-load retry. PR 7.7
+  removed this behavior to preserve authorship across login changes.
 
 Final boundary: 21 family imports, 17 core imports and **19 SQL crossings**.
 
@@ -289,19 +290,23 @@ registration.
     imports, lost replies, forced retries and recovery from the potentially
     stale projection when no local pair was committed. Embedded Tasks
     keeps the shared table in both startup modes.
+11. [Supervised startup](2026-12-13-tasks-module-pr77-startup.md)
+    exercises a verified sibling process on an empty installation and its
+    own restarts. The host declares the enabled provider before agent
+    reattachment. The child checks the installation ID under the SDK lock,
+    recovers references, Goal, events and running workflows, and confirms
+    complete queue and budget sets before serving. Tests cover a missing
+    or disabled provider, crashes, delayed requests and recorder handoff.
+    Both implementations resolve one customer login per daemon run and
+    preserve authorship across event pruning. Production keeps embedded
+    Tasks in both modes.
 
 #### Remaining work
 
-1. **Process startup.** Register the provider before cleanup. Verify the
-   shipped executable, attach permissions and data roots, initialize the
-   configured customer, and reconcile addresses, limits, events and
-   workers before publishing readiness. Test startup when Tasks is
-   absent, disabled, unavailable and restarting. Keep unrelated agents
-   running when optional services are absent.
-2. **Mail and restart.** Preserve one ordered delivery cursor per module,
+1. **Mail and restart.** Preserve one ordered delivery cursor per module,
    reliable close retries and deduplication through ordinary cleanup.
    Verify snapshots and recovery of work created on the new installation.
-3. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
+2. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
    for `ttasks` and `data.snapshot`. Remove embedded registration and
    the final dependency exceptions. Connect pool holds to removal and
    restore. Check clean installation, restart, `make build-core`,
@@ -337,6 +342,8 @@ Expected boundary **0 / 0 / 0**.
 | PR 7.6.3b (measured) | 0 | 1 | 0 |
 | Clean start (measured) | 0 | 1 | 0 |
 | PR 7.6.3c (measured) | 0 | 1 | 0 |
+| PR 7.6.4b (startup base) | 0 | 1 | 0 |
+| PR 7.7 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
