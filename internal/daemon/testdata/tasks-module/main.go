@@ -2,15 +2,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -37,6 +43,9 @@ func main() {
 		Version: version.Version, CustomerLogin: os.Getenv("TARIBOY_TASKS_CUSTOMER_LOGIN"),
 		BaseDir: os.Getenv("TARIBOY_TASKS_BASE_DIR"), WorkflowsDir: os.Getenv("TARIBOY_TASKS_WORKFLOWS_DIR"),
 	}, os.Getenv("TARIBOY_TASKS_INSTALLATION_ID"))
+	if _, err := os.Stat("deliver.log"); err == nil {
+		recordDelivery(p.Module)
+	}
 	modkit.Main(p.Module, p.Start)
 }
 
@@ -67,5 +76,38 @@ func probe(parent context.Context, name string) {
 	var release [1]byte
 	if _, err := c.Read(release[:]); err != nil && parent.Err() == nil {
 		panic(err)
+	}
+}
+
+// Capture the real process's answer after its transactions finish. The
+// restart test can interrupt just that answer before the host receives it.
+func recordDelivery(m *modkit.Module) {
+	handler, routes := m.Handler(), m.Routes
+	m.Routes = func(mux *http.ServeMux) {
+		routes(mux)
+		mux.HandleFunc("POST /deliver", func(w http.ResponseWriter, r *http.Request) {
+			var request modproto.DeliverRequest
+			raw, err := io.ReadAll(r.Body)
+			if err != nil || json.Unmarshal(raw, &request) != nil {
+				panic("invalid delivery")
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			answer := httptest.NewRecorder()
+			handler.ServeHTTP(answer, r)
+			f, err := os.OpenFile("deliver.log", os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				panic(err)
+			}
+			_, _ = fmt.Fprintf(f, "%d %d %d\n", os.Getpid(), request.Letter.Seq, answer.Code)
+			_ = f.Close()
+			if _, err := os.Stat("interrupt"); err == nil {
+				w.Header().Set("Content-Length", "9")
+				w.WriteHeader(answer.Code)
+				_, _ = w.Write([]byte("ok"))
+				return
+			}
+			w.WriteHeader(answer.Code)
+			_, _ = w.Write(answer.Body.Bytes())
+		})
 	}
 }

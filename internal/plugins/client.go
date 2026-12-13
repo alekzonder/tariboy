@@ -194,6 +194,12 @@ func (c *Client) Hook(ctx context.Context, name string, in, out any) error {
 // Deliver POSTs {letter} to the plugin's /deliver (mail-sink). A non-2xx is
 // an error, so the drainer leaves the letter open for the next attempt.
 func (c *Client) Deliver(ctx context.Context, letter mail.Letter) error {
+	return c.deliver(ctx, letter, false)
+}
+
+// Only module address delivery requires a complete response from /deliver
+// itself. Keep the existing mail-sink redirect and body handling.
+func (c *Client) deliver(ctx context.Context, letter mail.Letter, direct bool) error {
 	body, err := json.Marshal(map[string]any{"letter": letter})
 	if err != nil {
 		return err
@@ -203,12 +209,19 @@ func (c *Client) Deliver(ctx context.Context, letter mail.Letter) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
+	client := c.http
+	if direct {
+		client = &http.Client{Transport: c.http.Transport, Timeout: c.http.Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if _, err := io.Copy(io.Discard, resp.Body); direct && err != nil {
+		return err
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("plugin /deliver returned %d", resp.StatusCode)
 	}
