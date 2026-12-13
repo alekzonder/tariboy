@@ -57,7 +57,7 @@ func (m *Module) workflowImport(w http.ResponseWriter, r *http.Request) error {
 		return modkit.Error{Status: 413, Code: "archive_too_large", Msg: "workflow archive size is missing or exceeds 64 MiB"}
 	}
 	defer r.Body.Close()
-	manifest, created, err := m.cfg.WorkflowImages.Import(http.MaxBytesReader(w, r.Body, maxUpload), r.ContentLength, filepath.Join(m.cfg.BaseDir, "workflow-image-imports"))
+	manifest, created, err := m.cfg.WorkflowImages.Import(r.Context(), http.MaxBytesReader(w, r.Body, maxUpload), r.ContentLength, filepath.Join(m.cfg.BaseDir, "workflow-image-imports"))
 	if err != nil {
 		return err
 	}

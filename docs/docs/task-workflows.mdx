@@ -976,6 +976,20 @@ other layer. `TARIBOY_TOOLS_SOCKET`, `TARIBOY_DAEMON_SOCKET`,
 layer. A queue secret overrides an agent environment value or agent secret of
 the same name.
 
+Tasks asks the daemon to prepare the environment before claiming a check,
+watch or source. It also checks global names when binding a queue, following
+a changed tag, listing required secrets or removing a queue value. Keep
+profiles safe to run repeatedly. Only exported variables reach a script.
+Profile stdout and stderr are discarded. During capture, leave descriptors
+3, 4 and 9 alone in Bash startup code (`BASH_ENV`). The global and agent
+profiles can open their own temporary descriptors.
+
+Preparation allows 30 seconds for the shell, 65,536 entries and 8 MiB
+including the directory. Earlier caller deadlines still apply. If the core
+is unavailable, checks and watches remain pending and a due source gets
+no new run until preparation can proceed. A restart can adopt a running
+script without sourcing its profiles again.
+
 ### Redaction
 
 The recorder filters queue secret values of at least 6 bytes using the
@@ -1825,7 +1839,7 @@ pending request.
 | Symptom | Cause and fix |
 | --- | --- |
 | `queue workflow set` fails with `workflow_secret_missing` | Set every key in `details.secrets` with `ttasks queue secret set`, or export it from `global-agent-shell.sh`, then bind again. |
-| A `run_as: queue` script fails with `cannot prepare the environment` | `global-agent-shell.sh` exited with an error or ran longer than 30 seconds. Fix the script; the message carries its stderr. A bind, a secret removal, and `secret ls` fail the same way. |
+| A check or source reports `cannot prepare` | Check the global profile and, for an agent check, the holder's profile and working directory. Look for an error, early `exit`, timeout or oversized exports. The error omits shell output. Global profile failures also affect binding, secret removal and `secret ls`. |
 | A new task stays in category `open` | No pool member is eligible: enable the agent, its loop, and Goal, clear a halt, or finish its other assigned task. The daemon retries every minute. |
 | `advance` prints `rejected:` | A check says the condition does not hold. Fix what its message says, then repeat the advance. |
 | `advance` prints `failed:` | A check could not run or broke the protocol. Read the log it names with `ttasks workflow log KEY RUN`. A check that failed with `the daemon restarted during check ...` was interrupted; repeat the advance. Once the cause is fixed, the operator can run the checks again with `ttasks workflow retry KEY` or **Retry** in Desktop. |

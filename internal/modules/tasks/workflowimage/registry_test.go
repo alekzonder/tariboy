@@ -603,7 +603,7 @@ func TestRegistryStoresBuiltAtCanonical(t *testing.T) {
 func TestRegistryOnPublishedRunsAfterPublishAndImport(t *testing.T) {
 	src, _ := newRegistry(t)
 	var names []string
-	src.OnPublished = func(name string) { names = append(names, name) }
+	src.OnPublished = func(_ context.Context, name string) { names = append(names, name) }
 	if _, _, err := src.Publish(writeSource(t, "1.0.0"), t0); err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestRegistryOnPublishedRunsAfterPublishAndImport(t *testing.T) {
 	}
 	archive := exportArchive(t, src, "demo", "1.0.0")
 	dst, _ := newRegistry(t)
-	dst.OnPublished = func(name string) { names = append(names, "imported "+name) }
+	dst.OnPublished = func(_ context.Context, name string) { names = append(names, "imported "+name) }
 	if _, _, err := importArchive(dst, archive, filepath.Join(t.TempDir(), "imports")); err != nil {
 		t.Fatal(err)
 	}
@@ -634,12 +634,12 @@ func TestPublishChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	stripStoredRole(t, r, first)
-	r.OnPublished = func(name string) { t.Errorf("unexpected publication of %s", name) }
+	r.OnPublished = func(_ context.Context, name string) { t.Errorf("unexpected publication of %s", name) }
 	next := writeSource(t, "1.1.0")
 	lost := errors.New("source lost")
 	for _, f := range []*workflowfile.File{next, src} {
 		calls := 0
-		_, created, err := r.PublishChecked(f, t0, func() error {
+		_, created, err := r.PublishChecked(t.Context(), f, t0, func() error {
 			calls++
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -674,7 +674,7 @@ func TestPublishCheckedUsesCapturedFiles(t *testing.T) {
 	src := sourceWithRole(t, "# Role\n")
 	want := publish(t, newStore(t), src)
 	calls := 0
-	m, created, err := r.PublishChecked(src, t0, func() error {
+	m, created, err := r.PublishChecked(t.Context(), src, t0, func() error {
 		calls++
 		put(t, src.Dir, "ROLE.md", "replacement", 0o644)
 		return nil

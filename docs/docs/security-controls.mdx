@@ -300,7 +300,7 @@ limit what it gets from the core and what reaches it.
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`,
   `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`,
-  `stores.workflows.read`),
+  `stores.workflows.read`, `runtime.environment`),
   and the event log returns only the event types the manifest
   declares. A missing permission is `403 forbidden`. `tariboy plugin inspect`
   shows a module's permissions and capabilities.
@@ -320,6 +320,14 @@ limit what it gets from the core and what reaches it.
   it while the connection stays open. Tasks confirms the read before
   publication. Neither the host's gateway timeout exceptions nor executable
   CLI functions can be obtained by copying the Tasks manifest.
+- **[`runtime.environment`](/docs/architecture/modules#workflow-environments).**
+  Embedded Tasks can request daemon variables or a named agent's working
+  directory, variables and secrets after profile execution. Treat the entire
+  reply as sensitive. External installs requesting this right get
+  `403 permission_denied`. Each call checks the permission and bundled
+  identity, even with a valid token. Neither `agents.read` nor
+  `agents.runtime` grants it. Losing the token or connection cancels
+  preparation. The SDK sends the token only to its configured core socket.
 - **`agents.runtime`.** It returns the launch of a command as any agent: the
   agent's working directory and its full environment, which holds the
   daemon's environment, the agent's environment and the agent's secrets. Only
@@ -500,9 +508,12 @@ as the customer. Run workflows only with agents you trust that far.
 
 - A script receives no agent tools socket and no daemon API variables:
   `TARIBOY_TOOLS_SOCKET`, `TARIBOY_DAEMON_SOCKET`, `TARIBOY_PLUGIN_SOCKET`, and
-  `TARIBOY_PLUGIN_TOKEN` are removed from its environment, and the protocol
-  variables cannot be overridden by the daemon environment, an agent, the
-  image's `env`, or a secret.
+  `TARIBOY_PLUGIN_TOKEN` are removed before and after the profiles and again
+  after merging all layers. Protocol variables always take precedence.
+  The core isolates exported variables from profile output to prevent
+  accidental capture by logging. Profiles and Bash startup code run under
+  the daemon account and remain trusted with the values they see. They
+  can deliberately record them.
 - A `run_as: queue` script runs in the task's owner-only state directory with
   the daemon's environment after the exports of the global shell script, the
   image's `env`, and the queue secrets; when none

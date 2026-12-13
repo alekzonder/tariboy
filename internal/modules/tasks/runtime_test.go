@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	coregroups "github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/mail/storedir"
+	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
@@ -55,24 +57,58 @@ func unreachableRuntimeClient(t *testing.T) *modkit.Client {
 
 func TestRuntimeGlobalEnvUsesAdminRequest(t *testing.T) {
 	t.Parallel()
-	cfg := runtimeTestConfig(t, storetest.Open(t))
-	request, cancel := context.WithTimeout(t.Context(), time.Minute)
+	r := openTestRuntime(t, runtimeTestConfig(t, storetest.Open(t)))
+	request, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	cfg.GlobalEnv = func(ctx context.Context) ([]string, error) {
-		want, _ := request.Deadline()
-		if got, ok := ctx.Deadline(); !ok || !got.Equal(want) {
-			t.Errorf("shell deadline = %v, want request deadline %v", got, want)
+	stopped := make(chan struct{})
+	core := moduleapitest.NewClient(t, moduleapi.Config{Environment: func(ctx context.Context, agent string) (string, []string, error) {
+		defer close(stopped)
+		if agent != "" {
+			t.Error("queue admin asked for an agent environment")
+		}
+		if err := r.cfg.DB.PingContext(ctx); err != nil {
+			t.Errorf("admin lookup held writer: %v", err)
 		}
 		cancel()
-		if ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
 			t.Error("shell lookup ignored request cancellation")
 		}
-		return nil, ctx.Err()
-	}
-	r := openTestRuntime(t, cfg)
-	err := r.service.RemoveQueueSecret(request, tasks.CustomerActor(cfg.CustomerLogin), "TASK", "TOKEN")
+		return "", nil, ctx.Err()
+	}}, moduleapitest.TasksIdentity())
+	r.Bind(t.Context(), t.Context(), core)
+	err := r.service.RemoveQueueSecret(request, tasks.CustomerActor(r.cfg.CustomerLogin), "TASK", "TOKEN")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("remove secret = %v, want cancellation", err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancellation did not reach core")
+	}
+}
+
+func TestRuntimeEnvironmentRequiresPermission(t *testing.T) {
+	t.Parallel()
+	r := openTestRuntime(t, runtimeTestConfig(t, storetest.Open(t)))
+	id := moduleapitest.TasksIdentity()
+	id.Permissions = slices.DeleteFunc(id.Permissions, func(p string) bool { return p == modproto.PermRuntimeEnvironment })
+	core := moduleapitest.NewClient(t, moduleapi.Config{Environment: func(context.Context, string) (string, []string, error) {
+		t.Error("denied token reached environment provider")
+		return "", nil, nil
+	}}, id)
+	ctx := t.Context()
+	r.Bind(ctx, ctx, core)
+	actor := tasks.CustomerActor(r.cfg.CustomerLogin)
+	if err := r.service.SetQueueSecret(ctx, actor, "TASK", "TOKEN", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.service.RemoveQueueSecret(ctx, actor, "TASK", "TOKEN"); err == nil {
+		t.Error("removed secret without permission to check the global environment")
+	}
+	if keys, err := r.service.ListQueueSecretKeys(ctx, actor, "TASK"); err != nil || !slices.Equal(keys, []string{"TOKEN"}) {
+		t.Errorf("secret changed after denied request: %v", err)
 	}
 }
 
@@ -212,7 +248,7 @@ func cancelRuntimeWorkers(t *testing.T, r *Runtime, ready <-chan struct{}) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var wg sync.WaitGroup
-	r.StartWorkers(ctx, wg.Go, nil)
+	r.StartWorkers(ctx, wg.Go)
 	select {
 	case <-ready:
 	case <-time.After(3 * time.Second):
@@ -394,7 +430,7 @@ func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	r.StartWorkers(ctx, wg.Go, nil)
+	r.StartWorkers(ctx, wg.Go)
 	defer func() {
 		cancel()
 		waitRuntimeWorkers(t, r, &wg)
@@ -638,5 +674,119 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 		!strings.Contains(seqs, `"enabled":true`) || !strings.Contains(seqs, `"goal_config_revision":2`) ||
 		strings.Contains(seqs, "task_key") {
 		t.Fatalf("config events = %s; want disable@1 then enable@2, no task key", seqs)
+	}
+}
+
+// Both modes must use the authenticated profile, even when the Tasks host
+// has different files. The script signals success only through its exit code.
+func TestRuntimeAuthenticatedWorkflowScripts(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	r := openTestRuntime(t, runtimeTestConfig(t, st))
+	agents := agent.NewStore(st)
+	if err := agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.cfg.BaseDir, "global-agent-shell.sh"), []byte("exit 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	workdir := t.TempDir()
+	core := moduleapitest.NewClient(t, moduleapi.Config{
+		Agents: moduleapi.NewStoreReader(agents, coregroups.NewStore(st, time.Now)),
+		Events: modevents.New(st),
+		Environment: func(ctx context.Context, name string) (string, []string, error) {
+			probe, release := context.WithTimeout(ctx, time.Second)
+			defer release()
+			if err := st.DB.PingContext(probe); err != nil {
+				t.Errorf("script lookup held writer: %v", err)
+			}
+			if name == "" {
+				return "", []string{"PROFILE=global", "SHARED=baseline"}, nil
+			}
+			if name != "worker" {
+				t.Error("wrong agent requested")
+			}
+			return workdir, []string{"PROFILE=holder", "SHARED=agent", "EXPECTED=" + workdir}, nil
+		},
+	}, moduleapitest.TasksIdentity())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.Bind(ctx, ctx, core)
+	dir := t.TempDir()
+	writeFlow(t, dir, `schema_version: 1
+name: checks
+workflow_version: 1.0.0
+requires_secrets: [PROFILE]
+env: {SHARED: image}
+initial_status: work
+statuses:
+  - id: work
+    owner: {pool: writers}
+    transitions:
+      - on: done
+        to: finished
+        checks:
+          - {script: ./holder, run_as: agent}
+          - {script: ./global, run_as: queue}
+  - {id: finished, terminal: true}
+`)
+	script := `#!/bin/sh
+set -eu
+[ -z "${TARIBOY_TOOLS_SOCKET+x}${TARIBOY_DAEMON_SOCKET+x}${TARIBOY_PLUGIN_SOCKET+x}${TARIBOY_PLUGIN_TOKEN+x}" ]
+[ "$SHARED" = queue ]
+[ "${0##*/}" = "$PROFILE" ]
+case "$PROFILE" in
+  holder) [ . -ef "$EXPECTED" ] ;;
+  global) [ . -ef "$TARIBOY_TASK_DIR" ] ;;
+  *) exit 1 ;;
+esac
+`
+	for _, name := range []string{"holder", "global"} {
+		if err := testutil.WriteExecutable(filepath.Join(dir, name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, err := parseWorkflowSource(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := r.module.cfg.WorkflowImages
+	m, _, err := images.PublishChecked(ctx, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(images.ContentDir(m.Name, m.Digest), 0700) })
+	user := tasks.CustomerActor(r.cfg.CustomerLogin)
+	svc := r.service
+	if _, err := svc.RebindAgentPool(ctx, user, "TASK", "writers", []string{"worker"}, 0, "pool"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetQueueSecret(ctx, user, "TASK", "SHARED", "queue"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetQueueWorkflow(ctx, user, "TASK", "checks", 0); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := svc.QueueSecretsInGlobalEnv(ctx, user, "TASK"); err != nil || !slices.Equal(keys, []string{"PROFILE"}) {
+		t.Fatalf("global secret names did not match profile: %v", err)
+	}
+	task, err := svc.CreateTask(ctx, user, tasks.CreateTaskInput{Queue: "TASK", Title: "Check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Advance(ctx, tasks.AgentActor("worker"), task.Key, tasks.AdvanceInput{Outcome: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	r.StartWorkers(ctx, wg.Go)
+	defer func() {
+		cancel()
+		waitRuntimeWorkers(t, r, &wg)
+	}()
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		var n int
+		return st.DB.QueryRowContext(ctx, "SELECT COUNT(DISTINCT run_as) FROM task_script_runs WHERE verdict='pass'").Scan(&n) == nil && n == 2
+	}) {
+		t.Fatal("both script modes must pass using the authenticated environment")
 	}
 }

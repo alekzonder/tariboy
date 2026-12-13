@@ -16,7 +16,6 @@ type RuntimeConfig struct {
 	DB, Read                                         *sql.DB
 	Version, BaseDir, CustomerLogin, LegacyPrincipal string
 	Log                                              *slog.Logger
-	GlobalEnv                                        func(context.Context) ([]string, error)
 	Audit                                            func(string) Recorder
 	StopReason                                       func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
@@ -66,7 +65,6 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	svc.SetReader(cfg.Read)
 	svc.SetHub(r.hub)
 	svc.SetRunBaseDir(cfg.BaseDir)
-	svc.SetGlobalEnv(cfg.GlobalEnv)
 	svc.SetLogger(cfg.Log)
 	svc.SetMailroom(&r.mailroom)
 	svc.SetLedger(&r.mailroom)
@@ -155,10 +153,14 @@ func (r *Runtime) OpenModule(ctx context.Context, workflowsDir string) *Module {
 }
 
 // Bind attaches the authenticated client once, before the module serves.
-// Only synchronous cleanup uses the startup context. The module stays
+// Only synchronous startup work uses the startup context. The module stays
 // available to accepted tool calls until the manager has closed.
 func (r *Runtime) Bind(startup, lifetime context.Context, core *modkit.Client) {
 	r.service.SetAgentSource(core)
+	r.service.SetGlobalEnv(core.GlobalShellEnv)
+	if err := r.service.FollowQueueWorkflows(startup, ""); err != nil {
+		r.cfg.Log.Warn("follow queue workflows", "err", err)
+	}
 	r.closeOrphanWaits(startup, core)
 	r.mailroom.bind(core)
 	r.customerEvents.Core = core
