@@ -100,6 +100,9 @@ func TestGoalArchiveRestart(t *testing.T) {
 			var id string
 			if !t.Run("interrupt", func(t *testing.T) {
 				id = interruptArchive(t, path, dir, tc.name)
+				if id == "" {
+					t.Fatal("interruptArchive returned an empty incarnation")
+				}
 			}) || id == "" {
 				return
 			}
