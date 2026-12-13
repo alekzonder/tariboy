@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -326,7 +327,7 @@ func taskWorkflowTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest) VALUES ('dev-a', 'basic:latest', 'digest')`); err != nil {
 		t.Fatal(err)
 	}
-	svc := withPosition(tasks.NewService(st.DB, "customer", time.Now), st.DB)
+	svc := withPosition(commandTasks(taskstest.Open(t), time.Now), st.Reader())
 	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "FLOW", Name: "Flow"}); err != nil {
 		t.Fatal(err)
 	}

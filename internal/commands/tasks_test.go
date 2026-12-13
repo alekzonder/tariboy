@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -57,7 +58,7 @@ func taskRequest(t *testing.T, client *http.Client, method, url string, body any
 func TestPoolAndTriggerOperatorHTTPKeepsTypedRoutesWithoutWorkflowEngine(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	svc := withPosition(tasks.NewService(st.DB, "customer", time.Now), st.DB)
+	svc := withPosition(commandTasks(taskstest.Open(t), time.Now), st.Reader())
 	httpServer := tasksHTTPServer(t, svc)
 
 	resp, err := httpServer.Client().Get(httpServer.URL + "/api/openapi.json")
@@ -166,8 +167,7 @@ func TestPoolAndTriggerOperatorHTTPKeepsTypedRoutesWithoutWorkflowEngine(t *test
 
 func TestTasksHTTPDerivesCustomerScopesListsAndRejectsStaleRevision(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	taskService := tasks.NewService(st.DB, "customer", func() time.Time {
+	taskService := commandTasks(taskstest.Open(t), func() time.Time {
 		return time.Date(2026, 7, 31, 14, 0, 0, 0, time.UTC)
 	})
 	httpServer := tasksHTTPServer(t, taskService)
@@ -256,8 +256,7 @@ func TestTasksHTTPDerivesCustomerScopesListsAndRejectsStaleRevision(t *testing.T
 
 func TestTasksHTTPFiltersStatusViewsBeforeBuildingTheResponse(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	svc := commandTasks(taskstest.Open(t), time.Now)
 	httpServer := tasksHTTPServer(t, svc)
 	customer := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(t.Context(), customer, tasks.CreateQueueInput{Prefix: "VIEW", Name: "Views"}); err != nil {
@@ -311,8 +310,7 @@ func TestTasksHTTPFiltersStatusViewsBeforeBuildingTheResponse(t *testing.T) {
 
 func TestTasksHTTPExposesAndValidatesPriority(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	taskService := tasks.NewService(st.DB, "customer", time.Now)
+	taskService := commandTasks(taskstest.Open(t), time.Now)
 	httpServer := tasksHTTPServer(t, taskService)
 
 	status, env := taskRequest(t, httpServer.Client(), http.MethodPost,
@@ -402,8 +400,7 @@ func TestTasksHTTPExposesAndValidatesPriority(t *testing.T) {
 
 func TestTaskCreateAndUpdateAcceptPullRequestAndWaitCustomer(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	svc := commandTasks(taskstest.Open(t), time.Now)
 	httpServer := tasksHTTPServer(t, svc)
 
 	actor := tasks.CustomerActor("customer")

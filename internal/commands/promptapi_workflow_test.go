@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -51,10 +52,11 @@ func TestPromptPreviewShowsTheWorkflowGoalBlock(t *testing.T) {
 			return nil
 		})
 	})
-	if _, _, err := (&workflowimage.Registry{Store: images, DB: c.Store.DB}).Publish(file, time.Now()); err != nil {
+	private := taskstest.Open(t)
+	if _, _, err := (&workflowimage.Registry{Store: images, DB: private.DB}).Publish(file, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	svc := commandTasks(private, time.Now)
 	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	svc.SetWorkflowResolver(func(string) (string, error) { return images.Resolve("demo", "latest") })
 	ctx, customer := context.Background(), tasks.CustomerActor("customer")
@@ -71,7 +73,7 @@ func TestPromptPreviewShowsTheWorkflowGoalBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.PrepareIteration = modulePreview(c, svc, images)
+	c.PrepareIteration = modulePreview(private, svc, images)
 
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt"), 0o700); err != nil {

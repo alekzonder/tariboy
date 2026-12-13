@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -79,7 +80,7 @@ func workflowCtx(t *testing.T) *workflowFixture {
 			return nil
 		})
 	})
-	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	svc := commandTasks(taskstest.Open(t), time.Now)
 	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	images := svc.OpenWorkflowImages(t.Context(), filepath.Join(c.BaseDir, "workflows"))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: images, BaseDir: c.BaseDir, Log: c.Log})

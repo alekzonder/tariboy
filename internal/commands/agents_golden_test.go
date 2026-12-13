@@ -88,10 +88,11 @@ func agentsFixture(t *testing.T) (*registry.Ctx, *fakeControl, image.Ref, image.
 func TestAgentsResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c, fc, ref, manifest := agentsFixture(t)
-	// A default installation runs the scripts module: the removal report
-	// names its agent data after the core's.
-	c.Modules = &fakeModuleData{agentData: []store.ModuleData{{Module: "scripts",
-		Names: []string{"scripts", "script_runs", "script_result_outbox"}}}}
+	// The full installation lists module data after the core tables.
+	c.Modules = &fakeModuleData{agentData: []store.ModuleData{
+		{Module: "scripts", Names: []string{"scripts", "script_runs", "script_result_outbox"}},
+		{Module: "tasks", Names: []string{"task_agent_goals"}},
+	}}
 	type call struct {
 		label, path string
 		params      registry.Params

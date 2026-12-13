@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -24,7 +25,7 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 	}
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since.Add(-time.Hour)
-	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
+	taskService := commandTasks(taskstest.Open(t), func() time.Time { return now })
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
@@ -95,7 +96,7 @@ func TestTaskActivityMergesUsageAndEventsPerTaskAndAgent(t *testing.T) {
 func TestTaskActivityRejectsBadTime(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
-	call := taskCaller(t, tasksServer(t, tasks.NewService(c.Store.DB, "customer", time.Now), withTaskUsage(c.Store)))
+	call := taskCaller(t, tasksServer(t, commandTasks(taskstest.Open(t), time.Now), withTaskUsage(c.Store)))
 	_, err := call("tasks.activity", registry.Params{"since": "yesterday"})
 	var userErr api.UserError
 	if !errors.As(err, &userErr) || userErr.Code != "bad_time" || userErr.Status != 400 {

@@ -222,6 +222,7 @@ func TestTasksRemovalEvidence(t *testing.T) {
 	for _, sql := range []string{
 		"INSERT INTO module_agent_reference_versions VALUES('tasks','0123456789abcdef0123456789abcdef')",
 		"INSERT INTO mail_addresses VALUES('queue:OLD','tasks','now')",
+		"INSERT OR REPLACE INTO mail_address_cursors VALUES('tasks',0)",
 		"INSERT OR REPLACE INTO mail_address_cursors VALUES('tasks',1)",
 		"INSERT INTO ai_limits VALUES('tasks','budget','task_id',1,'limited','one',1,'digest')",
 	} {

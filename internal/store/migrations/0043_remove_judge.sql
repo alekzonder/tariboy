@@ -1,4 +1,3 @@
-DROP TABLE IF EXISTS improvement_tasks;
 DROP TABLE IF EXISTS image_rollouts;
 DROP TABLE IF EXISTS image_releases;
 DROP TABLE IF EXISTS improvement_approvals;

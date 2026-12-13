@@ -2,9 +2,8 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"testing"
-
-	"github.com/alekzonder/tariboy/internal/store"
 )
 
 type dev2Assessment struct {
@@ -17,12 +16,12 @@ type dev2Assessment struct {
 // none there: of an iteration, or of the task when iteration is empty, with
 // one score on every axis.
 func fixtureAssessingDEV2(t *testing.T, as ...dev2Assessment) *Reader {
-	return newFixture(t, func(st *store.Store) {
+	return newFixture(t, func(core, private *sql.DB) {
 		for _, a := range as {
-			exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id, rubric_version)
+			exec(t, core, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id, rubric_version)
 				VALUES (?, ?, ?, 'DEV-2', ?, ?)`, a.seq, "as-dev2-"+string(rune('a'+a.seq)), a.at, a.iteration, a.rubric)
 			for _, axis := range []string{"image_process", "role", "task_fit"} {
-				exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, ?, 'scored', ?)`,
+				exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, ?, 'scored', ?)`,
 					a.seq, axis, a.score)
 			}
 		}
@@ -77,12 +76,12 @@ func TestQualityAtEqualTimeTakesTheLatestRubricVersion(t *testing.T) {
 
 func TestReportLifetimePrefersCurrentKeyOutsidePeriod(t *testing.T) {
 	t.Parallel()
-	r := newFixture(t, func(st *store.Store) {
-		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
+	r := newFixture(t, func(core, private *sql.DB) {
+		exec(t, private, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
 		// DEV-3 is in progress and has no usage in the report period.
-		exec(t, st, `UPDATE ai_requests SET ts = ? WHERE task_id = 'DEV-3'`, ts(11, 0, 0))
-		exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'dev3-score', ?, 'DEV-3')`, ts(11, 0, 0))
-		exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
+		exec(t, core, `UPDATE ai_requests SET ts = ? WHERE task_id = 'DEV-3'`, ts(11, 0, 0))
+		exec(t, core, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'dev3-score', ?, 'DEV-3')`, ts(11, 0, 0))
+		exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
 	})
 	rep, err := r.Report(t.Context(), period())
 	if err != nil {

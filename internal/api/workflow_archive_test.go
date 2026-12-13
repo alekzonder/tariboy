@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -58,9 +59,11 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 			return nil
 		})
 	})
-	reg := &workflowimage.Registry{Store: &workflowimage.Store{Dir: dir}, DB: db.DB}
+	private := taskstest.Open(t)
+	reg := &workflowimage.Registry{Store: &workflowimage.Store{Dir: dir}, DB: private.DB}
 	cctx := &registry.Ctx{Store: db, BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	svc := tasks.NewService(db.DB, "customer", time.Now)
+	svc := tasks.NewService(private.DB, "customer", time.Now)
+	svc.SetReader(private.Reader())
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: svc.OpenWorkflowImages(t.Context(), dir), BaseDir: base})
 	m.BindWorkflowImages(t.Context(), moduleapitest.NewClient(t, moduleapi.Config{}, moduleapitest.TasksIdentity()))
 	t.Cleanup(m.StopWorkflowImages)

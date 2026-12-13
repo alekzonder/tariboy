@@ -182,18 +182,9 @@ func TestRemoveDefaultDeletesRowLeftByOldVersion(t *testing.T) {
 // hooks; the fake below answers as the tasks checker does for a pool member.
 func TestRemoveDefaultRejectsPoolMemberBeforeStopping(t *testing.T) {
 	t.Parallel()
-	m, as, l, s := removeFixture(t, "pooled")
+	m, as, l, _ := removeFixture(t, "pooled")
 	if err := m.Start("pooled"); err != nil {
 		t.Fatal(err)
-	}
-	for _, stmt := range []string{
-		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DAO','DAO','t','t')`,
-		`INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'DAO','developers','t','t')`,
-		`INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'pooled',0)`,
-	} {
-		if _, err := s.DB.Exec(stmt); err != nil {
-			t.Fatal(err)
-		}
 	}
 	m.cfg.RemoveCheck = func(_ context.Context, agentName, mode string) (modproto.AgentRemoveCheckResponse, error) {
 		if agentName != "pooled" || mode != "remove" {

@@ -413,7 +413,6 @@
       "secrets",
       "agent_budgets",
       "agents",
-      "task_agent_goals",
       "schedules",
       "ai_requests",
       "retention_policies",
@@ -423,7 +422,8 @@
       "agent directory",
       "scripts",
       "script_runs",
-      "script_result_outbox"
+      "script_result_outbox",
+      "task_agent_goals"
     ],
     "kept": [
       "mail (sent)",

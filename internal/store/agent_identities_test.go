@@ -22,8 +22,7 @@ func TestIncarnationUpgradePreservesPendingEvents(t *testing.T) {
 		INSERT INTO module_events(type, agent, ts, data) VALUES
 			('agent.created','alice','t','{"name":"alice"}'),
 			('agent.config_changed','alice','t','{"field":"goal_enabled","enabled":false,"goal_config_revision":7}'),
-			('iteration.finished','bob','t','{"iteration_id":"bob-1","status":"done"}');
-		INSERT INTO task_event_cursor(name,seq) VALUES ('iteration',1), ('budget',2);`); err != nil {
+			('iteration.finished','bob','t','{"iteration_id":"bob-1","status":"done"}');`); err != nil {
 		t.Fatal(err)
 	}
 	s = reopen(t, s, path)
@@ -51,14 +50,12 @@ func TestIncarnationUpgradePreservesPendingEvents(t *testing.T) {
 		if ids[0] == ids[1] {
 			t.Fatal("two agents share an incarnation")
 		}
-		var iteration, budget int64
+		const cursor = 1
 		var pending string
-		err := s.DB.QueryRow(`SELECT c.seq, (SELECT seq FROM task_event_cursor WHERE name='budget'),
-			(SELECT group_concat(type, ',' ORDER BY e.seq) FROM module_events e
-			 JOIN agent_identities i ON i.name=e.agent WHERE e.seq>c.seq AND e.seq>i.event_after)
-			FROM task_event_cursor c WHERE c.name='iteration'`).Scan(&iteration, &budget, &pending)
-		if err != nil || iteration != 1 || budget != 2 || pending != "agent.config_changed,iteration.finished" {
-			t.Fatalf("iteration=%d budget=%d pending=%q err=%v", iteration, budget, pending, err)
+		err := s.DB.QueryRow(`SELECT group_concat(type, ',' ORDER BY e.seq) FROM module_events e
+			JOIN agent_identities i ON i.name=e.agent WHERE e.seq>? AND e.seq>i.event_after`, cursor).Scan(&pending)
+		if err != nil || pending != "agent.config_changed,iteration.finished" {
+			t.Fatalf("pending=%q err=%v", pending, err)
 		}
 		return ids
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 )
 
 // A letter whose data.task_key is the number 12, answered by the tasks
@@ -23,8 +24,10 @@ import (
 func TestPrepareWithTheModuleKeepsANonStringTaskKeyInFocus(t *testing.T) {
 	t.Parallel()
 	f := newHookFixture(t, 1)
-	svc := tasks.NewService(f.st.DB, "customer", func() time.Time { return f.now })
-	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(f.st.DB, f.st.Reader()), Tasks: svc, Log: f.r.cfg.Logger}
+	private := taskstest.Open(t)
+	svc := tasks.NewService(private.DB, "customer", func() time.Time { return f.now })
+	svc.SetReader(private.Reader())
+	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(private.DB, private.Reader()), Tasks: svc, Log: f.r.cfg.Logger}
 	f.r.cfg.PrepareIteration = func(ctx context.Context, req modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error) {
 		resp, err := p.Prepare(ctx, req)
 		return resp, true, err

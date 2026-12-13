@@ -20,21 +20,20 @@ import (
 	"github.com/alekzonder/tariboy/internal/gateway"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-// The task stream of the embedded module keeps the Origin boundary of the
-// core's WebSocket routes. On the tokenless listener a foreign browser Origin
+// The Tasks stream shares the core WebSocket Origin checks.
+// On the tokenless listener a foreign browser Origin
 // gets 403 forbidden_origin, also with a ?token= the listener never checks; on
 // the bearer listener a wrong ?token= gets 401. Neither reaches the module.
 // The desktop origin with the daemon token in the query opens the stream.
 func TestTasksStreamOriginCheck(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	svc := commandTasks(taskstest.Open(t), time.Now)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, Events: tasks.NewHub(svc), Log: log})
 	var calls atomic.Int32

@@ -14,13 +14,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // goalLoop is an engine wired to real mail, the Goal reconciler and the
-// iteration end of the tasks service on one isolated database, as the daemon
+// iteration end of the tasks service on separate databases, as the daemon
 // wires them, with a shared fake clock and fake timers. The end of an
 // iteration reaches Tasks as the daemon's does: the terminal write commits an
 // iteration.finished event, which the tasks module's reader applies in the
@@ -33,6 +34,7 @@ import (
 type goalLoop struct {
 	t       *testing.T
 	st      *store.Store
+	private *taskstest.Store
 	as      *agent.Store
 	mail    *mail.Mail
 	goal    *tasksmodule.Reconciler
@@ -92,7 +94,7 @@ func (r *letterRunner) Run(context.Context, agent.Agent, string, string, string)
 		if _, err := r.g.st.DB.Exec(`UPDATE mail SET answered_at=? WHERE recipient='agent:smoke' AND answered_at=''`, ts); err != nil {
 			r.g.t.Error(err)
 		}
-		if _, err := r.g.st.DB.Exec(`UPDATE tasks SET status='done' WHERE task_key='T-1'`); err != nil {
+		if _, err := r.g.private.DB.Exec(`UPDATE tasks SET status='done' WHERE task_key='T-1'`); err != nil {
 			r.g.t.Error(err)
 		}
 	}
@@ -101,7 +103,7 @@ func (r *letterRunner) Run(context.Context, agent.Agent, string, string, string)
 
 func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 	t.Helper()
-	g := &goalLoop{t: t, st: storetest.Open(t), now: time.Date(2026, 11, 3, 22, 0, 55, 0, time.UTC), timers: &fakeTimerFactory{}}
+	g := &goalLoop{t: t, st: storetest.Open(t), private: taskstest.Open(t), now: time.Date(2026, 11, 3, 22, 0, 55, 0, time.UTC), timers: &fakeTimerFactory{}}
 	ag := baseAgent()
 	ag.IntervalS = 0
 	g.as = agent.NewStore(g.st)
@@ -109,19 +111,21 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 		t.Fatal(err)
 	}
 	ts := store.FormatTime(g.now)
+	if _, err := g.st.DB.Exec(`UPDATE agents SET goal_enabled=1, goal_delivery_cooldown_s=60 WHERE name='smoke'`); err != nil {
+		t.Fatal(err)
+	}
 	for _, q := range []string{
-		`UPDATE agents SET goal_enabled=1, goal_delivery_cooldown_s=60 WHERE name='smoke'`,
 		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('T','Tasks','` + ts + `','` + ts + `')`,
 		`INSERT INTO tasks(task_key,queue_prefix,priority,title,description,status,author,customer,assignee,created_at,updated_at)
 			VALUES ('T-1','T','P1','goal','goal','in_progress','user:customer','user:customer','agent:smoke','` + ts + `','` + ts + `')`,
 	} {
-		if _, err := g.st.DB.Exec(q); err != nil {
+		if _, err := g.private.DB.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	g.mail = mail.New(g.st, g.clock, agentStoreDirectory{g.as})
 	core := moduleapitest.NewCore(t, g.st, g.mail, moduleapitest.TasksIdentity())
-	goals := tasksmodule.NewGoalStore(g.st.DB, g.st.Reader())
+	goals := tasksmodule.NewGoalStore(g.private.DB, g.private.Reader())
 	g.goal = tasksmodule.NewReconciler(tasksmodule.ReconcilerConfig{
 		GoalStore: goals, Agents: core, Mail: wakingSender{Mailroom: core, g: g},
 		Clock: g.clock,
@@ -133,7 +137,8 @@ func startGoalLoop(t *testing.T, outcomes ...Outcome) *goalLoop {
 			return time.AfterFunc(time.Hour, func() {})
 		},
 	})
-	taskService := tasks.NewService(g.st.DB, "customer", g.clock)
+	taskService := tasks.NewService(g.private.DB, "customer", g.clock)
+	taskService.SetReader(g.private.Reader())
 	// The iteration end closes the Goal letter through the module API.
 	taskService.SetMailroom(core)
 	ag = persistedAgent(t, g.as, ag.Name)

@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 )
 
@@ -44,7 +45,7 @@ func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
 	if err := as.Create(agent.Agent{Name: "dev-a", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	svc := withPosition(tasks.NewService(c.Store.DB, "customer", func() time.Time { return tasksGoldenClock }), c.Store.Reader())
+	svc := withPosition(commandTasks(taskstest.Open(t), func() time.Time { return tasksGoldenClock }), c.Store.Reader())
 	svc.SetLedger(storeLedger{st: c.Store})
 	return c, svc
 }

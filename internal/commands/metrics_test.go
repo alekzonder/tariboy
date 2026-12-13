@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/metrics"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -27,7 +27,7 @@ import (
 func metricsFixture(t *testing.T) *registry.Ctx {
 	t.Helper()
 	c, _, _ := ctxWithStore(t)
-	db := c.Store.DB
+	private := taskstest.Open(t)
 	at := time.Now().UTC().Add(-2 * time.Hour)
 	for _, q := range []struct {
 		sql  string
@@ -37,17 +37,19 @@ func metricsFixture(t *testing.T) *registry.Ctx {
 		{`INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, created_at, updated_at, started_at, completed_at)
 			VALUES (1, 'DEV-1', 'DEV', 'one', 'done', 'user:customer', 'user:customer', ?, ?, ?, ?)`,
 			[]any{fmtTime(at), fmtTime(at), fmtTime(at), fmtTime(at.Add(90 * time.Minute))}},
-		{`INSERT INTO iterations(id, agent, trigger, status, started_at, image_ref, image_version, image_digest)
-			VALUES ('it-1', 'alice', 'manual', 'done', ?, 'developer:latest', '1.0.0', 'sha1')`, []any{fmtTime(at)}},
+		{`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-1', 1, ?)`, []any{fmtTime(at)}},
 	} {
-		if _, err := db.Exec(q.sql, q.args...); err != nil {
+		if _, err := private.DB.Exec(q.sql, q.args...); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if _, err := c.Store.DB.Exec(`INSERT INTO iterations(id, agent, trigger, status, started_at, image_ref, image_version, image_digest)
+		VALUES ('it-1', 'alice', 'manual', 'done', ?, 'developer:latest', '1.0.0', 'sha1')`, fmtTime(at)); err != nil {
+		t.Fatal(err)
+	}
 	aiproxy.NewStore(c.Store, nil).Insert(aiproxy.AIRequest{ID: "r1", TS: fmtTime(at.Add(time.Minute)), Agent: "alice",
 		Iteration: "it-1", ImageName: "developer", InputTokens: 10, CostUSD: 0.25, Status: "ok", TaskID: "DEV-1"})
-	svc := tasks.NewService(db, "customer", nil)
-	svc.SetReader(c.Store.Reader())
+	svc := commandTasks(private, nil)
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: svc})
 	gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
 	c.TaskServices = taskproto.Services{Call: gw.CallService}
@@ -59,9 +61,6 @@ func fmtTime(t time.Time) string { return t.Format("2006-01-02T15:04:05.00000000
 func TestMetricsTaskCommand(t *testing.T) {
 	t.Parallel()
 	c := metricsFixture(t)
-	if _, err := c.Store.DB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-1', 1, ?)`, fmtTime(time.Now().UTC())); err != nil {
-		t.Fatal(err)
-	}
 	for _, key := range []string{"DEV-1", "OLD-1"} {
 		res, err := h(t, "metrics.task")(c, registry.Params{"key": key})
 		if err != nil {
@@ -110,8 +109,7 @@ func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
 			c.Log = slog.New(slog.DiscardHandler)
 			gw := gateway.New(registry.New(), nil, nil, nil, nil)
 			if tt.body != "" {
-				m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
-				gw = tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				gw = tasksModuleGateway(t, registry.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					if tt.code == "snapshot_failed" {
 						w.WriteHeader(tt.status)
 					}
@@ -165,8 +163,7 @@ func TestMetricsCommandsRejectIncompleteSnapshots(t *testing.T) {
 			t.Parallel()
 			c, _, _ := ctxWithStore(t)
 			c.Log = slog.New(slog.DiscardHandler)
-			m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
-			gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			gw := tasksModuleGateway(t, registry.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprintf(w, `{"ok":true,"result":%s}`, tt.result)
 			}))
 			// Count every connection returned to the pool after snapshot B.
@@ -215,7 +212,6 @@ func TestMetricsServerReportSnapshotFailures(t *testing.T) {
 			c.Log = slog.New(slog.DiscardHandler)
 			gw := gateway.New(registry.New(), nil, nil, nil, nil)
 			if tt.body != "" {
-				m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: tasks.NewService(c.Store.DB, "customer", nil)})
 				backend := metricsServiceBackend(func() *http.Response {
 					length := int64(len(tt.body))
 					if tt.name == "oversized result" {
@@ -226,7 +222,7 @@ func TestMetricsServerReportSnapshotFailures(t *testing.T) {
 				reg := registry.New()
 				mustGroup(reg, "workflow", "Build and inspect workflow images")
 				gw = gateway.New(reg, backend, nil, nil, nil)
-				if err := gw.Activate(tasksModuleManifest(t, m.FullManifest())); err != nil {
+				if err := gw.Activate(tasksManifest(t)); err != nil {
 					t.Fatal(err)
 				}
 			}

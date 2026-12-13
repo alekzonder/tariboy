@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,171 +24,6 @@ func TestOpenMigrates(t *testing.T) {
 	}
 	if v < 1 {
 		t.Fatalf("schema version = %d, want >= 1", v)
-	}
-}
-
-func TestOpenCreatesWorkflowImages(t *testing.T) {
-	t.Parallel()
-	s := open(t)
-	requireTable(t, s.DB, "task_workflow_images")
-	var unique int
-	err := s.DB.QueryRow(`SELECT "unique" FROM pragma_index_list('task_workflow_images') WHERE name = 'idx_task_workflow_images_name_version'`).Scan(&unique)
-	if err != nil {
-		t.Fatalf("index idx_task_workflow_images_name_version is missing: %v", err)
-	}
-	if unique != 1 {
-		t.Fatal("index idx_task_workflow_images_name_version is not unique")
-	}
-	rows, err := s.DB.Query(`SELECT name FROM pragma_index_info('idx_task_workflow_images_name_version') ORDER BY seqno`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var cols []string
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			t.Fatal(err)
-		}
-		cols = append(cols, c)
-	}
-	if strings.Join(cols, ",") != "name,version" {
-		t.Fatalf("index columns = %v, want name,version", cols)
-	}
-	insert := `INSERT INTO task_workflow_images (digest, name, version, manifest, built_at) VALUES (?, 'demo', '1.0.0', '{}', 'now')`
-	if _, err := s.DB.Exec(insert, "a"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB.Exec(insert, "b"); err == nil {
-		t.Fatal("a second digest for the same name and version was accepted")
-	}
-}
-
-func TestOpenCreatesWorkflowEngineSchema(t *testing.T) {
-	t.Parallel()
-	s := open(t)
-	for _, table := range []string{"task_queue_workflows", "task_workflow_holders", "task_status_visits", "task_transition_requests", "task_artifacts"} {
-		requireTable(t, s.DB, table)
-	}
-	requireColumn(t, s.DB, "tasks", "workflow_digest")
-	requireColumn(t, s.DB, "tasks", "workflow_paused_reason")
-	requireColumn(t, s.DB, "tasks", "workflow_status")
-	for _, index := range []string{"idx_tasks_workflow_digest", "idx_task_artifacts_current", "idx_task_transition_requests_one_pending"} {
-		var name string
-		if err := s.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, index).Scan(&name); err != nil {
-			t.Fatalf("index %s is missing: %v", index, err)
-		}
-	}
-
-	exec := func(query string, args ...any) error {
-		_, err := s.DB.Exec(query, args...)
-		return err
-	}
-	if err := exec(`INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', 'now', 'now')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec(`INSERT INTO tasks(task_key, queue_prefix, title, author, customer, created_at, updated_at) VALUES ('DEV-1', 'DEV', 'one', 'user:c', 'user:c', 'now', 'now')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec(`INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by) VALUES (1, 1, 'draft', 'now', 'system')`); err != nil {
-		t.Fatal(err)
-	}
-	request := `INSERT INTO task_transition_requests(task_id, visit_id, outcome, actor, state, created_at) VALUES (1, 1, 'done', 'agent:a', ?, 'now')`
-	if err := exec(request, "pending"); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec(request, "pending"); err == nil {
-		t.Fatal("a second pending transition request for one task was accepted")
-	}
-	if err := exec(request, "applied"); err != nil {
-		t.Fatalf("a finished request beside a pending one was refused: %v", err)
-	}
-	if err := exec(request, "bogus"); err == nil {
-		t.Fatal("an unknown request state was accepted")
-	}
-}
-
-func TestOpenCreatesScriptRunSchema(t *testing.T) {
-	t.Parallel()
-	s := open(t)
-	requireTable(t, s.DB, "task_script_runs")
-	requireColumn(t, s.DB, "task_status_visits", "next_watch_at")
-	exec := func(query string, args ...any) error {
-		_, err := s.DB.Exec(query, args...)
-		return err
-	}
-	for _, query := range []string{
-		`INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', 'now', 'now')`,
-		`INSERT INTO tasks(task_key, queue_prefix, title, author, customer, created_at, updated_at) VALUES ('DEV-1', 'DEV', 'one', 'user:c', 'user:c', 'now', 'now')`,
-		`INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by) VALUES (1, 1, 'merge', 'now', 'system')`,
-	} {
-		if err := exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var next string
-	if err := s.DB.QueryRow(`SELECT next_watch_at FROM task_status_visits WHERE id = 1`).Scan(&next); err != nil || next != "" {
-		t.Fatalf("next_watch_at = %q, %v", next, err)
-	}
-	run := `INSERT INTO task_script_runs(task_id, visit_id, kind, script, run_as, state, created_at) VALUES (1, 1, ?, 'w.sh', ?, ?, 'now')`
-	if err := exec(run, "watch", "queue", "pending"); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec(run, "watch", "queue", "running"); err == nil {
-		t.Fatal("a second active run for one task was accepted")
-	}
-	if err := exec(run, "watch", "queue", "finished"); err != nil {
-		t.Fatalf("a finished run beside an active one was refused: %v", err)
-	}
-	for _, bad := range [][]any{{"other", "queue", "finished"}, {"check", "shell", "finished"}, {"check", "queue", "bogus"}} {
-		if err := exec(run, bad...); err == nil {
-			t.Fatalf("run %v was accepted", bad)
-		}
-	}
-}
-
-// holderMigrationFixture opens a database migrated up to before migration
-// first, with one task and its holder row, and reopens it with every
-// migration.
-func holderMigrationFixture(t *testing.T, first string) *Store {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "holder-migration.db")
-	legacy := openBeforeMigration(t, path, first)
-	if _, err := legacy.DB.Exec(`
-		INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', 'now', 'now');
-		INSERT INTO tasks(task_key, queue_prefix, title, author, customer, created_at, updated_at)
-		VALUES ('DEV-1', 'DEV', 'one', 'user:c', 'user:c', 'now', 'now');
-		INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (1, 'developers', 'dev-1', 'now');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.DB.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
-}
-
-func TestHolderReleasedMigrationDefaultsToHeld(t *testing.T) {
-	t.Parallel()
-	requireColumn(t, open(t).DB, "task_workflow_holders", "released")
-	s := holderMigrationFixture(t, "0060_task_workflow_holder_released.sql")
-	var released int
-	if err := s.DB.QueryRow(`SELECT released FROM task_workflow_holders WHERE task_id = 1`).Scan(&released); err != nil || released != 0 {
-		t.Fatalf("released = %d, %v; want 0", released, err)
-	}
-}
-
-func TestHolderUnavailableSinceMigrationDefaultsToEmpty(t *testing.T) {
-	t.Parallel()
-	requireColumn(t, open(t).DB, "task_workflow_holders", "unavailable_since")
-	s := holderMigrationFixture(t, "0061_task_workflow_holder_unavailable.sql")
-	var since string
-	if err := s.DB.QueryRow(`SELECT unavailable_since FROM task_workflow_holders WHERE task_id = 1`).Scan(&since); err != nil || since != "" {
-		t.Fatalf("unavailable_since = %q, %v; want empty", since, err)
 	}
 }
 
@@ -229,37 +63,6 @@ func TestDropLoopEnabledMigrationTurnsOffAgentsWithoutLoop(t *testing.T) {
 	}
 }
 
-func TestVisitResumedAtMigration(t *testing.T) {
-	t.Parallel()
-	db := open(t).DB
-	requireColumn(t, db, "task_status_visits", "resumed_at")
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_task_transition_requests_visit'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("index count = %d, %v", n, err)
-	}
-	path := filepath.Join(t.TempDir(), "resumed-at.db")
-	legacy := openBeforeMigration(t, path, "0062_task_status_visit_resumed_at.sql")
-	if _, err := legacy.DB.Exec(`
-		INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', 'now', 'now');
-		INSERT INTO tasks(task_key, queue_prefix, title, author, customer, created_at, updated_at)
-		VALUES ('DEV-1', 'DEV', 'one', 'user:c', 'user:c', 'now', 'now');
-		INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by) VALUES (1, 1, 'develop', 'now', 'user:c');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.DB.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	var resumed string
-	if err := s.DB.QueryRow(`SELECT resumed_at FROM task_status_visits WHERE task_id = 1`).Scan(&resumed); err != nil || resumed != "" {
-		t.Fatalf("resumed_at = %q, %v; want empty", resumed, err)
-	}
-}
-
 func TestOpenRemovesJudgeTables(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "remove-judge.db")
@@ -284,63 +87,15 @@ func TestOpenRemovesJudgeTables(t *testing.T) {
 	}
 }
 
-func TestAgentGoalsMigrationPreservesTasksAndAddsReleaseFields(t *testing.T) {
+func TestAgentGoalDefaults(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "agent-goals-upgrade.db")
-	db := createDatabaseBeforeMigration(t, path, "0037_agent_goals.sql")
-	if _, err := db.Exec(`
-		INSERT INTO agents(name,image_ref) VALUES ('worker','basic:latest');
-		INSERT INTO task_queues(prefix,name,created_at,updated_at)
-		VALUES ('TEST','Tests','2026-09-03T00:00:00Z','2026-09-03T00:00:00Z');
-		INSERT INTO task_workflow_versions(id,name,version,definition,state,created_at,updated_at)
-		VALUES (1,'delivery',1,'{}','published','2026-09-03T00:00:00Z','2026-09-03T00:00:00Z');
-		INSERT INTO tasks(
-			id,task_key,queue_prefix,title,status,author,customer,
-			workflow_version_id,workflow_status,workflow_revision,created_at,updated_at
-		) VALUES (
-			1,'TEST-1','TEST','ship','open','agent:worker','user:customer',
-			1,'build',4,'2026-09-03T00:00:00Z','2026-09-03T00:00:00Z'
-		);
-		INSERT INTO task_events(event_id,task_id,queue_prefix,kind,actor,task_revision,created_at)
-		VALUES ('event-1',1,'TEST','task.created','agent:worker',1,'2026-09-03T00:00:00Z');
-	`); err != nil {
+	s := open(t)
+	if _, err := s.DB.Exec(`INSERT INTO agents(name,image_ref) VALUES ('worker','basic:latest')`); err != nil {
 		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	upgraded, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-
-	var status, pullRequest string
-	if err := upgraded.DB.QueryRow(`
-		SELECT status,pull_request FROM tasks WHERE task_key='TEST-1'`,
-	).Scan(&status, &pullRequest); err != nil {
-		t.Fatal(err)
-	}
-	if status != "open" || pullRequest != "" {
-		t.Fatalf("migrated task = %q %q", status, pullRequest)
-	}
-	// 0054 later removes the workflow engine; its event proves 0037 carried
-	// the workflow columns through the tasks rebuild.
-	var workflowStatus string
-	if err := upgraded.DB.QueryRow(`
-		SELECT json_extract(payload,'$.workflow_status') FROM task_events
-		WHERE task_id=1 AND kind='workflow.removed'`,
-	).Scan(&workflowStatus); err != nil || workflowStatus != "build" {
-		t.Fatalf("workflow.removed status = %q, %v", workflowStatus, err)
-	}
-	var eventTaskID int64
-	if err := upgraded.DB.QueryRow(`SELECT task_id FROM task_events WHERE event_id='event-1'`).Scan(&eventTaskID); err != nil || eventTaskID != 1 {
-		t.Fatalf("inbound task event = %d, %v", eventTaskID, err)
 	}
 	var goalEnabled, timeout int
 	var currentKey string
-	if err := upgraded.DB.QueryRow(`
+	if err := s.DB.QueryRow(`
 		SELECT goal_enabled,goal_wait_customer_timeout_s,current_goal_task_key
 		FROM agents WHERE name='worker'`,
 	).Scan(&goalEnabled, &timeout, &currentKey); err != nil || goalEnabled != 1 || timeout != 300 || currentKey != "" {
@@ -483,147 +238,6 @@ func TestPricingMigrationAddsSourcesAndGroupSnapshot(t *testing.T) {
 	}
 }
 
-func TestTaskWorkflowMigrationKeepsPoolsTriggersAndTaskColumns(t *testing.T) {
-	t.Parallel()
-	s := open(t)
-	for _, table := range []string{
-		"task_workflow_versions", "task_agent_pools", "task_agent_pool_members",
-		"task_queue_workflow_triggers", "task_workflow_ingress_state",
-	} {
-		requireTable(t, s.DB, table)
-	}
-	for _, column := range []string{"workflow_version_id", "workflow_status", "workflow_revision"} {
-		requireColumn(t, s.DB, "tasks", column)
-	}
-	requireColumn(t, s.DB, "task_queue_workflow_triggers", "created_after_sequence")
-	requireColumn(t, s.DB, "task_queue_workflow_triggers", "activation_sequence_set")
-}
-
-func TestWorkflowEngineRemovalMigration(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "workflow-engine-removal.db")
-	legacy := openBeforeMigration(t, path, "0054_drop_task_workflow_engine.sql")
-	const now = "2026-10-01T00:00:00Z"
-	if _, err := legacy.DB.Exec(`
-		INSERT INTO agents(name,image_ref) VALUES ('worker','basic:latest');
-		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DEV','Dev',?1,?1);
-		INSERT INTO task_workflow_versions(id,name,version,definition,state,created_at,updated_at,published_at)
-		VALUES (1,'dev',1,'{}','published',?1,?1,?1);
-		INSERT INTO task_queue_workflows(queue_prefix,workflow_version_id,bound_by,bound_at) VALUES ('DEV',1,'user:op',?1);
-		INSERT INTO tasks(id,task_key,queue_prefix,title,author,customer,status,created_at,updated_at,
-			workflow_version_id,workflow_status,workflow_revision)
-		VALUES (1,'DEV-1','DEV','work','user:op','user:op','in_progress',?1,?1,1,'implement',3);
-		INSERT INTO tasks(id,task_key,queue_prefix,title,author,customer,status,created_at,updated_at)
-		VALUES (2,'DEV-2','DEV','flexible','user:op','user:op','open',?1,?1);
-		INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'DEV','builders',?1,?1);
-		INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'worker',0);
-		INSERT INTO task_status_executions(id,task_id,workflow_version_id,status_id,sequence,task_revision,created_at)
-		VALUES (1,1,1,'implement',1,1,?1);
-		INSERT INTO task_requirement_executions(id,status_execution_id,requirement_id,pool_id,dispatch,created_at)
-		VALUES (1,1,'code',1,'claim_one',?1);
-		INSERT INTO task_assignments(id,requirement_execution_id,agent,attempt,state,created_at,updated_at)
-		VALUES (1,1,'worker',1,'leased',?1,?1);
-		INSERT INTO task_artifacts(task_id,assignment_id,name,type,created_by,created_at,updated_at)
-		VALUES (1,1,'plan','markdown','agent:worker',?1,?1);
-		INSERT INTO task_workflow_questions(id,task_id,assignment_id,question,context,blocking_scope,created_at)
-		VALUES (1,1,1,'why','ctx','assignment',?1);
-		INSERT INTO task_workflow_holds(task_id,assignment_id,question_id,scope,created_at) VALUES (1,1,1,'assignment',?1);
-		INSERT INTO task_workflow_subscriptions(id,task_id,assignment_id,pattern,created_by,created_at)
-		VALUES (1,1,1,'metrics:api','agent:worker',?1);
-		INSERT INTO task_observations(task_id,subscription_id,assignment_id,kind,observed_at) VALUES (1,1,1,'alert',?1);
-		INSERT INTO task_workflow_outbox(wake_id,task_id,assignment_id,kind,next_attempt_at) VALUES ('wake-1',1,1,'workflow.assignment_ready',?1);
-		INSERT INTO task_queue_workflow_triggers(queue_prefix,pattern,action,enabled,created_by,created_at,updated_at)
-		VALUES ('DEV','issue-provider:*','create_task',1,'user:op',?1,?1);`, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.DB.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-
-	var status string
-	var versionID, workflowStatus, workflowRevision sql.NullString
-	if err := s.DB.QueryRow(`SELECT status,workflow_version_id,workflow_status,workflow_revision FROM tasks WHERE id=1`).
-		Scan(&status, &versionID, &workflowStatus, &workflowRevision); err != nil {
-		t.Fatal(err)
-	}
-	if status != "in_progress" || versionID.Valid || workflowStatus.Valid || workflowRevision.Valid {
-		t.Fatalf("migrated task status=%q workflow=%v/%v/%v; want in_progress and NULL workflow columns",
-			status, versionID, workflowStatus, workflowRevision)
-	}
-	var removedStatus string
-	if err := s.DB.QueryRow(`SELECT json_extract(payload,'$.workflow_status') FROM task_events WHERE task_id=1 AND kind='workflow.removed'`).
-		Scan(&removedStatus); err != nil || removedStatus != "implement" {
-		t.Fatalf("workflow.removed event status=%q err=%v; want implement", removedStatus, err)
-	}
-	var flexibleEvents int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id=2 AND kind='workflow.removed'`).Scan(&flexibleEvents); err != nil || flexibleEvents != 0 {
-		t.Fatalf("flexible task workflow.removed events=%d err=%v; want 0", flexibleEvents, err)
-	}
-	for _, table := range []string{
-		"task_observations", "task_workflow_subscriptions", "task_workflow_holds",
-		"task_workflow_questions", "task_assignments",
-		"task_requirement_executions", "task_status_executions",
-		"task_workflow_outbox",
-	} {
-		var count int
-		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 0 {
-			t.Errorf("dropped table %q still exists", table)
-		}
-	}
-	requireTable(t, s.DB, "task_workflow_versions")
-	for table, want := range map[string]int{
-		"task_workflow_versions": 0,
-		// 0055 recreates these two names with the new engine's shapes; the
-		// removal must not have carried any old rows over.
-		"task_artifacts":               0,
-		"task_queue_workflows":         0,
-		"task_agent_pools":             1,
-		"task_agent_pool_members":      1,
-		"task_queue_workflow_triggers": 1,
-		"task_workflow_ingress_state":  1,
-	} {
-		var count int
-		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != want {
-			t.Errorf("%s rows = %d; want %d", table, count, want)
-		}
-	}
-}
-
-func TestWorkflowActivationSequenceMigrationPreservesLegacyTargets(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "workflow-sequence-upgrade.db")
-	db := createDatabaseAppliedThrough0027(t, path)
-	if _, err := db.Exec(`
-		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DEV','Dev','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z');
-		INSERT INTO task_queue_workflow_triggers(queue_prefix,pattern,action,enabled,created_by,created_at,updated_at) VALUES ('DEV','issue-provider:*','create_task',1,'operator','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-	var watermark int64
-	var sequenceSet bool
-	if err := upgraded.DB.QueryRow(`SELECT created_after_sequence,activation_sequence_set FROM task_queue_workflow_triggers`).Scan(&watermark, &sequenceSet); err != nil || watermark != 0 || sequenceSet {
-		t.Fatalf("legacy trigger watermark/set=%d/%v err=%v; want 0/false", watermark, sequenceSet, err)
-	}
-}
-
 func TestOpenIsIdempotent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -718,111 +332,6 @@ func TestMigration0011DropsState(t *testing.T) {
 	}
 }
 
-func TestTaskPriorityMigrationPreservesLegacyTaskData(t *testing.T) {
-	t.Parallel()
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	s := openBeforeTaskPriorityMigration(t, dbPath)
-	now := "2026-08-03T00:00:00Z"
-	if _, err := s.DB.Exec(`
-		INSERT INTO task_queues(prefix, name, created_at, updated_at)
-		VALUES ('TEST', 'Test', ?, ?)`, now, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB.Exec(`
-		INSERT INTO tasks(task_key, queue_prefix, position, title, author, customer, created_at, updated_at)
-		VALUES
-			('TEST-1', 'TEST', 0, 'legacy parent', 'user:test', 'user:test', ?, ?),
-			('TEST-2', 'TEST', 1, 'legacy child', 'user:test', 'user:test', ?, ?)`, now, now, now, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB.Exec(`
-		INSERT INTO task_relations(source_id, target_id, type, created_by, created_at)
-		VALUES (1, 2, 'related', 'user:test', ?);
-		INSERT INTO task_comments(task_id, author, body, created_at, updated_at)
-		VALUES (1, 'user:test', 'legacy comment', ?, ?);
-		INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal, requesting_comment_id, requested_at)
-		VALUES (1, 'agent:test', 'user:test', 1, ?);
-		INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, task_revision, created_at)
-		VALUES ('event-1', 1, 'TEST', 'task.updated', 'user:test', 1, ?)
-	`, now, now, now, now, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := Open(dbPath)
-	if err != nil {
-		t.Fatalf("upgrade legacy task data: %v", err)
-	}
-	defer s.Close()
-
-	var taskCount, relationCount, commentCount, waitingCount, eventCount int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM tasks WHERE priority = 'P2'`).Scan(&taskCount); err != nil {
-		t.Fatal(err)
-	}
-	for query, dest := range map[string]*int{
-		`SELECT COUNT(*) FROM task_relations`:   &relationCount,
-		`SELECT COUNT(*) FROM task_comments`:    &commentCount,
-		`SELECT COUNT(*) FROM task_waiting_for`: &waitingCount,
-		`SELECT COUNT(*) FROM task_events`:      &eventCount,
-	} {
-		if err := s.DB.QueryRow(query).Scan(dest); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if taskCount != 2 || relationCount != 1 || commentCount != 1 || waitingCount != 1 || eventCount != 1 {
-		t.Fatalf("row counts after migration = tasks:%d relations:%d comments:%d waiting:%d events:%d, want 2/1/1/1/1",
-			taskCount, relationCount, commentCount, waitingCount, eventCount)
-	}
-	var fkViolation string
-	if err := s.DB.QueryRow(`SELECT "table" FROM pragma_foreign_key_check LIMIT 1`).Scan(&fkViolation); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("foreign key check returned table %q, err %v", fkViolation, err)
-	}
-	var foreignKeysEnabled int
-	if err := s.DB.QueryRow(`PRAGMA foreign_keys`).Scan(&foreignKeysEnabled); err != nil {
-		t.Fatal(err)
-	}
-	if foreignKeysEnabled != 1 {
-		t.Fatalf("foreign_keys = %d after migration, want 1", foreignKeysEnabled)
-	}
-	wantIndexes := map[string]bool{
-		"idx_tasks_parent":   false,
-		"idx_tasks_queue":    false,
-		"idx_tasks_author":   false,
-		"idx_tasks_assignee": false,
-		"idx_tasks_group":    false,
-		"idx_tasks_status":   false,
-	}
-	rows, err := s.DB.Query(`SELECT name FROM pragma_index_list('tasks')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := wantIndexes[name]; ok {
-			wantIndexes[name] = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	for name, found := range wantIndexes {
-		if !found {
-			t.Errorf("index %s missing after migration", name)
-		}
-	}
-}
-
-func openBeforeTaskPriorityMigration(t *testing.T, path string) *Store {
-	t.Helper()
-	return openBeforeMigration(t, path, "0025_task_priority.sql")
-}
-
 // openBeforeMigration applies every migration ordered before first, so a test
 // can seed legacy rows and then let Open run first and everything after it.
 func openBeforeMigration(t *testing.T, path, first string) *Store {
@@ -873,132 +382,6 @@ func openBeforeMigration(t *testing.T, path, first string) *Store {
 	return s
 }
 
-func TestTaskAssignmentIterationMigrationUpgradesApplied0026(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "upgrade.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT '')`); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := []string{}
-	for _, entry := range entries {
-		if entry.Name() <= "0026_task_workflows.sql" {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		body, err := migrationsFS.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(body)); err != nil {
-			t.Fatalf("apply %s: %v", name, err)
-		}
-		if _, err := db.Exec(`INSERT INTO schema_migrations(name) VALUES (?)`, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var before int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('task_assignments') WHERE name='lease_iteration'`).Scan(&before); err != nil || before != 0 {
-		t.Fatalf("precondition column=%d err=%v", before, err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-	// 0054 drops task_assignments later; the upgrade must still apply 0027 once.
-	var applied int
-	if err := upgraded.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE name='0027_task_assignment_iteration.sql'`).Scan(&applied); err != nil || applied != 1 {
-		t.Fatalf("0027 records=%d err=%v", applied, err)
-	}
-}
-
-func TestTaskAssignmentIterationMigrationAcceptsIntermediate0026Column(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "intermediate.db")
-	db := createDatabaseAppliedThrough0026(t, path)
-	if _, err := db.Exec(`ALTER TABLE task_assignments ADD COLUMN lease_iteration TEXT NOT NULL DEFAULT ''`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DEV','Dev','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z');
-		INSERT INTO task_workflow_versions(id,name,version,definition,state,created_at,updated_at) VALUES (1,'dev',1,'{}','published','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z');
-		INSERT INTO tasks(id,task_key,queue_prefix,title,author,customer,created_at,updated_at,workflow_version_id,workflow_status,workflow_revision) VALUES (1,'DEV-1','DEV','work','agent:a','user:u','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z',1,'impl',1);
-		INSERT INTO task_status_executions(id,task_id,workflow_version_id,status_id,sequence,task_revision,created_at) VALUES (1,1,1,'impl',1,1,'2026-08-07T00:00:00Z');
-		INSERT INTO task_requirement_executions(id,status_execution_id,requirement_id,dispatch,created_at) VALUES (1,1,'code','claim_one','2026-08-07T00:00:00Z');
-		INSERT INTO task_assignments(id,requirement_execution_id,attempt,state,lease_owner,lease_expires_at,created_at,updated_at,lease_iteration) VALUES (1,1,1,'leased','agent:a','2030-01-01T00:00:00Z','2026-08-07T00:00:00Z','2026-08-07T00:00:00Z','iter-preserved');`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO daemon_config(key,value) VALUES ('migration-marker','preserved')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-	var applied int
-	if err := upgraded.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE name='0027_task_assignment_iteration.sql'`).Scan(&applied); err != nil || applied != 1 {
-		t.Fatalf("0027 records=%d err=%v", applied, err)
-	}
-	value, ok, err := upgraded.ConfigGet("migration-marker")
-	if err != nil || !ok || value != "preserved" {
-		t.Fatalf("preserved value=%q ok=%v err=%v", value, ok, err)
-	}
-}
-
-func createDatabaseAppliedThrough0026(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT '')`); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := []string{}
-	for _, entry := range entries {
-		if entry.Name() <= "0026_task_workflows.sql" {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		body, err := migrationsFS.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(body)); err != nil {
-			t.Fatalf("apply %s: %v", name, err)
-		}
-		if _, err := db.Exec(`INSERT INTO schema_migrations(name) VALUES (?)`, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return db
-}
-
 func createDatabaseBeforeMigration(t *testing.T, path, stopBefore string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)")
@@ -1035,48 +418,6 @@ func createDatabaseBeforeMigration(t *testing.T, path, stopBefore string) *sql.D
 	return db
 }
 
-func createDatabaseAppliedThrough0027(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	db := createDatabaseAppliedThrough0026(t, path)
-	body, err := migrationsFS.ReadFile("migrations/0027_task_assignment_iteration.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(body)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO schema_migrations(name) VALUES ('0027_task_assignment_iteration.sql')`); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
-func TestTaskPriorityConstraint(t *testing.T) {
-	t.Parallel()
-	s := open(t)
-	now := "2026-08-03T00:00:00Z"
-	if _, err := s.DB.Exec(`
-		INSERT INTO task_queues(prefix, name, created_at, updated_at)
-		VALUES ('TEST', 'Test', ?, ?)`, now, now); err != nil {
-		t.Fatal(err)
-	}
-	for i, priority := range []string{"P0", "P1", "P2", "P3"} {
-		if _, err := s.DB.Exec(`
-			INSERT INTO tasks(task_key, queue_prefix, position, title, author, customer, priority, created_at, updated_at)
-			VALUES (?, 'TEST', ?, 'valid', 'user:test', 'user:test', ?, ?, ?)`,
-			"TEST-"+priority, i, priority, now, now); err != nil {
-			t.Fatalf("insert priority %s: %v", priority, err)
-		}
-	}
-	if _, err := s.DB.Exec(`
-		INSERT INTO tasks(task_key, queue_prefix, position, title, author, customer, priority, created_at, updated_at)
-		VALUES ('TEST-X', 'TEST', 10, 'invalid', 'user:test', 'user:test', 'urgent', ?, ?)`, now, now); err == nil {
-		t.Fatal("invalid priority write succeeded")
-	} else if errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("unexpected invalid priority error: %v", err)
-	}
-}
-
 func requireTable(t *testing.T, db *sql.DB, table string) {
 	t.Helper()
 	var name string
@@ -1105,58 +446,6 @@ func requireColumn(t *testing.T, db *sql.DB, table, column string) {
 		t.Fatal(err)
 	}
 	t.Fatalf("column %s.%s is missing", table, column)
-}
-
-func TestTaskStartedAtMigrationBackfillsTheFirstStartFromEvents(t *testing.T) {
-	t.Parallel()
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	s := openBeforeMigration(t, dbPath, "0049_task_started_at.sql")
-	if _, err := s.DB.Exec(`
-		INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('T', 'T', 'c', 'c');
-		INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, created_at, updated_at) VALUES
-			(1, 'T-1', 'T', 'reopened', 'done', 'user:u', 'user:u', '2026-01-01T00:00:00Z', 'u'),
-			(2, 'T-2', 'T', 'claimed', 'in_progress', 'user:u', 'user:u', '2026-01-01T00:00:00Z', 'u'),
-			(3, 'T-3', 'T', 'never started', 'open', 'user:u', 'user:u', '2026-01-01T00:00:00Z', 'u'),
-			(4, 'T-4', 'T', 'start purged', 'in_progress', 'user:u', 'user:u', '2026-01-01T00:00:00Z', 'u');
-		INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, payload, created_at) VALUES
-			('e1', 1, 'T', 'task.updated', 'user:u', '{"status":"open"}', '2026-01-02T00:00:00Z'),
-			('e2', 1, 'T', 'task.updated', 'user:u', '{"status":"in_progress"}', '2026-01-03T00:00:00Z'),
-			('e3', 1, 'T', 'task.updated', 'user:u', '{"status":"in_progress"}', '2026-01-05T00:00:00Z'),
-			('e4', 2, 'T', 'task.claimed', 'agent:a', '{"assignee":"agent:a"}', '2026-01-04T00:00:00Z'),
-			('e5', 3, 'T', 'task.updated', 'user:u', '{"status":"open"}', '2026-01-04T00:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	want := map[string]string{"T-1": "2026-01-03T00:00:00.000000000Z", "T-2": "2026-01-04T00:00:00.000000000Z", "T-3": "", "T-4": ""}
-	for key, started := range want {
-		var got string
-		if err := s.DB.QueryRow(`SELECT started_at FROM tasks WHERE task_key = ?`, key).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got != started {
-			t.Fatalf("%s started_at = %q; want %q", key, got, started)
-		}
-	}
-	if _, err := s.DB.Exec(`UPDATE tasks SET status = 'in_progress', updated_at = '2026-02-01T00:00:00Z' WHERE task_key IN ('T-1', 'T-3', 'T-4')`); err != nil {
-		t.Fatal(err)
-	}
-	want["T-3"] = "2026-02-01T00:00:00Z"
-	for key, started := range want {
-		var got string
-		if err := s.DB.QueryRow(`SELECT started_at FROM tasks WHERE task_key = ?`, key).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got != started {
-			t.Fatalf("after update %s started_at = %q; want %q", key, got, started)
-		}
-	}
 }
 
 func TestScriptQuietExitMigrationWrapsLegacyDefinitions(t *testing.T) {
@@ -1213,4 +502,17 @@ func TestScriptQuietExitMigrationWrapsLegacyDefinitions(t *testing.T) {
 	if state != "active" || next != "2026-09-01T00:01:00.000000000Z" {
 		t.Fatalf("legacy schedule state=%q next_run_at=%q, want it untouched", state, next)
 	}
+}
+
+// reopen closes s and opens dbPath again, which runs the pending migrations.
+func reopen(t *testing.T, s *Store, dbPath string) *Store {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

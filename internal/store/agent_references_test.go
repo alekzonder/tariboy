@@ -27,34 +27,27 @@ func TestAgentReferenceMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(`
-		INSERT INTO agents(name,image_ref,enabled) VALUES ('bot','i:1',0);
-		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('OPS','Ops','t','t');
-		INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at)
-			VALUES (1,'OPS','workers','t','t'),(2,'OPS','review','t','t');
-		INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'bot',0),(2,'bot',0)`); err != nil {
-		t.Fatal(err)
-	}
+	bot := newReferencedAgent(t, s, "bot")
 	s = reopen(t, s, path)
 	defer s.Close()
-	var through, members, refs, versions, broken int
+	var through, refs, versions, broken int
 	var integrity string
 	if err := s.DB.QueryRow(`SELECT
 		(SELECT count(*) FROM schema_migrations WHERE name <= ?),
-		(SELECT count(*) FROM task_agent_pool_members m JOIN agents a ON a.name=m.agent WHERE a.enabled=0),
 		(SELECT count(*) FROM module_agent_references),
 		(SELECT count(*) FROM module_agent_reference_versions),
 		(SELECT count(*) FROM pragma_foreign_key_check),
 		(SELECT integrity_check FROM pragma_integrity_check)`, migration).
-		Scan(&through, &members, &refs, &versions, &broken, &integrity); err != nil {
+		Scan(&through, &refs, &versions, &broken, &integrity); err != nil {
 		t.Fatal(err)
 	}
-	if through != before+1 || members != 2 || refs != 0 || versions != 0 || broken != 0 || integrity != "ok" {
-		t.Fatalf("migrations %d -> %d, members %d, references %d, versions %d, broken FKs %d, integrity %s",
-			before, through, members, refs, versions, broken, integrity)
+	if through != before+1 || refs != 0 || versions != 0 || broken != 0 || integrity != "ok" {
+		t.Fatalf("migrations %d -> %d, references %d, versions %d, broken FKs %d, integrity %s",
+			before, through, refs, versions, broken, integrity)
 	}
+	applyReferences(t, NewAgentReferences(s), "tasks", referencePatch("0", []modproto.AgentReference{bot}, nil))
 	if _, err := s.DB.Exec(`DELETE FROM agents WHERE name='bot'`); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
-		t.Fatalf("embedded pool FK lost: %v", err)
+		t.Fatalf("module reference FK lost: %v", err)
 	}
 }
 

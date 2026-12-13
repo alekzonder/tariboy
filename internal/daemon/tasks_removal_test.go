@@ -1,15 +1,19 @@
 package daemon
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func pooledWorker(t *testing.T, dir string) (Options, *store.Store, *moduleDaemon) {
@@ -241,6 +245,69 @@ func TestTasksRemoval(t *testing.T) {
 			waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 			if value(id) == "" || value(id) == prior || value(removed) != "0" {
 				t.Fatal("expected new installation")
+			}
+		})
+	}
+}
+
+// Sequential because startTasksDaemon isolates the agent environment.
+func TestTasksGoalRemoval(t *testing.T) {
+	base := newModuleBase(t)
+	d := startTasksDaemon(t, base, Options{})
+	private := openTasksDB(t, base)
+	core, err := store.Open(d.p.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	for _, mode := range []string{"remove", "purge", "keep"} {
+		t.Run(mode, func(t *testing.T) {
+			name := "worker-" + mode
+			route := "/api/agents/" + name
+			d.createAgent(t, name, "context")
+			waitGoalOwner(t, d.p.Socket(), name)
+			// Disable Goal to give this owner a durable, explicitly cleared row.
+			if _, err := d.cl.Call("POST", route+"/goal-enabled", map[string]any{"enabled": false}); err != nil {
+				t.Fatal(err)
+			}
+			hasGoal := func() bool {
+				var present bool
+				if err := private.QueryRow("SELECT EXISTS(SELECT 1 FROM task_agent_goals WHERE agent=?)", name).Scan(&present); err != nil {
+					t.Fatal(err)
+				}
+				return present
+			}
+			if !testutil.WaitFor(10*time.Second, hasGoal) {
+				t.Fatal("missing Goal row before removal")
+			}
+			if mode != "remove" {
+				route += "?" + mode + "=true"
+			}
+			code, body := unixCall(t, d.p.Socket(), "DELETE", route, "")
+			var response struct {
+				Result struct{ Deleted, Kept []string }
+			}
+			const goal = "task_agent_goals"
+			keep := mode == "keep"
+			if err := json.Unmarshal([]byte(body), &response); err != nil || code != 200 || strings.Count(body, goal) != 1 ||
+				slices.Contains(response.Result.Kept, goal) != keep || slices.Contains(response.Result.Deleted, goal) == keep {
+				t.Fatalf("removal report: %d %s, %v", code, body, err)
+			}
+			var seq int64
+			if err := core.Reader().QueryRow("SELECT seq FROM module_events WHERE type='agent.removed' AND agent=?", name).Scan(&seq); err != nil {
+				t.Fatal(err)
+			}
+			if !testutil.WaitFor(10*time.Second, func() bool {
+				var cursor int64
+				if err := private.QueryRow("SELECT seq FROM task_event_cursor WHERE name='iteration'").Scan(&cursor); err != nil {
+					t.Fatal(err)
+				}
+				return cursor >= seq
+			}) {
+				t.Fatalf("Tasks did not consume agent.removed at %d", seq)
+			}
+			if hasGoal() != keep {
+				t.Fatalf("expected Goal retained = %t after %s", keep, mode)
 			}
 		})
 	}
