@@ -268,6 +268,23 @@ func poolIdentityTx(ctx context.Context, tx *sql.Tx, name string) (string, error
 	return id, nil
 }
 
+// A pool may have been rebound to a replacement between snapshot capture
+// and this transaction. Historical holders are preferences by name only.
+func (c *core) checkPoolIdentityTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, name string) error {
+	if c.poolRefs == nil {
+		return nil
+	}
+	saved, err := poolIdentityTx(ctx, tx, name)
+	if err != nil {
+		return err
+	}
+	view, ok := snap.View(name)
+	if !ok || saved == "" || saved != view.Incarnation {
+		return errors.New("tasks pool agent identity mismatch")
+	}
+	return nil
+}
+
 func (c *core) releaseUnusedPoolReferencesLocked(ctx context.Context, affected []modproto.AgentReference) error {
 	if len(affected) == 0 {
 		return nil

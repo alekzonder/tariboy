@@ -344,6 +344,9 @@ func (s *WorkflowEngine) dispatchTask(ctx context.Context, snap AgentSnapshot, i
 	if err != nil || pick.Agent == "" {
 		return "", err
 	}
+	if err := s.checkPoolIdentityTx(ctx, tx, snap, pick.Agent); err != nil {
+		return "", err
+	}
 	now := s.now()
 	if err := s.recordHolderTx(ctx, tx, task, status.Owner.Pool, pick.Agent); err != nil {
 		return "", err

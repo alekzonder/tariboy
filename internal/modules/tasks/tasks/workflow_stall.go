@@ -615,6 +615,20 @@ func (s *WorkflowEngine) forgetHolderFailure(id int64) {
 	delete(s.holderFailures, id)
 }
 
+func (s *WorkflowEngine) holderUnavailableCauseTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, pool poolKey, name string) (string, error) {
+	members, err := poolMembershipTx(ctx, tx, pool.Queue, pool.Name)
+	if err != nil {
+		return "", err
+	}
+	// A holder that left this pool can still be paused for that reason.
+	if members[pool][name] {
+		if err := s.checkPoolIdentityTx(ctx, tx, snap, name); err != nil {
+			return "", err
+		}
+	}
+	return unavailableCause(snap, members, pool, name), nil
+}
+
 // checkHolder checks the holder of one task in its own transaction and
 // reports whether it paused the task.
 func (s *WorkflowEngine) checkHolder(ctx context.Context, snap AgentSnapshot, id int64, now time.Time) (bool, error) {
@@ -654,11 +668,11 @@ func (s *WorkflowEngine) checkHolder(ctx context.Context, snap AgentSnapshot, id
 	if err != nil {
 		return false, err
 	}
-	members, err := poolMembershipTx(ctx, tx, task.Queue, status.Owner.Pool)
+	pool := poolKey{Queue: task.Queue, Name: status.Owner.Pool}
+	cause, err := s.holderUnavailableCauseTx(ctx, tx, snap, pool, name)
 	if err != nil {
 		return false, err
 	}
-	cause := unavailableCause(snap, members, poolKey{Queue: task.Queue, Name: status.Owner.Pool}, name)
 	const setSince = `UPDATE task_workflow_holders SET unavailable_since = ? WHERE task_id = ? AND pool = ?`
 	if cause == "" {
 		if since == "" {
