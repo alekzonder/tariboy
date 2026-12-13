@@ -1186,9 +1186,6 @@ func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior
 	if err := placeVersion(sourcePath, dest, m); err != nil {
 		return err
 	}
-	if err := makeExecutables(dest, m); err != nil {
-		return err
-	}
 	if tasks && !prior.hasRecord {
 		return writeActiveVersion(h.dir(rec.Name), rec.Version)
 	}
@@ -1204,7 +1201,7 @@ func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior
 	return h.afterInstall(rec)
 }
 
-// makeExecutables gives the exec and every agent bin of the placed version the
+// makeExecutables gives the exec and every agent bin of a version the
 // executable bit; copyTree writes files without it.
 func makeExecutables(dest string, m Manifest) error {
 	if err := os.Chmod(filepath.Join(dest, m.Exec), 0o700); err != nil {
@@ -1271,7 +1268,7 @@ func (h *Host) afterInstall(rec Record) error {
 
 // placeVersion makes dest hold the source tree. An existing version directory
 // is immutable, so it must already have the same bytes. A new one appears
-// whole, by rename: the temporary copy is gone once the rename succeeds.
+// whole, by rename, with the module and agent programs already executable.
 func placeVersion(sourcePath, dest string, m Manifest) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
@@ -1284,7 +1281,7 @@ func placeVersion(sourcePath, dest string, m Manifest) error {
 		if !equal {
 			return fmt.Errorf("plugin %s version %s already exists with different bytes", m.Name, m.Version)
 		}
-		return nil
+		return makeExecutables(dest, m)
 	} else if !os.IsNotExist(statErr) {
 		return statErr
 	}
@@ -1294,6 +1291,9 @@ func placeVersion(sourcePath, dest string, m Manifest) error {
 	}
 	defer os.RemoveAll(tmp)
 	if err := copyTree(sourcePath, tmp); err != nil {
+		return err
+	}
+	if err := makeExecutables(tmp, m); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dest)

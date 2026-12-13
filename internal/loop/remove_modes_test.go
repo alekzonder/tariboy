@@ -563,8 +563,16 @@ func TestAgentReferenceRemoveGate(t *testing.T) {
 // received the hook's allowance and must wait in FirstOwner.
 func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
 	t.Parallel()
-	for _, when := range []string{"before marker", "after allowance"} {
-		t.Run(when, func(t *testing.T) {
+	for _, tc := range []struct {
+		mode store.RemoveMode
+		when string
+	}{
+		{store.RemoveModeRemove, "before marker"},
+		{store.RemoveModeRemove, "after allowance"},
+		{store.RemoveModePurge, "before marker"},
+		{store.RemoveModePurge, "after allowance"},
+	} {
+		t.Run(string(tc.mode)+"/"+tc.when, func(t *testing.T) {
 			m, as, _, s := removeFixture(t, "held")
 			refs := store.NewAgentReferences(s)
 			m.cfg.References = refs
@@ -592,7 +600,7 @@ func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
 					return fmt.Errorf("PATCH returned before admission: %v", err)
 				}
 			}
-			if when == "before marker" {
+			if tc.when == "before marker" {
 				if err := begin(); err != nil {
 					t.Fatal(err)
 				}
@@ -604,7 +612,7 @@ func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
 			}
 			before := s.DB.Stats().WaitCount
 			done := make(chan error, 1)
-			go func() { done <- m.Remove("held", true, store.RemoveModeRemove) }()
+			go func() { done <- m.Remove("held", true, tc.mode) }()
 			select {
 			case <-admitted:
 			case err := <-done:

@@ -306,15 +306,23 @@ func TestTasksStartupInterruptedMarker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prepare(h)
-	record, ok, err := h.cfg.Store.Get("tasks")
-	if err != nil || !ok {
+	// Stop the first install immediately after the version directory rename.
+	// Reopening must be able to verify the published files without chmod.
+	src := launch.Source
+	m := src.Manifest
+	staging, err := h.stageBundled(src.Executable, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := Record{Name: m.Name, Version: m.Version, ProtocolVersion: m.ProtocolVersion, Exec: m.Exec,
+		SourcePath: filepath.Dir(src.Executable), Enabled: true, Bundled: true, installationID: "fresh"}
+	if err := h.cfg.Store.createTasks(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := placeVersion(staging, h.versionDir(m.Name, m.Version), m); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(h.dir("tasks"), activeVersionFile)
-	if err := os.Remove(marker); err != nil {
-		t.Fatal(err)
-	}
 	reopen := func() *Host {
 		next := NewHost(h.cfg)
 		t.Cleanup(next.StopAll)
