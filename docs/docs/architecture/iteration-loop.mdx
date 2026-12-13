@@ -465,12 +465,15 @@ a restart, the startup pass reads the due time from the database. If the
 timer does not fire, the one-minute pass sends the letter up to one minute late.
 When the pause ends, the reconciler sends one `task.goal` letter with the
 reason `retry`. The usual delivery checks still apply: an open Goal letter
-blocks it, and so does the cooldown since the last delivery. Each failed
-iteration gets at most one such letter.
+blocks it, and so does the cooldown since the last delivery. Even a closed
+or dead letter blocks another retry for the same agent, task key, task
+revision and failed iteration.
 
-For each letter, the reconciler writes the `goal_redelivered` event to the
-audit log of the agent, with the source `system` and the ID of the failed
-iteration. The event data has these fields:
+Only after committing the delivery timestamp for a `retry` letter does Tasks
+ask the core to [attempt a redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+The core writes `goal_redelivered` to the agent's audit log with source
+`system` and the ID of the newest failed iteration. The event has four data
+fields.
 
 - `task_key`: the key of the Goal task.
 - `failures`: the count `n`.
@@ -479,8 +482,9 @@ iteration. The event data has these fields:
 
 These rules apply in special cases:
 
-- If the newest iteration is still running, the reconciler sends nothing. The
-  end of that iteration starts the next decision.
+- While the newest iteration is running, the reconciler skips retries.
+  Ordinary selection can still send a `selected` letter. The end of the
+  iteration triggers another decision.
 - If the agent is disabled, it gets no Goal, so it gets no letter and no event.
 - If a stop policy (`on_error=stop` or `on_timeout=stop`) halted the loop, the
   reconciler sends nothing. After Start clears the halt, the next pass sends

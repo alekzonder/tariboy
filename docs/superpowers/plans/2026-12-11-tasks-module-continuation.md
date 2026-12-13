@@ -240,7 +240,12 @@ Design and test each part against the preceding merge before moving on.
    - Follow the [PR 7.4.4 plan](2026-12-13-tasks-module-pr744-host-policy.md)
      and [design](../specs/2026-12-13-tasks-module-pr744-host-policy-design.md)
      to move Goal audit, supply explicit data roots and keep operator
-     deadlines under host control.
+     deadlines under host control. Deploy the new module route, embedded
+     grant and client together. The core owns the agent log. Tasks reports
+     a retry once after commit and accepts the risk of a missing entry.
+     Both normal and `--modules=off` starts use embedded Tasks. For rollback,
+     stop the daemon and start the PR 7.4.3 build (#393) on the same base.
+     No database restore or file migration is needed.
 5. **Database and recovery.** Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
@@ -253,6 +258,17 @@ Design and test each part against the preceding merge before moving on.
    the same name while Tasks is disabled, missing or temporarily unavailable.
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
+   At every process start, including restarts and upgrades, verify the
+   shipped Tasks executable beside the daemon and the installed manifest
+   and executable against that release. A name or stored bundled flag alone
+   is insufficient. Only after verification may the host mint a privileged
+   token (including `audit.redelivery`), pass the two absolute data paths or
+   attach the seven deadline exceptions. Keep the module lock and private
+   database in the module workdir. Preserve symlink spellings for recorded
+   paths. Resolve relative local source paths in direct HTTP workflow
+   validation and build requests against the daemon working directory,
+   even when the module runs elsewhere. Keep CLI path conversion and Store
+   leases intact.
    Make the authenticated core API available during import. Resolve first-run
    customer adoption and preserve tools for existing iterations. A regression
    test must cover an operator changing `customer_login` followed by retention
@@ -287,6 +303,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.3 (measured) | 0 | 1 | 0 |
 | PR 7.4.2 (measured) | 0 | 1 | 0 |
 | PR 7.4.3 (measured) | 0 | 1 | 0 |
+| PR 7.4.4 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.

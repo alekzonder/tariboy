@@ -300,10 +300,16 @@ limit what it gets from the core and what reaches it.
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`,
   `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`,
-  `stores.workflows.read`, `runtime.environment`),
+  `stores.workflows.read`, `runtime.environment`, `audit.redelivery`),
   and the event log returns only the event types the manifest
   declares. A missing permission is `403 forbidden`. `tariboy plugin inspect`
   shows a module's permissions and capabilities.
+- **[Goal redelivery audit](/docs/architecture/modules#goal-redelivery-audit).**
+  Only the host-issued embedded Tasks identity with `audit.redelivery` may
+  request this entry. Disk installs cannot acquire it, even with a bundled
+  flag. The daemon selects the log, sequence, source, event type and fields.
+  The caller supplies the agent and bounded retry details. A successful
+  response confirms only that the daemon tried to append the record.
 - **Workflow builds and sources.** An external install requesting
   [`operations.write`](/docs/architecture/modules#workflow-build-operations)
   or [`stores.workflows.read`](/docs/architecture/modules#store-workflow-sources)

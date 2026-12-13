@@ -482,6 +482,7 @@ func TestOperatorDeadlines(t *testing.T) {
 		{"no permission", add, wait, func(m *plugins.Manifest) { m.Permissions = nil }, 503},
 		{"undeclared", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args = m.API.Commands[1].Args[:1] }, 503},
 		{"string", add, `{"count":1,"wait":"true"}`, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Type = modproto.ArgString }, 503},
+		{"schema", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Schema = map[string]any{"type": "boolean"} }, 503},
 		{"unknown", add, wait, func(m *plugins.Manifest) { m.OperatorDeadlines[add] = "other" }, 503},
 		{"ordinary command body", add, wait, func(m *plugins.Manifest) { delete(m.OperatorDeadlines, add) }, 503},
 		{"staging", download, "", nil, 202},
@@ -518,12 +519,16 @@ func TestOperatorDeadlines(t *testing.T) {
 		for _, path := range []string{"/api/mod/bob/items", "/api/mod/bob/download"} {
 			backend := &slowBackend{}
 			hs.gw.backend = backend
-			ctx, cancel := context.WithCancel(t.Context())
+			deadline := time.Now().Add(32 * time.Second)
+			ctx, cancel := context.WithDeadline(t.Context(), deadline)
 			time.AfterFunc(time.Second, cancel)
 			start = time.Now()
 			hs.h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", path, nil))
 			if time.Since(start) != time.Second || backend.body == nil || !backend.body.closed || backend.body.ctx.Err() != context.Canceled {
 				t.Fatalf("%s cancel after %s: body %+v", path, time.Since(start), backend.body)
+			}
+			if got, ok := backend.body.ctx.Deadline(); !ok || !got.Equal(deadline) {
+				t.Fatalf("%s module deadline = %v, want caller's %v", path, got, deadline)
 			}
 		}
 	})
@@ -546,7 +551,7 @@ func checkSlowRequest(t *testing.T, hs *harness, request, body string, headers b
 			t.Fatal("invalid wait dispatched")
 		}
 	case 503:
-		if elapsed != DefaultCommandTimeout || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
+		if elapsed != 30*time.Second || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
 			t.Fatalf("timeout after %s: %s", elapsed, rr.Body)
 		}
 	case 202:
