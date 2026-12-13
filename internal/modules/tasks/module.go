@@ -1,7 +1,6 @@
 // Package tasksmodule is the Native Tasks module: the task operator commands,
 // the task event stream and the agent task actions served over the module
-// protocol 2. Its embedded runtime builds the service in the tasks subpackage
-// using the daemon's database pools.
+// protocol 2. The supervised process owns its database and workers.
 package tasksmodule
 
 import (
@@ -216,30 +215,21 @@ func hookError(err error) error {
 	return modkit.Error{Status: http.StatusInternalServerError, Code: "internal", Msg: err.Error()}
 }
 
-// Manifest returns the protocol 2 manifest of the module at version.
-func Manifest(version string) modproto.Manifest {
-	return New(Config{Version: version}).FullManifest()
-}
-
-// ProcessManifest describes the private startup fixture without opening a
-// database. The host compares discovery with these declarations before launch.
+// ProcessManifest declares the supervised module without opening its database.
+// The process checks the live handlers against this declaration before serving.
 func ProcessManifest(version string) modproto.Manifest {
 	// The declarations use the same typed handlers as a live runtime.
 	svc := tasks.NewService(nil, "", nil)
-	m := New(Config{Version: version, Metrics: svc, Assessment: svc, Titles: svc, Prepare: &Preparer{}, RemoveCheck: &RemovalChecker{}, Nightly: svc.CleanupExpired})
+	m := New(Config{
+		Version: version, Metrics: svc, Assessment: svc, Titles: svc,
+		Prepare: &Preparer{}, RemoveCheck: &RemovalChecker{}, Nightly: svc.CleanupExpired,
+	})
 	a := goalArchive{}
 	(&Process{}).configureModule(m, nil, a.hooks())
 	return m.FullManifest()
 }
 
 func (p *Process) configureModule(m *Module, db *database, archive map[string]modkit.HookFunc) {
-	m.Manifest = func() modproto.Manifest {
-		out := manifest(m.Version)
-		out.Exec = "tariboy-module-tasks"
-		out.Permissions = append(out.Permissions, modproto.PermAgentsReferences)
-		out.Events = append(out.Events, modproto.EventAgentCreated, modproto.EventAgentRemoved)
-		return out
-	}
 	m.Services = append(m.Services, p.startupService())
 	m.Hooks[modproto.HookModuleStop] = p.stop
 	m.Hooks[modproto.HookDataSnapshot] = db.snapshotHook
@@ -248,14 +238,13 @@ func (p *Process) configureModule(m *Module, db *database, archive map[string]mo
 
 // Commands returns the operator commands of the manifest at version.
 func Commands(version string) []modproto.Command {
-	return Manifest(version).API.Commands
+	return ProcessManifest(version).API.Commands
 }
 
-// manifest is the part of the manifest the code does not derive: everything
-// but the commands. The embedded module has no executable.
+// manifest declares the fields the SDK cannot derive from the handlers.
 func manifest(version string) modproto.Manifest {
 	return modproto.Manifest{
-		Name: Name, Version: version, Exec: "",
+		Name: Name, Version: version, Exec: "tariboy-module-tasks",
 		Description: "Native Tasks: task queues, tasks, workflows and their operator commands",
 		Requires:    modproto.Requires{Modules: map[string]string{}},
 		// Tasks sends its notifications as the principal that caused them
@@ -278,10 +267,15 @@ func manifest(version string) modproto.Manifest {
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
-			modproto.PermAuditRedelivery,
+			modproto.PermAuditRedelivery, modproto.PermAgentsReferences,
 		},
-		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
-		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged},
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
+		AgentBins:   []modproto.AgentBin{{Name: "ttasks", Exec: "tariboy-tasks"}},
+		AgentData:   []modproto.AgentData{{Name: "task_agent_goals", OnRemove: "delete", Backup: true}},
+		Events: []string{
+			modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged,
+			modproto.EventAgentConfigChanged, modproto.EventAgentCreated, modproto.EventAgentRemoved,
+		},
 		Capabilities: []string{capability, goalCapability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},

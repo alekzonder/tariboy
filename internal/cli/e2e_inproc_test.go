@@ -76,7 +76,7 @@ func startDaemon(t *testing.T) (base, sock string, c *client.Client) {
 		_ = daemon.Run(ctx, inProcessDaemonOptions(daemon.Options{BaseDir: base, Listen: "unix", LogLevel: "error",
 			Ready: func() { close(ready) }}))
 	}()
-	sock = filepath.Join(base, "tariboyd.sock")
+	sock = paths.New(base).Socket()
 	c = client.New(sock)
 	waitReady(t, ready, done)
 	return base, sock, c

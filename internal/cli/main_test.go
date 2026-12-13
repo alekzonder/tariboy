@@ -1,4 +1,4 @@
-package cli
+package cli_test
 
 import (
 	"fmt"
@@ -14,7 +14,15 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	code := m.Run()
+	var code int
+	if len(os.Args) == 4 && os.Args[1] == "--compose-daemon" {
+		if err := runComposeDaemon(os.Args[2], os.Args[3]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	} else {
+		code = m.Run()
+	}
 	cleanup()
 	os.Exit(code)
 }

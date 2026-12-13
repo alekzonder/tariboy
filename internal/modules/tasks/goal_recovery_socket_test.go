@@ -40,16 +40,13 @@ func (h *privateFixture) seedRecovery() {
 }
 
 // Use the host-issued Tasks identity for guarded mail, field writes and audit.
-// The reference grant and lifecycle subscriptions are local to this fixture.
 func (h *privateFixture) recoveryCore(wrap func(http.Handler) http.Handler, audits *atomic.Int32) plugins.EmbeddedEnv {
 	t := h.t
 	t.Helper()
-	m, err := plugins.ManifestOf(Manifest("1"))
+	m, err := plugins.ManifestOf(ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Permissions = append(m.Permissions, modproto.PermAgentsReferences)
-	m.Events = append(m.Events, modproto.EventAgentCreated, modproto.EventAgentRemoved)
 	env, err := h.host.AddEmbedded(m)
 	if err != nil {
 		t.Fatal(err)

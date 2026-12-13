@@ -249,7 +249,7 @@ func TestStreamRefusesAPrincipalThatIsNotTheCustomer(t *testing.T) {
 // iteration.focus the Goal selection needs.
 func TestManifestDeclaresTheStreamAndTheAgentRoute(t *testing.T) {
 	t.Parallel()
-	m := Manifest("0.200.0")
+	m := ProcessManifest("0.200.0")
 	api := m.API
 	raw, _ := json.Marshal(map[string]any{"raw_routes": api.RawRoutes, "agent_routes": api.AgentRoutes})
 	want := `{"agent_routes":[{"method":"POST","path":"/tools/tasks/{action}","capability":"tasks"},` +

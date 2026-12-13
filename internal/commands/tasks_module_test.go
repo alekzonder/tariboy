@@ -27,14 +27,13 @@ import (
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-// These tests serve the embedded Tasks module through the gateway and
+// These tests serve the Tasks handler in process through the gateway and
 // call its operator commands over HTTP.
 
-// tasksManifest is the tasks module's manifest as the daemon reads it. The
-// embedded module has no executable; every other rule of Validate holds.
+// tasksManifest is the tasks module's manifest as the daemon reads it.
 func tasksManifest(t *testing.T) plugins.Manifest {
 	t.Helper()
-	return tasksModuleManifest(t, tasksmodule.Manifest(version.Version))
+	return tasksModuleManifest(t, tasksmodule.ProcessManifest(version.Version))
 }
 
 func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manifest {
@@ -43,12 +42,7 @@ func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manif
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Exec != "" {
-		t.Fatalf("tasks module exec = %q, want none", m.Exec)
-	}
-	checked := m
-	checked.Exec = "embedded"
-	if err := checked.Validate(); err != nil {
+	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	m.OperatorDeadlines = plugins.TasksOperatorDeadlines()

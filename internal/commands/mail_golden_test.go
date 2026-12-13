@@ -45,7 +45,7 @@ func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
 	t.Helper()
 	s := storetest.Open(t)
 	m := mail.New(s, steppingClock(), storedir.New(s, "customer"))
-	m.SetKindRules(manifestKindRules(tasksmodule.Manifest("0.0.0").Mail.Kinds))
+	m.SetKindRules(manifestKindRules(tasksmodule.ProcessManifest("0.0.0").Mail.Kinds))
 	c := &registry.Ctx{Store: s, Mail: m, Operator: "customer"}
 	as := agent.NewStore(s)
 	for _, name := range []string{"worker", "other"} {
@@ -76,7 +76,7 @@ func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
 }
 
 // manifestKindRules answers for the mail kinds of a module manifest, as the
-// plugin host does for the embedded tasks module.
+// plugin host does for the bundled tasks module.
 type manifestKindRules []modproto.MailKind
 
 func (r manifestKindRules) MailKindRule(kind string) (modproto.MailKind, bool) {

@@ -293,7 +293,7 @@ func TestComposeUnpackAcceptsTeamV1Archive(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	sock, c := startIsolatedDaemon(t)
+	_, sock, c := startDaemon(t)
 	code, out, errOut := runCompose(t, sock, "unpack", archive, "--yes")
 	if code != 0 {
 		t.Fatalf("unpack team archive: exit %d\n%s\n%s", code, out, errOut)

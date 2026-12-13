@@ -205,7 +205,7 @@ func TestRunJSONFlag(t *testing.T) {
 func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 	t.Parallel()
 	reg := commands.BuildRegistry()
-	manifest, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	manifest, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
 	if err != nil {
 		t.Fatal(err)
 	}

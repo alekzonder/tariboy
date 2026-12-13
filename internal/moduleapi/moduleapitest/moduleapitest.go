@@ -87,7 +87,7 @@ func kindOwner(id plugins.Identity) func(kind string) (string, bool) {
 }
 
 // TasksIdentity is the token identity the plugin host derives from the
-// manifest of the embedded core module tasks (internal/modules/tasks).
+// manifest of the bundled core module tasks (internal/modules/tasks).
 // TestTasksIdentityMatchesManifest in that package keeps the two equal.
 func TasksIdentity() plugins.Identity {
 	return plugins.Identity{
@@ -97,13 +97,16 @@ func TasksIdentity() plugins.Identity {
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
-			modproto.PermAuditRedelivery,
+			modproto.PermAuditRedelivery, modproto.PermAgentsReferences,
 		},
 		AgentFields:       []string{modproto.AgentFieldCurrentGoalTaskKey},
 		AddressSchemes:    []string{"queue"},
 		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
 		LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
-		Events:            []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged},
+		Events: []string{
+			modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged,
+			modproto.EventAgentConfigChanged, modproto.EventAgentCreated, modproto.EventAgentRemoved,
+		},
 		Kinds: []string{
 			"task.question", "task.answered", "task.assigned", "task.triage", "task.goal", "task.budget_exhausted",
 		},

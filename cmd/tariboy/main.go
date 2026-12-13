@@ -88,17 +88,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
 	reg := commands.BuildRegistry()
-	// Embedded Tasks also serves workflow image commands with disk modules
-	// off. Its tasks.* commands stay hidden here because tariboy tasks runs ttasks.
+	// Keep workflow help and CLI behavior available before first install.
+	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	if err := registerTasksModule(reg); err != nil {
 		fmt.Fprintln(errOut, "tariboy: warning:", err)
 	}
-	// The commands of the installed modules (script.* of the bundled scripts
-	// module) are read from disk, so help lists them while the daemon is
-	// down; the daemon serves them while the module runs. With modules off
-	// the daemon serves none, so the CLI lists none.
+	// Discover other modules from disk so help works with the daemon down.
 	if os.Getenv("TARIBOY_MODULES") != "off" {
-		if err := cli.LoadModuleCommands(reg, p.PluginsDir()); err != nil {
+		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name); err != nil {
 			fmt.Fprintln(errOut, "tariboy: warning:", err)
 		}
 	}
@@ -116,7 +113,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 
 // registerTasksModule registers the groups and commands of the tasks module.
 func registerTasksModule(reg *registry.Registry) error {
-	m, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	m, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
 	if err != nil {
 		return err
 	}

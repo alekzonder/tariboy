@@ -51,7 +51,7 @@ func (f *conditionalMail) InboxCap(name string) (int, error) {
 func newConditionalMail(t *testing.T) *conditionalMail {
 	t.Helper()
 	f := &conditionalMail{referenceFixture: newReferenceFixture(t)}
-	m, err := plugins.ManifestOf(tasksmodule.Manifest("1"))
+	m, err := plugins.ManifestOf(tasksmodule.ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}

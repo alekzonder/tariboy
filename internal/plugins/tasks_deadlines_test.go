@@ -12,7 +12,7 @@ import (
 
 func TestEmbeddedTasksOperatorDeadlines(t *testing.T) {
 	t.Parallel()
-	m, err := ManifestOf(tasksmodule.Manifest("1.0.0"))
+	m, err := ManifestOf(tasksmodule.ProcessManifest("1.0.0"))
 	if err != nil {
 		t.Fatal(err)
 	}

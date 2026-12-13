@@ -23,10 +23,9 @@ import (
 // or of a "kind" key of a JSON body ("kind": "x.y").
 var sentKindRE = regexp.MustCompile(`(?:\b[Kk]ind[A-Za-z]*|"kind")\s*(?::|=|:=)\s*"([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)"`)
 
-// shippedModuleManifests are the manifests of the modules the daemon ships:
-// the bundled scripts module and the embedded tasks module.
+// shippedModuleManifests lists the modules bundled with the daemon.
 func shippedModuleManifests() []modproto.Manifest {
-	return []modproto.Manifest{scriptsmodule.Manifest(version.Version), tasksmodule.Manifest(version.Version)}
+	return []modproto.Manifest{scriptsmodule.Manifest(version.Version), tasksmodule.ProcessManifest(version.Version)}
 }
 
 // shippedSenders maps a source directory to the shipped module or plugin
