@@ -42,6 +42,9 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	if err != nil {
 		return Task{}, err
 	}
+	if err := s.checkPoolIdentityTx(ctx, tx, snap, name); err != nil {
+		return Task{}, err
+	}
 	if task.Assignee == agentPrincipal(name) {
 		task.Access = "write"
 		return task, nil

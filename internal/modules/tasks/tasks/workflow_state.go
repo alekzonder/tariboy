@@ -118,6 +118,9 @@ func (s *WorkflowEngine) pickStateHolderTx(ctx context.Context, tx *sql.Tx, snap
 	if err != nil || pick.Agent == "" {
 		return err
 	}
+	if err := s.checkPoolIdentityTx(ctx, tx, snap, pick.Agent); err != nil {
+		return err
+	}
 	if err := s.recordHolderTx(ctx, tx, task, state.Pool, pick.Agent); err != nil {
 		return err
 	}
