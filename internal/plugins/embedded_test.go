@@ -81,7 +81,7 @@ func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
 		t.Fatalf("workdir %s: %v %v", env.Workdir, fi, err)
 	}
 	m := embeddedManifest()
-	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true}
+	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true, embedded: true}
 	got := resolveLiveToken(t, h.cfg.Tokens, env.Token)
 	got.lifetime = nil
 	if !reflect.DeepEqual(got, want) {
@@ -658,5 +658,59 @@ func TestEmbeddedModuleListsNoTypes(t *testing.T) {
 	view, err := h.Inspect("demo")
 	if err != nil || !reflect.DeepEqual(view["types"], []string{}) {
 		t.Fatalf("Inspect types = %v %v", view["types"], err)
+	}
+}
+
+func TestRedeliveryAuditTokenOrigin(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	m := Manifest{Name: "tasks", Version: "1", ProtocolVersion: 2, Permissions: []string{"audit.redelivery"}}
+	env, err := h.AddEmbedded(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.StopEmbedded("tasks")
+	id := resolveLiveToken(t, h.cfg.Tokens, env.Token)
+	if !id.CanAuditRedelivery() {
+		t.Fatal("host-issued token denied")
+	}
+	for _, change := range []func(*Identity){
+		func(id *Identity) { id.Name = "scripts" },
+		func(id *Identity) { id.Bundled = false },
+		func(id *Identity) { id.Protocol = 1 },
+		func(id *Identity) { id.Permissions = nil },
+	} {
+		copyID := id
+		change(&copyID)
+		if copyID.CanAuditRedelivery() {
+			t.Errorf("unexpected grant to %+v", copyID)
+		}
+	}
+
+	// A disk launch re-reads plugin.json even for an installed bundled module.
+	dir := t.TempDir()
+	m.Exec = "bin/tasks"
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := identityFor(Record{Name: "tasks", ProtocolVersion: 2, Bundled: true}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !disk.Bundled || !slices.Equal(disk.Permissions, id.Permissions) || disk.CanAuditRedelivery() {
+		t.Fatalf("unexpected disk-backed identity: %+v", disk)
+	}
+	for _, candidate := range []Identity{disk, id} {
+		tok, err := h.cfg.Tokens.Mint(candidate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resolveLiveToken(t, h.cfg.Tokens, tok).CanAuditRedelivery() {
+			t.Error("ordinary mint retained embedded authority")
+		}
 	}
 }

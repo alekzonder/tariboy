@@ -31,6 +31,17 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 // in mail.address_schemes.
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
+// Disk-backed lives may also be bundled and may re-read changed permissions.
+func redeliveryAuditor(name string, bundled, embedded bool) bool {
+	return name == "tasks" && bundled && embedded
+}
+
+// CanAuditRedelivery checks the approved identity and grant at dispatch.
+func (id Identity) CanAuditRedelivery() bool {
+	return redeliveryAuditor(id.Name, id.Bundled, id.embedded) &&
+		id.Protocol == modproto.ProtocolV2 && slices.Contains(id.Permissions, modproto.PermAuditRedelivery)
+}
+
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, runtime.environment, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write
@@ -43,7 +54,16 @@ var CoreAddressSchemes = mail.CoreAddressSchemes
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
+// Disk installs are never eligible for audit.redelivery.
 func CheckPermissions(m Manifest, bundled bool) error {
+	return checkPermissions(m, bundled, false)
+}
+
+func checkPermissions(m Manifest, bundled, embedded bool) error {
+	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, embedded) {
+		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for embedded tasks", m.Name, modproto.PermAuditRedelivery)}
+	}
 	for _, sender := range m.Mail.Senders {
 		if slices.Contains(CoreMailSenders, sender) {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,

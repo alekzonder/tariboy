@@ -332,6 +332,21 @@ type RuntimeResponse struct {
 	AgentDir string `json:"agent_dir"`
 }
 
+// RedeliveryAuditRequest identifies one delivery after a failed iteration.
+// Subject and IterationID are opaque strings of 1 to 256 bytes each.
+type RedeliveryAuditRequest struct {
+	IterationID string `json:"iteration_id" jsonschema:"minLength=1,maxLength=256"`
+	Subject     string `json:"subject" jsonschema:"minLength=1,maxLength=256"`
+	Failures    int    `json:"failures" jsonschema:"minimum=1,maximum=64"`
+	PauseS      int    `json:"pause_s" jsonschema:"minimum=1"`
+	LastStatus  string `json:"last_status" jsonschema:"enum=harness_error,enum=timeout,enum=no_i_am_done"`
+}
+
+// RedeliveryAuditResponse acknowledges the attempt even when the log could not be written.
+type RedeliveryAuditResponse struct {
+	Attempted bool `json:"attempted"`
+}
+
 // EnvironmentRequest selects a global or agent environment. Agent is
 // required only for the agent scope and forbidden for the global scope.
 type EnvironmentRequest struct {

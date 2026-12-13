@@ -150,3 +150,16 @@ func TestRuntimeEnvironmentRequiresBundledInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRedeliveryAuditPermission(t *testing.T) {
+	t.Parallel()
+	m := Manifest{Name: "tasks", Version: "1", ProtocolVersion: 2, Permissions: []string{"audit.redelivery"}}
+	for _, bundled := range []bool{false, true} {
+		wantPermissionDenied(t, CheckPermissions(m, bundled), "audit.redelivery")
+	}
+	if err := checkEmbeddedManifest(m); err != nil {
+		t.Fatalf("embedded tasks: %v", err)
+	}
+	m.Name = "scripts"
+	wantPermissionDenied(t, checkEmbeddedManifest(m), "audit.redelivery")
+}

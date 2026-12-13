@@ -123,7 +123,7 @@ func checkEmbeddedManifest(m Manifest) error {
 	if !m.IsModule() {
 		return fmt.Errorf("embedded module %s declares protocol_version %d, want %d", m.Name, m.ProtocolVersion, modproto.ProtocolV2)
 	}
-	return CheckPermissions(m, true)
+	return checkPermissions(m, true, true)
 }
 
 // prepareEmbedded makes the directories and the socket path of e ready and
@@ -150,7 +150,7 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	if err := os.Chmod(workdir, 0o700); err != nil {
 		return EmbeddedEnv{}, err
 	}
-	tok, err := h.cfg.Tokens.Mint(moduleIdentity(e.manifest, true))
+	tok, err := h.cfg.Tokens.mint(moduleIdentity(e.manifest, true), true)
 	if err != nil {
 		return EmbeddedEnv{}, err
 	}

@@ -59,13 +59,14 @@ type Config struct {
 	Mail   Sender
 	// Addresses serves the mail/addresses and mail/position routes; the
 	// daemon fills it with the mail service, as Mail.
-	Addresses   Addresses
-	Agents      AgentReader
-	Fields      AgentFieldWriter
-	Runtime     RuntimeFunc
-	Environment EnvironmentFunc
-	Events      EventReader
-	Handover    Handover
+	Addresses       Addresses
+	Agents          AgentReader
+	Fields          AgentFieldWriter
+	Runtime         RuntimeFunc
+	Environment     EnvironmentFunc
+	AuditRedelivery func(name string, req modproto.RedeliveryAuditRequest)
+	Events          EventReader
+	Handover        Handover
 	// KindOwner names the owner of a letter kind (plugins.Host.MailKindOwner):
 	// mail/send refuses a kind another module or the core owns. Nil lets
 	// every kind pass.
@@ -213,6 +214,9 @@ var routes = []route{
 	{method: http.MethodPut, path: "agents/{name}/fields/{field}", permission: modproto.PermAgentsFields,
 		summary: "Project a declared agent field", operation: "agents.fields.project",
 		handler: (*API).projectAgentField, request: modproto.AgentFieldProjectionRequest{}, result: modproto.AgentView{}},
+	{method: http.MethodPost, path: "agents/{name}/audit/redelivery", permission: modproto.PermAuditRedelivery,
+		summary: "Attempt an audit entry for a redelivery after a failed iteration", operation: "audit.redelivery",
+		handler: (*API).postRedeliveryAudit, request: modproto.RedeliveryAuditRequest{}, result: modproto.RedeliveryAuditResponse{}},
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
 		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},
@@ -273,7 +277,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch rt.permission {
-		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment:
+		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery:
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)
