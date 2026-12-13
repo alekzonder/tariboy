@@ -459,10 +459,18 @@ If `c` is more than 10 minutes, the pause is `c`: the bound never makes the
 pause shorter than the configured cooldown. For `c` = 60 seconds, the pauses
 are 60, 120, 240, 480, 600 and 600 seconds.
 
-Before the pause ends, the reconciler sends no Goal letter and arms one timer
-in memory for the due time. The timer starts a full reconciliation pass. After
-a restart, the startup pass reads the due time from the database. If the
-timer does not fire, the one-minute pass sends the letter up to one minute late.
+The reconciler compares elapsed time with the pause in whole seconds,
+preserving the fractional part of the failure timestamp. Even a pause
+longer than 292 years stays in effect until the exact deadline. The same
+comparison applies separately to the cooldown since the last delivery.
+
+Before the pause ends, the reconciler sends no Goal letter. One shared
+timer wakes a full pass at the earliest pending deadline. If the remaining
+wait exceeds Go's `time.Duration` range, the reconciler schedules a recheck
+in 24 hours. An earlier deadline replaces that timer. Every pass, including
+the first one after a restart, checks the stored times and current settings
+again. If the timer does not fire, the one-minute pass can send the letter
+up to one minute late.
 When the pause ends, the reconciler sends one `task.goal` letter with the
 reason `retry`. The usual delivery checks still apply: an open Goal letter
 blocks it, and so does the cooldown since the last delivery. Even a closed
@@ -477,7 +485,7 @@ fields.
 
 - `task_key`: the key of the Goal task.
 - `failures`: the count `n`.
-- `pause_s`: the pause in seconds.
+- `pause_s` records the full pause in seconds, even across timer rechecks.
 - `last_status`: the status of the failed iteration.
 
 These rules apply in special cases:

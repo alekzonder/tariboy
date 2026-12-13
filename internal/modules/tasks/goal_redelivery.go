@@ -10,9 +10,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-// redeliveryPauseMax bounds the growing pause before a Goal is sent again
+// redeliveryPauseMaxS bounds the growing pause before a Goal is sent again
 // after failed iterations. It never shortens the configured cooldown.
-const redeliveryPauseMax = 10 * time.Minute
+const redeliveryPauseMaxS = 600
 
 // failureStreakWindow is how many recent iterations FailureStreak reads: the
 // pause reaches its bound long before.
@@ -34,16 +34,11 @@ type FailureStreak struct {
 	LastEnded  time.Time
 	Running    bool // the newest iteration still runs
 	Halted     bool // a stop policy halted the loop (PolicyHalted only)
-	Cooldown   time.Duration
+	CooldownS  int
 }
 
 // Failed reports whether the newest iteration is a finished failure.
 func (f FailureStreak) Failed() bool { return isFailure(f.LastStatus) }
-
-// Due is when the Goal is sent again after the newest failed iteration.
-func (f FailureStreak) Due() time.Time {
-	return f.LastEnded.Add(redeliveryPause(f.Cooldown, f.Count))
-}
 
 // Wire iteration statuses (modproto.IterationView.Status).
 const (
@@ -64,8 +59,8 @@ func isFailure(status string) bool {
 // (an error-reason halt) suppresses redelivery; an idle-only halt does not.
 func failureStreak(view modproto.AgentView, recent []modproto.IterationView) (FailureStreak, error) {
 	streak := FailureStreak{
-		Cooldown: time.Duration(view.GoalDeliveryCooldownS) * time.Second,
-		Halted:   view.PolicyHalted,
+		CooldownS: view.GoalDeliveryCooldownS,
+		Halted:    view.PolicyHalted,
 	}
 	if len(recent) > failureStreakWindow {
 		recent = recent[:failureStreakWindow]
@@ -95,14 +90,14 @@ func failureStreak(view modproto.AgentView, recent []modproto.IterationView) (Fa
 	return streak, nil
 }
 
-// redeliveryPause is the wait after the n-th failed iteration in a row:
-// max(cooldown, min(cooldown × 2^(n−1), redeliveryPauseMax)).
-func redeliveryPause(cooldown time.Duration, n int) time.Duration {
-	pause := cooldown
-	for i := 1; i < n && pause < redeliveryPauseMax; i++ {
+// redeliveryPauseSeconds doubles the cooldown for each failure after the
+// first. Only values below the ten-minute bound are ever doubled.
+func redeliveryPauseSeconds(cooldownS, n int) int {
+	pause := cooldownS
+	for i := 1; i < n && pause < redeliveryPauseMaxS; i++ {
 		pause *= 2
 	}
-	return max(cooldown, min(pause, redeliveryPauseMax))
+	return max(cooldownS, min(pause, redeliveryPauseMaxS))
 }
 
 // redeliver decides the Goal wake after a failed newest iteration and
@@ -123,8 +118,9 @@ func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (b
 		return true, nil
 	}
 	now := r.clock().UTC()
-	if due := streak.Due(); now.Before(due) {
-		r.armRedelivery(due)
+	pauseS := redeliveryPauseSeconds(streak.CooldownS, streak.Count)
+	if wait := cooldownWait(streak.LastEnded, now, pauseS); wait > 0 {
+		r.armRedelivery(now.Add(wait))
 		return true, nil
 	}
 	goal.Reason = "retry"
@@ -151,7 +147,7 @@ func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (b
 	if r.auditRedelivery != nil {
 		_ = r.auditRedelivery(ctx, view.Name, modproto.RedeliveryAuditRequest{
 			IterationID: streak.LastID, Subject: goal.TaskKey, Failures: streak.Count,
-			PauseS:     int(redeliveryPause(streak.Cooldown, streak.Count) / time.Second),
+			PauseS:     pauseS,
 			LastStatus: streak.LastStatus,
 		})
 	}

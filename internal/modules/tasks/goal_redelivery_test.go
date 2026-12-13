@@ -5,13 +5,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	coregroups "github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	basestore "github.com/alekzonder/tariboy/internal/store"
 )
@@ -64,7 +69,7 @@ func TestFailureStreak(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.want.Cooldown = time.Minute
+			tc.want.CooldownS = 60
 			if got != tc.want {
 				t.Fatalf("streak = %#v, want %#v", got, tc.want)
 			}
@@ -152,20 +157,25 @@ func TestLatestTerminalIterationUsesTerminalRowZero(t *testing.T) {
 }
 
 func TestRedeliveryPause(t *testing.T) {
-	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute}
-	for i, d := range want {
-		if got := redeliveryPause(time.Minute, i+1); got != d {
-			t.Fatalf("pause(60s, %d) = %v, want %v", i+1, got, d)
+	for i, want := range []int{60, 120, 240, 480, 600, 600} {
+		if got := redeliveryPauseSeconds(60, i+1); got != want {
+			t.Fatalf("pause(60s, %d) = %d, want %d", i+1, got, want)
 		}
 	}
-	if got := redeliveryPause(15*time.Minute, 3); got != 15*time.Minute {
-		t.Fatalf("pause(900s, 3) = %v; the bound never shortens the configured cooldown", got)
+	for _, cooldown := range []int64{1, 60, 600, 601, 9_223_372_036, 9_223_372_037, 10_000_000_000, math.MaxInt} {
+		if cooldown > math.MaxInt {
+			continue
+		}
+		want := max(int(cooldown), 600)
+		if got := redeliveryPauseSeconds(int(cooldown), 64); got != want {
+			t.Errorf("pause(%ds, 64) = %d, want %d", cooldown, got, want)
+		}
 	}
-	if got := redeliveryPause(time.Second, 64); got != redeliveryPauseMax {
-		t.Fatalf("pause(1s, 64) = %v, want %v", got, redeliveryPauseMax)
+	if got := redeliveryPauseSeconds(900, 3); got != 900 {
+		t.Fatalf("pause(900s, 3) = %d, want 900", got)
 	}
-	if got := redeliveryPause(time.Second, 1<<30); got != redeliveryPauseMax {
-		t.Fatalf("pause(1s, 2^30) = %v, want %v", got, redeliveryPauseMax)
+	if got := redeliveryPauseSeconds(1, 1<<30); got != 600 {
+		t.Fatalf("pause(1s, 2^30) = %d, want 600", got)
 	}
 }
 
@@ -317,6 +327,78 @@ func (f *redeliveryFixture) expectPause(pause time.Duration) auditEvent {
 	return all[len(all)-1]
 }
 
+func TestRedeliveryLongCooldown(t *testing.T) {
+	t.Parallel()
+	if strconv.IntSize < 64 {
+		t.Skip("requires a 64-bit cooldown")
+	}
+	for _, later := range []bool{false, true} {
+		t.Run(fmt.Sprintf("laterDelivery=%t", later), func(t *testing.T) {
+			testRedeliveryLongCooldown(t, later)
+		})
+	}
+}
+
+func testRedeliveryLongCooldown(t *testing.T, laterDelivery bool) {
+	t.Helper()
+	f := newRedeliveryFixture(t)
+	tokens, token := embeddedTasksToken(t)
+	api := moduleapi.New(moduleapi.Config{
+		Tokens: tokens, Agents: moduleapi.NewStoreReader(agent.NewStore(f.base), coregroups.NewStore(f.base, time.Now)),
+		AuditRedelivery: func(name string, req modproto.RedeliveryAuditRequest) {
+			_ = f.audit.record(t.Context(), name, req)
+		},
+	})
+	t.Cleanup(api.StopOperations)
+	f.r.auditRedelivery = moduleapitest.Serve(t, api, token).AuditRedelivery
+
+	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
+	execGoalSQL(t, f.r.store, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at) VALUES ('worker','T-1','')`)
+	ended := goalNow.Add(123456789)
+	pauseDue := time.Unix(ended.Unix()+10_000_000_000, int64(ended.Nanosecond())).UTC()
+	due := pauseDue
+	last, letters := "", 0
+	if laterDelivery {
+		// An ordinary delivery after the failure has its own cooldown.
+		f.now = ended.Add(time.Minute)
+		f.reconcile()
+		if n, err := f.core.CloseMail(t.Context(), iterationEndClose("ordinary", f.now)); err != nil || n != 1 {
+			t.Fatalf("closed %d ordinary letters, want one, err %v", n, err)
+		}
+		last, letters = basestore.FormatTime(f.now), 1
+		due = pauseDue.Add(time.Minute)
+	}
+	seedIteration(t, f.base, "failed", agent.IterationTimeout, ended)
+	check := func(at time.Time, retries int, timestamp string) {
+		t.Helper()
+		f.now = at
+		f.reconcile()
+		got := goalLetters(t, f.mail, "worker")
+		if len(got) != letters+retries || f.retries() != retries || len(f.audit.all()) != retries {
+			t.Fatalf("at %v, want %d retries, got letters %+v, audits %+v", at, retries, got, f.audit.all())
+		}
+		state, found, err := readGoalState(t.Context(), f.base.DB, modproto.AgentView{Name: "worker"})
+		if err != nil || !found || state.LastDeliveryAt != timestamp || state.CurrentTaskKey != "T-1" {
+			t.Fatalf("at %v, want last delivery %q, got %+v, %v", at, timestamp, state, err)
+		}
+	}
+	check(ended.AddDate(0, 3, 0), 0, last)
+	if armed := f.timers.armed; len(armed) != 1 || armed[0] != 24*time.Hour {
+		t.Fatalf("timers = %v, want one 24h recheck", armed)
+	}
+	if laterDelivery {
+		check(pauseDue, 0, last)
+	}
+	check(due.Add(-1), 0, last)
+	check(due, 1, basestore.FormatTime(due))
+	check(due.Add(1), 1, basestore.FormatTime(due))
+	ev := f.audit.all()[0]
+	if ev.agent != "worker" || ev.IterationID != "failed" || ev.Subject != "T-1" ||
+		ev.Failures != 1 || int64(ev.PauseS) != 10_000_000_000 || ev.LastStatus != "timeout" {
+		t.Fatalf("redelivery audit = %+v", ev)
+	}
+}
+
 func TestReconcileRedeliversAfterHarnessError(t *testing.T) {
 	testRedeliversAfter(t, agent.IterationHarnessError)
 }
@@ -463,6 +545,52 @@ func TestReconcileRedeliveryArmsTimer(t *testing.T) {
 	defer f.timers.mu.Unlock()
 	if len(f.timers.armed) != 2 || f.timers.armed[1] != 50*time.Second {
 		t.Fatalf("timers = %v, want a second one for the remaining 50s", f.timers.armed)
+	}
+}
+
+func TestReconcileRedeliveryArmsTimerLongCooldown(t *testing.T) {
+	t.Parallel()
+	if strconv.IntSize < 64 {
+		t.Skip("requires a 64-bit cooldown")
+	}
+	f := newRedeliveryFixture(t)
+	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
+	seedIteration(t, f.base, "failed", agent.IterationTimeout, f.now)
+	f.reconcile()
+	if armed := f.timers.armed; len(armed) != 1 || armed[0] != 24*time.Hour {
+		t.Fatalf("timers = %v, want one 24h recheck", armed)
+	}
+
+	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
+	f.reconcile()
+	if armed := f.timers.armed; len(armed) != 2 || armed[1] != time.Minute || !f.timers.stoped[0] {
+		t.Fatalf("timers = %v, stopped = %v, want 1m replacing 24h", armed, f.timers.stoped)
+	}
+	f.timers.fns[0]() // A late callback may signal a pass, but cannot clear the new timer.
+	select {
+	case <-f.r.signals:
+	default:
+		t.Fatal("late callback did not signal")
+	}
+	f.reconcile()
+	if len(f.timers.armed) != 2 || f.r.timer == nil || f.timers.stoped[1] || len(goalLetters(t, f.mail, "worker")) != 0 {
+		t.Fatal("late callback disturbed the replacement timer or sent a Goal")
+	}
+	f.r.stopRedeliveryTimer()
+	if !f.timers.stoped[1] || f.r.timer != nil {
+		t.Fatal("shutdown left the replacement timer armed")
+	}
+
+	// Restart after the old deadline. The new setting still applies.
+	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=90 WHERE name='worker'`)
+	f.r = f.reconciler(NewGoalStore(f.base.DB, f.base.Reader()))
+	f.now = f.now.Add(time.Minute)
+	f.reconcile()
+	if armed := f.timers.armed; len(armed) != 3 || armed[2] != 30*time.Second || f.retries() != 0 {
+		t.Fatalf("timers after restart = %v, want 30s remaining and no delivery", armed)
+	}
+	if ev := f.expectPause(30 * time.Second); ev.PauseS != 90 {
+		t.Fatalf("audit after restart = %+v, want full 90s pause", ev)
 	}
 }
 
