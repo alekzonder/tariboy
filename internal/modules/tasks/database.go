@@ -3,7 +3,6 @@ package tasksmodule
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/migrations"
 )
 
 type database struct {
@@ -28,12 +28,9 @@ type database struct {
 	snapshots sync.WaitGroup
 }
 
-//go:embed migrations/*.sql
-var databaseMigrations embed.FS
-
 // openDatabase assumes the SDK holds the module workdir lock until Close.
 func openDatabase(workdir string) (*database, error) {
-	return openDatabaseWithMigrations(workdir, databaseMigrations)
+	return openDatabaseWithMigrations(workdir, migrations.FS)
 }
 
 func openDatabaseWithMigrations(workdir string, migrations fs.FS) (*database, error) {
@@ -45,7 +42,7 @@ func openDatabaseWithMigrations(workdir string, migrations fs.FS) (*database, er
 	if err != nil {
 		return nil, err
 	}
-	writer, err := modkit.OpenDB(path, migrations, "migrations")
+	writer, err := modkit.OpenDB(path, migrations, ".")
 	if err != nil {
 		return nil, fmt.Errorf("open tasks writer: %w", err)
 	}

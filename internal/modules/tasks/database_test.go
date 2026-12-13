@@ -321,7 +321,7 @@ func TestDatabaseReopensAfterMigrationFailure(t *testing.T) {
 	t.Parallel()
 	dir := privateDatabaseDir(t)
 	migrations := fstest.MapFS{
-		"migrations/0001_test.sql": {Data: []byte("CREATE TABLE task_queues (value INTEGER); INVALID SQL;")},
+		"0001_test.sql": {Data: []byte("CREATE TABLE task_queues (value INTEGER); INVALID SQL;")},
 	}
 	db, err := openDatabaseWithMigrations(dir, migrations)
 	if err == nil {

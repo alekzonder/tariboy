@@ -1,12 +1,13 @@
 package tasksmodule
 
 import (
+	"bytes"
 	"database/sql"
-	"slices"
+	"encoding/json"
+	"flag"
+	"os"
 	"strings"
 	"testing"
-
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 func schemaRows(t *testing.T, db *sql.DB, query string) []string {
@@ -43,54 +44,62 @@ func checkSchemaRows(t *testing.T, db *sql.DB, query string, want ...string) {
 	}
 }
 
-// Include the implicit indexes of UNIQUE and PRIMARY KEY constraints.
-const taskSchema = `WITH objects AS (
-	SELECT * FROM sqlite_schema WHERE tbl_name = 'tasks' OR tbl_name GLOB 'task_*'
-) `
+var updateDatabaseSchema = flag.Bool("update-database-schema", false, "rewrite the private Tasks schema fixture")
+
+func checkDatabaseSchema(t *testing.T, db *sql.DB) {
+	t.Helper()
+	// Capture the complete initial schema, including implicit indexes from
+	// PRIMARY KEY and UNIQUE constraints. Ignore SDK and SQLite bookkeeping.
+	const objects = `WITH objects AS (
+		SELECT * FROM sqlite_schema WHERE tbl_name NOT IN ('sqlite_sequence','schema_migrations')
+	) `
+	schema := map[string][]string{
+		"tables":  schemaRows(t, db, objects+"SELECT sql FROM objects WHERE type='table' ORDER BY name"),
+		"indexes": schemaRows(t, db, objects+"SELECT sql FROM objects WHERE type='index' AND sql IS NOT NULL ORDER BY name"),
+		"indexColumns": schemaRows(t, db, objects+`SELECT printf('%s %d %d %s %d %s %d',o.name,x.seqno,x.cid,x.name,x.desc,x.coll,x.key)
+			FROM objects o, pragma_index_xinfo(o.name) x WHERE o.type='index' ORDER BY o.name,x.seqno`),
+		"foreignKeys": schemaRows(t, db, objects+`SELECT printf('%s.%s -> %s.%s %d %s %s %s',
+			o.name,f."from",f."table",f."to",f.seq,f.on_update,f.on_delete,f.match)
+			FROM objects o, pragma_foreign_key_list(o.name) f WHERE o.type='table' ORDER BY 1`),
+		"autoincrement": schemaRows(t, db, objects+"SELECT name FROM objects WHERE type='table' AND sql LIKE '%AUTOINCREMENT%' ORDER BY name"),
+		"triggers":      schemaRows(t, db, objects+"SELECT sql FROM objects WHERE type='trigger' ORDER BY name"),
+	}
+	var got bytes.Buffer
+	enc := json.NewEncoder(&got)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(schema); err != nil {
+		t.Fatal(err)
+	}
+	const path = "testdata/database-schema.json"
+	if *updateDatabaseSchema {
+		if err := os.WriteFile(path, got.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Bytes(), want) {
+		t.Fatalf("private schema differs from %s; review the diff after running with -update-database-schema", path)
+	}
+}
 
 func TestDatabaseSchema(t *testing.T) {
 	t.Parallel()
-	core := storetest.Open(t).Reader()
 	db := openTestDatabase(t, privateDatabaseDir(t))
 	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_triggers.sql", "0003_pool_identities.sql")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE name GLOB 'handover_*'")
-	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "installation", "pool_member_identities", "goal_owners", "goal_owner_epoch", "trigger_delivery")
-	slices.Sort(names)
-	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
-		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,
-		names...)
-
-	tables := taskSchema + "SELECT sql FROM objects WHERE type='table' ORDER BY name"
-	want := schemaRows(t, core, tables)
-	if len(want) != 30 {
-		t.Fatalf("core Tasks tables = %d, want 30", len(want))
-	}
-	for i, ddl := range want {
-		if strings.HasPrefix(ddl, "CREATE TABLE task_agent_pool_members (") {
-			want[i] = strings.Replace(ddl, " REFERENCES agents(name) ON DELETE RESTRICT", "", 1)
-		}
-	}
-	checkSchemaRows(t, db.reader, tables, want...)
-	for _, tc := range []struct {
-		query string
-		count int
-	}{
-		{"SELECT sql FROM objects WHERE type='index' AND sql IS NOT NULL ORDER BY name", 33},
-		{"SELECT name FROM objects WHERE type='table' AND sql LIKE '%AUTOINCREMENT%' ORDER BY name", 14},
-	} {
-		query := taskSchema + tc.query
-		rows := schemaRows(t, core, query)
-		if len(rows) != tc.count {
-			t.Fatalf("%s: got %d core rows, want %d", query, len(rows), tc.count)
-		}
-		checkSchemaRows(t, db.reader, query, rows...)
-	}
-	indexes := taskSchema + `SELECT json_array(o.name,x.seqno,x.cid,x.name,x.desc,x.coll,x.key)
-		FROM objects o, pragma_index_xinfo(o.name) x WHERE o.type='index' ORDER BY o.name,x.seqno`
-	checkSchemaRows(t, db.reader, indexes, schemaRows(t, core, indexes)...)
-	checkTaskForeignKeys(t, core, db.reader)
+	checkDatabaseSchema(t, db.reader)
+	// Every parent table must already exist when its children are created.
+	checkSchemaRows(t, db.reader, `SELECT child.name FROM sqlite_schema child,
+		pragma_foreign_key_list(child.name) f
+		LEFT JOIN sqlite_schema parent ON parent.type='table' AND parent.name=f."table"
+		WHERE child.type='table' AND (parent.rowid IS NULL OR parent.rowid > child.rowid)`)
+	names := schemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
+		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`)
 	for _, table := range names {
 		if table == "goal_owner_epoch" {
 			checkSchemaRows(t, db.reader, "SELECT json_array(singleton,generation) FROM goal_owner_epoch", "[1,0]")
@@ -102,26 +111,6 @@ func TestDatabaseSchema(t *testing.T) {
 		}
 		checkSchemaRows(t, db.reader, "SELECT count(*) FROM "+table, "0")
 	}
-}
-
-func checkTaskForeignKeys(t *testing.T, core, db *sql.DB) {
-	t.Helper()
-	// Removing a reference may renumber the remaining IDs. Compare the
-	// relations by columns and actions, keeping the column order in each.
-	query := taskSchema + `SELECT printf('%s.%s -> %s.%s %d %s %s %s',
-		o.name,f."from",f."table",f."to",f.seq,f.on_update,f.on_delete,f.match)
-		FROM objects o, pragma_foreign_key_list(o.name) f WHERE o.type='table' ORDER BY 1`
-	want := schemaRows(t, core, query)
-	agent := slices.Index(want, "task_agent_pool_members.agent -> agents.name 0 NO ACTION RESTRICT NONE")
-	if agent < 0 || !slices.Contains(want, "task_agent_pool_members.pool_id -> task_agent_pools.id 0 NO ACTION RESTRICT NONE") {
-		t.Fatalf("unexpected pool member references: %v", want)
-	}
-	checkSchemaRows(t, db, query, slices.Delete(want, agent, agent+1)...)
-	// Every parent table must already exist when its children are created.
-	checkSchemaRows(t, db, `SELECT child.name FROM sqlite_schema child,
-		pragma_foreign_key_list(child.name) f
-		LEFT JOIN sqlite_schema parent ON parent.type='table' AND parent.name=f."table"
-		WHERE child.type='table' AND (parent.rowid IS NULL OR parent.rowid > child.rowid)`)
 }
 
 func TestDatabaseSchemaPoolIdentity(t *testing.T) {
@@ -213,4 +202,47 @@ func TestDatabaseSchemaTriggerDelivery(t *testing.T) {
 		reopened := openTestDatabase(t, path)
 		checkSchemaRows(t, reopened.reader, "SELECT last_applied_seq FROM trigger_delivery WHERE trigger_id=1", "9007199254740993")
 	}
+}
+
+func TestDatabaseSchemaWorkflowConstraints(t *testing.T) {
+	t.Parallel()
+	db := openTestDatabase(t, privateDatabaseDir(t))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.writer.Exec(query, args...); err != nil {
+			t.Fatalf("%s %v: %v", query, args, err)
+		}
+	}
+	reject := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.writer.Exec(query, args...); err == nil {
+			t.Fatalf("accepted %s %v", query, args)
+		}
+	}
+	const image = `INSERT INTO task_workflow_images(digest,name,version,manifest,built_at) VALUES (?,'demo','1.0.0','{}','now')`
+	exec(image, "a")
+	reject(image, "b")
+	exec("INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DEV','Dev','now','now')")
+	const task = `INSERT INTO tasks(task_key,queue_prefix,title,author,customer,priority,created_at,updated_at)
+		VALUES (?,'DEV','Task','user:c','user:c',?,'now','now')`
+	for _, priority := range []string{"P0", "P1", "P2", "P3"} {
+		exec(task, "DEV-"+priority, priority)
+	}
+	reject(task, "DEV-X", "urgent")
+	exec("INSERT INTO task_status_visits(task_id,sequence,status_id,entered_at,entered_by) VALUES (1,1,'draft','now','system')")
+	checkSchemaRows(t, db.reader, "SELECT next_watch_at FROM task_status_visits", "")
+	const request = `INSERT INTO task_transition_requests(task_id,visit_id,outcome,actor,state,created_at)
+		VALUES (1,1,'done','agent:a',?,'now')`
+	exec(request, "pending")
+	reject(request, "pending")
+	exec(request, "applied")
+	reject(request, "bogus")
+	const run = `INSERT INTO task_script_runs(task_id,visit_id,kind,script,run_as,state,created_at)
+		VALUES (1,1,?,'w.sh',?,?,'now')`
+	exec(run, "watch", "queue", "pending")
+	reject(run, "watch", "queue", "running")
+	exec(run, "watch", "queue", "finished")
+	reject(run, "other", "queue", "finished")
+	reject(run, "check", "shell", "finished")
+	reject(run, "check", "queue", "bogus")
 }
