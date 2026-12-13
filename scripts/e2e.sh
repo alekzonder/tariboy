@@ -10,12 +10,26 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export TARIBOY_BASE_DIR="$BASE"
 export TARIBOY_RUNTIME_DIR="$RUNTIME"
 export TARIBOY_ONBOARDING=off
-trap 'kill "$DPID" 2>/dev/null || true; kill "${FAKE_PID:-}" 2>/dev/null || true; kill "${OTLP_PID:-}" 2>/dev/null || true; kill "${STORE_PID:-}" 2>/dev/null || true; rm -rf "${STORE_PULL_BASE:-}" "$BASE" "$RUNTIME"' EXIT
+export TARIBOY_NO_AUTOSTART=1
+unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET
+DPID=""
+cleanup() {
+  if [ -n "$DPID" ]; then
+    kill "$DPID" 2>/dev/null || true
+    wait "$DPID" 2>/dev/null || true
+  fi
+  kill "${FAKE_PID:-}" 2>/dev/null || true
+  kill "${OTLP_PID:-}" 2>/dev/null || true
+  kill "${STORE_PID:-}" 2>/dev/null || true
+  rm -rf "${STORE_PULL_BASE:-}" "$BASE" "$RUNTIME"
+}
+trap cleanup EXIT
 
 export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
 chmod +x "$TARIBOY_STUB_HARNESS"
 . "$ROOT/scripts/test-image-fixture.sh"
+. "$ROOT/scripts/test-tasks-ready.sh"
 TEST_IMAGE_SOURCE="$BASE/test-image"
 make_test_image_fixture "$TEST_IMAGE_SOURCE"
 
@@ -42,7 +56,8 @@ fi
 # global port 127.0.0.1:8765, and a bind failure there is now fatal, so an
 # isolated smoke must not depend on that port being free. The web UI is covered
 # end-to-end by TestWebUIEndToEnd (internal/cli), on its own loopback port.
-TARIBOY_SHELL_ENV=1 "$BIN/tariboyd" --base-dir "$BASE" --log-level error --web-addr "" &
+mkdir "$RUNTIME/home"
+HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 "$BIN/tariboyd" --base-dir "$BASE" --log-level error --web-addr "" &
 DPID=$!
 
 SOCK="$RUNTIME/tariboyd.sock"
@@ -51,6 +66,7 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 [ -S "$SOCK" ] || { echo "FAIL: socket never appeared"; exit 1; }
+wait_for_tasks "$BIN/tariboy" "$SOCK"
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 
@@ -442,6 +458,7 @@ if sa --json agent ps | matches '"name":"smoke"'; then echo "FAIL: agent not rem
 echo "--- graceful shutdown"
 kill -TERM "$DPID"
 wait "$DPID" || { echo "FAIL: daemon exited non-zero"; exit 1; }
+DPID=""
 
 echo "--- tariboy-store: TLS push/pull round-trip"
 echo "--- store: use the previously built demo:latest for the round-trip"

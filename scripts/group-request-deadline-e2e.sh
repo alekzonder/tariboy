@@ -16,24 +16,35 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/bin"
 BASE="$(mktemp -d)"
 RUNTIME="$(mktemp -d)"
+export HOME="$RUNTIME/home"
+mkdir "$HOME"
 export TARIBOY_BASE_DIR="$BASE"
 export TARIBOY_RUNTIME_DIR="$RUNTIME"
 export TARIBOY_ONBOARDING=off
+export TARIBOY_NO_AUTOSTART=1
+unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET
 export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
 chmod +x "$TARIBOY_STUB_HARNESS"
 . "$ROOT/scripts/test-image-fixture.sh"
+. "$ROOT/scripts/test-tasks-ready.sh"
 TEST_IMAGE_SOURCE="$BASE/test-image"
 make_test_image_fixture "$TEST_IMAGE_SOURCE"
 
 SOCK="$RUNTIME/tariboyd.sock"
-trap 'kill "${DPID:-}" 2>/dev/null || true; rm -rf "$BASE" "$RUNTIME"' EXIT
+cleanup() {
+  kill "$DPID" 2>/dev/null || true
+  wait "$DPID" 2>/dev/null || true
+  rm -rf "$BASE" "$RUNTIME"
+}
 
 echo "--- start isolated daemon (web off)"
 TARIBOY_SHELL_ENV=1 "$BIN/tariboyd" --base-dir "$BASE" --log-level error --web-addr "" &
 DPID=$!
+trap cleanup EXIT
 for _ in $(seq 1 100); do [ -S "$SOCK" ] && break; sleep 0.1; done
 [ -S "$SOCK" ] || { echo "FAIL: socket never appeared"; exit 1; }
+wait_for_tasks "$BIN/tariboy" "$SOCK"
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 
