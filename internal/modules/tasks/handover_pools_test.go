@@ -59,7 +59,11 @@ func TestHandoverPoolIdentityRollback(t *testing.T) {
 	// Sequential for the temporary legacy grant.
 	h := newRehearsal(t)
 	h.populate()
-	for _, fault := range []string{"omitted", "empty", "duplicate", "failed", "interrupted"} {
+	for _, fault := range []string{"omitted", "empty", "duplicate", "failed", "blob name", "interrupted"} {
+		if fault == "blob name" {
+			// The failed projection left every table loaded but not finalized.
+			h.privateExec("UPDATE task_agent_pool_members SET agent=CAST(agent AS BLOB)")
+		}
 		if fault == "interrupted" {
 			h.privateExec(`CREATE TEMP TRIGGER interrupt BEFORE INSERT ON handover_ready
 				BEGIN SELECT RAISE(ABORT,'interrupted'); END`)
@@ -85,6 +89,9 @@ func TestHandoverPoolIdentityRollback(t *testing.T) {
 		checkSchemaRows(t, h.db.reader, "SELECT name FROM sqlite_schema WHERE type='trigger'")
 		checkSchemaRows(t, h.db.reader, "SELECT singleton FROM handover_ready")
 		checkSchemaRows(t, h.db.reader, "SELECT agent FROM pool_member_identities")
+		if fault == "blob name" {
+			h.privateExec("UPDATE task_agent_pool_members SET agent=CAST(agent AS TEXT)")
+		}
 	}
 	h.project = nil
 	h.transfer(4, "")
@@ -106,14 +113,15 @@ func TestHandoverPoolIdentityRecovery(t *testing.T) {
 		"PRAGMA ignore_check_constraints=ON; UPDATE pool_member_identities SET incarnation=CAST(incarnation AS BLOB); PRAGMA ignore_check_constraints=OFF",
 		"UPDATE pool_member_identities SET incarnation=lower(hex(randomblob(16)))",
 		"INSERT INTO pool_member_identities VALUES ('extra',lower(hex(randomblob(16))))",
+		"UPDATE task_agent_pool_members SET agent=CAST(agent AS BLOB); UPDATE pool_member_identities SET agent=CAST(agent AS BLOB)",
 	} {
 		h.privateExec(change)
 		h.reopen()
 		trace, err := h.tryTransfer(4, "")
 		if err == nil || len(trace.posts) != 0 {
-			t.Fatalf("accepted damaged identity after %s", change)
+			t.Fatalf("after %s: err=%v, POSTs=%d", change, err, len(trace.posts))
 		}
-		h.privateExec("DELETE FROM pool_member_identities; INSERT INTO pool_member_identities VALUES('worker',?)", id)
+		h.privateExec("UPDATE task_agent_pool_members SET agent='worker'; DELETE FROM pool_member_identities; INSERT INTO pool_member_identities VALUES('worker',?)", id)
 	}
 	h.transfer(4, "")
 	h.verify()

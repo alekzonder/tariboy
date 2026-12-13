@@ -40,7 +40,7 @@ func handoverPoolIdentities(ctx context.Context, tx *sql.Tx, agents []modproto.A
 		return err
 	}
 	// A full join also exposes a saved identity without a membership. Its
-	// NULL member name fails the scan. Before readiness no identity may exist.
+	// NULL member name fails the text check. Before readiness no identity may exist.
 	rows, err := tx.QueryContext(ctx, `
 		SELECT m.agent,i.incarnation
 		FROM (SELECT DISTINCT agent FROM task_agent_pool_members) m
@@ -51,11 +51,14 @@ func handoverPoolIdentities(ctx context.Context, tx *sql.Tx, agents []modproto.A
 	defer rows.Close()
 	var members []string
 	for rows.Next() {
-		var name string
-		// Preserve the driver's storage class. Scanning as a string would
-		// also accept a damaged BLOB containing the same bytes.
-		var saved any
-		if rows.Scan(&name, &saved) != nil || projected[name] == "" {
+		// Keep both storage classes. Scanning into a string would also
+		// accept a damaged BLOB containing the same bytes.
+		var member, saved any
+		if rows.Scan(&member, &saved) != nil {
+			return errors.New("cannot read tasks handover pool identities")
+		}
+		name, ok := member.(string)
+		if !ok || projected[name] == "" {
 			return errors.New("missing tasks handover pool member")
 		}
 		if (ready && saved != projected[name]) || (!ready && saved != nil) {
