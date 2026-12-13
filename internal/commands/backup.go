@@ -148,7 +148,10 @@ func restoreCommand() registry.Command {
 				return nil, api.UserError{Code: "open_failed", Msg: err.Error()}
 			}
 			defer f.Close()
-			opts := backup.RestoreOptions{NewName: p.String("name"), Force: p.Bool("force")}
+			opts := backup.RestoreOptions{
+				NewName: p.String("name"), Force: p.Bool("force"),
+				References: c.AgentReferences, Context: p.Ctx,
+			}
 			if c.Modules != nil {
 				opts.Modules = c.Modules
 			}

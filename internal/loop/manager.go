@@ -137,7 +137,9 @@ type ManagerConfig struct {
 	// error (a module is unavailable) rejects it unchanged. Nil skips the
 	// check.
 	RemoveCheck func(ctx context.Context, agent, mode string) (modproto.AgentRemoveCheckResponse, error)
-	// References, when configured, is shared with restore and the module API.
+	// BeginRemoval marks the name for conditional mail during teardown.
+	BeginRemoval func(context.Context, string) (func(), error)
+	// References overrides BeginRemoval and also checks durable owners.
 	References *store.AgentReferences
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
@@ -1329,8 +1331,12 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 		return fmt.Errorf("unknown remove mode %q", mode)
 	}
 	ctx := m.runtimes.baseContext()
+	begin := m.cfg.BeginRemoval
 	if m.cfg.References != nil {
-		finish, err := m.cfg.References.BeginRemoval(ctx, name)
+		begin = m.cfg.References.BeginRemoval
+	}
+	if begin != nil {
+		finish, err := begin(ctx, name)
 		if err != nil {
 			return err
 		}

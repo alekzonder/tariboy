@@ -216,6 +216,7 @@ type coreParts struct {
 	st            *store.Store
 	metrics       *telemetry.Metrics
 	agents        *agent.Store
+	removals      *store.AgentReferences
 	groups        *groups.Store
 	mail          *mail.Mail
 	hub           *events.Hub
@@ -288,7 +289,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	return &coreParts{
 		st: st, metrics: metrics, agents: as, groups: gs, mail: mailbox, hub: hub, audit: auditReg,
 		rec: rec, customerLogin: customerLogin, assessments: assessment.New(st.DB, time.Now),
-		limits: ailimits.New(st), events: modevents.New(st),
+		limits: ailimits.New(st), events: modevents.New(st), removals: store.NewAgentReferences(st),
 	}, nil
 }
 
@@ -636,6 +637,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.beforePrepare, o.onPrepare),
 		TidyMail:          pl.host.TidyMail,
 		RemoveCheck:       pl.host.CheckAgentRemoval,
+		BeginRemoval:      c.removals.BeginRemoval,
 		PromptHint:        c.mail.PromptHint,
 		AuditFor:          func(a string) loop.Recorder { return c.audit.For(a) },
 		Metrics:           c.metrics,
@@ -701,6 +703,8 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
+		// Restore shares the manager's marker through the module import.
+		AgentReferences: c.removals,
 		// The prompt preview asks the module of the hook for a dry run.
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,
