@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -575,7 +576,7 @@ func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
 			hold := modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{pair}, Release: []modproto.AgentReference{}}
 			admitted, resume := make(chan struct{}), make(chan struct{})
 			patch := make(chan error, 1)
-			begin := func() {
+			begin := func() error {
 				go func() {
 					_, err := refs.Patch(t.Context(), "owner", hold, func() error {
 						close(admitted)
@@ -584,19 +585,32 @@ func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
 					})
 					patch <- err
 				}()
-				<-admitted
+				select {
+				case <-admitted:
+					return nil
+				case err := <-patch:
+					return fmt.Errorf("PATCH returned before admission: %v", err)
+				}
 			}
 			if when == "before marker" {
-				begin()
+				if err := begin(); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				m.cfg.RemoveCheck = func(context.Context, string, string) (modproto.AgentRemoveCheckResponse, error) {
-					begin()
-					return modproto.AgentRemoveCheckResponse{Allow: true}, nil
+					err := begin()
+					return modproto.AgentRemoveCheckResponse{Allow: err == nil}, err
 				}
 			}
 			before := s.DB.Stats().WaitCount
 			done := make(chan error, 1)
 			go func() { done <- m.Remove("held", true, store.RemoveModeRemove) }()
+			select {
+			case <-admitted:
+			case err := <-done:
+				close(resume)
+				t.Fatalf("remove returned before waiting for writer: %v", err)
+			}
 			if !testutil.WaitFor(5*time.Second, func() bool { return refs.Removing("held") && s.DB.Stats().WaitCount > before }) {
 				t.Error("manager did not wait for writer under marker")
 			}
