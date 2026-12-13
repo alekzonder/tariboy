@@ -36,7 +36,7 @@ func (a *API) admitReferences(r *http.Request, id plugins.Identity) error {
 	if !current.CanReferenceAgents() {
 		return api.UserError{Status: http.StatusForbidden, Code: "forbidden", Msg: "module may not hold agent references"}
 	}
-	if !a.stopping(r) && a.cfg.References != nil {
+	if a.toolCallbackAllowed(r, id) && a.cfg.References != nil {
 		return nil
 	}
 	return api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "agent references are not available"}

@@ -406,6 +406,10 @@ func notificationSubject(kind, key string) string {
 // every tick and Signal until ctx ends.
 func (p *Publisher) Run(ctx context.Context) {
 	p.syncQueueAddresses(ctx)
+	p.runFlushes(ctx)
+}
+
+func (p *Publisher) runFlushes(ctx context.Context) {
 	modkit.WarnCleanup(p.log, "task notification flush failed", p.Flush(ctx))
 	ticker := time.NewTicker(p.tick)
 	defer ticker.Stop()
@@ -443,4 +447,15 @@ func (p *Publisher) syncQueueAddresses(ctx context.Context) {
 			p.log.Warn("register the task budgets as AI limits", "err", err)
 		}
 	}
+}
+
+// register runs only the two replacement steps. The first attempt always
+// offers both sets. Later passes keep the ordinary refusal and repair policy.
+func (p *Publisher) register(ctx context.Context, first bool) error {
+	addresses := p.addresses.RepairQueueAddresses
+	if first {
+		addresses = p.addresses.SyncQueueAddresses
+		defer close(p.synced)
+	}
+	return errors.Join(addresses(ctx), p.limits.SyncBudgetLimits(ctx))
 }

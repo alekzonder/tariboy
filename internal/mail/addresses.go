@@ -63,7 +63,20 @@ func (m *Mail) moduleAddressExists(address string) (bool, error) {
 // an address the call drops that the module has not received are marked dead
 // with reason DeadAddressRemoved in the same transaction.
 func (m *Mail) SetAddresses(module string, addresses []string) error {
-	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
+	_, err := m.SetAddressesGuarded(module, addresses, nil)
+	return err
+}
+
+// SetAddressesGuarded rechecks the caller under the writer and reports the
+// size of this replacement, independent of any later POST or DELETE.
+func (m *Mail) SetAddressesGuarded(module string, addresses []string, admit func() error) (int, error) {
+	var count int
+	err := m.addressTx(func(tx *sql.Tx, now string) (written, error) {
+		if admit != nil {
+			if err := admit(); err != nil {
+				return written{}, err
+			}
+		}
 		keep := map[string]bool{}
 		for _, a := range addresses {
 			keep[a] = true
@@ -84,8 +97,10 @@ func (m *Mail) SetAddresses(module string, addresses []string) error {
 				return written{}, err
 			}
 		}
-		return w, startCursor(tx, module, len(addresses) > 0)
+		count = len(keep)
+		return w, startCursor(tx, module, count > 0)
 	})
+	return count, err
 }
 
 // AddAddress registers address for module; it is a no-op when module holds

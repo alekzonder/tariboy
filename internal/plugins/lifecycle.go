@@ -115,7 +115,7 @@ func (h *Host) stopWait(name, reason string) {
 	h.stop(name, reason)
 	select {
 	case <-rp.done:
-	case <-h.cfg.DrainAfter(h.drainGrace()):
+	case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
 		h.cfg.Log.Warn("plugin stop: instance did not drain before deadline", "plugin", name)
 	}
 }

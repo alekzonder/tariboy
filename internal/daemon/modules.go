@@ -44,7 +44,11 @@ type moduleParts struct {
 // proxy writes to it too), and wires the event log to the agent store. taken reports the routes the API server serves outside
 // the registry.
 func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
-	gw := gateway.New(reg, gateway.NewSocketBackend(pl.host.RunningSocket), operator, proc.log, taken)
+	backend := gateway.NewSocketBackend(pl.host.RunningSocket)
+	if proc.supervisedTasks {
+		backend = gateway.NewDrainingSocketBackend(pl.host.RunningSocket, pl.host.AgentSocket)
+	}
+	gw := gateway.New(reg, backend, operator, proc.log, taken)
 	gw.AgentRouteTaken = agentapi.CoreRouteTaken
 	c.agents.SetEventHook(c.events.Notify)
 	return &moduleParts{gateway: gw, events: c.events}
@@ -75,12 +79,13 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Handover:    moduleapi.NewStoreHandover(c.st.DB, time.Now),
 		KindOwner:   pl.host.MailKindOwner,
 		// The limits store the AI proxy checks, and the proxy's request log.
-		AI:         moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
-		Focus:      focus,
-		Operations: runner,
-		Stores:     catalog,
-		DaemonDone: ctx.Done(),
-		Log:        log,
+		AI:             moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
+		Focus:          focus,
+		Operations:     runner,
+		Stores:         catalog,
+		DaemonDone:     ctx.Done(),
+		HasActiveTools: pl.host.HasActiveTools,
+		Log:            log,
 	}
 	if c.removals != nil {
 		cfg.Removing = c.removals.Removing

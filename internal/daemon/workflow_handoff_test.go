@@ -1,18 +1,24 @@
 package daemon
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -189,17 +195,6 @@ func (f *handoffFixture) waitExit(kinds ...string) {
 func startWorkflowRuns(t *testing.T, base, watchTimeout string) *handoffFixture {
 	t.Helper()
 	f := &handoffFixture{t: t, base: base, runtime: testutil.ShortDir(t), dir: t.TempDir()}
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "Workflowfile.yaml"), fmt.Appendf(nil, handoffWorkflow, f.dir, watchTimeout), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, "run"), []byte(handoffScript), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		f.release("check", "watch", "source")
-		f.waitExit("check", "watch", "source")
-	})
 	f.start()
 	st, err := store.Open(f.d.p.DB())
 	if err != nil {
@@ -207,15 +202,8 @@ func startWorkflowRuns(t *testing.T, base, watchTimeout string) *handoffFixture 
 	}
 	t.Cleanup(func() { st.Close() })
 	f.db = st.DB
+	f.bindWorkflow(watchTimeout)
 	sock := f.d.p.Socket()
-	if op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q,"wait":true}`, src)); op.Status != "succeeded" {
-		t.Fatal(op)
-	}
-	f.d.createAgent(t, "writer", "context")
-	workflowRequest(t, sock, "POST", "/api/task-queues", `{"prefix":"DEV","name":"Dev"}`)
-	workflowRequest(t, sock, "PATCH", "/api/task-queues/DEV/pools/writers", `{"agents":["writer"],"revision":0,"idempotency_key":"pool"}`)
-	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/secrets/TEST_TOKEN", `{"value":"original-fixture"}`)
-	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/workflow", `{"ref":"continuity:latest"}`)
 	// Let the source claim commit before writing through the fixture's second connection.
 	deadline := time.Now().Add(12 * time.Second)
 	f.waitAtBarriers(deadline, "source")
@@ -237,6 +225,30 @@ func startWorkflowRuns(t *testing.T, base, watchTimeout string) *handoffFixture 
 	workflowRequest(t, sock, "POST", create()+"/workflow/move", `{"to":"watching"}`)
 	f.before = f.waitAtBarriers(deadline, "source", "check", "watch")
 	return f
+}
+
+func (f *handoffFixture) bindWorkflow(watchTimeout string) {
+	t := f.t
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "Workflowfile.yaml"), fmt.Appendf(nil, handoffWorkflow, f.dir, watchTimeout), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "run"), []byte(handoffScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		f.release("check", "watch", "source")
+		f.waitExit("check", "watch", "source")
+	})
+	sock := f.d.p.Socket()
+	if op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q,"wait":true}`, src)); op.Status != "succeeded" {
+		t.Fatal(op)
+	}
+	f.d.createAgent(t, "writer", "context")
+	workflowRequest(t, sock, "POST", "/api/task-queues", `{"prefix":"DEV","name":"Dev"}`)
+	workflowRequest(t, sock, "PATCH", "/api/task-queues/DEV/pools/writers", `{"agents":["writer"],"revision":0,"idempotency_key":"pool"}`)
+	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/secrets/TEST_TOKEN", `{"value":"original-fixture"}`)
+	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/workflow", `{"ref":"continuity:latest"}`)
 }
 
 func TestWorkflowHandoff(t *testing.T) {
@@ -373,5 +385,109 @@ func TestWorkflowHandoffThenStop(t *testing.T) {
 	f.waitExit("check", "watch")
 	if got := f.rows("interrupted"); len(got) != 3 {
 		t.Fatalf("ordinary stop did not interrupt adopted scripts: %v", got)
+	}
+}
+
+// Sequential because the daemon and the sibling use isolated environment variables.
+func TestWorkflowHandoffTasksStartup(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	for _, mode := range []string{"stop", "disable", "recover"} {
+		t.Run(mode, func(t *testing.T) {
+			o := supervisedOptions(t, dir)
+			p := paths.New(o.BaseDir)
+			storetest.Seed(t, p.DB())
+			buildBasicImage(t, p.ImagesDir(), "tasks")
+			f := &handoffFixture{t: t, dir: t.TempDir(), d: startModuleDaemon(t, o.BaseDir, dir, o)}
+			f.bindWorkflow("1m")
+			work := filepath.Join(p.PluginsDir(), "tasks")
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(work, "workdir", "tasks.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			f.db = db
+			before := f.waitAtBarriers(time.Now().Add(12*time.Second), "source")["source"]
+			f.handoff()
+			if got := f.rows("running")["source"]; got != before {
+				t.Fatalf("lost recorder at handoff: %+v", got)
+			}
+			if mode == "stop" {
+				f.d = startModuleDaemon(t, o.BaseDir, dir, o)
+				f.d.stop()
+			} else {
+				f.interruptRecovery(o, work, mode)
+			}
+			if mode != "recover" {
+				if got := f.rows("interrupted")["source"]; got != before {
+					t.Fatalf("%s missed recorder: %+v", mode, got)
+				}
+				return
+			}
+			f.count("SELECT count(*) FROM task_queue_source_items", 1)
+			f.count("SELECT count(*) FROM tasks WHERE title='From source'", 1)
+			if got := f.rows("finished")["source"]; got != before {
+				t.Fatalf("duplicate run: %+v", got)
+			}
+		})
+	}
+}
+
+func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
+	t := f.t
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(work, "recovery"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	o.Ready = func() {}
+	go func() { done <- Run(ctx, daemonTestOptions(o)) }()
+	stop := func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Error("did not stop")
+		}
+	}
+	stop = sync.OnceFunc(stop)
+	t.Cleanup(stop)
+	first, _ := holdTasks(t, l)
+	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
+	if mode == "disable" {
+		if _, err := f.d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	f.release("source")
+	f.waitExit("source")
+	f.count("SELECT count(*) FROM task_queue_source_items", 0)
+	child, err := os.FindProcess(first.PID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	next, release := holdTasks(t, l)
+	if first.ID != next.ID || first.PID == next.PID {
+		t.Fatalf("replacement = %+v after %+v", next, first)
+	}
+	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
+	f.count("SELECT count(*) FROM task_queue_source_items", 0)
+	_ = l.Close()
+	release()
+	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+	f.count("SELECT count(*) FROM task_queue_source_items", 1)
+	stop()
+	for range 2 {
+		d := startModuleDaemon(t, o.BaseDir, o.exeDir, Options{supervisedTasks: true, runtimeDir: o.runtimeDir, Onboarding: "off"})
+		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+		d.stop()
 	}
 }

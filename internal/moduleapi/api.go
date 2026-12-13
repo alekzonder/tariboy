@@ -85,8 +85,9 @@ type Config struct {
 	Operations *operations.Runner
 	Stores     *stores.Catalog
 	// DaemonDone closes before parent cancellation can revoke a module token.
-	DaemonDone <-chan struct{}
-	Log        *slog.Logger
+	DaemonDone     <-chan struct{}
+	HasActiveTools func(plugins.Identity) bool
+	Log            *slog.Logger
 }
 
 // API serves /api/module/v1/.
@@ -357,4 +358,10 @@ func (a *API) stopping(r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// During shutdown an already admitted tool may still need a guarded write.
+// The caller has rechecked the token under the writer first.
+func (a *API) toolCallbackAllowed(r *http.Request, id plugins.Identity) bool {
+	return !a.stopping(r) || r.Context().Err() == nil && a.cfg.HasActiveTools != nil && a.cfg.HasActiveTools(id)
 }

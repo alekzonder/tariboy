@@ -21,7 +21,7 @@ const maxAddressesBody = 4 << 20
 
 // Addresses is the slice of the mail service the address routes need.
 type Addresses interface {
-	SetAddresses(module string, addresses []string) error
+	SetAddressesGuarded(module string, addresses []string, admit func() error) (int, error)
 	AddAddress(module, address string) error
 	RemoveAddress(module, address string) error
 	AddressCount(module string) (int, error)
@@ -35,7 +35,7 @@ func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, id plugins.Id
 		return
 	}
 	var body modproto.MailAddressesRequest
-	if !api.DecodeJSONBody(w, r, maxAddressesBody, &body) {
+	if !decodeWholeBody(w, r, maxAddressesBody, &body) {
 		return
 	}
 	if len(body.Addresses) > maxAddresses {
@@ -47,7 +47,24 @@ func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, id plugins.Id
 			return
 		}
 	}
-	a.answerAddresses(w, id, a.cfg.Addresses.SetAddresses(id.Name, body.Addresses))
+	count, err := a.cfg.Addresses.SetAddressesGuarded(id.Name, body.Addresses, a.admitRegistration(r, id))
+	if err != nil {
+		api.WriteError(w, a.cfg.Log, "module "+id.Name+" mail addresses", err)
+		return
+	}
+	api.WriteOK(w, modproto.MailAddressesResponse{Addresses: count})
+}
+
+func (a *API) admitRegistration(r *http.Request, id plugins.Identity) func() error {
+	return func() error {
+		if _, err := a.liveIdentity(r, id); err != nil {
+			return err
+		}
+		if a.stopping(r) {
+			return api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "registration unavailable"}
+		}
+		return nil
+	}
 }
 
 // postAddress is POST mail/addresses: one address is added; a repeat is a

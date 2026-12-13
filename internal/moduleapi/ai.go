@@ -30,9 +30,9 @@ const (
 // ailimits.ErrInvalid refuses what the caller sent and is answered 400.
 // NewAI builds the one the daemon and the moduleapitest harness use.
 type AI interface {
-	// Replace replaces the limits of module with limits and returns how
-	// many it added, changed or removed.
-	Replace(module string, limits []modproto.AILimit) (changed int, err error)
+	// ReplaceGuarded checks admission under the writer, replaces the
+	// module's limits and returns how many it added, changed or removed.
+	ReplaceGuarded(module string, limits []modproto.AILimit, admit func() error) (changed int, err error)
 	// Sum returns the cost of the requests whose label value is in values,
 	// rounded to 6 decimals; 0 for no values.
 	Sum(label string, values []string) (float64, error)
@@ -70,14 +70,14 @@ func (a *API) putAILimits(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		return
 	}
 	var body modproto.AILimitsRequest
-	if !api.DecodeJSONBody(w, r, maxAILimitsBody, &body) {
+	if !decodeWholeBody(w, r, maxAILimitsBody, &body) {
 		return
 	}
 	if len(body.Limits) > maxAILimits {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "at most "+strconv.Itoa(maxAILimits)+" limits")
 		return
 	}
-	changed, err := a.cfg.AI.Replace(id.Name, body.Limits)
+	changed, err := a.cfg.AI.ReplaceGuarded(id.Name, body.Limits, a.admitRegistration(r, id))
 	if err != nil {
 		a.aiError(w, id, "AI limits", err)
 		return

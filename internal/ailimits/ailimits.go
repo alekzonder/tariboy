@@ -169,6 +169,11 @@ type row struct {
 // added, altered or deleted. Every limit is validated first; when one is
 // invalid nothing is stored.
 func (s *Store) Replace(module string, limits []modproto.AILimit) (changed int, err error) {
+	return s.ReplaceGuarded(module, limits, nil)
+}
+
+// ReplaceGuarded rechecks the caller after acquiring the sole writer.
+func (s *Store) ReplaceGuarded(module string, limits []modproto.AILimit, admit func() error) (changed int, err error) {
 	if module == "" {
 		return 0, errors.New("ai limits: empty module name")
 	}
@@ -181,6 +186,11 @@ func (s *Store) Replace(module string, limits []modproto.AILimit) (changed int, 
 		return 0, err
 	}
 	defer tx.Rollback()
+	if admit != nil {
+		if err := admit(); err != nil {
+			return 0, err
+		}
+	}
 	current, err := currentLimits(tx, module)
 	if err != nil {
 		return 0, err

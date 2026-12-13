@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -23,24 +24,31 @@ func main() {
 		}
 		return
 	}
-	probe()
+	probe(context.Background(), "probe")
+	var recovery sync.Once
 	p := tasksmodule.NewProcess(tasksmodule.RuntimeConfig{
+		Hooks: tasksmodule.RuntimeHooks{BeforeDrain: func(ctx context.Context) error {
+			recovery.Do(func() { probe(ctx, "recovery") })
+			return ctx.Err()
+		}},
 		Version: version.Version, CustomerLogin: os.Getenv("TARIBOY_TASKS_CUSTOMER_LOGIN"),
 		BaseDir: os.Getenv("TARIBOY_TASKS_BASE_DIR"), WorkflowsDir: os.Getenv("TARIBOY_TASKS_WORKFLOWS_DIR"),
 	}, os.Getenv("TARIBOY_TASKS_INSTALLATION_ID"))
 	modkit.Main(p.Module, p.Start)
 }
 
-// Tests can hold the child before first health without persisting credentials.
-func probe() {
-	socket := filepath.Join(filepath.Dir(os.Getenv("TARIBOY_PLUGIN_SOCKET")), "probe")
+// Tests can hold the child before health or during recovery without persisting credentials.
+func probe(parent context.Context, name string) {
+	socket := filepath.Join(filepath.Dir(os.Getenv("TARIBOY_PLUGIN_SOCKET")), name)
 	c, err := net.DialTimeout("unix", socket, time.Second)
 	if err != nil {
 		return
 	}
 	defer c.Close()
+	stop := context.AfterFunc(parent, func() { c.Close() })
+	defer stop()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	client := modkit.NewClient(os.Getenv("TARIBOY_DAEMON_SOCKET"), os.Getenv("TARIBOY_PLUGIN_TOKEN"))
 	refs, err := client.AgentReferences(ctx)
@@ -54,7 +62,7 @@ func probe() {
 		panic(err)
 	}
 	var release [1]byte
-	if _, err := c.Read(release[:]); err != nil {
+	if _, err := c.Read(release[:]); err != nil && parent.Err() == nil {
 		panic(err)
 	}
 }

@@ -761,10 +761,15 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 	if err := mg.manager.StartAll(ctx); err != nil {
 		log.Error("reattach failed", "err", err)
 	}
-	stack.push("manager", mg.manager.Shutdown)
-	// StopAll cancels every supervisor + sink drainer and waits, so plugins
-	// stop and their outbox drains before the manager and the store (spec §13).
-	stack.push("plugins", pl.host.StopAll)
+	// The supervised provider serves accepted tool calls until the manager
+	// drains its sockets. Other supervisors still follow parent cancellation.
+	if proc.supervisedTasks {
+		stack.push("plugins", pl.host.StopAll)
+		stack.push("manager", mg.manager.Shutdown)
+	} else {
+		stack.push("manager", mg.manager.Shutdown)
+		stack.push("plugins", pl.host.StopAll)
+	}
 
 	if proc.modulesOff {
 		log.Info("modules are off: no plugin or module starts")

@@ -6,9 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -271,4 +273,129 @@ func TestPrivateStartupWorkflowRecovery(t *testing.T) {
 	}
 	checkSchemaRows(t, h.db.reader, "SELECT state FROM task_script_runs WHERE id=3", "pending")
 	checkSchemaRows(t, h.db.reader, "SELECT seq FROM task_event_cursor WHERE name='budget'", "22")
+}
+
+// Sequential because the private fixture owns its environment.
+func TestTasksStartupRegistration(t *testing.T) {
+	for _, path := range []string{"mail/addresses", "ai/limits"} {
+		for _, failure := range []string{"lost", "refused"} {
+			t.Run(path+"/"+failure, func(t *testing.T) { checkRegistration(t, path, failure) })
+		}
+	}
+}
+
+func checkRegistration(t *testing.T, path, failure string) {
+	h := newPrivateFixture(t)
+	h.seedRecovery()
+	h.privateExec("INSERT INTO installation VALUES(1,'id'); UPDATE tasks SET budget_usd=1 WHERE task_key='T-2'")
+	h.stop()
+	reached := make(chan string, 10)
+	release := make(chan struct{})
+	mail := make(chan string, 10)
+	var attempts atomic.Int32
+	env := h.recoveryCore(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			route := strings.TrimPrefix(q.URL.Path, modproto.APIPrefix)
+			switch route {
+			case "mail/send", "mail/close":
+				mail <- route
+			case "mail/addresses", "ai/limits":
+				reached <- route
+				select {
+				case <-q.Context().Done():
+					return
+				case <-release:
+				}
+				if path == route && attempts.Add(1) == 1 {
+					if failure == "refused" {
+						http.Error(w, "refused", 400)
+						return
+					}
+					// Commit and lose the reply. A retry of the same limits changes zero.
+					rec := httptest.NewRecorder()
+					api.ServeHTTP(rec, q)
+					if rec.Code != 200 {
+						t.Errorf("commit = %d %s", rec.Code, rec.Body)
+					}
+					_, _ = io.WriteString(w, `{"ok":true`)
+					return
+				}
+			}
+			api.ServeHTTP(w, q)
+		})
+	}, nil)
+	cfg := startupConfig(t)
+	ticks := make(chan struct{}, 10)
+	cfg.Hooks.BeforeLimitsSync = func(context.Context) { ticks <- struct{}{} }
+	p := NewProcess(cfg, "id")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- modkit.Serve(ctx, p.Module, p.Start, modkit.ServeConfig{Workdir: h.dir, DaemonSocket: env.Socket, Token: env.Token, Socket: filepath.Join(testutil.ShortDir(t), "tasks.sock")})
+	}()
+	defer func() {
+		cancel()
+		if err := awaitRecovery(t, done); err != nil {
+			t.Error(err)
+		}
+	}()
+	status := func() taskproto.StartupStatusResponse {
+		r, err := p.status(ctx, taskproto.StartupStatusRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	blocked := func(attempted bool) {
+		t.Helper()
+		if s := status(); s.Ready || s.Attempted != attempted {
+			t.Fatalf("early status: %+v", s)
+		}
+		select {
+		case route := <-mail:
+			t.Fatalf("early %s", route)
+		default:
+		}
+	}
+	blocked(false)
+	for _, route := range []string{"mail/addresses", "ai/limits"} {
+		if got := awaitRecovery(t, reached); got != route {
+			t.Fatalf("first pass = %s want %s", got, route)
+		}
+		blocked(false)
+		release <- struct{}{}
+	}
+	if !testutil.WaitFor(2*time.Second, func() bool { return status().Attempted }) {
+		t.Fatal("no attempt")
+	}
+	blocked(true)
+	if path == "ai/limits" && failure == "refused" {
+		for range 3 {
+			awaitRecovery(t, ticks)
+		}
+		blocked(true)
+		if attempts.Load() != 1 {
+			t.Fatal("ignored refusal delay")
+		}
+		return
+	}
+	if got := awaitRecovery(t, reached); got != path {
+		t.Fatalf("retry = %s want %s", got, path)
+	}
+	blocked(true)
+	release <- struct{}{}
+	if !testutil.WaitFor(3*time.Second, func() bool { return status().Ready }) {
+		t.Fatal("not ready after retry")
+	}
+	if got := awaitRecovery(t, mail); got != "mail/close" {
+		t.Fatalf("first publication = %s", got)
+	}
+	if got := awaitRecovery(t, mail); got != "mail/send" {
+		t.Fatalf("after close = %s", got)
+	}
+	select {
+	case route := <-reached:
+		t.Fatalf("extra registration %s", route)
+	default:
+	}
 }

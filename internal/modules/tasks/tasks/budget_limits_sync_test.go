@@ -358,3 +358,35 @@ func TestCleanupExpiredSyncsBudgetLimits(t *testing.T) {
 		t.Errorf("worker signals = %d, want 1", signals)
 	}
 }
+
+func TestRegistrationRequiresCurrentBudgetLimits(t *testing.T) {
+	t.Parallel()
+	f := newLedgerFixture(t)
+	ctx := t.Context()
+	if err := f.svc.SyncQueueAddresses(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.ledger.setRefuse(true)
+	if err := f.svc.SyncBudgetLimits(ctx); err == nil {
+		t.Fatal("expected refusal")
+	}
+	f.sync(t)
+	if f.svc.RegistrationsConfirmed() {
+		t.Fatal("skipped sync confirmed a refusal")
+	}
+	f.advance(tasks.LimitsRefusedRetry)
+	f.ledger.setRefuse(false)
+	f.ledger.during = func() {
+		if _, err := f.svc.CreateTask(ctx, tasks.CustomerActor("customer"), tasks.CreateTaskInput{ParentKey: f.root.Key, Title: "child"}); err != nil {
+			t.Error(err)
+		}
+	}
+	f.sync(t)
+	if f.svc.RegistrationsConfirmed() {
+		t.Fatal("committed a new budget tree during PUT")
+	}
+	f.sync(t)
+	if !f.svc.RegistrationsConfirmed() {
+		t.Fatal("repair not confirmed")
+	}
+}

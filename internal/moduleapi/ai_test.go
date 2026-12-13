@@ -159,7 +159,7 @@ func TestAIUsageSumBodyBound(t *testing.T) {
 // refusingAI fails every call; the routes that reach it fail the test.
 type refusingAI struct{}
 
-func (refusingAI) Replace(string, []modproto.AILimit) (int, error) {
+func (refusingAI) ReplaceGuarded(string, []modproto.AILimit, func() error) (int, error) {
 	return 0, errors.New("refusingAI: Replace called")
 }
 

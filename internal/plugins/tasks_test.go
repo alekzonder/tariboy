@@ -6,9 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
@@ -180,5 +183,115 @@ func TestTasksStartupStalePoll(t *testing.T) {
 	case <-launch.Attempted:
 		t.Fatal("accepted a stale attempt")
 	default:
+	}
+}
+
+type heldDelivery struct {
+	reached, release chan struct{}
+}
+
+func (d heldDelivery) Undelivered(string, int) ([]mail.Letter, error) {
+	close(d.reached)
+	<-d.release
+	return nil, nil
+}
+func (heldDelivery) MarkDelivered(string, int64) error { return nil }
+
+func TestTasksStartupAddressDelivery(t *testing.T) {
+	t.Parallel()
+	d := heldDelivery{make(chan struct{}), make(chan struct{})}
+	release := sync.OnceFunc(func() { close(d.release) })
+	defer release()
+	h := moduleHost(t, func(cfg *HostConfig) { cfg.AddressMail = d })
+	launch := testTasksLaunch(t)
+	m := launch.Source.Manifest
+	m.Mail.AddressSchemes = []string{"queue"}
+	launch.Attempted = make(chan struct{})
+	unblock := make(chan struct{})
+	var calls atomic.Int32
+	launch.CallService = func(ctx context.Context, module, name string, in, out any) error {
+		if calls.Add(1) == 1 {
+			return json.Unmarshal([]byte(`{"ready":false,"attempted":true}`), out)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-unblock:
+		}
+		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
+	}
+	h.tasks = &launch
+	token, err := h.cfg.Tokens.Mint(Identity{Name: m.Name, Protocol: modproto.ProtocolV2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.cfg.Tokens.Revoke(token)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rp := &runningPlugin{ctx: ctx, state: "running", token: token, cancel: cancel}
+	h.running[m.Name] = rp
+	defer func() { h.mu.Lock(); delete(h.running, m.Name); h.mu.Unlock() }()
+	activation := h.tasksActivation(rp, m, "")
+	if err := activation(true); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-launch.Attempted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing attempt")
+	}
+	select {
+	case <-d.reached:
+		t.Fatal("delivery before ready")
+	default:
+	}
+	close(unblock)
+	select {
+	case <-d.reached:
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing delivery")
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- activation(false) }()
+	select {
+	case <-stopped:
+		t.Fatal("released socket during delivery")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("did not join delivery")
+	}
+	h.addressMu.Lock()
+	defer h.addressMu.Unlock()
+	if len(h.addressWakes) != 0 {
+		t.Fatal("stale delivery goroutine")
+	}
+}
+
+func TestTasksStartupDoesNotReplaceDrainingLife(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, func(cfg *HostConfig) { cfg.DrainAfter = func(time.Duration) <-chan time.Time { return time.After(0) } })
+	launch := testTasksLaunch(t)
+	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+		t.Fatal(err)
+	}
+	prev := &runningPlugin{done: make(chan struct{})}
+	defer close(prev.done)
+	h.draining["tasks"] = prev
+	rec, _, err := h.cfg.Store.Get("tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Start(rec); err == nil {
+		t.Fatal("reused a draining socket")
+	}
+	if h.draining["tasks"] != prev {
+		t.Fatal("forgot a draining Tasks life")
 	}
 }

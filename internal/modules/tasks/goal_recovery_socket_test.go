@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -55,7 +56,9 @@ func (h *privateFixture) recoveryCore(wrap func(http.Handler) http.Handler, audi
 	}
 	t.Cleanup(func() { h.host.StopEmbedded(m.Name) })
 	cfg := h.apiConfig()
-	cfg.Mail = mail.New(h.core, func() time.Time { return goalNow }, goalDirectory{h.core})
+	addresses := mail.New(h.core, func() time.Time { return goalNow }, goalDirectory{h.core})
+	cfg.Mail, cfg.Addresses = addresses, addresses
+	cfg.AI = moduleapi.NewAI(ailimits.New(h.core), nil)
 	cfg.KindOwner = h.host.MailKindOwner
 	cfg.Fields = agent.NewStore(h.core)
 	cfg.Removing = h.refs.Removing
