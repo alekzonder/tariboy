@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -117,11 +118,11 @@ func TestHandoverRefusesAPageReadDuringACompaction(t *testing.T) {
 	// second; it moves between the two reads of the second page, as when a
 	// compaction starts while the query runs.
 	var reads atomic.Int64
-	gen := func() uint64 {
+	gen := func() (uint64, int) {
 		if reads.Add(1) <= 2 {
-			return 0
+			return 0, 0
 		}
-		return 1
+		return 1, 0
 	}
 	a := New(Config{Tokens: reg, Handover: newStoreHandover(st.DB, nil, gen), Log: quiet()})
 	code, first := page(t, a, tok, 0)
@@ -145,5 +146,111 @@ func TestHandoverDoneTableNeedsNoPass(t *testing.T) {
 	rr := call(a, "GET", guardPath+"?after=7", tok, "")
 	if resp, _ := decodeHandover(t, rr.Body.Bytes()); rr.Code != http.StatusOK || !resp.Done {
 		t.Fatalf("done table = %d %s", rr.Code, rr.Body)
+	}
+}
+
+// Hold the only writer to keep two compactions between generation changes.
+// VACUUM on that connection moves the rows while the generation stays even
+// and fixed. Reads through the separate pool can still see the changes.
+// Sequential because the grant and the compaction state are process-wide.
+func TestHandoverStrictDuringCompaction(t *testing.T) {
+	st, reg, id := strictHandoverStore(t)
+	tok, err := reg.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`CREATE TABLE handover_values (payload TEXT);
+		INSERT INTO handover_values(rowid, payload) VALUES (10, 'first'), (20, 'second')`); err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.Reader(), nil), Log: quiet()})
+	const path = strictPath + "?limit=1"
+	wantConflict := func(query string) {
+		t.Helper()
+		rr := call(a, "GET", path+query, tok, "")
+		if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+			t.Errorf("GET %s: %d %s, want 409 handover_restarted", query, rr.Code, rr.Body)
+		}
+	}
+	func() {
+		conn, err := st.DB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		gen := store.CompactionGeneration()
+		const attempts = 2
+		done := make(chan error, attempts)
+		for range attempts {
+			go func() { done <- st.Compact() }()
+		}
+		defer func() {
+			conn.Close()
+			for range attempts {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for store.CompactionGeneration() != gen+attempts {
+			if time.Now().After(deadline) {
+				t.Fatal("compactions never started")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		wantConflict("")
+		if _, err := conn.ExecContext(t.Context(), `VACUUM`); err != nil {
+			t.Fatal(err)
+		}
+		wantConflict("&after=10")
+		if got, active := store.CompactionState(); got != gen+attempts || active != attempts {
+			t.Fatalf("generation %d, active %d, want %d and %d", got, active, gen+attempts, attempts)
+		}
+	}()
+	wantConflict("&after=10")
+	var after int64
+	for i, want := range []string{"first", "second"} {
+		rr := call(a, "GET", path+"&after="+strconv.FormatInt(after, 10), tok, "")
+		resp, _ := decodeHandover(t, rr.Body.Bytes())
+		if rr.Code != http.StatusOK || len(resp.Rows) != 1 || resp.Rows[0]["payload"] != want ||
+			resp.Next != int64(i+1) || resp.More != (i == 0) {
+			t.Fatalf("page %d after restart = %d %+v", i, rr.Code, resp)
+		}
+		after = resp.Next
+	}
+}
+
+// A compaction that begins and ends during either query must discard the
+// page. In particular a rejected first page cannot establish a new pass.
+func TestHandoverStrictCompactionDuringQuery(t *testing.T) {
+	st, reg, id := strictHandoverStore(t)
+	tok, err := reg.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`CREATE TABLE handover_values (payload TEXT);
+		INSERT INTO handover_values VALUES ('first'), ('second')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []int{0, 1} {
+		var reads int
+		gen := func() (uint64, int) {
+			reads++
+			if reads >= 2+2*after {
+				return 2, 0
+			}
+			return 0, 0
+		}
+		a := New(Config{Tokens: reg, Handover: newStoreHandover(st.DB, nil, gen), Log: quiet()})
+		const path = strictPath + "?limit=1&include_sequence=1"
+		if after > 0 {
+			if rr := call(a, "GET", path, tok, ""); rr.Code != http.StatusOK {
+				t.Fatalf("first page = %d", rr.Code)
+			}
+		}
+		rr := call(a, "GET", path+"&after="+strconv.Itoa(after), tok, "")
+		if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+			t.Errorf("after=%d: %d %s, want 409 handover_restarted", after, rr.Code, rr.Body)
+		}
 	}
 }
