@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr752-private-database.md`](2026-12-13-tasks-module-pr752-private-database.md).
+> [`2026-12-13-tasks-module-pr753-import.md`](2026-12-13-tasks-module-pr753-import.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -40,7 +40,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.4.3 is merged as [#393](https://github.com/alekzonder/tariboy/pull/393).
 - Tasks PR 7.4.4 is merged as [#394](https://github.com/alekzonder/tariboy/pull/394).
 - Tasks PR 7.5.1 is merged as [#395](https://github.com/alekzonder/tariboy/pull/395).
-- The PR 7.5.2 base is `e61dff10`, with 0 family imports, 1 core import and
+- Tasks PR 7.5.2 is merged as [#396](https://github.com/alekzonder/tariboy/pull/396).
+- The PR 7.5.3 base is `0266b29e`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -255,7 +256,7 @@ Design and test each part against the preceding merge before moving on.
    grant or schema change. Scripts retains compatibility with older hosts.
    For rollback, stop the daemon and start the PR 7.4.4 build (#394) on the
    same base. No restore is needed. Use the strict adapter for future imports.
-   Follow the [PR 7.5.2 plan](2026-12-13-tasks-module-pr752-private-database.md) and
+   Merged as #396 from the [PR 7.5.2 plan](2026-12-13-tasks-module-pr752-private-database.md) and
    [design](../specs/2026-12-13-tasks-module-pr752-private-database-design.md) to prepare
    the private database and consistent snapshots. Deploy PR 7.5.2 as an
    ordinary daemon update. Embedded Tasks still uses `tariboyd.db` and
@@ -273,6 +274,9 @@ Design and test each part against the preceding merge before moving on.
    module may have no copy. If confirmed local data is missing, require
    recovery from a suitable backup and refuse to import stale core rows.
 
+   Follow the [PR 7.5.3 plan](2026-12-13-tasks-module-pr753-import.md) and
+   [design](../specs/2026-12-13-tasks-module-pr753-import-design.md) for the staged import,
+   recovery and confirmation rehearsal.
    Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
