@@ -139,6 +139,28 @@ func (f *handoffFixture) rows(state string) map[string]handoffRun {
 	return runs
 }
 
+func (f *handoffFixture) waitAtBarriers(deadline time.Time, kinds ...string) map[string]handoffRun {
+	f.t.Helper()
+	var runs map[string]handoffRun
+	if !testutil.WaitFor(time.Until(deadline), func() bool {
+		runs = f.rows("running")
+		for _, kind := range kinds {
+			run, ok := runs[kind]
+			if !ok {
+				return false
+			}
+			data, err := os.ReadFile(filepath.Join(f.dir, kind))
+			if err != nil || !strings.HasPrefix(string(data), fmt.Sprint(run.pid, " ")) {
+				return false
+			}
+		}
+		return len(runs) == len(kinds)
+	}) {
+		f.t.Fatalf("runs did not reach barriers for %v: %v", kinds, runs)
+	}
+	return runs
+}
+
 func (f *handoffFixture) waitExit(kinds ...string) {
 	f.t.Helper()
 	for _, kind := range kinds {
@@ -194,6 +216,9 @@ func startWorkflowRuns(t *testing.T, watchTimeout string) *handoffFixture {
 	workflowRequest(t, sock, "PATCH", "/api/task-queues/DEV/pools/writers", `{"agents":["writer"],"revision":0,"idempotency_key":"pool"}`)
 	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/secrets/TEST_TOKEN", `{"value":"original-fixture"}`)
 	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/workflow", `{"ref":"continuity:latest"}`)
+	// Let the source claim commit before writing through the fixture's second connection.
+	deadline := time.Now().Add(12 * time.Second)
+	f.waitAtBarriers(deadline, "source")
 	create := func() string {
 		raw := workflowRequest(t, sock, "POST", "/api/tasks", `{"queue":"DEV","title":"Test"}`)
 		var result struct{ Result struct{ Key string } }
@@ -207,18 +232,10 @@ func startWorkflowRuns(t *testing.T, watchTimeout string) *handoffFixture {
 	f.exec(`INSERT INTO task_transition_requests(task_id,visit_id,outcome,message,actor,state,created_at)
 		SELECT task_id,id,'submit','','agent:writer','failed',entered_at FROM task_status_visits`)
 	workflowRequest(t, sock, "POST", f.checkPath+"/workflow/requests/1/retry", `{}`)
+	// Keep startup delays out of the short watch's timeout.
+	f.waitAtBarriers(deadline, "source", "check")
 	workflowRequest(t, sock, "POST", create()+"/workflow/move", `{"to":"watching"}`)
-	if !testutil.WaitFor(12*time.Second, func() bool {
-		f.before = f.rows("running")
-		for kind := range f.before {
-			if data, err := os.ReadFile(filepath.Join(f.dir, kind)); err != nil || len(data) == 0 {
-				return false
-			}
-		}
-		return len(f.before) == 3
-	}) {
-		t.Fatalf("runs did not reach barriers: %v", f.before)
-	}
+	f.before = f.waitAtBarriers(deadline, "source", "check", "watch")
 	return f
 }
 
