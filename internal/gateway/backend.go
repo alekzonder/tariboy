@@ -49,10 +49,10 @@ func setAgentIdentity(h http.Header, agent, iteration string) {
 	}
 }
 
-// setCoreIdentity sets the service caller without an operator or agent identity.
-func setCoreIdentity(h http.Header) {
+// setServiceIdentity sets the service caller without an operator or agent identity.
+func setServiceIdentity(h http.Header, caller string) {
 	stripCredentials(h)
-	h.Set(modproto.HeaderCaller, "core")
+	h.Set(modproto.HeaderCaller, caller)
 }
 
 // stripCredentials removes Authorization, Cookie and every X-Tariboy-* header.

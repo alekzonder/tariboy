@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"slices"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 var updateTasksManifest = flag.Bool("update-tasks-manifest", false, "refresh the daemon's trusted Tasks declaration")
@@ -30,5 +34,28 @@ func TestTasksManifestHostContract(t *testing.T) {
 	}
 	if !bytes.Equal(snapshot, data) {
 		t.Fatal("Tasks declarations changed. Review the change, then run go test ./internal/modules/tasks -run TasksManifestHostContract -update-tasks-manifest")
+	}
+}
+
+func TestModuleCallableServices(t *testing.T) {
+	t.Parallel()
+	host, err := plugins.TasksManifest("1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, routes := range map[string][]modproto.ServiceRoute{
+		"process": ProcessManifest("1.0.0").API.ServiceRoutes,
+		"host":    host.API.ServiceRoutes,
+	} {
+		var shared []string
+		for _, route := range routes {
+			if route.ModuleCallable {
+				shared = append(shared, route.Name)
+			}
+		}
+		slices.Sort(shared)
+		if !slices.Equal(shared, []string{"assessment.subject", "metrics.snapshot"}) {
+			t.Errorf("%s manifest shares %v", source, shared)
+		}
 	}
 }
