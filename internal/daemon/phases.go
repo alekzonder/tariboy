@@ -298,12 +298,29 @@ type taskParts struct {
 	module  *tasksmodule.Module
 }
 
+// Keep the operator's symlink spelling in persisted run and log paths.
+func absoluteTaskRoot(dir string) (string, error) {
+	if dir == "" {
+		return "", errors.New("empty directory")
+	}
+	return filepath.Abs(dir)
+}
+
 // buildTasks builds the Tasks service, seeds the default queue and the bare
 // image, and reconciles workflow images.
 func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, error) {
 	log, p, st := proc.log, proc.paths, c.st
+	base, err := absoluteTaskRoot(p.Base)
+	if err != nil {
+		return nil, fmt.Errorf("resolve task data directory: %w", err)
+	}
+	workflows, err := absoluteTaskRoot(p.WorkflowsDir())
+	if err != nil {
+		return nil, fmt.Errorf("resolve workflow image directory: %w", err)
+	}
 	runtime, err := tasksmodule.NewRuntime(ctx, tasksmodule.RuntimeConfig{
-		DB: st.DB, Read: st.Reader(), Version: version.Version, BaseDir: p.Base, Log: log,
+		DB: st.DB, Read: st.Reader(), Version: version.Version, Log: log,
+		BaseDir: base, WorkflowsDir: workflows,
 		CustomerLogin: c.customerLogin, LegacyPrincipal: "user:" + accountCustomerLogin(),
 		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
 			return pendingCustomerRenames(st.DB, cursor)
@@ -321,7 +338,7 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
-	return &taskParts{images: imgStore, runtime: runtime, module: runtime.OpenModule(ctx, p.WorkflowsDir())}, nil
+	return &taskParts{images: imgStore, runtime: runtime, module: runtime.OpenModule(ctx)}, nil
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
