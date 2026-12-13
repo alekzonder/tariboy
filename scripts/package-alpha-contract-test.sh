@@ -6,6 +6,7 @@ SCAN_TEST_DIR="$(mktemp -d)"
 SCAN_BIN="$SCAN_TEST_DIR/bin"
 
 cleanup() {
+  rm -rf "$SCAN_TEST_DIR/server"
   rm -f "$SCAN_TEST_DIR/plain/metadata" "$SCAN_TEST_DIR/binary/payload" "$SCAN_BIN/grep"
   rmdir "$SCAN_TEST_DIR/plain" "$SCAN_TEST_DIR/binary" "$SCAN_BIN" "$SCAN_TEST_DIR" 2>/dev/null || true
 }
@@ -47,3 +48,56 @@ if (PATH="$SCAN_BIN"; scan_secrets "$SCAN_TEST_DIR/binary"); then
 fi
 
 echo "OK: alpha packaging does not run the desktop smoke suite"
+
+# Exercise the exact server payload checks without a DMG or foreign executables.
+eval "$(sed -n '/^SERVER_PAYLOAD=/p; /^check_checksums() {$/,/^}$/p; /^check_server_archive() {$/,/^}$/p' "$ROOT/scripts/check-alpha-artifacts.sh")"
+VERSION=test
+fixture="$SCAN_TEST_DIR/server"
+mkdir "$fixture"
+(
+  cd "$fixture"
+  expected="tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram tbox"
+  for name in $expected; do
+    echo "$name" >"$name"
+    chmod 0755 "$name"
+  done
+  echo "$VERSION" >VERSION
+  cp "$ROOT/desktop/src-tauri/src/remote-install.sh" .
+  chmod 0755 remote-install.sh
+  shasum -a 256 $expected >SHA256SUMS
+  archive() {
+    rm -rf unpacked
+    mkdir unpacked
+    COPYFILE_DISABLE=1 tar -czf fixture.tar.gz $expected VERSION SHA256SUMS remote-install.sh "$@"
+  }
+  archive
+  check_server_archive fixture.tar.gz unpacked
+  reject_archive() {
+    if check_server_archive fixture.tar.gz unpacked >/dev/null 2>&1; then
+      echo "FAIL: archive accepted $1" >&2
+      exit 1
+    fi
+  }
+  archive tariboy-tasks
+  reject_archive "duplicate members"
+  chmod 0644 tariboy-module-tasks
+  archive
+  reject_archive "non-executable module"
+  chmod 0755 tariboy-module-tasks
+  echo "changed" >>remote-install.sh
+  archive
+  reject_archive "a different installer"
+  cp "$ROOT/desktop/src-tauri/src/remote-install.sh" .
+  chmod 0755 remote-install.sh
+  sed '/ tariboy-module-tasks$/d' SHA256SUMS >short
+  mv short SHA256SUMS
+  archive
+  reject_archive "an incomplete checksum list"
+
+  shasum -a 256 VERSION >SHA256SUMS
+  if check_checksums VERSION fixture.tar.gz; then
+    echo "FAIL: release checksums omitted a server archive" >&2
+    exit 1
+  fi
+)
+echo "OK: server archive layout and checksums"

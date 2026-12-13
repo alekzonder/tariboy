@@ -34,6 +34,19 @@ VERSION="$(sed -n 's/^const Version = "\(.*\)"$/\1/p; s/^var Version = "\(.*\)"$
 [ -n "$VERSION" ] || fail "cannot read product version"
 make desktop-binaries server-archives
 
+# daemon status reports the configured address. Choose a free port on the
+# disposable Linux host and use it for the daemon, registry and tunnel.
+REMOTE_PORT="$(ssh "$TARIBOY_SSH_TEST_HOST" python3 - <<'PY'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)"
+case "$REMOTE_PORT" in ''|*[!0-9]*) fail "invalid isolated port" ;; esac
+[ "$REMOTE_PORT" -gt 1023 ] && [ "$REMOTE_PORT" -le 65535 ] && [ "$REMOTE_PORT" -ne 9990 ] ||
+  fail "unsafe isolated port"
+
 STAMP="$(date +%s)-$$"
 REMOTE_ROOT="/tmp/tariboy-product-alpha-$STAMP"
 REMOTE_HOME="$REMOTE_ROOT/home"
@@ -66,6 +79,8 @@ root=$1
 home=$2
 base=$3
 runtime=$4
+unset TARIBOY_DAEMON_SOCKET TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_BIN
+export TARIBOY_NO_AUTOSTART=1 TARIBOY_ONBOARDING=off
 release=$5
 case "$root:$home:$base:$runtime" in
   /tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*) ;;
@@ -155,36 +170,40 @@ REMOTE_UNPACK
 # registry. It is removed after the vertical while the remote daemon remains up.
 (
   umask 077
-  python3 - "$LOCAL_APP_DATA/hosts.json" "$TARIBOY_SSH_TEST_HOST" <<'PY'
-import json,sys
-path,alias=sys.argv[1:]
+  python3 - "$LOCAL_APP_DATA/hosts.json" "$TARIBOY_SSH_TEST_HOST" "$REMOTE_PORT" <<'PY'
+import json,os,stat,sys
+path,alias,port=sys.argv[1:]
 json.dump({"schema_version":1,"hosts":[{
   "id":"alpha-e2e","label":"Alpha E2E","kind":"ssh","ssh_alias":alias,
-  "remote_install_dir":"~/.local/lib/tariboy","remote_port":9990,
+  "remote_install_dir":"~/.local/lib/tariboy","remote_port":int(port),
   "https_base_url":"","last_daemon_version":""
 }]},open(path,"w"),indent=2)
+if stat.S_IMODE(os.stat(path).st_mode) != 0o600:
+    raise SystemExit("local host registry is not 0600")
 PY
 )
-[ "$(stat -c '%a' "$LOCAL_APP_DATA/hosts.json")" = 600 ] || fail "local host registry is not 0600"
 
 echo "--- run image → interactive agent → event vertical"
 ssh "$TARIBOY_SSH_TEST_HOST" sh -s -- \
   "$REMOTE_ROOT" "$REMOTE_HOME" "$REMOTE_BASE" "$REMOTE_RUNTIME" \
-  "$REMOTE_STAGE" "$REMOTE_RELEASE" "$VERSION" "$STAMP" <<'REMOTE_VERTICAL'
+  "$REMOTE_STAGE" "$REMOTE_RELEASE" "$VERSION" "$STAMP" "$REMOTE_PORT" <<'REMOTE_VERTICAL'
 set -eu
 root=$1
 home=$2
 base=$3
 runtime=$4
+unset TARIBOY_DAEMON_SOCKET TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_BIN
+export TARIBOY_NO_AUTOSTART=1 TARIBOY_ONBOARDING=off
 stage=$5
 release=$6
 version=$7
 stamp=$8
+port=$9
 case "$root:$home:$base:$runtime:$stage:$release" in
   /tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*) ;;
   *) echo "unsafe remote paths" >&2; exit 64 ;;
 esac
-for command in curl python3 tmux; do
+for command in curl python3 tmux timeout; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "missing remote product-test prerequisite: $command" >&2
     exit 69
@@ -196,10 +215,12 @@ for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-
   test "$("$release/$name" --version)" = "$version"
   test "$(readlink "$home/.local/bin/$name")" = "$release/$name"
 done
-# The scripts module sits beside tariboyd, where the daemon discovers it. It is
-# not a user command, so it has no link.
-test "$("$release/tariboy-module-scripts" --version)" = "$version"
-test ! -e "$home/.local/bin/tariboy-module-scripts" && test ! -L "$home/.local/bin/tariboy-module-scripts"
+# Module executables are discovered beside the daemon and have no CLI link.
+for name in tariboy-module-tasks tariboy-module-scripts; do
+  test "$("$release/$name" --version)" = "$version"
+  test ! -e "$home/.local/bin/$name"
+  test ! -L "$home/.local/bin/$name"
+done
 test "$(readlink "$home/.local/bin/ttasks")" = "$release/tariboy-tasks"
 test "$("$home/.local/bin/ttasks" --version)" = "$version"
 test "$(readlink "$home/.local/bin/tmail")" = "$release/tariboy-mail"
@@ -242,7 +263,7 @@ export TARIBOY_BASE_DIR=$base
 export TARIBOY_RUNTIME_DIR=$runtime
 export TARIBOY_STUB_HARNESS=$harness
 export TARIBOY_ALPHA_E2E_ROOT=$root
-export TARIBOY_HTTP_ADDR=127.0.0.1:9990
+export TARIBOY_HTTP_ADDR="127.0.0.1:$port"
 export TMUX_TMPDIR=$root/tmux
 unset TMUX
 cli="$home/.local/bin/tariboy"
@@ -256,7 +277,13 @@ while test "$i" -lt 100; do
 done
 grep -q "\"version\":\"$version\"" "$root/status.json"
 addr=$(sed -n 's/.*"http_addr":"\([^"]*\)".*/\1/p' "$root/status.json")
-case "$addr" in 127.0.0.1:*) ;; *) echo "daemon is not loopback-only: $addr" >&2; exit 1 ;; esac
+test "$addr" = "$TARIBOY_HTTP_ADDR"
+# Daemon status may be ready while Tasks is still starting.
+deadline=$(( $(date +%s) + 15 ))
+until timeout 2 "$home/.local/bin/ttasks" list --limit 1 --json >/dev/null 2>&1; do
+  test "$(date +%s)" -lt "$deadline" || { echo "installed ttasks could not read Tasks" >&2; exit 1; }
+  sleep 0.1
+done
 sock="$runtime/tariboyd.sock"
 
 api() {
@@ -428,7 +455,7 @@ REMOTE_VERTICAL
 if [ "$(uname -s)" = Darwin ]; then
   echo "--- verify Desktop tunnel teardown while the remote daemon stays live"
   TARIBOY_DESKTOP_SSH_ALIAS="$TARIBOY_SSH_TEST_HOST" \
-    TARIBOY_DESKTOP_SSH_PORT=9990 \
+    TARIBOY_DESKTOP_SSH_PORT="$REMOTE_PORT" \
     "$ROOT/scripts/desktop-smoke.sh"
   APP="${TARIBOY_DESKTOP_APP:-$ROOT/desktop/src-tauri/target/release/bundle/macos/Tariboy.app}"
   EXE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
@@ -453,6 +480,8 @@ root=$1
 home=$2
 base=$3
 runtime=$4
+unset TARIBOY_DAEMON_SOCKET TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_BIN
+export TARIBOY_NO_AUTOSTART=1 TARIBOY_ONBOARDING=off
 case "$root:$home:$base:$runtime" in
   /tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*:/tmp/tariboy-product-alpha-*) ;;
   *) exit 64 ;;

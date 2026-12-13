@@ -33,6 +33,8 @@ root=$1
 home=$2
 base=$3
 runtime=$4
+unset TARIBOY_DAEMON_SOCKET TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_BIN
+export TARIBOY_NO_AUTOSTART=1 TARIBOY_ONBOARDING=off
 case "$root:$home:$base:$runtime" in
   /tmp/tariboy-provision-smoke-*:/tmp/tariboy-provision-smoke-*:/tmp/tariboy-provision-smoke-*:/tmp/tariboy-provision-smoke-*) ;;
   *) exit 64 ;;
@@ -66,6 +68,8 @@ root=$1
 home=$2
 base=$3
 runtime=$4
+unset TARIBOY_DAEMON_SOCKET TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_BIN
+export TARIBOY_NO_AUTOSTART=1 TARIBOY_ONBOARDING=off
 stage=$5
 release=$6
 version=$7
@@ -77,37 +81,41 @@ case "$root:$home:$base:$runtime:$stage:$release" in
 esac
 HOME=$home sh "$stage/remote-install.sh" "$version" "$staging"
 test -d "$release"
-for name in tariboyd tariboy tariboy-tasks tariboy-shim tariboy-plugin-telegram tbox; do
+for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-plugin-telegram tbox; do
   test "$("$release/$name" --version)" = "$version"
   test "$(readlink "$home/.local/bin/$name")" = "$release/$name"
 done
-# The scripts module sits beside tariboyd, where the daemon discovers it. It is
-# not a user command, so it has no link.
-test "$("$release/tariboy-module-scripts" --version)" = "$version"
-test ! -e "$home/.local/bin/tariboy-module-scripts" && test ! -L "$home/.local/bin/tariboy-module-scripts"
+# Module executables are discovered beside the daemon and have no CLI link.
+for name in tariboy-module-tasks tariboy-module-scripts; do
+  test "$("$release/$name" --version)" = "$version"
+  test ! -e "$home/.local/bin/$name"
+  test ! -L "$home/.local/bin/$name"
+done
 test "$(readlink "$home/.local/bin/ttasks")" = "$release/tariboy-tasks"
 test "$("$home/.local/bin/ttasks" --version)" = "$version"
 test ! -e "$release/ttasks"
 test ! -L "$release/ttasks"
 mkdir -p "$base" "$runtime"
-HOME=$home TARIBOY_BASE_DIR=$base TARIBOY_RUNTIME_DIR=$runtime \
-  TARIBOY_HTTP_ADDR="127.0.0.1:$port" \
-  "$home/.local/bin/tariboy" daemon start >"$root/daemon.log"
+command -v timeout >/dev/null
+export HOME=$home TARIBOY_BASE_DIR=$base TARIBOY_RUNTIME_DIR=$runtime
+export TARIBOY_HTTP_ADDR="127.0.0.1:$port"
+"$home/.local/bin/tariboy" daemon start >"$root/daemon.log"
 i=0
 while test "$i" -lt 100; do
-  if HOME=$home TARIBOY_BASE_DIR=$base TARIBOY_RUNTIME_DIR=$runtime \
-      "$home/.local/bin/tariboy" daemon status --json >"$root/status.json" 2>/dev/null; then
+  if "$home/.local/bin/tariboy" daemon status --json >"$root/status.json" 2>/dev/null; then
     break
   fi
   i=$((i + 1))
   sleep 0.1
 done
-grep "\"version\":\"$version\"" "$root/status.json"
-grep "\"http_addr\":\"127.0.0.1:$port\"" "$root/status.json"
-case "$(sed -n 's/.*"http_addr":"\\([^"]*\\)".*/\\1/p' "$root/status.json")" in
-  127.0.0.1:*) ;;
-  *) echo "daemon is not loopback-bound" >&2; exit 1 ;;
-esac
+grep -F "\"version\":\"$version\"" "$root/status.json"
+grep -F "\"http_addr\":\"127.0.0.1:$port\"" "$root/status.json"
+# Daemon status may be ready while Tasks is still starting.
+deadline=$(( $(date +%s) + 15 ))
+until timeout 2 "$home/.local/bin/ttasks" list --limit 1 --json >/dev/null 2>&1; do
+  test "$(date +%s)" -lt "$deadline" || { echo "installed ttasks could not read Tasks" >&2; exit 1; }
+  sleep 0.1
+done
 REMOTE
 
 echo "remote provision smoke passed on $TARIBOY_SSH_TEST_HOST"

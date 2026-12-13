@@ -17,13 +17,19 @@ esac
 case "${staging#.stage-}" in
   ""|*[!A-Za-z0-9-]*) echo "invalid staging basename" >&2; exit 64 ;;
 esac
-case "$mode" in install|stage|activate) ;; *) echo "invalid install mode" >&2; exit 64 ;; esac
-if test "$mode" = activate; then
+case "$mode" in install|stage|activate|rollback) ;; *) echo "invalid install mode" >&2; exit 64 ;; esac
+select_release=false
+case "$mode" in activate|rollback) select_release=true ;; esac
+if test "$select_release" = true; then
+  if test "$mode" = rollback && { test -z "$expected_previous" || test "$version" = "$expected_previous"; }; then
+    echo "rollback requires a different active release" >&2
+    exit 64
+  fi
   case "$expected_previous" in
     *[!A-Za-z0-9._-]*|.*|*/*) echo "invalid expected version" >&2; exit 64 ;;
   esac
 elif test -n "$expected_previous"; then
-  echo "expected version is only valid in activate mode" >&2
+  echo "expected version is only valid for activation or rollback" >&2
   exit 64
 fi
 
@@ -35,54 +41,50 @@ suffix=${staging#.stage-}
 switched=
 release_created=false
 committed=false
-sources="tariboyd tariboy tariboy-shim tariboy-plugin-telegram"
 managed_links="tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox"
-# macOS ships `shasum` instead of coreutils `sha256sum`; both read SHA256SUMS.
-verify_checksums() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$1" && sha256sum -c SHA256SUMS >&2)
-  else
-    (cd "$1" && shasum -a 256 -c SHA256SUMS >&2)
-  fi
-}
-binary_source=$stage
-test "$mode" != activate || binary_source=$release
-if test "$mode" != activate || test -e "$binary_source/tariboy-tasks" || test -L "$binary_source/tariboy-tasks"; then
-  sources="$sources tariboy-tasks"
-fi
-if test "$mode" != activate || test -e "$binary_source/tariboy-mail" || test -L "$binary_source/tariboy-mail"; then
-  sources="$sources tariboy-mail"
-fi
-if test "$mode" != activate || test -e "$binary_source/tariboy-scripts" || test -L "$binary_source/tariboy-scripts"; then
-  sources="$sources tariboy-scripts"
-fi
-# The scripts module has no link: the daemon discovers it beside its own
-# executable. Releases before it shipped lack it, and activating one of them
-# must still work.
-if test "$mode" != activate || test -e "$binary_source/tariboy-module-scripts"; then
-  sources="$sources tariboy-module-scripts"
-fi
-# Releases before tbox shipped lack it; activating one of them removes the link.
-if test "$mode" != activate || test -e "$binary_source/tbox" || test -L "$binary_source/tbox"; then
-  sources="$sources tbox"
-fi
-if test -f "$binary_source/tariboy-store"; then
-  sources="$sources tariboy-store"
-fi
-if test -f "$binary_source/tariboy-store" || test -L "$bindir/tariboy-store"; then
-  managed_links="$managed_links tariboy-store:tariboy-store"
-fi
 
-if test "$mode" != activate; then
-  test -d "$stage"
-  test "$(cat "$stage/VERSION")" = "$version"
-  verify_checksums "$stage"
-
-  for source in $sources; do
-    test -f "$stage/$source"
-    chmod 0755 "$stage/$source"
+# Compute the manifest from the required names. Checking only the digests
+# listed in SHA256SUMS would accept a release that omitted an entire entry.
+verify_release() (
+  test -d "$1" && test ! -L "$1" || exit 1
+  cd "$1"
+  test -f VERSION && test ! -L VERSION && test "$(cat VERSION)" = "$version" || exit 1
+  test -f SHA256SUMS && test ! -L SHA256SUMS || exit 1
+  sources="tariboyd tariboy tariboy-shim tariboy-plugin-telegram"
+  for source in tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tbox; do
+    # Rollback alone restores the absence of a previously unshipped program.
+    if test "$mode" != rollback || test -e "$source" || test -L "$source"; then
+      sources="$sources $source"
+    fi
   done
-fi
+  if test -e tariboy-store || test -L tariboy-store; then
+    sources="$sources tariboy-store"
+  fi
+  for source in $sources; do
+    test -f "$source" && test ! -L "$source" || {
+      echo "missing or invalid release payload: $source" >&2
+      exit 1
+    }
+  done
+  # macOS ships shasum instead of coreutils sha256sum.
+  if command -v sha256sum >/dev/null 2>&1; then
+    sums=$(sha256sum $sources)
+  else
+    sums=$(shasum -a 256 $sources)
+  fi
+  expected=$(LC_ALL=C sort SHA256SUMS)
+  actual=$(printf '%s\n' "$sums" | LC_ALL=C sort)
+  test "$actual" = "$expected" || {
+    echo "release checksums are incomplete or incorrect" >&2
+    exit 1
+  }
+  if test "$1" = "$stage"; then
+    chmod 0755 $sources
+  fi
+  for source in $sources; do
+    test -x "$source" || { echo "non-executable release payload: $source" >&2; exit 1; }
+  done
+)
 
 rollback() {
   if test "$committed" != true; then
@@ -142,6 +144,24 @@ else
   exit 69
 fi
 
+# Inspect both the incoming files and the actual version directory under
+# the lock. A reused version may differ from the staging directory.
+if test "$select_release" != true; then
+  verify_release "$stage"
+fi
+payload=$stage
+if test "$select_release" = true || test -e "$release" || test -L "$release"; then
+  verify_release "$release"
+  payload=$release
+  if test "$select_release" != true && test -f "$stage/tariboy-store" && ! test -f "$release/tariboy-store"; then
+    echo "missing release payload: tariboy-store" >&2
+    exit 1
+  fi
+fi
+if test -f "$payload/tariboy-store" || test -L "$bindir/tariboy-store"; then
+  managed_links="$managed_links tariboy-store:tariboy-store"
+fi
+
 mkdir -p "$bindir"
 umask 022
 previous=
@@ -183,23 +203,14 @@ for entry in $managed_links; do
   fi
 done
 
-if test "$mode" = activate; then
-  test -d "$release"
-  test "$(cat "$release/VERSION")" = "$version"
-  verify_checksums "$release"
-elif test -e "$release" || test -L "$release"; then
-  test -d "$release"
-  test "$(cat "$release/VERSION")" = "$version"
-  verify_checksums "$release"
-  rm -rf "$stage"
-else
-  mv "$stage" "$release"
-  release_created=true
+if test "$select_release" != true; then
+  if test "$payload" = "$release"; then
+    rm -rf "$stage"
+  else
+    mv "$stage" "$release"
+    release_created=true
+  fi
 fi
-
-for source in $sources; do
-  test -f "$release/$source" || { echo "missing release payload: $source" >&2; exit 1; }
-done
 
 if test "$mode" = stage; then
   committed=true
@@ -209,7 +220,7 @@ if test "$mode" = stage; then
   exit 0
 fi
 
-if test "$mode" = activate && test "$previous" != "$expected_previous"; then
+if test "$select_release" = true && test "$previous" != "$expected_previous"; then
   echo "release conflict: current $previous, expected $expected_previous" >&2
   exit 76
 fi
@@ -243,7 +254,7 @@ done
 rollback
 trap - EXIT HUP INT TERM
 
-if test "$mode" = activate; then
+if test "$select_release" = true; then
   printf '{"previous":"%s","version":"%s"}\n' "$previous" "$version"
 else
   printf 'installed %s\n' "$version"

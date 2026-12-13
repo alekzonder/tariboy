@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -73,6 +73,7 @@ seed_old() {
   mkdir -p "$home/.local/lib/tariboy/old" "$home/.local/bin"
   for name in "${binaries[@]}"; do
     printf 'old\n' >"$home/.local/lib/tariboy/old/$name"
+    chmod 0755 "$home/.local/lib/tariboy/old/$name"
   done
   for pair in "${links[@]}"; do
     name=${pair%%:*}
@@ -92,6 +93,7 @@ install_ordinary() {
 }
 
 assert_old_links() {
+  local pair name source
   for pair in "${links[@]}"; do
     name=${pair%%:*}
     source=${pair#*:}
@@ -109,6 +111,78 @@ assert_old_links_except_ttasks() {
 
 version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' "$ROOT/internal/version/version.go")
 
+root="$home/.local/lib/tariboy"
+installer="$ROOT/desktop/src-tauri/src/remote-install.sh"
+
+# Reuse and activation must validate the published directory itself, even
+# after the installer has checked and published a complete staging directory.
+check_incomplete() {
+  local mode=$1 name=$2 damage=$3 dir="$root/.stage-test"
+  local args=(candidate .stage-test stage)
+  rm -rf "$dir" "$root/candidate"
+  if test "$mode" != stage; then
+    if test "$mode" = reuse; then
+      cp -R "$tmp/staged" "$dir"
+      args=(candidate .stage-test install)
+    else
+      args=(candidate .stage-test activate old)
+    fi
+    dir="$root/candidate"
+  fi
+  cp -R "$tmp/staged" "$dir"
+  case "$damage" in
+    checksum|both)
+      sed "/ $name\$/d" "$dir/SHA256SUMS" >"$dir/short"
+      mv "$dir/short" "$dir/SHA256SUMS"
+      if test "$damage" = both; then rm "$dir/$name"; fi ;;
+    missing) rm "$dir/$name" ;;
+    corrupt) echo bad >"$dir/$name" ;;
+    permissions) chmod 0644 "$dir/$name" ;;
+    symlink) rm "$dir/$name"; ln -s "$root/old/$name" "$dir/$name" ;;
+  esac
+  if HOME="$home" sh "$installer" "${args[@]}" >/dev/null 2>&1; then
+    echo "$mode accepted invalid $name ($damage)" >&2
+    exit 1
+  fi
+  if test "$mode" = stage; then test ! -e "$root/candidate"; fi
+  assert_old_links
+}
+
+seed_old
+cp -R "$root/old" "$root/.stage-test"
+echo candidate >"$root/.stage-test/VERSION"
+(cd "$root/.stage-test" && sha256sum "${binaries[@]}" >SHA256SUMS)
+HOME="$home" sh "$installer" candidate .stage-test stage
+assert_old_links
+cp -R "$root/candidate" "$root/.stage-reuse"
+HOME="$home" sh "$installer" candidate .stage-reuse stage
+test ! -e "$root/.stage-reuse"
+assert_old_links
+mv "$root/candidate" "$tmp/staged"
+for mode in stage reuse activate; do
+  for name in tariboy-module-tasks tariboy-tasks; do
+    for damage in checksum both missing corrupt symlink permissions; do
+      # New staging files get executable permissions before publication.
+      if test "$mode" = stage && test "$damage" = permissions; then continue; fi
+      check_incomplete "$mode" "$name" "$damage"
+    done
+  done
+done
+
+# An earlier copy failure must reach make even if subsequent copies would work.
+cat >"$tools/install" <<'SH'
+#!/bin/sh
+case "$3" in */tariboy-module-tasks) exit 1 ;; esac
+exec /usr/bin/install "$@"
+SH
+chmod 0755 "$tools/install"
+if install_ordinary >/dev/null 2>&1; then
+  echo "plain install ignored a missing module" >&2
+  exit 1
+fi
+rm "$tools/install"
+test ! -L "$prefix/bin/ttasks"
+
 mkdir -p "$prefix/bin" "$tmp/foreign-ttasks"
 ln -s "$tmp/foreign-ttasks" "$prefix/bin/ttasks"
 install_ordinary
@@ -117,9 +191,12 @@ test "$(readlink "$prefix/bin/ttasks")" = tariboy-tasks
 test -f "$prefix/bin/tbox" && test ! -L "$prefix/bin/tbox"
 test "$("$prefix/bin/tbox" --version)" = "$version"
 test ! -e "$tmp/foreign-ttasks/tariboy-tasks"
-# The scripts module is a file beside tariboyd with no link; install puts it
-# there and uninstall removes it with the rest.
-test -x "$prefix/bin/tariboy-module-scripts" && test ! -L "$prefix/bin/tariboy-module-scripts"
+# Plain installs put all eleven executable files beside each other.
+for name in "${binaries[@]}"; do
+  test -f "$prefix/bin/$name"
+  test -x "$prefix/bin/$name"
+  test ! -L "$prefix/bin/$name"
+done
 echo "before uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
 HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
 echo "after uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
@@ -136,47 +213,47 @@ for pair in "${links[@]}"; do
   test "$("$home/.local/bin/$name" --version)" = "$version"
 done
 test "$(cat "$home/.local/lib/tariboy/old/tariboy")" = old
-test -f "$home/.local/lib/tariboy/$version/tariboy-tasks"
-test ! -e "$home/.local/lib/tariboy/$version/ttasks"
-test -f "$home/.local/lib/tariboy/$version/tariboy-mail"
-test ! -e "$home/.local/lib/tariboy/$version/tmail"
-test -f "$home/.local/lib/tariboy/$version/tariboy-scripts"
-test ! -e "$home/.local/lib/tariboy/$version/tscripts"
-test -f "$home/.local/lib/tariboy/$version/tbox"
-grep -q ' tbox$' "$home/.local/lib/tariboy/$version/SHA256SUMS"
-# The scripts module is a payload file beside tariboyd, covered by the
-# checksums, and has no link: it is not a user command.
-test -f "$home/.local/lib/tariboy/$version/tariboy-module-scripts"
-test -x "$home/.local/lib/tariboy/$version/tariboy-module-scripts"
-grep -q ' tariboy-module-scripts$' "$home/.local/lib/tariboy/$version/SHA256SUMS"
-test ! -e "$home/.local/bin/tariboy-module-scripts" && test ! -L "$home/.local/bin/tariboy-module-scripts"
+for name in "${binaries[@]}"; do
+  test -f "$root/$version/$name"
+  test -x "$root/$version/$name"
+  test ! -L "$root/$version/$name"
+  grep -q " $name$" "$root/$version/SHA256SUMS"
+done
+for name in ttasks tmail tscripts; do
+  test ! -e "$root/$version/$name"
+  test ! -L "$root/$version/$name"
+done
+for name in tariboy-module-scripts tariboy-module-tasks; do
+  test ! -e "$home/.local/bin/$name"
+  test ! -L "$home/.local/bin/$name"
+done
 
 # A pre-Tasks release has neither the Tasks, the mail, the scripts nor the tbox
 # payload nor their aliases. Reactivation removes the newer managed names, and
 # selecting the new release again restores them.
 old_release="$home/.local/lib/tariboy/old"
-rm "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
+rm "$old_release/tariboy-module-tasks" "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
 printf 'old\n' >"$old_release/VERSION"
 (cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram >SHA256SUMS)
 if HOME="$home" PATH="$tools:$PATH" TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/tariboy-shim" \
-  sh "$ROOT/desktop/src-tauri/src/remote-install.sh" old .stage-rollback-fail activate "$version"; then
-  echo "forced pre-Tasks activation failure was accepted" >&2
+  sh "$installer" old .stage-rollback-fail rollback "$version"; then
+  echo "forced pre-Tasks rollback failure was accepted" >&2
   exit 1
 fi
 for pair in "${links[@]}"; do
   test "$(readlink "$home/.local/bin/${pair%%:*}")" = "$home/.local/lib/tariboy/$version/${pair#*:}"
 done
-HOME="$home" sh "$ROOT/desktop/src-tauri/src/remote-install.sh" old .stage-rollback activate "$version"
+HOME="$home" sh "$installer" old .stage-rollback rollback "$version"
 for name in tariboy-tasks ttasks tariboy-mail tmail tariboy-scripts tscripts tbox; do
   if test -e "$home/.local/bin/$name" || test -L "$home/.local/bin/$name"; then
-    echo "pre-Tasks activation left a Tasks link: $name" >&2
+    echo "pre-Tasks rollback left a Tasks link: $name" >&2
     exit 1
   fi
 done
 for name in tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram; do
   test "$(readlink "$home/.local/bin/$name")" = "$old_release/$name"
 done
-HOME="$home" sh "$ROOT/desktop/src-tauri/src/remote-install.sh" "$version" .stage-reactivate activate old
+HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
 test "$("$home/.local/bin/ttasks" --version)" = "$version"
 test "$("$home/.local/bin/tmail" --version)" = "$version"
 test "$("$home/.local/bin/tscripts" --version)" = "$version"
@@ -185,8 +262,8 @@ test "$("$home/.local/bin/tbox" --version)" = "$version"
 # An incomplete checksum list must not allow absent mandatory payloads.
 rm "$old_release/tariboy-shim"
 (cd "$old_release" && sha256sum tariboyd tariboy tariboy-store tariboy-plugin-telegram >SHA256SUMS)
-if HOME="$home" sh "$ROOT/desktop/src-tauri/src/remote-install.sh" old .stage-incomplete activate "$version"; then
-  echo "activation accepted an incomplete release" >&2
+if HOME="$home" sh "$installer" old .stage-incomplete rollback "$version"; then
+  echo "rollback accepted an incomplete release" >&2
   exit 1
 fi
 for pair in "${links[@]}"; do

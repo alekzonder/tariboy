@@ -21,7 +21,7 @@ for platform in $SERVER_PLATFORMS; do
   archive="tariboy_${VERSION}_${platform}.tar.gz"
   EXPECTED_SERVER_ARCHIVES="$EXPECTED_SERVER_ARCHIVES $archive"
 done
-SERVER_PAYLOAD="tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram tbox"
+SERVER_PAYLOAD="tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram tbox"
 MOUNT=""
 STRING_DUMP=""
 ARCHIVE_DIR=""
@@ -52,6 +52,45 @@ elf_format() {
 binary_contains() {
   strings "$1" > "$STRING_DUMP"
   grep -F "$2" "$STRING_DUMP" >/dev/null
+}
+
+# Verify the complete file set, including files omitted from the manifest.
+check_checksums() {
+  shasum -a 256 "$@" | LC_ALL=C sort | cmp -s - <(LC_ALL=C sort SHA256SUMS)
+}
+
+# Inspect the archive before extraction can hide duplicate or linked entries.
+check_server_archive() {
+  local archive=$1 unpacked=$2
+  python3 - "$archive" "$unpacked" $SERVER_PAYLOAD <<'PY' || return 1
+import sys
+import tarfile
+
+archive, destination, *binaries = sys.argv[1:]
+required = set(binaries + ["VERSION", "SHA256SUMS", "remote-install.sh"])
+with tarfile.open(archive, "r:gz") as payload:
+    for member in payload:
+        if not member.isfile() or member.name not in required:
+            raise SystemExit(f"FAIL: unexpected {archive} member {member.name!r}")
+        required.remove(member.name)
+        if member.name in binaries + ["remote-install.sh"] and not member.mode & 0o100:
+            raise SystemExit(f"FAIL: {archive} member is not executable: {member.name}")
+        payload.extract(member, destination)
+if required:
+    raise SystemExit(f"FAIL: missing {archive} members: {sorted(required)}")
+PY
+  printf '%s\n' "$VERSION" | cmp -s - "$unpacked/VERSION" || {
+    echo "FAIL: $archive VERSION does not equal $VERSION" >&2
+    return 1
+  }
+  (cd "$unpacked" && check_checksums $SERVER_PAYLOAD) || {
+    echo "FAIL: $archive checksums are incomplete or incorrect" >&2
+    return 1
+  }
+  cmp -s "$unpacked/remote-install.sh" "$ROOT/desktop/src-tauri/src/remote-install.sh" || {
+    echo "FAIL: $archive installer differs from the repository installer" >&2
+    return 1
+  }
 }
 
 scan_old_version() {
@@ -120,7 +159,10 @@ for artifact in "$EXPECTED_DMG" $EXPECTED_SERVER_ARCHIVES SHA256SUMS release.jso
     exit 1
   }
 done
-(cd "$RELEASE_DIR" && shasum -a 256 -c SHA256SUMS)
+(cd "$RELEASE_DIR" && check_checksums "$EXPECTED_DMG" $EXPECTED_SERVER_ARCHIVES release.json) || {
+  echo "FAIL: release checksums are incomplete or incorrect" >&2
+  exit 1
+}
 codesign --verify --strict --verbose=2 "$RELEASE_DIR/$EXPECTED_DMG"
 python3 - "$RELEASE_DIR/release.json" "$VERSION" "$NUMERIC_VERSION" "$EXPECTED_DMG" <<'PY'
 import hashlib
@@ -226,39 +268,23 @@ for binary in $SERVER_PAYLOAD; do
   [ "$reported" = "$VERSION" ] || {
     echo "FAIL: $path reports $reported, expected $VERSION" >&2; exit 1; }
 done
-for alias in ttasks tmail tscripts; do
-  alias_path="$APP/Contents/Resources/bin/$platform/$alias"
-  [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ] || {
-    echo "FAIL: $alias must be an installed alias, not a bundled payload" >&2; exit 1; }
-done
+bundled_files="$(find "$APP/Contents/Resources/bin/$platform" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort)"
+[ "$bundled_files" = "$(printf '%s\n' $SERVER_PAYLOAD VERSION | LC_ALL=C sort)" ] || {
+  echo "FAIL: unexpected $platform bundle entries: $bundled_files" >&2
+  exit 1
+}
 [ "$(tr -d '\r\n' < "$APP/Contents/Resources/bin/$platform/VERSION")" = "$VERSION" ] || {
   echo "FAIL: $platform/VERSION does not equal $VERSION" >&2; exit 1; }
 
 # The server archives are the payloads SSH servers download and install, so
 # each must carry the complete install layout the fixed installer requires.
 ARCHIVE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tariboy-alpha-archive.XXXXXX")"
-EXPECTED_ARCHIVE_FILES="$(printf '%s\n' $SERVER_PAYLOAD VERSION SHA256SUMS remote-install.sh | LC_ALL=C sort)"
 for platform in $SERVER_PLATFORMS; do
   archive="tariboy_${VERSION}_${platform}.tar.gz"
   unpacked="$ARCHIVE_DIR/$platform"
   expected_format="$(elf_format "$platform")"
   mkdir "$unpacked"
-  tar -xzf "$RELEASE_DIR/$archive" -C "$unpacked"
-  actual_archive_files="$(find "$unpacked" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort)"
-  [ "$actual_archive_files" = "$EXPECTED_ARCHIVE_FILES" ] || {
-    echo "FAIL: unexpected $archive entries; found:" >&2
-    printf '%s\n' "$actual_archive_files" >&2
-    exit 1
-  }
-  [ "$(tr -d '\r\n' < "$unpacked/VERSION")" = "$VERSION" ] || {
-    echo "FAIL: $archive VERSION does not equal $VERSION" >&2
-    exit 1
-  }
-  (cd "$unpacked" && shasum -a 256 -c SHA256SUMS)
-  cmp -s "$unpacked/remote-install.sh" "$ROOT/desktop/src-tauri/src/remote-install.sh" || {
-    echo "FAIL: $archive installer differs from the repository installer" >&2
-    exit 1
-  }
+  check_server_archive "$RELEASE_DIR/$archive" "$unpacked"
   for binary in $SERVER_PAYLOAD; do
     path="$unpacked/$binary"
     [ -x "$path" ] || { echo "FAIL: $archive binary is not executable: $binary" >&2; exit 1; }
