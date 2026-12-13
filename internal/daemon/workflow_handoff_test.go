@@ -360,7 +360,6 @@ func TestWorkflowHandoffGap(t *testing.T) {
 }
 
 func TestWorkflowHandoffThenStop(t *testing.T) {
-	t.Parallel()
 	f := startWorkflowRuns(t, newModuleBase(t), "1m")
 	f.handoff()
 	f.release("source")
@@ -399,7 +398,7 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 				t.Fatalf("lost recorder at handoff: %+v", got)
 			}
 			if mode == "stop" {
-				f.d = startModuleDaemon(t, o.BaseDir, dir, o)
+				f.d = startTasksAtReady(t, o.BaseDir, dir, o)
 				f.d.stop()
 			} else {
 				f.interruptRecovery(o, mode)
@@ -463,8 +462,10 @@ func (f *handoffFixture) interruptRecovery(o Options, mode string) {
 	}
 	done := make(chan error, 1)
 	o.Ready = func() {}
+	restore := isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)
 	go func() { done <- Run(ctx, daemonTestOptions(o)) }()
 	stop := func() {
+		defer restore()
 		cancel()
 		select {
 		case err := <-done:
@@ -507,7 +508,7 @@ func (f *handoffFixture) interruptRecovery(o Options, mode string) {
 	f.count("SELECT count(*) FROM task_queue_source_items", 1)
 	stop()
 	for range 2 {
-		d := startModuleDaemon(t, o.BaseDir, o.exeDir, Options{runtimeDir: o.runtimeDir, Onboarding: "off"})
+		d := startTasksAtReady(t, o.BaseDir, o.exeDir, Options{runtimeDir: o.runtimeDir, Onboarding: "off"})
 		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 		d.stop()
 	}

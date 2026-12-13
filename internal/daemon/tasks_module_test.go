@@ -59,7 +59,6 @@ func unixClient(sock string) *http.Client {
 // reach the supervised module: the operator route answers, the plugin listing
 // shows the module running, and the module listens on its private socket.
 func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
-	t.Parallel()
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 
@@ -106,7 +105,6 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 // directory: every socket the daemon listens on, the supervised module's too,
 // lives in the runtime directory, so the daemon starts and serves tasks.
 func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
-	t.Parallel()
 	// Long enough that <base>/plugins/tasks/plugin.sock, the socket path
 	// before the runtime directory held it, is over the limit.
 	base := t.TempDir()
@@ -132,7 +130,6 @@ func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
 // TestSupervisedTasksModuleTokenIsAModuleIdentity calls the module API with the
 // supervised module's token: it holds agents.read (200), not an unknown token (401).
 func TestSupervisedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
-	t.Parallel()
 	envs := make(chan taskLaunch, 1)
 	d := startTasksDaemon(t, newModuleBase(t), Options{pluginRunner: taskRunner{before: func(env taskLaunch) {
 		select {
@@ -166,13 +163,12 @@ func TestSupervisedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
 }
 
 func TestDaemonSkipsTasksWithModulesOff(t *testing.T) {
-	t.Parallel()
 	dir := testutil.ShortDir(t)
 	marker := filepath.Join(dir, "discovered")
 	if err := os.WriteFile(filepath.Join(dir, "tariboy-module-tasks"), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := startModuleDaemon(t, newModuleBase(t), dir, Options{Modules: "off", pluginRunner: taskRunner{before: func(taskLaunch) { t.Error("launched Tasks in off mode") }}})
+	d := startTasksAtReady(t, newModuleBase(t), dir, Options{Modules: "off", pluginRunner: taskRunner{before: func(taskLaunch) { t.Error("launched Tasks in off mode") }}})
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("discovered Tasks in off mode")
 	}
@@ -182,7 +178,6 @@ func TestDaemonSkipsTasksWithModulesOff(t *testing.T) {
 }
 
 func TestTaskMailThroughSupervisedModule(t *testing.T) {
-	t.Parallel()
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	d.createAgent(t, "worker", "context")
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "IN", "name": "Inbound"}); err != nil {
@@ -208,7 +203,6 @@ func TestTaskMailThroughSupervisedModule(t *testing.T) {
 // through the operator API: the mail service refuses it with the rule the
 // supervised tasks module's manifest declares.
 func TestReplyToATaskQuestionFollowsTheTasksManifest(t *testing.T) {
-	t.Parallel()
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 	d.createAgent(t, "worker", "")
@@ -247,7 +241,6 @@ func TestReplyToATaskQuestionFollowsTheTasksManifest(t *testing.T) {
 // TestTasksStreamWorksThroughTheOperatorAPI dials the task event stream on the
 // daemon's socket and sees the hint of a task created afterwards.
 func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T) {
-	t.Parallel()
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -286,12 +279,10 @@ func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T) {
 // TestAgentTaskToolGoesThroughTheGateway calls the task tool route on the
 // tools socket of an agent with the tasks capability and of one without.
 func TestAgentTaskToolGoesThroughTheGateway(t *testing.T) {
-	t.Parallel()
 	checkAgentTaskTool(t, Options{})
 }
 
 func TestAgentTaskToolGoesThroughTheGatewayWithModulesOff(t *testing.T) {
-	t.Parallel()
 	checkAgentTaskTool(t, Options{Modules: "off"})
 }
 
@@ -306,7 +297,7 @@ func checkAgentTaskTool(t *testing.T, opts Options) {
 	// An agent has the capabilities of its image.
 	buildBasicImage(t, filepath.Join(base, "images"), "tasks")
 	buildTestImage(t, filepath.Join(base, "images"), "plain")
-	d := startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+	d := startTasksAtReady(t, base, tasksModuleBinaries(t), opts)
 	if opts.Modules != "off" {
 		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 	}
@@ -345,7 +336,6 @@ func checkAgentTaskTool(t *testing.T, opts Options) {
 }
 
 func TestOperatorCannotReplaceSupervisedTasks(t *testing.T) {
-	t.Parallel()
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	pkg := t.TempDir()
 	manifest := `{"name": "tasks", "version": "9.0.0", "protocol_version": 2, "exec": "run.sh"}`
@@ -375,7 +365,6 @@ func TestOperatorCannotReplaceSupervisedTasks(t *testing.T) {
 
 // An operator record and directory cannot opt into the trusted Tasks launch.
 func TestDaemonRefusesForeignTasksRegistration(t *testing.T) {
-	t.Parallel()
 	base := newModuleBase(t)
 	p := paths.New(base)
 	fake := writeFakeModule(t)
@@ -416,7 +405,7 @@ func TestDaemonRefusesForeignTasksRegistration(t *testing.T) {
 	}
 	st.Close()
 
-	d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{})
+	d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{})
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 503, "module_unavailable")
 	if socketAnswers(tasksSocket(d.p)) {
 		t.Fatal("served unverified Tasks")
@@ -460,7 +449,6 @@ func seedExpiredTasks(t *testing.T, base string) *store.Store {
 }
 
 func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
-	t.Parallel()
 	base := testutil.ShortDir(t)
 	st := seedExpiredTasks(t, base)
 	d := startTasksDaemon(t, base, Options{})
@@ -484,14 +472,13 @@ func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
 }
 
 func TestMaintenanceNightlyWithModulesOff(t *testing.T) {
-	t.Parallel()
 	base := testutil.ShortDir(t)
 	seedExpiredTasks(t, base)
 	dir := filepath.Join(base, "tasks", "OLD-root")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: "off"})
+	d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{Modules: "off"})
 	res := runMaintenance(t, d.p.Socket())
 	if res.Error != "" || res.Deleted["tasks"] != 0 || res.Deleted["task_idempotency"] != 0 {
 		t.Fatalf("maintenance with modules off: %+v", res)

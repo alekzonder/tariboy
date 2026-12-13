@@ -71,14 +71,12 @@ func seedAILimits(t *testing.T, base string) {
 // of the installed Tasks module; plugin rm then drops the removed module's limits. It
 // does so with modules off too.
 func TestAILimitsFollowModuleLifecycle(t *testing.T) {
-	t.Parallel()
 	for _, modules := range []string{"", "off"} {
 		t.Run("modules="+modules, func(t *testing.T) {
-			t.Parallel()
 			base := newModuleBase(t)
 			p := paths.New(base)
 			seedAILimits(t, base)
-			d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: modules})
+			d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{Modules: modules})
 			if _, err := d.cl.Call("DELETE", "/api/plugins/parked", nil); err != nil {
 				t.Fatalf("plugin rm parked: %v", err)
 			}
@@ -93,11 +91,10 @@ func TestAILimitsFollowModuleLifecycle(t *testing.T) {
 // TestAILimitsSweptAtStartKeepDisabled: the start sweep alone keeps the
 // limits of the disabled module.
 func TestAILimitsSweptAtStartKeepDisabled(t *testing.T) {
-	t.Parallel()
 	base := newModuleBase(t)
 	p := paths.New(base)
 	seedAILimits(t, base)
-	d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{})
+	d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{})
 	d.stop()
 	if owners := aiLimitOwners(t, p.DB()); !reflect.DeepEqual(owners, []string{"parked", "tasks"}) {
 		t.Fatalf("AI limit owners = %v; want parked, tasks", owners)

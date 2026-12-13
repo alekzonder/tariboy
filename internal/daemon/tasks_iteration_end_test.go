@@ -188,7 +188,7 @@ func startEndDaemon(t *testing.T, base string, sp *endSpawner, opts Options) *en
 	}
 	opts = workerOptions(t, base, opts)
 	if opts.Modules == "off" {
-		d.moduleDaemon = startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+		d.moduleDaemon = startTasksAtReady(t, base, tasksModuleBinaries(t), opts)
 	} else {
 		d.moduleDaemon = startTasksDaemon(t, base, opts)
 		d.tasksDB = openTasksDB(t, base)

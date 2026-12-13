@@ -18,7 +18,7 @@ func pooledWorker(t *testing.T, dir string) (Options, *store.Store, *moduleDaemo
 	p := paths.New(o.BaseDir)
 	st := storetest.OpenAt(t, p.DB())
 	buildBasicImage(t, p.ImagesDir(), "tasks")
-	d := startModuleDaemon(t, p.Base, dir, o)
+	d := startTasksAtReady(t, p.Base, dir, o)
 	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 	d.createAgent(t, "worker", "context,tasks")
 	setWorkerPool(t, d, "writers", true)
@@ -79,17 +79,17 @@ func TestTasksPoolRestore(t *testing.T) {
 	waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
 	d.stop()
 	o.Modules = "off"
-	d = startModuleDaemon(t, o.BaseDir, dir, o)
+	d = startTasksAtReady(t, o.BaseDir, dir, o)
 	held(owner)
 	d.stop()
 	o.Modules = ""
-	d = startModuleDaemon(t, o.BaseDir, t.TempDir(), o)
+	d = startTasksAtReady(t, o.BaseDir, t.TempDir(), o)
 	waitAnswer(t, sock, "GET", "/api/task-queues", 503, "module_unavailable")
 	if code, res := unixCall(t, sock, "DELETE", "/api/agents/worker?force=true", ""); code != 503 || !strings.Contains(res, "module_unavailable") {
 		t.Fatalf("enabled but unavailable = %d %s", code, res)
 	}
 	d.stop()
-	d = startModuleDaemon(t, o.BaseDir, dir, o)
+	d = startTasksAtReady(t, o.BaseDir, dir, o)
 	waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
 	setWorkerPool(t, d, "writers", false)
 	var holds int
@@ -165,7 +165,7 @@ func TestTasksRemoval(t *testing.T) {
 				sql("DELETE FROM plugins WHERE name='tasks'")
 				for _, mode := range []string{"off", ""} {
 					o.Modules = mode
-					d = startModuleDaemon(t, o.BaseDir, dir, o)
+					d = startTasksAtReady(t, o.BaseDir, dir, o)
 					call("DELETE", "?force=true", false)
 					call("POST", "/enable", false)
 					d.stop()
@@ -187,7 +187,7 @@ func TestTasksRemoval(t *testing.T) {
 			} else if _, err := os.Lstat(root); !os.IsNotExist(err) {
 				t.Fatalf("directory should already be gone: %v", err)
 			}
-			d = startModuleDaemon(t, o.BaseDir, dir, o)
+			d = startTasksAtReady(t, o.BaseDir, dir, o)
 			call("POST", "/enable", false)
 			if failure == "files" || failure == "commit" {
 				call("POST", "/disable", false)
@@ -217,13 +217,13 @@ func TestTasksRemoval(t *testing.T) {
 				// A later startup can clean up after the removal has committed.
 				d.stop()
 				o.Modules = "off"
-				d = startModuleDaemon(t, o.BaseDir, dir, o)
+				d = startTasksAtReady(t, o.BaseDir, dir, o)
 				if value(limits) != "0" || value(removed) != "1" {
 					t.Fatal("postcommit cleanup not retried on startup")
 				}
 				d.stop()
 				o.Modules = ""
-				d = startModuleDaemon(t, o.BaseDir, dir, o)
+				d = startTasksAtReady(t, o.BaseDir, dir, o)
 			default:
 				call("DELETE", "?force=true", true)
 			}

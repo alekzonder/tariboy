@@ -180,7 +180,6 @@ func finalResponse(br *bufio.Reader) (*http.Response, error) {
 // at all gets 503 module_unavailable: the tasks module stops after the tools
 // sockets are closed. Calls after the socket closed fail to connect.
 func TestGracefulStopKeepsAgentTaskCallsAnswered(t *testing.T) {
-	t.Parallel()
 	base := testutil.ShortDir(t)
 	storetest.Seed(t, paths.New(base).DB())
 	buildBasicImage(t, filepath.Join(base, "images"), "tasks")

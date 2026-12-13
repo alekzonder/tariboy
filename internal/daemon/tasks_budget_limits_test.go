@@ -76,7 +76,7 @@ func (d *moduleDaemon) callTask(t *testing.T, method, path string, body map[stri
 // TestBudgetLimitFollowsTheTaskTree: the budget of a task is a limit the
 // core holds, over the keys of its subtree, kept true as the tree changes.
 func TestBudgetLimitFollowsTheTaskTree(t *testing.T) {
-	// Sequential because workerOptions isolates the daemon environment.
+	// Sequential because the daemon sets the process environment.
 	base := newBudgetBase(t)
 	d := startTasksDaemon(t, base, workerOptions(t, base, Options{}))
 	for _, q := range []string{"BL", "OPS"} {
@@ -130,7 +130,7 @@ func TestBudgetLimitFollowsTheTaskTree(t *testing.T) {
 // TestBudgetLimitsAreRegisteredBeforeReady: a budget stored before the
 // daemon starts is a limit of the core when the daemon reports ready.
 func TestBudgetLimitsAreRegisteredBeforeReady(t *testing.T) {
-	// Sequential because workerOptions isolates the daemon environment.
+	// Sequential because the daemon sets the process environment.
 	base := newBudgetBase(t)
 	db := paths.New(base).DB()
 	root, child := spentTree(t, base, 3)
@@ -147,7 +147,12 @@ func TestBudgetLimitsAreRegisteredBeforeReady(t *testing.T) {
 		}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, opts) }()
+	restore := isolateTasksDaemon(t, base, opts.runtimeDir)
+	go func() {
+		err := Run(ctx, opts)
+		restore()
+		done <- err
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {

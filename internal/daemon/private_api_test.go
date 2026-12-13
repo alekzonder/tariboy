@@ -28,7 +28,6 @@ import (
 )
 
 func TestTasksCoreAPILifetime(t *testing.T) {
-	t.Parallel()
 	for _, name := range []string{"unix", "custom", "tcp", "modules-off"} {
 		t.Run(name, func(t *testing.T) {
 			o := phaseOptions(t)
@@ -110,6 +109,7 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 					checkModuleResponse(t, env.DaemonSocket, env.Token, modproto.APIPrefix+"agents", http.StatusUnauthorized)
 				}
 			}
+			defer isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)()
 			if err := Run(ctx, o); err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +189,6 @@ func TestPrivateAPITokenScope(t *testing.T) {
 }
 
 func TestPrivateAPIFailure(t *testing.T) {
-	t.Parallel()
 	for _, phase := range []string{"before-tasks", "before-ready", "after-ready", "tasks-serve"} {
 		t.Run(phase, func(t *testing.T) {
 			o := phaseOptions(t)
@@ -239,6 +238,7 @@ func TestPrivateAPIFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			defer isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)()
 			err := Run(ctx, o)
 			if phase == "tasks-serve" {
 				if err != nil || !ready {
@@ -309,7 +309,6 @@ func TestPrivateAPIJoinsStalledHandler(t *testing.T) {
 }
 
 func TestPrivateAPIRestart(t *testing.T) {
-	t.Parallel()
 	o := phaseOptions(t)
 	o.exeDir = tasksModuleBinaries(t)
 	o.runtimeDir = testutil.ShortDir(t)
@@ -326,7 +325,9 @@ func TestPrivateAPIRestart(t *testing.T) {
 			old = env
 		}}
 		o.Ready = cancel
+		restore := isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)
 		err := Run(ctx, o)
+		restore()
 		cancel()
 		if err != nil {
 			t.Fatal(err)
