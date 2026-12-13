@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr744-host-policy.md`](2026-12-13-tasks-module-pr744-host-policy.md).
+> [`2026-12-13-tasks-module-pr751-handover-values.md`](2026-12-13-tasks-module-pr751-handover-values.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -38,7 +38,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.4.1 is merged as [#391](https://github.com/alekzonder/tariboy/pull/391).
 - Tasks PR 7.4.2 is merged as [#392](https://github.com/alekzonder/tariboy/pull/392).
 - Tasks PR 7.4.3 is merged as [#393](https://github.com/alekzonder/tariboy/pull/393).
-- The PR 7.4.4 base is `6d8b7b87`, with 0 family imports, 1 core import and
+- Tasks PR 7.4.4 is merged as [#394](https://github.com/alekzonder/tariboy/pull/394).
+- The PR 7.5.1 base is `a9bee03a`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -237,7 +238,7 @@ Design and test each part against the preceding merge before moving on.
      and restart the PR 7.4.2 build (#392) on the same base. No schema change
      or restore is needed. This also restores the old profile handling,
      including possible disclosure of shell diagnostics.
-   - Follow the [PR 7.4.4 plan](2026-12-13-tasks-module-pr744-host-policy.md)
+   - Merged as #394 from the [PR 7.4.4 plan](2026-12-13-tasks-module-pr744-host-policy.md)
      and [design](../specs/2026-12-13-tasks-module-pr744-host-policy-design.md)
      to move Goal audit, supply explicit data roots and keep operator
      deadlines under host control. Deploy the new module route, embedded
@@ -246,7 +247,10 @@ Design and test each part against the preceding merge before moving on.
      Both normal and `--modules=off` starts use embedded Tasks. For rollback,
      stop the daemon and start the PR 7.4.3 build (#393) on the same base.
      No database restore or file migration is needed.
-5. **Database and recovery.** Build and test a private schema, WAL writer,
+5. **Database and recovery.** Follow the [PR 7.5.1 plan](2026-12-13-tasks-module-pr751-handover-values.md)
+   and [design](../specs/2026-12-13-tasks-module-pr751-handover-values-design.md) for lossless
+   pages, compaction conflicts, size limits and strict client validation.
+   Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
    tables and 14 counters. Preserve keys, aliases, cursors, idempotency
