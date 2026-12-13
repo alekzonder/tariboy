@@ -402,8 +402,7 @@ const canonicalVersionSourcePath = "internal/version/version.go"
 // allowed to stay in a prose-pinned file because they are historical statements
 // rather than pins that should move with a release.
 var prosePinnedVersionExceptions = []versionException{
-	{Path: "README.md", Literal: "0.10.1", Reason: "upgrade floor, a historical statement"},
-	{Path: "docs/docs/quickstart.mdx", Literal: "0.10.1", Reason: "same upgrade floor"},
+	{Path: "docs/docs/quickstart.mdx", Literal: "0.10.1", Reason: "upgrade floor, a historical statement"},
 	{Path: "docs/docs/support.mdx", Literal: "0.10.1", Reason: "same upgrade floor"},
 	{Path: "docs/docs/support.mdx", Literal: "0.14.1", Reason: "behaviour boundary, a historical statement"},
 }
