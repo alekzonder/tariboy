@@ -208,9 +208,14 @@ func TestAddressRemoveModule(t *testing.T) {
 func TestAddressOwners(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	// The migrations give the tasks module its queue addresses.
+	if got, err := f.m.AddressOwners(); err != nil || len(got) != 0 {
+		t.Fatalf("owners of a new store = %v, %v; want none", got, err)
+	}
+	if err := f.m.SetAddresses("tasks", []string{"queue:TASK"}); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := f.m.AddressOwners(); err != nil || !reflect.DeepEqual(got, []string{"tasks"}) {
-		t.Fatalf("owners of a new store = %v, %v; want [tasks]", got, err)
+		t.Fatalf("owners after registration = %v, %v; want [tasks]", got, err)
 	}
 	if err := f.m.SetAddresses("tickets", []string{"ticket:a", "ticket:b"}); err != nil {
 		t.Fatal(err)
