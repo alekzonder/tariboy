@@ -247,8 +247,12 @@ fn daemon_shell(account: Option<PathBuf>, inherited: Option<OsString>) -> Option
 /// binding it; losing that race surfaces as a normal start failure (banner plus
 /// log tail), which is the same path as any other bind error.
 pub fn pick_port() -> u16 {
-    if TcpListener::bind(("127.0.0.1", DEFAULT_PORT)).is_ok() {
-        return DEFAULT_PORT;
+    pick_port_preferring(DEFAULT_PORT)
+}
+
+fn pick_port_preferring(preferred: u16) -> u16 {
+    if TcpListener::bind(("127.0.0.1", preferred)).is_ok() {
+        return preferred;
     }
     TcpListener::bind(("127.0.0.1", 0))
         .and_then(|l| l.local_addr())
@@ -754,24 +758,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pick_port_returns_a_bindable_port() {
-        let p = pick_port();
-        assert!(p > 0);
-        std::net::TcpListener::bind(("127.0.0.1", p)).expect("returned port is bindable");
+    fn pick_port_uses_the_preferred_port_when_free() {
+        let reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let preferred = reservation.local_addr().unwrap().port();
+        drop(reservation);
+
+        assert_eq!(pick_port_preferring(preferred), preferred);
+        TcpListener::bind(("127.0.0.1", preferred)).expect("preferred port is bindable");
     }
 
-    // 9990 is preferred, but a busy 9990 must yield some other free port rather
-    // than a start failure.
     #[test]
-    fn pick_port_falls_back_when_9990_is_busy() {
-        let held = std::net::TcpListener::bind(("127.0.0.1", 9990));
-        let p = pick_port();
-        if held.is_ok() {
-            assert_eq!(p, 9990);
-        } else {
-            assert_ne!(p, 9990);
-            assert!(p > 0);
-        }
+    fn pick_port_falls_back_when_the_preferred_port_is_busy() {
+        let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let preferred = held.local_addr().unwrap().port();
+        let selected = pick_port_preferring(preferred);
+        assert_ne!(selected, preferred);
+        assert_ne!(selected, 0);
+        TcpListener::bind(("127.0.0.1", selected)).expect("fallback port is bindable");
     }
 
     #[test]
