@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -169,8 +171,9 @@ func IsHandoverRestarted(err error) bool {
 
 // Client is the Core over the daemon's unix socket.
 type Client struct {
-	http  *http.Client
-	token string
+	http        *http.Client
+	token       string
+	strictGoals bool
 }
 
 // NewClient returns a client of the module API on the daemon's unix socket,
@@ -186,6 +189,18 @@ func NewClient(daemonSocket, token string) *Client {
 			DisableKeepAlives: true,
 		}},
 	}
+}
+
+// NewStrictGoalReader requires the complete current agent projection for
+// private recovery. Other v1 clients can still read older agent views.
+func NewStrictGoalReader(core Core) (*Client, error) {
+	c, ok := core.(*Client)
+	if !ok || c == nil || c.http == nil || c.http.Transport == nil {
+		return nil, errors.New("private Goal recovery requires a module client")
+	}
+	reader := *c
+	reader.strictGoals = true
+	return &reader, nil
 }
 
 // do calls the module API and decodes the result of the envelope into out
@@ -259,8 +274,17 @@ func parseCoreError(status int, raw []byte) (*CoreError, bool) {
 		if env.Error.Message != nil {
 			ce.Msg = *env.Error.Message
 		}
-		if seq, ok := env.Error.Details["first_seq"].(float64); ok {
-			ce.FirstSeq = int64(seq)
+		if _, present := ce.Details["first_seq"]; present {
+			var exact struct {
+				Error struct {
+					Details struct {
+						First int64 `json:"first_seq"`
+					}
+				}
+			}
+			if json.Unmarshal(raw, &exact) == nil {
+				ce.FirstSeq = exact.Error.Details.First
+			}
 		}
 	} else {
 		ce.Msg = strings.TrimSpace(string(raw))
@@ -446,16 +470,93 @@ func (c *Client) Letters(ctx context.Context, q modproto.MailLettersQuery) ([]mo
 	return out.Letters, err
 }
 
+var errInvalidEvidence = errors.New("invalid module recovery reply")
+
+// A cursor advance or deletion needs the entire answer from the requested
+// route. Do not follow redirects or accept a prefix of a response.
+func (c *Client) getEvidence(ctx context.Context, timeout time.Duration, path string) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://core"+modproto.APIPrefix+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.http.Transport.RoundTrip(req)
+	if err != nil {
+		return nil, &transportError{err: err}
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusGone:
+		return nil, evidenceFailure(resp, modproto.CodeCursorExpired)
+	case http.StatusNotFound:
+		return nil, evidenceFailure(resp, modproto.CodeNotFound)
+	case http.StatusOK:
+		dec := json.NewDecoder(&handoverText{r: bufio.NewReader(resp.Body)})
+		return successResult(dec, errInvalidEvidence)
+	}
+	if resp.StatusCode/100 == 2 {
+		return nil, errInvalidEvidence
+	}
+	return nil, decodeCoreError(resp)
+}
+
+func evidenceFailure(resp *http.Response, expected string) error {
+	body := &io.LimitedReader{R: resp.Body, N: maxErrorBody + 1}
+	env, valid := readHandoverReply(body)
+	failure, _ := env["error"].(map[string]any)
+	message, _ := failure["message"].(string)
+	if !valid || body.N == 0 || env["ok"] != false || failure["code"] != expected || strings.TrimSpace(message) == "" {
+		return errInvalidEvidence
+	}
+	ce := &CoreError{Status: resp.StatusCode, Code: expected, Msg: message}
+	if expected == modproto.CodeNotFound {
+		if len(failure) != 2 {
+			return errInvalidEvidence
+		}
+		return ce
+	}
+	details, _ := failure["details"].(map[string]any)
+	number, _ := details["first_seq"].(json.Number)
+	first, err := number.Int64()
+	if len(failure) != 3 || len(details) != 1 || err != nil || first <= 0 {
+		return errInvalidEvidence
+	}
+	ce.FirstSeq, ce.Details = first, details
+	return ce
+}
+
+func decodeGoalView(raw json.RawMessage, view *modproto.AgentView) error {
+	fields := []string{"name", "incarnation", "event_after", "enabled", "group", "image", "goal_enabled",
+		"goal_wait_customer_timeout_s", "goal_delivery_cooldown_s", "current_goal_task_key",
+		"last_goal_delivery_at", "goal_config_revision", "policy_halted", "halted"}
+	if len(modproto.ExactJSONFields(raw, fields...)) != len(fields) || json.Unmarshal(raw, view) != nil ||
+		!modproto.ValidAgentName(view.Name) || !modproto.ValidAgentIncarnation(view.Incarnation) ||
+		view.EventAfter < 0 || view.GoalConfigRevision > math.MaxInt64 {
+		return errInvalidEvidence
+	}
+	return nil
+}
+
+func successResult(dec *json.Decoder, invalid error) (json.RawMessage, error) {
+	var ok, result json.RawMessage
+	if err := decodeReplyFields(dec, invalid, map[string]any{"ok": &ok, "result": &result}); err != nil {
+		return nil, err
+	}
+	if string(ok) != "true" {
+		return nil, invalid
+	}
+	return result, nil
+}
+
 // A second result could overwrite a populated list with [] and authorize cleanup.
 // Check the envelope and agent identities before typed decoding.
 func decodeProjectionReply(dec *json.Decoder, path string, out any) error {
 	invalid := errors.New("invalid projection reply")
-	var ok, result json.RawMessage
-	if err := decodeReplyFields(dec, invalid, map[string]any{"ok": &ok, "result": &result}); err != nil {
+	result, err := successResult(dec, invalid)
+	if err != nil {
 		return err
-	}
-	if string(ok) != "true" {
-		return invalid
 	}
 	if path == "agents" {
 		rows := json.NewDecoder(bytes.NewReader(result))
@@ -517,6 +618,10 @@ func projectionList[T any](ctx context.Context, c *Client, path string, name fun
 	if err := c.do(ctx, callTimeout, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
+	return checkProjectionList(out, path, name)
+}
+
+func checkProjectionList[T any](out []T, path string, name func(*T) string) ([]T, error) {
 	if out == nil {
 		return nil, fmt.Errorf("missing %s list", path)
 	}
@@ -533,14 +638,48 @@ func projectionList[T any](ctx context.Context, c *Client, path string, name fun
 
 // Agents implements Core.
 func (c *Client) Agents(ctx context.Context) ([]modproto.AgentView, error) {
-	return projectionList(ctx, c, "agents", func(a *modproto.AgentView) string { return a.Name })
+	name := func(a *modproto.AgentView) string { return a.Name }
+	if !c.strictGoals {
+		return projectionList(ctx, c, "agents", name)
+	}
+	result, err := c.getEvidence(ctx, callTimeout, "agents")
+	if err != nil {
+		return nil, err
+	}
+	var rows []json.RawMessage
+	if json.Unmarshal(result, &rows) != nil || rows == nil {
+		return nil, errInvalidEvidence
+	}
+	views := make([]modproto.AgentView, len(rows))
+	ids := make(map[string]bool, len(rows))
+	for i, row := range rows {
+		if decodeGoalView(row, &views[i]) != nil || ids[views[i].Incarnation] {
+			return nil, errInvalidEvidence
+		}
+		ids[views[i].Incarnation] = true
+	}
+	return checkProjectionList(views, "agents", name)
 }
 
 // Agent implements Core.
 func (c *Client) Agent(ctx context.Context, name string) (modproto.AgentView, error) {
 	var out modproto.AgentView
-	err := c.do(ctx, callTimeout, http.MethodGet, "agents/"+url.PathEscape(name), nil, &out)
-	return out, err
+	path := "agents/" + url.PathEscape(name)
+	if !c.strictGoals {
+		err := c.do(ctx, callTimeout, http.MethodGet, path, nil, &out)
+		return out, err
+	}
+	if !modproto.ValidAgentName(name) {
+		return out, errInvalidEvidence
+	}
+	result, err := c.getEvidence(ctx, callTimeout, path)
+	if err != nil {
+		return out, err
+	}
+	if decodeGoalView(result, &out) != nil || out.Name != name {
+		return modproto.AgentView{}, errInvalidEvidence
+	}
+	return out, nil
 }
 
 // Groups implements Core.
@@ -586,9 +725,65 @@ func (c *Client) Events(ctx context.Context, after int64, types []string, wait t
 		q.Set("types", strings.Join(types, ","))
 	}
 	q.Set("wait_s", strconv.Itoa(int(wait/time.Second)))
-	var out modproto.EventsResponse
-	err := c.do(ctx, wait+pollSlack, http.MethodGet, "events?"+q.Encode(), nil, &out)
-	return out.Events, err
+	result, err := c.getEvidence(ctx, wait+pollSlack, "events?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	raw := modproto.ExactJSONFields(result, "events")["events"]
+	var rows []json.RawMessage
+	if json.Unmarshal(raw, &rows) != nil || rows == nil {
+		return nil, errInvalidEvidence
+	}
+	events := make([]modproto.Event, len(rows))
+	for i, row := range rows {
+		if !decodeEventRow(row, &events[i]) || events[i].Seq <= after ||
+			len(types) > 0 && !slices.Contains(types, events[i].Type) {
+			return nil, errInvalidEvidence
+		}
+		after = events[i].Seq
+	}
+	return events, nil
+}
+
+// Preserve the SDK's float64 data for other event consumers. Configuration
+// revisions must reach the reader intact even beyond 2^53.
+func decodeEventRow(raw json.RawMessage, e *modproto.Event) bool {
+	fields := modproto.ExactJSONFields(raw, "seq", "type", "agent", "ts", "data")
+	if json.Unmarshal(fields["seq"], &e.Seq) != nil || e.Seq <= 0 ||
+		json.Unmarshal(fields["type"], &e.Type) != nil || e.Type == "" ||
+		json.Unmarshal(fields["agent"], &e.Agent) != nil ||
+		json.Unmarshal(fields["ts"], &e.TS) != nil {
+		return false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, e.TS); err != nil {
+		return false
+	}
+	data := fields["data"]
+	if e.Type != modproto.EventAgentConfigChanged {
+		return data == nil || json.Unmarshal(data, &e.Data) == nil
+	}
+	if len(modproto.ExactJSONFields(data, "field", "enabled", "goal_config_revision")) != 3 {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if dec.Decode(&e.Data) != nil {
+		return false
+	}
+	_, valid := GoalConfigChange(e.Data)
+	return valid
+}
+
+// GoalConfigChange verifies the exact payload of agent.config_changed.
+// An absent flag cannot establish a disable. Revisions must fit SQLite.
+func GoalConfigChange(data map[string]any) (modproto.AgentConfigChanged, bool) {
+	enabled, ok := data["enabled"].(bool)
+	number, _ := data["goal_config_revision"].(json.Number)
+	revision, err := number.Int64()
+	if len(data) != 3 || data["field"] != "goal_enabled" || !ok || err != nil || revision <= 0 {
+		return modproto.AgentConfigChanged{}, false
+	}
+	return modproto.AgentConfigChanged{Field: "goal_enabled", Enabled: enabled, GoalConfigRevision: uint64(revision)}, true
 }
 
 // Handover returns numeric cells as json.Number to preserve SQLite integers.
