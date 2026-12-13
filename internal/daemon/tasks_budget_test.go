@@ -33,9 +33,6 @@ func workerOptions(t *testing.T, base string, opts Options) Options {
 	if opts.runtimeDir == "" {
 		opts.runtimeDir = testutil.ShortDir(t)
 	}
-	t.Setenv("HOME", testutil.ShortDir(t))
-	t.Setenv("TARIBOY_BASE_DIR", base)
-	t.Setenv("TARIBOY_RUNTIME_DIR", opts.runtimeDir)
 	opts.BaseDir, opts.Onboarding = base, "off"
 	return opts
 }
@@ -347,7 +344,7 @@ func TestBudgetRestartKeepsARefusal(t *testing.T) {
 	// Exercise the first request at Ready, before any Tasks API probe.
 	var px atomic.Pointer[aiproxy.Proxy]
 	opts := workerOptions(t, base, Options{onProxy: func(p *aiproxy.Proxy) { px.Store(p) }})
-	daemon := startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+	daemon := startTasksAtReady(t, base, tasksModuleBinaries(t), opts)
 	d := &budgetDaemon{moduleDaemon: daemon, proxy: px.Load()}
 	d.mustRefuse(t, child, root)
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
@@ -451,7 +448,12 @@ func startHeldSyncDaemon(t *testing.T, base string) *heldSyncDaemon {
 		wrapCoreAPI: holdFirstLimits(held, d.release)}))
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	go func() { d.done <- Run(ctx, opts) }()
+	restore := isolateTasksDaemon(t, base, opts.runtimeDir)
+	go func() {
+		err := Run(ctx, opts)
+		restore()
+		d.done <- err
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {

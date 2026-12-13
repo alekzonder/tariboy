@@ -80,7 +80,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			// Create the installation before adding registrations and a probe.
 			// Unowned data must never be treated as an empty first install.
 			st := storetest.OpenAt(t, p.DB())
-			initial := startModuleDaemon(t, p.Base, dir, o)
+			initial := startTasksAtReady(t, p.Base, dir, o)
 			waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 			initial.stop()
 			var revision string
@@ -137,6 +137,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			launches, started, proceed := gateTaskLaunch(ctx, &o)
 			done := make(chan error, 1)
 			o.Ready = func() {}
+			defer isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)()
 			go func() { done <- Run(ctx, daemonTestOptions(o)) }()
 			defer func() {
 				cancel()
@@ -263,7 +264,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 					t.Errorf("unexpected handler %v, %v", handled, err)
 				}
 			}
-			d := startModuleDaemon(t, p.Base, o.exeDir, o)
+			d := startTasksAtReady(t, p.Base, o.exeDir, o)
 			checkTaskLink(t, p, false)
 			if code, body := unixCall(t, p.Socket(), "GET", "/api/task-queues", ""); code != 404 {
 				t.Fatalf("queue route = %d, want 404: %s", code, body)
@@ -283,7 +284,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 				t.Fatal("ordinary iteration blocked")
 			}
 			d.stop()
-			startModuleDaemon(t, p.Base, o.exeDir, o)
+			startTasksAtReady(t, p.Base, o.exeDir, o)
 			if sp.starts.Load() != 1 {
 				t.Fatal("replaced a live iteration")
 			}
@@ -318,7 +319,7 @@ func TestTasksStartupInstallation(t *testing.T) {
 		}
 		id, revision = current, next
 	}
-	d := startModuleDaemon(t, p.Base, dir, o)
+	d := startTasksAtReady(t, p.Base, dir, o)
 	check()
 	info, err := os.Stat(dbPath)
 	if err != nil {
@@ -328,7 +329,7 @@ func TestTasksStartupInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.stop()
-	d = startModuleDaemon(t, p.Base, dir, o)
+	d = startTasksAtReady(t, p.Base, dir, o)
 	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 404, "not_found")
 	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
 		t.Fatal(err)
@@ -336,11 +337,11 @@ func TestTasksStartupInstallation(t *testing.T) {
 	check()
 	d.stop()
 	o.Modules = "off"
-	d = startModuleDaemon(t, p.Base, dir, o)
+	d = startTasksAtReady(t, p.Base, dir, o)
 	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 404, "not_found")
 	d.stop()
 	o.Modules = ""
-	d = startModuleDaemon(t, p.Base, dir, o)
+	d = startTasksAtReady(t, p.Base, dir, o)
 	check()
 	d.stop()
 	if reopened, err := os.Stat(dbPath); err != nil || !os.SameFile(info, reopened) {
@@ -357,7 +358,7 @@ func TestTasksStartupRegistrationReady(t *testing.T) {
 	buildBasicImage(t, p.ImagesDir(), "tasks")
 	o.Spawner = &endSpawner{}
 	start := time.Now()
-	d := startModuleDaemon(t, o.BaseDir, dir, o)
+	d := startTasksAtReady(t, o.BaseDir, dir, o)
 	if time.Since(start) >= taskRegistrationsWait {
 		t.Fatal("proxy readiness waited for timeout despite registration")
 	}
@@ -433,7 +434,7 @@ func TestTasksStartupRegistrationLastBudget(t *testing.T) {
 	}
 	var px *aiproxy.Proxy
 	o.onProxy = func(p *aiproxy.Proxy) { px = p }
-	d := startModuleDaemon(t, o.BaseDir, dir, o)
+	d := startTasksAtReady(t, o.BaseDir, dir, o)
 	first := &budgetDaemon{moduleDaemon: d, proxy: px}
 	task := first.budgetTask(t, "TASK", 1)
 	d.stop()
@@ -444,7 +445,7 @@ func TestTasksStartupRegistrationLastBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	d = startModuleDaemon(t, o.BaseDir, dir, o)
+	d = startTasksAtReady(t, o.BaseDir, dir, o)
 	if time.Since(start) >= taskRegistrationsWait {
 		t.Error("did not report failed attempt")
 	}
@@ -550,7 +551,7 @@ func TestTasksStartupRequiresOriginalDatabase(t *testing.T) {
 				default:
 				}
 			}}
-			refused := startModuleDaemon(t, o.BaseDir, dir, o)
+			refused := startTasksAtReady(t, o.BaseDir, dir, o)
 			child := awaitTaskLaunch(t, started)
 			awaitTaskLaunch(t, child.Done())
 			waitAnswer(t, refused.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)

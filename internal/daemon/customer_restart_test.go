@@ -77,7 +77,7 @@ func checkCustomerRestart(t *testing.T, mode, retention string) {
 		}
 	})
 	if mode == "off" {
-		d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: "off", Onboarding: "off"})
+		d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{Modules: "off", Onboarding: "off"})
 		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 404, "not_found")
 		d.stop()
 	}

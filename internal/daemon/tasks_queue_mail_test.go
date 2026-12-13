@@ -67,7 +67,6 @@ func tasksCursor(t *testing.T, db string) int64 {
 // core's delivery to the tasks module. After a restart a second letter makes
 // a second task and the first is not applied again.
 func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
-	t.Parallel()
 	base := newModuleBase(t)
 	d := startTasksDaemon(t, base, Options{})
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "IN", "name": "Inbound"}); err != nil {
@@ -105,9 +104,9 @@ func TestQueueLetterCreatesATaskThroughDelivery(t *testing.T) {
 // earlier is accepted, and so is a letter to the default queue of a daemon
 // that just started on a new base.
 func TestNewQueueIsAddressableAtOnce(t *testing.T) {
-	t.Parallel()
-	d := startTasksDaemon(t, newModuleBase(t), Options{})
+	d := startTasksAtReady(t, newModuleBase(t), tasksModuleBinaries(t), Options{})
 	d.sendToQueue(t, "TASK", "to the default queue")
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "NEW", "name": "New"}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,15 +179,13 @@ func seedModuleMail(t *testing.T, db string) string {
 // letters dead; the addresses of the installed Tasks module and of a disabled
 // installed module stay. It does so with modules off too.
 func TestStartDropsMailAddressesOfAModuleThatIsGone(t *testing.T) {
-	t.Parallel()
 	for _, modules := range []string{"", "off"} {
 		t.Run("modules="+modules, func(t *testing.T) {
-			t.Parallel()
 			base := newModuleBase(t)
 			p := paths.New(base)
 			startTasksDaemon(t, base, Options{}).stop()
 			letter := seedModuleMail(t, p.DB())
-			d := startModuleDaemon(t, base, tasksModuleBinaries(t), Options{Modules: modules})
+			d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{Modules: modules})
 			d.stop()
 			if addresses, cursor := moduleMailRows(t, p.DB(), "ghost"); len(addresses) != 0 || cursor {
 				t.Errorf("ghost after start: addresses %v, cursor %v; want none", addresses, cursor)
@@ -255,7 +252,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	work := filepath.Join(p.PluginsDir(), "tasks", "workdir")
 	var deliveries deliveryProxy
 	storetest.Seed(t, p.DB())
-	start := func() *moduleDaemon { return startModuleDaemon(t, p.Base, dir, o) }
+	start := func() *moduleDaemon { return startTasksAtReady(t, p.Base, dir, o) }
 	d := start()
 	post := func(route string, params map[string]any) {
 		t.Helper()

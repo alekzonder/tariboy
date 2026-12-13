@@ -106,7 +106,9 @@ func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (path
 	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write","stores.workflows.read"], "capabilities":`, 1)
 	mod, exeDir := writeBundledFakeModule(t, manifest)
 	withTasks := opts.exeDir != ""
+	var restorePath func()
 	if withTasks {
+		restorePath = isolateTasksDaemon(t, p.Base, p.Runtime)
 		for _, bin := range []string{"tariboy-module-tasks", "tariboy-tasks"} {
 			if err := os.Link(filepath.Join(opts.exeDir, bin), filepath.Join(exeDir, bin)); err != nil {
 				t.Fatal(err)
@@ -116,7 +118,17 @@ func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (path
 	opts.BaseDir, opts.runtimeDir, opts.exeDir = p.Base, p.Runtime, exeDir
 	opts.Listen, opts.LogLevel = "unix", "error"
 	done := startDaemon(t, ctx, opts)
-	wait := sync.OnceValue(func() error { return <-done })
+	wait := sync.OnceValue(func() error {
+		if restorePath != nil {
+			defer restorePath()
+		}
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(30 * time.Second):
+			return errors.New("daemon did not shut down")
+		}
+	})
 	t.Cleanup(func() { wait() })
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	if withTasks {

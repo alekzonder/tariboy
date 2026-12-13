@@ -77,8 +77,8 @@ func TestShutdownStackRunsLIFOOnceAndSurvivesPanics(t *testing.T) {
 
 // The shutdown order is data: every resource stops before the ones it uses.
 func TestRunShutdownOrder(t *testing.T) {
-	t.Parallel()
 	base := t.TempDir()
+	defer isolateTasksDaemon(t, base, "")()
 	storetest.Seed(t, paths.New(base).DB())
 	var rec shutdownRecorder
 	ctx, cancel := context.WithCancel(context.Background())
@@ -201,12 +201,12 @@ func TestRunCancelBeforeAPIStarts(t *testing.T) {
 }
 
 func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
-	t.Parallel()
 	o := phaseOptions(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	o.HTTPAddr = "127.0.0.1:0"
 	o.exeDir = tasksModuleBinaries(t)
+	defer isolateTasksDaemon(t, o.BaseDir, o.runtimeDir)()
 	held := make(chan struct{})
 	o.wrapCoreAPI = holdFirstLimits(held, nil)
 	ready := false
@@ -245,8 +245,8 @@ func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
 // ServeWeb failing after the unix listener already serves takes the same path:
 // Run returns the error after every server stopped and before the store closed.
 func TestRunWebServeFailureAfterReadyShutsDownUnixServer(t *testing.T) {
-	t.Parallel()
 	base := t.TempDir()
+	defer isolateTasksDaemon(t, base, "")()
 	storetest.Seed(t, paths.New(base).DB())
 	sock := paths.New(base).Socket()
 	fail := make(chan struct{})

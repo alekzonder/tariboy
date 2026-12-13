@@ -62,7 +62,6 @@ func assignedLetters(t *testing.T, base string) []assignedLetter {
 // who caused it, under the outbox id. A notification waiting in the outbox
 // when the daemon starts arrives promptly on the first pass.
 func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
-	t.Parallel()
 	base := newModuleBase(t)
 	d := startTasksDaemon(t, base, Options{})
 	d.createAgent(t, "worker", "context")
@@ -125,7 +124,6 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 // answer on the task has closed that letter through the module API when the
 // answer returns, with no pass of the notification worker.
 func TestAnswerOnTheTaskClosesTheLetterWhenItReturns(t *testing.T) {
-	t.Parallel()
 	base := testutil.ShortDir(t)
 	storetest.Seed(t, paths.New(base).DB())
 	buildBasicImage(t, paths.New(base).ImagesDir(), "tasks")

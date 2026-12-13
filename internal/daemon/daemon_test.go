@@ -209,6 +209,7 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	}
 
 	bins := tasksModuleBinaries(t)
+	defer isolateTasksDaemon(t, base, "")()
 	spawner := &captureSpawner{fired: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -46,11 +47,45 @@ func tasksModuleBinaries(t *testing.T) string {
 	return tasksBinaries.dir
 }
 
+// Run adjusts PATH for all agents in the process. Tasks daemon tests run
+// sequentially so each launch can use its own environment. t.Setenv restores
+// all variables on early exits, and stop restores PATH before the next start.
+func isolateTasksDaemon(t *testing.T, base, runtime string) func() {
+	t.Helper()
+	if runtime == "" {
+		runtime = testutil.ShortDir(t)
+	}
+	t.Setenv("HOME", testutil.ShortDir(t))
+	t.Setenv("TARIBOY_BASE_DIR", base)
+	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
+	t.Setenv("TARIBOY_ONBOARDING", "off")
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", path)
+	return func() {
+		if err := os.Setenv("PATH", path); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// Return at Options.Ready, before any Tasks API probe.
+func startTasksAtReady(t *testing.T, base, dir string, opts Options) *moduleDaemon {
+	t.Helper()
+	restore := isolateTasksDaemon(t, base, opts.runtimeDir)
+	d := startModuleDaemon(t, base, dir, opts)
+	stop := d.stop
+	d.stop = sync.OnceFunc(func() {
+		stop()
+		restore()
+	})
+	return d
+}
+
 // Agent setup and API tests need service readiness. Tests observing the
-// registration attempt itself must use startModuleDaemon instead.
+// registration attempt itself must use startTasksAtReady instead.
 func startTasksDaemon(t *testing.T, base string, opts Options) *moduleDaemon {
 	t.Helper()
-	d := startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+	d := startTasksAtReady(t, base, tasksModuleBinaries(t), opts)
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 	return d
 }
@@ -98,4 +133,30 @@ func (r taskRunner) Start(spec plugins.SpawnSpec, w io.Writer) (plugins.ProcHand
 		r.started(child)
 	}
 	return child, err
+}
+
+// An in-process daemon changes PATH for its agents. Neither a fresh start
+// nor a restart should inherit the previous daemon's client or home.
+func TestTasksDaemonEnvironment(t *testing.T) {
+	home, path := os.Getenv("HOME"), os.Getenv("PATH")
+	var previousHome string
+	for range 2 {
+		base := newModuleBase(t)
+		d := startTasksDaemon(t, base, Options{})
+		current := os.Getenv("HOME")
+		if current == "" || current == home || current == previousHome {
+			t.Error("daemon did not get a fresh home")
+		}
+		if os.Getenv("TARIBOY_BASE_DIR") != base || os.Getenv("TARIBOY_RUNTIME_DIR") != d.p.RuntimeDir() {
+			t.Error("daemon environment and paths disagree")
+		}
+		if client, err := exec.LookPath("ttasks"); err != nil || client != filepath.Join(d.p.RuntimeDir(), "bin", "ttasks") {
+			t.Errorf("ttasks = %s, %v", client, err)
+		}
+		d.stop()
+		if os.Getenv("PATH") != path {
+			t.Error("daemon left its own runtime bin in PATH")
+		}
+		previousHome = current
+	}
 }

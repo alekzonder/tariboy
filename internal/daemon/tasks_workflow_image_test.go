@@ -75,7 +75,7 @@ func registerWorkflowStore(t *testing.T, sock string) {
 	workflowRequest(t, sock, "POST", "/api/stores", fmt.Sprintf(`{"name":"team","source":%q}`, filepath.Dir(filepath.Dir(dir))))
 }
 
-func workflowDaemon(t *testing.T) string {
+func workflowDaemon(t *testing.T) *moduleDaemon {
 	t.Helper()
 	d := startTasksDaemon(t, newModuleBase(t), Options{runtimeDir: testutil.ShortDir(t)})
 	sock := d.p.Socket()
@@ -89,7 +89,7 @@ func workflowDaemon(t *testing.T) string {
 	waitAnswer(t, sock, "GET", path+"/log", 200, "validate and publish workflow flow 1.0.0")
 	workflowRequest(t, sock, "POST", "/api/task-queues", `{"prefix":"DEV","name":"Dev"}`)
 	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/workflow", `{"ref":"flow:latest"}`)
-	return sock
+	return d
 }
 
 func workflowExportBytes(t *testing.T, sock string) []byte {
@@ -109,14 +109,24 @@ func workflowExportBytes(t *testing.T, sock string) []byte {
 }
 
 func TestWorkflowImageGateway(t *testing.T) {
-	t.Parallel()
-	src, dst := workflowDaemon(t), workflowDaemon(t)
+	source := workflowDaemon(t)
+	src := source.p.Socket()
 	registerWorkflowStore(t, src)
 	op := workflowBuildReply(t, src, `{"source":"team/flow","wait":true,"initiator":"compose"}`)
 	if op.Status != "succeeded" || op.WorkflowResult == nil || op.WorkflowResult.Version != "1.1.0" || op.Initiator != "compose" {
 		t.Fatal(op)
 	}
 	raw := workflowExportBytes(t, src)
+	checkBinding := func(sock string) {
+		t.Helper()
+		binding := workflowRequest(t, sock, "GET", "/api/task-queues/DEV/workflow", "")
+		if !strings.Contains(binding, op.WorkflowResult.Digest) || !strings.Contains(binding, `"version":"1.1.0"`) {
+			t.Fatal(binding)
+		}
+	}
+	checkBinding(src)
+	source.stop()
+	dst := workflowDaemon(t).p.Socket()
 	for _, want := range []string{`"created":true`, `"created":false`} {
 		reply := workflowRequest(t, dst, "POST", "/api/workflow-image-imports", string(raw))
 		if !strings.Contains(reply, want) || !strings.Contains(reply, op.WorkflowResult.Digest) {
@@ -126,12 +136,7 @@ func TestWorkflowImageGateway(t *testing.T) {
 	if !bytes.Equal(raw, workflowExportBytes(t, dst)) {
 		t.Fatal("archive changed across gateways")
 	}
-	for _, sock := range []string{src, dst} {
-		binding := workflowRequest(t, sock, "GET", "/api/task-queues/DEV/workflow", "")
-		if !strings.Contains(binding, op.WorkflowResult.Digest) || !strings.Contains(binding, `"version":"1.1.0"`) {
-			t.Fatal(binding)
-		}
-	}
+	checkBinding(dst)
 	cl := unixClient(dst)
 	defer cl.CloseIdleConnections()
 	res, err := cl.Post("http://unix/api/workflow-image-imports", "application/gzip", io.NopCloser(bytes.NewReader(raw)))

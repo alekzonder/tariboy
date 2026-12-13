@@ -39,7 +39,6 @@ func postAs(t *testing.T, sock, path, token, body string) (int, string) {
 // module, or budget.warn, a kind of the core, through the module API or the
 // plugin mail route of a started daemon; a kind nobody declares passes.
 func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
-	t.Parallel()
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
@@ -56,7 +55,7 @@ func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
 	if _, err := d.cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
 		t.Fatal(err)
 	}
-	sock := p.Socket()
+	sock := d.p.Socket()
 	waitAnswer(t, sock, "GET", "/api/fake/ping", 200, "operator")
 	var token string
 	if !testutil.WaitFor(10*time.Second, func() bool {
