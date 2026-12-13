@@ -230,8 +230,8 @@ registration.
      and [design](../specs/2026-12-12-tasks-module-pr742-core-projections-design.md)
      move agent and group reads to the authenticated module API. Its private
      Unix listener serves embedded Tasks from startup cleanup through the last
-     accepted tool call. Keep it available before data transfer when switching
-     to a separate process. Environment and audit callbacks stay in process.
+     accepted tool call. Keep it available before the separate process
+     starts reconciliation. Environment and audit callbacks stay in process.
      To roll back this step, stop the daemon and restart the PR 7.4.1 build
      (#391) on the same base. There is no schema change or data restore.
      `--modules=off` still runs embedded Tasks and uses the private listener.
@@ -264,28 +264,28 @@ registration.
    and recovery with a temporary host. #401 fixed cooldown arithmetic.
    #402 added conditional Goal sends and iteration closes. The running
    embedded service still relies on the shared pool foreign key.
+7. [Clean start](2026-12-13-tasks-module-clean-start.md) removed the Tasks
+   importer. Isolated tests check the initial schema, all eight triggers,
+   default queue creation and pool reference reconciliation across restarts.
 
 #### Remaining work
 
-1. [Clean start](2026-12-13-tasks-module-clean-start.md) creates an empty
-   private store with its triggers, removes the Tasks importer and checks
-   pool references on restart. The operator prepares a clean data directory.
-2. **Goal state and current archives.** Keep accurate event positions and
+1. **Goal state and current archives.** Keep accurate event positions and
    preserve a selection through ordinary restart and event retention.
    Protect assignment, delivery and projection from delayed operations on
    a replaced agent. A running iteration in a current archive can retain
    its ID, so a previous worker must never finish it after a forced restore.
    Preserve explicit archive operations for data created on this version.
-3. **Process startup.** Register the provider before cleanup. Verify the
+2. **Process startup.** Register the provider before cleanup. Verify the
    shipped executable, attach permissions and data roots, initialize the
    configured customer, and reconcile addresses, limits, events and
    workers before publishing readiness. Test startup when Tasks is
    absent, disabled, unavailable and restarting. Keep unrelated agents
    running when optional services are absent.
-4. **Mail and restart.** Preserve one ordered delivery cursor per module,
+3. **Mail and restart.** Preserve one ordered delivery cursor per module,
    reliable close retries and deduplication through ordinary cleanup.
    Verify snapshots and recovery of work created on the new installation.
-5. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
+4. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
    for `ttasks` and `data.snapshot`. Remove embedded registration and
    the final dependency exceptions. Connect pool holds to removal and
    restore. Check clean installation, restart, `make build-core`,
@@ -319,6 +319,7 @@ Expected boundary **0 / 0 / 0**.
 | PR 7.6.2b (measured) | 0 | 1 | 0 |
 | PR 7.6.3a (measured) | 0 | 1 | 0 |
 | PR 7.6.3b (measured) | 0 | 1 | 0 |
+| Clean start (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
