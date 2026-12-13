@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-12-tasks-module-pr743-runtime-environment.md`](2026-12-12-tasks-module-pr743-runtime-environment.md).
+> [`2026-12-13-tasks-module-pr744-host-policy.md`](2026-12-13-tasks-module-pr744-host-policy.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -37,7 +37,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.3 is merged as [#390](https://github.com/alekzonder/tariboy/pull/390).
 - Tasks PR 7.4.1 is merged as [#391](https://github.com/alekzonder/tariboy/pull/391).
 - Tasks PR 7.4.2 is merged as [#392](https://github.com/alekzonder/tariboy/pull/392).
-- The PR 7.4.3 base is `5e1d0b9d`, with 0 family imports, 1 core import and
+- Tasks PR 7.4.3 is merged as [#393](https://github.com/alekzonder/tariboy/pull/393).
+- The PR 7.4.4 base is `6d8b7b87`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -225,7 +226,7 @@ Design and test each part against the preceding merge before moving on.
      To roll back this step, stop the daemon and restart the PR 7.4.1 build
      (#391) on the same base. There is no schema change or data restore.
      `--modules=off` still runs embedded Tasks and uses the private listener.
-   - Follow the [PR 7.4.3 plan](2026-12-12-tasks-module-pr743-runtime-environment.md)
+   - Merged as #393 from the [PR 7.4.3 plan](2026-12-12-tasks-module-pr743-runtime-environment.md)
      and [design](../specs/2026-12-12-tasks-module-pr743-runtime-environment-design.md)
      to prepare workflow environments with bounded authenticated calls
      and preserve launch credentials, directory selection and cancellation.
@@ -236,8 +237,10 @@ Design and test each part against the preceding merge before moving on.
      and restart the PR 7.4.2 build (#392) on the same base. No schema change
      or restore is needed. This also restores the old profile handling,
      including possible disclosure of shell diagnostics.
-   - In PR 7.4.4 move Goal audit, pass explicit file roots and keep
-     operator deadlines under host control.
+   - Follow the [PR 7.4.4 plan](2026-12-13-tasks-module-pr744-host-policy.md)
+     and [design](../specs/2026-12-13-tasks-module-pr744-host-policy-design.md)
+     to move Goal audit, supply explicit data roots and keep operator
+     deadlines under host control.
 5. **Database and recovery.** Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
