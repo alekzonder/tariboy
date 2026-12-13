@@ -257,7 +257,22 @@ Design and test each part against the preceding merge before moving on.
    same base. No restore is needed. Use the strict adapter for future imports.
    Follow the [PR 7.5.2 plan](2026-12-13-tasks-module-pr752-private-database.md) and
    [design](../specs/2026-12-13-tasks-module-pr752-private-database-design.md) to prepare
-   the private database and consistent snapshots.
+   the private database and consistent snapshots. Deploy PR 7.5.2 as an
+   ordinary daemon update. Embedded Tasks still uses `tariboyd.db` and
+   its backup, including with `--modules=off`. For rollback, stop the daemon
+   and start the PR 7.5.1 build (#395) on the same base. Neither direction
+   requires a data migration or restore.
+
+   At the process switch, register `data.snapshot` before building
+   `Handler()`, which captures the hook set. Return `module_unavailable`
+   until the database is ready, the import and trigger installation have
+   committed and all handover acknowledgements have succeeded. Pass the
+   request directory to the private database and return the path in a
+   local `{path}` result. Drain snapshots before releasing the SDK workdir
+   lock. The core and module backups capture separate instants. A disabled
+   module may have no copy. If confirmed local data is missing, require
+   recovery from a suitable backup and refuse to import stale core rows.
+
    Build and test a private schema, WAL writer,
    read-only pool, snapshot and importer before activation. Import in
    dependency order and preserve the compaction guard. Verify all 30
@@ -325,6 +340,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.4.3 (measured) | 0 | 1 | 0 |
 | PR 7.4.4 (measured) | 0 | 1 | 0 |
 | PR 7.5.1 (measured) | 0 | 1 | 0 |
+| PR 7.5.2 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
