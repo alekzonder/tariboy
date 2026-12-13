@@ -123,19 +123,25 @@ func TestLegacyCloseEvidence(t *testing.T) {
 
 func TestLegacyCloseRegistry(t *testing.T) {
 	t.Parallel()
+	const lifetime = `"incarnation":"0123456789abcdef0123456789abcdef","event_after":0`
 	for _, tc := range []struct {
+		status      int
 		list, reply string
 		ran         int
 	}{
-		{`[]`, `{"closed":0}`, 2},
-		{`[]`, `{"closed":1}`, 0},
-		{`[]`, `{}`, 0},
-		{`null`, "", 0},
-		{`[{}]`, "", 0},
-		{`[{"name":"other"}]`, "", 0},
-		{`[{"name":"other"},{"name":"other"}]`, "", 0},
+		{200, `[]`, `{"closed":0}`, 2},
+		{200, `[]`, `{"closed":1}`, 0},
+		{200, `[]`, `{}`, 0},
+		{200, `null`, "", 0},
+		{200, `[{}]`, "", 0},
+		{200, `[{"name":"other"}]`, "", 0},
+		{200, `[{"name":"other"},{"name":"other"}]`, "", 0},
+		{206, `[]`, "", 0},
+		{200, `[{"name":"worker","name":"other",` + lifetime + `}]`, "", 0},
+		{200, `[{"name":"worker","Name":"other",` + lifetime + `}]`, "", 0},
+		{200, `[{"name":"other","future":{},` + lifetime + `}]`, `{"closed":0}`, 2},
 	} {
-		t.Run(tc.list+tc.reply, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%d/%s%s", tc.status, tc.list, tc.reply), func(t *testing.T) {
 			st := storetest.Open(t)
 			var reads, closes atomic.Int32
 			client := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +153,7 @@ func TestLegacyCloseRegistry(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/module/v1/agents":
 					reads.Add(1)
+					w.WriteHeader(tc.status)
 					fmt.Fprintf(w, `{"ok":true,"result":%s}`, tc.list)
 				case "/api/module/v1/mail/close":
 					closes.Add(1)
@@ -154,7 +161,12 @@ func TestLegacyCloseRegistry(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.IfRecipient == nil || req.IfRecipient.SourceSeq != 0 {
 						t.Errorf("request %+v, %v", req, err)
 					}
-					fmt.Fprintf(w, `{"ok":true,"result":%s}`, tc.reply)
+					reply := tc.reply
+					if reply == "" {
+						// A misleading registry must never reach this success.
+						reply = `{"closed":0}`
+					}
+					fmt.Fprintf(w, `{"ok":true,"result":%s}`, reply)
 				default:
 					t.Errorf("unexpected call %s", r.URL)
 				}
