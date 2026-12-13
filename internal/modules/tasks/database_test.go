@@ -27,10 +27,17 @@ func TestDatabasePrivateModes(t *testing.T) {
 		}
 		return
 	}
-	syscall.Umask(0o022)
+	t.Run("022", func(t *testing.T) { checkDatabasePrivateModes(t, 0o022) })
+	t.Run("0400", func(t *testing.T) { checkDatabasePrivateModes(t, 0o400) })
+}
+
+func checkDatabasePrivateModes(t *testing.T, mask int) {
 	workdir := privateDatabaseDir(t)
 	path := filepath.Join(workdir, "tasks.db")
-	for range 2 {
+	snapshotDirs := []string{privateDatabaseDir(t), privateDatabaseDir(t)}
+	previous := syscall.Umask(mask)
+	defer syscall.Umask(previous)
+	for _, dir := range snapshotDirs {
 		db := openTestDatabase(t, workdir)
 		for _, suffix := range []string{"", "-wal", "-shm"} {
 			info, err := os.Lstat(path + suffix)
@@ -41,7 +48,7 @@ func TestDatabasePrivateModes(t *testing.T) {
 				t.Errorf("%s mode = %v, want 0600", info.Name(), info.Mode())
 			}
 		}
-		snapshot, err := db.snapshot(t.Context(), privateDatabaseDir(t))
+		snapshot, err := db.snapshot(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
