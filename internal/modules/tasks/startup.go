@@ -16,7 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
-// Process is the private startup fixture. Only the outer SDK module is
+// Process runs the supervised Tasks service. Only the outer SDK module is
 // served during the handshake. The inner module owns all ordinary traffic.
 type Process struct {
 	Module       *modkit.Module
@@ -248,9 +248,6 @@ func (p *Process) recoverRuntime(ctx context.Context, db *database, client *modk
 	cfg := p.cfg
 	cfg.DB, cfg.Read, cfg.StopReason = db.writer, db.reader, p.stopReason
 	svc := tasks.NewService(db.writer, cfg.CustomerLogin, time.Now)
-	if before := cfg.Hooks.BeforeDefaultQueue; before != nil {
-		before(ctx)
-	}
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {
 		p.stopRecorders(svc)
 		return nil, fmt.Errorf("seed default queue: %w", err)

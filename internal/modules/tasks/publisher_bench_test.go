@@ -42,7 +42,7 @@ func (r directRoom) SendMail(_ context.Context, req modproto.MailSendRequest) (m
 // BenchmarkNotificationSend measures one pass of the notification worker that
 // turns one outbox row (a task.assigned) into a stored letter: through a
 // direct in-process mail.Send, and through the module API with its real
-// handlers on a unix socket, as the embedded tasks module sends now. Creating
+// handlers on a unix socket, as the Tasks module does. Creating
 // the task that writes the row is outside the timer.
 func BenchmarkNotificationSend(b *testing.B) {
 	cases := []struct {

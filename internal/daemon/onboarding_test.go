@@ -30,7 +30,7 @@ func startOnboardingWorkers(t *testing.T, mode string) (*managerParts, *process)
 	}
 	o.onboardingSource = source
 	proc, c, _ := phaseCore(t, o)
-	tk, err := buildTasks(context.Background(), proc, c)
+	tk, err := buildTasks(proc, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func startOnboardingWorkers(t *testing.T, mode string) (*managerParts, *process)
 	}
 	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
 	var stack shutdownStack
-	startWorkers(context.Background(), o, proc, c, tk, px, mg, &stack)
+	startWorkers(context.Background(), o, proc, c, px, mg, &stack)
 	t.Cleanup(func() { stack.run(proc.log, nil) })
 	return mg, proc
 }

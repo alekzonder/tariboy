@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,6 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	DispatchWorkflowRecorder()
 	cleanup, err := testutil.IsolateEnv()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -34,22 +34,34 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	removeModuleBinaries()
+	if tasksBinaries.dir != "" {
+		_ = os.RemoveAll(tasksBinaries.dir)
+	}
 	cleanup()
 	os.Exit(code)
 }
 
-func TestWorkflowRecorderBeforeTestSetup(t *testing.T) {
+func TestWorkflowRecorderEntry(t *testing.T) {
 	t.Parallel()
-	root := testutil.ShortDir(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "--workflow-recorder")
-	// IsolateEnv would fail loudly trying to create its test home here.
-	cmd.Env = []string{"HOME=" + root, "TMPDIR=" + filepath.Join(root, "missing"),
-		"TARIBOY_BASE_DIR=" + filepath.Join(root, "base"), "TARIBOY_RUNTIME_DIR=" + filepath.Join(root, "runtime"),
-		"TARIBOY_HTTP_ADDR=127.0.0.1:0"}
-	out, err := cmd.CombinedOutput()
-	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || len(out) != 0 {
-		t.Fatalf("recorder without state: exit %v (%v), output %q", cmd.ProcessState, err, out)
+	const mode = "--workflow-recorder"
+	bin := filepath.Join(tasksModuleBinaries(t), "tariboy-module-tasks")
+	for _, args := range [][]string{{mode}, {mode, "extra"}, {"--version", mode}, {"manifest", mode}, {"--", mode}, {"junk", mode}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			root := testutil.ShortDir(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, args...)
+			cmd.Env = []string{"HOME=" + root, "TMPDIR=" + filepath.Join(root, "missing"),
+				"TARIBOY_BASE_DIR=" + filepath.Join(root, "base"), "TARIBOY_RUNTIME_DIR=" + filepath.Join(root, "runtime"),
+				"TARIBOY_HTTP_ADDR=127.0.0.1:0", "TARIBOY_ONBOARDING=off"}
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || len(out) != 0 {
+				t.Fatalf("recorder without state: exit %v (%v), output %q", cmd.ProcessState, err, out)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("unexpected service startup: %v, %v", entries, err)
+			}
+		})
 	}
 }

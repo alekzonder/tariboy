@@ -67,9 +67,6 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	if err := checkEmbeddedManifest(m); err != nil {
 		return EmbeddedEnv{}, err
 	}
-	if m.Name == "tasks" {
-		m.OperatorDeadlines = TasksOperatorDeadlines()
-	}
 	e, err := h.reserveEmbedded(m)
 	if err != nil {
 		return EmbeddedEnv{}, err
@@ -83,20 +80,6 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 		return EmbeddedEnv{}, err
 	}
 	return env, nil
-}
-
-// TasksOperatorDeadlines returns fresh host rules for embedded Tasks
-// and the verified test sibling. Manifests cannot declare these rules.
-func TasksOperatorDeadlines() map[string]modproto.OperatorDeadline {
-	return map[string]modproto.OperatorDeadline{
-		"POST /api/workflow-images/validate":           modproto.DeadlineCaller,
-		"POST /api/workflow-images/build":              modproto.DeadlineWait,
-		"GET /api/workflow-images":                     modproto.DeadlineCaller,
-		"GET /api/workflow-images/{name}/{tag}":        modproto.DeadlineCaller,
-		"DELETE /api/workflow-images/{name}/{tag}":     modproto.DeadlineCaller,
-		"GET /api/workflow-images/{name}/{tag}/export": modproto.DeadlineCaller,
-		"POST /api/workflow-image-imports":             modproto.DeadlineCaller,
-	}
 }
 
 // reserveEmbedded enters m in the embedded table. A host that StopAll has

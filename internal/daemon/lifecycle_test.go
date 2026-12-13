@@ -83,12 +83,12 @@ func TestRunShutdownOrder(t *testing.T) {
 	var rec shutdownRecorder
 	ctx, cancel := context.WithCancel(context.Background())
 	done := startDaemon(t, ctx, Options{BaseDir: base, Listen: "unix", LogLevel: "error",
-		HTTPAddr: freeLoopbackAddr(t), onShutdownStep: rec.observe})
+		HTTPAddr: freeLoopbackAddr(t), onShutdownStep: rec.observe, exeDir: tasksModuleBinaries(t)})
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v", err)
 	}
-	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "plugins", "manager", "tasks-module", "module-api",
+	want := []string{"api-servers", "access-log", "ai-proxy", "workers", "operations", "manager", "plugins", "module-api",
 		"ai-proxy-listener", "ai-limit-events", "telemetry", "store", "pidfile"}
 	got := rec.get()
 	if !slices.Equal(got, want) {
@@ -97,7 +97,7 @@ func TestRunShutdownOrder(t *testing.T) {
 	// The tasks module serves the operator listeners and the agents' tools
 	// sockets, which the manager closes: it stops after both, and before
 	// the store its task service uses.
-	tasksAt := slices.Index(got, "tasks-module")
+	tasksAt := slices.Index(got, "plugins")
 	for _, before := range []string{"api-servers", "manager"} {
 		if i := slices.Index(got, before); i < 0 || i > tasksAt {
 			t.Errorf("tasks-module stops before %s: %v", before, got)
@@ -206,12 +206,19 @@ func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	o.HTTPAddr = "127.0.0.1:0"
-	o.beforeLimitsSync = func(ctx context.Context) { <-ctx.Done() }
+	o.exeDir = tasksModuleBinaries(t)
+	held := make(chan struct{})
+	o.wrapCoreAPI = holdFirstLimits(held, nil)
 	ready := false
 	o.Ready = func() { ready = true }
 	o.serveHook = func(name string, serve func() error) func() error {
 		switch name {
 		case "web":
+			select {
+			case <-held:
+			case <-ctx.Done():
+				t.Error("no initial budget registration")
+			}
 			// Make both startup and cancellation visible to the first select.
 			code, body := unixCall(t, paths.New(o.BaseDir).Socket(), "GET", "/api/daemon/status", "")
 			if code != 200 || !strings.Contains(body, `"ok":true`) {
@@ -246,7 +253,7 @@ func TestRunWebServeFailureAfterReadyShutsDownUnixServer(t *testing.T) {
 	var rec shutdownRecorder
 	var unixServedAtFailure bool
 	opts := Options{BaseDir: base, Listen: "unix", LogLevel: "error",
-		HTTPAddr: freeLoopbackAddr(t), onShutdownStep: rec.observe,
+		HTTPAddr: freeLoopbackAddr(t), onShutdownStep: rec.observe, exeDir: tasksModuleBinaries(t),
 		serveHook: func(name string, serve func() error) func() error {
 			if name != "web" {
 				return serve

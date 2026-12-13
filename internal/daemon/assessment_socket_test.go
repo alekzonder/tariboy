@@ -23,6 +23,7 @@ func TestTaskAssessmentOverAgentSocket(t *testing.T) {
 	sp := &endSpawner{}
 	d := startEndDaemon(t, base, sp, Options{runtimeDir: testutil.ShortDir(t)})
 	d.createAgent(t, "judge", "context,assessments")
+	waitGoalOwner(t, d.p.Socket(), "judge")
 	if _, err := d.cl.Call("POST", "/api/agents/judge/start", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +33,10 @@ func TestTaskAssessmentOverAgentSocket(t *testing.T) {
 	iteration := sp.iteration(t, 0)
 	d.flexibleQueue(t)
 	task := d.task(t, map[string]any{"queue": "FLEX", "title": "Work", "assignee": "judge"})
-	d.sql(t, `INSERT INTO task_key_aliases(old_key, task_id, created_at)
-		SELECT 'FLEX-old', id, created_at FROM tasks WHERE task_key = ?`, task.Key)
+	if _, err := d.tasksDB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at)
+		SELECT 'FLEX-old', id, created_at FROM tasks WHERE task_key = ?`, task.Key); err != nil {
+		t.Fatal(err)
+	}
 
 	add := func(key string) (int, string) {
 		body := fmt.Sprintf(`{"rubric_version":"r/1","iteration_id":%q,"task_key":%q,"summary":"Reviewed",

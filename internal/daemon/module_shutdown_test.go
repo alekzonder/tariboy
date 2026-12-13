@@ -105,12 +105,23 @@ func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (path
 	storetest.Seed(t, p.DB())
 	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write","stores.workflows.read"], "capabilities":`, 1)
 	mod, exeDir := writeBundledFakeModule(t, manifest)
+	withTasks := opts.exeDir != ""
+	if withTasks {
+		for _, bin := range []string{"tariboy-module-tasks", "tariboy-tasks"} {
+			if err := os.Link(filepath.Join(opts.exeDir, bin), filepath.Join(exeDir, bin)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	opts.BaseDir, opts.runtimeDir, opts.exeDir = p.Base, p.Runtime, exeDir
 	opts.Listen, opts.LogLevel = "unix", "error"
 	done := startDaemon(t, ctx, opts)
 	wait := sync.OnceValue(func() error { return <-done })
 	t.Cleanup(func() { wait() })
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	if withTasks {
+		waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+	}
 	token, err := os.ReadFile(mod.token)
 	if err != nil {
 		t.Fatal(err)

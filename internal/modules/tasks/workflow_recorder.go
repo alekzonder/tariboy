@@ -129,11 +129,11 @@ func transferRecorder(ctx context.Context, cmd *exec.Cmd, state *os.File, frame 
 	return errRecorder
 }
 
-// DispatchWorkflowRecorder must run before parsing ordinary daemon flags.
+// DispatchWorkflowRecorder must run before module discovery or service startup.
 // Never log the input or an error that could quote it.
 func DispatchWorkflowRecorder() {
 	// Flag parsing stops at a positional argument or "--". Reject a misplaced
-	// recorder token there too, before it can start a second daemon.
+	// recorder token there too, before it can start a second service.
 	if len(os.Args) < 2 || !slices.Contains(os.Args[1:], workflowRecorderFlag) {
 		return
 	}

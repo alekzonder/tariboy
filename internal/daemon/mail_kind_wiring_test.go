@@ -35,7 +35,7 @@ func postAs(t *testing.T, sock, path, token, body string) (int, string) {
 }
 
 // TestDaemonRefusesAModuleALetterKindItDoesNotOwn: an installed module that
-// holds mail.send may not send task.question, the kind of the embedded tasks
+// holds mail.send may not send task.question, the kind of the installed Tasks
 // module, or budget.warn, a kind of the core, through the module API or the
 // plugin mail route of a started daemon; a kind nobody declares passes.
 func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
@@ -52,7 +52,7 @@ func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mod.dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := startModuleDaemon(t, base, "", Options{})
+	d := startTasksDaemon(t, base, Options{})
 	if _, err := d.cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
 		t.Fatal(err)
 	}

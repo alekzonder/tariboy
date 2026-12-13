@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,8 +76,6 @@ type Options struct {
 	// plugin records and markers stay as they are. Empty follows
 	// $TARIBOY_MODULES; any other value is a start-up error.
 	Modules string
-	// supervisedTasks substitutes the private test sibling for embedded Tasks.
-	supervisedTasks bool
 	// exeDir replaces the directory of the daemon executable, where the
 	// daemon finds tariboy-shim, the agent command payloads and the bundled
 	// modules; test-only seam.
@@ -95,38 +94,14 @@ type Options struct {
 	addressAfter func(time.Duration) <-chan time.Time
 	// onPrivateAPI lets tests interrupt the private listener at startup or later.
 	onPrivateAPI func(*privateAPI)
-	// onTasksModule, a test-only seam, gets the environment the embedded tasks
-	// module is served with, once it serves.
-	onTasksModule func(plugins.EmbeddedEnv)
+	// Test seams at the process boundary, outside the Tasks executable.
+	pluginRunner plugins.Runner
+	wrapCoreAPI  func(http.Handler) http.Handler
 	// onProxy, a test-only seam, gets the AI proxy once it is built.
 	onProxy func(*aiproxy.Proxy)
 	// limitEventWindow, a test-only seam, replaces the throttle window of
 	// the ai.limit.exhausted events (aiproxy.LimitEventWindow) when set.
 	limitEventWindow time.Duration
-	// budgetEventHook, a test-only seam, runs before the tasks module
-	// handles an ai.limit.exhausted event of its limit; its error is the
-	// handler's.
-	budgetEventHook func(key string) error
-	// beforeLimitsSync, a test-only seam, runs before each sync of the
-	// task budget limits by the notification worker, with its context.
-	beforeLimitsSync func(context.Context)
-	// beforeIterationEvents, a test-only seam, runs before the background
-	// reader of the iteration events starts, with its context: a test holds
-	// the reader there, so only a drain applies the events.
-	beforeIterationEvents func(context.Context)
-	// beforeDrain, a test-only seam, runs before each drain of the
-	// iteration events by mail.tidy or iteration.prepare; an error is the
-	// drain's, which then does not run.
-	beforeDrain func(context.Context) error
-	// beforeIterationCompleted, a test-only seam, runs before the workflow
-	// dispatch wake of each iteration end the reader applies (its
-	// Completed), with the agent and the iteration: a test holds the
-	// completion there, under the reader's lock and before its cursor save.
-	beforeIterationCompleted func(agent, iterationID string)
-	// beforeGoalReconcile, a test-only seam, runs before each full-scan
-	// Goal reconcile pass: a test holds the scans there so no pass can
-	// straddle an unsignaled task change.
-	beforeGoalReconcile func()
 	// beforePrepare, a test-only seam, gets each iteration.prepare request
 	// the loop sends, before the call.
 	beforePrepare func(modproto.IterationPrepareRequest)
@@ -157,7 +132,7 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	tk, err := buildTasks(ctx, proc, c)
+	tk, err := buildTasks(proc, c)
 	if err != nil {
 		return err
 	}
@@ -180,7 +155,11 @@ func Run(ctx context.Context, o Options) error {
 	// The callback API must outlive Tasks and use its own listener regardless
 	// of the operator address. Each listener can report one failure.
 	failures := make(chan error, 3)
-	private, err := startPrivateAPI(proc.paths.RuntimeDir(), pl.modules.api, failures)
+	var callbacks http.Handler = pl.modules.api
+	if o.wrapCoreAPI != nil {
+		callbacks = o.wrapCoreAPI(callbacks)
+	}
+	private, err := startPrivateAPI(proc.paths.RuntimeDir(), callbacks, failures)
 	if err != nil {
 		return fmt.Errorf("private module API: %w", err)
 	}
@@ -198,34 +177,24 @@ func Run(ctx context.Context, o Options) error {
 	default:
 	}
 	// Select the provider before owner cleanup and agent reattachment.
-	var registrations <-chan struct{}
 	coreSocket := private.listener.Addr().String()
-	if tk.runtime != nil {
-		stopTasks, err := startTasksModule(ctx, proc, tk, pl, coreSocket)
-		if err != nil {
-			return err
-		}
-		stack.push("tasks-module", stopTasks)
-		registrations = tk.runtime.QueueAddressesSynced()
-	} else {
-		tk.launch.CoreSocket = coreSocket
-		tk.launch.CallService = pl.modules.gateway.CallService
-		tk.launch.Attempted = make(chan struct{})
-		tk.launch.ToolTimeout = pl.modules.gateway.AgentTimeout
-		enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
-		if err != nil {
-			return fmt.Errorf("prepare Tasks provider: %w", err)
-		}
-		registrations = tk.launch.Attempted
-		if !enabled {
-			close(tk.launch.Attempted)
-		}
+	tk.launch.CoreSocket = coreSocket
+	tk.launch.CallService = pl.modules.gateway.CallService
+	tk.launch.Attempted = make(chan struct{})
+	tk.launch.ToolTimeout = pl.modules.gateway.AgentTimeout
+	enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
+	if err != nil {
+		return fmt.Errorf("prepare Tasks provider: %w", err)
+	}
+	registrations := tk.launch.Attempted
+	if !enabled {
+		close(tk.launch.Attempted)
 	}
 	// Keep only the program links of the modules that will start.
 	pl.bins.sweep(pl.host.AgentPrograms())
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
-	startWorkers(ctx, o, proc, c, tk, px, mg, &stack)
+	startWorkers(ctx, o, proc, c, px, mg, &stack)
 	return serve(ctx, o, proc, c, px, pl, mg, registrations, failures, &stack)
 }
 
@@ -305,7 +274,6 @@ const shellEnvMarker = "TARIBOY_SHELL_ENV"
 // runtimeAliases are the agent commands linked into <runtime>/bin, each to
 // its sibling payload.
 var runtimeAliases = []struct{ payload, link string }{
-	{"tariboy-tasks", "ttasks"},
 	{"tariboy-mail", "tmail"},
 }
 
@@ -316,23 +284,33 @@ var retiredRuntimeAliases = []struct{ payload, link string }{
 	{"tariboy-scripts", "tscripts"},
 }
 
-// installTasksAlias exposes the sibling payloads ttasks and tmail to all
-// daemon children, including fresh Desktop agents before optional CLI
-// installation. The stable runtime path survives daemon handoff; explicit
-// agent PATH overrides still win. It returns the runtime bin directory, or ""
-// when no payload is present.
-func installTasksAlias(exeDir, runtimeDir string) (string, error) {
-	installed := ""
-	for _, alias := range runtimeAliases {
-		binDir, err := installRuntimeAlias(exeDir, runtimeDir, alias.payload, alias.link)
-		if err != nil {
-			return "", err
-		}
-		if binDir != "" {
-			installed = binDir
+func runtimeBinDirectory(runtimeDir string) (string, error) {
+	binDir := filepath.Join(runtimeDir, "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		return "", err
+	}
+	if info, err := os.Lstat(binDir); err != nil || !info.IsDir() {
+		return "", errors.New("runtime bin must be a directory")
+	}
+	return binDir, nil
+}
+
+// prepareRuntimeBin exposes the core client and the agent programs of the
+// modules on the default PATH, even when there is no sibling mail client.
+// An explicit agent PATH still wins.
+func prepareRuntimeBin(exeDir, runtimeDir string) (string, error) {
+	binDir, err := runtimeBinDirectory(runtimeDir)
+	if err != nil {
+		return "", err
+	}
+	if exeDir != "" {
+		for _, alias := range runtimeAliases {
+			if _, err := installRuntimeAlias(exeDir, runtimeDir, alias.payload, alias.link); err != nil {
+				return "", err
+			}
 		}
 	}
-	return installed, nil
+	return binDir, nil
 }
 
 func installRuntimeAlias(exeDir, runtimeDir, payload, name string) (string, error) {
@@ -355,12 +333,9 @@ func installRuntimeAlias(exeDir, runtimeDir, payload, name string) (string, erro
 // rename and returns the bin directory. It refuses to replace a file that is
 // not a symlink, and a symlink whose current target owned rejects.
 func linkRuntimeCommand(runtimeDir, name, source string, owned func(target string) bool) (string, error) {
-	binDir := filepath.Join(runtimeDir, "bin")
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
+	binDir, err := runtimeBinDirectory(runtimeDir)
+	if err != nil {
 		return "", err
-	}
-	if info, err := os.Lstat(binDir); err != nil || !info.IsDir() {
-		return "", errors.New("runtime bin must be a directory")
 	}
 	link := filepath.Join(binDir, name)
 	if info, err := os.Lstat(link); err == nil && info.Mode()&os.ModeSymlink == 0 {

@@ -15,7 +15,7 @@ func (s *GoalStore) gate() *tasks.GoalReadiness {
 }
 
 // Initialize only the composed private runtime. Standalone iteration readers
-// have no publisher, and embedded Tasks does not require private recovery.
+// have no publisher.
 func (r *Runtime) gatePublication(p *IterationEvents) {
 	if r.publisher == nil {
 		return

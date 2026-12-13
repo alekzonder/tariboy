@@ -1,7 +1,5 @@
 {
   "family_imports": [],
-  "core_imports": [
-    "internal/daemon -> internal/modules/tasks"
-  ],
+  "core_imports": [],
   "sql": []
 }

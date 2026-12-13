@@ -77,7 +77,7 @@ func registerWorkflowStore(t *testing.T, sock string) {
 
 func workflowDaemon(t *testing.T) string {
 	t.Helper()
-	d := startModuleDaemon(t, newModuleBase(t), "", Options{Modules: "off", runtimeDir: testutil.ShortDir(t)})
+	d := startTasksDaemon(t, newModuleBase(t), Options{runtimeDir: testutil.ShortDir(t)})
 	sock := d.p.Socket()
 	dir := workflowSourceDir(t, "1.0.0")
 	op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q}`, dir))
@@ -148,7 +148,7 @@ func TestWorkflowImageGateway(t *testing.T) {
 func TestWorkflowBuildShutdownWithStoreLocked(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	p, client, _, wait := startOperationDaemon(t, ctx, Options{})
+	p, client, _, wait := startOperationDaemon(t, ctx, Options{exeDir: tasksModuleBinaries(t)})
 	registerWorkflowStore(t, p.Socket())
 	source, err := client.OpenWorkflowSource(t.Context(), "team/flow")
 	if err != nil {
@@ -222,7 +222,7 @@ func TestWorkflowArchiveGatewayGuard(t *testing.T) {
 	})}
 	go func() { _ = module.Serve(listener) }()
 	t.Cleanup(func() { _ = module.Close() })
-	manifest, err := plugins.ManifestOf(tasksmodule.Manifest(version.Version))
+	manifest, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -84,7 +84,7 @@ type HostConfig struct {
 	Tokens       *TokenRegistry
 	PluginsDir   string
 	DaemonSocket string
-	// EmbeddedSocketDir holds the sockets of the embedded modules,
+	// EmbeddedSocketDir holds sockets of embedded modules and supervised Tasks,
 	// <dir>/<name>.sock. The daemon sets it to <runtime>/modules: the runtime
 	// directory is the socket directory, and the base directory (and with it
 	// <plugins>/<name>/) may be too long for a socket path. The host creates
@@ -293,6 +293,9 @@ func (h *Host) track() (context.Context, bool) {
 }
 
 func (h *Host) SocketPath(name string) string {
+	if h.supervisedTasks(name) && h.cfg.EmbeddedSocketDir != "" {
+		return h.embeddedSocketPath(name)
+	}
 	return filepath.Join(h.cfg.PluginsDir, name, socketFileName)
 }
 
@@ -601,6 +604,14 @@ func (h *Host) start(rec Record) error {
 	}
 
 	sock := h.SocketPath(name)
+	if h.supervisedTasks(name) && h.cfg.EmbeddedSocketDir != "" {
+		if _, err := h.embeddedSocket(name); err != nil {
+			return fail(err)
+		}
+		if err := privateDir(h.cfg.EmbeddedSocketDir); err != nil {
+			return fail(err)
+		}
+	}
 	for _, d := range []string{h.dir(name), h.workdir(name), filepath.Dir(h.logPath(name))} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return fail(err)

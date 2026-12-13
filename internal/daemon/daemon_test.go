@@ -17,21 +17,15 @@ import (
 	"github.com/alekzonder/tariboy/internal/audit"
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 )
 
-func TestTasksRuntimeAliasRefreshAndOwnership(t *testing.T) {
+func TestMailRuntimeAliasRefreshAndOwnership(t *testing.T) {
 	t.Parallel()
-	for _, alias := range []struct{ payload, link string }{{"tariboy-tasks", "ttasks"}, {"tariboy-mail", "tmail"}} {
-		t.Run(alias.link, func(t *testing.T) {
-			t.Parallel()
-			testRuntimeAlias(t, alias.payload, alias.link)
-		})
-	}
+	testRuntimeAlias(t, "tariboy-mail", "tmail")
 }
 
 // testRuntimeAlias checks that a runtime link follows the newest payload and
@@ -44,7 +38,7 @@ func testRuntimeAlias(t *testing.T, payloadName, linkName string) {
 		if err := os.WriteFile(payload, []byte("#!/bin/sh\nprintf '"+value+"\\n'\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		binDir, err := installTasksAlias(bundle, runtimeDir)
+		binDir, err := prepareRuntimeBin(bundle, runtimeDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +72,7 @@ func testRuntimeAlias(t *testing.T, payloadName, linkName string) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := installTasksAlias(bundle, runtimeDir); err == nil {
+			if _, err := prepareRuntimeBin(bundle, runtimeDir); err == nil {
 				t.Fatal("occupied runtime command was replaced")
 			}
 			if kind == "foreign-link" {
@@ -87,27 +81,6 @@ func testRuntimeAlias(t *testing.T, payloadName, linkName string) {
 				}
 			}
 		})
-	}
-}
-
-func TestTaskMutationSignalsGoalReconciler(t *testing.T) {
-	t.Parallel()
-	st := storetest.Open(t)
-	service := tasks.NewService(st.DB, "customer", time.Now)
-	actor := tasks.CustomerActor("customer")
-	if _, err := service.CreateQueue(context.Background(), actor, tasks.CreateQueueInput{Prefix: "GOAL", Name: "Goals"}); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	service.SetGoalSignal(func() { calls++ })
-
-	if _, err := service.CreateTask(context.Background(), actor, tasks.CreateTaskInput{
-		Queue: "GOAL", Title: "Wake worker", Assignee: "agent:worker",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 1 {
-		t.Fatalf("goal signals = %d, want 1", calls)
 	}
 }
 
@@ -206,6 +179,8 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	}
 
 	seed := storetest.OpenAt(t, filepath.Join(base, "tariboyd.db"))
+	startTasksDaemon(t, base, Options{}).stop()
+	private := openTasksDB(t, base)
 	worker := agent.Agent{
 		Name: "worker", ImageRef: "basic:latest", ImageDigest: manifest.Digest, HarnessType: "stub", Cwd: t.TempDir(),
 		Enabled: true, GoalEnabled: true, Plugins: []string{"context"},
@@ -219,11 +194,11 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := seed.DB.Exec(`INSERT INTO task_queues(prefix,name,created_at,updated_at)
+	if _, err := private.Exec(`INSERT INTO task_queues(prefix,name,created_at,updated_at)
 		VALUES ('GOAL','Goals','2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := seed.DB.Exec(`INSERT INTO tasks(
+	if _, err := private.Exec(`INSERT INTO tasks(
 		task_key,queue_prefix,title,status,author,customer,assignee,created_at,updated_at)
 		VALUES ('GOAL-9xk2','GOAL','Goal','open','user:customer','user:customer','agent:worker',
 		'2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`); err != nil {
@@ -233,12 +208,13 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	bins := tasksModuleBinaries(t)
 	spawner := &captureSpawner{fired: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, daemonTestOptions(Options{
-			BaseDir: base, Listen: "unix", HTTPAddr: "", LogLevel: "error", Spawner: spawner,
+			BaseDir: base, Listen: "unix", HTTPAddr: "", LogLevel: "error", Spawner: spawner, exeDir: bins,
 		}))
 	}()
 
@@ -300,8 +276,6 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	}
 }
 
-// A fresh daemon has no installed plugin; the listing shows only the tasks
-// module, which the daemon serves in its own process.
 func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
@@ -336,8 +310,8 @@ func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 	if err := json.Unmarshal(raw, &listing); err != nil {
 		t.Fatal(err)
 	}
-	if listing.Count != 1 || len(listing.Plugins) != 1 || listing.Plugins[0]["name"] != "tasks" {
-		t.Fatalf("fresh plugin list = %+v, want only the embedded tasks module", listing)
+	if listing.Count != 0 || len(listing.Plugins) != 0 {
+		t.Fatalf("fresh plugin list = %+v, want none without siblings", listing)
 	}
 }
 

@@ -5,17 +5,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -82,7 +85,7 @@ type handoffFixture struct {
 }
 
 func (f *handoffFixture) start() {
-	f.d = startModuleDaemon(f.t, f.base, "", Options{Modules: "off", Onboarding: "off", runtimeDir: f.runtime})
+	f.d = startTasksDaemon(f.t, f.base, Options{Onboarding: "off", runtimeDir: f.runtime})
 }
 
 func (f *handoffFixture) handoff() {
@@ -196,12 +199,11 @@ func startWorkflowRuns(t *testing.T, base, watchTimeout string) *handoffFixture 
 	t.Helper()
 	f := &handoffFixture{t: t, base: base, runtime: testutil.ShortDir(t), dir: t.TempDir()}
 	f.start()
-	st, err := store.Open(f.d.p.DB())
+	absolute, err := filepath.Abs(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
-	f.db = st.DB
+	f.db = openTasksDB(t, absolute)
 	f.bindWorkflow(watchTimeout)
 	sock := f.d.p.Socket()
 	// Let the source claim commit before writing through the fixture's second connection.
@@ -312,7 +314,7 @@ func TestWorkflowHandoff(t *testing.T) {
 	}
 }
 
-// Sequential because we capture the daemon's stderr to prove the SQL abort happened.
+// Read the child log to prove the SQL abort happened.
 func TestWorkflowHandoffGap(t *testing.T) {
 	f := startWorkflowRuns(t, newModuleBase(t), "4s")
 	f.handoff()
@@ -326,19 +328,10 @@ func TestWorkflowHandoffGap(t *testing.T) {
 		WHEN OLD.kind = 'check' BEGIN SELECT RAISE(ABORT, 'fixture check abort'); END`)
 	f.exec(`CREATE TRIGGER reject_source BEFORE UPDATE OF state ON task_queue_source_runs
 		BEGIN SELECT RAISE(ABORT, 'fixture source abort'); END`)
-	log, err := os.CreateTemp(f.dir, "daemon")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { log.Close() })
-	func() {
-		original := os.Stderr
-		os.Stderr = log
-		defer func() { os.Stderr = original }()
-		f.start()
-	}()
+	f.start()
+	log := filepath.Join(f.d.p.PluginsDir(), "tasks", "logs", "plugin.log")
 	if !testutil.WaitFor(10*time.Second, func() bool {
-		data, _ := os.ReadFile(log.Name())
+		data, _ := os.ReadFile(log)
 		return strings.Contains(string(data), "fixture check abort") && strings.Contains(string(data), "fixture source abort")
 	}) {
 		t.Fatal("missing failed completion attempts")
@@ -372,13 +365,13 @@ func TestWorkflowHandoffThenStop(t *testing.T) {
 	f.handoff()
 	f.release("source")
 	f.waitExit("source")
-	// Simulate a legacy launch with result.json and no recorder evidence.
+	// Simulate a launch with result.json and no recorder evidence.
 	if err := os.Remove(scriptproto.StatePath(f.before["source"].log)); err != nil {
 		t.Fatal(err)
 	}
 	f.start()
 	if !testutil.WaitFor(10*time.Second, func() bool { return f.rows("interrupted")["source"] == f.before["source"] }) {
-		t.Fatal("legacy result accepted or left running")
+		t.Fatal("unverified result accepted or left running")
 	}
 	f.count("SELECT count(*) FROM task_queue_source_items", 0)
 	f.d.stop()
@@ -397,15 +390,9 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 			p := paths.New(o.BaseDir)
 			storetest.Seed(t, p.DB())
 			buildBasicImage(t, p.ImagesDir(), "tasks")
-			f := &handoffFixture{t: t, dir: t.TempDir(), d: startModuleDaemon(t, o.BaseDir, dir, o)}
+			f := &handoffFixture{t: t, dir: t.TempDir(), d: startTasksDaemon(t, o.BaseDir, o)}
 			f.bindWorkflow("1m")
-			work := filepath.Join(p.PluginsDir(), "tasks")
-			db, err := sql.Open("sqlite", "file:"+filepath.Join(work, "workdir", "tasks.db")+"?mode=ro&_pragma=busy_timeout(5000)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			f.db = db
+			f.db = openTasksDB(t, o.BaseDir)
 			before := f.waitAtBarriers(time.Now().Add(12*time.Second), "source")["source"]
 			f.handoff()
 			if got := f.rows("running")["source"]; got != before {
@@ -415,7 +402,7 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 				f.d = startModuleDaemon(t, o.BaseDir, dir, o)
 				f.d.stop()
 			} else {
-				f.interruptRecovery(o, work, mode)
+				f.interruptRecovery(o, mode)
 			}
 			if mode != "recover" {
 				if got := f.rows("interrupted")["source"]; got != before {
@@ -432,18 +419,48 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 	}
 }
 
-func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
+func (f *handoffFixture) interruptRecovery(o Options, mode string) {
 	t := f.t
-	stage := "recovery"
-	if mode == "verify" || mode == "seed" {
-		stage = mode
-	}
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(work, stage), Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
 	ctx, cancel := context.WithCancel(t.Context())
+	children := make(chan plugins.ProcHandle, 2)
+	o.pluginRunner = taskRunner{started: func(child plugins.ProcHandle) {
+		select {
+		case children <- child:
+		case <-ctx.Done():
+		}
+	}}
+	// Block the real child's calls before reference confirmation or during
+	// recovery. Canceling the child always releases its pending HTTP request.
+	held := make(chan chan struct{}, 2)
+	var resumed atomic.Bool
+	o.wrapCoreAPI = func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			matches := r.URL.Path == modproto.APIPrefix+"agent-references" && r.Method == "GET"
+			switch mode {
+			case "seed":
+				matches = r.URL.Path == modproto.APIPrefix+"agent-references" && r.Method == "PATCH"
+			case "recover", "disable":
+				matches = r.URL.Path == modproto.APIPrefix+"events"
+			}
+			if matches && !resumed.Load() {
+				if r.Method == "PATCH" {
+					_, _ = io.Copy(io.Discard, r.Body)
+				}
+				release := make(chan struct{})
+				select {
+				case held <- release:
+				case <-r.Context().Done():
+					return
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	done := make(chan error, 1)
 	o.Ready = func() {}
 	go func() { done <- Run(ctx, daemonTestOptions(o)) }()
@@ -460,7 +477,8 @@ func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
 	}
 	stop = sync.OnceFunc(stop)
 	t.Cleanup(stop)
-	first, _ := holdTasks(t, l)
+	first := awaitTaskLaunch(t, children)
+	awaitTaskLaunch(t, held)
 	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
 	if mode == "verify" {
 		stop()
@@ -475,26 +493,21 @@ func (f *handoffFixture) interruptRecovery(o Options, work, mode string) {
 	f.release("source")
 	f.waitExit("source")
 	f.count("SELECT count(*) FROM task_queue_source_items", 0)
-	child, err := os.FindProcess(first.PID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := child.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	next, release := holdTasks(t, l)
-	if first.ID != next.ID || first.PID == next.PID {
-		t.Fatalf("replacement = %+v after %+v", next, first)
+	killTaskChild(t, first)
+	next := awaitTaskLaunch(t, children)
+	release := awaitTaskLaunch(t, held)
+	if first.Pid() == next.Pid() {
+		t.Fatal("same Tasks PID after crash")
 	}
 	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
 	f.count("SELECT count(*) FROM task_queue_source_items", 0)
-	_ = l.Close()
-	release()
+	resumed.Store(true)
+	close(release)
 	waitAnswer(t, f.d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 	f.count("SELECT count(*) FROM task_queue_source_items", 1)
 	stop()
 	for range 2 {
-		d := startModuleDaemon(t, o.BaseDir, o.exeDir, Options{supervisedTasks: true, runtimeDir: o.runtimeDir, Onboarding: "off"})
+		d := startModuleDaemon(t, o.BaseDir, o.exeDir, Options{runtimeDir: o.runtimeDir, Onboarding: "off"})
 		waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 		d.stop()
 	}

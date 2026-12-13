@@ -97,7 +97,7 @@ func (h *privateFixture) start(cfg RuntimeConfig) *Runtime {
 	t := h.t
 	t.Helper()
 	cfg.DB, cfg.Read, cfg.CustomerLogin = h.db.writer, h.db.reader, "test"
-	rt, err := NewRuntime(t.Context(), cfg)
+	rt, err := newTestRuntime(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,8 +15,7 @@ type goalArchive struct {
 	agents *modkit.Client
 }
 
-// Only the two-store fixture installs these hooks. Embedded Tasks backs up
-// its shared table through the core table registry.
+// The process exports and imports an agent's confirmed Goal in its own archive section.
 func (r *Runtime) privateGoalHooks() (map[string]modkit.HookFunc, error) {
 	if r.goalStore == nil || !r.goalStore.private || r.goalStore.readiness == nil || r.iterationEvents == nil {
 		return nil, modkit.ErrCoreNotReady

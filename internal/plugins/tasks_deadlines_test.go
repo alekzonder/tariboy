@@ -10,7 +10,7 @@ import (
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 )
 
-func TestEmbeddedTasksOperatorDeadlines(t *testing.T) {
+func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 	t.Parallel()
 	m, err := ManifestOf(tasksmodule.ProcessManifest("1.0.0"))
 	if err != nil {
@@ -29,34 +29,28 @@ func TestEmbeddedTasksOperatorDeadlines(t *testing.T) {
 		"POST /api/workflow-image-imports":             modproto.DeadlineCaller,
 	}
 	checkWorkflowImageRoutes(t, m, want)
-	for _, off := range []bool{false, true} {
-		var got map[string]modproto.OperatorDeadline
-		h := moduleHost(t, func(cfg *HostConfig) {
-			cfg.ModulesOff = off
-			cfg.OnModuleState = func(m Manifest, running bool) error {
-				if running {
-					got = m.OperatorDeadlines
-				}
-				return nil
+	var announced map[string]modproto.OperatorDeadline
+	h := moduleHost(t, func(cfg *HostConfig) {
+		cfg.OnModuleState = func(m Manifest, running bool) error {
+			if running {
+				announced = m.OperatorDeadlines
 			}
-		})
-		for i := range 2 {
-			input := m
-			if i == 1 {
-				input.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
-			}
-			if _, err := h.AddEmbedded(input); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.ServeEmbedded(m.Name); err != nil {
-				t.Fatal(err)
-			}
-			h.StopEmbedded(m.Name)
-			if !maps.Equal(got, want) {
-				t.Errorf("modules off=%t, activation %d: deadlines = %v, want %v", off, i+1, got, want)
-			}
-			clear(got) // A subsequent activation must have its own rules.
+			return nil
 		}
+	})
+	h.tasks = &TasksLaunch{Source: BundledModule{Manifest: m}}
+	for i := range 2 {
+		if i == 1 {
+			h.tasks.Source.Manifest.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
+		}
+		_, activated, _, err := h.launchManifest(Record{Name: m.Name}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !maps.Equal(announced, want) || !maps.Equal(activated.OperatorDeadlines, want) {
+			t.Fatalf("activation %d: announced %v, launched %v, want %v", i+1, announced, activated.OperatorDeadlines, want)
+		}
+		clear(activated.OperatorDeadlines) // A subsequent activation must have its own rules.
 	}
 }
 

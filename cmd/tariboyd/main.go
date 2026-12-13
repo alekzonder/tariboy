@@ -32,6 +32,11 @@ func parseFlags(args []string) (daemon.Options, bool, error) {
 	if err := fs.Parse(args); err != nil {
 		return daemon.Options{}, false, err
 	}
+	if fs.NArg() != 0 {
+		err := errors.New("unexpected positional argument")
+		fmt.Fprintln(os.Stderr, "tariboyd:", err)
+		return daemon.Options{}, false, err
+	}
 	if *onboarding != "" && *onboarding != "on" && *onboarding != "off" {
 		err := fmt.Errorf("--onboarding must be on or off, got %q", *onboarding)
 		fmt.Fprintln(os.Stderr, "tariboyd:", err)
@@ -69,7 +74,6 @@ func parseFlags(args []string) (daemon.Options, bool, error) {
 }
 
 func main() {
-	daemon.DispatchWorkflowRecorder()
 	opts, showVer, err := parseFlags(os.Args[1:])
 	if err != nil {
 		// -h/--help is a successful request for usage, not a usage error. The

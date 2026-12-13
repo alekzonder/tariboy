@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -21,15 +22,15 @@ type assignedLetter struct {
 
 // assignedLetters reads the task.assigned letters to agent:worker joined with
 // the outbox rows whose published_message names them.
-func assignedLetters(t *testing.T, db string) []assignedLetter {
+func assignedLetters(t *testing.T, base string) []assignedLetter {
 	t.Helper()
-	st, err := store.Open(db)
+	st, err := store.Open(paths.New(base).DB())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	rows, err := st.DB.Query(`SELECT m.id, m.sender, COALESCE(m.idempotency_key, ''), COALESCE(o.notification_id, '')
-		FROM mail m LEFT JOIN task_notification_outbox o ON o.published_message = m.id
+	rows, err := st.DB.Query(`SELECT m.id, m.sender, COALESCE(m.idempotency_key, '')
+		FROM mail m
 		WHERE m.kind = 'task.assigned' AND m.recipient = 'agent:worker' ORDER BY m.seq`)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func assignedLetters(t *testing.T, db string) []assignedLetter {
 	var out []assignedLetter
 	for rows.Next() {
 		var l assignedLetter
-		if err := rows.Scan(&l.id, &l.sender, &l.key, &l.outboxID); err != nil {
+		if err := rows.Scan(&l.id, &l.sender, &l.key); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, l)
@@ -46,17 +47,24 @@ func assignedLetters(t *testing.T, db string) []assignedLetter {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	private := openTasksDB(t, base)
+	defer private.Close()
+	for i, l := range out {
+		if err := private.QueryRow("SELECT COALESCE(MAX(notification_id),'') FROM task_notification_outbox WHERE published_message=?", l.id).Scan(&out[i].outboxID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return out
 }
 
-// TestTaskNotificationSentThroughTheModuleAPI: the publisher of the embedded
+// TestTaskNotificationSentThroughTheModuleAPI: the publisher of the supervised
 // tasks module sends a notification through the module API as the customer
 // who caused it, under the outbox id. A notification waiting in the outbox
 // when the daemon starts arrives promptly on the first pass.
 func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 	t.Parallel()
 	base := newModuleBase(t)
-	d := startModuleDaemon(t, base, "", Options{})
+	d := startTasksDaemon(t, base, Options{})
 	d.createAgent(t, "worker", "context")
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "TN", "name": "Notify"}); err != nil {
 		t.Fatal(err)
@@ -70,7 +78,7 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 		t.Helper()
 		var letters []assignedLetter
 		if !testutil.WaitFor(10*time.Second, func() bool {
-			letters = assignedLetters(t, d.p.DB())
+			letters = assignedLetters(t, d.base)
 			recorded := 0
 			for _, l := range letters {
 				if l.outboxID != "" {
@@ -91,7 +99,7 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
+	svc := tasks.NewService(openTasksDB(t, base), tasks.DefaultCustomerLogin, time.Now)
 	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	if _, err := svc.CreateTask(context.Background(), tasks.CustomerActor(tasks.DefaultCustomerLogin),
 		tasks.CreateTaskInput{Queue: "TN", Title: "second", Assignee: "worker"}); err != nil {
@@ -100,7 +108,7 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	d = startModuleDaemon(t, base, "", Options{})
+	d = startTasksDaemon(t, base, Options{})
 	letters := waitAssigned(2)
 	if len(letters) != 2 {
 		t.Fatalf("task.assigned letters = %+v, want exactly 2", letters)
@@ -118,9 +126,14 @@ func TestTaskNotificationSentThroughTheModuleAPI(t *testing.T) {
 // answer returns, with no pass of the notification worker.
 func TestAnswerOnTheTaskClosesTheLetterWhenItReturns(t *testing.T) {
 	t.Parallel()
-	base := newModuleBase(t)
-	d := startModuleDaemon(t, base, "", Options{})
-	d.createAgent(t, "worker", "context")
+	base := testutil.ShortDir(t)
+	storetest.Seed(t, paths.New(base).DB())
+	buildBasicImage(t, paths.New(base).ImagesDir(), "tasks")
+	d := startTasksDaemon(t, base, Options{})
+	d.createAgent(t, "worker", "context,tasks")
+	if _, err := d.cl.Call("POST", "/api/agents/worker/start", nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "TQ", "name": "Questions"}); err != nil {
 		t.Fatal(err)
 	}
@@ -132,27 +145,19 @@ func TestAnswerOnTheTaskClosesTheLetterWhenItReturns(t *testing.T) {
 	if err := json.Unmarshal(raw, &task); err != nil || task.Key == "" {
 		t.Fatalf("created task = %s, %v", raw, err)
 	}
-	// The agent asks, as its iteration would through the task service.
 	st, err := store.Open(d.p.DB())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
-	// A second connection to the daemon's database can meet SQLITE_BUSY while
-	// the daemon writes; the comment is idempotent, so it is repeated.
-	var askErr error
-	if !testutil.WaitFor(10*time.Second, func() bool {
-		_, askErr = svc.AddComment(context.Background(), tasks.AgentActor("worker"), task.Key,
-			tasks.AddCommentInput{Body: "Which database, @user:" + tasks.DefaultCustomerLogin + "?", IdempotencyKey: "ask-1"})
-		return askErr == nil
-	}) {
-		t.Fatal(askErr)
+	private := openTasksDB(t, base)
+	ask := fmt.Sprintf(`{"key":%q,"body":"Which database, @user:customer?","idempotency_key":"ask-1"}`, task.Key)
+	if status, body := unixCall(t, toolsSocket(d.p, "worker"), "POST", "/tools/tasks/comment", ask); status != 200 {
+		t.Fatalf("ask = %d %s", status, body)
 	}
 	var question string
 	if !testutil.WaitFor(10*time.Second, func() bool {
-		return st.DB.QueryRow(`SELECT published_message FROM task_notification_outbox
+		return private.QueryRow(`SELECT published_message FROM task_notification_outbox
 			WHERE message_type = 'task.question' AND published_message <> ''`).Scan(&question) == nil
 	}) {
 		t.Fatal("the question was not delivered")

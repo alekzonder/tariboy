@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-// RuntimeConfig supplies the host resources used by embedded Tasks.
+// RuntimeConfig supplies the resources used by the Tasks process.
 type RuntimeConfig struct {
 	DB, Read               *sql.DB
 	BaseDir, WorkflowsDir  string // Absolute paths selected by the host.
@@ -24,18 +24,14 @@ type RuntimeConfig struct {
 
 // RuntimeHooks are optional test callbacks for startup and the worker lifecycle.
 type RuntimeHooks struct {
-	BeforeInstallationCheck  func(context.Context)
-	BeforeDefaultQueue       func(context.Context)
 	BeforeLimitsSync         func(context.Context)
 	BeforeDrain              func(context.Context) error
 	BeforeIterationCompleted func(agent, iterationID string)
-	BeforeGoalReconcile      func()
 	BeforeIterationEvents    func(context.Context)
 	BudgetEventHook          func(key string) error
 }
 
-// Runtime owns the Tasks service and its workers. The host opens the module
-// after preparing its image store, binds the client, then launches workers.
+// Runtime owns the private service and its workers for one supervised life.
 type Runtime struct {
 	cfg             RuntimeConfig
 	service         *tasks.Service
@@ -49,22 +45,6 @@ type Runtime struct {
 	iterationEvents *IterationEvents
 	module          *Module
 	workflow        *worker // recovered by the private process before StartWorkers
-}
-
-// NewRuntime migrates task keys and prepares the service before the core API listens.
-func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
-	if err := cfg.validateRoots(); err != nil {
-		return nil, err
-	}
-	if err := tasks.MigrateLegacyKeys(cfg.DB, time.Now); err != nil {
-		return nil, fmt.Errorf("migrate task keys: %w", err)
-	}
-	svc := tasks.NewService(cfg.DB, cfg.CustomerLogin, time.Now)
-	r := composeRuntime(cfg, svc, NewGoalStore(cfg.DB, cfg.Read))
-	if err := svc.EnsureDefaultQueue(ctx); err != nil {
-		r.cfg.Log.Error("seed default task queue", "err", err)
-	}
-	return r, nil
 }
 
 func (cfg RuntimeConfig) validateRoots() error {
@@ -103,7 +83,6 @@ func composeRuntime(cfg RuntimeConfig, svc *tasks.Service, goals *GoalStore) *Ru
 	r.goalStore.SetProjectionSink(r.goalProjection)
 	r.goal = NewReconciler(ReconcilerConfig{
 		Agents: &r.mailroom, GoalStore: r.goalStore, Mail: &r.mailroom, Clock: time.Now, Log: cfg.Log,
-		BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
 	})
 	r.publisher.SetAfterCloses(r.goal.Signal)
 	signal := withWorkflowDispatch(r.goal.Signal, r.dispatch.Signal)
