@@ -946,6 +946,7 @@
             "type": "integer"
           },
           "iteration_id": {
+            "description": "ID of the latest failed iteration (1 to 256 UTF-8 bytes).",
             "maxLength": 256,
             "minLength": 1,
             "type": "string"
@@ -963,6 +964,7 @@
             "type": "integer"
           },
           "subject": {
+            "description": "Delivered task key (1 to 256 UTF-8 bytes).",
             "maxLength": 256,
             "minLength": 1,
             "type": "string"

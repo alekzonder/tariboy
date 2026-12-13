@@ -896,7 +896,7 @@ timeouts. Disconnecting from a waiting build ends the wait while the
 | --- | --- |
 | The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart; for an embedded module, its server ended on its own | `503 module_unavailable`, `module <name> is unavailable` |
 | The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
-| The module is not active: disabled, removed, stopped, refused, not started yet after daemon start, or the daemon runs with modules off | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
+| The module is inactive because it was disabled, removed, stopped or refused, has yet to start, or is an installed module held off by `--modules=off` | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
