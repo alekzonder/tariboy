@@ -42,6 +42,9 @@ func TestTasksPoolRestore(t *testing.T) {
 	o, st, d := pooledWorker(t, dir)
 	setWorkerPool(t, d, "readers", true)
 	sock := d.p.Socket()
+	// Prompt preview runs the read-only preparation hook, which checks both
+	// Goal readiness and this worker's incarnation before export can succeed.
+	waitAnswer(t, sock, "GET", "/api/agents/worker/prompt", 200, `"name":"worker"`)
 	archive := filepath.Join(o.BaseDir, "backup.tar.gz")
 	if _, err := d.cl.Call("POST", "/api/backup", map[string]any{"target": "worker", "output": archive}); err != nil {
 		t.Fatal(err)
