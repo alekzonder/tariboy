@@ -108,6 +108,24 @@ func registryBackupTables() []tableSpec {
 }
 
 func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Options, clock func() time.Time) (Manifest, error) {
+	return buildWith(w, s, agentsDir, agentName, opts, clock, backupTables)
+}
+
+type backupSource struct {
+	incarnation string
+	revision    uint64
+}
+
+func readBackupSource(db *sql.DB, name string) (backupSource, error) {
+	var source backupSource
+	err := db.QueryRow(`SELECT incarnation,goal_config_revision FROM agents JOIN agent_identities USING(name) WHERE name=?`, name).Scan(&source.incarnation, &source.revision)
+	if err != nil {
+		return source, fmt.Errorf("backup: read source %q: %w", name, err)
+	}
+	return source, nil
+}
+
+func buildWith(w io.Writer, s *store.Store, agentsDir, agentName string, opts Options, clock func() time.Time, specs []tableSpec) (Manifest, error) {
 	if !agent.ValidName(agentName) {
 		return Manifest{}, fmt.Errorf("backup: invalid agent name %q", agentName)
 	}
@@ -122,7 +140,12 @@ func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Option
 		FormatVersion: FormatVersion, SchemaVersion: sv, Agent: agentName,
 		CreatedAt: store.FormatTime(clock()),
 	}
-	tables, err := dumpTables(s.DB, agentName, opts, backupTables)
+	// Do not hold SQL connections over module calls or filesystem reads.
+	before, err := readBackupSource(s.DB, agentName)
+	if err != nil {
+		return Manifest{}, err
+	}
+	tables, err := dumpTables(s.DB, agentName, opts, specs)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -196,6 +219,13 @@ func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Option
 	}
 	if err := gz.Close(); err != nil {
 		return Manifest{}, err
+	}
+	after, err := readBackupSource(s.DB, agentName)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if before != after {
+		return Manifest{}, fmt.Errorf("backup: agent %q or its Goal configuration changed during backup", agentName)
 	}
 	return man, nil
 }

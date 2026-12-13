@@ -351,3 +351,60 @@ func jsonEqual(a, b any) bool {
 	rb, errB := json.Marshal(b)
 	return errA == nil && errB == nil && bytes.Equal(ra, rb)
 }
+
+type changeOnWrite struct {
+	bytes.Buffer
+	change func()
+}
+
+func (w *changeOnWrite) Write(data []byte) (int, error) {
+	if w.change != nil {
+		w.change()
+		w.change = nil
+	}
+	return w.Buffer.Write(data)
+}
+
+func TestGoalExportReplaced(t *testing.T) {
+	t.Parallel()
+	for name, query := range map[string]string{
+		"new incarnation": "UPDATE agent_identities SET incarnation=lower(hex(randomblob(16))) WHERE name='bot'",
+		"new revision":    "UPDATE agents SET goal_config_revision=goal_config_revision+1 WHERE name='bot'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, dir := seed(t)
+			w := &changeOnWrite{change: func() {
+				if _, err := s.DB.Exec(query); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			if _, err := Build(w, s, dir, "bot", Options{}, clk); err == nil || w.change != nil {
+				t.Errorf("source changed during write, Build returned %v", err)
+			}
+		})
+	}
+}
+
+func privateGoalTables() []tableSpec {
+	return slices.DeleteFunc(slices.Clone(backupTables), func(s tableSpec) bool { return s.name == "task_agent_goals" })
+}
+
+func TestGoalArchivePrivateTables(t *testing.T) {
+	t.Parallel()
+	s, dir := seed(t)
+	specs := privateGoalTables()
+	for _, section := range []string{`{}`, `{"current_task_key":"","last_delivery_at":""}`, `{"current_task_key":"T-1","last_delivery_at":"` + ownedGoalDelivery + `"}`} {
+		modules := &fakeModules{export: map[string]json.RawMessage{"tasks": json.RawMessage(section)}}
+		for _, secrets := range []bool{false, true} {
+			var arc bytes.Buffer
+			if _, err := buildWith(&arc, s, dir, "bot", Options{Modules: modules, IncludeSecrets: secrets}, clk, specs); err != nil {
+				t.Fatal(err)
+			}
+			m := readMeta(t, arc.Bytes())
+			if _, ok := m.Tables["task_agent_goals"]; ok || string(compactJSON(t, m.Modules["tasks"])) != section {
+				t.Fatalf("shared table=%v, data=%s", ok, m.Modules["tasks"])
+			}
+		}
+	}
+}

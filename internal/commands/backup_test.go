@@ -164,3 +164,49 @@ func TestBackupRejectsBadAgentName(t *testing.T) {
 		t.Fatal("expected an error for an invalid agent name")
 	}
 }
+
+type changedBackupSource struct {
+	*fakeModuleData
+	change func()
+}
+
+func (f changedBackupSource) Export(name string) (map[string]json.RawMessage, error) {
+	f.change()
+	return f.fakeModuleData.Export(name)
+}
+
+func TestBackupRemovesMixedArchive(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "bot", ImageRef: "img:1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.Modules = changedBackupSource{&fakeModuleData{}, func() {
+		if _, err := c.Store.DB.Exec("UPDATE agents SET goal_config_revision=goal_config_revision+1 WHERE name='bot'"); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	out := filepath.Join(t.TempDir(), "mixed.tar.gz")
+	_, err := h(t, "backup")(c, registry.Params{"target": "bot", "output": out})
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "backup_failed" {
+		t.Errorf("backup error: %v", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("partial archive left behind: %v", err)
+	}
+}
+
+func TestBackupMissingSource(t *testing.T) {
+	t.Parallel()
+	c, _, _ := ctxWithStore(t)
+	out := filepath.Join(t.TempDir(), "missing.tar.gz")
+	_, err := h(t, "backup")(c, registry.Params{"target": "missing", "output": out})
+	var ue api.UserError
+	if !errors.As(err, &ue) || ue.Code != "backup_failed" {
+		t.Errorf("missing agent: %v", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("partial archive left behind: %v", err)
+	}
+}

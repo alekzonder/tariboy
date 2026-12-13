@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,12 @@ func (d *moduleData) Export(agent string) (map[string]json.RawMessage, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("module %s: %s: %w", m.Name, modproto.HookAgentExport, err)
+		}
+		if slices.Contains(m.Manifest.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) {
+			data := bytes.TrimSpace(resp.Data)
+			if len(data) == 0 || string(data) == "null" {
+				return nil, fmt.Errorf("module %s: %s: missing Goal data", m.Name, modproto.HookAgentExport)
+			}
 		}
 		if len(resp.Data) > 0 && string(resp.Data) != "null" {
 			out[m.Name] = resp.Data

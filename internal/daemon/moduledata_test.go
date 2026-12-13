@@ -313,3 +313,20 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleDataGoalExportRequiresData(t *testing.T) {
+	t.Parallel()
+	m := moduleInfo("goals", true, true, modproto.HookAgentExport)
+	m.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	host := &fakeModuleHost{modules: []plugins.ModuleInfo{m}, answers: map[string]json.RawMessage{}}
+	for _, data := range []string{"", "null", " null "} {
+		host.answers[m.Name] = json.RawMessage(data)
+		if _, err := newModuleData(host).Export("bot"); err == nil || !strings.Contains(err.Error(), m.Name) {
+			t.Errorf("missing Goal export %q: %v", data, err)
+		}
+	}
+	host.answers[m.Name] = json.RawMessage(`{}`)
+	if got, err := newModuleData(host).Export("bot"); err != nil || string(got[m.Name]) != "{}" {
+		t.Fatalf("explicit absence: %s, %v", got[m.Name], err)
+	}
+}

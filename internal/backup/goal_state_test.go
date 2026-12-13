@@ -227,12 +227,17 @@ func TestIncarnationArchiveSchemaCompatibility(t *testing.T) {
 		INSERT INTO task_agent_goals(agent,current_task_key) VALUES ('old','TASK-old')`); err != nil {
 		t.Fatal(err)
 	}
-	arc.Reset()
-	prior, err := Build(&arc, old, t.TempDir(), "old", Options{}, clk)
-	if err != nil || prior.SchemaVersion >= man.SchemaVersion || prior.FormatVersion != man.FormatVersion {
-		t.Fatalf("old manifest = %+v, %v, new = %+v", prior, err, man)
+	// Construct the pre-identity fixture directly. Build requires a current source.
+	version, err := old.SchemaVersion()
+	if err != nil || version >= man.SchemaVersion {
+		t.Fatalf("prior schema = %d, %v", version, err)
 	}
-	if _, err := Restore(bytes.NewReader(arc.Bytes()), current, dir, RestoreOptions{}); err != nil {
+	tables, err := dumpTables(old.DB, "old", Options{}, backupTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior := Meta{Manifest: Manifest{FormatVersion: man.FormatVersion, SchemaVersion: version, Agent: "old", CreatedAt: store.FormatTime(clk())}, Tables: tables}
+	if _, err := Restore(bytes.NewReader(archiveWith(t, prior, nil)), current, dir, RestoreOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readLocalIdentity(t, current, "old"); got.after != 1 || got.id == "" {
