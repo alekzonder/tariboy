@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr762b-private-pool-references.md`](2026-12-13-tasks-module-pr762b-private-pool-references.md).
+> [`2026-12-13-tasks-module-pr763a-goal-continuity.md`](2026-12-13-tasks-module-pr763a-goal-continuity.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -44,7 +44,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.5.3 is merged as [#397](https://github.com/alekzonder/tariboy/pull/397).
 - Tasks PR 7.6.1 is merged as [#398](https://github.com/alekzonder/tariboy/pull/398).
 - Tasks PR 7.6.2a is merged as [#399](https://github.com/alekzonder/tariboy/pull/399).
-- The PR 7.6.2b base is `96edee2f`, with 0 family imports, 1 core import and
+- Tasks PR 7.6.2b is merged as [#400](https://github.com/alekzonder/tariboy/pull/400).
+- The PR 7.6.3a base is `2ad9d195`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -349,7 +350,7 @@ Design and test each part against the preceding merge before moving on.
      count of 97. A fresh #398 database at 96 rejects new agent archives.
      Keep a pre-upgrade snapshot for schema rollback.
 
-   - **PR 7.6.2b** rehearses the [private pool protocol](2026-12-13-tasks-module-pr762b-private-pool-references.md)
+   - **PR 7.6.2b** merged as #400. It rehearses the [private pool protocol](2026-12-13-tasks-module-pr762b-private-pool-references.md)
      in two isolated databases. Under the SDK lock, verify the pair and
      import identities before confirming the handover. On admission,
      reconcile live memberships and references at a confirmed version.
@@ -359,6 +360,10 @@ Design and test each part against the preceding merge before moving on.
      replacement. Embedded Tasks retains the shared foreign key and its
      teardown race. Roll back by stopping the daemon and starting PR
      7.6.2a (#399) on the unchanged shared database.
+
+   - Follow the [PR 7.6.3a plan](2026-12-13-tasks-module-pr763a-goal-continuity.md) and
+     [design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md) for
+     overflow-safe Goal delivery timing.
 
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
