@@ -1606,6 +1606,7 @@ func TestRecordAdoptedPreservesPersistedTimeoutAndHardWatchdogReason(t *testing.
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
+	owner := persistedAgent(t, as, ag.Name).ModuleView().Incarnation
 	id := "smoke-adopted-hard"
 	if err := as.CreateIteration(agent.Iteration{ID: id, Agent: ag.Name, Status: "running"}); err != nil {
 		t.Fatal(err)
@@ -1617,7 +1618,7 @@ func TestRecordAdoptedPreservesPersistedTimeoutAndHardWatchdogReason(t *testing.
 	if err := l.EnsureIteration(id); err != nil {
 		t.Fatal(err)
 	}
-	m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: id}, shim.IterationResult{ExitCode: 143, TerminationReason: "hard_timeout"})
+	m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: id}, owner, shim.IterationResult{ExitCode: 143, TerminationReason: "hard_timeout"})
 	it, err := as.GetIteration(ag.Name, id)
 	if err != nil {
 		t.Fatal(err)
@@ -1634,6 +1635,7 @@ func TestRecordAdoptedReportsTheCompletionWithTheFinalStatus(t *testing.T) {
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
+	owner := persistedAgent(t, as, ag.Name).ModuleView().Incarnation
 	id := "smoke-adopted-goal"
 	if err := as.CreateIteration(agent.Iteration{ID: id, Agent: ag.Name, Status: "running"}); err != nil {
 		t.Fatal(err)
@@ -1643,7 +1645,7 @@ func TestRecordAdoptedReportsTheCompletionWithTheFinalStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: id}, shim.IterationResult{ExitCode: 0})
+	m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: id}, owner, shim.IterationResult{ExitCode: 0})
 
 	if got := finishedStatuses(t, s, id); got != "no_i_am_done" {
 		t.Fatalf("iteration.finished = %q, want one no_i_am_done", got)
@@ -1675,6 +1677,7 @@ func TestAdoptionRevokesIterationProxyLease(t *testing.T) {
 			if err := as.Create(ag); err != nil {
 				t.Fatal(err)
 			}
+			owner := persistedAgent(t, as, ag.Name).ModuleView().Incarnation
 			id := "smoke-adopted"
 			if err := as.CreateIteration(agent.Iteration{
 				ID: id, Agent: ag.Name, Trigger: "manual", Status: "running",
@@ -1687,9 +1690,9 @@ func TestAdoptionRevokesIterationProxyLease(t *testing.T) {
 			}
 			live := agentdir.LiveIteration{Agent: ag.Name, ID: id}
 			if stale {
-				m.recordStaleAdoption(l, live)
+				m.recordStaleAdoption(l, live, owner)
 			} else {
-				m.recordAdopted(l, live, shim.IterationResult{ExitCode: 0})
+				m.recordAdopted(l, live, owner, shim.IterationResult{ExitCode: 0})
 			}
 			if len(proxy.revokedIterations) != 1 || proxy.revokedIterations[0] != id {
 				t.Fatalf("revoked iterations = %v, want [%s]", proxy.revokedIterations, id)
@@ -3362,6 +3365,7 @@ func TestRecordAdoptedStoresKillAfterDoneAsExitZero(t *testing.T) {
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
+	owner := persistedAgent(t, as, ag.Name).ModuleView().Incarnation
 	for _, tc := range []struct {
 		id   string
 		done bool
@@ -3385,7 +3389,7 @@ func TestRecordAdoptedStoresKillAfterDoneAsExitZero(t *testing.T) {
 		if err := l.EnsureIteration(tc.id); err != nil {
 			t.Fatal(err)
 		}
-		m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: tc.id}, shim.IterationResult{ExitCode: tc.code})
+		m.recordAdopted(l, agentdir.LiveIteration{Agent: ag.Name, ID: tc.id}, owner, shim.IterationResult{ExitCode: tc.code})
 		it, err := as.GetIteration(ag.Name, tc.id)
 		if err != nil {
 			t.Fatal(err)

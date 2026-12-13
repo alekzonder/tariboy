@@ -500,9 +500,15 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	}
 	// Map each agent to the adoption(s) that must finish before its engine may
 	// start. A single agent normally owns at most one live iteration.
+	owners := make(map[string]string, len(agents))
+	for _, a := range agents {
+		owners[a.Name] = a.ModuleView().Incarnation
+	}
 	adopting := map[string][]<-chan struct{}{}
 	for _, li := range live {
-		adopting[li.Agent] = append(adopting[li.Agent], m.adopt(cctx, li))
+		if owner := owners[li.Agent]; owner != "" {
+			adopting[li.Agent] = append(adopting[li.Agent], m.adopt(cctx, li, owner))
+		}
 	}
 	// An unfinished iteration keeps running across the restart, and its harness
 	// reaches the daemon ONLY through the per-agent tools socket — including
@@ -519,7 +525,7 @@ func (m *Manager) StartAll(ctx context.Context) error {
 			continue
 		}
 		if dones, ok := adopting[a.Name]; ok {
-			m.startAfter(cctx, a.Name, dones)
+			m.startAfter(cctx, a.Name, owners[a.Name], dones)
 			continue
 		}
 		if !a.Enabled {
@@ -589,7 +595,7 @@ func (m *Manager) currentIterationID(name string) string {
 // startAfter starts an agent's engine only once every pending adoption for it
 // has finished (or the manager is shutting down), serializing reattach so a
 // freshly started engine does not race the adopted iteration's shim.
-func (m *Manager) startAfter(ctx context.Context, name string, dones []<-chan struct{}) {
+func (m *Manager) startAfter(ctx context.Context, name, incarnation string, dones []<-chan struct{}) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -605,7 +611,7 @@ func (m *Manager) startAfter(ctx context.Context, name string, dones []<-chan st
 			m.cfg.Log.Error("reattach load agent", "agent", name, "err", err)
 			return
 		}
-		if !ag.Enabled {
+		if !ag.Enabled || ag.ModuleView().Incarnation != incarnation {
 			return
 		}
 		if err := m.startAgent(ag); err != nil {
@@ -654,7 +660,7 @@ func (m *Manager) acquireRestartLaunch(name string) (func(), bool) {
 // SIGKILLed shim leaves a stale shim.sock), the iteration is classified
 // terminally as harness_error and the stale socket is removed. The returned
 // channel is closed once adoption finishes.
-func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration) <-chan struct{} {
+func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration, incarnation string) <-chan struct{} {
 	done := make(chan struct{})
 	m.runtimes.beginAdoption(li)
 	m.wg.Add(1)
@@ -676,9 +682,9 @@ func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration) <-chan s
 		case err != nil:
 			// Shutdown: the iteration stays running for the next daemon.
 		case res.stale:
-			m.recordStaleAdoption(l, li)
+			m.recordStaleAdoption(l, li, incarnation)
 		default:
-			m.recordAdopted(l, li, res.result)
+			m.recordAdopted(l, li, incarnation, res.result)
 		}
 	}()
 	return done
@@ -690,7 +696,7 @@ func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration) <-chan s
 // concrete store.
 type iterationStore interface {
 	GetIteration(agentName, id string) (agent.Iteration, error)
-	FinalizeRunningIteration(it agent.Iteration, end agent.IterationEnd) (bool, error)
+	FinalizeRunningIteration(it agent.Iteration, end agent.IterationEnd, incarnation string) (bool, error)
 }
 
 // iterations returns the store used for terminal-status finalization.
@@ -727,7 +733,7 @@ var errIterationLookup = errors.New("read iteration")
 // that path may already belong to the agent's next iteration.
 func (m *Manager) finalizeIteration(
 	l agentdir.Layout,
-	agentName, id string,
+	agentName, id, incarnation string,
 	apply func(*agent.Iteration),
 ) (committed, terminalBeforeCleanup bool, err error) {
 	it, err := m.iterations().GetIteration(agentName, id)
@@ -739,7 +745,7 @@ func (m *Manager) finalizeIteration(
 	}
 	apply(&it)
 	logCleanup(m.cfg.Log, "remove shim.sock before terminal status", os.Remove(l.ShimSock()), "agent", agentName, "id", id)
-	committed, err = m.iterations().FinalizeRunningIteration(it, m.iterationEnd(agentName, id))
+	committed, err = m.iterations().FinalizeRunningIteration(it, m.iterationEnd(agentName, id), incarnation)
 	if err != nil {
 		// Roll the marker back so adoption can retry this iteration. A plain
 		// file is enough: ListLive only stats the path, adoption's probe of a
@@ -766,9 +772,9 @@ func (m *Manager) terminalHarnessError(it *agent.Iteration) {
 }
 
 // recordAdopted persists a completed adopted iteration from its result.json.
-func (m *Manager) recordAdopted(l agentdir.Layout, li agentdir.LiveIteration, res shim.IterationResult) {
+func (m *Manager) recordAdopted(l agentdir.Layout, li agentdir.LiveIteration, incarnation string, res shim.IterationResult) {
 	var status agent.IterationStatus
-	committed, _, err := m.finalizeIteration(l, li.Agent, li.ID, func(it *agent.Iteration) {
+	committed, _, err := m.finalizeIteration(l, li.Agent, li.ID, incarnation, func(it *agent.Iteration) {
 		it.Status = Classify(res.ExitCode, it.DoneFlag, it.TimeoutTriggeredAt != nil, res.TerminationReason == "hard_timeout")
 		ec, cpu, mem := recordedExitCode(m.cfg.Log, it.Status, res.ExitCode, li.Agent, li.ID), res.CPUMs, res.MemPeakKB
 		it.EndedAt = store.FormatTime(m.cfg.Clock())
@@ -792,8 +798,8 @@ func (m *Manager) recordAdopted(l agentdir.Layout, li agentdir.LiveIteration, re
 // recordStaleAdoption terminally classifies an iteration whose shim vanished
 // without ever writing result.json (harness_error, exit_code=-1) and removes the
 // stale shim.sock so reattach cannot spin on it forever.
-func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIteration) {
-	committed, terminalBeforeCleanup, err := m.finalizeIteration(l, li.Agent, li.ID, m.terminalHarnessError)
+func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIteration, incarnation string) {
+	committed, terminalBeforeCleanup, err := m.finalizeIteration(l, li.Agent, li.ID, incarnation, m.terminalHarnessError)
 	switch {
 	case err == nil && terminalBeforeCleanup:
 		// Already terminal, yet ListLive still offered this iteration — so the
@@ -1277,7 +1283,7 @@ func (m *Manager) recoverStaleKill(name, id string, rt *runtime, l agentdir.Layo
 	// state everywhere: status still "running" and the shim.sock marker on disk
 	// for a later adoption to retry. Before, this path alone kept the socket by
 	// never reaching the removal, while the adoption paths dropped it.
-	committed, terminalBeforeCleanup, err := m.finalizeIteration(l, name, id, m.terminalHarnessError)
+	committed, terminalBeforeCleanup, err := m.finalizeIteration(l, name, id, rt.engine.incarnation, m.terminalHarnessError)
 	switch {
 	case errors.Is(err, errIterationLookup):
 		return fmt.Errorf("kill shim for %q: %w", name, rpcErr)

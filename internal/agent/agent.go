@@ -975,16 +975,37 @@ func (s *Store) NextIterationID(agentName string, now time.Time) (string, error)
 	return fmt.Sprintf("%s%d", prefix, n+1), nil
 }
 
-// CreateIteration inserts an iteration row. A row created already terminal
-// (a manual run that collided with a live session) ends the iteration at
-// once, so it writes iteration.finished, without a focus, in the same
-// transaction.
+// CreateIteration inserts test fixtures without a live agent.
 func (s *Store) CreateIteration(it Iteration) error {
+	return s.createIteration(it, nil)
+}
+
+// CreateOwnedIteration inserts a row only for the agent that began the launch.
+// A manual session collision starts terminal, so its iteration.finished event
+// commits with the insert.
+func (s *Store) CreateOwnedIteration(it Iteration, incarnation string) error {
+	if incarnation == "" {
+		return store.ErrAgentChanged
+	}
+	return s.createIteration(it, &incarnation)
+}
+
+func (s *Store) createIteration(it Iteration, incarnation *string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if incarnation != nil {
+		var owned bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM agent_identities
+			WHERE name = ? AND incarnation = ?)`, it.Agent, *incarnation).Scan(&owned); err != nil {
+			return err
+		}
+		if !owned {
+			return store.ErrAgentChanged
+		}
+	}
 	// productive is intentionally omitted: it relies on the column DEFAULT 1, so a
 	// fresh iteration (and one that ends no_i_am_done) stays productive until an
 	// explicit `i-am-done --idle` flips it via SetIterationDone.
@@ -1171,7 +1192,7 @@ func (s *Store) MarkIterationTimeoutTriggered(agentName, id, expectedDeadline, a
 // Tests only: no production code calls it. It writes no event, so a terminal
 // status written here reaches no reader of iteration.finished; production
 // ends an iteration through FinalizeRunningIteration, or creates it terminal
-// with CreateIteration, which write the event in the same transaction.
+// with CreateOwnedIteration. Both write the event in the same transaction.
 func (s *Store) UpdateIteration(it Iteration) error {
 	res, err := s.db.Exec(`UPDATE iterations SET status=?, ended_at=?, exit_code=?,
 		cpu_ms=?, mem_peak_kb=? WHERE id=?`,
@@ -1184,17 +1205,22 @@ func (s *Store) UpdateIteration(it Iteration) error {
 
 // FinalizeRunningIteration atomically changes one running iteration to the
 // supplied terminal result. It reports false without changing the row when
-// another terminal writer has already won. The terminal write and its
-// iteration.finished event, which carries end, commit in one transaction.
-func (s *Store) FinalizeRunningIteration(it Iteration, end IterationEnd) (bool, error) {
+// the agent was replaced or removed, or another writer already won.
+// The terminal write and its iteration.finished event, which carries end,
+// commit in one transaction.
+func (s *Store) FinalizeRunningIteration(it Iteration, end IterationEnd, incarnation string) (bool, error) {
+	if incarnation == "" {
+		return false, nil
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`UPDATE iterations SET status=?, ended_at=?, exit_code=?,
-		cpu_ms=?, mem_peak_kb=? WHERE id=? AND agent=? AND status='running'`,
-		it.Status, it.EndedAt, it.ExitCode, it.CPUMs, it.MemPeakKB, it.ID, it.Agent)
+		cpu_ms=?, mem_peak_kb=? WHERE id=? AND agent=? AND status='running'
+		AND EXISTS (SELECT 1 FROM agent_identities i WHERE i.name = iterations.agent AND i.incarnation = ?)`,
+		it.Status, it.EndedAt, it.ExitCode, it.CPUMs, it.MemPeakKB, it.ID, it.Agent, incarnation)
 	if err != nil {
 		return false, err
 	}

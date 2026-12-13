@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -21,23 +22,28 @@ func eventsOfType(t *testing.T, st *store.Store, typ string) []loggedEvent {
 }
 
 // runningIteration creates the agent alice and one running iteration of it.
-func runningIteration(t *testing.T, s *Store) Iteration {
+func runningIteration(t *testing.T, s *Store) (Iteration, string) {
 	t.Helper()
 	if err := s.Create(Agent{Name: "alice", ImageRef: "i:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	it := Iteration{ID: "alice-1", Agent: "alice", Trigger: "interval", Status: IterationRunning,
-		StartedAt: "2026-12-08T09:00:00.000Z"}
-	if err := s.CreateIteration(it); err != nil {
+	ag, err := s.Get("alice")
+	if err != nil {
 		t.Fatal(err)
 	}
-	return it
+	owner := ag.ModuleView().Incarnation
+	it := Iteration{ID: "alice-1", Agent: "alice", Trigger: "interval", Status: IterationRunning,
+		StartedAt: "2026-12-08T09:00:00.000Z"}
+	if err := s.CreateOwnedIteration(it, owner); err != nil {
+		t.Fatal(err)
+	}
+	return it, owner
 }
 
 func TestFinalizeRunningIterationWritesIterationEventOnce(t *testing.T) {
 	t.Parallel()
 	s, st, calls := eventStore(t)
-	it := runningIteration(t, s)
+	it, owner := runningIteration(t, s)
 	if n := len(eventsOfType(t, st, modproto.EventIterationFinished)); n != 0 {
 		t.Fatalf("a running row wrote %d iteration.finished events", n)
 	}
@@ -45,7 +51,7 @@ func TestFinalizeRunningIterationWritesIterationEventOnce(t *testing.T) {
 	prepared := time.Date(2026, time.December, 8, 9, 0, 1, 123456789, time.UTC)
 	it.Status = IterationDone
 	it.EndedAt = "2026-12-08T09:05:00.000Z"
-	committed, err := s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1", PreparedAt: prepared})
+	committed, err := s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1", PreparedAt: prepared}, owner)
 	if err != nil || !committed {
 		t.Fatalf("FinalizeRunningIteration = %v, %v; want committed", committed, err)
 	}
@@ -73,7 +79,7 @@ func TestFinalizeRunningIterationWritesIterationEventOnce(t *testing.T) {
 	}
 
 	it.Status = IterationKilled
-	committed, err = s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1"})
+	committed, err = s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1"}, owner)
 	if err != nil || committed {
 		t.Fatalf("second FinalizeRunningIteration = %v, %v; want not committed", committed, err)
 	}
@@ -85,10 +91,10 @@ func TestFinalizeRunningIterationWritesIterationEventOnce(t *testing.T) {
 func TestIterationEventWithoutPreparationHasNoPreparedAt(t *testing.T) {
 	t.Parallel()
 	s, st, _ := eventStore(t)
-	it := runningIteration(t, s)
+	it, owner := runningIteration(t, s)
 	it.Status = IterationHarnessError
 	it.EndedAt = "2026-12-08T09:05:00.000Z"
-	if _, err := s.FinalizeRunningIteration(it, IterationEnd{}); err != nil {
+	if _, err := s.FinalizeRunningIteration(it, IterationEnd{}, owner); err != nil {
 		t.Fatal(err)
 	}
 	ev := eventsOfType(t, st, modproto.EventIterationFinished)
@@ -103,7 +109,7 @@ func TestIterationEventWithoutPreparationHasNoPreparedAt(t *testing.T) {
 func TestIterationEventFailureKeepsTheRowRunning(t *testing.T) {
 	t.Parallel()
 	s, st, calls := eventStore(t)
-	it := runningIteration(t, s)
+	it, owner := runningIteration(t, s)
 	if _, err := st.DB.Exec(`CREATE TRIGGER refuse_events BEFORE INSERT ON module_events
 		BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
@@ -111,7 +117,7 @@ func TestIterationEventFailureKeepsTheRowRunning(t *testing.T) {
 	before := *calls
 	it.Status = IterationDone
 	it.EndedAt = "2026-12-08T09:05:00.000Z"
-	if committed, err := s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1"}); err == nil || committed {
+	if committed, err := s.FinalizeRunningIteration(it, IterationEnd{FocusKey: "DEV-1"}, owner); err == nil || committed {
 		t.Fatalf("FinalizeRunningIteration = %v, %v; want an error", committed, err)
 	}
 	row, err := s.GetIteration("alice", "alice-1")
@@ -121,6 +127,13 @@ func TestIterationEventFailureKeepsTheRowRunning(t *testing.T) {
 	if row.Status != IterationRunning || row.EndedAt != "" {
 		t.Fatalf("row = %s ended %q; want still running", row.Status, row.EndedAt)
 	}
+	failed := Iteration{ID: "alice-2", Agent: it.Agent, Trigger: "manual", Status: IterationFailed}
+	if err := s.CreateOwnedIteration(failed, owner); err == nil {
+		t.Fatal("terminal insert succeeded after event failure")
+	}
+	if _, err := s.GetIteration(it.Agent, failed.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("terminal insert was not rolled back: %v", err)
+	}
 	if *calls != before {
 		t.Fatalf("hook called after a failed terminal write")
 	}
@@ -129,14 +142,14 @@ func TestIterationEventFailureKeepsTheRowRunning(t *testing.T) {
 func TestCreateIterationEventOnlyForATerminalRow(t *testing.T) {
 	t.Parallel()
 	s, st, calls := eventStore(t)
-	runningIteration(t, s)
+	_, owner := runningIteration(t, s)
 	if n := len(eventsOfType(t, st, modproto.EventIterationFinished)); n != 0 {
 		t.Fatalf("a running row wrote %d events", n)
 	}
 	before := *calls
 	failed := Iteration{ID: "alice-2", Agent: "alice", Trigger: "manual", Status: IterationFailed,
 		StartedAt: "2026-12-08T09:06:00.000Z", EndedAt: "2026-12-08T09:06:00.000Z"}
-	if err := s.CreateIteration(failed); err != nil {
+	if err := s.CreateOwnedIteration(failed, owner); err != nil {
 		t.Fatal(err)
 	}
 	ev := eventsOfType(t, st, modproto.EventIterationFinished)
@@ -168,5 +181,44 @@ func TestAppendChangedWritesAgentChanged(t *testing.T) {
 	}
 	if *calls != 1 {
 		t.Fatalf("hook calls = %d, want 1", *calls)
+	}
+}
+
+func TestIterationOwnerRemovedOrRecreated(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"removed", "recreated", "empty"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			s, st, calls := eventStore(t)
+			it, owner := runningIteration(t, s)
+			if state == "empty" {
+				owner = ""
+			} else if err := s.Remove(it.Agent); err != nil {
+				t.Fatal(err)
+			}
+			if state == "recreated" {
+				if err := s.Create(Agent{Name: it.Agent, ImageRef: "i:latest"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := *calls
+			failed := Iteration{ID: "alice-2", Agent: it.Agent, Trigger: "manual", Status: IterationFailed}
+			if err := s.CreateOwnedIteration(failed, owner); !errors.Is(err, store.ErrAgentChanged) {
+				t.Errorf("stale insert = %v, want ErrAgentChanged", err)
+			}
+			if _, err := s.GetIteration(it.Agent, failed.ID); !errors.Is(err, ErrNotFound) {
+				t.Errorf("stale insert lookup = %v, want ErrNotFound", err)
+			}
+			it.Status, it.EndedAt = IterationDone, "2026-12-08T09:05:00.000Z"
+			if committed, err := s.FinalizeRunningIteration(it, IterationEnd{}, owner); err != nil || committed {
+				t.Errorf("stale finalize = %v, %v", committed, err)
+			}
+			if row, err := s.GetIteration(it.Agent, it.ID); err != nil || row.Status != IterationRunning {
+				t.Errorf("retained iteration = %+v, %v", row, err)
+			}
+			if n := len(eventsOfType(t, st, modproto.EventIterationFinished)); n != 0 || *calls != before {
+				t.Fatalf("stale writer emitted %d events and %d wakes", n, *calls-before)
+			}
+		})
 	}
 }

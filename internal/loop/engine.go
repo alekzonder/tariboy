@@ -98,6 +98,9 @@ func (r *realTimer) Stop()               { r.t.Stop() }
 func newRealTimer(d time.Duration) loopTimer { return &realTimer{t: time.NewTimer(d)} }
 
 type Engine struct {
+	// Settings reloads never transfer this engine to a replacement agent.
+	incarnation string
+
 	ag       agent.Agent
 	store    *agent.Store
 	runner   IterationRunner
@@ -139,7 +142,8 @@ func (e *Engine) SetBeforeLaunch(fn func(*agent.Agent) (activatedImage, error)) 
 func NewEngine(ag agent.Agent, st *agent.Store, runner IterationRunner, log *slog.Logger,
 	clock func() time.Time) *Engine {
 	return &Engine{
-		ag: ag, store: st, runner: runner, log: log, clock: clock, newTimer: newRealTimer,
+		incarnation: ag.ModuleView().Incarnation,
+		ag:          ag, store: st, runner: runner, log: log, clock: clock, newTimer: newRealTimer,
 		manualCh: make(chan manualReq, 8),
 		events:   make(chan WakeKind, 16),
 		msgWake:  newMessageWake(),
@@ -574,7 +578,7 @@ func (e *Engine) failManualCollision(trigger Trigger, guard *launchGuard) TickRe
 		ID: id, Agent: e.ag.Name, Trigger: string(trigger), Status: agent.IterationFailed,
 		StartedAt: ts, EndedAt: ts,
 	}
-	if err := e.store.CreateIteration(it); err != nil {
+	if err := e.store.CreateOwnedIteration(it, e.incarnation); err != nil {
 		e.log.Error("create iteration", "agent", e.ag.Name, "err", err)
 		return TickError
 	}
@@ -626,7 +630,7 @@ func (e *Engine) prepareLaunch(trigger Trigger, guard *launchGuard) (launch, Tic
 		StartedAt: store.FormatTime(now), ImageRef: e.ag.ImageRef,
 		ImageVersion: activated.ImageVersion, ImageDigest: e.ag.ImageDigest, PromptTemplateSHA256: activated.PromptTemplateSHA256,
 	}
-	if err := e.store.CreateIteration(it); err != nil {
+	if err := e.store.CreateOwnedIteration(it, e.incarnation); err != nil {
 		e.log.Error("create iteration", "agent", e.ag.Name, "err", err)
 		return launch{}, TickError, false
 	}
@@ -714,7 +718,7 @@ func (e *Engine) finishHarnessError(id string, trigger Trigger, end string, runE
 	}
 	current.Status = agent.IterationHarnessError
 	current.EndedAt = end
-	committed, err := e.store.FinalizeRunningIteration(current, e.endOf(id))
+	committed, err := e.store.FinalizeRunningIteration(current, e.endOf(id), e.incarnation)
 	if err != nil {
 		e.log.Error("update iteration", "agent", e.ag.Name, "id", id, "err", err)
 		return
@@ -743,7 +747,7 @@ func (e *Engine) finishOutcome(it agent.Iteration, trigger Trigger, end string, 
 	it.ExitCode = &ec
 	it.CPUMs = &cpu
 	it.MemPeakKB = &mem
-	terminalPersisted, err := e.store.FinalizeRunningIteration(it, e.endOf(id))
+	terminalPersisted, err := e.store.FinalizeRunningIteration(it, e.endOf(id), e.incarnation)
 	if err != nil {
 		e.log.Error("update iteration", "agent", e.ag.Name, "id", id, "err", err)
 		return TickSkipped

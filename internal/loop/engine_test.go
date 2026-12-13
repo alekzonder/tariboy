@@ -42,6 +42,15 @@ func min(a, b int) int {
 	return b
 }
 
+func persistedAgent(t *testing.T, as *agent.Store, name string) agent.Agent {
+	t.Helper()
+	ag, err := as.Get(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ag
+}
+
 func newEngine(t *testing.T, ag agent.Agent, r IterationRunner) (*Engine, *agent.Store) {
 	t.Helper()
 	s := storetest.Open(t)
@@ -50,6 +59,7 @@ func newEngine(t *testing.T, ag agent.Agent, r IterationRunner) (*Engine, *agent
 		t.Fatal(err)
 	}
 	clk := func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }
+	ag = persistedAgent(t, as, ag.Name)
 	e := NewEngine(ag, as, r, slog.New(slog.NewTextHandler(io.Discard, nil)), clk)
 	return e, as
 }
@@ -469,6 +479,7 @@ func TestRunOnceRejectedTerminalStatusHasNoOutcomeSideEffects(t *testing.T) {
 	}
 	r := &fakeRunner{outcomes: []Outcome{{Status: "harness_error", DoneFlag: true}}}
 	clk := func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }
+	ag = persistedAgent(t, as, ag.Name)
 	ag.OnError = "stop"
 	e := NewEngine(ag, as, r, slog.New(slog.NewTextHandler(io.Discard, nil)), clk)
 	var phases, audits []string
@@ -1538,6 +1549,65 @@ func TestRunOnceRecordsHarnessErrorReason(t *testing.T) {
 			e.runOnce(context.Background(), "manual", "")
 			if finished == nil || finished["status"] != "harness_error" || asStr(finished["error"]) == "" {
 				t.Fatalf("iteration_finished = %v, want harness_error with a reason", finished)
+			}
+		})
+	}
+}
+
+func TestIterationOwnerCannotLaunchAfterReplacement(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"normal", "manual collision"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ag := baseAgent()
+			r := &blockingRunner{}
+			r.outcomes = []Outcome{{Status: agent.IterationDone}}
+			var runner IterationRunner = &r.fakeRunner
+			if path == "manual collision" {
+				ag.Interactive = true
+				runner = r
+			}
+			e, as := newEngine(t, ag, runner)
+			completions := 0
+			e.SetIterationCompleted(func(string, string) { completions++ })
+			waiting, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(done)
+				e.runOnceGuarded(t.Context(), TriggerManual, "", func() (func(), bool) {
+					close(waiting)
+					select {
+					case <-resume:
+						// A settings refresh cannot transfer ownership.
+						e.reload()
+						return func() {}, true
+					case <-t.Context().Done():
+						return nil, false
+					}
+				})
+			}()
+			select {
+			case <-waiting:
+			case <-time.After(3 * time.Second):
+				t.Fatal("launch did not reach the gate")
+			}
+			if err := as.Remove(ag.Name); err != nil {
+				t.Fatal(err)
+			}
+			if err := as.Create(ag); err != nil {
+				t.Fatal(err)
+			}
+			wakes := 0
+			as.SetEventHook(func() { wakes++ })
+			close(resume)
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("launch did not finish")
+			}
+			rows, err := as.ListIterations(ag.Name)
+			if err != nil || len(rows) != 0 || r.calls != 0 || completions != 0 || wakes != 0 {
+				t.Fatalf("stale launch: %d rows (%v), %d runner calls, %d completions, %d wakes",
+					len(rows), err, r.calls, completions, wakes)
 			}
 		})
 	}

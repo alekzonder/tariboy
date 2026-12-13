@@ -17,6 +17,7 @@ import (
 // at the moment the status is committed, which is what pins the removal order.
 type stubIterationStore struct {
 	it        agent.Iteration
+	owner     string
 	sockPath  string
 	updateErr error
 	beforeCAS func()
@@ -34,7 +35,7 @@ func (s *stubIterationStore) GetIteration(agentName, id string) (agent.Iteration
 	return s.it, nil
 }
 
-func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration, _ agent.IterationEnd) (bool, error) {
+func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration, _ agent.IterationEnd, owner string) (bool, error) {
 	s.updates++
 	_, err := os.Stat(s.sockPath)
 	s.sockAtCommit = err == nil
@@ -45,7 +46,7 @@ func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration, _ agen
 	if s.updateErr != nil {
 		return false, s.updateErr
 	}
-	if s.it.Status != "running" {
+	if owner != s.owner || s.it.Status != "running" {
 		return false, nil
 	}
 	s.it = it
@@ -57,7 +58,10 @@ func (s *stubIterationStore) FinalizeRunningIteration(it agent.Iteration, _ agen
 // layout with a shim socket marker on disk for one running iteration.
 func finalizeFixture(t *testing.T, updateErr error) (*Manager, *stubIterationStore, agentdir.Layout, agentdir.LiveIteration) {
 	t.Helper()
-	m, _, agentsDir, _ := newManager(t, &fakeRunner{})
+	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+	if err := as.Create(agent.Agent{Name: "smoke", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
 	l := agentdir.New(agentsDir, "smoke")
 	if err := os.MkdirAll(filepath.Dir(l.ShimSock()), 0o755); err != nil {
 		t.Fatal(err)
@@ -67,6 +71,7 @@ func finalizeFixture(t *testing.T, updateErr error) (*Manager, *stubIterationSto
 	}
 	st := &stubIterationStore{
 		it:        agent.Iteration{ID: "it-1", Agent: "smoke", Status: "running"},
+		owner:     persistedAgent(t, as, "smoke").ModuleView().Incarnation,
 		sockPath:  l.ShimSock(),
 		updateErr: updateErr,
 	}
@@ -75,25 +80,29 @@ func finalizeFixture(t *testing.T, updateErr error) (*Manager, *stubIterationSto
 	return m, st, l, li
 }
 
+func staleKillTarget(owner string) *runtime {
+	// This runtime is separate from the registered one, so recovery skips
+	// the abort branch that would require a running engine.
+	return &runtime{engine: &Engine{incarnation: owner}}
+}
+
 // finalizePaths are the three call sites that must behave identically: they
 // close the same window (socket gone before a committed terminal status) and
 // keep the same fallback (socket kept when the commit fails).
 var finalizePaths = []struct {
 	name string
-	run  func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration) error
+	run  func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration, owner string) error
 }{
-	{"recordAdopted", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration) error {
-		m.recordAdopted(l, li, shim.IterationResult{ExitCode: 0})
+	{"recordAdopted", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration, owner string) error {
+		m.recordAdopted(l, li, owner, shim.IterationResult{ExitCode: 0})
 		return nil
 	}},
-	{"recordStaleAdoption", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration) error {
-		m.recordStaleAdoption(l, li)
+	{"recordStaleAdoption", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration, owner string) error {
+		m.recordStaleAdoption(l, li, owner)
 		return nil
 	}},
-	{"recoverStaleKill", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration) error {
-		// A non-nil runtime that is not the agent's registered one, so the
-		// abort branch (which needs a live engine) is skipped.
-		return m.recoverStaleKill(li.Agent, li.ID, &runtime{}, l, errors.New("shim unreachable"))
+	{"recoverStaleKill", func(m *Manager, l agentdir.Layout, li agentdir.LiveIteration, owner string) error {
+		return m.recoverStaleKill(li.Agent, li.ID, staleKillTarget(owner), l, errors.New("shim unreachable"))
 	}},
 }
 
@@ -105,7 +114,7 @@ func TestFinalizeIterationRemovesSocketBeforeCommittingTerminalStatus(t *testing
 	for _, p := range finalizePaths {
 		t.Run(p.name, func(t *testing.T) {
 			m, st, l, li := finalizeFixture(t, nil)
-			if err := p.run(m, l, li); err != nil {
+			if err := p.run(m, l, li, st.owner); err != nil {
 				t.Fatalf("%s = %v, want nil", p.name, err)
 			}
 			if st.updates != 1 {
@@ -140,7 +149,7 @@ func TestFinalizeIterationKeepsSocketWhenTerminalStatusIsRejected(t *testing.T) 
 	for _, p := range finalizePaths {
 		t.Run(p.name, func(t *testing.T) {
 			m, st, l, li := finalizeFixture(t, errors.New("store is down"))
-			err := p.run(m, l, li)
+			err := p.run(m, l, li, st.owner)
 			if p.name == "recoverStaleKill" {
 				if err == nil || !errors.Is(err, st.updateErr) {
 					t.Fatalf("%s = %v, want the store error", p.name, err)
@@ -185,7 +194,7 @@ func TestRecoverStaleKillCASLossPreservesSuccessorSocket(t *testing.T) {
 	// terminal write committed (here the engine) makes it forget it.
 	m.noteIterationGoal(li.Agent, li.ID, "K", time.Now())
 
-	if err := m.recoverStaleKill(li.Agent, li.ID, &runtime{}, l, errors.New("shim unreachable")); err != nil {
+	if err := m.recoverStaleKill(li.Agent, li.ID, staleKillTarget(st.owner), l, errors.New("shim unreachable")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(l.ShimSock())
@@ -205,7 +214,7 @@ func TestRecoverStaleKillAlreadyTerminalRemovesStaleSocket(t *testing.T) {
 	m, st, l, li := finalizeFixture(t, nil)
 	st.it.Status = "done"
 
-	if err := m.recoverStaleKill(li.Agent, li.ID, &runtime{}, l, errors.New("shim unreachable")); err != nil {
+	if err := m.recoverStaleKill(li.Agent, li.ID, staleKillTarget(st.owner), l, errors.New("shim unreachable")); err != nil {
 		t.Fatal(err)
 	}
 	if st.updates != 0 {
