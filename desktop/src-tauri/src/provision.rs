@@ -334,7 +334,14 @@ fn activate_restart_with(
     if !previous_version.is_empty() {
         validate_version(previous_version)?;
     }
-    let activation = match activate(remote, operation, version, previous_version, sink.clone()) {
+    let activation = match switch_release(
+        remote,
+        operation,
+        SwitchMode::Activate,
+        version,
+        previous_version,
+        sink.clone(),
+    ) {
         Ok(activation) => activation,
         Err(error) => {
             return rollback_after_update_failure(
@@ -395,9 +402,15 @@ fn activate_restart_with(
     }
 }
 
-fn activate(
+enum SwitchMode {
+    Activate,
+    Rollback,
+}
+
+fn switch_release(
     remote: &dyn Remote,
     operation: &Operation,
+    mode: SwitchMode,
     version: &str,
     expected_previous: &str,
     sink: OutputSink,
@@ -406,7 +419,11 @@ fn activate(
     if !expected_previous.is_empty() {
         validate_version(expected_previous)?;
     }
-    phase(operation, &sink, "activate");
+    let mode = match mode {
+        SwitchMode::Activate => "activate",
+        SwitchMode::Rollback => "rollback",
+    };
+    phase(operation, &sink, mode);
     let token = format!(".stage-{}", uuid::Uuid::new_v4().simple());
     let output = remote.run(
         &[
@@ -415,7 +432,7 @@ fn activate(
             "--".into(),
             version.into(),
             token,
-            "activate".into(),
+            mode.into(),
             expected_previous.into(),
         ],
         include_bytes!("remote-install.sh"),
@@ -469,13 +486,14 @@ fn rollback_after_update_failure(
     sink: OutputSink,
     original: ssh::SshError,
 ) -> std::result::Result<Result, ssh::SshError> {
-    if previous_version.is_empty() {
+    // Only a distinct previous release may use rollback's optional payloads.
+    if previous_version.is_empty() || previous_version == failed_version {
         return Err(original);
     }
-    phase(operation, &sink, "rollback");
-    let activation = activate(
+    let activation = switch_release(
         remote,
         operation,
+        SwitchMode::Rollback,
         previous_version,
         failed_version,
         sink.clone(),
@@ -863,6 +881,7 @@ mod tests {
                 match args.get(5).map(String::as_str) {
                     Some("stage") => "stage_release",
                     Some("activate") => "activate",
+                    Some("rollback") => "rollback",
                     _ => "verify_install",
                 }
             } else if stdin == RESTART_STATUS_SCRIPT {
@@ -893,7 +912,7 @@ mod tests {
                     message: format!("restart {} failed", args[3]),
                 });
             }
-            if kind == "activate" {
+            if matches!(kind, "activate" | "rollback") {
                 let version = args.get(3).cloned().unwrap_or_default();
                 let previous = self
                     .activation_previous
@@ -1098,8 +1117,9 @@ mod tests {
         assert_eq!(error.code, "restart_failed");
         let calls = remote.calls();
         assert!(calls[0].contains("run:activate:sh|-s|--|new|.stage-"));
+        assert!(calls[0].ends_with("|activate|old"));
         assert!(calls[1].contains("run:restart:sh|-s|--|new|9990"));
-        assert!(calls[2].contains("run:activate:sh|-s|--|old|.stage-"));
+        assert!(calls[2].contains("run:rollback:sh|-s|--|old|.stage-"));
         assert!(calls[3].contains("run:restart:sh|-s|--|old|9990"));
     }
 
@@ -1118,6 +1138,18 @@ mod tests {
     }
 
     #[test]
+    fn failed_same_version_activation_does_not_retry_in_rollback_mode() {
+        let (_dir, _bundle, operation, sink) = fixture();
+        let remote = FakeRemote::failing("activate");
+        let error =
+            activate_restart_with(&remote, &operation, "new", "new", 9990, sink).unwrap_err();
+        assert_eq!(error.code, "test_failure");
+        let calls = remote.calls();
+        assert!(calls[0].ends_with("|activate|new"));
+        assert_eq!(calls.len(), 1);
+    }
+
+    #[test]
     fn malformed_post_switch_activation_output_rolls_back_known_previous_version() {
         let (_dir, _bundle, operation, sink) = fixture();
         let remote = FakeRemote {
@@ -1131,7 +1163,7 @@ mod tests {
         assert_eq!(error.code, "remote_activate_invalid");
         let calls = remote.calls();
         assert!(calls[0].contains("run:activate:sh|-s|--|new|.stage-"));
-        assert!(calls[1].contains("run:activate:sh|-s|--|old|.stage-"));
+        assert!(calls[1].contains("run:rollback:sh|-s|--|old|.stage-"));
         assert!(calls[2].contains("run:restart:sh|-s|--|old|9990"));
     }
 
@@ -1237,8 +1269,8 @@ mod tests {
         assert_eq!(error.code, "test_failure");
         let calls = remote.calls();
         assert_eq!(calls[1], "run:probe:sh|-s");
-        assert!(calls[2].contains("run:activate:sh|-s|--|old|.stage-"));
-        assert!(calls[2].ends_with("|activate|new"));
+        assert!(calls[2].contains("run:rollback:sh|-s|--|old|.stage-"));
+        assert!(calls[2].ends_with("|rollback|new"));
         assert_eq!(calls[3], "run:restart:sh|-s|--|old|9990");
     }
 
@@ -1269,7 +1301,7 @@ mod tests {
         assert!(remote
             .calls()
             .iter()
-            .any(|call| call.starts_with("run:activate:sh|-s|--|old|")));
+            .any(|call| call.starts_with("run:rollback:sh|-s|--|old|")));
     }
 
     #[test]
@@ -1419,9 +1451,10 @@ mod tests {
                 root.join("new").join(name)
             );
         }
-        // The scripts module is published beside tariboyd and has no link.
-        assert!(root.join("new").join("tariboy-module-scripts").is_file());
-        assert!(fs::symlink_metadata(bin.join("tariboy-module-scripts")).is_err());
+        for module in ["tariboy-module-scripts", "tariboy-module-tasks"] {
+            assert!(root.join("new").join(module).is_file());
+            assert!(fs::symlink_metadata(bin.join(module)).is_err());
+        }
     }
 
     #[test]
@@ -1431,7 +1464,8 @@ mod tests {
         write_release(&stage, "new", true);
         fs::write(stage.join("tariboy-store"), b"tariboy-store\n").unwrap();
         let output = Command::new("sha256sum")
-            .arg(stage.join("tariboy-store"))
+            .current_dir(&stage)
+            .arg("tariboy-store")
             .output()
             .unwrap();
         let sums = stage.join("SHA256SUMS");
@@ -1619,7 +1653,12 @@ mod tests {
         let bin = home.path().join(".local/bin");
         fs::create_dir_all(&bin).unwrap();
         for version in ["old", "update", "concurrent"] {
-            write_release(&root.join(version), version, true);
+            use std::os::unix::fs::PermissionsExt;
+            let release = root.join(version);
+            write_release(&release, version, true);
+            for name in BINARIES {
+                fs::set_permissions(release.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         for name in linked_binaries() {
             std::os::unix::fs::symlink(root.join("old").join(name), bin.join(name)).unwrap();

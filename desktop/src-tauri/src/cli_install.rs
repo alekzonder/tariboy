@@ -308,9 +308,11 @@ mod tests {
                 source_dir.join(binary)
             );
         }
-        // A module executable is no user command: it gets no link.
-        assert!(!link_dir.join("tariboy-module-scripts").exists());
-        assert!(std::fs::symlink_metadata(link_dir.join("tariboy-module-scripts")).is_err());
+        assert_eq!(std::fs::read_dir(&link_dir).unwrap().count(), 11);
+        for module in ["tariboy-module-scripts", "tariboy-module-tasks"] {
+            assert!(source_dir.join(module).is_file());
+            assert!(std::fs::symlink_metadata(link_dir.join(module)).is_err());
+        }
         for (name, source) in [
             ("tariboy-tasks", "tariboy-tasks"),
             ("ttasks", "tariboy-tasks"),
