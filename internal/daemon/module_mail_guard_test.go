@@ -191,6 +191,12 @@ func checkMailGuard(t *testing.T, off bool) {
 		return modproto.MailSendRequest{From: "system:goal", To: "agent:" + name, Kind: "task.goal", Subject: "Goal T-1", Text: "wake",
 			IfGoal: &modproto.GoalMailCondition{Incarnation: a.ModuleView().Incarnation, GoalConfigRevision: a.GoalConfigRevision}}
 	}
+	unguarded := goal("dev")
+	unguarded.IfGoal = nil
+	var ce *modkit.CoreError
+	if _, err := client.SendMail(t.Context(), unguarded); !errors.As(err, &ce) || ce.Status != 400 || ce.Code != "bad_request" {
+		t.Errorf("embedded Goal without condition: %v", err)
+	}
 	send := func(name string) {
 		t.Helper()
 		resp, err := client.SendMail(t.Context(), goal(name))

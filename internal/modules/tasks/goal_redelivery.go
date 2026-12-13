@@ -136,7 +136,7 @@ func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (b
 	if !allowed {
 		return true, nil
 	}
-	if err := r.send(ctx, letter); err != nil {
+	if err := r.send(ctx, view, letter); err != nil {
 		return true, fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
 	if err := r.store.MarkGoalDelivered(ctx, view, now); err != nil {

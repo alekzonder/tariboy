@@ -31,11 +31,15 @@ type conditionalMail struct {
 	cfg         moduleapi.Config
 	resolved    func() error
 	hooks       atomic.Int32
+	lookups     atomic.Int32
 	removing    atomic.Bool
 	incarnation string
 }
 
-func (f *conditionalMail) AgentExists(name string) (bool, error) { return name == "worker", nil }
+func (f *conditionalMail) AgentExists(name string) (bool, error) {
+	f.lookups.Add(1)
+	return name == "worker", nil
+}
 func (f *conditionalMail) InboxCap(name string) (int, error) {
 	if f.resolved != nil {
 		return 1, f.resolved()
@@ -230,6 +234,7 @@ func TestConditionalMailAccess(t *testing.T) {
 	t.Parallel()
 	f := newConditionalMail(t)
 	f.seed(t)
+	f.lookups.Store(0)
 	embedded := f.token
 	for _, tc := range []struct{ path, permission string }{
 		{"send", "agents.fields"}, {"send", "agents.read"}, {"send", "mail.send"}, {"send", "field"}, {"send", "sender"}, {"send", "kind"},
@@ -274,6 +279,9 @@ func TestConditionalMailAccess(t *testing.T) {
 	f.cfg.Removing = nil
 	f.post(t, "send", body, 503, "unavailable")
 	f.post(t, "close", closeBody(0), 503, "unavailable")
+	if n := f.lookups.Load(); n != 0 {
+		t.Fatalf("denied calls performed %d agent lookups", n)
+	}
 	f.checkMail(t, 1, 1)
 }
 
@@ -355,4 +363,29 @@ func TestConditionalMailWriterAdmission(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestGoalSendEmbeddedContract(t *testing.T) {
+	t.Parallel()
+	f := newConditionalMail(t)
+	body := strings.Split(f.sendBody("one"), `,"if_goal":`)[0] + "}"
+	f.post(t, "send", body, 400, "bad_request")
+	f.post(t, "send", strings.Replace(body, "system:goal", "system:tasks", 1), 400, "bad_request")
+	if f.lookups.Load() != 0 {
+		t.Fatal("missing condition reached the directory")
+	}
+	ordinary := strings.NewReplacer("system:goal", "system:tasks", "task.goal", "task.assigned", "task-goal:one", "tn-one").Replace(body)
+	f.post(t, "send", ordinary, 200, "")
+	// Re-minting even the resolved embedded identity makes an ordinary v1 token.
+	id, ok := f.tokens.Resolve(f.token)
+	if !ok {
+		t.Fatal("missing embedded identity")
+	}
+	var err error
+	f.token, err = f.tokens.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.post(t, "send", body, 409, "inbox_full")
+	f.checkMail(t, 2, 1)
 }

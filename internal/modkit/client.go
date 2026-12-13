@@ -1,6 +1,7 @@
 package modkit
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -285,18 +286,131 @@ func InboxFullLetter(err error) (modproto.Letter, bool) {
 	return l, true
 }
 
+var errInvalidMailReply = errors.New("invalid mail confirmation")
+
+// A lost answer may follow a commit. Make one request without redirects,
+// and require the complete result before reporting a delivery or a count.
+func (c *Client) mailResult(ctx context.Context, path string, req any, field string) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.postNoRedirect(ctx, path, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode/100 == 2 {
+			return nil, errInvalidMailReply
+		}
+		if send, ok := req.(modproto.MailSendRequest); ok && resp.StatusCode == http.StatusConflict {
+			return nil, goalConflict(resp, send)
+		}
+		return nil, decodeCoreError(resp)
+	}
+	var ok, result json.RawMessage
+	if err := decodeReplyFields(json.NewDecoder(resp.Body), errInvalidMailReply, map[string]any{"ok": &ok, "result": &result}); err != nil {
+		return nil, err
+	}
+	value := modproto.ExactJSONFields(result, field)[field]
+	if string(ok) != "true" || value == nil {
+		return nil, errInvalidMailReply
+	}
+	return value, nil
+}
+
+// Preserve typed conflicts. Only a complete, unambiguous inbox_full reply
+// containing the intended dead letter can also confirm a Goal delivery.
+func goalConflict(resp *http.Response, req modproto.MailSendRequest) error {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody+1))
+	if err != nil {
+		return &transportError{err: err}
+	}
+	if len(raw) > maxErrorBody {
+		return errInvalidMailReply
+	}
+	ce, complete := parseCoreError(resp.StatusCode, raw)
+	if ce.Code != modproto.CodeInboxFull {
+		return ce
+	}
+	if !complete || strings.TrimSpace(ce.Msg) == "" {
+		return errInvalidMailReply
+	}
+	env := modproto.ExactJSONFields(raw, "ok", "error")
+	failure := modproto.ExactJSONFields(env["error"], "code", "message", "details")
+	details := modproto.ExactJSONFields(failure["details"], "letter")
+	l, valid := goalReplyLetter(details["letter"])
+	if string(env["ok"]) != "false" || len(failure) != 3 || !valid || !MatchesGoalLetter(req, l, true) {
+		return errInvalidMailReply
+	}
+	return ce
+}
+
+// The core sends a larger Letter than the SDK reads. Accept its additive
+// fields but reject duplicate keys and case aliases of confirmation fields.
+func goalReplyLetter(raw json.RawMessage) (modproto.Letter, bool) {
+	var l modproto.Letter
+	dec := json.NewDecoder(&handoverText{r: bufio.NewReader(bytes.NewReader(raw))})
+	dec.UseNumber()
+	value, valid := handoverValue(dec, 0)
+	fields, ok := value.(map[string]any)
+	if !valid || !ok || json.Unmarshal(raw, &l) != nil {
+		return l, false
+	}
+	for key := range fields {
+		for _, name := range []string{"id", "from", "to", "kind", "dead_at", "dead_reason"} {
+			if key != name && strings.EqualFold(key, name) {
+				return l, false
+			}
+		}
+	}
+	return l, true
+}
+
+// MatchesGoalLetter checks a confirmation without comparing mutable content:
+// a duplicate can return an earlier letter, including a closed or dead one.
+// An inbox_full error must specifically carry the queue-limit dead letter.
+func MatchesGoalLetter(req modproto.MailSendRequest, l modproto.Letter, inboxFull bool) bool {
+	if inboxFull && (strings.TrimSpace(l.DeadAt) == "" || l.DeadReason != "queue_limit") {
+		return false
+	}
+	return strings.TrimSpace(l.ID) != "" && l.From != "" && l.To != "" && l.Kind != "" &&
+		l.From == req.From && l.To == req.To && l.Kind == req.Kind
+}
+
 // SendMail implements Core.
 func (c *Client) SendMail(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	var out modproto.MailSendResponse
-	err := c.do(ctx, callTimeout, http.MethodPost, "mail/send", req, &out)
-	return out, err
+	if req.IfGoal == nil {
+		err := c.do(ctx, callTimeout, http.MethodPost, "mail/send", req, &out)
+		return out, err
+	}
+	raw, err := c.mailResult(ctx, "mail/send", req, "letters")
+	if err != nil {
+		return out, err
+	}
+	var letters []json.RawMessage
+	if json.Unmarshal(raw, &letters) != nil || len(letters) != 1 {
+		return out, errInvalidMailReply
+	}
+	l, ok := goalReplyLetter(letters[0])
+	if !ok || !MatchesGoalLetter(req, l, false) {
+		return out, errInvalidMailReply
+	}
+	out.Letters = []modproto.Letter{l}
+	return out, nil
 }
 
 // CloseMail implements Core.
 func (c *Client) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
-	var out modproto.MailCloseResponse
-	err := c.do(ctx, callTimeout, http.MethodPost, "mail/close", req, &out)
-	return out.Closed, err
+	raw, err := c.mailResult(ctx, "mail/close", req, "closed")
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	if raw[0] == '-' || json.Unmarshal(raw, &n) != nil {
+		return 0, errInvalidMailReply
+	}
+	return n, nil
 }
 
 // Letters implements Core. Empty fields of q are left out of the query.

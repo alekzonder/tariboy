@@ -48,7 +48,8 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 	tokens, token := embeddedTasksToken(t)
 	var requests, attempts atomic.Int32
 	api := moduleapi.New(moduleapi.Config{
-		Tokens: tokens, Mail: m, Agents: moduleapi.NewStoreReader(agent.NewStore(st), coregroups.NewStore(st, time.Now)),
+		Removing: store.NewAgentReferences(st).Removing,
+		Tokens:   tokens, Mail: m, Agents: moduleapi.NewStoreReader(agent.NewStore(st), coregroups.NewStore(st, time.Now)),
 		AuditRedelivery: func(name string, req modproto.RedeliveryAuditRequest) {
 			attempts.Add(1)
 			want := modproto.RedeliveryAuditRequest{IterationID: "latest", Subject: "T-1", Failures: 2, PauseS: 901, LastStatus: "harness_error"}
