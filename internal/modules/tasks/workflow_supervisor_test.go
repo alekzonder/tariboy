@@ -930,6 +930,18 @@ func orphan(t *testing.T, env ...string) *exec.Cmd {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-exited
 	})
+	// After Start, /proc can still show the test process's environment.
+	// Simulate a lost recorder only once the script's environment is visible.
+	if _, err := os.Stat(filepath.Join(procRoot, "self")); err == nil {
+		path := filepath.Join(procRoot, strconv.Itoa(cmd.Process.Pid), "environ")
+		want := strings.Join(cmd.Env, "\x00") + "\x00"
+		if !testutil.WaitFor(3*time.Second, func() bool {
+			got, err := os.ReadFile(path)
+			return err == nil && string(got) == want
+		}) {
+			t.Fatalf("orphan environment did not become visible in %s", path)
+		}
+	}
 	return cmd
 }
 
