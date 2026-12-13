@@ -111,6 +111,10 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 	}
 	if r.goal != nil {
 		ev.goals = r.goal.store
+		if ev.goals != nil && ev.goals.private {
+			ev.recovery = &iterationRecovery{goal: r.goal}
+			r.goal.recoverGoals = ev.recoverGoals
+		}
 	}
 	ev.PrepareEnd = func(ctx context.Context, e modproto.Event) (*modproto.AgentView, func() error, error) {
 		iterationID, _ := e.Data["iteration"].(string)
@@ -133,7 +137,13 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 			if !ok {
 				return nil, fmt.Errorf("agent.config_changed for %s has no enabled value", e.Agent)
 			}
-			complete, err := r.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled, e.Seq)
+			var complete func() error
+			var err error
+			if ev.goals != nil && ev.goals.private {
+				complete, err = r.goal.prepareTransition(ctx, e)
+			} else {
+				complete, err = r.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled, e.Seq)
+			}
 			if err != nil {
 				return nil, err
 			}

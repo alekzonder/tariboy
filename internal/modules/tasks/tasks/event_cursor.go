@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 )
@@ -19,7 +20,15 @@ func (s *Service) EventCursor(name string) (int64, error) {
 // SaveEventCursor records that the follower name handled the events up to
 // seq.
 func (s *Service) SaveEventCursor(name string, seq int64) error {
-	_, err := s.db.Exec(`INSERT INTO task_event_cursor(name, seq) VALUES (?, ?)
-		ON CONFLICT(name) DO UPDATE SET seq = excluded.seq`, name, seq)
+	_, err := s.db.Exec(saveCursor, name, seq)
 	return err
 }
+
+// SaveEventCursorTx commits a validated resume point with a private owner sweep.
+func SaveEventCursorTx(ctx context.Context, tx *sql.Tx, name string, seq int64) error {
+	_, err := tx.ExecContext(ctx, saveCursor, name, seq)
+	return err
+}
+
+const saveCursor = `INSERT INTO task_event_cursor(name, seq) VALUES (?, ?)
+		ON CONFLICT(name) DO UPDATE SET seq = excluded.seq`

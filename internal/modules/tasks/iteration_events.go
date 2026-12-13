@@ -46,10 +46,9 @@ type EventCursor interface {
 //
 // Preparation happens before that lock: Prepare loads every projection read
 // it needs and returns a completion that uses only preloaded state. After
-// acquiring the lock, a generation compare discards stale prepared work and
-// reprepares it when another Run or Drain advanced the generation (the
-// count of successfully applied events) since preparation; an event the
-// other application already applied is skipped by cursor. The completion
+// acquiring the lock, the reader discards work prepared before another
+// Run or Drain advanced the generation. The cursor skips events already
+// applied by that other reader. The completion
 // then runs under the lock in the End-to-completion-to-cursor-save order,
 // and the generation advances only after the cursor save. There is no
 // second cursor lock or sequencer.
@@ -66,9 +65,10 @@ type EventCursor interface {
 // after a restart; recording the same end twice counts one idle iteration
 // (tasks.RecordIterationEnd).
 type IterationEvents struct {
-	goals  *GoalStore
-	Core   modkit.Core
-	Cursor EventCursor
+	recovery *iterationRecovery
+	goals    *GoalStore
+	Core     modkit.Core
+	Cursor   EventCursor
 	// End records one iteration's end (tasks.Service.RecordIterationEnd).
 	End func(context.Context, tasks.IterationEnd) error
 	// PrepareEnd takes precedence for iteration.finished. Its captured
@@ -76,7 +76,7 @@ type IterationEvents struct {
 	PrepareEnd func(context.Context, modproto.Event) (*modproto.AgentView, func() error, error)
 	// Prepare preloads one event's work before the application lock and
 	// returns its completion, to run under the lock after End. generation
-	// is the count of successfully applied events at preparation time.
+	// identifies the reader position at preparation time.
 	// With neither preparation hook, Completed and Changed serve as
 	// the completion.
 	Prepare func(context.Context, modproto.Event, uint64) (func() error, error)
@@ -105,15 +105,16 @@ type IterationEvents struct {
 	// prepare before the lock.
 	applied, saved int64
 	appliedSeq     atomic.Int64
-	// generation counts successfully applied events (cursor saved). It is
-	// read before the lock and advanced under it, only after a save.
+	// Each successful event save and private sweep commit invalidates
+	// preloads, including a sweep that retained the same cursor.
 	generation atomic.Uint64
 }
 
 // Drain applies every event in the log after the cursor and returns after an
 // empty read. Read failures and private recording failures hold progress.
 // An error from End in shared mode is logged.
-// An expired cursor is returned as the read's error: Run resyncs it.
+// Shared mode leaves expiry to Run. Private mode reconciles owners and
+// drains retained events before returning.
 //
 // The preparation and application run in a goroutine under the reader's
 // lifetime, not under ctx: preparation reads projections before the lock,
@@ -177,6 +178,14 @@ func (p *IterationEvents) drain(ctx, life context.Context) error {
 // then reads with no wait and applies each event (preparation before the
 // lock, application under it) until an empty read.
 func (p *IterationEvents) drainHeld(ctx context.Context, acquired chan struct{}) error {
+	if p.recovery != nil {
+		for {
+			empty, err := p.privateStep(ctx, 0, acquired, false)
+			if err != nil || empty {
+				return err
+			}
+		}
+	}
 	if err := p.acquire(ctx); err != nil {
 		return err
 	}
@@ -225,15 +234,18 @@ func (p *IterationEvents) lifetime() context.Context {
 	return p.life
 }
 
-// Run follows the log until ctx ends. It returns only an error of loading
-// the cursor. ctx is the reader's lifetime: the applications of later drains
-// run under it. Before it returns, Run waits for the application in flight,
+// Run follows the log until ctx ends. A shared reader returns an initial
+// load error. A private reader retries it. Later drains use ctx as the
+// worker lifetime. Before it returns, Run waits for the application in flight,
 // so a caller that waits for Run knows no application touches the store
 // afterwards but one a later drain starts, which ends at once on the ended
 // lifetime.
 func (p *IterationEvents) Run(ctx context.Context) error {
 	p.setLifetime(ctx)
 	defer p.waitIdle()
+	if p.recovery != nil {
+		return p.runPrivate(ctx)
+	}
 	load := func() (int64, error) {
 		if err := p.acquire(ctx); err != nil {
 			return 0, err
@@ -290,10 +302,11 @@ func (p *IterationEvents) waitIdle() {
 	}
 }
 
-// loadLocked reads the saved cursor once.
+// loadLocked reads the saved cursor once and retries any outstanding save
+// before the next request.
 func (p *IterationEvents) loadLocked() error {
 	if p.loaded {
-		return nil
+		return p.flushLocked()
 	}
 	seq, err := p.Cursor.EventCursor(iterationCursor)
 	if err != nil {
@@ -346,29 +359,48 @@ type preparedEvent struct {
 	err        error
 }
 
+// Defer even a capture error until the reader has checked the position.
+// A finish still needs a sequenced close, accounting and dispatch.
+func (p *IterationEvents) preload(ctx context.Context, e modproto.Event, generation uint64) (context.Context, preparedEvent, error) {
+	var work preparedEvent
+	captured, err := p.goals.captureOwner(ctx)
+	if err != nil {
+		if e.Type != modproto.EventIterationFinished || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return ctx, work, err
+		}
+		work.captureErr = err
+		return ctx, work, nil
+	}
+	if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
+		work.recipient, work.complete, work.err = p.PrepareEnd(captured, e)
+	} else {
+		work.complete, work.err = p.prepareEvent(captured, e, generation)
+	}
+	return captured, work, nil
+}
+
 // applyEvent prepares e before the lock, then applies it under the lock:
 // stale prepared work is discarded and reprepared when the generation
 // advanced meanwhile, and an already-applied event is skipped by cursor.
 // Cancellation, private recording errors and failed configuration work
 // hold the cursor and generation for retry.
 func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) error {
+	return p.applyFrom(ctx, e, nil)
+}
+
+func (p *IterationEvents) applyFrom(ctx context.Context, e modproto.Event, pos *iterationPosition) error {
 	for {
 		generation := p.generation.Load()
-		var prepared preparedEvent
-		eventCtx, err := p.goals.captureOwner(ctx)
-		if err != nil {
-			if e.Type != modproto.EventIterationFinished || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
-			// A finish still needs a sequenced close, accounting and dispatch.
-			// Leave the recipient and Goal work unset until capture succeeds.
-			prepared.captureErr, eventCtx = err, ctx
-		} else if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
-			prepared.recipient, prepared.complete, prepared.err = p.PrepareEnd(eventCtx, e)
-		} else {
-			prepared.complete, prepared.err = p.prepareEvent(eventCtx, e, generation)
-		}
+		eventCtx, prepared, err := p.preload(ctx, e, generation)
 		if err := p.acquire(ctx); err != nil {
+			return err
+		}
+		if pos != nil && !p.currentLocked(*pos) {
+			p.release()
+			return errStaleIterationPage
+		}
+		if err := p.flushLocked(); err != nil {
+			p.release()
 			return err
 		}
 		if e.Seq <= p.applied {
@@ -379,7 +411,15 @@ func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) erro
 			p.release()
 			continue
 		}
-		err = p.applyPreparedLocked(eventCtx, e, prepared)
+		if err == nil {
+			err = p.applyPreparedLocked(eventCtx, e, prepared)
+		}
+		if pos != nil {
+			*pos = p.positionLocked()
+			if errors.Is(err, errGoalRecoveryRequired) {
+				p.recovery.ready = false
+			}
+		}
 		p.release()
 		return err
 	}
@@ -433,12 +473,21 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 				return err
 			}
 		}
+	case modproto.EventAgentCreated, modproto.EventAgentRemoved:
+		// A private page containing these signals has already forced a sweep.
 	default:
 		p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
 	}
 	p.applied = e.Seq
 	p.appliedSeq.Store(e.Seq)
-	if err := p.saveLocked(e.Seq); err != nil {
+	return p.flushLocked()
+}
+
+func (p *IterationEvents) flushLocked() error {
+	if p.applied <= p.saved {
+		return nil
+	}
+	if err := p.saveLocked(p.applied); err != nil {
 		return err
 	}
 	p.generation.Add(1)

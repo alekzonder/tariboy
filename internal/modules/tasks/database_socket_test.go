@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	agentgroups "github.com/alekzonder/tariboy/internal/groups"
+	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
@@ -49,7 +50,8 @@ func newPrivateFixture(t *testing.T) *privateFixture {
 	t.Cleanup(h.host.StopAll)
 	env, err := h.host.AddEmbedded(plugins.Manifest{
 		Name: privateModule, ProtocolVersion: 2, Version: "1",
-		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsReferences},
+		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsReferences, modproto.PermEventsRead},
+		Events:      []string{modproto.EventAgentChanged, modproto.EventIterationFinished, modproto.EventAgentConfigChanged, modproto.EventAgentCreated, modproto.EventAgentRemoved},
 		Hooks:       []string{modproto.HookAgentRemoveCheck},
 	})
 	if err != nil {
@@ -130,7 +132,7 @@ func (a privateFixtureAgents) ListAgents() ([]modproto.AgentView, error) {
 
 func (h *privateFixture) apiConfig() moduleapi.Config {
 	return moduleapi.Config{
-		Tokens: h.tokens, References: h.refs,
+		Tokens: h.tokens, References: h.refs, Events: modevents.New(h.core),
 		Agents: privateFixtureAgents{moduleapi.NewStoreReader(agent.NewStore(h.core), agentgroups.NewStore(h.core, time.Now)), h},
 	}
 }
