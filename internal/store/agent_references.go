@@ -68,6 +68,22 @@ func (r *AgentReferences) Removing(name string) bool {
 	return r.removing[name] != nil
 }
 
+// FirstOwner returns the first module holding name, or "" if there is none.
+// After marking, use the single writer so a hold that passed Removing before
+// the marker must commit or roll back before we decide to stop the agent.
+func (r *AgentReferences) FirstOwner(ctx context.Context, name string) (string, error) {
+	var owner string
+	err := r.st.DB.QueryRowContext(ctx, `SELECT module FROM module_agent_references
+		WHERE agent=? ORDER BY module COLLATE BINARY LIMIT 1`, name).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err == nil && owner == "" {
+		return "", errors.New("invalid stored agent reference owner")
+	}
+	return owner, err
+}
+
 func referenceVersion(ctx context.Context, tx *sql.Tx, module string) (string, error) {
 	// Scanning directly into a string would also accept a SQLite BLOB.
 	var raw any

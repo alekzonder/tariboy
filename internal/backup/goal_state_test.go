@@ -16,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/migrate"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -302,5 +303,76 @@ func TestIncarnationRestoreCommittedBeforeFilesAndModules(t *testing.T) {
 		if got := readLocalIdentity(t, s, "bot"); got.id == before.id || got.id == fake || got.after != 1 {
 			t.Fatalf("identity after %v = %+v, previous %+v", err, got, before)
 		}
+	}
+}
+
+func TestAgentReferenceForcedRestore(t *testing.T) {
+	t.Parallel()
+	src, dir := seed(t)
+	modules := &fakeModules{
+		export:    map[string]json.RawMessage{"demo": json.RawMessage(`{}`)},
+		available: map[string]bool{"demo": true},
+	}
+	var archive bytes.Buffer
+	if _, err := Build(&archive, src, dir, "bot", Options{Modules: modules}, clk); err != nil {
+		t.Fatal(err)
+	}
+	s := storetest.Open(t)
+	dst := t.TempDir()
+	refs := store.NewAgentReferences(s)
+	opts := RestoreOptions{References: refs, NewName: "clone", Modules: modules}
+	restore := func() error {
+		_, err := Restore(bytes.NewReader(archive.Bytes()), s, dst, opts)
+		return err
+	}
+	path := filepath.Join(dst, "clone", "meta.txt")
+	modules.onImport = func(_ string, req modproto.ImportRequest) {
+		if req.Agent != "clone" || req.OldName != "bot" || !refs.Removing("clone") || refs.Removing("bot") {
+			t.Error("restore must mark only the destination through import")
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != "meta" {
+			t.Errorf("unpack: %q, %v", b, err)
+		}
+	}
+	if err := restore(); err != nil || refs.Removing("clone") {
+		t.Fatalf("initial restore: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO task_agent_goals(agent,current_task_key,last_delivery_at) VALUES ('clone','kept','')`); err != nil {
+		t.Fatal(err)
+	}
+	before := readLocalIdentity(t, s, "clone")
+	pairs := []modproto.AgentReference{{Name: "clone", Incarnation: before.id}}
+	hold := modproto.AgentReferencePatch{Version: "0", Hold: pairs, Release: []modproto.AgentReference{}}
+	v, err := refs.Patch(t.Context(), "owner", hold, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Force = true
+	modules.imports = nil
+	if err := restore(); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") || refs.Removing("clone") {
+		t.Fatalf("referenced restore: %v", err)
+	}
+	assertGoalStateRow(t, s, "clone", "kept", "")
+	if b, err := os.ReadFile(path); err != nil || string(b) != "existing" || len(modules.imports) != 0 || readLocalIdentity(t, s, "clone") != before {
+		t.Fatalf("rejected restore changed files, modules or identity: %q,%v", b, err)
+	}
+	release := modproto.AgentReferencePatch{Version: v.Version, Hold: []modproto.AgentReference{}, Release: pairs}
+	next, err := refs.Patch(t.Context(), "owner", release, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold.Version = next.Version
+	if err := restore(); err != nil || refs.Removing("clone") || len(modules.imports) != 1 {
+		t.Fatalf("replacement: %v", err)
+	}
+	if _, err := refs.Patch(t.Context(), "owner", hold, nil); !errors.Is(err, store.ErrAgentChanged) {
+		t.Fatalf("hold captured before replacement: %v", err)
+	}
+	modules.importErr = map[string]error{"demo": errors.New("import failed")}
+	if err := restore(); err == nil || !strings.Contains(err.Error(), "import failed") || refs.Removing("clone") {
+		t.Fatalf("failed import: %v", err)
 	}
 }

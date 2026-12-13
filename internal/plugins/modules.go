@@ -104,6 +104,38 @@ func (h *Host) RunningSocket(name string) (string, bool) {
 	return sock, err == nil
 }
 
+// servingLifetime requires both a running provider and a live token. Stop
+// can withdraw the provider before revoking its token. No host or process
+// lock is held when consulting the token registry or calling a hook.
+func (h *Host) servingLifetime(name string) <-chan struct{} {
+	var token string
+	h.embeddedMu.Lock()
+	e := h.embedded[name]
+	if e != nil && e.running {
+		token = e.token
+	}
+	h.embeddedMu.Unlock()
+	if e == nil {
+		h.mu.Lock()
+		if rp := h.running[name]; rp != nil {
+			rp.mu.Lock()
+			if rp.state == "running" {
+				token = rp.token
+			}
+			rp.mu.Unlock()
+		}
+		h.mu.Unlock()
+	}
+	if token == "" {
+		return nil
+	}
+	id, ok := h.cfg.Tokens.Resolve(token)
+	if !ok || id.Name != name || id.Protocol != modproto.ProtocolV2 {
+		return nil
+	}
+	return id.Lifetime()
+}
+
 // Hook calls the hook name of a running module (POST /hooks/<name>) with in
 // as the JSON body and decodes the result into out (nil skips it). timeout
 // bounds the call; zero means modproto.HookTimeout. A module that is not
