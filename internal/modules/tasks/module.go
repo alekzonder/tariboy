@@ -7,6 +7,7 @@ package tasksmodule
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -223,12 +224,26 @@ func Manifest(version string) modproto.Manifest {
 // ProcessManifest describes the private startup fixture without opening a
 // database. The host compares discovery with these declarations before launch.
 func ProcessManifest(version string) modproto.Manifest {
-	m := Manifest(version)
-	m.Exec = "tariboy-module-tasks"
-	m.Permissions = append(m.Permissions, modproto.PermAgentsReferences)
-	m.Hooks = []string{modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookAgentRemoveCheck,
-		modproto.HookDataSnapshot, modproto.HookIterationPrepare, modproto.HookMailTidy, modproto.HookMaintenanceNightly, modproto.HookModuleStop}
-	return m
+	// The declarations use the same typed handlers as a live runtime.
+	svc := tasks.NewService(nil, "", nil)
+	m := New(Config{Version: version, Metrics: svc, Assessment: svc, Titles: svc, Prepare: &Preparer{}, RemoveCheck: &RemovalChecker{}, Nightly: svc.CleanupExpired})
+	a := goalArchive{}
+	(&Process{}).configureModule(m, nil, a.hooks())
+	return m.FullManifest()
+}
+
+func (p *Process) configureModule(m *Module, db *database, archive map[string]modkit.HookFunc) {
+	m.Manifest = func() modproto.Manifest {
+		out := manifest(m.Version)
+		out.Exec = "tariboy-module-tasks"
+		out.Permissions = append(out.Permissions, modproto.PermAgentsReferences)
+		out.Events = append(out.Events, modproto.EventAgentCreated, modproto.EventAgentRemoved)
+		return out
+	}
+	m.Services = append(m.Services, p.startupService())
+	m.Hooks[modproto.HookModuleStop] = p.stop
+	m.Hooks[modproto.HookDataSnapshot] = db.snapshotHook
+	maps.Copy(m.Hooks, archive)
 }
 
 // Commands returns the operator commands of the manifest at version.

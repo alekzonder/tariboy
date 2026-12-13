@@ -46,23 +46,41 @@ type Runtime struct {
 	dispatch        *workflowIngressSignal
 	iterationEvents *IterationEvents
 	module          *Module
+	workflow        *worker // recovered by the private process before StartWorkers
 }
 
 // NewRuntime migrates task keys and prepares the service before the core API listens.
 func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
-	if !filepath.IsAbs(cfg.BaseDir) {
-		return nil, fmt.Errorf("task data directory must be absolute")
-	}
-	if !filepath.IsAbs(cfg.WorkflowsDir) {
-		return nil, fmt.Errorf("workflow image directory must be absolute")
+	if err := cfg.validateRoots(); err != nil {
+		return nil, err
 	}
 	if err := tasks.MigrateLegacyKeys(cfg.DB, time.Now); err != nil {
 		return nil, fmt.Errorf("migrate task keys: %w", err)
 	}
+	svc := tasks.NewService(cfg.DB, cfg.CustomerLogin, time.Now)
+	r := composeRuntime(cfg, svc, NewGoalStore(cfg.DB, cfg.Read))
+	if err := svc.EnsureDefaultQueue(ctx); err != nil {
+		r.cfg.Log.Error("seed default task queue", "err", err)
+	}
+	return r, nil
+}
+
+func (cfg RuntimeConfig) validateRoots() error {
+	if !filepath.IsAbs(cfg.BaseDir) {
+		return fmt.Errorf("task data directory must be absolute")
+	}
+	if !filepath.IsAbs(cfg.WorkflowsDir) {
+		return fmt.Errorf("workflow image directory must be absolute")
+	}
+	return nil
+}
+
+// Private services must reconcile pool references before composing the
+// iteration reader, which installs the Goal recovery gate.
+func composeRuntime(cfg RuntimeConfig, svc *tasks.Service, goals *GoalStore) *Runtime {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	svc := tasks.NewService(cfg.DB, cfg.CustomerLogin, time.Now)
 	r := &Runtime{cfg: cfg, service: svc, hub: tasks.NewHub(svc), dispatch: newWorkflowIngressSignal()}
 	svc.SetReader(cfg.Read)
 	svc.SetHub(r.hub)
@@ -76,7 +94,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	r.publisher.SetLimits(hookedLimits(svc, cfg.Hooks.BeforeLimitsSync))
 	svc.SetOutboxSignal(r.publisher.Signal)
 
-	r.goalStore = NewGoalStore(cfg.DB, cfg.Read)
+	r.goalStore = goals
 	r.goalProjection = &ProjectionWorker{
 		Store: r.goalStore, Agents: &r.mailroom, Project: r.mailroom.ProjectAgentField, Log: cfg.Log,
 	}
@@ -89,10 +107,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	signal := withWorkflowDispatch(r.goal.Signal, r.dispatch.Signal)
 	svc.SetGoalSignal(signal)
 	r.iterationEvents = r.newIterationEvents(signal)
-	if err := svc.EnsureDefaultQueue(ctx); err != nil {
-		cfg.Log.Error("seed default task queue", "err", err)
-	}
-	return r, nil
+	return r
 }
 
 // A failed projection cannot stand in for an empty registry.

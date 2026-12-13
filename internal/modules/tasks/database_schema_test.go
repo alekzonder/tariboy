@@ -56,7 +56,7 @@ func TestDatabaseSchema(t *testing.T) {
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE name GLOB 'handover_*'")
 	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "pool_member_identities", "goal_owners", "goal_owner_epoch")
+	names = append(names, "installation", "pool_member_identities", "goal_owners", "goal_owner_epoch")
 	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,

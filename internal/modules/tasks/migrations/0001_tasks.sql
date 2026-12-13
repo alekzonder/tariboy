@@ -1,5 +1,10 @@
 -- Private Tasks schema in dependency order.
 -- Keep the core DDL verbatim except for the external pool member reference.
+CREATE TABLE installation (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    id TEXT NOT NULL CHECK (length(id) > 0)
+) STRICT;
+
 CREATE TABLE task_queues (
     prefix            TEXT PRIMARY KEY,
     name              TEXT NOT NULL,

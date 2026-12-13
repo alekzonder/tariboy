@@ -3,6 +3,7 @@ package tasksmodule
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -45,7 +46,12 @@ type BudgetEvents interface {
 func FollowBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents, log *slog.Logger) error {
 	load := func() (int64, error) { return svc.EventCursor(budgetCursor) }
 	save := func(seq int64) error { return svc.SaveEventCursor(budgetCursor, seq) }
-	handle := func(e modproto.Event) error {
+	onExpired := func() error { return nil }
+	return modkit.FollowEvents(ctx, core, budgetEventTypes, load, budgetReaction(ctx, svc, log), save, onExpired)
+}
+
+func budgetReaction(ctx context.Context, svc BudgetEvents, log *slog.Logger) func(modproto.Event) error {
+	return func(e modproto.Event) error {
 		data, ok := limitExhausted(e)
 		if !ok || data.Module != Name || data.Value == "" {
 			return nil
@@ -58,8 +64,54 @@ func FollowBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents,
 			"seq", e.Seq, "value", data.Value, "limit", data.Limit, "err", err)
 		return nil
 	}
-	onExpired := func() error { return nil }
-	return modkit.FollowEvents(ctx, core, budgetEventTypes, load, handle, save, onExpired)
+}
+
+// drainBudgetEvents applies the same reactions as FollowBudgetEvents up to
+// an explicit empty page. As in modkit.FollowEvents an expired cursor probes
+// zero before using the retained boundary. Failures leave supervision to retry.
+func drainBudgetEvents(ctx context.Context, core modkit.Core, svc BudgetEvents, log *slog.Logger) error {
+	after, err := svc.EventCursor(budgetCursor)
+	if err != nil {
+		return err
+	}
+	handle := budgetReaction(ctx, svc, log)
+	for ctx.Err() == nil {
+		page, err := core.Events(ctx, after, budgetEventTypes, 0)
+		if modkit.IsCursorExpired(err) {
+			after = 0
+			page, err = core.Events(ctx, 0, budgetEventTypes, 0)
+			var ce *modkit.CoreError
+			if modkit.IsCursorExpired(err) && errors.As(err, &ce) && ce.FirstSeq > 0 {
+				after = ce.FirstSeq - 1
+				if err := svc.SaveEventCursor(budgetCursor, after); err != nil {
+					return err
+				}
+				continue
+			}
+			if err == nil {
+				err = svc.SaveEventCursor(budgetCursor, 0)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if page == nil {
+			return errors.New("missing Tasks budget events")
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, e := range page {
+			if err := handle(e); err != nil {
+				return err
+			}
+			if err := svc.SaveEventCursor(budgetCursor, e.Seq); err != nil {
+				return err
+			}
+			after = e.Seq
+		}
+	}
+	return ctx.Err()
 }
 
 // limitExhausted decodes the data of an ai.limit.exhausted event; false for

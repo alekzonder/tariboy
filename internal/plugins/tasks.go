@@ -9,6 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 // TasksLaunch is supplied only by the daemon's private startup fixture.
@@ -20,6 +23,8 @@ type TasksLaunch struct {
 	BaseDir       string
 	WorkflowsDir  string
 	CustomerLogin string
+	CallService   taskproto.ServiceCallFunc
+	Attempted     chan struct{}
 }
 
 func (h *Host) supervisedTasks(name string) bool { return h.tasks != nil && name == "tasks" }
@@ -184,4 +189,73 @@ func (h *Host) verifyTasksFiles(src BundledModule) error {
 		return errors.New("tasks installed files differ from sibling")
 	}
 	return nil
+}
+
+// Supervisor serializes these callbacks. Never block its health loop on
+// recovery. Cancel and join this poll before the next life reuses the socket.
+func (h *Host) tasksActivation(rp *runningPlugin, m Manifest, dir string) func(bool) error {
+	var cancel context.CancelFunc
+	var done chan struct{}
+	return func(running bool) error {
+		if !running {
+			cancel()
+			<-done
+			return h.moduleServing(rp, m, dir, false)
+		}
+		if err := h.moduleServing(rp, m, dir, true); err != nil {
+			return err
+		}
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(rp.ctx)
+		done = make(chan struct{})
+		go func() {
+			defer close(done)
+			h.pollTasks(ctx, rp)
+		}()
+		return nil
+	}
+}
+
+func (h *Host) pollTasks(ctx context.Context, rp *runningPlugin) {
+	life := h.servingLifetime("tasks")
+	services := taskproto.Services{Call: h.tasks.CallService}
+	for life != nil && ctx.Err() == nil && h.servingLifetime("tasks") == life {
+		poll, cancel := context.WithTimeout(ctx, time.Second)
+		status, err := services.StartupStatus(poll)
+		valid := err == nil && poll.Err() == nil
+		cancel()
+		if h.servingLifetime("tasks") != life {
+			return
+		}
+		if valid && status.Attempted {
+			if !h.confirmTasksAttempt(ctx, rp, life) || status.Ready {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-life:
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// Recheck the token as well as the announcement. Automatic restarts keep
+// the same runningPlugin but have distinct token lifetimes.
+func (h *Host) confirmTasksAttempt(ctx context.Context, rp *runningPlugin, life <-chan struct{}) bool {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	if ctx.Err() != nil || h.serving["tasks"] != rp || h.servingLifetime("tasks") != life {
+		return false
+	}
+	if attempted := h.tasks.Attempted; attempted != nil {
+		select {
+		case <-attempted:
+		default:
+			close(attempted)
+		}
+	}
+	return true
 }

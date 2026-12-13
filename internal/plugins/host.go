@@ -735,7 +735,9 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		StopReason:  func() string { return h.lifeStopReason(rp) },
 		HookTimeout: h.cfg.HookTimeout,
 	}
-	if manifest.IsModule() {
+	if trusted {
+		cfg.OnRunning = h.tasksActivation(rp, manifest, packageDir)
+	} else if manifest.IsModule() {
 		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
 	}
 	return cfg
@@ -785,6 +787,9 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 			h.unlinkAgentBins(m.Name, without(prev.links, rp.links))
 		}
 		h.serving[m.Name] = rp
+		if h.supervisedTasks(m.Name) {
+			return nil // Only a verified ready life may start address delivery.
+		}
 		// The letters to the module's addresses go to it while the run lasts;
 		// a later life of the same run is woken to deliver what waited.
 		if !rp.delivering {
