@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -75,24 +76,24 @@ func (r *recordingRoom) calls() int {
 // notifyFixture is a tasks service and a publisher on one store, sending
 // through the real module API to the real mail service, as the tasks module.
 type notifyFixture struct {
-	st   *store.Store
-	now  time.Time
-	svc  *tasks.Service
-	mail *mail.Mail
-	room *recordingRoom
-	logs *bytes.Buffer
-	pub  *Publisher
+	st      *store.Store
+	private *taskstest.Store
+	now     time.Time
+	svc     *tasks.Service
+	mail    *mail.Mail
+	room    *recordingRoom
+	logs    *bytes.Buffer
+	pub     *Publisher
 }
 
 func newNotifyFixture(t *testing.T, dir notifyDirectory) *notifyFixture {
 	t.Helper()
-	f := &notifyFixture{st: storetest.Open(t), now: time.Date(2026, 7, 31, 13, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
+	f := &notifyFixture{st: storetest.Open(t), private: taskstest.Open(t), now: time.Date(2026, 7, 31, 13, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
 	clock := func() time.Time { return f.now }
-	f.svc = tasks.NewService(f.st.DB, "customer", clock)
-	f.svc.SetAgentSource(storetest.AgentSource(f.st.Reader()))
+	f.svc = testService(f.private, f.st, clock)
 	f.mail = mail.New(f.st, clock, dir)
 	f.room = &recordingRoom{Mailroom: moduleapitest.NewCore(t, f.st, f.mail, moduleapitest.TasksIdentity())}
-	f.pub = NewPublisher(f.st.DB, f.room, clock, slog.New(slog.NewTextHandler(f.logs, nil)))
+	f.pub = NewPublisher(f.private.DB, f.room, clock, slog.New(slog.NewTextHandler(f.logs, nil)))
 	return f
 }
 
@@ -288,7 +289,7 @@ func TestNotificationRowsEqualTheInProcessSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	type outbox struct{ id, channel, typ, text, data string }
-	rows, err := f.st.DB.Query(`SELECT notification_id, channel, message_type, text, data
+	rows, err := f.private.DB.Query(`SELECT notification_id, channel, message_type, text, data
 		FROM task_notification_outbox ORDER BY event_sequence, notification_id`)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +368,7 @@ func TestRetryIsNotPublishedBeforeItIsDueWithinOneSecond(t *testing.T) {
 	_, _ = f.svc.CreateTask(ctx, customer, tasks.CreateTaskInput{
 		Queue: "RETRY", Title: "retry me",
 	})
-	if _, err := f.st.DB.Exec("UPDATE task_notification_outbox SET next_attempt_at = ?",
+	if _, err := f.private.DB.Exec("UPDATE task_notification_outbox SET next_attempt_at = ?",
 		store.FormatTime(second.Add(11*time.Nanosecond))); err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +444,7 @@ func TestOutboxStopsOnUnknownRecipient(t *testing.T) {
 		t.Fatalf("letters = %+v; want none", letters)
 	}
 	var published, message, lastError string
-	if err := f.st.DB.QueryRow(`SELECT published_at, published_message, last_error FROM task_notification_outbox
+	if err := f.private.DB.QueryRow(`SELECT published_at, published_message, last_error FROM task_notification_outbox
 		WHERE channel = 'agent:triager'`).Scan(&published, &message, &lastError); err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +471,7 @@ func TestPublisherKeepsTheStoredKey(t *testing.T) {
 	}
 	f.flush(t)
 	var id, published string
-	if err := f.st.DB.QueryRow(`SELECT notification_id, published_message FROM task_notification_outbox`).Scan(&id, &published); err != nil {
+	if err := f.private.DB.QueryRow(`SELECT notification_id, published_message FROM task_notification_outbox`).Scan(&id, &published); err != nil {
 		t.Fatal(err)
 	}
 	letters := storedLetters(t, f.st)
@@ -503,7 +504,7 @@ func TestPublisherInboxFullMarksPublished(t *testing.T) {
 	}
 	var published, message, lastError string
 	var attempts int
-	if err := f.st.DB.QueryRow(`SELECT published_at, published_message, last_error, attempts FROM task_notification_outbox`).
+	if err := f.private.DB.QueryRow(`SELECT published_at, published_message, last_error, attempts FROM task_notification_outbox`).
 		Scan(&published, &message, &lastError, &attempts); err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +545,7 @@ func TestPublisherUnreachableCoreIsNotAnAttempt(t *testing.T) {
 	f := newNotifyFixture(t, notifyDirectory{login: "customer"})
 	late := &lateRoom{Mailroom: f.room}
 	var logs bytes.Buffer
-	f.pub = NewPublisher(f.st.DB, late, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	f.pub = NewPublisher(f.private.DB, late, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	if _, err := f.svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "LATE", Name: "Late"}); err != nil {
@@ -562,7 +563,7 @@ func TestPublisherUnreachableCoreIsNotAnAttempt(t *testing.T) {
 		published     string
 	}
 	read := func() []state {
-		rows, err := f.st.DB.Query(`SELECT attempts, next_attempt_at, last_error, published_at
+		rows, err := f.private.DB.Query(`SELECT attempts, next_attempt_at, last_error, published_at
 			FROM task_notification_outbox ORDER BY event_sequence, notification_id`)
 		if err != nil {
 			t.Fatal(err)
@@ -617,7 +618,7 @@ func TestPublisherUndeclaredSystemSenderBacksOff(t *testing.T) {
 	}
 	// The notification is caused by a system principal tasks does not
 	// declare as a sender.
-	if _, err := f.st.DB.Exec(`UPDATE task_notification_outbox
+	if _, err := f.private.DB.Exec(`UPDATE task_notification_outbox
 		SET notification_id = 'tn-undeclared', data = json_set(data, '$.from', 'system:tariboyd')`); err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +633,7 @@ func TestPublisherUndeclaredSystemSenderBacksOff(t *testing.T) {
 	}
 	var attempts int
 	var next, published, lastError string
-	if err := f.st.DB.QueryRow(`SELECT attempts, next_attempt_at, published_at, last_error
+	if err := f.private.DB.QueryRow(`SELECT attempts, next_attempt_at, published_at, last_error
 		FROM task_notification_outbox WHERE notification_id = 'tn-undeclared'`).
 		Scan(&attempts, &next, &published, &lastError); err != nil {
 		t.Fatal(err)
@@ -676,7 +677,7 @@ func TestPassSendsBeforeItCloses(t *testing.T) {
 	f.room.mu.Unlock()
 	f.flush(t)
 	var id, published, lastError string
-	if err := f.st.DB.QueryRow(`SELECT notification_id, published_at, last_error FROM task_notification_outbox
+	if err := f.private.DB.QueryRow(`SELECT notification_id, published_at, last_error FROM task_notification_outbox
 		WHERE message_type = 'task.question'`).Scan(&id, &published, &lastError); err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +696,7 @@ func TestPassSendsBeforeItCloses(t *testing.T) {
 		t.Fatalf("question letter after one pass = %+v; want closed by the answer", got)
 	}
 	var intents int
-	if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM task_mail_close_outbox`).Scan(&intents); err != nil || intents != 0 {
+	if err := f.private.DB.QueryRow(`SELECT COUNT(*) FROM task_mail_close_outbox`).Scan(&intents); err != nil || intents != 0 {
 		t.Fatalf("intents left = %d, %v; want none", intents, err)
 	}
 }
@@ -1079,7 +1080,7 @@ func TestPublisherWarnsAndDeliversMalformedData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var id string
-	if err := f.st.DB.QueryRow(`UPDATE task_notification_outbox SET data = '{' WHERE published_at = '' RETURNING notification_id`).Scan(&id); err != nil {
+	if err := f.private.DB.QueryRow(`UPDATE task_notification_outbox SET data = '{' WHERE published_at = '' RETURNING notification_id`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	f.flush(t)

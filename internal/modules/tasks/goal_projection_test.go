@@ -16,7 +16,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // projectionCore is a narrow fake of the two core reads and the guarded field
@@ -95,9 +94,9 @@ func (c *projectionCore) snapshot() (calls []string, requests []modproto.AgentFi
 // after that read cannot make the worker refresh into the new generation.
 func TestProjectionSyncCapturesViewBeforeDrain(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	view.GoalConfigRevision = 4
 	if goal, err := s.ReconcileAgent(context.Background(), view, goalNow); err != nil || goal.TaskKey != "T-1" {
 		t.Fatalf("Goal = %#v, %v", goal, err)
@@ -136,9 +135,9 @@ func TestProjectionSyncCapturesViewBeforeDrain(t *testing.T) {
 // read replaces those views after the barrier.
 func TestProjectionSyncAllSeedsMissingRowsWithCapturedViews(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P2", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	view.CurrentGoalTaskKey = "T-1"
 	view.LastGoalDeliveryAt = "2026-12-11T10:00:00.000000000Z"
 	view.GoalConfigRevision = 9
@@ -187,8 +186,8 @@ func assertGoalStateRowForProjection(t *testing.T, s *GoalStore, wantKey, wantDe
 // aborts this attempt instead of publishing state whose events were not applied.
 func TestProjectionSyncBeforeSyncErrorSkipsProjection(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
-	view := testGoalView(t, s, "worker")
+	s, base := goalStore(t, goalNow)
+	view := testGoalView(t, base, "worker")
 	core := newProjectionCore()
 	core.views["worker"] = view
 	core.list = []modproto.AgentView{view}
@@ -213,9 +212,9 @@ func TestProjectionSyncBeforeSyncErrorSkipsProjection(t *testing.T) {
 // that newest pair once; the superseded value is never published.
 func TestProjectionWorkerRetriesOnlyTheLatestCommittedPair(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P1", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	view.GoalConfigRevision = 7
 	core := newProjectionCore()
 	core.views["worker"] = view
@@ -335,7 +334,7 @@ func TestProjectionWorkerDropsDeletedAgentPending(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := goalStore(t, goalNow)
+			s, _ := goalStore(t, goalNow)
 			var logs strings.Builder
 			worker := &ProjectionWorker{Store: s, Agents: tc.reader, Project: tc.project,
 				Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
@@ -362,9 +361,9 @@ func TestProjectionWorkerDropsDeletedAgentPending(t *testing.T) {
 // cadence without waiting a real minute.
 func TestProjectionWorkerBoundsCoreAnswerRetry(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	seedTask(t, s, "T-1", "agent:worker", "P1", "open", "2026-09-01T00:00:00Z")
-	view := testGoalView(t, s, "worker")
+	view := testGoalView(t, base, "worker")
 	core := newProjectionCore()
 	core.views["worker"] = view
 	core.errors = []error{errors.New("core answered 409 projection_conflict")}
@@ -413,12 +412,12 @@ func TestProjectionRejectsInvalidCaptureBeforeAnyWrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := goalStore(t, goalNow)
-			seedAgent(t, s, "first", goalNow)
+			s, base := goalStore(t, goalNow)
+			seedAgent(t, base, "first", goalNow)
 			core := newProjectionCore()
 			bad := modproto.AgentView{Name: tc.agent, Incarnation: tc.incarnation}
 			core.views[tc.agent] = bad
-			core.list = []modproto.AgentView{testGoalView(t, s, "first"), bad}
+			core.list = []modproto.AgentView{testGoalView(t, base, "first"), bad}
 			w := &ProjectionWorker{Store: s, Agents: core, Project: core.Project}
 			if err := w.Sync(t.Context(), tc.agent); err == nil {
 				t.Error("Sync accepted invalid view")
@@ -437,9 +436,9 @@ func TestProjectionRejectsInvalidCaptureBeforeAnyWrite(t *testing.T) {
 
 func TestProjectionRejectsMismatchedAgent(t *testing.T) {
 	t.Parallel()
-	s := goalStore(t, goalNow)
+	s, base := goalStore(t, goalNow)
 	core := newProjectionCore()
-	core.views["other"] = testGoalView(t, s, "worker")
+	core.views["other"] = testGoalView(t, base, "worker")
 	w := &ProjectionWorker{Store: s, Agents: core, Project: core.Project}
 	err := w.Sync(t.Context(), "other")
 	_, requests, _, _, _ := core.snapshot()
@@ -457,11 +456,10 @@ func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			st := storetest.Open(t)
-			s := NewGoalStore(st.DB, st.Reader())
-			seedAgent(t, s, "worker", goalNow)
-			old := testGoalView(t, s, "worker")
-			agents := agent.NewStore(st)
+			s, base := openGoalStore(t)
+			seedAgent(t, base, "worker", goalNow)
+			old := testGoalView(t, base, "worker")
+			agents := agent.NewStore(base)
 			tokens, token := embeddedTasksToken(t)
 			api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, nil), Fields: agents})
 			t.Cleanup(api.StopOperations)
@@ -487,11 +485,11 @@ func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
 				if err := agents.Delete("worker"); err != nil {
 					return err
 				}
-				seedAgent(t, s, "worker", goalNow)
-				if _, err := s.db.Exec(`UPDATE agents SET current_goal_task_key='T-new', last_goal_delivery_at=? WHERE name='worker'`, stamp); err != nil {
+				seedAgent(t, base, "worker", goalNow)
+				if _, err := base.DB.Exec(`UPDATE agents SET current_goal_task_key='T-new', last_goal_delivery_at=? WHERE name='worker'`, stamp); err != nil {
 					return err
 				}
-				next = testGoalView(t, s, "worker")
+				next = testGoalView(t, base, "worker")
 				if next.Incarnation == old.Incarnation || next.GoalConfigRevision != old.GoalConfigRevision {
 					t.Fatal("expected a replacement at the same revision")
 				}
@@ -504,7 +502,7 @@ func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
 			if !errors.As(err, &conflict) || conflict.Status != 409 || conflict.Code != "projection_conflict" {
 				t.Errorf("stale projection = %v, want 409 projection_conflict", err)
 			}
-			if got := testGoalView(t, s, "worker"); got != next || reads.Load() != 1 {
+			if got := testGoalView(t, base, "worker"); got != next || reads.Load() != 1 {
 				t.Fatalf("replacement after stale write = %+v, reads=%d; want %+v and one read", got, reads.Load(), next)
 			}
 			assertGoalStateRowForProjection(t, s, "T-local", "")
@@ -519,7 +517,7 @@ func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
 				t.Fatal(err)
 			}
 			next.CurrentGoalTaskKey, next.LastGoalDeliveryAt = "", delivered
-			if got := testGoalView(t, s, "worker"); got != next || reads.Load() != 2 {
+			if got := testGoalView(t, base, "worker"); got != next || reads.Load() != 2 {
 				t.Fatalf("retry = %+v, reads=%d; want %+v and two reads", got, reads.Load(), next)
 			}
 		})

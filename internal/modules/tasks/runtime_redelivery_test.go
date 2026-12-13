@@ -32,10 +32,10 @@ func TestRuntimeRedeliveryAudit(t *testing.T) {
 func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 	t.Helper()
 	st := storetest.Open(t)
-	r := openTestRuntime(t, runtimeTestConfig(t, st))
-	seedAgent(t, r.goalStore, "worker", goalNow.Add(-time.Hour))
+	r := openTestRuntime(t, runtimeTestConfig(t))
+	seedAgent(t, st, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, r.goalStore, "T-1", "agent:worker", "P0", "in_progress", store.FormatTime(goalNow.Add(-time.Hour)))
-	execGoalSQL(t, r.goalStore, `UPDATE agents SET goal_delivery_cooldown_s=901, messages_max_queue=1 WHERE name='worker'`)
+	execGoalCoreSQL(t, st, `UPDATE agents SET goal_delivery_cooldown_s=901, messages_max_queue=1 WHERE name='worker'`)
 	seedIteration(t, st, "old", agent.IterationTimeout, goalNow.Add(-2*time.Hour))
 	seedIteration(t, st, "latest", agent.IterationHarnessError, goalNow.Add(-time.Hour))
 	r.goal.clock = func() time.Time { return goalNow }
@@ -70,7 +70,7 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 		requests.Add(1)
 		probe, release := context.WithTimeout(req.Context(), time.Second)
 		defer release()
-		state, found, err := readGoalState(probe, st.DB, modproto.AgentView{Name: "worker"})
+		state, found, err := readGoalState(probe, r.cfg.DB, modproto.AgentView{Name: "worker"})
 		if err != nil || !found || state.LastDeliveryAt != store.FormatTime(goalNow) || state.CurrentTaskKey != "T-1" {
 			t.Errorf("writer unavailable or delivery not committed at audit: %+v, %v", state, err)
 		}

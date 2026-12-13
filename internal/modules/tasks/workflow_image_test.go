@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -37,6 +38,7 @@ type workflowFixture struct {
 	http.Handler
 	dir     string
 	ops     *operations.Store
+	private *taskstest.Store
 	catalog *stores.Catalog
 	revoke  func()
 }
@@ -50,8 +52,8 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 	}
 	writeFlow(t, dir, flowSource)
 	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", clock)
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
+	private := taskstest.Open(t)
+	svc := testService(private, st, clock)
 	images := svc.OpenWorkflowImages(t.Context(), filepath.Join(base, "workflows"))
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
@@ -87,7 +89,7 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 	m := New(Config{WorkflowImages: images, BaseDir: base, Control: svc})
 	m.BindWorkflowImages(t.Context(), client)
 	t.Cleanup(m.StopWorkflowImages)
-	return &workflowFixture{m, m.Handler(), dir, ops, catalog, revoke}
+	return &workflowFixture{m, m.Handler(), dir, ops, private, catalog, revoke}
 }
 
 func writeFlow(t *testing.T, dir, body string) {

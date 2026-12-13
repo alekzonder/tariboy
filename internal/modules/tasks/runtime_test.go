@@ -25,13 +25,19 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-func runtimeTestConfig(t *testing.T, st *store.Store) RuntimeConfig {
+func runtimeTestConfig(t *testing.T) RuntimeConfig {
+	t.Helper()
+	return runtimeTestConfigFor(t, taskstest.Open(t))
+}
+
+func runtimeTestConfigFor(t *testing.T, st *taskstest.Store) RuntimeConfig {
 	t.Helper()
 	return RuntimeConfig{
 		DB: st.DB, Read: st.Reader(),
@@ -47,6 +53,7 @@ func newTestRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		return nil, err
 	}
 	svc := tasks.NewService(cfg.DB, cfg.CustomerLogin, time.Now)
+	svc.SetReader(cfg.Read)
 	if err := svc.EnsureDefaultQueue(ctx); err != nil {
 		return nil, err
 	}
@@ -73,7 +80,7 @@ func TestRuntimeRejectsInvalidRootsBeforeOpening(t *testing.T) {
 	workdir, ambient := t.TempDir(), t.TempDir()
 	t.Chdir(workdir)
 	t.Setenv("TARIBOY_BASE_DIR", ambient)
-	cfg := runtimeTestConfig(t, storetest.Open(t))
+	cfg := runtimeTestConfig(t)
 	changes := func() int {
 		var n int
 		if err := cfg.DB.QueryRow("SELECT total_changes()").Scan(&n); err != nil {
@@ -105,8 +112,7 @@ func TestRuntimeRejectsInvalidRootsBeforeOpening(t *testing.T) {
 // Sequential because neither the module's cwd nor its environment selects data.
 func TestRuntimeDataRoots(t *testing.T) {
 	ctx := t.Context()
-	st := storetest.Open(t)
-	cfg := runtimeTestConfig(t, st)
+	cfg := runtimeTestConfig(t)
 	base, images := cfg.BaseDir, cfg.WorkflowsDir
 	cfg.BaseDir = filepath.Join(t.TempDir(), "selected")
 	cfg.WorkflowsDir = filepath.Join(t.TempDir(), "published")
@@ -178,7 +184,7 @@ func TestRuntimeDataRoots(t *testing.T) {
 
 func TestRuntimeGlobalEnvUsesAdminRequest(t *testing.T) {
 	t.Parallel()
-	r := openTestRuntime(t, runtimeTestConfig(t, storetest.Open(t)))
+	r := openTestRuntime(t, runtimeTestConfig(t))
 	request, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	stopped := make(chan struct{})
@@ -212,7 +218,7 @@ func TestRuntimeGlobalEnvUsesAdminRequest(t *testing.T) {
 
 func TestRuntimeEnvironmentRequiresPermission(t *testing.T) {
 	t.Parallel()
-	r := openTestRuntime(t, runtimeTestConfig(t, storetest.Open(t)))
+	r := openTestRuntime(t, runtimeTestConfig(t))
 	id := moduleapitest.TasksIdentity()
 	id.Permissions = slices.DeleteFunc(id.Permissions, func(p string) bool { return p == modproto.PermRuntimeEnvironment })
 	core := moduleapitest.NewClient(t, moduleapi.Config{Environment: func(context.Context, string) (string, []string, error) {
@@ -237,7 +243,7 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	st := storetest.Open(t)
-	cfg := runtimeTestConfig(t, st)
+	cfg := runtimeTestConfig(t)
 	drains := 0
 	cfg.Hooks.BeforeDrain = func(context.Context) error { drains++; return modkit.ErrCoreNotReady }
 	r, err := newTestRuntime(ctx, cfg)
@@ -287,11 +293,7 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 func TestRuntimeAuthenticatedRegistry(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	local := storetest.Open(t)
-	if err := agent.NewStore(local).Create(agent.Agent{Name: "local", Group: "team"}); err != nil {
-		t.Fatal(err)
-	}
-	r := openTestRuntime(t, runtimeTestConfig(t, local))
+	r := openTestRuntime(t, runtimeTestConfig(t))
 	remote := storetest.Open(t)
 	agents := agent.NewStore(remote)
 	if err := agents.Create(agent.Agent{Name: "worker", Group: "team"}); err != nil {
@@ -324,7 +326,7 @@ func TestRuntimeAuthenticatedRegistry(t *testing.T) {
 		t.Errorf("group member access = %q, %v; want write", detail.Task.Access, err)
 	}
 	if _, err := r.service.GetTask(ctx, tasks.AgentActor("local"), task.Key); tasks.ErrorCode(err) != "not_found" {
-		t.Errorf("local-only member access = %v; want not_found", err)
+		t.Errorf("unregistered member access = %v; want not_found", err)
 	}
 	tokens.Revoke(token)
 	if _, err := r.service.Principals(ctx, customer); err == nil {
@@ -369,7 +371,7 @@ func waitRuntimeWorkers(t *testing.T, wg *sync.WaitGroup) {
 
 func TestRuntimeWorkersUnbound(t *testing.T) {
 	t.Parallel()
-	cfg := runtimeTestConfig(t, storetest.Open(t))
+	cfg := runtimeTestConfig(t)
 	diagnostic := make(unboundReaderLog, 1)
 	cfg.Log = slog.New(slog.NewTextHandler(diagnostic, nil))
 	cancelRuntimeWorkers(t, openTestRuntime(t, cfg), diagnostic)
@@ -378,7 +380,7 @@ func TestRuntimeWorkersUnbound(t *testing.T) {
 func TestRuntimeWorkersCancelDuringRegistration(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	cfg := runtimeTestConfig(t, st)
+	cfg := runtimeTestConfig(t)
 	held := make(chan struct{})
 	var first sync.Once
 	cfg.Hooks.BeforeLimitsSync = func(ctx context.Context) {
@@ -488,7 +490,7 @@ func disableWorkerGoal(t *testing.T, st *store.Store, r *Runtime, hold bool) <-c
 func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
+	r := boundWorkerRuntime(t, st, runtimeTestConfig(t))
 	entered := disableWorkerGoal(t, st, r, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -522,7 +524,7 @@ func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	cfg := runtimeTestConfig(t, st)
+	cfg := runtimeTestConfig(t)
 	cfg.Hooks.BeforeIterationEvents = func(ctx context.Context) { <-ctx.Done() }
 	r := boundWorkerRuntime(t, st, cfg)
 	// Only the projection drain can reach this completion before cancellation.
@@ -536,7 +538,7 @@ func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
 func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
+	r := boundWorkerRuntime(t, st, runtimeTestConfig(t))
 	// Ignore a wake from seeding the default queue.
 	select {
 	case <-r.dispatch.C():
@@ -579,13 +581,9 @@ func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
 // failure at Debug. The reader runs over the real task service.
 func TestAPreparationWhoseDrainCannotReachTheCoreGoesOn(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES ('worker', 'basic:latest', 'sha', 1, 1)`); err != nil {
-		t.Fatal(err)
-	}
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	cfg := runtimeTestConfig(t, st)
+	cfg := runtimeTestConfig(t)
 	cfg.Log = log
 	r := openTestRuntime(t, cfg)
 	r.Bind(t.Context(), t.Context(), unreachableRuntimeClient(t))
@@ -619,15 +617,14 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	if err := agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Seed the numeric fixture keys after startup migrates legacy keys.
-	r := openTestRuntime(t, runtimeTestConfig(t, st))
+	r := openTestRuntime(t, runtimeTestConfig(t))
 	ts := store.FormatTime(now)
 	for _, q := range []string{
 		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('T','Tasks','` + ts + `','` + ts + `')`,
 		`INSERT INTO tasks(task_key,queue_prefix,priority,title,status,author,customer,assignee,created_at,updated_at)
 			VALUES ('T-1','T','P1','a','open','user:customer','user:customer','agent:worker','2026-12-01T00:00:00Z','` + ts + `')`,
 	} {
-		if _, err := st.DB.Exec(q); err != nil {
+		if _, err := r.cfg.DB.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -691,7 +688,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 
 	// B becomes the best task; re-enable (revision 2). The held retry runs
 	// only now: its drain applies disable before enable.
-	if _, err := st.DB.Exec(`INSERT INTO tasks(task_key,queue_prefix,priority,title,status,author,customer,assignee,created_at,updated_at)
+	if _, err := r.cfg.DB.Exec(`INSERT INTO tasks(task_key,queue_prefix,priority,title,status,author,customer,assignee,created_at,updated_at)
 		VALUES ('T-2','T','P0','b','open','user:customer','user:customer','agent:worker','2026-12-02T00:00:00Z','` + ts + `')`); err != nil {
 		t.Fatal(err)
 	}
@@ -712,7 +709,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 		t.Fatalf("projected agent = %+v; want T-2 delivered at %s revision 2", got, store.FormatTime(now))
 	}
 	var ownedKey, ownedDelivery string
-	if err := st.DB.QueryRow(`SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent='worker'`).
+	if err := r.cfg.Read.QueryRow(`SELECT current_task_key, last_delivery_at FROM task_agent_goals WHERE agent='worker'`).
 		Scan(&ownedKey, &ownedDelivery); err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +753,7 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 func TestRuntimeAuthenticatedWorkflowScripts(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	r := openTestRuntime(t, runtimeTestConfig(t, st))
+	r := openTestRuntime(t, runtimeTestConfig(t))
 	agents := agent.NewStore(st)
 	if err := agents.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -771,7 +768,7 @@ func TestRuntimeAuthenticatedWorkflowScripts(t *testing.T) {
 		Environment: func(ctx context.Context, name string) (string, []string, error) {
 			probe, release := context.WithTimeout(ctx, time.Second)
 			defer release()
-			if err := st.DB.PingContext(probe); err != nil {
+			if err := r.cfg.DB.PingContext(probe); err != nil {
 				t.Errorf("script lookup held writer: %v", err)
 			}
 			if name == "" {
@@ -859,7 +856,7 @@ esac
 	}()
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		var n int
-		return st.DB.QueryRowContext(ctx, "SELECT COUNT(DISTINCT run_as) FROM task_script_runs WHERE verdict='pass'").Scan(&n) == nil && n == 2
+		return r.cfg.Read.QueryRowContext(ctx, "SELECT COUNT(DISTINCT run_as) FROM task_script_runs WHERE verdict='pass'").Scan(&n) == nil && n == 2
 	}) {
 		t.Fatal("both script modes must pass using the authenticated environment")
 	}

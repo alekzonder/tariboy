@@ -270,14 +270,14 @@ func TestWorkflowBuildShutdownDrainsHandlers(t *testing.T) {
 				path = "/api/workflow-image-imports"
 				body = workflowExport(f.Handler, "latest").Body.String()
 			}
-			conn, err := f.ops.DB.Conn(t.Context())
+			conn, err := f.private.DB.Conn(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer conn.Close()
-			before := f.ops.DB.Stats().WaitCount
+			before := f.private.DB.Stats().WaitCount
 			// Lose the listener while the accepted request is still using the
-			// shared writer. The module parent remains live, just as on server loss.
+			// private writer. The module parent remains live, just as on server loss.
 			server := httptest.NewUnstartedServer(f.Handler)
 			defer server.Close()
 			stopped := make(chan struct{})
@@ -303,7 +303,7 @@ func TestWorkflowBuildShutdownDrainsHandlers(t *testing.T) {
 				}
 				reply <- err
 			}()
-			waitWorkflow(t, func() bool { return f.ops.DB.Stats().WaitCount > before })
+			waitWorkflow(t, func() bool { return f.private.DB.Stats().WaitCount > before })
 			if err := server.Listener.Close(); err != nil {
 				t.Fatal(err)
 			}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
@@ -125,11 +126,11 @@ func TestResolveNativeTaskAttributionRejectsParentCycle(t *testing.T) {
 func TestResolveNativeTaskAttributionUsesRealServiceAuthorization(t *testing.T) {
 	t.Parallel()
 	state := storetest.Open(t)
-	service := tasks.NewService(state.DB, "customer", func() time.Time {
+	private := taskstest.Open(t)
+	service := testService(private, state, func() time.Time {
 		return time.Date(2026, 8, 3, 6, 0, 0, 0, time.UTC)
 	})
-	service.SetAgentSource(storetest.AgentSource(state.Reader()))
-	service.SetMailroom(newCoreMail(t, state, nil)) // a core that listens: no log of the queue addresses
+	service.SetMailroom(newCoreMail(t, state, private.DB, nil)) // a core that listens: no log of the queue addresses
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	if _, err := service.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "SUPER", Name: "Super"}); err != nil {
@@ -165,11 +166,11 @@ func TestResolveNativeTaskAttributionUsesRealServiceAuthorization(t *testing.T) 
 func TestResolveNativeTaskAttributionRefusesAFormerHolderOnly(t *testing.T) {
 	t.Parallel()
 	state := storetest.Open(t)
-	service := tasks.NewService(state.DB, "customer", func() time.Time {
+	private := taskstest.Open(t)
+	service := testService(private, state, func() time.Time {
 		return time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
 	})
-	service.SetAgentSource(storetest.AgentSource(state.Reader()))
-	service.SetMailroom(newCoreMail(t, state, nil))
+	service.SetMailroom(newCoreMail(t, state, private.DB, nil))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	if _, err := service.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "SUPER", Name: "Super"}); err != nil {
@@ -186,7 +187,7 @@ func TestResolveNativeTaskAttributionRefusesAFormerHolderOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := state.DB.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, 'devs', 'worker', 'now')`,
+	if _, err := private.DB.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at) VALUES (?, 'devs', 'worker', 'now')`,
 		former.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -222,11 +223,11 @@ type crossQueueGoal struct {
 func newCrossQueueGoal(t *testing.T, agentName string) crossQueueGoal {
 	t.Helper()
 	state := storetest.Open(t)
-	service := tasks.NewService(state.DB, "customer", func() time.Time {
+	private := taskstest.Open(t)
+	service := testService(private, state, func() time.Time {
 		return time.Date(2026, 11, 2, 6, 0, 0, 0, time.UTC)
 	})
-	service.SetAgentSource(storetest.AgentSource(state.Reader()))
-	service.SetMailroom(newCoreMail(t, state, nil)) // a core that listens: no log of the queue addresses
+	service.SetMailroom(newCoreMail(t, state, private.DB, nil)) // a core that listens: no log of the queue addresses
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
 	for _, prefix := range []string{"ROOTQ", "WORKQ"} {

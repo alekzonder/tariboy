@@ -16,13 +16,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 const oldClose = `{"kinds":["task.goal","task.assigned","task.answered"],"to":"agent:worker","data":{"task_key":"T-1"},"created_before":"2026-09-03T12:00:00Z","note":"iteration-end:iter"}`
 
-func putClose(t *testing.T, st *store.Store, raw string) int64 {
+func putClose(t *testing.T, st *taskstest.Store, raw string) int64 {
 	t.Helper()
 	res, err := st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'original','')`, raw)
 	if err != nil {
@@ -43,7 +44,9 @@ func TestLegacyCloseEvidence(t *testing.T) {
 		t.Run(fmt.Sprintf("eventsBeforeReplacement=%t", earlier), func(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "tasks.db")
-			st := storetest.OpenAt(t, path)
+			private := taskstest.OpenAt(t, path)
+			corePath := filepath.Join(t.TempDir(), "core.db")
+			st := storetest.OpenAt(t, corePath)
 			at := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 			clock := func() time.Time { return at }
 			replace := func() {
@@ -54,17 +57,17 @@ func TestLegacyCloseEvidence(t *testing.T) {
 				}
 			}
 			replace()
-			first := putClose(t, st, oldClose)
+			first := putClose(t, private, oldClose)
 			if earlier {
 				for range 2 {
 					e := recordFinished(t, st, "iter", at)
-					putClose(t, st, strings.TrimSuffix(oldClose, "}")+fmt.Sprintf(`,"if_recipient":{"source_seq":%d}}`, e.Seq))
+					putClose(t, private, strings.TrimSuffix(oldClose, "}")+fmt.Sprintf(`,"if_recipient":{"source_seq":%d}}`, e.Seq))
 				}
 			}
 			replace()
 			current := recordFinished(t, st, "iter", at)
-			last := putClose(t, st, oldClose)
-			putClose(t, st, strings.Replace(oldClose, "agent:worker", "agent:absent", 1))
+			last := putClose(t, private, oldClose)
+			putClose(t, private, strings.Replace(oldClose, "agent:worker", "agent:absent", 1))
 			m := mail.New(st, clock, goalDirectory{st})
 			letters, err := m.Send(mail.Letter{To: "agent:worker", From: SenderGoal, Kind: KindGoal, Body: "work", Data: map[string]any{"task_key": "T-1"}})
 			if err != nil || len(letters) != 1 {
@@ -74,14 +77,18 @@ func TestLegacyCloseEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			st, err = store.Open(path)
+			if err := private.Close(); err != nil {
+				t.Fatal(err)
+			}
+			private = taskstest.OpenAt(t, path)
+			st, err = store.Open(corePath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer st.Close()
 			m = mail.New(st, clock, goalDirectory{st})
 			client := moduleapitest.NewCore(t, st, m, moduleapitest.TasksIdentity()).(*modkit.Client)
-			r := openTestRuntime(t, runtimeTestConfig(t, st))
+			r := openTestRuntime(t, runtimeTestConfigFor(t, private))
 			r.Bind(ctx, ctx, client)
 			v, err := client.Agent(ctx, "worker")
 			if err != nil || v.Enabled || v.EventAfter != current.Seq-1 {
@@ -105,7 +112,7 @@ func TestLegacyCloseEvidence(t *testing.T) {
 				for _, id := range []int64{first, last} {
 					var attempts int
 					var raw, created, reason string
-					err := st.DB.QueryRow(`SELECT request,created_at,attempts,last_error FROM task_mail_close_outbox WHERE id=?`, id).Scan(&raw, &created, &attempts, &reason)
+					err := private.Reader().QueryRow(`SELECT request,created_at,attempts,last_error FROM task_mail_close_outbox WHERE id=?`, id).Scan(&raw, &created, &attempts, &reason)
 					if err != nil || raw != oldClose || created != "original" || attempts != attempt || reason != "iteration close recipient lifetime unknown" {
 						t.Fatalf("intent %d: %q, %q, %d, %q, %v", id, raw, created, attempts, reason, err)
 					}
@@ -113,7 +120,7 @@ func TestLegacyCloseEvidence(t *testing.T) {
 				if cursor, err := r.service.EventCursor("iteration"); err != nil || cursor != 1 {
 					t.Fatalf("cursor %d, %v", cursor, err)
 				}
-				if _, err := st.DB.Exec("UPDATE task_mail_close_outbox SET next_attempt_at=''"); err != nil {
+				if _, err := private.DB.Exec("UPDATE task_mail_close_outbox SET next_attempt_at=''"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -142,7 +149,7 @@ func TestLegacyCloseRegistry(t *testing.T) {
 		{200, `[{"name":"other","future":{},` + lifetime + `}]`, `{"closed":0}`, 2},
 	} {
 		t.Run(fmt.Sprintf("%d/%s%s", tc.status, tc.list, tc.reply), func(t *testing.T) {
-			st := storetest.Open(t)
+			st := taskstest.Open(t)
 			var reads, closes atomic.Int32
 			client := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -172,6 +179,7 @@ func TestLegacyCloseRegistry(t *testing.T) {
 				}
 			}), "test")
 			svc := tasks.NewService(st.DB, "customer", time.Now)
+			svc.SetReader(st.Reader())
 			svc.SetMailroom(client)
 			svc.SetLegacyCloseResolver(legacyCloseResolver(client))
 			for range 2 {

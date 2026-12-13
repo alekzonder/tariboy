@@ -16,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
@@ -44,9 +45,9 @@ statuses:
 func workflowGoalFixture(t *testing.T) (*tasks.Service, *workflowimage.Store, tasks.Task) {
 	t.Helper()
 	st := storetest.Open(t)
-	svc := tasks.NewService(st.DB, "customer", func() time.Time { return time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC) })
-	svc.SetMailroom(newCoreMail(t, st, nil)) // a core that listens: no log of the queue addresses
-	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
+	private := taskstest.Open(t)
+	svc := testService(private, st, func() time.Time { return time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC) })
+	svc.SetMailroom(newCoreMail(t, st, private.DB, nil)) // a core that listens: no log of the queue addresses
 	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, enabled, goal_enabled) VALUES ('dev-1', 'basic:latest', 'sha', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func workflowGoalFixture(t *testing.T) (*tasks.Service, *workflowimage.Store, ta
 	}
 	images := &workflowimage.Store{Dir: filepath.Join(t.TempDir(), "workflows")}
 	t.Cleanup(func() { makeTreeWritable(images.Dir) })
-	if _, _, err := (&workflowimage.Registry{Store: images, DB: st.DB}).Publish(file, time.Now()); err != nil {
+	if _, _, err := (&workflowimage.Registry{Store: images, DB: private.DB}).Publish(file, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	svc.SetWorkflowResolver(func(ref string) (string, error) { return images.Resolve("demo", "latest") })

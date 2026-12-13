@@ -249,11 +249,11 @@ type redeliveryFixture struct {
 
 func newRedeliveryFixture(t *testing.T) *redeliveryFixture {
 	t.Helper()
-	f := &redeliveryFixture{t: t, base: openGoalStore(t), audit: &fakeAudit{}, timers: &fakeTimers{}, now: goalNow}
-	s := NewGoalStore(f.base.DB, f.base.Reader())
-	seedAgent(t, s, "worker", goalNow.Add(-time.Hour))
+	s, base := openGoalStore(t)
+	f := &redeliveryFixture{t: t, base: base, audit: &fakeAudit{}, timers: &fakeTimers{}, now: goalNow}
+	seedAgent(t, base, "worker", goalNow.Add(-time.Hour))
 	seedTask(t, s, "T-1", "agent:worker", "P0", "in_progress", "2026-09-01T00:00:00Z")
-	execGoalSQL(t, s, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
+	execGoalCoreSQL(t, base, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
 	f.mail = mail.New(f.base, func() time.Time { return f.now }, goalDirectory{f.base})
 	f.core = goalCore(t, f.base, f.mail)
 	f.r = f.reconciler(s)
@@ -352,7 +352,7 @@ func testRedeliveryLongCooldown(t *testing.T, laterDelivery bool) {
 	t.Cleanup(api.StopOperations)
 	f.r.auditRedelivery = moduleapitest.Serve(t, api, token).AuditRedelivery
 
-	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
+	execGoalCoreSQL(t, f.base, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
 	execGoalSQL(t, f.r.store, `INSERT INTO task_agent_goals(agent, current_task_key, last_delivery_at) VALUES ('worker','T-1','')`)
 	ended := goalNow.Add(123456789)
 	pauseDue := time.Unix(ended.Unix()+10_000_000_000, int64(ended.Nanosecond())).UTC()
@@ -377,7 +377,7 @@ func testRedeliveryLongCooldown(t *testing.T, laterDelivery bool) {
 		if len(got) != letters+retries || f.retries() != retries || len(f.audit.all()) != retries {
 			t.Fatalf("at %v, want %d retries, got letters %+v, audits %+v", at, retries, got, f.audit.all())
 		}
-		state, found, err := readGoalState(t.Context(), f.base.DB, modproto.AgentView{Name: "worker"})
+		state, found, err := readGoalState(t.Context(), f.r.store.db, modproto.AgentView{Name: "worker"})
 		if err != nil || !found || state.LastDeliveryAt != timestamp || state.CurrentTaskKey != "T-1" {
 			t.Fatalf("at %v, want last delivery %q, got %+v, %v", at, timestamp, state, err)
 		}
@@ -460,7 +460,7 @@ func TestReconcileRedeliverySurvivesRestart(t *testing.T) {
 	}
 	f.end(agent.IterationHarnessError)
 	// A new reconciler on the same database reads the count back: n = 3.
-	f.r = f.reconciler(NewGoalStore(f.base.DB, f.base.Reader()))
+	f.r = f.reconciler(NewGoalStore(f.r.store.db, f.r.store.read))
 	if ev := f.expectPause(4 * time.Minute); ev.Failures != 3 {
 		t.Fatalf("event after restart = %#v", ev)
 	}
@@ -484,7 +484,7 @@ func TestReconcileRedeliverySkipsRunningAndHalted(t *testing.T) {
 	t.Run("halted", func(t *testing.T) {
 		f := newRedeliveryFixture(t)
 		f.reconcile()
-		execGoalSQL(t, f.r.store, `UPDATE agents SET error_reason='harness error (on_error=stop)' WHERE name='worker'`)
+		execGoalCoreSQL(t, f.base, `UPDATE agents SET error_reason='harness error (on_error=stop)' WHERE name='worker'`)
 		f.end(agent.IterationHarnessError)
 		f.now = f.now.Add(time.Hour)
 		f.reconcile()
@@ -492,7 +492,7 @@ func TestReconcileRedeliverySkipsRunningAndHalted(t *testing.T) {
 			t.Fatalf("letters = %d events = %d for a halted loop; want 1 and 0", got, n)
 		}
 		// Start clears the halt: the next pass sends the Goal again.
-		execGoalSQL(t, f.r.store, `UPDATE agents SET error_reason='' WHERE name='worker'`)
+		execGoalCoreSQL(t, f.base, `UPDATE agents SET error_reason='' WHERE name='worker'`)
 		f.reconcile()
 		if got := f.retries(); got != 1 {
 			t.Fatalf("retries after start = %d, want 1", got)
@@ -554,14 +554,14 @@ func TestReconcileRedeliveryArmsTimerLongCooldown(t *testing.T) {
 		t.Skip("requires a 64-bit cooldown")
 	}
 	f := newRedeliveryFixture(t)
-	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
+	execGoalCoreSQL(t, f.base, `UPDATE agents SET goal_delivery_cooldown_s=10000000000 WHERE name='worker'`)
 	seedIteration(t, f.base, "failed", agent.IterationTimeout, f.now)
 	f.reconcile()
 	if armed := f.timers.armed; len(armed) != 1 || armed[0] != 24*time.Hour {
 		t.Fatalf("timers = %v, want one 24h recheck", armed)
 	}
 
-	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
+	execGoalCoreSQL(t, f.base, `UPDATE agents SET goal_delivery_cooldown_s=60 WHERE name='worker'`)
 	f.reconcile()
 	if armed := f.timers.armed; len(armed) != 2 || armed[1] != time.Minute || !f.timers.stoped[0] {
 		t.Fatalf("timers = %v, stopped = %v, want 1m replacing 24h", armed, f.timers.stoped)
@@ -582,8 +582,8 @@ func TestReconcileRedeliveryArmsTimerLongCooldown(t *testing.T) {
 	}
 
 	// Restart after the old deadline. The new setting still applies.
-	execGoalSQL(t, f.r.store, `UPDATE agents SET goal_delivery_cooldown_s=90 WHERE name='worker'`)
-	f.r = f.reconciler(NewGoalStore(f.base.DB, f.base.Reader()))
+	execGoalCoreSQL(t, f.base, `UPDATE agents SET goal_delivery_cooldown_s=90 WHERE name='worker'`)
+	f.r = f.reconciler(NewGoalStore(f.r.store.db, f.r.store.read))
 	f.now = f.now.Add(time.Minute)
 	f.reconcile()
 	if armed := f.timers.armed; len(armed) != 3 || armed[2] != 30*time.Second || f.retries() != 0 {

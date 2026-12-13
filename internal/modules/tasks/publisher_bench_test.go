@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -57,7 +58,7 @@ func BenchmarkNotificationSend(b *testing.B) {
 	for _, c := range cases {
 		b.Run(c.name, func(b *testing.B) {
 			f := newBenchNotify(b)
-			pub := NewPublisher(f.st.DB, c.room(b, f), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			pub := NewPublisher(f.private.DB, c.room(b, f), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			ctx := context.Background()
 			customer := tasks.CustomerActor("customer")
 			b.ReportAllocs()
@@ -80,18 +81,19 @@ func BenchmarkNotificationSend(b *testing.B) {
 	}
 }
 
-// benchNotify is a task service and a mail service on one store with one
-// queue.
+// benchNotify is one queue and a separate core mail service.
 type benchNotify struct {
-	st   *store.Store
-	svc  *tasks.Service
-	mail *mail.Mail
+	st      *store.Store
+	private *taskstest.Store
+	svc     *tasks.Service
+	mail    *mail.Mail
 }
 
 func newBenchNotify(b *testing.B) *benchNotify {
 	b.Helper()
 	st := storetest.Open(b)
-	f := &benchNotify{st: st, svc: tasks.NewService(st.DB, "customer", nil)}
+	f := &benchNotify{st: st, private: taskstest.Open(b)}
+	f.svc = testService(f.private, st, nil)
 	f.svc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f.mail = mail.New(st, nil, notifyDirectory{login: "customer"})
 	if _, err := f.svc.CreateQueue(context.Background(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{
@@ -107,7 +109,7 @@ func newBenchNotify(b *testing.B) *benchNotify {
 func (f *benchNotify) checkAllSent(b *testing.B, want int) {
 	b.Helper()
 	var rows, published, letters int
-	if err := f.st.DB.QueryRow(`SELECT COUNT(*), COUNT(NULLIF(published_message, ''))
+	if err := f.private.DB.QueryRow(`SELECT COUNT(*), COUNT(NULLIF(published_message, ''))
 		FROM task_notification_outbox WHERE message_type = 'task.assigned'`).Scan(&rows, &published); err != nil {
 		b.Fatal(err)
 	}
