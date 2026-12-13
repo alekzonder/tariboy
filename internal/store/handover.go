@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -72,12 +73,12 @@ type HandoverPage struct {
 // The strict page target covers the encoded JSON rows array. A larger row
 // travels alone so the cursor can always advance.
 const handoverPageBytes = 4 << 20
+const handoverTextChunkBytes = 32 << 10
 
 // HandoverRows returns at most limit rows of a legacy module table with a
 // rowid greater than after, in rowid order. A limit below 1 reads one row.
-// Strict pages also stop at handoverPageBytes. Sizing encodes one row at a
-// time, so memory also depends on the largest row, including a lookahead
-// row that does not fit and will be read again on the next page.
+// Strict pages also stop at handoverPageBytes. We still scan one lookahead
+// row that may not fit and will be read again on the next page.
 func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPage, error) {
 	if err := handoverTable(table); err != nil {
 		return HandoverPage{}, err
@@ -116,18 +117,18 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 			if rowid <= page.Next {
 				return HandoverPage{}, errors.New("invalid handover rowid")
 			}
-			encoded, err := json.Marshal(rec)
+			if len(page.Rows) > 0 {
+				remaining-- // comma
+			}
+			size, err := handoverRowSize(rec, remaining)
 			if err != nil {
 				return HandoverPage{}, errors.New("invalid handover value")
 			}
-			if len(page.Rows) > 0 {
-				remaining-- // comma
-				if len(encoded) > remaining {
-					page.More = true
-					break
-				}
+			if size > remaining && len(page.Rows) > 0 {
+				page.More = true
+				break
 			}
-			remaining -= len(encoded)
+			remaining -= size
 		}
 		page.Rows = append(page.Rows, rec)
 		page.Next = rowid
@@ -136,6 +137,43 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 		return HandoverPage{}, err
 	}
 	return page, nil
+}
+
+// handoverRowSize returns the JSON size of a validated row, capped at budget+1.
+// Encode large text in chunks so an escaped lookahead never needs a full copy.
+func handoverRowSize(rec map[string]any, budget int) (int, error) {
+	small := rec
+	extra := 0
+	for key, value := range rec {
+		text, ok := value.(string)
+		if !ok || len(text) < handoverTextChunkBytes {
+			continue
+		}
+		if len(text) > budget-extra {
+			return budget + 1, nil
+		}
+		if extra == 0 {
+			small = maps.Clone(rec)
+		}
+		small[key] = "" // Count the surrounding quotes once in the row.
+		for len(text) > 0 {
+			n := min(len(text), handoverTextChunkBytes)
+			for n < len(text) && !utf8.RuneStart(text[n]) {
+				n--
+			}
+			encoded, err := json.Marshal(text[:n])
+			if err != nil {
+				return 0, err
+			}
+			extra += len(encoded) - 2
+			if extra > budget {
+				return budget + 1, nil
+			}
+			text = text[n:]
+		}
+	}
+	encoded, err := json.Marshal(small)
+	return min(len(encoded)+extra, budget+1), err
 }
 
 // scanHandoverRow scans a row of SELECT rowid, *: the rowid and the other
