@@ -63,7 +63,7 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
 func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
-	return moduleapi.New(moduleapi.Config{
+	cfg := moduleapi.Config{
 		Tokens:      pl.tokens,
 		Mail:        c.mail,
 		Addresses:   c.mail,
@@ -81,7 +81,17 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Stores:     catalog,
 		DaemonDone: ctx.Done(),
 		Log:        log,
-	})
+	}
+	if c.audit != nil {
+		// Embedded Tasks is the only approved caller. Keep the existing event
+		// and sequence, without emitting a new operator stream notification.
+		cfg.AuditRedelivery = func(name string, req modproto.RedeliveryAuditRequest) {
+			c.audit.For(name).Record("goal_redelivered", "system", req.IterationID, map[string]any{
+				"task_key": req.Subject, "failures": req.Failures, "pause_s": req.PauseS, "last_status": req.LastStatus,
+			})
+		}
+	}
+	return moduleapi.New(cfg)
 }
 
 // removeModuleMail drops the mail addresses of a removed module; the letters

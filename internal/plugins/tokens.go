@@ -28,6 +28,8 @@ type Identity struct {
 	// Bundled marks a core module shipped with the daemon.
 	Bundled bool
 
+	// Only the embedded startup path can set this when minting a token.
+	embedded bool
 	lifetime chan struct{}
 }
 
@@ -50,6 +52,11 @@ func NewTokenRegistry(r io.Reader) *TokenRegistry {
 }
 
 func (t *TokenRegistry) Mint(id Identity) (string, error) {
+	return t.mint(id, false)
+}
+
+func (t *TokenRegistry) mint(id Identity, embedded bool) (string, error) {
+	id.embedded = embedded
 	var b [24]byte
 	if _, err := io.ReadFull(t.rand, b[:]); err != nil {
 		return "", err

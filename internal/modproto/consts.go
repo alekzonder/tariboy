@@ -56,6 +56,8 @@ const (
 	// PermRuntimeEnvironment allows a bundled module to obtain a prepared
 	// global or agent environment, including secrets, without daemon access.
 	PermRuntimeEnvironment = "runtime.environment"
+	// PermAuditRedelivery allows a module to report a redelivery for audit.
+	PermAuditRedelivery = "audit.redelivery"
 	// PermEventsRead allows reading the event log.
 	PermEventsRead = "events.read"
 	// PermMailSendAs allows sending letters as an agent or a user. Core
