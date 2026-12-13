@@ -16,10 +16,10 @@ import (
 const DefaultReconcileInterval = time.Minute
 
 // SenderGoal is the sender of every Goal letter.
-const SenderGoal = "system:goal"
+const SenderGoal = modproto.GoalMailSender
 
 // KindGoal is the kind of every Goal letter.
-const KindGoal = "task.goal"
+const KindGoal = modproto.GoalMailKind
 
 // unreachableRetry lets a Goal letter go out promptly after the core
 // becomes reachable again, before the next regular tick.

@@ -6,6 +6,13 @@ import (
 	"testing"
 )
 
+func TestGoalMailSenderAndKind(t *testing.T) {
+	t.Parallel()
+	if GoalMailSender != "system:goal" || GoalMailKind != "task.goal" {
+		t.Fatalf("Goal mail sender and kind = %q, %q, want system:goal, task.goal", GoalMailSender, GoalMailKind)
+	}
+}
+
 func TestConditionalMailWire(t *testing.T) {
 	t.Parallel()
 	const incarnation = "0123456789abcdef0123456789abcdef"

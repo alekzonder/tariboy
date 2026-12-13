@@ -8,6 +8,13 @@ import (
 
 const CodeGoalConflict = "goal_conflict"
 
+// Tasks owns the sender and kind that the module API checks for Goal mail.
+const (
+	goalMailComponent = "goal"
+	GoalMailSender    = "system:" + goalMailComponent
+	GoalMailKind      = "task." + goalMailComponent
+)
+
 // GoalMailCondition identifies the snapshot used to decide a Goal send.
 type GoalMailCondition struct {
 	Incarnation        string `json:"incarnation"`
