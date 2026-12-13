@@ -100,6 +100,7 @@ func newRealTimer(d time.Duration) loopTimer { return &realTimer{t: time.NewTime
 type Engine struct {
 	// Settings reloads never transfer this engine to a replacement agent.
 	incarnation string
+	beginUse    func(context.Context) (func(), error)
 
 	ag       agent.Agent
 	store    *agent.Store
@@ -511,6 +512,16 @@ func (e *Engine) runOnceGuarded(
 	defer guard.done()
 	if ctx.Err() != nil {
 		return TickDisabled
+	}
+	if e.beginUse != nil {
+		release, err := e.beginUse(ctx)
+		if err != nil {
+			e.log.Debug("skip iteration", "agent", e.ag.Name, "err", err)
+			return TickDisabled
+		}
+		// Release only after runIteration's deferred close, including on an
+		// error or when a competing terminal writer won.
+		defer release()
 	}
 	if res, blocked := e.launchBlocked(trigger, guard); blocked {
 		return res

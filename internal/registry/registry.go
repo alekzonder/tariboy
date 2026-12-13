@@ -85,6 +85,7 @@ type Ctx struct {
 	Plugins       PluginControl
 	// AgentReferences supplies only the destination marker for restore.
 	AgentReferences *store.AgentReferences
+	BeginRestore    func(context.Context, string) (backup.RestoreGuard, error)
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules      ModuleData

@@ -1538,7 +1538,7 @@ func TestRunRejectsTraversalName(t *testing.T) {
 func TestReattachAdoptsLiveIteration(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done"}}}
-	m, as, agentsDir, _ := newManager(t, r)
+	m, as, agentsDir, s := newManager(t, r)
 	// Persist a running agent with a running iteration and a result.json waiting.
 	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"context"}}
 	if err := as.Create(ag); err != nil {
@@ -1567,6 +1567,9 @@ func TestReattachAdoptsLiveIteration(t *testing.T) {
 		t.Fatalf("live iteration not adopted: %+v", it)
 	}
 	m.Shutdown()
+	if events := finishedEvents(t, s); len(events) != 1 || events[0].data.Iteration != id {
+		t.Fatalf("adoption finishes = %+v, want exactly one for %s", events, id)
+	}
 }
 
 // TestReattachOnlyStartsEnabledAgents proves the boot reconcile gate keys on

@@ -705,6 +705,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
 		// Restore shares the manager's marker through the module import.
 		AgentReferences: c.removals,
+		BeginRestore:    manager.BeginRestore,
 		// The prompt preview asks the module of the hook for a dry run.
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,

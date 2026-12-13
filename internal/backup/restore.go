@@ -36,6 +36,18 @@ type RestoreOptions struct {
 	// Context bounds the wait for the destination marker when supplied.
 	References *store.AgentReferences
 	Context    context.Context
+	// BeginRestore coordinates a forced overwrite with the daemon's workers.
+	// Store-only callers have no manager.
+	BeginRestore func(context.Context, string) (RestoreGuard, error)
+}
+
+// RestoreGuard reserves the destination through file unpack and module import.
+// Busy is decided before opening the transaction. Committed retires the old
+// runtime only after the row replacement succeeds.
+type RestoreGuard struct {
+	Busy      error
+	Committed func()
+	Release   func()
 }
 
 // ModuleImporter imports a module's data of a restored agent (the
@@ -72,11 +84,11 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err != nil {
 		return Restored{}, err
 	}
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if opts.References != nil {
-		ctx := opts.Context
-		if ctx == nil {
-			ctx = context.Background()
-		}
 		finish, err := opts.References.BeginRemoval(ctx, opts.destination(meta.Manifest))
 		if err != nil {
 			return Restored{}, err
@@ -87,8 +99,21 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err != nil {
 		return Restored{}, err
 	}
-	if err := restoreRows(s, specs, meta.Tables, target, exists); err != nil {
+	var guard RestoreGuard
+	if exists && opts.BeginRestore != nil {
+		guard, err = opts.BeginRestore(ctx, target.newName)
+		if err != nil {
+			return Restored{}, err
+		}
+		if guard.Release != nil {
+			defer guard.Release()
+		}
+	}
+	if err := restoreRows(s, specs, meta.Tables, target, exists, guard.Busy); err != nil {
 		return Restored{}, err
+	}
+	if guard.Committed != nil {
+		guard.Committed()
 	}
 	// Files follow the commit, so a failed transaction unpacks nothing.
 	if err := unpackFiles(files, target); err != nil {
@@ -217,14 +242,18 @@ type restoreTarget struct {
 
 // restoreRows writes the archive's rows in one transaction: any failure before
 // the commit rolls back everything, including the deletes of an overwrite.
-func restoreRows(s *store.Store, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
+func restoreRows(s *store.Store, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool, busy error) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
 	if err := writeRestoreRows(tx, specs, tables, target, exists); err != nil {
-		tx.Rollback()
 		return err
+	}
+	// A pool or module reference must still report its foreign-key failure.
+	if busy != nil {
+		return busy
 	}
 	return tx.Commit()
 }
