@@ -72,16 +72,20 @@ func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.I
 
 // Read to EOF under the limit, including any bytes after the first object.
 func readBoundedJSON(w http.ResponseWriter, r *http.Request) []byte {
+	return readJSONLimit(w, r, maxBodyBytes)
+}
+
+func readJSONLimit(w http.ResponseWriter, r *http.Request, limit int64) []byte {
 	var data []byte
 	var err error
-	if r.Body != nil && r.ContentLength <= maxBodyBytes {
-		data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if r.Body != nil && r.ContentLength <= limit {
+		data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	}
 	ctrl := http.NewResponseController(w)
 	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
 	var tooLarge *http.MaxBytesError
 	switch {
-	case r.ContentLength > maxBodyBytes || errors.As(err, &tooLarge):
+	case r.ContentLength > limit || errors.As(err, &tooLarge):
 		api.WriteErr(w, http.StatusRequestEntityTooLarge, "too_large", "request body exceeds the size limit")
 		return nil
 	case err != nil || !utf8.Valid(data) || !json.Valid(data):
