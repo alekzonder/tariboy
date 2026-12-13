@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr764a-iteration-ownership.md`](2026-12-13-tasks-module-pr764a-iteration-ownership.md).
+> [`2026-12-13-tasks-module-pr764b-goal-archive.md`](2026-12-13-tasks-module-pr764b-goal-archive.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -52,7 +52,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.6.3b is merged as [#402](https://github.com/alekzonder/tariboy/pull/402).
 - Clean start is merged as [#403](https://github.com/alekzonder/tariboy/pull/403).
 - Goal restart is merged as [#404](https://github.com/alekzonder/tariboy/pull/404).
-- The Iteration ownership base is `46b3a1a3`, with 0 family imports, 1 core import and
+- Iteration ownership is merged as [#405](https://github.com/alekzonder/tariboy/pull/405).
+- The Goal archive base is `1d450b10`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
