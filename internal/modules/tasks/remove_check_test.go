@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -88,5 +90,53 @@ func TestRemoveCheckHookWithoutPreparer(t *testing.T) {
 	// Neither checker: no hooks at all.
 	if hooks := Manifest("0.200.0").Hooks; len(hooks) != 0 {
 		t.Fatalf("hooks without a checker = %v; want none", hooks)
+	}
+}
+
+func TestRemoveCheckDuringPoolReferenceRepair(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	h := newRehearsal(t)
+	h.populate()
+	h.transfer(4, "")
+	blocked, release := make(chan struct{}), make(chan struct{})
+	var attempts atomic.Int32
+	trace := &referenceTrace{h: h, beforePatch: func(modproto.AgentReferencePatch) {
+		if attempts.Add(1) == 2 {
+			close(blocked)
+			<-release
+		}
+	}}
+	svc := h.privateService(h.poolClient(trace.wrap))
+	check := (&RemovalChecker{Pools: svc}).Check
+	req := modproto.AgentRemoveCheckRequest{Agent: "worker", Mode: "remove"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- svc.ReconcilePoolReferences(ctx) }()
+	select {
+	case <-blocked:
+	case err := <-done:
+		t.Fatalf("repair never reached the barrier: %v", err)
+	}
+	wait, cancelWait := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancelWait()
+	if _, err := check(wait, req); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("membership check did not wait for reconciliation: %v", err)
+	}
+	cancel()
+	close(release)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted repair: %v", err)
+	}
+	timeout, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	resp, err := check(timeout, req)
+	if err != nil || resp.Allow || resp.Message != "agent worker is a member of agent pool devs in queue FIX; remove it from the pool in the queue settings, then delete the agent" {
+		t.Fatalf("membership check with repair pending: %+v, %v", resp, err)
+	}
+	trace.mu.Lock()
+	defer trace.mu.Unlock()
+	if trace.projections != 2 || trace.reads != 2 || attempts.Load() != 2 {
+		t.Fatal("removal hook attempted repair")
 	}
 }

@@ -13,10 +13,15 @@ type PoolMembership struct {
 }
 
 // PoolMemberships lists the task queue agent pools that hold the agent,
-// ordered by queue and pool. task_agent_pool_members references agents with
-// ON DELETE RESTRICT, so it stays as defense in depth behind the removal
-// check that reads this list.
+// ordered by queue and pool. Private checks serialize with membership changes
+// but remain local and read-only, even when reference repair is pending.
 func (s *TaskService) PoolMemberships(ctx context.Context, name string) ([]PoolMembership, error) {
+	if s.poolRefs != nil {
+		if err := s.poolRefs.lock(ctx); err != nil {
+			return nil, err
+		}
+		defer s.poolRefs.unlock()
+	}
 	rows, err := s.reader().QueryContext(ctx, `SELECT p.queue_prefix, p.name
 		FROM task_agent_pool_members m JOIN task_agent_pools p ON p.id = m.pool_id
 		WHERE m.agent = ? ORDER BY p.queue_prefix, p.name`, name)
