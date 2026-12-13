@@ -1,17 +1,21 @@
 package moduleapi
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
@@ -330,5 +334,147 @@ func TestHandoverSequencePage(t *testing.T) {
 	exec(`INSERT INTO module_handover VALUES ('scripts')`)
 	if done := get(query); !done.Done || done.Sequence != nil || done.Next != 0 {
 		t.Fatalf("done = %+v", done)
+	}
+}
+
+const strictTable = "handover_values"
+const strictPath = "/api/module/v1/handover/" + strictTable
+
+// Use only in sequential tests. The host list is process-wide.
+func strictHandoverStore(t *testing.T) (*store.Store, *plugins.TokenRegistry, plugins.Identity) {
+	t.Helper()
+	id := plugins.Identity{Name: "fixture", Protocol: 2, Bundled: true, LegacyTables: []string{strictTable}}
+	if _, exists := store.LegacyModuleTables[id.Name]; exists {
+		t.Fatal("fixture module already registered")
+	}
+	store.LegacyModuleTables[id.Name] = []string{strictTable}
+	t.Cleanup(func() { delete(store.LegacyModuleTables, id.Name) })
+	st := storetest.Open(t)
+	return st, plugins.NewTokenRegistry(nil), id
+}
+
+// Sequential because strictHandoverStore changes the host list.
+func TestHandoverStrictAccess(t *testing.T) {
+	st, reg, id := strictHandoverStore(t)
+	if _, err := st.DB.Exec(`CREATE TABLE handover_values (payload TEXT);
+		INSERT INTO handover_values VALUES ('synthetic-handover-secret')`); err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: quiet()})
+	for _, tc := range []struct {
+		name   string
+		change func(*plugins.Identity)
+	}{
+		{"unbundled", func(id *plugins.Identity) { id.Bundled = false }},
+		{"missing from manifest", func(id *plugins.Identity) { id.LegacyTables = nil }},
+		{"wrong owner", func(id *plugins.Identity) { id.Name = "scripts" }},
+		{"wrong protocol", func(id *plugins.Identity) { id.Protocol = 1 }},
+	} {
+		caller := id
+		tc.change(&caller)
+		tok, err := reg.Mint(caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range []struct{ method, suffix string }{{"GET", "?include_sequence=1"}, {"POST", "/done"}} {
+			rr := call(a, req.method, strictPath+req.suffix, tok, "")
+			if rr.Code != http.StatusForbidden || errCode(t, rr) != "forbidden" {
+				t.Errorf("%s %s: got %d, want forbidden", tc.name, req.method, rr.Code)
+			}
+		}
+	}
+	if done, err := store.HandoverDone(st.DB, strictTable); done || err != nil {
+		t.Fatalf("denied requests: done = %t, %v", done, err)
+	}
+}
+
+// Sequential because the grant and compaction generation are process-wide.
+func TestHandoverStrictRetry(t *testing.T) {
+	st, reg, id := strictHandoverStore(t)
+	tok, err := reg.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := st.DB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const secret = "synthetic-handover-secret"
+	const first = "?limit=1&include_sequence=1"
+	const second = first + "&after=7&strict=0"
+	exec(`CREATE TABLE handover_values (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT);
+		INSERT INTO handover_values VALUES (7, 'first'), (19, NULL)`)
+	exec(`UPDATE handover_values SET payload = ? WHERE id = 19`, []byte(secret))
+	read := func(query string) modproto.HandoverResponse {
+		t.Helper()
+		rr := call(a, "GET", strictPath+query, tok, "")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("unexpected GET status %d", rr.Code)
+		}
+		resp, _ := decodeHandover(t, rr.Body.Bytes())
+		return resp
+	}
+	start := func() {
+		t.Helper()
+		resp := read(first)
+		if resp.Done || resp.Next != 7 || !resp.More || resp.Sequence == nil || *resp.Sequence != 19 ||
+			len(resp.Rows) != 1 || resp.Rows[0]["payload"] != "first" {
+			t.Fatal("expected first row and allocation counter")
+		}
+	}
+	reject := func(method, suffix string) {
+		t.Helper()
+		rr := call(a, method, strictPath+suffix, tok, "")
+		if rr.Code != http.StatusInternalServerError || errCode(t, rr) != "internal" {
+			t.Errorf("%s %s: expected internal error, got %d", method, suffix, rr.Code)
+		}
+		for _, marker := range []string{secret, tok, `"result"`} {
+			if strings.Contains(rr.Body.String(), marker) || strings.Contains(logs.String(), marker) {
+				t.Error("failed handover exposed data")
+			}
+		}
+		if done, err := store.HandoverDone(st.DB, strictTable); done || err != nil {
+			t.Fatalf("failed handover: done = %t, %v", done, err)
+		}
+	}
+	start()
+	reject("GET", second)
+	exec(`UPDATE handover_values SET payload = 'fixed' WHERE id = 19`)
+	exec(`UPDATE sqlite_sequence SET seq = ? WHERE name = 'handover_values'`, secret)
+	reject("GET", first)
+	exec(`UPDATE sqlite_sequence SET seq = 19 WHERE name = 'handover_values'`)
+	start()
+	if err := st.Compact(); err != nil {
+		t.Fatal(err)
+	}
+	rr := call(a, "GET", strictPath+second, tok, "")
+	if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+		t.Fatalf("expected a restart after compaction, got %d", rr.Code)
+	}
+	start()
+	if resp := read(second); resp.Next != 19 || resp.Done || resp.More || resp.Sequence != nil ||
+		len(resp.Rows) != 1 || resp.Rows[0]["payload"] != "fixed" {
+		t.Fatal("did not recover repaired row")
+	}
+
+	// SQLite failures can include arbitrary values. Never forward them to the logger.
+	exec(`CREATE TRIGGER reject_done BEFORE INSERT ON module_handover BEGIN
+		SELECT RAISE(FAIL, 'synthetic-handover-secret'); END`)
+	reject("POST", "/done")
+	exec(`DROP TRIGGER reject_done`)
+	for range 2 {
+		if rr := call(a, "POST", strictPath+"/done", tok, ""); rr.Code != http.StatusOK {
+			t.Fatalf("acknowledgement status %d", rr.Code)
+		}
+	}
+	exec(`DROP TABLE handover_values`)
+	for _, q := range []string{first, second} {
+		if resp := read(q); !resp.Done || resp.Next != 0 || resp.More || resp.Sequence != nil || len(resp.Rows) != 0 {
+			t.Fatal("expected done before reading source")
+		}
 	}
 }

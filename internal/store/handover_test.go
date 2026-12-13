@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"maps"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -234,5 +236,82 @@ func TestHandoverSequence(t *testing.T) {
 		if got, err := HandoverSequence(db, "scripts"); err == nil {
 			t.Errorf("after %s: accepted sequence %d", query, got)
 		}
+	}
+}
+
+// Sequential because the synthetic grant changes the shared host allowlist.
+func TestHandoverRowsStrict(t *testing.T) {
+	const table = "handover_values"
+	if _, exists := LegacyModuleTables["fixture"]; exists {
+		t.Fatal("fixture module already registered")
+	}
+	LegacyModuleTables["fixture"] = []string{table}
+	t.Cleanup(func() { delete(LegacyModuleTables, "fixture") })
+	s := open(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE handover_values (id INTEGER PRIMARY KEY, label TEXT, n INTEGER, amount REAL, note TEXT)`)
+	read := func(after int64) HandoverPage {
+		t.Helper()
+		page, err := HandoverRows(s.DB, table, after, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	if page := read(0); page.Rows == nil || len(page.Rows) != 0 || page.Next != 0 || page.More {
+		t.Fatal("expected an empty first page")
+	}
+	const label = "abc\x00\uFFFD\U0001F98A"
+	exec(`INSERT INTO handover_values VALUES (7, ?, -9223372036854775808, 0.125, NULL)`, label)
+	if page := read(0); len(page.Rows) != 1 || page.Next != 7 || page.More ||
+		!maps.Equal(page.Rows[0], map[string]any{
+			"id": int64(7), "label": label, "n": int64(math.MinInt64), "amount": 0.125, "note": nil,
+		}) {
+		t.Fatalf("unexpected values in %+v", page)
+	}
+
+	const secret = "synthetic-handover-secret"
+	for _, tc := range []struct {
+		name             string
+		id               int64
+		label, n, amount any
+	}{
+		{"negative id", -1, secret, 1, 2},
+		{"zero id", 0, secret, 1, 2},
+		{"invalid text", 8, secret + "\x00\xff", 1, 2},
+		{"blob in text", 8, []byte(secret), 1, 2},
+		{"empty blob", 8, []byte{}, 1, 2},
+		{"text in integer", 8, "", secret, 2},
+		{"real in integer", 8, "", 1.5, 2},
+		{"text in real", 8, "", 1, secret},
+		{"infinite real", 8, "", 1, math.Inf(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exec(`INSERT INTO handover_values VALUES (?, ?, ?, ?, ?)`, tc.id, tc.label, tc.n, tc.amount, secret)
+			page, err := HandoverRows(s.DB, table, 0, 10)
+			if err == nil || len(page.Rows) != 0 || page.Next != 0 || page.More {
+				t.Errorf("lossy page accepted or partially returned (%d rows)", len(page.Rows))
+			} else if strings.Contains(err.Error(), secret) {
+				t.Error("error contains source data")
+			}
+			exec(`UPDATE handover_values SET id = 9, label = '', n = 9007199254740993, amount = 2 WHERE id = ?`, tc.id)
+			if replay := read(0); len(replay.Rows) != 2 || replay.Next != 9 || replay.More ||
+				replay.Rows[1]["n"] != int64(9007199254740993) || replay.Rows[1]["amount"] != float64(2) {
+				t.Error("replay did not preserve repaired rows")
+			}
+			exec(`DELETE FROM handover_values WHERE id = 9`)
+		})
+	}
+	if end := read(7); len(end.Rows) != 0 || end.Next != 7 || end.More {
+		t.Fatal("empty continuation must preserve cursor")
+	}
+	exec(`ALTER TABLE handover_values ADD COLUMN other NUMERIC DEFAULT 1`)
+	if _, err := HandoverRows(s.DB, table, 0, 10); err == nil {
+		t.Error("unexpected column type accepted")
 	}
 }

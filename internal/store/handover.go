@@ -2,15 +2,24 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
+	"unicode/utf8"
 )
 
 // LegacyModuleTables lists, per module, the daemon tables the module may take
 // over once. A module reads them through the handover routes and nothing else.
 var LegacyModuleTables = map[string][]string{
 	"scripts": {"scripts", "script_runs", "script_result_outbox"},
+}
+
+// StrictHandover applies to every new table. Only the original Scripts
+// tables retain their historical cursor and blob-to-string conversion.
+func StrictHandover(table string) bool {
+	return table != "scripts" && table != "script_runs" && table != "script_result_outbox"
 }
 
 // handoverTable validates table against LegacyModuleTables before it is put
@@ -50,7 +59,7 @@ func HandoverSequence(db *sql.DB, table string) (int64, error) {
 // HandoverPage is one page of a legacy module table.
 type HandoverPage struct {
 	// Rows are the rows of the page as maps keyed by column name, in rowid
-	// order. Blob values are strings.
+	// order. Only Scripts accepts blobs and returns them as strings.
 	Rows []map[string]any
 	// Next is the rowid of the last row of the page, the cursor of the next
 	// page; with no rows it is the cursor the page was read after.
@@ -66,12 +75,21 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 		return HandoverPage{}, err
 	}
 	limit = max(limit, 1)
-	rows, err := db.Query(`SELECT rowid, * FROM `+table+` WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit+1)
+	strict := StrictHandover(table)
+	query := `SELECT rowid, * FROM ` + table
+	args := []any{limit + 1}
+	// On the first strict page we must see nonpositive rowids to reject
+	// them. Subsequent pages can seek directly to the next row.
+	if !strict || after != 0 {
+		query += ` WHERE rowid > ?`
+		args = []any{after, limit + 1}
+	}
+	rows, err := db.Query(query+` ORDER BY rowid LIMIT ?`, args...)
 	if err != nil {
 		return HandoverPage{}, fmt.Errorf("read table %s: %w", table, err)
 	}
 	defer rows.Close()
-	cols, err := rows.Columns()
+	cols, err := rows.ColumnTypes()
 	if err != nil {
 		return HandoverPage{}, err
 	}
@@ -81,19 +99,25 @@ func HandoverRows(db *sql.DB, table string, after int64, limit int) (HandoverPag
 			page.More = true
 			break
 		}
-		rowid, rec, err := scanHandoverRow(rows, cols)
+		rowid, rec, err := scanHandoverRow(rows, cols, strict)
 		if err != nil {
 			return HandoverPage{}, err
+		}
+		if strict && rowid <= page.Next {
+			return HandoverPage{}, errors.New("invalid handover rowid")
 		}
 		page.Rows = append(page.Rows, rec)
 		page.Next = rowid
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return HandoverPage{}, err
+	}
+	return page, nil
 }
 
 // scanHandoverRow scans a row of SELECT rowid, *: the rowid and the other
 // columns as a map.
-func scanHandoverRow(rows *sql.Rows, cols []string) (int64, map[string]any, error) {
+func scanHandoverRow(rows *sql.Rows, cols []*sql.ColumnType, strict bool) (int64, map[string]any, error) {
 	cells := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
 	var rowid int64
@@ -106,13 +130,34 @@ func scanHandoverRow(rows *sql.Rows, cols []string) (int64, map[string]any, erro
 	}
 	rec := make(map[string]any, len(cols)-1)
 	for i := 1; i < len(cols); i++ {
-		if b, ok := cells[i].([]byte); ok {
-			rec[cols[i]] = string(b)
-		} else {
-			rec[cols[i]] = cells[i]
+		if strict {
+			if !validHandoverCell(cols[i].DatabaseTypeName(), cells[i]) {
+				return 0, nil, errors.New("invalid handover value")
+			}
+		} else if b, ok := cells[i].([]byte); ok {
+			cells[i] = string(b)
 		}
+		rec[cols[i].Name()] = cells[i]
 	}
 	return rowid, rec, nil
+}
+
+// Scanning into any preserves the SQLite storage class independently of
+// the declared column type. JSON would silently replace invalid UTF-8.
+func validHandoverCell(declared string, value any) bool {
+	switch declared {
+	case "INTEGER":
+		_, ok := value.(int64)
+		return value == nil || ok
+	case "REAL":
+		n, ok := value.(float64)
+		return value == nil || ok && !math.IsInf(n, 0) && !math.IsNaN(n)
+	case "TEXT":
+		s, ok := value.(string)
+		return value == nil || ok && utf8.ValidString(s)
+	default:
+		return false
+	}
 }
 
 // HandoverDone reports whether the table was handed over.
