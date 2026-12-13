@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr77-startup.md`](2026-12-13-tasks-module-pr77-startup.md).
+> [`2026-12-13-tasks-module-pr78-mail-restart.md`](2026-12-13-tasks-module-pr78-mail-restart.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -54,7 +54,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Goal restart is merged as [#404](https://github.com/alekzonder/tariboy/pull/404).
 - Iteration ownership is merged as [#405](https://github.com/alekzonder/tariboy/pull/405).
 - Goal archive is merged as [#406](https://github.com/alekzonder/tariboy/pull/406).
-- The Private startup base is `bd796b09`, with 0 family imports, 1 core import and
+- Private startup is merged as [#407](https://github.com/alekzonder/tariboy/pull/407).
+- The Mail restart base is `509c97d3`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
