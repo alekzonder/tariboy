@@ -111,7 +111,16 @@ func newHookFixture(t *testing.T, schema int) *hookFixture {
 	}
 	f.ag = agent.Agent{Name: "alice", ImageRef: "basic:latest", ImageDigest: "sha256:abc", HarnessType: "stub",
 		Enabled: true, OnError: "restart", OnTimeout: "restart", Plugins: []string{"context"}}
+	// Bob's creation leaves a nonzero event boundary for Alice.
+	if err := f.as.Create(agent.Agent{Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.as.Create(f.ag); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	f.ag, err = f.as.Get(f.ag.Name)
+	if err != nil {
 		t.Fatal(err)
 	}
 	f.l = agentdir.New(agentsDir, f.ag.Name)
@@ -267,6 +276,9 @@ func TestPrepareHookRequestCarriesTheIterationAndItsLetters(t *testing.T) {
 	req := reqs[0]
 	if req.Agent != "alice" || req.Iteration != "alice-1" || !req.At.Equal(f.now) || req.DryRun || !req.LettersKnown {
 		t.Fatalf("request = %+v", req)
+	}
+	if req.AgentConfig.Incarnation == "" || req.AgentConfig.EventAfter != 1 {
+		t.Fatalf("agent_config = %+v, want a stored incarnation after event 1", req.AgentConfig)
 	}
 	if req.AgentConfig != f.ag.ModuleView() {
 		t.Fatalf("agent_config = %+v; want the existing Agent.ModuleView %+v", req.AgentConfig, f.ag.ModuleView())
