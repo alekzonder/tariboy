@@ -361,7 +361,7 @@ func (r *Reconciler) reconcileAgent(ctx context.Context, work goalWork) error {
 	} else {
 		goal.Reason = "iteration_completed"
 	}
-	if err := r.send(ctx, goalLetter(goal, generation)); err != nil {
+	if err := r.send(ctx, view, goalLetter(goal, generation)); err != nil {
 		return fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
 	if err := r.store.MarkGoalDelivered(ctx, view, r.clock().UTC()); err != nil {
@@ -397,11 +397,18 @@ func goalLetter(goal Goal, iterationID string) modproto.MailSendRequest {
 // send sends a Goal letter with one bounded call to the core. A letter the
 // core stored dead because the inbox is full counts as sent, as the mail
 // service returned it before the move.
-func (r *Reconciler) send(ctx context.Context, req modproto.MailSendRequest) error {
+func (r *Reconciler) send(ctx context.Context, view modproto.AgentView, req modproto.MailSendRequest) error {
+	if req.To != "agent:"+view.Name || !modproto.ValidAgentName(view.Name) || !modproto.ValidAgentIncarnation(view.Incarnation) {
+		return errors.New("invalid captured Goal recipient")
+	}
+	req.IfGoal = &modproto.GoalMailCondition{Incarnation: view.Incarnation, GoalConfigRevision: view.GoalConfigRevision}
 	ctx, cancel := tasks.MailContext(ctx)
 	defer cancel()
-	_, err := r.mail.SendMail(ctx, req)
-	if _, dead := modkit.InboxFullLetter(err); dead {
+	out, err := r.mail.SendMail(ctx, req)
+	if err == nil && (len(out.Letters) != 1 || !modkit.MatchesGoalLetter(req, out.Letters[0], false)) {
+		return errors.New("unconfirmed Goal delivery")
+	}
+	if l, dead := modkit.InboxFullLetter(err); dead && modkit.MatchesGoalLetter(req, l, true) {
 		return nil
 	}
 	return err

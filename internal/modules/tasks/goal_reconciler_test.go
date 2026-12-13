@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	basestore "github.com/alekzonder/tariboy/internal/store"
@@ -395,7 +398,16 @@ func (unreachableProjection) TerminalAgentIterations(context.Context, string) ([
 // module API as the tasks module.
 func goalCore(t *testing.T, base *basestore.Store, m *mail.Mail) tasks.Mailroom {
 	t.Helper()
-	return moduleapitest.NewCore(t, base, m, moduleapitest.TasksIdentity())
+	api, token := goalAPI(t, base, m)
+	return moduleapitest.Serve(t, api, token)
+}
+
+func goalAPI(t *testing.T, base *basestore.Store, m *mail.Mail) (http.Handler, string) {
+	t.Helper()
+	tokens, token := embeddedTasksToken(t)
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Mail: m, Removing: basestore.NewAgentReferences(base).Removing})
+	t.Cleanup(api.StopOperations)
+	return api, token
 }
 
 // oldGoalLetter is the letter the reconciler handed to the core mail service
@@ -761,4 +773,158 @@ func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 func iterationEndClose(id string, end time.Time) modproto.MailCloseRequest {
 	return modproto.MailCloseRequest{Kinds: []string{KindGoal}, To: "agent:worker", Data: map[string]string{"task_key": "T-1"},
 		CreatedBefore: end.UTC().Format(time.RFC3339Nano), Note: "iteration-end:" + id}
+}
+
+func TestGoalSendLifetime(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"selected", "iteration_completed", "retry"} {
+		t.Run(reason, func(t *testing.T) { checkGoalSendLifetime(t, reason, "before") })
+	}
+	for _, phase := range []string{"after", "lost"} {
+		t.Run(phase, func(t *testing.T) { checkGoalSendLifetime(t, "retry", phase) })
+	}
+}
+
+func checkGoalSendLifetime(t *testing.T, reason, phase string) {
+	t.Helper()
+	r, m, base := seededGoalReconciler(t)
+	execGoalSQL(t, r.store, "UPDATE agents SET goal_config_revision=23 WHERE name='worker'")
+	iteration := ""
+	switch reason {
+	case "iteration_completed":
+		iteration = "completed"
+	case "retry":
+		seedIteration(t, base, "failed", agent.IterationTimeout, goalNow.Add(-time.Hour))
+	}
+	work, err := r.Prepare(t.Context(), "worker", iteration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var audits int
+	r.auditRedelivery = func(context.Context, string, modproto.RedeliveryAuditRequest) error { audits++; return nil }
+	core := r.mail
+	api, token := goalAPI(t, base, m)
+	entered, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r.mail = moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != modproto.APIPrefix+"mail/send" {
+			api.ServeHTTP(w, req)
+			return
+		}
+		rec := httptest.NewRecorder()
+		if phase != "before" {
+			api.ServeHTTP(rec, req)
+		}
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return
+		}
+		if phase == "before" {
+			api.ServeHTTP(w, req)
+			return
+		}
+		if phase == "lost" {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	}), token)
+	done := make(chan error, 1)
+	go func() { done <- r.Complete(ctx, work) }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("send skipped: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// Probe the sole writer during the request and model replacement with
+	// exactly the same configuration, creation time, and surviving mail.
+	state, found, err := readGoalState(ctx, base.DB, work.view)
+	if err != nil || !found || state.CurrentTaskKey != "T-1" || state.LastDeliveryAt != "" {
+		t.Fatalf("selection: %+v %v", state, err)
+	}
+	if _, err := base.DB.ExecContext(ctx, "UPDATE agent_identities SET incarnation=lower(hex(randomblob(16))) WHERE name='worker'"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	err = <-done
+	state, _, readErr := readGoalState(ctx, base.DB, work.view)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if phase != "after" && (state.LastDeliveryAt != "" || audits != 0) {
+		t.Errorf("unconfirmed delivery: %+v, audits=%d", state, audits)
+	}
+	var ce *modkit.CoreError
+	if phase == "before" {
+		if !errors.As(err, &ce) || ce.Status != 409 || ce.Code != modproto.CodeGoalConflict || len(goalLetters(t, m, "worker")) != 0 {
+			t.Fatalf("stale send: %v", err)
+		}
+		r.mail = core
+		if err := r.Reconcile(ctx, "worker", iteration); err != nil {
+			t.Fatalf("fresh pass: %v", err)
+		}
+		if got := onlyGoalMessage(t, m, "worker").Data["reason"]; got != reason {
+			t.Errorf("fresh delivery reason = %v, want %s", got, reason)
+		}
+		return
+	}
+	if phase == "lost" {
+		if !modkit.IsUnreachable(err) {
+			t.Fatalf("lost response: %v", err)
+		}
+		r.stopRedeliveryTimer()
+	} else if err != nil {
+		t.Fatalf("already committed: %v", err)
+	}
+	original := onlyGoalMessage(t, m, "worker")
+	req := goalLetter(Goal{Agent: "worker", TaskKey: "T-1", Revision: 1, Reason: "retry"}, "failed")
+	req.IfGoal = &modproto.GoalMailCondition{Incarnation: work.view.Incarnation, GoalConfigRevision: 23}
+	if _, err := core.SendMail(ctx, req); !errors.As(err, &ce) || ce.Code != modproto.CodeGoalConflict {
+		t.Fatalf("stale duplicate: %v", err)
+	}
+	current, err := r.agents.Agent(ctx, "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.IfGoal.Incarnation = current.Incarnation
+	out, err := core.SendMail(ctx, req)
+	if err != nil || len(out.Letters) != 1 || out.Letters[0].ID != original.ID {
+		t.Fatalf("current duplicate: %+v %v", out, err)
+	}
+}
+
+type unconfirmedGoalRoom struct {
+	tasks.Mailroom
+	called bool
+	err    error
+}
+
+func (m *unconfirmedGoalRoom) SendMail(context.Context, modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+	m.called = true
+	return modproto.MailSendResponse{}, m.err
+}
+
+func TestGoalSendConfirmation(t *testing.T) {
+	t.Parallel()
+	req := goalLetter(Goal{Agent: "worker"}, "")
+	view := modproto.AgentView{Name: "worker", Incarnation: "0123456789abcdef0123456789abcdef"}
+	room := &unconfirmedGoalRoom{}
+	r := Reconciler{mail: room}
+	for _, bad := range []modproto.AgentView{{Name: "worker"}, {Name: "other", Incarnation: view.Incarnation}} {
+		if err := r.send(t.Context(), bad, req); err == nil || room.called {
+			t.Fatalf("invalid recipient reached sender: %v", err)
+		}
+	}
+	if err := r.send(t.Context(), view, req); err == nil {
+		t.Error("empty delivery accepted")
+	}
+	room.err = &modkit.CoreError{Status: 409, Code: modproto.CodeInboxFull, Details: map[string]any{"letter": modproto.Letter{ID: "m-1", From: req.From, To: req.To, Kind: req.Kind}}}
+	if err := r.send(t.Context(), view, req); err == nil {
+		t.Error("live letter confirmed an inbox_full error")
+	}
 }

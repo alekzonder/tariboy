@@ -37,6 +37,7 @@ func NewCore(t testing.TB, st *store.Store, m *mail.Mail, id plugins.Identity) m
 	return NewClient(t, moduleapi.Config{Mail: m, Addresses: m, Events: modevents.New(st),
 		Agents:    moduleapi.NewStoreReader(agents, groups.NewStore(st, time.Now)),
 		Fields:    agents,
+		Removing:  store.NewAgentReferences(st).Removing,
 		KindOwner: kindOwner(id), AI: newAI(st), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, id)
 }
 
