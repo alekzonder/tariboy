@@ -103,6 +103,11 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if rows := meta.Tables["agents"]; len(rows) != 1 || rows[0]["name"] != target.oldName {
 		return Restored{}, errors.New("restore: expected one agent matching the archive manifest")
 	}
+	if exists && opts.References != nil {
+		if err := opts.References.CheckRemoval(ctx, target.newName); err != nil {
+			return Restored{}, err
+		}
+	}
 	var guard RestoreGuard
 	if exists && opts.BeginRestore != nil {
 		guard, err = opts.BeginRestore(ctx, target.newName)
