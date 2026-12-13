@@ -136,6 +136,9 @@ check_incomplete() {
       mv "$dir/short" "$dir/SHA256SUMS"
       if test "$damage" = both; then rm "$dir/$name"; fi ;;
     missing) rm "$dir/$name" ;;
+    empty)
+      : >"$dir/$name"
+      (cd "$dir" && sha256sum "${binaries[@]}" >SHA256SUMS) ;;
     corrupt) echo bad >"$dir/$name" ;;
     permissions) chmod 0644 "$dir/$name" ;;
     symlink) rm "$dir/$name"; ln -s "$root/old/$name" "$dir/$name" ;;
@@ -161,7 +164,7 @@ assert_old_links
 mv "$root/candidate" "$tmp/staged"
 for mode in stage reuse activate; do
   for name in tariboy-module-tasks tariboy-tasks; do
-    for damage in checksum both missing corrupt symlink permissions; do
+    for damage in checksum both missing empty corrupt symlink permissions; do
       # New staging files get executable permissions before publication.
       if test "$mode" = stage && test "$damage" = permissions; then continue; fi
       check_incomplete "$mode" "$name" "$damage"

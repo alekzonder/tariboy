@@ -61,7 +61,7 @@ verify_release() (
     sources="$sources tariboy-store"
   fi
   for source in $sources; do
-    test -f "$source" && test ! -L "$source" || {
+    test -f "$source" && test ! -L "$source" && test -s "$source" || {
       echo "missing or invalid release payload: $source" >&2
       exit 1
     }
