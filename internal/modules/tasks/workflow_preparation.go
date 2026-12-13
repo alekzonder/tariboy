@@ -90,7 +90,7 @@ func (w *worker) schedule(ctx context.Context, jobs []candidate) {
 		if job.key.kind != tasks.RunKindCheck && w.parallel > 1 && nonCheck >= w.parallel-1 {
 			continue
 		}
-		if now.Before(w.eligibleAt[job.key]) || w.busy(job) {
+		if now.Before(w.eligibleAt[job.key]) || w.busy(job, now) {
 			continue
 		}
 		delete(w.eligibleAt, job.key)
