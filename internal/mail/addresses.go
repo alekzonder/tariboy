@@ -192,7 +192,14 @@ func (m *Mail) Undelivered(module string, limit int) ([]Letter, error) {
 
 // MarkDelivered moves the cursor of module to seq; it never moves back.
 func (m *Mail) MarkDelivered(module string, seq int64) error {
-	_, err := m.db.Exec(`UPDATE mail_address_cursors SET delivered_seq = MAX(delivered_seq, ?) WHERE module = ?`, seq, module)
+	result, err := m.db.Exec(`UPDATE mail_address_cursors SET delivered_seq = MAX(delivered_seq, ?) WHERE module = ?`, seq, module)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return errors.New("mail address cursor not updated")
+	}
 	return err
 }
 

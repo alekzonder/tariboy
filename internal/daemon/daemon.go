@@ -91,6 +91,8 @@ type Options struct {
 	// serve function of a server ("ai-proxy", "api", "web").
 	onShutdownStep func(name string)
 	serveHook      func(name string, serve func() error) func() error
+	// addressAfter controls the module address fallback timer in tests.
+	addressAfter func(time.Duration) <-chan time.Time
 	// onPrivateAPI lets tests interrupt the private listener at startup or later.
 	onPrivateAPI func(*privateAPI)
 	// onTasksModule, a test-only seam, gets the environment the embedded tasks

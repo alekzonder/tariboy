@@ -11,10 +11,9 @@ import (
 // mail.address_schemes registers addresses through the module API; mail
 // stores a letter to one closed, and one goroutine per running module hands
 // the letters to the module's POST /deliver in seq order and moves the
-// module's cursor after each 2xx. A failed delivery stops the batch; the
-// same letter is offered again after a wake or the fallback interval. A
-// letter is never dead-lettered for failed deliveries and its attempts stay
-// untouched.
+// module's cursor after each complete, direct 2xx. A failed delivery stops
+// the batch. The same letter is offered again after a wake or the fallback
+// interval. Failed deliveries never dead-letter a letter or add attempts.
 //
 // The goroutine holds nothing while it calls the module: Undelivered returns
 // a slice (its rows iterator is closed), no transaction is open and no host
@@ -74,14 +73,14 @@ func (h *Host) startAddressDelivery(parent context.Context, m Manifest) (stop fu
 	go func() {
 		defer h.wg.Done()
 		defer stopWithRoot()
-		h.runAddressDelivery(ctx, m.Name)
+		h.runAddressDelivery(ctx, m.Name, nil)
 	}()
 	return cancel
 }
 
 // A supervised Tasks life runs this directly in its readiness goroutine.
 // Joining that goroutine also joins the final delivery and cursor write.
-func (h *Host) runAddressDelivery(ctx context.Context, name string) {
+func (h *Host) runAddressDelivery(ctx context.Context, name string, life <-chan struct{}) {
 	wake := make(chan struct{}, 1)
 	h.addressMu.Lock()
 	h.addressWakes[wake] = struct{}{}
@@ -92,7 +91,7 @@ func (h *Host) runAddressDelivery(ctx context.Context, name string) {
 		h.addressMu.Unlock()
 	}()
 	for {
-		for ctx.Err() == nil && h.deliverAddressed(ctx, name) {
+		for ctx.Err() == nil && h.deliverAddressed(ctx, name, life) {
 		}
 		select {
 		case <-ctx.Done():
@@ -107,7 +106,7 @@ func (h *Host) runAddressDelivery(ctx context.Context, name string) {
 // and delivers it in order, moving the cursor after each accepted letter. It
 // reports whether a full batch went through, so more may be waiting. A
 // module that is not running gets nothing.
-func (h *Host) deliverAddressed(ctx context.Context, name string) bool {
+func (h *Host) deliverAddressed(ctx context.Context, name string, life <-chan struct{}) bool {
 	sock, err := h.socketIfRunning(name)
 	if err != nil {
 		return false
@@ -119,11 +118,18 @@ func (h *Host) deliverAddressed(ctx context.Context, name string) bool {
 	}
 	client := NewClientWithTimeout(sock, addressDeliverTimeout)
 	for _, l := range letters {
+		if !h.admitAddressDelivery(ctx, name, life) {
+			return false
+		}
 		dctx, cancel := context.WithTimeout(ctx, addressDeliverTimeout)
-		err := client.Deliver(dctx, l)
+		err := client.deliver(dctx, l, true)
+		admitted := err == nil && h.admitAddressDelivery(dctx, name, life)
 		cancel()
 		if err != nil {
 			h.cfg.Log.Warn("module address delivery failed; retrying later", "plugin", name, "letter", l.ID, "err", err)
+			return false
+		}
+		if !admitted {
 			return false
 		}
 		if err := h.cfg.AddressMail.MarkDelivered(name, l.Seq); err != nil {
@@ -132,4 +138,18 @@ func (h *Host) deliverAddressed(ctx context.Context, name string) bool {
 		}
 	}
 	return len(letters) == addressBatch
+}
+
+// The supervisor joins the readiness goroutine before reusing its socket.
+// That also drains an admitted cursor write without holding moduleMu over SQL.
+func (h *Host) admitAddressDelivery(ctx context.Context, name string, life <-chan struct{}) bool {
+	if h.supervisedTasks(name) {
+		h.moduleMu.Lock()
+		defer h.moduleMu.Unlock()
+		c := h.currentTaskCallsLocked()
+		if c == nil || c.life != life {
+			return false
+		}
+	}
+	return ctx.Err() == nil
 }

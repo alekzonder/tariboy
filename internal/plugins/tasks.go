@@ -214,7 +214,7 @@ func (h *Host) tasksActivation(rp *runningPlugin, m Manifest, dir string) func(b
 		parent := h.rootCtx
 		h.mu.Unlock()
 		stop := context.AfterFunc(parent, cancel)
-		calls = &taskCalls{ctx: ctx, life: h.servingLifetime(m.Name), drained: make(chan struct{})}
+		calls = &taskCalls{ctx: ctx, rp: rp, life: h.servingLifetime(m.Name), drained: make(chan struct{})}
 		h.moduleMu.Lock()
 		h.taskCalls = calls
 		h.moduleMu.Unlock()
@@ -245,7 +245,7 @@ func (h *Host) pollTasks(ctx context.Context, rp *runningPlugin) {
 			}
 			if status.Ready {
 				if h.cfg.AddressMail != nil && len(rp.manifest.Mail.AddressSchemes) > 0 {
-					h.runAddressDelivery(ctx, rp.manifest.Name)
+					h.runAddressDelivery(ctx, rp.manifest.Name, life)
 				}
 				return
 			}
@@ -265,7 +265,7 @@ func (h *Host) pollTasks(ctx context.Context, rp *runningPlugin) {
 func (h *Host) confirmTasksAttempt(ctx context.Context, rp *runningPlugin, life <-chan struct{}) bool {
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
-	if ctx.Err() != nil || h.serving["tasks"] != rp || h.servingLifetime("tasks") != life {
+	if !h.currentTasksLocked(ctx, rp, life) {
 		return false
 	}
 	if attempted := h.tasks.Attempted; attempted != nil {
@@ -282,11 +282,26 @@ func (h *Host) confirmTasksAttempt(ctx context.Context, rp *runningPlugin, life 
 // the host would otherwise send module.stop. Count it until the module
 // answers. A later life, even of the same supervisor, starts a new count.
 type taskCalls struct {
+	rp       *runningPlugin
 	ctx      context.Context
 	life     <-chan struct{}
 	active   int
 	drained  chan struct{}
 	stopping bool
+}
+
+// The caller holds moduleMu only for the admission check. The announcement
+// and verified lifetime must both still match the original startup poll.
+func (h *Host) currentTasksLocked(ctx context.Context, rp *runningPlugin, life <-chan struct{}) bool {
+	return life != nil && h.serving["tasks"] == rp && h.servingLifetime("tasks") == life && ctx.Err() == nil
+}
+
+func (h *Host) currentTaskCallsLocked() *taskCalls {
+	c := h.taskCalls
+	if c == nil || c.stopping || !h.currentTasksLocked(c.ctx, c.rp, c.life) {
+		return nil
+	}
+	return c
 }
 
 // AgentSocket reserves the current Tasks socket until release. A nil
@@ -297,8 +312,8 @@ func (h *Host) AgentSocket(name string) (string, func(), bool) {
 	}
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
-	c := h.taskCalls
-	if c == nil || c.stopping || c.ctx.Err() != nil || c.life == nil || h.servingLifetime(name) != c.life {
+	c := h.currentTaskCallsLocked()
+	if c == nil {
 		return "", nil, false
 	}
 	c.active++

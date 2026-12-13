@@ -68,6 +68,7 @@ type process struct {
 	supervisedTasks bool
 	// onTasksModule is Options.onTasksModule, a test-only seam.
 	onTasksModule func(plugins.EmbeddedEnv)
+	addressAfter  func(time.Duration) <-chan time.Time
 	taskHooks     tasksmodule.RuntimeHooks
 }
 
@@ -189,7 +190,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	}
 	return &process{
 		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff, supervisedTasks: o.supervisedTasks,
-		onTasksModule: o.onTasksModule,
+		onTasksModule: o.onTasksModule, addressAfter: o.addressAfter,
 		taskHooks: tasksmodule.RuntimeHooks{
 			BeforeLimitsSync:         o.beforeLimitsSync,
 			BeforeDrain:              o.beforeDrain,
@@ -563,6 +564,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		// module's data in the core goes: its addresses (what it had not
 		// received is dead) and its AI limits.
 		AddressMail:     c.mail,
+		AddressAfter:    proc.addressAfter,
 		OnModuleRemoved: func(name string) { removeModuleData(moduleOwnedDataOf(c, log), name) },
 	})
 	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
