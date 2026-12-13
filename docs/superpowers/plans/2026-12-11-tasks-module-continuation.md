@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr762a-pool-references.md`](2026-12-13-tasks-module-pr762a-pool-references.md).
+> [`2026-12-13-tasks-module-pr762b-private-pool-references.md`](2026-12-13-tasks-module-pr762b-private-pool-references.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -43,7 +43,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.5.2 is merged as [#396](https://github.com/alekzonder/tariboy/pull/396).
 - Tasks PR 7.5.3 is merged as [#397](https://github.com/alekzonder/tariboy/pull/397).
 - Tasks PR 7.6.1 is merged as [#398](https://github.com/alekzonder/tariboy/pull/398).
-- The PR 7.6.2a base is `8ef5d40f`, with 0 family imports, 1 core import and
+- Tasks PR 7.6.2a is merged as [#399](https://github.com/alekzonder/tariboy/pull/399).
+- The PR 7.6.2b base is `96edee2f`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -336,7 +337,7 @@ Design and test each part against the preceding merge before moving on.
      name cannot select that policy and that switching to the process
      never restores unguarded Goal writes.
 
-   - **PR 7.6.2a** adds migration `0092` and the conditional
+   - **PR 7.6.2a** merged as #399. It adds migration `0092` and the conditional
      `agent-references` routes. See the [plan](2026-12-13-tasks-module-pr762a-pool-references.md) and
      [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) for
      the host API and removal ordering. No shipped manifest requests
@@ -349,8 +350,10 @@ Design and test each part against the preceding merge before moving on.
      count of 97. A fresh #398 database at 96 rejects new agent archives.
      Keep a pre-upgrade snapshot for schema rollback.
 
-   - **PR 7.6.2b** rehearses reservation, release and recovery against two
-     isolated databases. At PR 7.8 freeze shared writes and seed every
+   - Follow the [PR 7.6.2b plan](2026-12-13-tasks-module-pr762b-private-pool-references.md) and
+     [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) to
+     rehearse reservation, release and recovery against two isolated databases.
+     At PR 7.8 freeze shared writes and seed every
      distinct member before dropping the old constraint, even with no
      module running. Enable guarded removal and restore before accepting
      holds. Grant the routes only to the verified process. Reconcile
