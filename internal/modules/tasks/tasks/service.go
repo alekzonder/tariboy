@@ -26,12 +26,16 @@ func newID(prefix string) string {
 }
 
 func (s *TaskService) CreateTask(ctx context.Context, actor Actor, in CreateTaskInput) (Task, error) {
+	return s.createTaskWithDelivery(ctx, actor, in, nil)
+}
+
+func (s *TaskService) createTaskWithDelivery(ctx context.Context, actor Actor, in CreateTaskInput, delivery *triggerDelivery) (Task, error) {
 	return writeWithWorkflowEnv(ctx, s.admin, func(global map[string]bool) (Task, error) {
-		return s.createTask(ctx, actor, in, global)
+		return s.createTask(ctx, actor, in, global, delivery)
 	})
 }
 
-func (s *TaskService) createTask(ctx context.Context, actor Actor, in CreateTaskInput, global map[string]bool) (Task, error) {
+func (s *TaskService) createTask(ctx context.Context, actor Actor, in CreateTaskInput, global map[string]bool, delivery *triggerDelivery) (Task, error) {
 	actor, err := s.actor(ctx, actor)
 	if err != nil {
 		return Task{}, err
@@ -58,11 +62,20 @@ func (s *TaskService) createTask(ctx context.Context, actor Actor, in CreateTask
 		return Task{}, err
 	}
 	defer tx.Rollback()
+	if delivery != nil {
+		if advanced, err := delivery.advance(ctx, tx, in.Queue); err != nil || !advanced {
+			return Task{}, err
+		}
+	}
 	if replayed, ok, err := readTaskIdempotency[Task](
 		ctx, tx, actor.Principal, "create_task", in.IdempotencyKey,
 	); err != nil {
 		return Task{}, err
 	} else if ok {
+		if delivery != nil {
+			// A prior command may have used this key without a delivery.
+			return replayed, tx.Commit()
+		}
 		return replayed, nil
 	}
 	task, err := s.createTaskTx(ctx, tx, snap, global, actor, in)

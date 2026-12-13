@@ -42,14 +42,9 @@ type ApplyWorkflowObservationInput struct {
 	Sequence       int64          `json:"-"`
 }
 
-// DeliverQueueLetter applies the triggers of the letter's queue to it: the
-// module's POST /deliver of a letter to queue:<prefix>. A letter to a queue
-// without a matching trigger does nothing; applying a letter again creates
-// nothing new (the key workflow-trigger:<trigger id>:<letter id>). A letter
-// to an address that is not a queue's is skipped. Any failure to apply the
-// letter is returned: the core keeps it and delivers it again, as the polling
-// worker this replaces stopped its pass on such a failure and tried the
-// letter again.
+// DeliverQueueLetter applies a letter from the core's ordered /deliver stream.
+// The core retries the whole letter on error. Private Tasks remembers each
+// successful trigger independently of the command key's retention period.
 func (s *WorkflowEngine) DeliverQueueLetter(ctx context.Context, l modproto.Letter) error {
 	queue, ok := queueOfAddress(l.To)
 	if !ok {
@@ -63,11 +58,17 @@ func (s *WorkflowEngine) DeliverQueueLetter(ctx context.Context, l modproto.Lett
 		in.Data = map[string]any{}
 	}
 	in.CorrelationKey, _ = in.Data["correlation_key"].(string)
-	return s.ApplyWorkflowObservation(ctx, in)
+	if s.poolRefs == nil {
+		return s.ApplyWorkflowObservation(ctx, in)
+	}
+	if l.Seq <= 0 {
+		return newError(http.StatusBadRequest, "invalid_observation", "queue delivery requires a positive sequence")
+	}
+	return s.applyWorkflowObservation(ctx, in, l.Seq)
 }
 
-func (s *WorkflowEngine) applyQueueWorkflowTriggers(ctx context.Context, in ApplyWorkflowObservationInput) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,queue_prefix,pattern,correlation_key,action,created_by,created_at,created_after_sequence,activation_sequence_set FROM task_queue_workflow_triggers WHERE enabled=1 AND queue_prefix=? ORDER BY id`, in.Queue)
+func (s *WorkflowEngine) applyQueueWorkflowTriggers(ctx context.Context, in ApplyWorkflowObservationInput, deliverySeq int64) error {
+	rows, err := s.triggerCandidates(ctx, in.Queue, deliverySeq)
 	if err != nil {
 		return err
 	}
@@ -86,6 +87,9 @@ func (s *WorkflowEngine) applyQueueWorkflowTriggers(ctx context.Context, in Appl
 		triggers = append(triggers, trigger)
 	}
 	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, trigger := range triggers {
@@ -111,7 +115,13 @@ func (s *WorkflowEngine) applyQueueWorkflowTriggers(ctx context.Context, in Appl
 			return err
 		}
 		actor := Actor{Principal: trigger.createdBy, IsCustomer: true}
-		if _, err := s.taskSvc.CreateTask(ctx, actor, CreateTaskInput{Queue: trigger.queue, Title: title, Description: string(description), IdempotencyKey: "workflow-trigger:" + strconv.FormatInt(trigger.id, 10) + ":" + in.EventID}); err != nil {
+		task := CreateTaskInput{Queue: trigger.queue, Title: title, Description: string(description),
+			IdempotencyKey: "workflow-trigger:" + strconv.FormatInt(trigger.id, 10) + ":" + in.EventID}
+		var delivery *triggerDelivery
+		if deliverySeq > 0 {
+			delivery = &triggerDelivery{triggerID: trigger.id, seq: deliverySeq}
+		}
+		if _, err := s.taskSvc.createTaskWithDelivery(ctx, actor, task, delivery); err != nil {
 			return err
 		}
 	}
@@ -208,9 +218,13 @@ func (s *WorkflowEngine) DeleteQueueWorkflowTrigger(ctx context.Context, actor A
 }
 
 // ApplyWorkflowObservation turns one letter to a queue into tasks for every
-// matching trigger of that queue. Trigger task creation is idempotent per
-// trigger and letter id, so replaying a letter creates nothing new.
+// matching trigger of that queue. Direct observations use the ordinary
+// command key for each trigger and letter ID while that key is retained.
 func (s *WorkflowEngine) ApplyWorkflowObservation(ctx context.Context, in ApplyWorkflowObservationInput) error {
+	return s.applyWorkflowObservation(ctx, in, 0)
+}
+
+func (s *WorkflowEngine) applyWorkflowObservation(ctx context.Context, in ApplyWorkflowObservationInput, deliverySeq int64) error {
 	in.EventID, in.EventAt, in.Sender, in.Queue, in.Kind, in.CorrelationKey = strings.TrimSpace(in.EventID), strings.TrimSpace(in.EventAt), strings.TrimSpace(in.Sender), strings.TrimSpace(in.Queue), strings.TrimSpace(in.Kind), strings.TrimSpace(in.CorrelationKey)
 	if in.EventID == "" || in.Sender == "" || in.Queue == "" {
 		return newError(http.StatusBadRequest, "invalid_observation", "letter id, sender and queue are required")
@@ -223,7 +237,7 @@ func (s *WorkflowEngine) ApplyWorkflowObservation(ctx context.Context, in ApplyW
 		return newError(http.StatusBadRequest, "invalid_observation", "event_at must be an RFC 3339 time")
 	}
 	in.EventAt = modkit.FormatTime(eventAt)
-	return s.applyQueueWorkflowTriggers(ctx, in)
+	return s.applyQueueWorkflowTriggers(ctx, in, deliverySeq)
 }
 
 // validSenderPattern accepts kind:name or kind:* for a principal kind that

@@ -123,6 +123,11 @@ CREATE TABLE task_queue_workflow_triggers (
     updated_at   TEXT NOT NULL
 , created_after_sequence INTEGER NOT NULL DEFAULT 0, activation_sequence_set INTEGER NOT NULL DEFAULT 0 CHECK (activation_sequence_set IN (0, 1)));
 
+CREATE TABLE trigger_delivery (
+    trigger_id INTEGER PRIMARY KEY REFERENCES task_queue_workflow_triggers(id) ON DELETE CASCADE,
+    last_applied_seq INTEGER NOT NULL CHECK (last_applied_seq > 0)
+) STRICT;
+
 CREATE TABLE task_queue_workflows (
     queue_prefix     TEXT PRIMARY KEY REFERENCES task_queues(prefix) ON DELETE CASCADE,
     workflow_digest  TEXT NOT NULL REFERENCES task_workflow_images(digest) ON DELETE RESTRICT,
