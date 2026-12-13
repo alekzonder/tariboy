@@ -1,6 +1,5 @@
--- Final Tasks schema, in dependency order, including legacy tables.
+-- Private Tasks schema in dependency order.
 -- Keep the core DDL verbatim except for the external pool member reference.
--- The importer installs triggers.sql only after loading all rows.
 CREATE TABLE task_queues (
     prefix            TEXT PRIMARY KEY,
     name              TEXT NOT NULL,
@@ -36,6 +35,11 @@ CREATE TABLE task_legacy_keys_migrated (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     migrated_at TEXT NOT NULL
 );
+
+-- Private stores use random task keys from creation. Tell the shared
+-- runtime to leave even all-digit suffixes alone.
+INSERT INTO task_legacy_keys_migrated(id, migrated_at)
+VALUES (1, strftime('%Y-%m-%dT%H:%M:%f000000Z','now'));
 
 CREATE TABLE task_workflow_ingress_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

@@ -10,17 +10,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-type rehearsalMail struct {
+type privateMail struct {
 	tasks.Mailroom
 	sends, closes []string
 }
 
-func (m *rehearsalMail) SendMail(_ context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
+func (m *privateMail) SendMail(_ context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	m.sends = append(m.sends, req.IdempotencyKey)
 	return modproto.MailSendResponse{Letters: []modproto.Letter{{ID: "letter-new"}}}, nil
 }
 
-func (m *rehearsalMail) CloseMail(_ context.Context, req modproto.MailCloseRequest) (int, error) {
+func (m *privateMail) CloseMail(_ context.Context, req modproto.MailCloseRequest) (int, error) {
 	m.closes = append(m.closes, req.IDs...)
 	if slices.Contains(req.IDs, "letter-one") {
 		return 0, &modkit.CoreError{Status: 403, Code: "forbidden", Msg: "permanent refusal"}
@@ -31,9 +31,9 @@ func (m *rehearsalMail) CloseMail(_ context.Context, req modproto.MailCloseReque
 // After both starts have preserved the original outboxes, run their
 // consumers twice at the same instant, then when retries are due. Only
 // the refusal and the malformed request should still need processing.
-func (h *rehearsal) checkMailReplay() {
+func (h *privateFixture) checkMailReplay() {
 	t := h.t
-	mail := &rehearsalMail{}
+	mail := &privateMail{}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	wantCloses := []string{"letter-one", "letter-three"}
@@ -46,7 +46,6 @@ func (h *rehearsal) checkMailReplay() {
 		}
 		if i > 0 {
 			h.reopen()
-			h.transfer(1, "")
 		}
 		service := tasks.NewService(h.db.writer, "test", clock)
 		service.SetMailroom(mail)
@@ -65,7 +64,7 @@ func (h *rehearsal) checkMailReplay() {
 
 // Exercise the installed triggers after reopening. New rows must allocate
 // above the deleted tails, including the comment beyond float64 precision.
-func (h *rehearsal) checkNewWrites() {
+func (h *privateFixture) checkNewWrites() {
 	t := h.t
 	exec := func(query string) {
 		t.Helper()

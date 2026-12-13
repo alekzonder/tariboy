@@ -165,8 +165,8 @@ func (c *core) poolMemberIdentities(ctx context.Context) ([]modproto.AgentRefere
 	return members, rows.Err()
 }
 
-// PoolAgentIdentities validates the raw registry for both handover and live
-// reconciliation. Indexing the snapshot first would hide duplicate agents.
+// PoolAgentIdentities validates the raw registry before reconciliation.
+// Indexing the snapshot first would hide duplicate agents.
 func PoolAgentIdentities(views []modproto.AgentView) (map[string]string, error) {
 	if views == nil {
 		return nil, errors.New("missing tasks pool agents")

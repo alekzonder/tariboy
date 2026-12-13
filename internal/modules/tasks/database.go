@@ -1,7 +1,6 @@
 package tasksmodule
 
 import (
-	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -29,19 +28,6 @@ type database struct {
 
 //go:embed migrations/*.sql
 var databaseMigrations embed.FS
-
-//go:embed triggers.sql
-var triggerSQL string
-
-// installTriggers runs once in the importer's final transaction, even for
-// an empty installation. Installing these before the data load could reset
-// a task's saved owner while its status visits are still missing.
-func installTriggers(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, triggerSQL); err != nil {
-		return fmt.Errorf("install tasks triggers: %w", err)
-	}
-	return nil
-}
 
 // openDatabase assumes the SDK holds the module workdir lock until Close.
 func openDatabase(workdir string) (*database, error) {

@@ -29,25 +29,19 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// Simulate the switch only on this frozen test pair. Seed before import,
-// then remove the legacy rows so their FK cannot mask missing protection.
-func switchedPool(t *testing.T) *rehearsal {
+// Protect the private membership before testing removal and crash recovery.
+func protectedPool(t *testing.T) *privateFixture {
 	t.Helper()
-	h := newRehearsal(t)
+	h := newPrivateFixture(t)
 	h.populate()
 	h.seed("INSERT INTO agents(name,image_ref) VALUES ('next','bare')")
-	ref := modproto.AgentReference{Name: "worker", Incarnation: h.identity("worker")}
-	if _, err := h.poolClient(nil).PatchAgentReferences(t.Context(), modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{ref}}); err != nil {
-		t.Fatal(err)
-	}
-	h.transfer(4, "")
-	h.verify()
+	h.privateService(h.poolClient(nil))
 	(&referenceTrace{h: h}).checkMembers("worker")
-	h.seed("DELETE FROM task_agent_pool_members")
+	h.reopen()
 	return h
 }
 
-func (h *rehearsal) identity(name string) string {
+func (h *privateFixture) identity(name string) string {
 	h.t.Helper()
 	ag, err := agent.NewStore(h.core).Get(name)
 	if err != nil {
@@ -68,7 +62,7 @@ func servePoolSocket(t *testing.T, path string, handler http.Handler) {
 }
 
 type poolRemoval struct {
-	*rehearsal
+	*privateFixture
 	*referenceTrace
 	svc      *tasks.Service
 	dir, run string
@@ -83,7 +77,7 @@ func (p *poolRemoval) manager(host *plugins.Host) *loop.Manager {
 
 func newPoolRemoval(t *testing.T) *poolRemoval {
 	t.Helper()
-	h := switchedPool(t)
+	h := protectedPool(t)
 	tr := &referenceTrace{h: h}
 	p := &poolRemoval{h, tr, h.privateService(h.poolClient(tr.wrap)), t.TempDir(), testutil.ShortDir(t)}
 	for _, name := range []string{"worker", "next"} {
@@ -113,7 +107,7 @@ func (p *poolRemoval) serveHook(wrap func(http.Handler) http.Handler) {
 	handler := New(Config{Version: "1", RemoveCheck: &RemovalChecker{Pools: p.svc}}).Handler()
 	handler = wrap(handler)
 	servePoolSocket(p.t, p.env.Socket, handler)
-	if err := p.host.ServeEmbedded(rehearsalModule); err != nil {
+	if err := p.host.ServeEmbedded(privateModule); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -130,7 +124,7 @@ func (p *poolRemoval) probeWriters() {
 }
 
 func TestPoolReferenceSocketRace(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	for _, mode := range []store.RemoveMode{store.RemoveModeRemove, store.RemoveModePurge} {
 		for _, order := range []string{"marked", "reserved", "unbind"} {
 			t.Run(string(mode)+"/"+order, func(t *testing.T) { racePoolRemoval(t, mode, order) })
@@ -188,7 +182,7 @@ func racePoolRemoval(t *testing.T, mode store.RemoveMode, order string) {
 		checkSchemaRows(t, p.db.reader, "SELECT agent FROM task_agent_pool_members", "worker")
 		absent := plugins.NewHost(plugins.HostConfig{Store: plugins.NewStore(p.core, nil), PluginsDir: t.TempDir()})
 		t.Cleanup(absent.StopAll)
-		if err := p.manager(absent).Remove(name, true, mode); err == nil || err.Error() != "agent next is referenced by module "+rehearsalModule {
+		if err := p.manager(absent).Remove(name, true, mode); err == nil || err.Error() != "agent next is referenced by module "+privateModule {
 			t.Fatalf("pending hold: %v", err)
 		}
 		p.intact(name, id)
@@ -256,7 +250,7 @@ func testPoolReplacement(t *testing.T) {
 		t.Fatal("overwrote a referenced worker")
 	}
 	p.intact("worker", id)
-	checkSchemaRows(t, p.core.Reader(), "SELECT current_task_key FROM task_agent_goals WHERE agent='worker'", "FIX-abcd")
+	checkSchemaRows(t, p.db.reader, "SELECT current_task_key FROM task_agent_goals WHERE agent='worker'", "FIX-abcd")
 	old := p.identity("next")
 	p.mu.Lock()
 	p.beforePatch = func(modproto.AgentReferencePatch) {
@@ -286,11 +280,11 @@ func testPoolInventory(t *testing.T) {
 			rec := httptest.NewRecorder()
 			next.ServeHTTP(rec, r)
 			restart.Do(func() {
-				p.host.StopEmbedded(rehearsalModule)
-				if _, err := p.host.AddEmbedded(plugins.Manifest{Name: rehearsalModule, Version: "1", ProtocolVersion: 2, Hooks: []string{modproto.HookAgentRemoveCheck}}); err != nil {
+				p.host.StopEmbedded(privateModule)
+				if _, err := p.host.AddEmbedded(plugins.Manifest{Name: privateModule, Version: "1", ProtocolVersion: 2, Hooks: []string{modproto.HookAgentRemoveCheck}}); err != nil {
 					t.Error(err)
 				}
-				if err := p.host.ServeEmbedded(rehearsalModule); err != nil {
+				if err := p.host.ServeEmbedded(privateModule); err != nil {
 					t.Error(err)
 				}
 			})
@@ -306,7 +300,7 @@ func testPoolInventory(t *testing.T) {
 		}
 		p.intact("worker", id)
 	}
-	unavailable("module " + rehearsalModule + " is unavailable")
+	unavailable("module " + privateModule + " is unavailable")
 	records := plugins.NewStore(p.core, nil)
 	rec := plugins.Record{Name: "missing", Version: "1", Enabled: true, ProtocolVersion: 2}
 	if err := records.Upsert(rec); err != nil {
@@ -317,7 +311,7 @@ func testPoolInventory(t *testing.T) {
 
 	// A new host sees the same durable references with the owner absent
 	// or installed but disabled. Neither state can authorize teardown.
-	p.host.StopEmbedded(rehearsalModule)
+	p.host.StopEmbedded(privateModule)
 	if err := records.Delete(rec.Name); err != nil {
 		t.Fatal(err)
 	}
@@ -327,25 +321,25 @@ func testPoolInventory(t *testing.T) {
 	m = p.manager(host)
 	refuse := func() {
 		t.Helper()
-		if err := m.Remove("worker", true, store.RemoveModePurge); err == nil || err.Error() != "agent worker is referenced by module "+rehearsalModule {
+		if err := m.Remove("worker", true, store.RemoveModePurge); err == nil || err.Error() != "agent worker is referenced by module "+privateModule {
 			t.Fatalf("durable refusal: %v", err)
 		}
 		p.intact("worker", id)
 	}
 	refuse()
-	pkg := filepath.Join(dir, rehearsalModule, "1")
+	pkg := filepath.Join(dir, privateModule, "1")
 	if err := os.MkdirAll(pkg, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"name":"tasks-handover-test","version":"1","protocol_version":2,"exec":"fixture","hooks":["agent.remove.check"]}`
+	manifest := `{"name":"tasks-private-test","version":"1","protocol_version":2,"exec":"fixture","hooks":["agent.remove.check"]}`
 	if err := os.WriteFile(filepath.Join(pkg, "plugin.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec.Name, rec.Enabled = rehearsalModule, false
+	rec.Name, rec.Enabled = privateModule, false
 	if err := records.Upsert(rec); err != nil {
 		t.Fatal(err)
 	}
-	if got := host.Modules(); len(got) != 1 || got[0].Name != rehearsalModule || got[0].Enabled || !got[0].Manifest.HasHook(modproto.HookAgentRemoveCheck) {
+	if got := host.Modules(); len(got) != 1 || got[0].Name != privateModule || got[0].Enabled || !got[0].Manifest.HasHook(modproto.HookAgentRemoveCheck) {
 		t.Fatal("missing disabled provider")
 	}
 	refuse()
@@ -355,7 +349,7 @@ func testPoolInventory(t *testing.T) {
 // Hold the actual reply outside the trace lock. Cancel the SDK call after
 // the core commits, then let a fresh edit finish before sending that reply.
 func testPoolLateReply(t *testing.T) {
-	h := switchedPool(t)
+	h := protectedPool(t)
 	tr := &referenceTrace{h: h}
 	arrived, proceed, sent := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	resume := sync.OnceFunc(func() { close(proceed) })
