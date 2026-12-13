@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -52,12 +53,15 @@ func TestDatabaseSchema(t *testing.T) {
 	t.Parallel()
 	core := storetest.Open(t).Reader()
 	db := openTestDatabase(t, privateDatabaseDir(t))
-	checkSchemaRows(t, db.reader, "SELECT count(*) FROM schema_migrations", "1")
+	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_handover.sql")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE type='trigger'")
+	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
+	names = append(names, "handover_tables", "handover_ready")
+	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,
-		schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table' ORDER BY name")...)
+		names...)
 
 	tables := taskSchema + "SELECT sql FROM objects WHERE type='table' ORDER BY name"
 	want := schemaRows(t, core, tables)
@@ -111,4 +115,26 @@ func checkTaskForeignKeys(t *testing.T, core, db *sql.DB) {
 		pragma_foreign_key_list(child.name) f
 		LEFT JOIN sqlite_schema parent ON parent.type='table' AND parent.name=f."table"
 		WHERE child.type='table' AND (parent.rowid IS NULL OR parent.rowid > child.rowid)`)
+}
+
+func TestDatabaseHandoverMigration(t *testing.T) {
+	t.Parallel()
+	dir := privateDatabaseDir(t)
+	const first = "migrations/0001_tasks.sql"
+	body, err := databaseMigrations.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := openDatabaseWithMigrations(dir, fstest.MapFS{first: {Data: body}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.writer.Exec("INSERT INTO task_event_cursor VALUES('customer', 42)")
+	if closeErr := old.Close(); closeErr != nil || err != nil {
+		t.Fatalf("seed: %v, close: %v", err, closeErr)
+	}
+	db := openTestDatabase(t, dir)
+	checkSchemaRows(t, db.reader, "SELECT seq FROM task_event_cursor WHERE name='customer'", "42")
+	checkSchemaRows(t, db.reader, "SELECT table_name FROM handover_tables")
+	checkSchemaRows(t, db.reader, "SELECT singleton FROM handover_ready")
 }
