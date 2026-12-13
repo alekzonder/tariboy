@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-clean-start.md`](2026-12-13-tasks-module-clean-start.md).
+> [`2026-12-13-tasks-module-goal-restart.md`](2026-12-13-tasks-module-goal-restart.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -50,7 +50,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.6.2b is merged as [#400](https://github.com/alekzonder/tariboy/pull/400).
 - Tasks PR 7.6.3a is merged as [#401](https://github.com/alekzonder/tariboy/pull/401).
 - Tasks PR 7.6.3b is merged as [#402](https://github.com/alekzonder/tariboy/pull/402).
-- The clean start base is `6ad3adb6`, with 0 family imports, 1 core import and
+- Clean start is merged as [#403](https://github.com/alekzonder/tariboy/pull/403).
+- The Goal restart base is `ebb2e2ad`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -270,7 +271,8 @@ registration.
 
 #### Remaining work
 
-1. **Goal state and current archives.** Keep accurate event positions and
+1. **Goal state and current archives.** Follow the [Goal restart plan](2026-12-13-tasks-module-goal-restart.md).
+   Keep accurate event positions and
    preserve a selection through ordinary restart and event retention.
    Protect assignment, delivery and projection from delayed operations on
    a replaced agent. A running iteration in a current archive can retain
