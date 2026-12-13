@@ -151,6 +151,7 @@ func restoreCommand() registry.Command {
 			opts := backup.RestoreOptions{
 				NewName: p.String("name"), Force: p.Bool("force"),
 				References: c.AgentReferences, Context: p.Ctx,
+				BeginRestore: c.BeginRestore,
 			}
 			if c.Modules != nil {
 				opts.Modules = c.Modules

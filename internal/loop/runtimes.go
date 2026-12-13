@@ -38,6 +38,12 @@ type agentRuntimes struct {
 }
 
 type agentLocks struct {
+	// Protected by the registry mutex. An iteration worker counts as active
+	// even before or after it has a current iteration ID. A restore reserves
+	// the idle name until the channel closes, without holding the gate.
+	active    int
+	restoring chan struct{}
+
 	// gate is a one-slot semaphore that serializes one agent's lifecycle:
 	// start, Stop, Remove, Reprovision, and a post-adoption Restart launch from
 	// its decision until its iteration row exists.
@@ -103,6 +109,58 @@ func (r *agentRuntimes) lockAgent(ctx context.Context, name string) (release fun
 	return func() { once.Do(func() { <-gate }) }, nil
 }
 
+// tryUse and reserveRestore make both admission decisions under mu. A
+// lifecycle command must fail promptly on a reserved name because the restore
+// may be draining its tools server. Workers can wait before taking any lock.
+func (r *agentRuntimes) tryUse(name string) (release func(), restoring <-chan struct{}) {
+	l := r.locksFor(name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l.restoring != nil {
+		return nil, l.restoring
+	}
+	l.active++
+	return func() {
+		r.mu.Lock()
+		l.active--
+		r.mu.Unlock()
+	}, nil
+}
+
+func (r *agentRuntimes) beginUse(ctx context.Context, name string) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		release, done := r.tryUse(name)
+		if done == nil {
+			return release, nil
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// The caller holds the lifecycle gate, excluding concurrent runtime installs.
+func (r *agentRuntimes) reserveRestore(name string) (*runtime, func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.locks[name]
+	if l.active != 0 || l.restoring != nil {
+		return nil, nil, fmt.Errorf("agent %q is busy, retry restore after iteration processing finishes", name)
+	}
+	l.restoring = make(chan struct{})
+	return r.runs[name], func() {
+		r.mu.Lock()
+		close(l.restoring)
+		l.restoring = nil
+		r.mu.Unlock()
+	}, nil
+}
+
 func (r *agentRuntimes) runtime(name string) *runtime {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,6 +178,9 @@ func (r *agentRuntimes) count() int {
 func (r *agentRuntimes) forStart(name string) (*runtime, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if l := r.locks[name]; l != nil && l.restoring != nil {
+		return nil, fmt.Errorf("agent %q is being restored", name)
+	}
 	if live, ok := r.adopting[name]; ok {
 		return nil, fmt.Errorf("%w %q for agent %q", errIterationAdopting, live.ID, name)
 	}
@@ -317,6 +378,22 @@ func (r *agentRuntimes) remove(name string, enabled, force bool) (map[*agentapi.
 	if (enabled || iterating) && !force {
 		return nil, fmt.Errorf("agent %q is running; stop it first or use --force", name)
 	}
+	return r.removeLocked(name, rt), nil
+}
+
+// retireRestored discards the parked runtime and any restart intent it held.
+// forStart prevents a new bind until the old tools server has drained.
+func (r *agentRuntimes) retireRestored(name string, rt *runtime) map[*agentapi.Server]struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs[name] != rt {
+		return nil
+	}
+	delete(r.restarting, name)
+	return r.removeLocked(name, rt)
+}
+
+func (r *agentRuntimes) removeLocked(name string, rt *runtime) map[*agentapi.Server]struct{} {
 	servers := map[*agentapi.Server]struct{}{}
 	if rt != nil {
 		rt.cancel()
@@ -327,7 +404,7 @@ func (r *agentRuntimes) remove(name string, enabled, force bool) (map[*agentapi.
 		servers[srv] = struct{}{}
 		delete(r.toolsAPI, name)
 	}
-	return servers, nil
+	return servers
 }
 
 // shutdown cancels the manager context and every runtime, and returns every

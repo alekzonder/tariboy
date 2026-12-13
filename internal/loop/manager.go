@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/audit"
+	"github.com/alekzonder/tariboy/internal/backup"
 	"github.com/alekzonder/tariboy/internal/events"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -592,6 +593,47 @@ func (m *Manager) currentIterationID(name string) string {
 	return m.runtimes.currentIterationID(name)
 }
 
+// BeginRestore runs under the destination's removal marker. Keep neither
+// the gate nor a database connection across the replacement or server drain.
+func (m *Manager) BeginRestore(ctx context.Context, name string) (backup.RestoreGuard, error) {
+	unlock, err := m.runtimes.lockAgent(ctx, name)
+	if err != nil {
+		return backup.RestoreGuard{}, err
+	}
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return backup.RestoreGuard{}, err
+	}
+	rt, release, busy := m.runtimes.reserveRestore(name)
+	if busy != nil {
+		return backup.RestoreGuard{Busy: busy}, nil
+	}
+	return backup.RestoreGuard{
+		Release: release,
+		Committed: func() {
+			shutdownAgentAPIs(m.logger(), m.runtimes.retireRestored(name, rt))
+		},
+	}, nil
+}
+
+// beginIterationUse admits a worker before its first side effect. A restore
+// that won admission may have kept the same agent name and iteration ID.
+func (m *Manager) beginIterationUse(ctx context.Context, name, incarnation string) (func(), error) {
+	release, err := m.runtimes.beginUse(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	ag, err := m.cfg.Store.Get(name)
+	if err == nil && ag.ModuleView().Incarnation != incarnation {
+		err = store.ErrAgentChanged
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
 // startAfter starts an agent's engine only once every pending adoption for it
 // has finished (or the manager is shutting down), serializing reattach so a
 // freshly started engine does not race the adopted iteration's shim.
@@ -606,6 +648,17 @@ func (m *Manager) startAfter(ctx context.Context, name, incarnation string, done
 				return
 			}
 		}
+		// If a restore followed the last adoption, wait outside the gate.
+		finish, err := m.runtimes.beginUse(ctx, name)
+		if err != nil {
+			return
+		}
+		defer finish()
+		release, err := m.runtimes.lockAgent(ctx, name)
+		if err != nil {
+			return
+		}
+		defer release()
 		ag, err := m.cfg.Store.Get(name)
 		if err != nil {
 			m.cfg.Log.Error("reattach load agent", "agent", name, "err", err)
@@ -614,7 +667,7 @@ func (m *Manager) startAfter(ctx context.Context, name, incarnation string, done
 		if !ag.Enabled || ag.ModuleView().Incarnation != incarnation {
 			return
 		}
-		if err := m.startAgent(ag); err != nil {
+		if err := m.start(ag); err != nil {
 			m.cfg.Log.Error("reattach start", "agent", name, "err", err)
 			return
 		}
@@ -624,7 +677,7 @@ func (m *Manager) startAfter(ctx context.Context, name, incarnation string, done
 				if m.cfg.BeforeRestartLaunch != nil {
 					m.cfg.BeforeRestartLaunch()
 				}
-				return m.acquireRestartLaunch(name)
+				return m.acquireRestartLaunch(name, incarnation)
 			})
 		}
 	}()
@@ -635,17 +688,13 @@ func (m *Manager) startAfter(ctx context.Context, name, incarnation string, done
 // release function until the engine has created the iteration and is ready to
 // enter its runner. Image activation runs inside it, so the lifecycle gate is
 // taken before the image store lock, as everywhere else.
-func (m *Manager) acquireRestartLaunch(name string) (func(), bool) {
+func (m *Manager) acquireRestartLaunch(name, incarnation string) (func(), bool) {
 	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
 	if err != nil {
 		return nil, false
 	}
-	if !m.runtimes.takeRestart(name) {
-		release()
-		return nil, false
-	}
 	ag, err := m.cfg.Store.Get(name)
-	if err != nil || !ag.Enabled {
+	if err != nil || ag.ModuleView().Incarnation != incarnation || !m.runtimes.takeRestart(name) || !ag.Enabled {
 		release()
 		if err != nil {
 			m.cfg.Log.Error("reattach restart load agent", "agent", name, "err", err)
@@ -662,12 +711,19 @@ func (m *Manager) acquireRestartLaunch(name string) (func(), bool) {
 // channel is closed once adoption finishes.
 func (m *Manager) adopt(ctx context.Context, li agentdir.LiveIteration, incarnation string) <-chan struct{} {
 	done := make(chan struct{})
+	release, err := m.beginIterationUse(ctx, li.Agent, incarnation)
+	if err != nil {
+		m.logger().Warn("skip adoption", "agent", li.Agent, "err", err)
+		close(done)
+		return done
+	}
 	m.runtimes.beginAdoption(li)
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
 		defer func() {
 			m.runtimes.endAdoption(li)
+			release()
 			close(done)
 		}()
 		l := agentdir.New(m.cfg.AgentsDir, li.Agent).WithRuntime(m.cfg.RuntimeDir)
@@ -992,7 +1048,14 @@ func (m *Manager) startAgent(ag agent.Agent) error {
 		return err
 	}
 	defer release()
-	return m.start(ag)
+	current, err := m.cfg.Store.Get(ag.Name)
+	if err != nil {
+		return err
+	}
+	if current.ModuleView().Incarnation != ag.ModuleView().Incarnation {
+		return store.ErrAgentChanged
+	}
+	return m.start(current)
 }
 
 // start registers and launches the agent's engine, or wakes the live one. The
@@ -1023,12 +1086,12 @@ func (m *Manager) start(ag agent.Agent) error {
 	if m.cfg.ImgStore != nil {
 		engine.SetBeforeLaunch(m.activatePendingImage)
 	}
+	engine.beginUse = func(ctx context.Context) (func(), error) {
+		return m.beginIterationUse(ctx, agName, engine.incarnation)
+	}
 	engine.metrics = m.cfg.Metrics
 	engine.usageLookup = m.cfg.UsageLookup
 	engine.usageFlush = m.cfg.UsageFlush
-	if m.cfg.Mail != nil {
-		engine.SetMessagePeek(func() (bool, error) { return m.peekMessages(agName) })
-	}
 	if m.cfg.Emit != nil {
 		engine.SetEmit(m.cfg.Emit)
 	}
@@ -1069,6 +1132,16 @@ func (m *Manager) start(ag agent.Agent) error {
 	}
 
 	ectx, cancel := context.WithCancel(m.runtimes.baseContext())
+	if m.cfg.Mail != nil {
+		engine.SetMessagePeek(func() (bool, error) {
+			release, err := engine.beginUse(ectx)
+			if err != nil {
+				return false, err
+			}
+			defer release()
+			return m.peekMessages(agName)
+		})
+	}
 	m.runtimes.install(ag.Name, &runtime{engine: engine, cancel: cancel, apiServer: apiSrv})
 	m.wg.Add(1)
 	go func() {
@@ -1118,6 +1191,20 @@ func (m *Manager) emitState(name string) {
 }
 
 func (m *Manager) Start(name string) error {
+	return m.enable(name, modproto.ChangedStart)
+}
+
+// Keep the lookup, enable and trigger together so an old Start or Restart
+// cannot bind or queue a launch on the other side of a restore.
+func (m *Manager) enable(name, reason string) error {
+	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, err := m.runtimes.forStart(name); err != nil && !errors.Is(err, errIterationAdopting) {
+		return err
+	}
 	ag, err := m.cfg.Store.Get(name)
 	if err != nil {
 		return err
@@ -1126,20 +1213,20 @@ func (m *Manager) Start(name string) error {
 	if err := m.cfg.Store.Update(ag); err != nil {
 		return err
 	}
-	m.emitState(name)
-	m.agentChanged(name, modproto.ChangedStart)
-	if err := m.startAgent(ag); err != nil {
-		if errors.Is(err, errIterationAdopting) {
-			return nil
-		}
+	if reason == modproto.ChangedStart {
+		m.emitState(name)
+	}
+	m.agentChanged(name, reason)
+	if m.runtimes.markRestartIfAdopting(name, reason == modproto.ChangedRestart && ag.Interactive) {
+		return nil
+	}
+	if err := m.start(ag); err != nil {
 		return err
 	}
 	if ag.Interactive {
-		if _, err := m.Exec(name, ""); err != nil {
-			return err
-		}
+		_, err = m.execLocked(name, "")
 	}
-	return nil
+	return err
 }
 
 // Stop is the master disable: it turns the whole agent off. It records
@@ -1148,6 +1235,17 @@ func (m *Manager) Start(name string) error {
 // kills any in-flight iteration / interactive session. Kill is best-effort: an
 // enabled-but-idle agent has nothing to kill.
 func (m *Manager) Stop(name string) error {
+	return m.stop(name, false)
+}
+
+func (m *Manager) stop(name string, restart bool) error {
+	// Keep the same owner across Kill and a possible re-enable. Neither can
+	// hold the lifecycle gate through the shim call.
+	finish, restoring := m.runtimes.tryUse(name)
+	if restoring != nil {
+		return fmt.Errorf("agent %q is being restored", name)
+	}
+	defer finish()
 	// The lifecycle gate linearizes Stop with a post-adoption Restart launch:
 	// either Stop cancels the pending launch, or the launch has created its
 	// iteration row and the Kill below finds it.
@@ -1174,6 +1272,9 @@ func (m *Manager) Stop(name string) error {
 	// Stop must finish even when the kill fails; an idle agent has nothing to kill.
 	if err := m.killRetryingNotStarted(name); err != nil && !errors.Is(err, errNoIteration) {
 		m.logger().Warn("kill iteration while stopping agent", "agent", name, "err", err)
+	}
+	if restart {
+		return m.enable(name, modproto.ChangedRestart)
 	}
 	return nil
 }
@@ -1218,28 +1319,7 @@ func (m *Manager) wakeEngineConfig(name string) {
 }
 
 func (m *Manager) Restart(name string) error {
-	if err := m.Stop(name); err != nil {
-		return err
-	}
-	ag, err := m.cfg.Store.Get(name)
-	if err != nil {
-		return err
-	}
-	ag.Enabled = true
-	if err := m.cfg.Store.Update(ag); err != nil {
-		return err
-	}
-	m.agentChanged(name, modproto.ChangedRestart)
-	if m.runtimes.markRestartIfAdopting(name, ag.Interactive) {
-		return nil
-	}
-	if err := m.startAgent(ag); err != nil {
-		return err
-	}
-	if ag.Interactive {
-		_, err = m.Exec(name, "")
-	}
-	return err
+	return m.stop(name, true)
 }
 
 // WakeAgents wakes the named running engines. Used by the bus publish hook, the
@@ -1279,6 +1359,14 @@ func (m *Manager) Kill(name string) error {
 // recoverStaleKill finalizes an iteration whose shim cannot be contacted. It
 // cancels only that iteration, so its normal loop remains able to launch again.
 func (m *Manager) recoverStaleKill(name, id string, rt *runtime, l agentdir.Layout, rpcErr error) error {
+	release, err := m.beginIterationUse(m.runtimes.baseContext(), name, rt.engine.incarnation)
+	if errors.Is(err, store.ErrAgentChanged) {
+		return nil // the old target is gone, including its right to unlink the socket
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Same finalizer as the adoption paths, so a failing store leaves the same
 	// state everywhere: status still "running" and the shim.sock marker on disk
 	// for a later adoption to retry. Before, this path alone kept the socket by
@@ -1302,13 +1390,25 @@ func (m *Manager) recoverStaleKill(name, id string, rt *runtime, l agentdir.Layo
 }
 
 func (m *Manager) Exec(name, prompt string) (string, error) {
-	rt := m.runtimes.runtime(name)
+	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return m.execLocked(name, prompt)
+}
+
+func (m *Manager) execLocked(name, prompt string) (string, error) {
+	rt, err := m.runtimes.forStart(name)
+	if err != nil {
+		return "", err
+	}
 	if rt == nil {
 		ag, err := m.cfg.Store.Get(name)
 		if err != nil {
 			return "", err
 		}
-		if err := m.startAgent(ag); err != nil {
+		if err := m.start(ag); err != nil {
 			return "", err
 		}
 		rt = m.runtimes.runtime(name)
