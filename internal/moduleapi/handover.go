@@ -14,20 +14,15 @@ import (
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
-// ErrHandoverRestarted is returned by Handover.Rows for a page after the first
-// one when the rowid cursor may no longer mean the same row: the database was
-// compacted since the pass began, or no pass of the table began in this
-// process. The module reads the table again from the first page.
+// ErrHandoverRestarted means the rowid cursor cannot be trusted. The
+// module must discard the pass and start again from the first page.
 var ErrHandoverRestarted = errors.New("handover restarted")
 
 // Handover reads the legacy tables a module takes over.
 type Handover interface {
-	// Rows returns at most limit rows of the table after the rowid after. A
-	// first page (after 0) begins a pass of the table; a later page fails
-	// with ErrHandoverRestarted unless it belongs to an unbroken pass.
-	Rows(table string, after int64, limit int) (store.HandoverPage, error)
-	// Sequence returns the table's AUTOINCREMENT counter.
-	Sequence(table string) (int64, error)
+	// Page starts a pass at after=0, optionally reading the allocation
+	// counter. Strict tables can return ErrHandoverRestarted on any page.
+	Page(table string, after int64, limit int, includeSequence bool) (modproto.HandoverResponse, error)
 	// Done reports whether the table was handed over.
 	Done(table string) (bool, error)
 	// MarkDone records that module took the table over; a repeat is a no-op.
@@ -40,7 +35,7 @@ type Handover interface {
 type storeHandover struct {
 	db    *sql.DB
 	clock func() time.Time
-	gen   func() uint64
+	state func() (uint64, int)
 
 	mu     sync.Mutex
 	passes map[string]uint64
@@ -49,48 +44,79 @@ type storeHandover struct {
 // NewStoreHandover returns the Handover over the daemon database. A nil clock
 // means time.Now.
 func NewStoreHandover(db *sql.DB, clock func() time.Time) Handover {
-	return newStoreHandover(db, clock, store.CompactionGeneration)
+	return newStoreHandover(db, clock, store.CompactionState)
 }
 
 // newStoreHandover is NewStoreHandover with the source of the compaction
-// generation.
-func newStoreHandover(db *sql.DB, clock func() time.Time, gen func() uint64) *storeHandover {
+// state.
+func newStoreHandover(db *sql.DB, clock func() time.Time, state func() (uint64, int)) *storeHandover {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &storeHandover{db: db, clock: clock, gen: gen, passes: map[string]uint64{}}
+	return &storeHandover{db: db, clock: clock, state: state, passes: map[string]uint64{}}
 }
 
-// Rows reads a page. VACUUM may renumber the rowids of a table without an
-// INTEGER PRIMARY KEY, so a cursor of one pass is trusted only while the
-// compaction generation stays the one of the pass's first page: before the
-// query and after it.
-func (h *storeHandover) Rows(table string, after int64, limit int) (store.HandoverPage, error) {
-	gen := h.gen()
-	if after == 0 {
-		h.mu.Lock()
-		h.passes[table] = gen
-		h.mu.Unlock()
-		return store.HandoverRows(h.db, table, after, limit)
+// Page guards the entire strict read, including the optional sequence.
+// A pass is sequential per table. Invalidate the old cursor before trying
+// a new first page, and publish its replacement only after a stable read.
+func (h *storeHandover) Page(table string, after int64, limit int, includeSequence bool) (modproto.HandoverResponse, error) {
+	strict := store.StrictHandover(table)
+	if after == 0 && !strict {
+		return h.readPage(table, after, limit, includeSequence)
 	}
 	h.mu.Lock()
 	start, ok := h.passes[table]
+	if after == 0 {
+		delete(h.passes, table)
+	}
 	h.mu.Unlock()
-	if !ok || start != gen {
-		return store.HandoverPage{}, ErrHandoverRestarted
+	gen, active := h.state()
+	if (strict && active != 0) || (after != 0 && (!ok || start != gen)) {
+		return modproto.HandoverResponse{}, ErrHandoverRestarted
+	}
+	resp, err := h.readPage(table, after, limit, includeSequence)
+	if err != nil && !strict {
+		return modproto.HandoverResponse{}, err
+	}
+	if end, active := h.state(); end != gen || (strict && active != 0) {
+		return modproto.HandoverResponse{}, ErrHandoverRestarted
+	}
+	if after == 0 && err == nil {
+		h.recordPass(table, gen)
+	}
+	return resp, err
+}
+
+func (h *storeHandover) recordPass(table string, gen uint64) {
+	h.mu.Lock()
+	h.passes[table] = gen
+	h.mu.Unlock()
+}
+
+func (h *storeHandover) readPage(table string, after int64, limit int, includeSequence bool) (modproto.HandoverResponse, error) {
+	var resp modproto.HandoverResponse
+	if after == 0 && includeSequence {
+		seq, err := store.HandoverSequence(h.db, table)
+		if err != nil {
+			return resp, err
+		}
+		resp.Sequence = &seq
+	}
+	// Scripts always accepts the first page and records its generation
+	// once, after reading the optional counter and before reading rows.
+	if after == 0 && !store.StrictHandover(table) {
+		gen, _ := h.state()
+		h.recordPass(table, gen)
 	}
 	page, err := store.HandoverRows(h.db, table, after, limit)
 	if err != nil {
-		return store.HandoverPage{}, err
+		return modproto.HandoverResponse{}, err
 	}
-	if h.gen() != gen {
-		return store.HandoverPage{}, ErrHandoverRestarted
+	if page.Rows == nil {
+		page.Rows = []map[string]any{}
 	}
-	return page, nil
-}
-
-func (h *storeHandover) Sequence(table string) (int64, error) {
-	return store.HandoverSequence(h.db, table)
+	resp.Rows, resp.Next, resp.More = page.Rows, page.Next, page.More
+	return resp, nil
 }
 
 func (h *storeHandover) Done(table string) (bool, error) { return store.HandoverDone(h.db, table) }
@@ -152,7 +178,7 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		api.WriteOK(w, modproto.HandoverResponse{Rows: []map[string]any{}, Done: true})
 		return
 	}
-	resp, err := a.readHandoverPage(table, after, limit, includeSequence == 1)
+	resp, err := a.cfg.Handover.Page(table, after, limit, includeSequence == 1)
 	if errors.Is(err, ErrHandoverRestarted) {
 		api.WriteErr(w, http.StatusConflict, modproto.CodeHandoverRestarted,
 			"table "+table+" changed its row order since the first page; read it again from the first page")
@@ -163,26 +189,6 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		return
 	}
 	api.WriteOK(w, resp)
-}
-
-func (a *API) readHandoverPage(table string, after int64, limit int, includeSequence bool) (modproto.HandoverResponse, error) {
-	var resp modproto.HandoverResponse
-	if after == 0 && includeSequence {
-		seq, err := a.cfg.Handover.Sequence(table)
-		if err != nil {
-			return resp, err
-		}
-		resp.Sequence = &seq
-	}
-	page, err := a.cfg.Handover.Rows(table, after, limit)
-	if err != nil {
-		return modproto.HandoverResponse{}, err
-	}
-	if page.Rows == nil {
-		page.Rows = []map[string]any{}
-	}
-	resp.Rows, resp.Next, resp.More = page.Rows, page.Next, page.More
-	return resp, nil
 }
 
 // postHandoverDone is POST handover/{table}/done. It is idempotent.

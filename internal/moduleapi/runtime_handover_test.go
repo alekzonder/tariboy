@@ -444,17 +444,28 @@ func TestHandoverStrictRetry(t *testing.T) {
 	start()
 	reject("GET", second)
 	exec(`UPDATE handover_values SET payload = 'fixed' WHERE id = 19`)
+	wantRestart := func() {
+		t.Helper()
+		rr := call(a, "GET", strictPath+second, tok, "")
+		if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
+			t.Fatalf("expected a restart, got %d", rr.Code)
+		}
+	}
+	start()
 	exec(`UPDATE sqlite_sequence SET seq = ? WHERE name = 'handover_values'`, secret)
 	reject("GET", first)
 	exec(`UPDATE sqlite_sequence SET seq = 19 WHERE name = 'handover_values'`)
+	wantRestart()
+	start()
+	exec(`UPDATE handover_values SET payload = ? WHERE id = 7`, []byte(secret))
+	reject("GET", first)
+	exec(`UPDATE handover_values SET payload = 'first' WHERE id = 7`)
+	wantRestart()
 	start()
 	if err := st.Compact(); err != nil {
 		t.Fatal(err)
 	}
-	rr := call(a, "GET", strictPath+second, tok, "")
-	if rr.Code != http.StatusConflict || errCode(t, rr) != modproto.CodeHandoverRestarted {
-		t.Fatalf("expected a restart after compaction, got %d", rr.Code)
-	}
+	wantRestart()
 	start()
 	if resp := read(second); resp.Next != 19 || resp.Done || resp.More || resp.Sequence != nil ||
 		len(resp.Rows) != 1 || resp.Rows[0]["payload"] != "fixed" {

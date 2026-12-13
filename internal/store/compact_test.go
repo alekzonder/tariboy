@@ -73,3 +73,33 @@ func TestCompactionGenerationIsSafeForConcurrentUse(t *testing.T) {
 		t.Fatalf("generation = %d, want %d", got, before+2*compactions)
 	}
 }
+
+// A second attempt can finish (or fail) while another is still running.
+// An even generation alone cannot distinguish this case from an idle store.
+func TestCompactionStateTracksOverlappingAttempts(t *testing.T) {
+	s := open(t)
+	before := CompactionGeneration()
+	check := func(delta uint64, wantActive int) {
+		t.Helper()
+		if gen, active := CompactionState(); gen != before+delta || active != wantActive {
+			t.Errorf("generation %d, active %d, want %d and %d", gen, active, before+delta, wantActive)
+		}
+	}
+	func() {
+		changeCompaction(1)
+		defer changeCompaction(-1)
+		check(1, 1)
+		if err := s.Compact(); err != nil {
+			t.Fatal(err)
+		}
+		check(3, 1)
+		if err := s.DB.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Compact(); err == nil {
+			t.Fatal("Compact on a closed database succeeded")
+		}
+		check(5, 1)
+	}()
+	check(6, 0)
+}
