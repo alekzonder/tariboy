@@ -198,9 +198,9 @@ Local data defaults to `~/.tariboy`; runtime files default to
 `~/.local/lib/tariboy`; managed symlinks live in `~/.local/bin`. The local
 Desktop installer preflights all eleven command paths before changing any of
 them and refuses regular files, directories, or symlinks not owned by the
-verified Tariboy app bundle. The bundle has nine real payload files, `tbox`
-and `tariboy-module-scripts` among them; `tariboy-module-scripts` has no
-command path, because the daemon starts it from beside `tariboyd`. `ttasks`,
+verified Tariboy app bundle. The bundle has ten programs. The daemon starts
+`tariboy-module-tasks` and `tariboy-module-scripts` from beside `tariboyd`.
+Neither module executable has a command path. `ttasks`,
 `tmail` and `tscripts` are managed aliases whose sources are `tariboy-tasks`,
 `tariboy-mail` and `tariboy-scripts`.
 
@@ -215,7 +215,10 @@ can replace release files can also replace the checksums. Only the
 the installer copy from the archive. Desktop sends the base URL to the remote
 shell only when it starts with `https://` and contains only letters, digits,
 and `._~:/-`. Plain HTTP is accepted only for `127.0.0.1`, for a local test
-mirror.
+mirror. Under its lock, the installer also verifies every required program
+and its checksum, including both Tasks files, before selecting a release.
+Only [explicit rollback](/docs/remote-hosts#install-and-update-behavior)
+can restore a layout that predates a program.
 
 Image builds resolve only the literal `$PLUGINS` root, source-relative paths,
 or explicit absolute paths. Prompt paths and plugin references reject traversal
@@ -251,9 +254,9 @@ support-bundle allowlist.
 
 Database backups written by nightly maintenance live in the owner-only
 `<base-dir>/backups/db/` directory, and each backup file is mode `0600`. A
-backup is a complete, unmasked copy of `tariboyd.db`: task text, mail,
-Usage rows, and **agent and queue secret values in plaintext**. Unlike
-`tariboy backup`, nothing is masked, and a deleted or rotated secret remains in
+core backup is an unmasked copy of `tariboyd.db` with mail, Usage and
+**agent secrets in plaintext**. A separate `tasks.db` snapshot contains
+task text and **queue secrets in plaintext**. A deleted or rotated secret remains in
 each kept backup until rotation removes it. Treat backups like the database
 itself and never copy them off the host casually. Backups are outside the
 support-bundle allowlist.
@@ -269,31 +272,24 @@ limit what it gets from the core and what reaches it.
   `TARIBOY_PLUGIN_TOKEN`. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
   `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
-- **Embedded module.** The [embedded module](/docs/architecture/modules#embedded-modules)
-  `tasks` runs inside the daemon process, so it has the daemon's own access.
-  It still gets its own module token, minted at daemon start with the
-  permissions of its manifest and revoked
-  at daemon stop, or when its server stops on its own, and the
-  gateway reaches it only over its socket
-  `<runtime-dir>/modules/tasks.sock` (mode `0600`, in a `0700` directory of
-  the daemon; the runtime directory is the socket directory, since the base
-  directory may be too long for a socket path), with the identity headers and
-  credential stripping below. Its stream route `GET /api/tasks/ws` is a
-  stream route like any other: the core accepts the query token and checks
-  the `Origin` before the module sees the request.
+- **Tasks socket.** The gateway reaches Tasks at
+  `<runtime-dir>/modules/tasks.sock` (mode `0600`, directory `0700`).
+  This keeps the path short even with a long base directory. For
+  `GET /api/tasks/ws` the core accepts the query token and checks the
+  `Origin` before forwarding the request with the credential stripping
+  and identity checks below.
 - **Private module API.** For calls from Tasks to the core, the daemon
   creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
   `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  In production only embedded Tasks receives this address. Installed
+  Only the verified Tasks child receives this address. Other
   modules and plugins keep their existing configuration. The daemon
   removes its own socket and directory on shutdown or failed startup.
   A new start leaves directories from crashed processes alone.
-- **[Supervised Tasks tests](/docs/architecture/modules#supervised-tasks-startup).**
-  Only an internal fixture can substitute the child for embedded Tasks.
+- **[Supervised Tasks](/docs/architecture/modules#supervised-tasks-startup).**
   The host checks the active installation and version, declared manifest,
-  sibling executable and installed files before minting each token. It
+  sibling programs and installed files before minting each token. It
   supplies the private socket, absolute data and workflow paths, resolved
   login and installation ID. Only this verified child gets the extra
   `agents.references` permission. A name, manifest or bundled flag alone
@@ -311,7 +307,7 @@ limit what it gets from the core and what reaches it.
   visibility using the reported agent in the typed request.
 - **Permissions.** Each module API route needs one permission from the
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
-  `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`,
+  `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`,
   `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`,
   `stores.workflows.read`, `runtime.environment`, `audit.redelivery`),
   and the event log returns only the event types the manifest
@@ -340,7 +336,7 @@ limit what it gets from the core and what reaches it.
   publication. Neither the host's gateway timeout exceptions nor executable
   CLI functions can be obtained by copying the Tasks manifest.
 - **[`runtime.environment`](/docs/architecture/modules#workflow-environments).**
-  Embedded Tasks can request daemon variables or a named agent's working
+  Tasks can request daemon variables or a named agent's working
   directory, variables and secrets after profile execution. Treat the entire
   reply as sensitive. External installs requesting this right get
   `403 permission_denied`. Each call checks the permission and bundled
@@ -383,13 +379,13 @@ limit what it gets from the core and what reaches it.
   It keeps the marker through the transaction, file unpack and module
   import, including forced replacement. All exit paths release it.
   A conditional mail write that sees the marker fails with
-  `409 agent_removing`. This adds no pool reference grants or removal
-  checks.
+  `409 agent_removing`. A concurrent hold cannot reserve the marked
+  name. A committed `module_agent_references` row blocks removal and
+  forced replacement in the core even while Tasks is disabled, missing
+  or unavailable. The core retains these rows until a verified release
+  or [explicit module removal](/docs/architecture/modules#install-enable-disable-and-remove).
 - **Rollback.** Older binaries may ignore `if_recipient` and close mail
-  belonging to a replacement. Downgrade with any guarded close pending
-  is unsupported. Test rollback only on a matching pre-upgrade snapshot
-  or after verifying there are no affected pending closes and excluding
-  concurrent replacements.
+  belonging to a replacement. Never point an older daemon at this installation.
 - **AI limits and usage.** `ai.limits` lets a module replace its own set of
   AI spending limits, which the AI proxy enforces on every agent's requests:
   a limit refuses the requests whose `task_id` is one of its values, whatever
@@ -408,8 +404,7 @@ limit what it gets from the core and what reaches it.
   core decides whether they need an iteration. Only a module shipped with
   tariboy may declare either hook; an operator install that declares one is
   `403 permission_denied` naming the hook. One module provides each hook: a
-  second module that declares it is `409 capability_conflict`. The embedded
-  tasks module provides both. Its answer sets the labels of the iteration's
+  second module that declares it is `409 capability_conflict`. Tasks provides both. Its answer sets the labels of the iteration's
   AI lease and the Goal and mode texts of the prompt; the core writes those
   texts literally, never as a template. In the Goal block of a task that
   follows a workflow, the task's title is one line in a code span and its
@@ -426,7 +421,7 @@ limit what it gets from the core and what reaches it.
   route acts only on the running iteration and sets each part only when it
   is empty. Only a module shipped with tariboy may hold it; an operator
   install that declares it is `403 permission_denied` naming the permission.
-  The embedded tasks module holds it and uses it for one thing: an agent's
+  Tasks holds it to handle an agent's
   `POST /tools/goal/set`, for the agent and the iteration the gateway's
   identity headers name, after its checks of the task and before it stores
   the Goal. Before, the daemon labelled the lease itself.
@@ -452,13 +447,12 @@ limit what it gets from the core and what reaches it.
   fail-closed with `503 module_unavailable` naming it, taking precedence over
   any refusal. `keep` is never checked, and a purge of leftovers with no agent
   row makes no call. The tasks module refuses a member of a task queue agent
-  pool, naming each queue and pool; the pool table's `ON DELETE RESTRICT`
-  foreign key stays behind the check as defense in depth.
+  pool, naming each queue and pool. The core also enforces `ON DELETE RESTRICT`
+  on `module_agent_references`.
 - **Iteration end event.** The event `iteration.finished` carries the focus
   key of every agent's iterations, which names the task each one worked on.
   Only a module shipped with tariboy may declare it; an operator install that
-  declares it is `403 permission_denied` naming the event. The embedded tasks
-  module reads it to record the end of each iteration. The event
+  declares it is `403 permission_denied` naming the event. Tasks reads it to record the end of each iteration. The event
   `agent.changed` carries only the reason of a lifecycle change, and any
   module may declare it. The same shipped-only rule covers
   `agent.config_changed` (a `goal_enabled` transition; its data is exactly
@@ -510,8 +504,8 @@ limit what it gets from the core and what reaches it.
   `413 too_large` and the module is not called.
 - **Provider keys.** The module process environment has no
   `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, as for every plugin.
-- **Socket directory.** `<base-dir>/plugins/<name>/`, which holds the module
-  socket, its working directory and its logs, is created with mode `0700`.
+- **Socket directory.** `<base-dir>/plugins/<name>/`, which normally holds
+  the socket, working directory and logs, is created with mode `0700`.
   The `modkit` SDK of the core modules refuses to listen when that directory
   is open to group or other or owned by another user, and creates the socket
   with mode `0600`.
@@ -538,7 +532,7 @@ instructions; the status instructions are trusted image content, like an image
 prompt. Queue secret values appear in no prompt. See
 [Task workflows](/docs/task-workflows#the-goal-block).
 
-The daemon runs the check, watch, and source scripts of a queue's
+Tasks runs the check, watch and source scripts of a queue's
 [workflow image](/docs/task-workflows#script-protocol) as the daemon account,
 the same OS user as the agents. A workflow gate protects against a skipped
 step, not against an agent that deliberately works around the process: an
@@ -578,8 +572,8 @@ as the customer. Run workflows only with agents you trust that far.
   values are untrusted data in the Goal block like any other task's. A source
   log is readable only by the customer.
 
-Queue secrets are stored per queue in `tariboyd.db` in plaintext, like agent
-secrets. Plain queue env vars share the table. Their routes and
+Tasks stores queue secrets in plaintext in
+`<base-dir>/plugins/tasks/workdir/tasks.db`. Plain queue env vars share the table. Their routes and
 `ttasks queue env ls` return the values, and nothing redacts them. Only the
 operator sets secrets with `ttasks queue secret set` (value from stdin
 preferred). The route accepts a body of at most 512 KiB. Removing a
@@ -595,7 +589,7 @@ artifact values and source titles and descriptions. Matches become
 `result.json` and `run.log` can still contain raw values. The log route
 filters the queue's current values on each read. Both filters find all matches
 before replacing any, so overlapping or adjacent values leave no part of either.
-When the read window starts partway through the file, the daemon reads 64 KiB
+When the read window starts partway through the file, Tasks reads 64 KiB
 ahead of it so a secret the window start would cut is still matched, and
 returns nothing from that 64 KiB lead, even where a redaction shortened the
 window. A file shorter than the window plus 64 KiB is read whole, so text before

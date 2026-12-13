@@ -6,7 +6,7 @@ sidebar:
   icon: database
 ---
 
-The **SQLite DB is the single source of configuration.** There is no
+The **core SQLite database** (`tariboyd.db`) owns agent configuration. There is no
 `config.json` per agent and no stored `state` column; an agent's **live state**
 (`running` / `idle` / `stopped` / `error`) is **computed** from the DB config
 plus what is actually running, not persisted.
@@ -169,17 +169,10 @@ the new identity.
 
 A full core database snapshot preserves these identities. The local table
 stays outside `store.AgentTables`, portable agent archives and removal
-reports. Existing archives remain readable. Restoring a portable archive
-requires a destination database with at least as many applied migrations
-as the archive records. This migration adds one. Starting an older binary
-on an upgraded database leaves that count in place, so this check cannot
-protect a downgrade. Keep a database snapshot from before upgrading.
-Older daemons with embedded Tasks still use the shared tables. Builds before
-migration `0091` lack the [projection guard](/docs/architecture/modules#routes)
-against agent replacement. After Tasks moves to its own database, downgrade
-is unsupported.
+reports. Restore requires a destination schema at least as recent as the
+one recorded in the archive. Use archives from this installation.
 
-In the [private Tasks tests](/docs/architecture/modules#private-goal-recovery),
+For [Goal recovery](/docs/architecture/modules#private-goal-recovery),
 `tasks.db` stores each agent's name, incarnation, event boundary and last
 applied Goal configuration revision in `goal_owners`. A pending wake also
 records the latest applicable finish sequence and iteration ID there.
@@ -192,9 +185,9 @@ Replacement drops the superseded pair and pending wake. The owner check
 keeps both for stopped agents. Operations capture the generation before
 remote reads and check it with the owner in the local transaction.
 Workflow assignment also rechecks the effective Goal and pool membership
-before writing a holder. Embedded Tasks still uses the shared database.
+before writing a holder.
 
-In the [private Goal archive tests](/docs/architecture/modules#private-goal-archives),
+On [Goal restore](/docs/architecture/modules#private-goal-archives),
 the core restores the agent and its projection first. An in-memory
 reservation links the new incarnation to the archived Goal revision.
 Tasks then commits the new owner and optional pair together.
@@ -219,20 +212,21 @@ revision before reading the tables and again after writing the archive.
 A missing or changed source fails the backup. Restore requires exactly
 one agent row matching the manifest before it can replace a destination.
 
-An agent backup also holds the data that protocol 2 modules keep for the
-agent: the archive's `meta.json` gets a `modules` section with each module's
-`agent.export` answer. A module that declares `agent.export` but is disabled,
-not running or held off by `--modules=off` fails the backup with
-`module_unavailable`, which names the module; enable it or remove it, then back
-up again. A restore writes the core rows in one transaction, unpacks the
-files, and then calls `agent.import` of each module in the section. A table
-marked `Legacy` in `store.AgentTables` belongs to a module: the core neither
-backs it up nor restores it, and the rows of such a table in an old archive go
-to the module that `store.LegacyModuleTables` names, as `legacy_tables`. A
-module that is not installed, enabled and running here is skipped, and the
-restore answer names it in `skipped_modules`. A failed module import fails
-the restore after the agent itself was restored; the error says so and names
-the module.
+The `modules` section of `meta.json` holds each module's `agent.export`
+reply. For Tasks, `modules.tasks` holds the selected key and
+`last_delivery_at`. An empty object means there was no local row. A
+`current_task_key` of `""` preserves a deliberate clear. The core tables
+contain no `task_agent_goals` entry. Tables marked `Legacy` in
+`store.AgentTables` stay outside the core archive. The
+[Scripts handover](#legacy-script-tables) is unchanged.
+
+A disabled or unavailable exporter, including one held off by `--modules=off`,
+blocks backup with `409 module_unavailable`. An export error gives
+`400 backup_failed`. Neither failure publishes an archive. Restore commits
+the core rows, unpacks files, then calls `agent.import`. An absent, disabled
+or unavailable module appears in `skipped_modules`. An import error returns
+`400 restore_failed` after the core commit. See
+[backup and restore](/docs/architecture/modules#backup-and-restore).
 
 `store.RemoveMode` selects what `Manager.Remove` deletes:
 
@@ -250,12 +244,10 @@ recipients. `store.RemovalReport` builds the `deleted` and `kept` lists of the
 `agent rm` answer from the same registry, then adds the `agent_data` names of
 the installed and enabled modules, in module-name order: deleted by `remove`
 and `purge`, kept by `keep`. A module deletes its rows on the `agent.removed`
-event. Because the report is registry-derived, it names a registered table as
-soon as one is added: `task_agent_goals` (the Tasks-owned Goal row, registered
-`PhaseCore` with backup order 5) appears under `deleted` on `remove` and
-`purge` and under `kept` on `keep`. That is a truthful report of a deletion
-that really happens, not a schema change — the answer stays two string lists,
-so the operator OpenAPI schema and the generated UI types do not change.
+event. For example, `task_agent_goals` comes solely from the Tasks manifest.
+It appears once under `deleted` for `remove` or `purge`, or under `kept`
+for `keep`. The report describes the requested action. It does not wait for
+the module to consume the event.
 
 A `purge` remove also works without an agent row. It then deletes what an
 earlier `remove` kept: the registry rows and the agent directory. A valid
@@ -278,9 +270,9 @@ agent`). Every provider is still called after a refusal, the first refusal
 wins, and a provider that is down or fails refuses the removal fail-closed
 with `503 module_unavailable`. Mode `keep` is never checked, because it keeps
 the agent row, and a purge of leftovers with no agent row makes no call.
-`task_agent_pool_members` references `agents` with `ON DELETE RESTRICT`, so
-the foreign key stays as defense in depth behind the check; remove the agent
-from the pool in the queue settings, then delete the agent.
+The [core reference](#module-agent-references) still blocks deletion and
+forced replacement of a held name, even if the module is disabled, missing
+or held off by `--modules=off`. Remove the agent from every pool first.
 
 A new table with an `agent`, `agent_name` or `produced_by_agent` column, or a
 foreign key to a registry table without `ON DELETE CASCADE`, needs a registry
@@ -290,9 +282,8 @@ test in `internal/store` fails.
 ## Modules
 
 Protocol 2 module processes (see [Core and modules](/docs/architecture/modules))
-keep their data outside `tariboyd.db`. Embedded Tasks still uses its tables in
-`tariboyd.db`. Migration `0081_modules.sql` introduced the core's bookkeeping
-for modules.
+keep their data outside `tariboyd.db`. The core tracks their registrations
+and the state needed to coordinate work.
 
 | Table | Holds |
 | --- | --- |
@@ -300,9 +291,9 @@ for modules.
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
-| `plugins.installation_id` | The random installation ID for the supervised Tasks test fixture (migration `0093`). Other records default to an empty string. |
-| `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Migration `0084` registered the existing task queues as `queue:<prefix>` of the module `tasks`. |
-| `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` acknowledged across its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
+| `plugins.installation_id` | The random installation ID of the supervised Tasks module (migration `0093`). Other records default to an empty string. |
+| `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
+| `mail_address_cursors` | Per module, `delivered_seq` is the highest letter `seq` acknowledged across its addresses. Core initialization seeds no queue addresses or Tasks cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
 | `ai_limit_values` | The values of each limit: `module`, `limit_id`, `value` (a task key or old key for the tasks module), with an index on `value` for the check of the AI proxy (migration `0086`). Written and deleted with `ai_limits`. |
 
@@ -310,24 +301,18 @@ The enabled state of a plugin or module stays in `plugins.enabled`; the file
 `<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
 rewrites the marker to match the database.
 
-In the [supervised Tasks fixture](/docs/architecture/modules#supervised-tasks-startup),
+On [Tasks startup](/docs/architecture/modules#supervised-tasks-startup),
 `plugins/tasks/workdir/tasks.db` records the same ID in `installation` before
 the first pool reconciliation. The SDK holds its working directory lock
 from before open until after close. The child can initialize a fresh database
 only while the core reference version is zero. Even an empty reconciliation
 advances that version. A lost reply then requires reopening the original
 database. A missing, mismatched or unverifiable installation keeps Tasks
-unavailable and preserves the files and core references. Production uses
-embedded Tasks in both startup modes.
+unavailable and preserves the files and core references.
 
 ### Module agent references
 
-Migration `0092_module_agent_references.sql` creates two empty tables.
-Embedded Tasks continues to use `task_agent_pool_members` and its existing
-foreign key. Neither normal startup nor `--modules=off` populates these
-tables. The migration raises the applied count from 96 to 97. Older
-archives remain readable. A fresh database with 96 migrations rejects
-a portable archive made at 97.
+The core tracks references to pool members in two tables.
 
 - `module_agent_references` has one row per `(module, agent)`, indexed
   also by `(agent, module)`. The agent name references `agents(name)` with
@@ -347,7 +332,7 @@ Both tables belong to the core database snapshot. They stay outside
 portable agent archives, removal reports and the agent's deletion list.
 Disabling or forgetting a plugin record cannot cascade to its references.
 
-In the [private Tasks rehearsal](/docs/architecture/modules#private-tasks-pool-recovery),
+For [pool recovery](/docs/architecture/modules#private-tasks-pool-recovery),
 `tasks.db` holds one `pool_member_identities` row per distinct member.
 Two queues using the same agent share one identity and one core reference.
 An edit commits the ordered membership, identities, holder changes, event
@@ -356,18 +341,11 @@ core references or lose the wake after commit. Replaying a committed key
 returns the original result, even for a different request body, without
 another reservation, event or wake.
 
-In the same tests, an ordinary restart reopens `tasks.db` with its
-queues, tasks, event cursors and pool identities intact. Task keys keep
-their values even when the suffix is all digits. If the database cannot
-be opened, startup fails without resetting it.
-
-When Tasks moves to a separate process, the operator will prepare an
-empty data directory before the first start of that version. Tasks
-will neither clear the directory nor transfer data from an earlier
-installation. Once the new installation has pool members, the core must
-retain their references while the module is disabled, missing or otherwise
-unavailable, including with `--modules=off`. Automatic cleanup must keep
-them until the host confirms removal of the module's working directory.
+Begin with an empty installation. On an ordinary restart Tasks reopens
+`tasks.db` with queues, tasks, event cursors and pool identities intact.
+The core retains references across restarts, outages, disable and
+`--modules=off`. Explicit module removal releases them only after the
+working directory is confirmed gone.
 
 ### Legacy script tables
 
@@ -598,8 +576,9 @@ rotated. **If the backup fails, nothing is deleted.** After the copy, each
 enabled module that declares `data.snapshot` writes its own copy into
 `<base-dir>/backups/db/modules/<module>-<UTC time>/`, with the time of the
 core copy; the newest configured number of these directories is kept per
-module. A snapshot failure or an unavailable snapshot provider only produces
-a warning in the daemon log. The run continues with
+module. Tasks writes `tasks.db` in its directory. The two copies can
+represent different instants. A failed or unavailable module snapshot
+logs a warning and leaves the last complete copy in place. The run continues with
 [iteration pruning](#iteration-retention).
 
 The core computes both cutoffs from the same UTC instant. The general
@@ -610,8 +589,8 @@ only mail, and only if `chat_retention_days` is positive.
 
 With general retention enabled, the core sends the same cutoff to every
 [`maintenance.nightly` provider](/docs/architecture/modules#maintenancenightly)
-before cleaning up its own categories. Embedded Tasks runs two independent
-transactions in order.
+before cleaning up its own categories. With `--modules=off` it skips module
+work. Tasks runs two independent transactions in its private database.
 
 1. **`tasks`** counts individual tasks deleted in whole trees. Every task must
    be `done` or `cancelled` with a nonempty `completed_at` strictly before
@@ -678,10 +657,10 @@ The scheduler checks the wall clock every minute, so the slot
 holds across system sleep; a slot noticed more than 15 minutes late — the
 daemon was down or the machine asleep — is skipped, not caught up.
 
-To restore, stop the daemon, replace `tariboyd.db` with a backup file (and
-remove any `tariboyd.db-wal` and `tariboyd.db-shm`), then start it again. A
-module whose event cursor is past the restored log reconciles its data with
-the agents of the restored database at its next read.
+Restoring `tariboyd.db` alone does not restore Tasks, workflow files or
+the module databases. Keep the matching installation and private state
+together. Tasks blocks service if its iteration cursor is ahead of the
+restored log. Rewinding it could count completed iterations twice.
 
 ### Iteration retention
 
@@ -750,7 +729,7 @@ authoritative Goal selection and delivery time are Tasks-owned, in
 per agent. The agent row's `current_goal_task_key` and `last_goal_delivery_at`
 are its projection: the two are written together only through
 `PUT agents/{name}/fields/current_goal_task_key`, guarded by the
-`incarnation` and `goal_config_revision` that embedded Tasks read together.
+`incarnation` and `goal_config_revision` that Tasks read together.
 A stale identity or revision gives `409 projection_conflict`. A non-empty
 key while Goal is disabled gives `409 goal_disabled`. Tasks enqueues a
 repair after every Goal commit. The worker drops a deleted agent and retries
@@ -763,38 +742,21 @@ eligible; a selected task is released if it becomes blocked. Only the
 reconciler writes the delivery timestamp, and it writes it to the owned row;
 the projection follows it.
 
-With embedded Tasks, agent backup carries the owned row
-(`task_agent_goals`, backup order 5, between `agents` and `schedules`).
-Restore writes it back with the core rows. An archive older than the owned table (or one whose row is missing)
-reads the agent's projected pair as a virtual row — reads never seed — and
-the owned row is seeded lazily from that projection on the next Goal write or
-projection sync, with `ON CONFLICT DO NOTHING`: an existing owned row, an
-intentionally empty key included, is authoritative and is never overwritten
-by a stale projection. Workflow availability reads the owned rows the same
-way — a present row overrides the eventually consistent projection, and only
-a missing row falls back to it — while ordinary task visibility never
-consults Goal state. Snapshot setup fails closed: an operation that needs an
-agent/group snapshot but has no source (or the load fails) errors before its
-transaction and writes nothing, instead of deciding on an empty registry; the
-snapshot itself is loaded once, before the transaction, and repository code
-reads it without calling its source.
+Workflow availability uses the same [owner check](#agent-lifetimes) and
+prefers a local row, including a cleared key, over the core projection.
+Ordinary task visibility is independent of Goal. An operation that needs an
+agent or group snapshot loads it once before its transaction. A missing
+source or failed read stops the operation before it writes anything.
 
-Task queues, the unlimited parent tree, comments, waits, relations, events,
-notification outbox, customer notification state, and mutation idempotency
-records are normalized tables in the same `tariboyd.db`. A task key is its
-queue prefix plus four random characters (`TEST-fkt3`), minted against the
-`task_key` UNIQUE constraint rather than a counter, and it never changes when a
-task moves between parents or between daemons. `task_key_aliases` holds the
-numeric keys retired by that migration so they keep resolving; the daemon
-rewrites any remaining numeric key on its first start after the upgrade, in one
-transaction that also rewrites `agents.current_goal_task_key` and records the
-rewrite in `task_legacy_keys_migrated`. Later starts skip it, because a random
-suffix can be all digits too and must not be mistaken for a legacy key.
-`task_queues.next_number` is left in the schema but is no longer read or
-advanced. After that migration the daemon
-inserts the default `TASK` queue when no queue has that prefix. Recursive
-CTEs derive descendants, inherited access, blocking cycles, and active
-descendants without a configured depth limit.
+Tasks owns queues, the parent tree, comments, waits, relations, events,
+notifications and mutation keys in `<base-dir>/plugins/tasks/workdir/tasks.db`.
+The core schema has no Tasks tables. Tasks creates the default `TASK` queue
+when missing. A task key combines the queue prefix and four random
+characters (`TEST-fkt3`), minted against a unique constraint. Keys remain
+stable on reparenting and restart, including all-digit suffixes.
+`task_key_aliases` maps aliases to tasks. Recursive CTEs derive descendants,
+inherited access, blocking cycles and active descendants without a configured
+depth limit.
 
 `visibleCTE` in `internal/modules/tasks/tasks/repo.go` is the one visibility rule for an
 agent. A parent can have a child in another queue. The recursive step that
@@ -815,11 +777,7 @@ so reparenting preserves priority without disturbing other buckets.
 never moves afterward: a task paused in `wait_customer`, reopened, or started
 again keeps it. The `tasks_started_at` trigger stamps it on every status write
 path — update, claim, and a resolved customer wait — with
-that write's `updated_at`. Migration `0049` backfilled existing tasks from the
-earliest `task.updated` event with status `in_progress`, or `task.claimed`
-still in `task_events`; a task with no such event keeps
-an empty value until its next real move into `in_progress`, rather than taking
-the time of an unrelated edit. Export and import carry the field.
+that write's `updated_at`. Export and import carry the field.
 
 Every task mutation, its event, and any notification intent commit in one
 SQLite transaction. The notification publisher sends the letters afterward
@@ -831,7 +789,7 @@ A task budget is not checked against the task tables: the `tasks` module
 registers each budget as a row of `ai_limits` with the keys and old keys of
 the subtree in `ai_limit_values`, and the AI proxy checks those (see
 [Task budgets](/docs/architecture/ai-proxy#task-budgets)). The
-`task_event_cursor` table (migration `0087`), owned by the task service,
+`task_event_cursor` table in `tasks.db`
 holds `name` and `seq`: where each follower of the module event log stands,
 the last event it handled. The follower `budget` reads `ai.limit.exhausted`.
 
@@ -839,10 +797,8 @@ Queues also own agent pools and queue triggers. Each queue is an address
 `queue:<prefix>` of Tasks. One core cursor in `mail_address_cursors` orders
 delivery by `mail.seq` across all queues. The core retains unacknowledged
 letters independently of [command key cleanup](#nightly-backup-and-data-retention).
-Embedded Tasks relies on expiring command keys, so a replay after cleanup
-can repeat a [trigger](/docs/architecture/messaging#queue-triggers).
-
-Only the private Tasks fixture stores `trigger_delivery` in `tasks.db`.
+Tasks uses `trigger_delivery` in `tasks.db` for durable
+[trigger deduplication](/docs/architecture/messaging#queue-triggers).
 Each successful trigger has one row keyed by `trigger_id`. Its positive
 `last_applied_seq` advances in the same transaction as task creation,
 including the event, notifications and command key. A valid cached command
@@ -855,14 +811,7 @@ A task transaction records outgoing letter closes in `task_mail_close_outbox`.
 Tasks runs them through the module API after commit, independently of
 the incoming delivery cursor.
 
-The earlier task workflow engine tables were dropped by migration
-`0054`; tasks that had been managed became ordinary tasks and keep a
-`workflow.removed` event that records what they ran on. The unused
-`tasks.workflow_version_id` and `workflow_revision` columns and the empty
-`task_workflow_versions` table stay in place, always `NULL` or empty, because
-SQLite cannot drop a column with a foreign key without rebuilding `tasks`.
-
-Migration `0055` adds the workflow image engine. `tasks.workflow_digest` pins
+`tasks.workflow_digest` pins
 the image a task follows, set in the transaction that creates the task from the
 queue's binding. A tag change leaves existing tasks pinned. Only an explicit
 upgrade changes a task's digest. A queue binding or a task pin, including a
@@ -870,10 +819,9 @@ closed task's pin, prevents removal of the image row (`task_workflow_images`).
 `tasks.workflow_status` holds the workflow status
 (and `tasks.workflow_paused_reason`, the pause reason, empty unless the task
 is paused), while `tasks.status` keeps holding the category for every task.
-Migration `0069` stores two values that every task read used to compute per
-row: `tasks.workflow_owner_kind`, the owner kind of the current status read
-from the pinned manifest, and `tasks.open_blockers`, the number of open tasks
-that block the task. Triggers keep both current on every write path: the owner
+`tasks.workflow_owner_kind` stores the owner kind of the current status from
+the pinned manifest. `tasks.open_blockers` counts open tasks that block the
+task. Triggers keep both current on every write path: the owner
 kind when `workflow_status`, `workflow_digest`, or the image manifest changes,
 and the blocker count when a `blocks` relation is added or removed or a
 blocker moves into or out of `done` or `cancelled`. Task visibility is a
@@ -881,10 +829,10 @@ recursive CTE that queries join, so no query binds a variable per visible
 task.
 Task JSON shows the
 workflow status as `status` and the stored value as `category`; for a task
-without a workflow both are the stored status. New tables: `task_queue_workflows`
-(one binding per queue, with a revision and an `ON DELETE RESTRICT` reference to
-the image; migration `0068` adds `workflow_tag`, the tag the binding follows,
-empty for a pinned binding and for every binding made before it), `task_workflow_holders` (the last holder per task and pool),
+without a workflow both are the stored status. `task_queue_workflows` holds one binding per
+queue with a revision and an `ON DELETE RESTRICT` reference to the image.
+`workflow_tag` is the tag the binding follows, empty for a pinned binding.
+Other tables include `task_workflow_holders` (the last holder per task and pool),
 `task_status_visits`, `task_transition_requests` (at most one `pending` per
 task), and `task_artifacts`. Workflow mutations append `workflow.transitioned`,
 `workflow.transition_requested`, `workflow.moved`, `workflow.cancelled`, and
@@ -892,22 +840,19 @@ task), and `task_artifacts`. Workflow mutations append `workflow.transitioned`,
 `queue.workflow_cleared`, in the same transaction as the change. See
 [Task workflows](/docs/task-workflows).
 
-Migration `0056` adds `task_queue_secrets`: per-queue secret values for
-workflow scripts, in plaintext like agent secrets, deleted with their queue. No
-read route returns a value; setting and removing a key append
-`queue.secret_set` and `queue.secret_removed` with the key only. Migration
-`0066` adds its `secret` column: a row with `secret = 0` is a plain queue env
-var whose value the env routes return, with `queue.env_set` and
-`queue.env_removed` events; every earlier row stays a secret. Migration
-`0057` adds `task_script_runs`, the durable record of every check and watch run
+`task_queue_secrets` holds per-queue secret values for workflow scripts in
+plaintext, deleted with their queue. No read route returns a secret value.
+Setting and removing a key append `queue.secret_set` and `queue.secret_removed`
+with the key only. A row with `secret = 0` is a plain queue env var whose
+value the env routes return, with `queue.env_set` and `queue.env_removed` events.
+
+`task_script_runs` records every check and watch run
 (kind, script, mode, state, verdict, exit code, message, process id, times, and
 log path), with a unique partial index that allows one `pending` or `running`
-run per task, and `task_status_visits.next_watch_at`, when the open visit of a
-script status runs its watch next. Migration `0058` adds
-`task_script_runs.holder`, the agent a `run_as: agent` check ran as, which
-decides who may read its log. Migration `0059` adds only indexes: runs by task,
-visit, and request, the `pending` and `running` runs, and the open visits with a
-scheduled watch. A check moves its transition request to `applied`,
+run per task. `task_status_visits.next_watch_at` schedules the next watch
+of an open script visit. `task_script_runs.holder` identifies the agent
+a `run_as: agent` check ran as, which decides who may read its log.
+A check moves its transition request to `applied`,
 `rejected`, or `failed` in the transaction that records the run; rejections and
 failures increment the visit's `rejected_requests` and `script_failures`
 counters. Script runs append `workflow.script_run`,
@@ -916,45 +861,41 @@ counters. Script runs append `workflow.script_run`,
 newest 20 quiet runs of a visit are kept. Closing a visit by any route cancels
 its pending transition request. See [Workflow run recovery](#workflow-run-recovery).
 
-Migration `0060` adds `task_workflow_holders.released` (default `0`): the
-customer's `release` decision sets it on the holder's row, which makes that
+A customer's `release` decision sets `task_workflow_holders.released`
+(default `0`) on the holder's row, which makes that
 agent neither the previous holder nor free for the task in that pool, with
 either value of `sticky_holder`, until another agent replaces the row or an
-operator move deletes it. Migration `0061` adds
-`task_workflow_holders.unavailable_since` (default empty): when the holder was
-first seen unable to work, cleared by every dispatch, which the daemon compares
-with the `unavailable_grace` limit. `tasks.workflow_paused_reason` is now set: a
+operator move deletes it. `task_workflow_holders.unavailable_since`
+records when the holder was first seen unable to work. Each dispatch clears
+it. Tasks compares it with the `unavailable_grace` limit. A
 pause writes one of `idle_iterations`, `rejected_requests`, `script_failures`,
 or `holder_unavailable`, together with category `wait_customer`, an open
 customer wait authored by `system:workflow`, and a `workflow.paused` event; a
 resume decision, an operator move, or a cancel clears it, and a decision or move
 appends `workflow.resumed`. Both are written in the transaction that changes the
-task. Migration `0062` adds an index on `task_transition_requests(visit_id,
-created_at)`, which the idle-iteration count reads, and
-`task_status_visits.resumed_at` (default empty): a resume decision writes the
-time on the open visit, and an iteration that started before it does not count
+task. A resume decision writes `task_status_visits.resumed_at` on the
+open visit. An iteration that started before that time does not count
 as idle. See [Task workflows](/docs/task-workflows#pauses).
 
-Migration `0071` adds `task_status_visits.workflow_digest` (default empty),
-the digest the task was pinned to when it entered the status, filled for
-existing visits from `tasks.workflow_digest`. An operator upgrade changes
+`task_status_visits.workflow_digest` records the digest the task was
+pinned to when it entered the status. An operator upgrade changes
 `tasks.workflow_digest` to the queue's current binding and enters the new
 version's initial status in one transaction, with a `workflow.upgraded` event;
 the visits of the earlier version stay as history. See
 [Task workflows](/docs/task-workflows#upgrading-a-task-to-the-queue-version).
 
-Migration `0074` adds `task_status_visits.owner_pool` (default empty): the
+`task_status_visits.owner_pool` (default empty) records the
 pool that owns a customer status in the customer's place, copied from the
-queue env var `CUSTOMER_AGENT_POOL` when the task enters the status. It
-replaces the owner kind triggers so that `tasks.workflow_owner_kind` is `pool`
+queue env var `CUSTOMER_AGENT_POOL` when the task enters the status.
+Triggers keep `tasks.workflow_owner_kind` at `pool`
 while such a visit is open. See
 [Task workflows](/docs/task-workflows#a-pool-in-place-of-the-customer).
 
-Migration `0063` adds `task_queue_source_runs`, the durable record of every run
+`task_queue_source_runs` stores a durable record of every run
 of a workflow source (queue, source, script, image digest, state, verdict, exit
 code, message, number of tasks created, process id, times, and log path), with a
-unique partial index that allows one `running` run per queue and source, and
-`task_queue_source_items`, every item key a source turned into a task, keyed by
+unique partial index that allows one `running` run per queue and source.
+`task_queue_source_items` records every item key a source turned into a task, keyed by
 queue, source, and key. A source run creates its tasks, their artifacts, and
 their keys in the transaction that records it, so a crash never repeats a task;
 keys are never deleted, so a removed task is not created again. A quiet run
@@ -983,7 +924,7 @@ with the finish time, exit information and sanitized result.
 - A database listing or file inspection error blocks new claims until the
   worker can account for the outstanding work.
 
-The database backup contains the rows. It does not copy recorder files or
+The Tasks snapshot contains the rows. It does not copy recorder files or
 live processes. See [Restarts and upgrades](/docs/task-workflows#restarts-and-upgrades).
 
 ## Image assignment state

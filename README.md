@@ -115,12 +115,12 @@ Claude Code, Codex or OpenCode session. It ships with each release at the same
 version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
-The daemon core runs agents, mail, tasks and the AI proxy by itself. Some
-features are **modules**: separate processes that the daemon starts,
-supervises and reaches through a documented module API. Agent scripts
-(`tscripts`) are the core module `tariboy-module-scripts`, which ships
-beside `tariboyd`. `make build-core` builds the core alone, and
-`tariboyd --modules=off` runs it without any plugin or module. See
+The core runs agents, iterations, mail and the AI proxy. The full build
+adds two supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
+runs Native Tasks, Goal and workflows with its own database.
+`tariboy-module-scripts` runs agent scripts. `make build-core` builds the
+four core programs. `tariboyd --modules=off` skips plugins and modules,
+including Tasks and Scripts. See
 [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).
 
 For native Desktop packages, follow the
@@ -159,13 +159,14 @@ Never test against the live `~/.tariboy`, `~/.tariboyd`, or
 
 ## Safety and control
 
-Each host runs its own `tariboyd`, which owns durable state and agent execution.
+Each host runs its own `tariboyd`, which owns core state and agent execution.
 HTTP listeners bind loopback; remote access uses system OpenSSH forwarding and
 the user's host verification. Pause prevents new autonomous iterations;
 Kill stops current work. Quitting the app leaves daemons running.
 
-Upgrading a daemon older than `0.10.1` requires it to be idle; see the
-[quickstart](https://alekzonder.github.io/tariboy/quickstart#1-install) for the upgrade path.
+For the first start with the separate Tasks process, provide an empty data
+directory on each host. Tariboy does not clear or convert an existing
+installation. Restarts reuse this installation's data.
 
 Read [Security & controls](https://alekzonder.github.io/tariboy/security-controls) before onboarding
 others, and use the [Support guide](https://alekzonder.github.io/tariboy/support) for diagnostics.

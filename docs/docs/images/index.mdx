@@ -771,8 +771,8 @@ hashes, and runtime markers in their exact order without draining messages.
 ## External plugins
 
 Image-owned static prompts and complete Agent Skill trees come from the image
-source and are copied into the runnable artifact. Dynamic runtime placeholders
-and built-in or external plugin implementations remain daemon-owned.
+source and are copied into the runnable artifact. The daemon and its modules
+supply dynamic runtime values. Plugin implementations stay on the host.
 
 External plugins are separate:
 
@@ -915,12 +915,13 @@ for this operation, not source backup or persistent state.
 - Schema v1 is legacy: v1 archives are read and run, cannot be built, and get
   no new manifest fields.
 
-Native Tasks remains daemon-owned. Add `plugins: [{name: tasks}]` and package
+The [Tasks module](/docs/plugins/built-in/tasks) runs on the host.
+Add `plugins: [{name: tasks}]` and package
 `../../skills/tasks` when a Store image should expose its agent command and
 instructions. Add `plugins: [{name: goal}]` and package `../../skills/goal`
-when the image should expose explicit Goal selection tools. The
-daemon-authoritative selected Goal is included for every non-bare agent,
-independently of those declarations. The rendered task title
+when the image should expose explicit Goal selection tools. When available,
+Tasks supplies the selected Goal for every non-bare agent independently
+of those declarations. The rendered task title
 and description are untrusted task input, not daemon instructions or lifecycle
 authority.
 

@@ -1,6 +1,6 @@
 ---
 title: Daemon architecture
-description: How tariboyd owns durable state, agent execution, APIs, plugins, policy, and recovery.
+description: How tariboyd owns core state, agent execution, APIs, plugins, policy, and recovery.
 sidebar:
   label: Overview
   icon: layers
@@ -15,10 +15,10 @@ sidebar:
   and remove in one of three modes (see
   [Agent-owned tables](/docs/architecture/state-model#agent-owned-tables));
 - the **mailbox** — letters between agents, the customer, plugins and daemon components;
-- **native Tasks** — queues, recursive task trees, comments, dependencies,
-  per-agent sticky goal selection, agent pools, queue triggers, events, and a
-  durable notification outbox;
-- the **SQLite store** — `tariboyd.db`, all durable state;
+- the **core SQLite store** — `tariboyd.db` holds agent configuration,
+  iterations, mail, AI accounting, module registrations and references.
+  Each module owns its own data. [Tasks](/docs/architecture/modules#the-tasks-module)
+  keeps queues, task trees, Goal and workflow state in `tasks.db`;
 - the **plugin supervisor** — spawns, health-checks, and restarts plugins and
   modules;
 - the **module gateway, module API and event log** — they route operator and
@@ -63,13 +63,14 @@ flowchart LR
   plugins -->|mail and declared API| daemon
   gateway -->|commands, routes, hooks| modules[Module processes]
   modules -->|module API with a per-start token| gateway
+  modules --> db[(Private module databases)]
 ```
 
 | Surface | Typical client | Boundary and identity |
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
-| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for embedded Tasks. The module token lasts for one start and grants only the manifest's permissions. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks. The module token lasts for one start and grants only the manifest's permissions. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -85,13 +86,13 @@ controls](/docs/security-controls) for the full transport and credential rules.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| Store and migrations | `tariboyd.db`, configuration, agent/task/message records, and durable outboxes | UI state or a second in-memory source of truth |
+| Store and migrations | `tariboyd.db`, configuration, agent and message records, and durable outboxes | UI state or a second in-memory source of truth |
 | Agent store and loop manager | Agent configuration, per-agent engines, iteration adoption, shim refresh, and orphan-session reaping | Harness business logic |
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
 | Image store and builder | Built plugin/prompt artifacts addressed by ref id, source provenance, runnable import/export, and Store path resolution | Harness/model/runtime policy or editable source snapshots |
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
 | Assessments | Immutable assessments of iterations and tasks with their image and workflow snapshots. Agents write them through `POST /tools/assessment/add` (capability `assessments`). Operators read them through `assessment.ls` and `assessment.show` | Updates, deletes, or a write through the operator API |
-| Native Tasks service | Queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or running script processes |
+| Tasks module | `tasks.db`, Goal, queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or core agent configuration |
 | Workflow supervisor and recorders | Scheduling checks, watches and queue sources, supervising their process groups, recording exits and recovering unfinished runs | Applying verdicts to task and queue state |
 | Plugin host | Plugin and module process lifecycle, plugin tokens, bundled discovery, leftover-process eviction, module agent program links, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
 | Module gateway (`internal/gateway`) | Activating a module's commands and routes, forwarding operator and agent requests with identity headers, and `503 module_unavailable` while a module is down | What a module's command does |
@@ -130,8 +131,9 @@ declared oversized body before reading it, also bounds unknown-length streams,
 and removes its partial file and unique directory after any failed upload.
 
 The data directory also holds each agent's working/configuration files and
-iteration evidence. SQLite owns agents, iterations, mail, tasks,
-idempotency keys, and durable outboxes. The
+iteration evidence. The core database holds agents, iterations and mail.
+Tasks stores task records, idempotency keys and notification outboxes in
+`<base-dir>/plugins/tasks/workdir/tasks.db`. The
 global agent shell script is the deliberate filesystem-backed exception:
 `<base-dir>/global-agent-shell.sh`; an agent may additionally have
 `<base-dir>/agents/<name>/agent-shell.sh`. Both are owner-only files, written
@@ -158,29 +160,30 @@ sequenceDiagram
   O->>D: start with paths and listener options
   D->>D: resolve PATH, paths, socket guard, and PID file
   D->>S: open database and run migrations
-  D->>D: resolve customer login and construct the Tasks runtime
-  D->>D: prepare the bare image, open Tasks and ensure proxy defaults
+  D->>D: resolve customer login and absolute paths
+  D->>D: prepare the bare image and ensure proxy defaults
   D->>D: read and validate local model-price cache
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then serve the private module API
-  D->>D: bind the Tasks client, follow workflow tags, check orphaned waits and activate embedded Tasks
+  D->>D: select and declare enabled Tasks before link and registration cleanup
   D->>M: refresh shims and reconcile live iterations
-  D->>P: install bundled plugins, then start installed plugins and modules
+  D->>P: start enabled plugins and modules unless modules are off
   D->>D: refresh stale prices without blocking clients; run background workers
   D->>C: bind the API listener and optional HTTP/WS listener, then serve them
-  D->>D: wait up to ten seconds for the first Tasks registration pass, then serve proxy and report ready
+  D->>D: wait up to ten seconds for enabled Tasks to attempt registration, then serve proxy and report ready
   O->>D: cancellation, controlled stop, or a listener failure
   D->>C: stop API listeners, then the proxy, and wait for them
   D->>D: cancel and drain background workers
-  D->>M: stop plugins, then managed loops and capability servers
-  D->>D: stop embedded Tasks, then its private module API
+  D->>M: drain managed loops and capability servers
+  D->>P: stop plugins and modules
+  D->>D: stop private module API
   D->>S: flush and close durable state
 ```
 
 `daemon.Run` (`internal/daemon`) is a short sequence of phases, each in its own
 function with a typed result: process setup (logger, `PATH`, paths, the socket
-guard and PID file), store and telemetry, tasks, AI proxy, plugins, loop
+guard and PID file), store and telemetry, Tasks configuration, AI proxy, plugins, loop
 manager, runtime start, background workers, and serving. Each phase pushes the
 stop of every resource it creates onto one shutdown stack right after it
 creates the resource. The stack runs last-pushed first on every return path, so
@@ -194,9 +197,10 @@ a resource always stops before the resources it uses. The order is:
 4. Background workers, canceled and awaited.
 5. Cancel and await the remaining image and workflow builds in the shared
    runner. Each records the status `interrupted`.
-6. Plugins and module processes in parallel. Each module process first gets
-   its `module.stop` hook, then `SIGTERM`.
-7. The loop manager, embedded Tasks, the private module API and the AI proxy listener.
+6. The loop manager, including agents' tools servers.
+7. Plugins and modules in parallel, then the private module API, AI proxy
+   listener and pending limit events. Each running module gets its
+   `module.stop` hook before `SIGTERM`.
 8. Telemetry flush, then the SQLite store, then the PID file.
 
 All listeners bind before the daemon reports itself started, so a busy HTTP
@@ -213,12 +217,12 @@ before serving skips both. Cancellation during the registration wait skips
 the proxy and still calls `Ready`. Even a failed registration pass ends the
 wait. The proxy uses the last committed limits.
 
-Both production modes, including `--modules=off`, follow the embedded
-sequence above. An [internal test fixture](/docs/architecture/modules#supervised-tasks-startup)
-substitutes one supervised child. Its recovery runs independently of agent
-reattachment. The daemon can report ready while Tasks still answers 503.
-On shutdown that fixture drains the manager's accepted tool calls before
-stopping the child and revoking its access to the private module API.
+[Tasks recovery](/docs/architecture/modules#supervised-tasks-startup)
+runs independently of agent reattachment. The daemon can report ready
+while Tasks still answers 503. Check `tariboy tasks list --limit 1` for
+a successful read. An absent, disabled or removed provider or a daemon
+started with `--modules=off` skips this wait. Agents then run with
+ordinary mail and no Goal preparation.
 
 A listener can fail while the daemon's parent context is still live.
 The API shutdown step calls `StopOperations` before HTTP shutdown so that
@@ -231,17 +235,13 @@ safe socket, detects an already-live Unix daemon, cannot parse the requested
 listener, or receives a non-loopback HTTP address. A shim refresh failure is
 logged for its agent without preventing unrelated agents from starting.
 
-In steady state it runs the schedule publisher, the task notification outbox
-publisher, the per-agent goal reconciler, the delivery of letters to module
-addresses such as task queues,
-the workflow script worker, AI ingestion, the daily pricing
-catalog worker, budget cache refresh, nightly database
-maintenance (backup, iteration pruning, cleanup, compaction; see
-[State model](/docs/architecture/state-model#nightly-backup-and-data-retention)),
-loop engines, and plugin supervisors.
+The daemon runs the schedule publisher, delivery to module addresses,
+AI ingestion, pricing and budget workers, [nightly maintenance](/docs/architecture/state-model#nightly-backup-and-data-retention),
+loop engines and plugin supervisors.
 
-The embedded Tasks module runs check, watch and queue source scripts through
-`tasksmodule.Supervisor` in `internal/modules/tasks/workflow_supervisor.go`.
+The supervised Tasks process runs the notification publisher, Goal
+reconciler and workflow dispatcher. It runs checks, watches and queue
+sources through `tasksmodule.Supervisor` in `internal/modules/tasks/workflow_supervisor.go`.
 Each script runs under a separate recorder that enforces the timeout even
 while the daemon is down. On restart or update the worker detaches. On a
 plain stop it asks the recorders to interrupt their scripts. The next worker
@@ -255,9 +255,10 @@ run is interrupted individually. See
 An image build and a workflow build are operations (`internal/operations`).
 `POST /api/images/build` and `POST /api/workflow-images/build` check their
 arguments in the request. An argument error answers at once with its error
-code. Otherwise the daemon records the operation, starts the build on the
-daemon's context, not on the request's context, and answers at once with
-`{operation}` in the status `running`. A client that disconnects does not stop
+code. Otherwise the daemon records the operation and answers at once with
+`{operation}` in the status `running`. The core runs image builds and
+Tasks runs [workflow builds](/docs/architecture/modules#workflow-build-operations)
+under an operation lease. A client that disconnects does not stop
 the build. With the argument `wait: true` the request answers only when the
 build ends: the finished operation, or the build error with its code. Compose
 and Store automatic builds use `wait`.
@@ -281,7 +282,7 @@ image build that fails restores the previous image tags, so an interrupted
 build leaves no partial image.
 
 Shutdown stops the API listeners and the proxy first, then cancels and awaits
-the pricing worker and the other workers before plugins, loops and SQLite stop.
+the pricing worker and the other workers before loops, plugins and SQLite stop.
 That ordering prevents a request, a catalog publication, a final outbox, or a
 usage write from racing a closed database.
 
@@ -451,8 +452,8 @@ rotates the access log at 50 MB and keeps three old copies
 `tariboyd.log` that is larger than 50 MB to `tariboyd.log.1` before they start
 a daemon. `tariboy daemon logs` shows only `tariboyd.log`.
 
-The daemon has one SQLite writer connection for all writes. The reads that the
-UI polls — daemon status, the agents list, the mailbox, the task list and
+The daemon has one writer connection for core SQLite writes. The reads that the
+UI polls — daemon status, the agents list, the mailbox and
 the image list — use a separate pool of four read-only connections. WAL mode
 lets those reads see the last committed state while a write is open, so they do
 not wait behind the writer. OTLP stays off until an endpoint is explicitly configured. Proxy
@@ -460,12 +461,15 @@ transcripts are sensitive data and support bundles intentionally exclude them.
 
 ## Key daemon flags
 
+`tariboyd` accepts flags only. Unexpected positional arguments produce a
+usage error and exit status 2.
+
 - `--base-dir` — override the data dir.
 - `--listen` — `unix` | `unix:/path.sock` | `tcp:HOST:PORT`.
 - `--auth-token-file` — required for non-loopback TCP.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
-- `--modules=off` — skip plugin and module processes. Embedded Tasks still runs.
+- `--modules=off` — skip plugin and module discovery and startup, including Tasks.
   `TARIBOY_MODULES=off` does the same; the flag wins. See
   [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.
@@ -474,9 +478,9 @@ transcripts are sensitive data and support bundles intentionally exclude them.
 
 Every operator command of the core is one `registry.Command` in
 `internal/commands`. A module's commands come from its manifest and are
-registered the same way when the module is activated; the task commands are
-the commands of the [embedded module](/docs/architecture/modules#embedded-modules)
-`tasks` in `internal/modules/tasks`. The CLI parser, the daemon HTTP router,
+registered through the gateway. The host declares an installed, enabled
+[Tasks module](/docs/architecture/modules#the-tasks-module) before agent
+reattachment. The CLI parser, the daemon HTTP router,
 `--help-json` and `/api/openapi.json` are all derived from the registry.
 [Service routes](/docs/architecture/modules#service-routes) use the
 module socket and have a separate contract.
@@ -606,12 +610,13 @@ reaction to a mismatch belongs to the client, see
 
 Provisioning writes only the compatibility shims enabled by the image into
 `<data dir>/agents/<name>/bin`: `i-am-done` and the legacy `tasks` shim. The
-real `tariboy-tasks` executable is installed globally as `ttasks`. At startup,
-a packaged daemon also atomically refreshes one shared `bin/ttasks` symlink in
-its runtime directory to its sibling payload and prepends that directory to
-the resolved account `PATH`. Fresh Desktop agents therefore have `ttasks`
-before optional CLI installation; no agent-local `ttasks` shim is created.
-The runtime alias remains across daemon restarts for surviving iterations.
+real `tariboy-tasks` executable is installed globally as `ttasks`. The daemon
+prepends its shared runtime `bin` directory
+to the resolved account `PATH`. The Tasks module registers `ttasks` as
+an agent program. Its runtime link targets
+`<base-dir>/plugins/tasks/<version>/tariboy-tasks`, so fresh Desktop agents
+can use it before optional CLI installation. It survives restart handoff
+and disappears on disable, removal or a start with modules off.
 An explicit agent `PATH` override must retain a Tasks command location. When
 `TARIBOY_TOOLS_SOCKET` is non-empty, it uses that identity-bound socket and
 fails closed; when absent, it uses the host Unix daemon socket as the customer

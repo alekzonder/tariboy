@@ -132,17 +132,19 @@ sync removes the deleted tasks' limits. As a fallback, the worker resends
 the set once an hour even without a change.
 
 The daemon binds the proxy listener early. Requests from running iterations
-can queue there. Once the primary API starts serving, the daemon waits up
-to ten seconds for the first queue address and budget limit registration
-pass. Even a failed pass ends the wait. On timeout it logs
+can queue there. With Tasks enabled, once the primary API starts serving,
+the daemon waits up to ten seconds for the first attempt to register
+queue addresses and budget limits. Even a failed pass ends the wait. On timeout it logs
 `task queue addresses and budget limits not registered yet; serving the AI proxy and reporting ready`.
 
 The proxy enforces the **last committed set** in `tariboyd.db`. A failed
 replacement leaves the previous limits active. If only the reply was lost,
 the newly committed set already applies. An empty installation has no
 task limits until the first commit. A successful retry updates the set
-without a proxy restart. The [supervised Tasks test fixture](/docs/architecture/modules#supervised-tasks-startup)
-also requires confirmation of both replacements before Tasks accepts work.
+without a proxy restart. The [supervised Tasks process](/docs/architecture/modules#supervised-tasks-startup)
+requires confirmation of both replacements before accepting work.
+Disabling the module or starting with modules off preserves existing limits.
+Without a provider, new iterations have no task labels.
 
 ## Transcript after iteration close
 
@@ -167,16 +169,16 @@ request. This drives the non-blocking stalled-agent signal described in the
 otherwise changes the request or iteration lifecycle, and a recording failure
 is diagnostic-only.
 
-Before starting a harness, the daemon selects the iteration task once: the
+During preparation the Tasks module selects the iteration task once: the
 Goal, or the task of the open letters when the Goal has none (see
 [The iteration task](/docs/architecture/iteration-loop#the-iteration-task)).
-It resolves the task's top-level root through Native Tasks (see
-[Root of a Goal in another queue](#root-of-a-goal-in-another-queue)), and stamps the
+It resolves the task's top-level root (see
+[Root of a Goal in another queue](#root-of-a-goal-in-another-queue)). The core stamps the
 AI-proxy lease with `task_id` and `epic_id`. All requests in the iteration are
 therefore attributed without an agent command. An iteration task that the
 agent may not take as a Goal, for example a task in a customer status, is read
-with the rights of the customer. If the daemon cannot read it, the iteration
-runs unattributed and the daemon logs a warning. An iteration without an
+with the rights of the customer. If Tasks cannot read it, the iteration
+runs unattributed and Tasks logs a warning. An iteration without an
 iteration task, with no Goal and only letters without `task_key`, remains
 unattributed.
 
@@ -193,9 +195,9 @@ lease rejects a different Goal.
 The `epic_id` is the real root of the task tree, also when the agent cannot
 read it. A Goal can be a child in another queue than its parent (see
 [Subtasks in another queue](/docs/tasks#subtasks-in-another-queue)). The agent
-then cannot read the parent. The daemon reads the Goal with the rights of the
+then cannot read the parent. Tasks reads the Goal with the rights of the
 agent. A Goal that the agent cannot read, or reads only as a former workflow
-holder, is refused with `not_found`. The daemon reads the ancestors of the Goal
+holder, is refused with `not_found`. Tasks reads the ancestors of the Goal
 with the rights of the customer. Thus the cost of the iteration goes to the
 root of the customer's project.
 
@@ -204,9 +206,9 @@ answer of `scripts/goal.sh set` has an empty `epic_id`. Only the proxy lease
 and the recorded requests keep the real root. The operator sees it in
 `tariboy usage --group-by epic`.
 
-If the daemon cannot read an ancestor, for example because the ancestor was
-deleted or the store failed, the walk stops. The last ancestor that the daemon
-read becomes `epic_id`. The daemon writes a warning with the agent, the Goal,
+If Tasks cannot read an ancestor, for example because the ancestor was
+deleted or the store failed, the walk stops. The last ancestor that Tasks
+read becomes `epic_id`. Tasks writes a warning with the agent, the Goal,
 that root and the error, and the iteration starts. A cycle of parents still
 stops the iteration with an error.
 

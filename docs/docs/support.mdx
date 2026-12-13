@@ -33,11 +33,10 @@ bundle rather than restarting the agent or killing its surviving tmux session.
 
 ## Plugins and modules
 
-Plugins and modules, the `scripts` core module and the Telegram plugin
-included, run as separate processes. When scripts, Telegram or another
-plugin stop working:
+Plugins and modules, including Tasks, Scripts and Telegram, run as separate
+processes. If one stops working, follow these steps.
 
-1. Run `tariboy plugin ls`. The state `running` is healthy. The state `error`
+1. Run `tariboy plugin ls`. The state `running` confirms process health. The state `error`
    with a detail `activation: …` means the daemon refused the module's
    commands or routes; `tariboy plugin install` can report success before
    that. Restarting does not help; install a version that does not conflict.
@@ -62,6 +61,35 @@ running.
 
 Support bundles do not include plugin logs or module data under
 `<base-dir>/plugins/`.
+
+## Tasks
+
+Start with an empty installation. On subsequent starts keep the same data
+directory. To check a running daemon from an operator shell, run
+`tariboy plugin inspect tasks` and `tariboy tasks list --limit 1`. The
+child can be healthy while recovery or registration still blocks requests.
+In automation retry the read with a deadline.
+
+| Operator result | What to check |
+| --- | --- |
+| `404` on the Tasks list | Check for `--modules=off`, a core-only build, a disabled module or a previous removal. |
+| `503 module_unavailable` | Check `tariboy plugin logs tasks` and `tariboyd.log` for a startup or registration error. Confirm `tariboy-module-tasks` and `tariboy-tasks` are both executable beside the real `tariboyd` and match the installed version. |
+| Agent backup returns `409 module_unavailable` | An installed exporter must be enabled and running. Restore service and retry with a fresh output path. |
+| Restore reports `skipped_modules` or an import failure after core restore | The agent can exist without the archived Goal choice. After recovery, check the destination before deliberately repeating the restore with `--force`. |
+
+A missing, replaced or unreadable `plugins/tasks/workdir/tasks.db` after
+initialization leaves Tasks unavailable. Preserve the installation and
+check file ownership, permissions and the logs. The core backup alone
+cannot recover tasks. Keep the separate [Tasks snapshot](/docs/architecture/state-model#nightly-backup-and-data-retention)
+and task files with the matching installation.
+
+`tariboy plugin disable tasks` keeps data, pool holds, addresses and
+limits. `tariboy plugin enable tasks` starts it again with modules on.
+**`tariboy plugin rm tasks` deletes the private database.** If deliberate
+removal was interrupted, resolve the reported problem and repeat the
+[removal command](/docs/architecture/modules#install-enable-disable-and-remove).
+Re-enabling after removal starts with empty Tasks data. Keep logs,
+databases and secret values out of support requests.
 
 ## Desktop updates
 
@@ -149,6 +177,10 @@ Repository owner and alpha incident lead: GitHub user
 [`alekzonder`](https://github.com/alekzonder).
 
 ## Roll back the desktop
+
+Rollback switches application files and links only. Keep the installation
+intact. Never launch an older daemon against a data directory created by
+this version. Use the following procedure only with compatible data.
 
 1. Stop affected agents.
 2. Quit Tariboy from its menu-bar item.

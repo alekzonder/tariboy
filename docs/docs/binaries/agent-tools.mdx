@@ -30,9 +30,12 @@ must therefore include it.
 | `tariboy assessment add --file PATH` / `ls [--history]` / `show ID` | record an [assessment](/docs/plugins/built-in/assessments) (needs `assessments`); read assessments (open to every agent). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment |
 | `GET /tools/group/info`, `status`, `observe/{member}`, `POST /tools/group/loop` | group coordination; group sends are `tmail send --to group:<g>` or `agent:<member>` |
 
-`tariboy-tasks` is installed globally with the `ttasks` alias. Packaged daemons
-also expose it through a shared runtime `bin/ttasks` symlink on their baseline
-`PATH`, so fresh Desktop agents can use it before optional CLI installation.
+The CLI installer provides the global `ttasks` alias for `tariboy-tasks`.
+The bundled Tasks module also links `<runtime-dir>/bin/ttasks` to
+`<base-dir>/plugins/tasks/<version>/tariboy-tasks` on the daemon's
+baseline `PATH`. This works before optional Desktop CLI installation.
+The link survives a restart handoff. Disabling or removing Tasks or starting
+with modules off withdraws the runtime link and leaves global links alone.
 An explicit agent `PATH` override must retain that directory or another
 installed `ttasks`. A non-empty
 `TARIBOY_TOOLS_SOCKET` selects its identity-bound agent mode and a missing or
@@ -56,7 +59,7 @@ stays a thin launcher, `exec tscripts "$@"`, like `tasks.sh` and `mail.sh`.
 - `1`: the daemon refused the request. The client prints the message of the daemon.
 - `2`: the command line is wrong, `TARIBOY_TOOLS_SOCKET` is not set, or the socket is not reachable.
 
-On a task that follows a queue's [workflow](/docs/task-workflows) the daemon
+On a task that follows a queue's [workflow](/docs/task-workflows) the Tasks module
 assigns the work, and `ttasks done`, `ttasks update --status`, and
 `ttasks ready --claim` do not apply. The agent reads `ttasks workflow get KEY`,
 sets declared artifacts with `ttasks artifacts set|ls|show`, and leaves its

@@ -146,7 +146,8 @@ Every route returns letters in one JSON shape:
 ## The prompt block
 
 The platform-owned `# Task Processing Order` block has a `## Messages`
-section. It lists only the open letters about the
+section. Without a Tasks provider it lists open letters in ordinary batches.
+With Tasks it lists only the open letters about the
 [iteration task](/docs/architecture/iteration-loop#the-iteration-task). The
 task of a letter is `task_key` in its `data`. A letter about a task sets it,
 for example:
