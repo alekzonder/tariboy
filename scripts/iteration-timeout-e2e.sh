@@ -9,26 +9,33 @@ BIN="$ROOT/bin"
 BASE="$(mktemp -d)"
 RUNTIME="$(mktemp -d)"
 WEB_PORT="${TARIBOY_TIMEOUT_E2E_WEB_PORT:-18765}"
+export HOME="$RUNTIME/home"
+mkdir "$HOME"
 export TARIBOY_BASE_DIR="$BASE"
 export TARIBOY_RUNTIME_DIR="$RUNTIME"
 export TARIBOY_ONBOARDING=off
+export TARIBOY_NO_AUTOSTART=1
+unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET
 export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
 chmod +x "$TARIBOY_STUB_HARNESS"
 . "$ROOT/scripts/test-image-fixture.sh"
+. "$ROOT/scripts/test-tasks-ready.sh"
 TEST_IMAGE_SOURCE="$BASE/test-image"
 make_test_image_fixture "$TEST_IMAGE_SOURCE"
 
 SOCK="$RUNTIME/tariboyd.sock"
 DPID=""
-trap 'kill "${DPID:-}" 2>/dev/null || true; rm -rf "$BASE" "$RUNTIME"' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 start_daemon() {
   TARIBOY_SHELL_ENV=1 "$BIN/tariboyd" --base-dir "$BASE" --log-level error --web-addr "127.0.0.1:$WEB_PORT" &
   DPID=$!
   for _ in $(seq 1 100); do
-    [ -S "$SOCK" ] && curl -fsS "http://127.0.0.1:$WEB_PORT/api/daemon/status" >/dev/null && return
+    if [ -S "$SOCK" ] && curl -fsS "http://127.0.0.1:$WEB_PORT/api/daemon/status" >/dev/null; then
+      wait_for_tasks "$BIN/tariboy" "$SOCK"
+      return
+    fi
     sleep 0.1
   done
   fail "isolated daemon never became ready (base=$BASE runtime=$RUNTIME web=$WEB_PORT)"
@@ -40,6 +47,11 @@ stop_daemon() {
   wait "$DPID" 2>/dev/null || true
   DPID=""
 }
+cleanup() {
+  if [ -n "$DPID" ]; then stop_daemon; fi
+  rm -rf "$BASE" "$RUNTIME"
+}
+trap cleanup EXIT
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 status() { curl -fsS "http://127.0.0.1:$WEB_PORT/api/agents/timer/status"; }
 extend() { curl -sS -X POST "http://127.0.0.1:$WEB_PORT/api/agents/timer/iterations/$ITER/extend-timeout"; }
