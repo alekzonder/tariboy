@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modevents"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -782,5 +783,42 @@ func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	if reasons := d.value(t, `SELECT group_concat(json_extract(data, '$.reason')) FROM module_events
 		WHERE type = ? AND agent = 'worker'`, modproto.EventAgentChanged); !slices.Contains(strings.Split(reasons, ","), "stop") {
 		t.Fatalf("agent.changed of worker = %q; want stop", reasons)
+	}
+}
+
+// A removed recipient cannot be preloaded. Its pending end still completes
+// once, and the guarded close finds no letters without leaving a retry.
+func TestIterationEndAfterRecipientRemoval(t *testing.T) {
+	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+	base := newEndBase(t)
+	withStore(t, paths.New(base).DB(), func(st *store.Store) {
+		tx, err := st.DB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		now := time.Now().UTC()
+		data := map[string]any{"iteration": "gone-1", "focus_key": "T-1", "finished_at": store.FormatTime(now), "status": "done"}
+		if err := modevents.AppendTx(tx, modproto.EventIterationFinished, "gone", data, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var completed atomic.Int32
+	d := startEndDaemon(t, base, &endSpawner{}, Options{beforeIterationCompleted: func(agent, id string) {
+		if agent == "gone" && id == "gone-1" {
+			completed.Add(1)
+		}
+	}})
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		return d.value(t, `SELECT COUNT(*) FROM task_event_cursor WHERE name='iteration' AND seq >=
+			(SELECT seq FROM module_events WHERE agent='gone' AND type='iteration.finished')`) == "1"
+	}) {
+		t.Fatal("cursor did not advance past the removed recipient")
+	}
+	if completed.Load() != 1 || d.value(t, "SELECT COUNT(*) FROM task_mail_close_outbox") != "0" {
+		t.Fatalf("completions %d, want one and no pending closes", completed.Load())
 	}
 }

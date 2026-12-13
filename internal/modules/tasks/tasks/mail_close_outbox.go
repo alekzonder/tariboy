@@ -81,7 +81,7 @@ func (s *core) runEagerCloses(ctx context.Context, e *eagerCloses) {
 	runMailClosesNow(ctx, s.db, s.mailroom(), s.logger(), e.ids)
 }
 
-// runMailClosesNow runs the intents ids through room, all of them within
+// runMailClosesNow runs only by-ID requests through room, all within
 // EagerCloseTimeout, and deletes each one that succeeds. A row the worker
 // already ran is skipped. A failure leaves the row as it is; an unreachable
 // core or the end of the bound ends the run. No database handle is held
@@ -101,7 +101,7 @@ func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.
 			continue
 		}
 		var req modproto.MailCloseRequest
-		if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		if err := json.Unmarshal([]byte(raw), &req); err != nil || len(req.IDs) == 0 {
 			continue
 		}
 		callCtx, cancel := context.WithDeadline(ctx, deadline)

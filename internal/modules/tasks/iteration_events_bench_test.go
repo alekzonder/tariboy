@@ -116,7 +116,8 @@ func (env *iterationEndBench) at(step int) time.Time {
 func (env *iterationEndBench) next(i int) tasks.IterationEnd {
 	env.step = i + 1
 	finished := env.at(env.step)
-	return tasks.IterationEnd{Agent: prepareAgent, IterationID: fmt.Sprintf("it-%d", i), GoalTaskKey: env.key,
+	return tasks.IterationEnd{SourceSeq: int64(env.step), Recipient: &modproto.AgentView{Name: prepareAgent},
+		Agent: prepareAgent, IterationID: fmt.Sprintf("it-%d", i), GoalTaskKey: env.key,
 		StartedAt: finished.Add(-time.Minute), FinishedAt: finished}
 }
 

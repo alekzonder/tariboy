@@ -592,8 +592,9 @@ func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
 		default:
 		}
 	}
-	event := modproto.Event{Type: modproto.EventIterationFinished, Agent: "worker", Data: map[string]any{"iteration": "it-1"}}
-	complete, err := r.iterationEvents.Prepare(t.Context(), event, 0)
+	event := finished("worker", "it-1", "", "completed")
+	event.Seq = 1
+	_, complete, err := r.iterationEvents.PrepareEnd(t.Context(), event)
 	if err != nil {
 		t.Fatal(err)
 	}

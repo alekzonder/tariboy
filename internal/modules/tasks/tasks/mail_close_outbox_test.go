@@ -403,3 +403,63 @@ func TestOutboxSignalRunsAfterTheCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestIterationCloseRetryReplies(t *testing.T) {
+	t.Parallel()
+	for _, reply := range []string{`{"closed":0}`, `{"closed":1}`, `{}`, `{"closed":-1}`, `{"closed":"0"}`, `{"closed":null}`, `{"closed":0,"closed":1}`} {
+		t.Run(reply, func(t *testing.T) {
+			f := newIntentFixture(t)
+			const raw = `{"to":"agent:worker","kinds":["task.goal"],"data":{"task_key":"T-1"},` +
+				`"created_before":"2026-09-03T12:00:00Z","if_recipient":{"source_seq":93},"note":"iteration-end:it"}`
+			if _, err := f.st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'','')`, raw); err != nil {
+				t.Fatal(err)
+			}
+			client := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+				defer cancel()
+				if _, err := f.st.DB.ExecContext(ctx, "SELECT 1"); err != nil {
+					t.Errorf("writer held: %v", err)
+				}
+				_, _ = io.WriteString(w, `{"ok":true,"result":`+reply+"}")
+			}), "test")
+			room := &closeRoom{Mailroom: client}
+			f.svc.SetMailroom(room)
+			n := f.flush(t, f.svc)
+			rows := intents(t, f.st)
+			if room.closeCalls() != 1 || room.closes[0].IfRecipient == nil || room.closes[0].IfRecipient.SourceSeq != 93 {
+				t.Fatalf("requests %+v", room.closes)
+			}
+			if reply == `{"closed":0}` || reply == `{"closed":1}` {
+				if n != 1 || len(rows) != 0 {
+					t.Fatalf("ran %d, rows %+v", n, rows)
+				}
+			} else if n != 0 || len(rows) != 1 || rows[0].Request != raw || rows[0].Attempts != 1 || rows[0].LastError == "" {
+				t.Fatalf("ran %d, rows %+v", n, rows)
+			}
+		})
+	}
+}
+
+func TestIterationCloseMalformedConditionNeverDispatched(t *testing.T) {
+	t.Parallel()
+	f := newIntentFixture(t)
+	invalid := []string{`null`, `{}`, `{"source_seq":null}`, `{"source_seq":-1}`, `{"source_seq":2,"source_seq":3}`, `null,"if_recipient":{"source_seq":1}`}
+	for _, condition := range invalid {
+		req := `{"to":"agent:worker","note":"iteration-end:it","if_recipient":` + condition + "}"
+		if _, err := f.st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'','')`, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.flush(t, f.svc); n != 0 || f.room.closeCalls() != 0 {
+		t.Fatalf("ran %d, calls %d", n, f.room.closeCalls())
+	}
+	rows := intents(t, f.st)
+	if len(rows) != len(invalid) {
+		t.Fatalf("rows %+v", rows)
+	}
+	for _, row := range rows {
+		if row.Attempts != 1 || row.LastError == "" {
+			t.Fatalf("missing backoff: %+v", row)
+		}
+	}
+}

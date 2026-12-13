@@ -277,7 +277,7 @@ func (f *redeliveryFixture) end(status agent.IterationStatus) string {
 	f.seq++
 	id := fmt.Sprintf("worker-%d", f.seq)
 	seedIteration(f.t, f.base, id, status, f.now)
-	if _, err := f.core.CloseMail(context.Background(), iterationEndClose(id, f.now)); err != nil {
+	if _, err := f.core.CloseMail(context.Background(), iterationEndClose(f.t, f.base, id, f.now)); err != nil {
 		f.t.Fatal(err)
 	}
 	f.r.IterationCompleted("worker", id)
@@ -362,7 +362,7 @@ func testRedeliveryLongCooldown(t *testing.T, laterDelivery bool) {
 		// An ordinary delivery after the failure has its own cooldown.
 		f.now = ended.Add(time.Minute)
 		f.reconcile()
-		if n, err := f.core.CloseMail(t.Context(), iterationEndClose("ordinary", f.now)); err != nil || n != 1 {
+		if n, err := f.core.CloseMail(t.Context(), iterationEndClose(t, f.base, "ordinary", f.now)); err != nil || n != 1 {
 			t.Fatalf("closed %d ordinary letters, want one, err %v", n, err)
 		}
 		last, letters = basestore.FormatTime(f.now), 1
@@ -616,7 +616,7 @@ func TestReconcileRedeliveryFailedMark(t *testing.T) {
 		t.Fatal("expected marking delivery to fail")
 	}
 	execGoalSQL(t, f.r.store, `DROP TRIGGER fail_mark`)
-	if n, err := f.core.CloseMail(t.Context(), iterationEndClose("worker-failed", f.now)); err != nil || n != 1 {
+	if n, err := f.core.CloseMail(t.Context(), iterationEndClose(t, f.base, "worker-failed", f.now)); err != nil || n != 1 {
 		t.Fatalf("closed %d retry letters, want one, err %v", n, err)
 	}
 	f.now = f.now.Add(time.Hour)

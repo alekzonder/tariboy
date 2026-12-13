@@ -128,7 +128,7 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 	if len(letters) != wantLetters || letters[0].Data["reason"] != "retry" || (letters[0].DeadReason == "queue_limit") != (mode == "dead") {
 		t.Fatalf("letters = %+v", letters)
 	}
-	if n, err := core.CloseMail(t.Context(), iterationEndClose("latest", goalNow)); err != nil || n != wantClosed {
+	if n, err := core.CloseMail(t.Context(), iterationEndClose(t, st, "latest", goalNow)); err != nil || n != wantClosed {
 		t.Fatalf("closed %d retry letters, want %d, err %v", n, wantClosed, err)
 	}
 	// Past the cooldown, even a closed or dead letter prevents a second attempt.
