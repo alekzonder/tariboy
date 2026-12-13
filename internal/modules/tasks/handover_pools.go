@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 // Read the frozen registry only after loading every table, with no checked-out
@@ -34,13 +35,9 @@ func (db *database) prepareHandoverPools(ctx context.Context, core handoverCore,
 }
 
 func handoverPoolIdentities(ctx context.Context, tx *sql.Tx, agents []modproto.AgentView, ready bool) error {
-	projected := make(map[string]string, len(agents))
-	for _, view := range agents {
-		ref := modproto.AgentReference{Name: view.Name, Incarnation: view.Incarnation}
-		if ref.Validate() != nil || projected[ref.Name] != "" {
-			return errors.New("invalid tasks handover agent projection")
-		}
-		projected[ref.Name] = ref.Incarnation
+	projected, err := tasks.PoolAgentIdentities(agents)
+	if err != nil {
+		return err
 	}
 	// A full join also exposes a saved identity without a membership. Its
 	// NULL member name fails the scan. Before readiness no identity may exist.

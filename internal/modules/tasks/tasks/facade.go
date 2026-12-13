@@ -77,6 +77,7 @@ type core struct {
 	// Groups), once per operation that needs a snapshot, before its
 	// transaction. The daemon binds the module client to it.
 	agentSource      agentSnapshotSource
+	poolRefs         *poolReferenceState // private database only, set before serving
 	ledger           Ledger
 	limitsMu         sync.Mutex
 	limitsChanged    atomic.Bool
