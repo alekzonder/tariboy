@@ -196,6 +196,7 @@ type SupervisorConfig struct {
 	Runner   Runner
 	Client   *Client
 	OnState  func(state string, health map[string]any)
+	onSpawn  func(done <-chan struct{}) // Stop may signal without confirming exit
 	Clock    func() time.Time
 	After    func(time.Duration) <-chan time.Time
 	Log      *slog.Logger
@@ -358,6 +359,9 @@ func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRun
 	if err != nil {
 		s.state("unhealthy", "spawn failed: "+err.Error())
 		return lifeExited, reachedRunning
+	}
+	if s.cfg.onSpawn != nil {
+		s.cfg.onSpawn(h.Done())
 	}
 	// Graceful process-group stop on every exit path, after the daemon stopped
 	// routing to the module and asked it to stop. Carry-forward 2: on a

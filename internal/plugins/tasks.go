@@ -141,6 +141,33 @@ func (h *Host) verifySibling(ctx context.Context) error {
 	return nil
 }
 
+// The selected owner can be disabled or have missing files. Both explicit
+// removal and installation repair still need its identity and active version.
+func (h *Host) verifyTasksOwner(rec Record) error {
+	m := h.tasks.Source.Manifest
+	if !rec.Bundled || rec.installationID == "" || rec.ProtocolVersion != m.ProtocolVersion || rec.Exec != m.Exec {
+		return errors.New("unverified Tasks installation")
+	}
+	active, ok, err := h.cfg.Store.ActiveVersion(rec.Name)
+	if err != nil || !ok || active != rec.Version {
+		return errors.New("inactive Tasks record")
+	}
+	return nil
+}
+
+// A crash can leave a verified package in place just before its marker is
+// published. Repair only an absent marker, never a conflicting selection.
+func (h *Host) repairTasksMarker() error {
+	dir := h.dir("tasks")
+	if _, err := os.Lstat(filepath.Join(dir, activeVersionFile)); !os.IsNotExist(err) {
+		return err
+	}
+	if err := h.verifyTasksFiles(h.tasks.Source); err != nil {
+		return err
+	}
+	return writeActiveVersion(dir, h.tasks.Source.Manifest.Version)
+}
+
 // verifyTasksLaunch runs in the per-life mint callback, after each backoff.
 // Verify the selected installation again, including its immutable version
 // files. A failed check issues no token and the same supervisor retries.
@@ -148,18 +175,21 @@ func (h *Host) verifyTasksLaunch(ctx context.Context, selected Record) error {
 	src := h.tasks.Source
 	m := src.Manifest
 	r, found, err := h.cfg.Store.Get(m.Name)
-	if err != nil || !found || !r.Enabled || !r.Bundled || r.installationID == "" || r.installationID != selected.installationID ||
-		r.Version != m.Version || r.Exec != m.Exec || r.ProtocolVersion != m.ProtocolVersion || r.SourcePath != filepath.Dir(src.Executable) {
+	if err != nil || !found || !r.Enabled || r.installationID != selected.installationID ||
+		r.Version != m.Version || r.SourcePath != filepath.Dir(src.Executable) {
 		return errors.New("tasks installation not selected")
 	}
 	if removed, err := h.cfg.Store.HasTombstone(m.Name); err != nil || removed {
 		return errors.New("tasks installation removed")
 	}
-	active, ok, err := h.cfg.Store.ActiveVersion(m.Name)
-	if err != nil || !ok || active != m.Version {
-		return errors.New("inactive Tasks record")
+	if err := h.verifyTasksOwner(r); err != nil {
+		return err
 	}
-	marker, err := os.ReadFile(filepath.Join(h.dir(m.Name), activeVersionFile))
+	path := filepath.Join(h.dir(m.Name), activeVersionFile)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return errors.New("invalid Tasks version marker")
+	}
+	marker, err := os.ReadFile(path)
 	if err != nil || strings.TrimSpace(string(marker)) != m.Version {
 		return errors.New("inactive Tasks version")
 	}

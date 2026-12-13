@@ -100,3 +100,145 @@ func TestTasksPoolRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Sequential because supervisedOptions isolates environment variables.
+func TestTasksRemoval(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	for _, failure := range []string{"files", "commit", "mail", "limits", "missing record"} {
+		t.Run(failure, func(t *testing.T) {
+			o, st, d := pooledWorker(t, dir)
+			root := filepath.Join(d.p.PluginsDir(), "tasks")
+			sql := func(q string) {
+				t.Helper()
+				if _, err := st.DB.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			value := func(q string) string {
+				t.Helper()
+				var v string
+				if err := st.DB.QueryRow(q).Scan(&v); err != nil {
+					t.Fatal(err)
+				}
+				return v
+			}
+			const id = "SELECT coalesce((SELECT installation_id FROM plugins WHERE name='tasks'),'')"
+			const held = "SELECT count(*) FROM module_agent_references JOIN module_agent_reference_versions USING(module) WHERE agent='worker' AND module='tasks'"
+			const addresses = "SELECT count(*) FROM mail_addresses WHERE module='tasks'"
+			const limits = "SELECT count(*) FROM ai_limits WHERE module='tasks'"
+			const removed = "SELECT count(*) FROM plugin_tombstones WHERE name='tasks'"
+			prior := value(id)
+			if prior == "" || value(held) != "1" {
+				t.Fatal("missing initial owner")
+			}
+			sql(`INSERT INTO ai_limits VALUES ('tasks','budget','task_id',1,'limited','one',1,'digest');
+				INSERT INTO module_agent_references VALUES ('other','worker');
+				INSERT INTO module_agent_reference_versions VALUES ('other','0123456789abcdef0123456789abcdef')`)
+			call := func(method, suffix string, want bool) {
+				t.Helper()
+				code, body := unixCall(t, d.p.Socket(), method, "/api/plugins/tasks"+suffix, "")
+				if (code == 200) != want || code == 0 {
+					t.Fatalf("%s tasks%s = %d %s, want success %t", method, suffix, code, body, want)
+				}
+			}
+			call("DELETE", "", false)
+			switch failure {
+			case "files":
+				if os.Geteuid() == 0 {
+					t.Skip("root bypasses directory permissions")
+				}
+				if err := os.Chmod(root, 0500); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Chmod(root, 0700)
+			case "commit":
+				sql(`CREATE TRIGGER reject BEFORE DELETE ON plugins WHEN OLD.name='tasks' BEGIN SELECT RAISE(FAIL,'commit'); END`)
+			case "mail":
+				sql(`CREATE TRIGGER reject BEFORE DELETE ON mail_addresses WHEN OLD.module='tasks' BEGIN SELECT RAISE(FAIL,'mail'); END`)
+			case "limits":
+				sql(`CREATE TRIGGER reject BEFORE DELETE ON ai_limits WHEN OLD.module='tasks' BEGIN SELECT RAISE(FAIL,'limits'); END`)
+			case "missing record":
+				d.stop()
+				sql("DELETE FROM plugins WHERE name='tasks'")
+				for _, mode := range []string{"off", ""} {
+					o.Modules = mode
+					d = startModuleDaemon(t, o.BaseDir, dir, o)
+					call("DELETE", "?force=true", false)
+					call("POST", "/enable", false)
+					d.stop()
+					if _, err := os.Stat(filepath.Join(root, "workdir", "tasks.db")); err != nil || value(id) != "" || value(removed) != "0" || value(held) != "1" || value(addresses) != "1" || value(limits) != "1" {
+						t.Fatalf("unowned data lost or reclaimed: %v", err)
+					}
+				}
+				return
+			}
+			call("DELETE", "?force=true", false)
+			if value(removed) != "1" {
+				t.Fatal("no tombstone")
+			}
+			d.stop()
+			if failure == "files" {
+				if err := os.Chmod(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := os.Lstat(root); !os.IsNotExist(err) {
+				t.Fatalf("directory should already be gone: %v", err)
+			}
+			d = startModuleDaemon(t, o.BaseDir, dir, o)
+			call("POST", "/enable", false)
+			if failure == "files" || failure == "commit" {
+				call("POST", "/disable", false)
+				call("POST", "/restart", false)
+				if value(id) != prior || value("SELECT enabled FROM plugins WHERE name='tasks'") != "0" || value(held) != "1" || value(addresses) != "1" || value(limits) != "1" {
+					t.Fatal("pending removal lost ownership")
+				}
+				if _, err := os.Lstat(root); os.IsNotExist(err) != (failure == "commit") {
+					t.Fatalf("unexpected directory state: %v", err)
+				}
+			} else {
+				if value(id) != "" || value(held) != "0" || failure == "mail" && value(addresses) != "1" || failure == "limits" && value(limits) != "1" {
+					t.Fatal("unexpected postcommit state")
+				}
+			}
+			sql("DROP TRIGGER IF EXISTS reject")
+			switch failure {
+			case "mail":
+				// Explicit enable itself must be able to retry the cleanup.
+				call("POST", "/enable", true)
+				waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+				if value(id) == "" || value(id) == prior || value(removed) != "0" {
+					t.Fatal("expected new installation after cleanup retry")
+				}
+				return
+			case "limits":
+				// A later startup can clean up after the removal has committed.
+				d.stop()
+				o.Modules = "off"
+				d = startModuleDaemon(t, o.BaseDir, dir, o)
+				if value(limits) != "0" || value(removed) != "1" {
+					t.Fatal("postcommit cleanup not retried on startup")
+				}
+				d.stop()
+				o.Modules = ""
+				d = startModuleDaemon(t, o.BaseDir, dir, o)
+			default:
+				call("DELETE", "?force=true", true)
+			}
+			if value(removed) != "1" || value(id) != "" || value(held) != "0" || value(addresses) != "0" || value(limits) != "0" {
+				t.Fatal("incomplete cleanup")
+			}
+			if value("SELECT count(*) FROM module_agent_references JOIN module_agent_reference_versions USING(module) WHERE module='other'") != "1" {
+				t.Fatal("other owner removed")
+			}
+			refs, err := store.NewAgentReferences(st).Page(t.Context(), "tasks", 0, 1, "")
+			if err != nil || refs.Version != "0" || refs.Total != 0 {
+				t.Fatalf("retired references: %+v %v", refs, err)
+			}
+			call("POST", "/enable", true)
+			waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+			if value(id) == "" || value(id) == prior || value(removed) != "0" {
+				t.Fatal("expected new installation")
+			}
+		})
+	}
+}

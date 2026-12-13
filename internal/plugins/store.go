@@ -47,7 +47,15 @@ func NewStore(s *store.Store, clock func() time.Time) *Store {
 	return &Store{db: s.DB, clock: clock}
 }
 
+type recordWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
 func (s *Store) Upsert(r Record) error {
+	return s.upsert(s.db, r)
+}
+
+func (s *Store) upsert(w recordWriter, r Record) error {
 	types, _ := json.Marshal(r.Types)
 	chans, _ := json.Marshal(r.Mail)
 	installed := r.InstalledAt
@@ -62,7 +70,7 @@ func (s *Store) Upsert(r Record) error {
 	if r.Health == "" {
 		r.Health = "{}"
 	}
-	_, err := s.db.Exec(`INSERT INTO plugins
+	_, err := w.Exec(`INSERT INTO plugins
 		(name, version, types, protocol_version, exec, source_path, mail, enabled, installed_at, state, health, bundled, installation_id)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET
@@ -111,10 +119,14 @@ func (s *Store) SetEnabled(name string, enabled bool) error {
 }
 
 func (s *Store) SetActiveVersion(name, version string) error {
+	return setActiveVersion(s.db, name, version)
+}
+
+func setActiveVersion(w recordWriter, name, version string) error {
 	if version == "" {
 		return fmt.Errorf("plugin %s has empty version", name)
 	}
-	_, err := s.db.Exec(`INSERT INTO plugin_active_versions(name,version) VALUES(?,?)
+	_, err := w.Exec(`INSERT INTO plugin_active_versions(name,version) VALUES(?,?)
 		ON CONFLICT(name) DO UPDATE SET version=excluded.version`, name, version)
 	return err
 }
@@ -196,4 +208,109 @@ func boolToInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// Claim a fresh installation before publishing any files. If the daemon
+// exits during placement, startup can finish installing the selected ID.
+func (s *Store) createTasks(r Record) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := checkNoTasksOwner(tx); err != nil {
+		return err
+	}
+	if err := s.upsert(tx, r); err != nil {
+		return err
+	}
+	if err := setActiveVersion(tx, r.Name, r.Version); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM plugin_tombstones WHERE name=?", r.Name); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Both removal transactions must select the same installed owner, including
+// the active version. A retry may find none of its files.
+const tasksOwner = `name='tasks' AND bundled=1 AND installation_id=? AND version=? AND exec=? AND protocol_version=?
+ AND version=(SELECT version FROM plugin_active_versions WHERE name='tasks')`
+
+func changeTasksOwner(tx *sql.Tx, q string, r Record) error {
+	result, err := tx.Exec(q, r.installationID, r.Version, r.Exec, r.ProtocolVersion)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("tasks installation changed")
+	}
+	return nil
+}
+
+func (s *Store) beginTasksRemoval(r Record) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := changeTasksOwner(tx, "UPDATE plugins SET enabled=0 WHERE "+tasksOwner, r); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO plugin_tombstones(name,removed_at) VALUES('tasks',?)
+ ON CONFLICT(name) DO NOTHING`, store.FormatTime(s.clock())); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) finishTasksRemoval(r Record) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := changeTasksOwner(tx, `DELETE FROM plugins WHERE enabled=0 AND EXISTS
+ (SELECT 1 FROM plugin_tombstones WHERE name='tasks') AND `+tasksOwner, r); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM module_agent_references WHERE module='tasks';
+ DELETE FROM module_agent_reference_versions WHERE module='tasks'`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkNoTasksOwner(q interface{ QueryRow(string, ...any) *sql.Row }) error {
+	var found bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM plugins WHERE name='tasks')
+ OR EXISTS(SELECT 1 FROM module_agent_references WHERE module='tasks')
+ OR EXISTS(SELECT 1 FROM module_agent_reference_versions WHERE module='tasks')`).Scan(&found)
+	if err != nil {
+		return err
+	}
+	if found {
+		return errors.New("tasks ownership evidence remains")
+	}
+	return nil
+}
+
+func (s *Store) checkNoTasksRegistrations() error {
+	// The initial embedded schema seeds a zero cursor before any installation.
+	var found bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mail_addresses WHERE module='tasks')
+ OR EXISTS(SELECT 1 FROM mail_address_cursors WHERE module='tasks' AND delivered_seq<>0)
+ OR EXISTS(SELECT 1 FROM ai_limits WHERE module='tasks')`).Scan(&found)
+	if err != nil {
+		return err
+	}
+	if found {
+		return errors.New("tasks registrations remain without an installation")
+	}
+	return nil
 }

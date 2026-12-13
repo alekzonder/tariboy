@@ -106,15 +106,16 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 
 // removeModuleMail drops the mail addresses of a removed module; the letters
 // it had not received are marked dead.
-func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) {
+func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) error {
 	dead, err := m.RemoveModule(name)
 	if err != nil {
 		log.Error("module removed: mail addresses not dropped", "plugin", name, "err", err)
-		return
+		return err
 	}
 	if dead > 0 {
 		log.Warn("module removed: undelivered letters marked dead", "plugin", name, "letters", dead)
 	}
+	return nil
 }
 
 // moduleOwnedData is one kind of data the core keeps per module, tagged with
@@ -123,31 +124,35 @@ func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) {
 type moduleOwnedData struct {
 	what   string
 	owners func() ([]string, error)
-	remove func(module string)
+	remove func(module string) error
 }
 
 // removeModuleLimits drops the AI limits of a removed module.
-func removeModuleLimits(l *ailimits.Store, name string, log *slog.Logger) {
+func removeModuleLimits(l *ailimits.Store, name string, log *slog.Logger) error {
 	if err := l.RemoveModule(name); err != nil {
 		log.Error("module removed: AI limits not dropped", "plugin", name, "err", err)
+		return err
 	}
+	return nil
 }
 
 // moduleOwnedDataOf is every kind of per-module data the core keeps: the
 // mail addresses and delivery cursors, and the AI limits.
 func moduleOwnedDataOf(c *coreParts, log *slog.Logger) []moduleOwnedData {
 	return []moduleOwnedData{
-		{what: "mail addresses", owners: c.mail.AddressOwners, remove: func(name string) { removeModuleMail(c.mail, name, log) }},
-		{what: "AI limits", owners: c.limits.Owners, remove: func(name string) { removeModuleLimits(c.limits, name, log) }},
+		{what: "mail addresses", owners: c.mail.AddressOwners, remove: func(name string) error { return removeModuleMail(c.mail, name, log) }},
+		{what: "AI limits", owners: c.limits.Owners, remove: func(name string) error { return removeModuleLimits(c.limits, name, log) }},
 	}
 }
 
 // removeModuleData drops every kind of data the core keeps for the removed
 // module name. A disabled module keeps its data: only removal calls this.
-func removeModuleData(data []moduleOwnedData, name string) {
+func removeModuleData(data []moduleOwnedData, name string) error {
+	var err error
 	for _, d := range data {
-		d.remove(name)
+		err = errors.Join(err, d.remove(name))
 	}
+	return err
 }
 
 // sweepOwnerlessModuleData drops, at daemon start, the data of each module

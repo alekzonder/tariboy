@@ -295,3 +295,49 @@ func TestTasksStartupDoesNotReplaceDrainingLife(t *testing.T) {
 		t.Fatal("forgot a draining Tasks life")
 	}
 }
+
+func TestTasksStartupInterruptedMarker(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	launch := testTasksLaunch(t)
+	prepare := func(h *Host) {
+		t.Helper()
+		if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+			t.Fatal(err)
+		}
+	}
+	prepare(h)
+	record, ok, err := h.cfg.Store.Get("tasks")
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(h.dir("tasks"), activeVersionFile)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	reopen := func() *Host {
+		next := NewHost(h.cfg)
+		t.Cleanup(next.StopAll)
+		prepare(next)
+		return next
+	}
+	if err := h.cfg.Store.SetActiveVersion("tasks", "different"); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Fatal("repaired over conflicting active version")
+	}
+	if err := h.cfg.Store.SetActiveVersion("tasks", record.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopen().verifyTasksLaunch(t.Context(), record); err != nil {
+		t.Fatal("interrupted publication did not recover", err)
+	}
+	if err := os.WriteFile(marker, []byte("different"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopen().verifyTasksLaunch(t.Context(), record); err == nil {
+		t.Fatal("replaced a conflicting marker")
+	}
+}

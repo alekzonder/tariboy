@@ -76,6 +76,16 @@ func TestTasksStartupProvider(t *testing.T) {
 		t.Run(network, func(t *testing.T) {
 			o := supervisedOptions(t, dir)
 			p := paths.New(o.BaseDir)
+			// Create the installation before adding registrations and a probe.
+			// Unowned data must never be treated as an empty first install.
+			st := storetest.OpenAt(t, p.DB())
+			initial := startModuleDaemon(t, p.Base, dir, o)
+			waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 200, "TASK")
+			initial.stop()
+			var revision string
+			if err := st.DB.QueryRow("SELECT version FROM module_agent_reference_versions WHERE module='tasks'").Scan(&revision); err != nil {
+				t.Fatal(err)
+			}
 			sock := filepath.Join(o.runtimeDir, "custom.sock")
 			o.Listen = "unix:" + sock
 			if network == "tcp" {
@@ -103,7 +113,6 @@ func TestTasksStartupProvider(t *testing.T) {
 					}
 				}
 			}
-			st := storetest.OpenAt(t, p.DB())
 			if _, err := st.DB.Exec(`INSERT INTO mail_addresses VALUES ('queue:OLD','tasks','now');
  UPDATE mail_address_cursors SET delivered_seq=42 WHERE module='tasks';
  INSERT INTO ai_limits VALUES ('tasks','budget','task_id',1,'limited','one',1,'digest')`); err != nil {
@@ -113,9 +122,6 @@ func TestTasksStartupProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			buildBasicImage(t, p.ImagesDir(), "tasks", "goal")
-			if err := os.MkdirAll(filepath.Join(p.PluginsDir(), "tasks"), 0700); err != nil {
-				t.Fatal(err)
-			}
 			l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(p.PluginsDir(), "tasks", "probe"), Net: "unix"})
 			if err != nil {
 				t.Fatal(err)
@@ -148,7 +154,7 @@ func TestTasksStartupProvider(t *testing.T) {
 				}
 			}()
 			first, release := holdTasks(t, l)
-			if first.ID == "" || first.Login != "alice" || first.Base != p.Base || first.Workflows != p.WorkflowsDir() || first.References != "0" {
+			if first.ID == "" || first.Login != "alice" || first.Base != p.Base || first.Workflows != p.WorkflowsDir() || first.References != revision {
 				t.Fatalf("bad launch: %+v", first)
 			}
 			var kept int
