@@ -81,7 +81,7 @@ func TestEmbeddedModuleServesThroughTheHost(t *testing.T) {
 		t.Fatalf("workdir %s: %v %v", env.Workdir, fi, err)
 	}
 	m := embeddedManifest()
-	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true, embedded: true}
+	want := Identity{Name: "demo", Protocol: modproto.ProtocolV2, Send: true, Permissions: m.Permissions, Bundled: true, trusted: true}
 	got := resolveLiveToken(t, h.cfg.Tokens, env.Token)
 	got.lifetime = nil
 	if !reflect.DeepEqual(got, want) {
@@ -325,7 +325,7 @@ func TestEmbeddedModuleReservesItsNameAndCapabilities(t *testing.T) {
 	addEmbedded(t, h)
 	wantUserError(t, h.checkNameFree("demo"), "name_reserved", http.StatusConflict)
 	op := Manifest{Name: "demo", Version: "2.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "run.sh"}
-	wantUserError(t, h.checkInstall(op, false), "name_reserved", http.StatusConflict)
+	wantUserError(t, h.checkInstall(op, installOptions{}), "name_reserved", http.StatusConflict)
 
 	_, err := h.Install(writeModuleSource(t, `{"name":"other","version":"1.0.0","protocol_version":2,"exec":"run.sh","capabilities":["demo"]}`))
 	ue := wantUserError(t, err, "capability_conflict", http.StatusConflict)

@@ -84,9 +84,11 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 	}
 	if c.removals != nil {
 		cfg.Removing = c.removals.Removing
+		cfg.References = c.removals
+		cfg.RestoreRevision = c.removals.RestoreRevision
 	}
 	if c.audit != nil {
-		// Embedded Tasks is the only approved caller. Keep the existing event
+		// Only the host-issued Tasks identity can call this. Keep the existing event
 		// and sequence, without emitting a new operator stream notification.
 		cfg.AuditRedelivery = func(name string, req modproto.RedeliveryAuditRequest) {
 			c.audit.For(name).Record("goal_redelivered", "system", req.IterationID, map[string]any{

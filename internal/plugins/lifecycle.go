@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -89,12 +90,15 @@ func (h *Host) enableFromBundled(name string) (map[string]any, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	installed, err := h.ensureBundled(src.Executable, src.Manifest, true)
+	installed, err := h.ensureBundled(context.Background(), src.Executable, src.Manifest, true)
 	if err != nil {
 		return nil, err
 	}
 	if !installed {
 		return nil, ErrNotFound
+	}
+	if h.supervisedTasks(name) {
+		return h.Enable(name)
 	}
 	return h.Inspect(name)
 }
@@ -166,7 +170,7 @@ func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 	if rec.ProtocolVersion != modproto.ProtocolV2 {
 		return Manifest{}, false
 	}
-	m, err := LoadManifest(h.packageDir(rec))
+	m, err := h.declaredManifest(rec)
 	if err != nil {
 		return Manifest{}, false
 	}
@@ -176,11 +180,11 @@ func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 // checkInstall runs the install-time checks of a manifest: permissions, the
 // reserved names of bundled modules (operator installs only), capability
 // conflicts and requires.
-func (h *Host) checkInstall(m Manifest, bundled bool) error {
-	if err := CheckPermissions(m, bundled); err != nil {
+func (h *Host) checkInstall(m Manifest, opts installOptions) error {
+	if err := checkPermissions(m, opts.bundled, opts.tasks); err != nil {
 		return err
 	}
-	if !bundled {
+	if !opts.bundled {
 		if err := h.checkNameFree(m.Name); err != nil {
 			return err
 		}

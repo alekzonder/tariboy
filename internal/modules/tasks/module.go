@@ -220,6 +220,17 @@ func Manifest(version string) modproto.Manifest {
 	return New(Config{Version: version}).FullManifest()
 }
 
+// ProcessManifest describes the private startup fixture without opening a
+// database. The host compares discovery with these declarations before launch.
+func ProcessManifest(version string) modproto.Manifest {
+	m := Manifest(version)
+	m.Exec = "tariboy-module-tasks"
+	m.Permissions = append(m.Permissions, modproto.PermAgentsReferences)
+	m.Hooks = []string{modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookAgentRemoveCheck,
+		modproto.HookDataSnapshot, modproto.HookIterationPrepare, modproto.HookMailTidy, modproto.HookMaintenanceNightly, modproto.HookModuleStop}
+	return m
+}
+
 // Commands returns the operator commands of the manifest at version.
 func Commands(version string) []modproto.Command {
 	return Manifest(version).API.Commands

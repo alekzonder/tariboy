@@ -85,8 +85,8 @@ func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error) {
 	return env, nil
 }
 
-// TasksOperatorDeadlines returns fresh host rules for embedded Tasks.
-// A disk-backed module never gets these rules, even if bundled.
+// TasksOperatorDeadlines returns fresh host rules for embedded Tasks
+// and the verified test sibling. Manifests cannot declare these rules.
 func TasksOperatorDeadlines() map[string]modproto.OperatorDeadline {
 	return map[string]modproto.OperatorDeadline{
 		"POST /api/workflow-images/validate":           modproto.DeadlineCaller,

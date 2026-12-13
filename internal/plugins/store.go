@@ -31,7 +31,8 @@ type Record struct {
 	Health          string // json blob
 	// Bundled marks a plugin shipped with tariboy and installed by
 	// EnsureBundled; an operator install from a path is never bundled.
-	Bundled bool
+	Bundled        bool
+	installationID string
 }
 
 type Store struct {
@@ -62,20 +63,20 @@ func (s *Store) Upsert(r Record) error {
 		r.Health = "{}"
 	}
 	_, err := s.db.Exec(`INSERT INTO plugins
-		(name, version, types, protocol_version, exec, source_path, mail, enabled, installed_at, state, health, bundled)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+		(name, version, types, protocol_version, exec, source_path, mail, enabled, installed_at, state, health, bundled, installation_id)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET
 			version=excluded.version, types=excluded.types, protocol_version=excluded.protocol_version,
 			exec=excluded.exec, source_path=excluded.source_path, mail=excluded.mail,
 			enabled=excluded.enabled, state=excluded.state, health=excluded.health, bundled=excluded.bundled`,
 		r.Name, r.Version, string(types), r.ProtocolVersion, r.Exec, r.SourcePath, string(chans),
-		boolToInt(r.Enabled), installed, r.State, r.Health, boolToInt(r.Bundled))
+		boolToInt(r.Enabled), installed, r.State, r.Health, boolToInt(r.Bundled), r.installationID)
 	return err
 }
 
 func (s *Store) Get(name string) (Record, bool, error) {
 	row := s.db.QueryRow(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health, bundled FROM plugins WHERE name=?`, name)
+		mail, enabled, installed_at, state, health, bundled, installation_id FROM plugins WHERE name=?`, name)
 	r, err := scanRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, false, nil
@@ -88,7 +89,7 @@ func (s *Store) Get(name string) (Record, bool, error) {
 
 func (s *Store) List() ([]Record, error) {
 	rows, err := s.db.Query(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health, bundled FROM plugins ORDER BY name`)
+		mail, enabled, installed_at, state, health, bundled, installation_id FROM plugins ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +177,7 @@ func scanRecord(row rowScanner) (Record, error) {
 	var types, chans string
 	var enabled, bundled int
 	if err := row.Scan(&r.Name, &r.Version, &types, &r.ProtocolVersion, &r.Exec, &r.SourcePath,
-		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health, &bundled); err != nil {
+		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health, &bundled, &r.installationID); err != nil {
 		return Record{}, err
 	}
 	if err := json.Unmarshal([]byte(types), &r.Types); err != nil {

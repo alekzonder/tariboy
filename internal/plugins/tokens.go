@@ -28,17 +28,17 @@ type Identity struct {
 	// Bundled marks a core module shipped with the daemon.
 	Bundled bool
 
-	// Only the embedded startup path can set this when minting a token.
-	embedded bool
+	// Only the host can mint this for an embedded module or a verified Tasks life.
+	trusted  bool
 	lifetime chan struct{}
 }
 
 // Lifetime returns the channel unique to this token, closed on revocation.
 func (id Identity) Lifetime() <-chan struct{} { return id.lifetime }
 
-// RequiresAgentIncarnation distinguishes embedded writers shipped with the
-// host from process writers that may still use the original v1 request.
-func (id Identity) RequiresAgentIncarnation() bool { return id.embedded }
+// RequiresAgentIncarnation distinguishes trusted writers shipped with the
+// host from ordinary plugins that may still use the original v1 request.
+func (id Identity) RequiresAgentIncarnation() bool { return id.trusted }
 
 // TokenRegistry maps short-lived plugin-tokens to scoped identities. In-memory
 // only; minted at plugin start, revoked at stop, re-minted on restart.
@@ -59,8 +59,8 @@ func (t *TokenRegistry) Mint(id Identity) (string, error) {
 	return t.mint(id, false)
 }
 
-func (t *TokenRegistry) mint(id Identity, embedded bool) (string, error) {
-	id.embedded = embedded
+func (t *TokenRegistry) mint(id Identity, trusted bool) (string, error) {
+	id.trusted = trusted
 	var b [24]byte
 	if _, err := io.ReadFull(t.rand, b[:]); err != nil {
 		return "", err

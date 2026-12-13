@@ -77,7 +77,7 @@ func TestAgentFieldMintClearsEmbeddedProvenance(t *testing.T) {
 	reg := NewTokenRegistry(nil)
 	token, err := reg.Mint(Identity{Name: "tasks", Protocol: modproto.ProtocolV2, Bundled: true,
 		Permissions: []string{modproto.PermAgentsFields},
-		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey}, embedded: true})
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey}, trusted: true})
 	if err != nil {
 		t.Fatal(err)
 	}
