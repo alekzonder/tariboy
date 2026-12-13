@@ -29,13 +29,21 @@ func (m *rehearsalMail) CloseMail(_ context.Context, req modproto.MailCloseReque
 }
 
 // After both starts have preserved the original outboxes, run their
-// consumers at a fixed instant. Retry a refusal and a malformed request
-// indefinitely, while allowing the later successful close to retire.
+// consumers twice at the same instant, then when retries are due. Only
+// the refusal and the malformed request should still need processing.
 func (h *rehearsal) checkMailReplay() {
 	t := h.t
 	mail := &rehearsalMail{}
-	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	for i := range 2 {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	wantCloses := []string{"letter-one", "letter-three"}
+	for i := range 3 {
+		attempts := []string{"92", "73"}
+		if i == 2 {
+			now = now.Add(256 * time.Second)
+			attempts = []string{"93", "74"}
+			wantCloses = append(wantCloses, "letter-one")
+		}
 		if i > 0 {
 			h.reopen()
 			h.transfer(1, "")
@@ -47,9 +55,9 @@ func (h *rehearsal) checkMailReplay() {
 		if err := p.Flush(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		checkSchemaRows(t, h.db.reader, "SELECT attempts FROM task_mail_close_outbox ORDER BY id", "92", "73")
+		checkSchemaRows(t, h.db.reader, "SELECT attempts FROM task_mail_close_outbox ORDER BY id", attempts...)
 		checkSchemaRows(t, h.db.reader, "SELECT published_message FROM task_notification_outbox ORDER BY notification_id", "letter-new", "letter-one")
-		if !slices.Equal(mail.sends, []string{"tn-aaaa"}) || !slices.Equal(mail.closes, []string{"letter-one", "letter-three"}) {
+		if !slices.Equal(mail.sends, []string{"tn-aaaa"}) || !slices.Equal(mail.closes, wantCloses) {
 			t.Fatal("lost or replayed mail effect")
 		}
 	}

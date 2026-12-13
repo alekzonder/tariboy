@@ -160,17 +160,32 @@ func (t *handoverTable) validPage(page modproto.HandoverResponse, after int64, l
 	if page.Done || page.Rows == nil || len(page.Rows) > limit {
 		return false
 	}
-	if page.Sequence != nil {
-		if after != 0 || *page.Sequence < 0 || (handoverCounters[t.name] == "" && *page.Sequence != 0) {
+	if len(page.Rows) == 0 {
+		if after != 0 || page.More || page.Next != 0 {
 			return false
 		}
-	} else if after == 0 && handoverCounters[t.name] != "" {
+	} else if page.Next <= after {
+		return false
+	}
+	if after != 0 {
+		return page.Sequence == nil
+	}
+	key := handoverCounters[t.name]
+	if key == "" {
+		return page.Sequence == nil || *page.Sequence == 0
+	}
+
+	// On AUTOINCREMENT tables the cursor is an allocated key. Check it
+	// here too, since restart probes never stage rows or restore counters.
+	if page.Sequence == nil || *page.Sequence < page.Next {
 		return false
 	}
 	if len(page.Rows) == 0 {
-		return after == 0 && !page.More && page.Next == 0
+		return true
 	}
-	return page.Next > after
+	n, ok := page.Rows[len(page.Rows)-1][key].(json.Number)
+	id, err := n.Int64()
+	return ok && err == nil && id == page.Next
 }
 
 func (t *handoverTable) resetStage(ctx context.Context, writer *sql.DB) error {
