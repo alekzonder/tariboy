@@ -270,7 +270,7 @@ func TestReconcilerDeliversAgainAfterIterationEndClosedTheGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	onlyGoalMessage(t, messageBus, "worker")
-	if n, err := core.CloseMail(context.Background(), iterationEndClose("iter-8", now)); err != nil || n != 1 {
+	if n, err := core.CloseMail(context.Background(), iterationEndClose(t, base, "iter-8", now)); err != nil || n != 1 {
 		t.Fatalf("closed = %d, %v", n, err)
 	}
 	now = now.Add(time.Minute)
@@ -737,7 +737,7 @@ func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 	})
 
 	for _, enabled := range []bool{false, true} {
-		complete, err := r.PrepareGoalConfigChange(context.Background(), "gone", enabled)
+		complete, err := r.PrepareGoalConfigChange(context.Background(), "gone", enabled, 1)
 		if err != nil {
 			t.Fatalf("deleted agent (enabled=%v): PrepareGoalConfigChange = %v; want a no-op completion", enabled, err)
 		}
@@ -754,12 +754,12 @@ func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 	}
 
 	for _, agent := range []string{"broken", "weird"} {
-		if _, err := r.PrepareGoalConfigChange(context.Background(), agent, false); err == nil {
+		if _, err := r.PrepareGoalConfigChange(context.Background(), agent, false, 1); err == nil {
 			t.Fatalf("%s: a non-not-found error was treated as a deleted agent", agent)
 		}
 	}
 
-	complete, err := r.PrepareGoalConfigChange(context.Background(), "worker", false)
+	complete, err := r.PrepareGoalConfigChange(context.Background(), "worker", false, 1)
 	if err != nil || complete == nil || complete() != nil {
 		t.Fatalf("live agent disable = err %v; want a clearing completion", err)
 	}
@@ -770,9 +770,18 @@ func TestPrepareGoalConfigChangeDeletedAgentIsNoOp(t *testing.T) {
 
 // iterationEndClose is the close of the Goal letters the end of iteration id,
 // finished at end, makes through the module API (tasks.RecordIterationEnd).
-func iterationEndClose(id string, end time.Time) modproto.MailCloseRequest {
-	return modproto.MailCloseRequest{Kinds: []string{KindGoal}, To: "agent:worker", Data: map[string]string{"task_key": "T-1"},
-		CreatedBefore: end.UTC().Format(time.RFC3339Nano), Note: "iteration-end:" + id}
+func iterationEndClose(t *testing.T, st *basestore.Store, id string, end time.Time) modproto.MailCloseRequest {
+	t.Helper()
+	finished, ok := iterationEnd(recordFinished(t, st, id, end))
+	if !ok {
+		t.Fatal("invalid iteration end")
+	}
+	finished.HarnessError = true // only the Goal letter
+	req, err := tasks.IterationClose(finished)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
 }
 
 func TestGoalSendLifetime(t *testing.T) {

@@ -69,14 +69,17 @@ type IterationEvents struct {
 	Cursor EventCursor
 	// End records one iteration's end (tasks.Service.RecordIterationEnd).
 	End func(context.Context, tasks.IterationEnd) error
+	// PrepareEnd takes precedence for iteration.finished. Its captured
+	// recipient and completion are discarded together on a generation change.
+	PrepareEnd func(context.Context, modproto.Event) (*modproto.AgentView, func() error, error)
 	// Prepare preloads one event's work before the application lock and
 	// returns its completion, to run under the lock after End. generation
 	// is the count of successfully applied events at preparation time.
-	// When Prepare is nil, Completed and Changed keep their pre-Task-4
-	// behaviour as the completion.
+	// With neither preparation hook, Completed and Changed serve as
+	// the completion.
 	Prepare func(context.Context, modproto.Event, uint64) (func() error, error)
-	// Completed runs after End for every finished iteration when Prepare
-	// is nil (legacy): the Goal reconcile of that agent, then the workflow
+	// Completed runs after End for every finished iteration when both preparation
+	// hooks are nil (legacy): the Goal reconcile of that agent, then the workflow
 	// dispatcher's wake.
 	Completed func(agent, iterationID string)
 	// Changed runs for an agent.changed event when Prepare is nil
@@ -333,6 +336,12 @@ func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, ge
 	return func() error { return nil }, nil
 }
 
+type preparedEvent struct {
+	recipient *modproto.AgentView
+	complete  func() error
+	err       error
+}
+
 // applyEvent prepares e before the lock, then applies it under the lock:
 // stale prepared work is discarded and reprepared when the generation
 // advanced meanwhile, and an already-applied event is skipped by cursor.
@@ -340,9 +349,14 @@ func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, ge
 // the lock) or, for agent.config_changed, when preparation or completion
 // failed -- in every such case the cursor and generation do not advance.
 func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) error {
-	generation := p.generation.Load()
-	complete, prepareErr := p.prepareEvent(ctx, e, generation)
 	for {
+		generation := p.generation.Load()
+		var prepared preparedEvent
+		if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
+			prepared.recipient, prepared.complete, prepared.err = p.PrepareEnd(ctx, e)
+		} else {
+			prepared.complete, prepared.err = p.prepareEvent(ctx, e, generation)
+		}
 		if err := p.acquire(ctx); err != nil {
 			return err
 		}
@@ -352,11 +366,9 @@ func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) erro
 		}
 		if p.generation.Load() != generation {
 			p.release()
-			generation = p.generation.Load()
-			complete, prepareErr = p.prepareEvent(ctx, e, generation)
 			continue
 		}
-		err := p.applyPreparedLocked(ctx, e, complete, prepareErr)
+		err := p.applyPreparedLocked(ctx, e, prepared)
 		p.release()
 		return err
 	}
@@ -367,7 +379,8 @@ func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) erro
 // by type: for iteration.finished and agent.changed a preparation or
 // completion error is logged and the cursor still advances; for
 // agent.config_changed it is returned and nothing advances.
-func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Event, complete func() error, prepareErr error) error {
+func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Event, prepared preparedEvent) error {
+	complete, prepareErr := prepared.complete, prepared.err
 	switch e.Type {
 	case modproto.EventIterationFinished:
 		end, ok := iterationEnd(e)
@@ -375,6 +388,7 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
 			break
 		}
+		end.Recipient = prepared.recipient
 		if err := p.recordEnd(ctx, end); err != nil {
 			return err
 		}
@@ -475,11 +489,11 @@ func (p *IterationEvents) logger() *slog.Logger {
 }
 
 // iterationEnd decodes an iteration.finished event; false for data of
-// another shape: no agent, no iteration id or no readable finished_at. A
-// missing or unreadable prepared_at gives a zero StartedAt.
+// another shape: no positive sequence, no agent, no iteration id or no
+// readable finished_at. Missing or unreadable prepared_at gives a zero StartedAt.
 func iterationEnd(e modproto.Event) (tasks.IterationEnd, bool) {
 	var data modproto.IterationFinished
-	if !decodeEvent(e, &data) || e.Agent == "" || data.Iteration == "" {
+	if e.Seq <= 0 || !decodeEvent(e, &data) || e.Agent == "" || data.Iteration == "" {
 		return tasks.IterationEnd{}, false
 	}
 	finishedAt, err := time.Parse(time.RFC3339Nano, data.FinishedAt)
@@ -493,6 +507,7 @@ func iterationEnd(e modproto.Event) (tasks.IterationEnd, bool) {
 		}
 	}
 	return tasks.IterationEnd{
+		SourceSeq:    e.Seq,
 		Agent:        e.Agent,
 		IterationID:  data.Iteration,
 		GoalTaskKey:  data.FocusKey,

@@ -145,17 +145,45 @@ type goalWork struct {
 // Prepare loads one agent view and both required histories. It runs before
 // Reconciler.mu and makes no Tasks write and no core write.
 func (r *Reconciler) Prepare(ctx context.Context, agentName, iterationID string) (goalWork, error) {
+	view, err := r.loadAgent(ctx, agentName)
+	if err != nil {
+		return goalWork{}, err
+	}
+	return r.prepareView(ctx, view, iterationID)
+}
+
+func (r *Reconciler) loadAgent(ctx context.Context, agentName string) (modproto.AgentView, error) {
 	if r.agents == nil {
-		return goalWork{}, errors.New("task goal reconciliation has no agent projection")
+		return modproto.AgentView{}, errors.New("task goal reconciliation has no agent projection")
 	}
 	if err := ctx.Err(); err != nil {
-		return goalWork{}, err
+		return modproto.AgentView{}, err
 	}
 	view, err := r.agents.Agent(ctx, agentName)
 	if err != nil {
-		return goalWork{}, fmt.Errorf("get agent for task goals: %w", err)
+		return modproto.AgentView{}, fmt.Errorf("get agent for task goals: %w", err)
 	}
-	return r.prepareView(ctx, view, iterationID)
+	if view.Name != agentName || agentName == "" {
+		return modproto.AgentView{}, fmt.Errorf("get agent for task goals: expected %q, got %q", agentName, view.Name)
+	}
+	return view, nil
+}
+
+// prepareEventGoal retains the recipient even if a history read fails.
+// Events from an earlier lifetime have no Goal work to complete.
+func (r *Reconciler) prepareEventGoal(ctx context.Context, agentName, iterationID string, seq int64) (*modproto.AgentView, *goalWork, error) {
+	view, err := r.loadAgent(ctx, agentName)
+	if err != nil {
+		return nil, nil, err
+	}
+	if seq <= view.EventAfter {
+		return &view, nil, nil
+	}
+	work, err := r.prepareView(ctx, view, iterationID)
+	if err != nil {
+		return &view, nil, err
+	}
+	return &view, &work, nil
 }
 
 func (r *Reconciler) prepareView(ctx context.Context, view modproto.AgentView, iterationID string) (goalWork, error) {
@@ -189,8 +217,9 @@ func (r *Reconciler) Complete(ctx context.Context, work goalWork) error {
 }
 
 // PrepareGoalConfigChange preloads the work for an agent.config_changed
-// event and returns its completion: Reset clears any stale selection
-// first; the event's enabled value then decides -- a disable stops there
+// event. Events at or before the captured lifetime boundary have no
+// effect. For later events Reset clears any stale selection first.
+// The event's enabled value then decides. A disable stops there
 // (clearing before any later send), an enable completes the reconcile,
 // which selects from current tasks. Either error is returned so the
 // caller holds its cursor and retries. The event value, not the preloaded
@@ -203,14 +232,17 @@ func (r *Reconciler) Complete(ctx context.Context, work goalWork) error {
 // a no-op completion, letting the caller advance its cursor instead of
 // holding every later event behind a transition that can never apply.
 // Every other error still holds.
-func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName string, enabled bool) (func() error, error) {
-	work, err := r.Prepare(ctx, agentName, "")
+func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName string, enabled bool, seq int64) (func() error, error) {
+	_, work, err := r.prepareEventGoal(ctx, agentName, "", seq)
 	if err != nil {
 		if modkit.IsNotFound(err) {
 			r.log.Warn("skip the Goal configuration change of a deleted agent", "agent", agentName, "err", err)
 			return func() error { return nil }, nil
 		}
 		return nil, err
+	}
+	if work == nil {
+		return func() error { return nil }, nil
 	}
 	return func() error {
 		if err := r.waitAdopted(ctx); err != nil {
@@ -227,7 +259,7 @@ func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName stri
 		if !enabled {
 			return nil
 		}
-		err := r.reconcileAgent(ctx, work)
+		err := r.reconcileAgent(ctx, *work)
 		if modkit.IsUnreachable(err) {
 			r.armRedelivery(r.clock().Add(unreachableRetry))
 		}

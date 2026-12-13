@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -25,8 +26,10 @@ var (
 var iterationIDs atomic.Int64
 
 func iterationEnd(agent, key string) IterationEnd {
-	id := fmt.Sprintf("it-%d", iterationIDs.Add(1))
-	return IterationEnd{Agent: agent, IterationID: id, GoalTaskKey: key, StartedAt: stallStart, FinishedAt: stallFinish}
+	seq := iterationIDs.Add(1)
+	id := fmt.Sprintf("it-%d", seq)
+	return IterationEnd{SourceSeq: seq, Recipient: &modproto.AgentView{Name: agent},
+		Agent: agent, IterationID: id, GoalTaskKey: key, StartedAt: stallStart, FinishedAt: stallFinish}
 }
 
 func recordEnd(t *testing.T, svc *Service, end IterationEnd) {

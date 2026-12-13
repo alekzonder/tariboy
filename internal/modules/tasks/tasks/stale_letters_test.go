@@ -630,3 +630,70 @@ func TestCloseStaleAmongHoldsNoConnectionDuringTheCall(t *testing.T) {
 		t.Fatalf("closed = %v, %v; want %s", ids, err, notice.ID)
 	}
 }
+
+func TestIterationCloseOnlyIDsAreEager(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := requestFixture(t)
+	room := &lettersRoom{}
+	res, err := svc.db.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at)
+		VALUES ('{"to":"agent:dev-1","if_recipient":{"source_seq":3},"note":"iteration-end:it"}','','')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runMailClosesNow(t.Context(), svc.db, room, svc.logger(), []int64{id})
+	if len(room.closes) != 0 {
+		t.Fatalf("eager close: %+v", room.closes)
+	}
+}
+
+func TestIterationCloseRequiresSequenceAndKnownRecipientToSuppress(t *testing.T) {
+	t.Parallel()
+	svc, _, task := requestFixture(t)
+	room := &lettersRoom{} // CloseMail confirms zero matches
+	svc.SetMailroom(room)
+	end := iterationEnd("dev-1", task.Key)
+	pending := func() int {
+		return countRows(t, svc, `SELECT COUNT(*) FROM task_notification_outbox WHERE channel='agent:dev-1'
+			AND message_type='task.assigned' AND published_at='' AND json_extract(data,'$.task_key')=?`, task.Key)
+	}
+	if pending() == 0 {
+		t.Fatal("missing unpublished notice")
+	}
+	for _, incomplete := range []IterationEnd{
+		{Agent: end.Agent, GoalTaskKey: task.Key},
+		{Agent: end.Agent, FinishedAt: end.FinishedAt},
+		{GoalTaskKey: task.Key, FinishedAt: end.FinishedAt},
+	} {
+		if req, err := IterationClose(incomplete); err != nil || !reflect.DeepEqual(req, modproto.MailCloseRequest{}) {
+			t.Fatalf("incomplete end: %+v, %v", req, err)
+		}
+	}
+	for _, seq := range []int64{-1, 0} {
+		end.SourceSeq = seq
+		if err := svc.RecordIterationEnd(t.Context(), end); err == nil || len(room.closes) != 0 {
+			t.Fatalf("unsequenced close: %v, %v", room.closes, err)
+		}
+	}
+	end.SourceSeq = 5
+	for _, view := range []*modproto.AgentView{nil, {Name: "other"}, {Name: end.Agent, EventAfter: 5}, {Name: end.Agent, EventAfter: 6}} {
+		end.Recipient = view
+		recordEnd(t, svc, end)
+		if pending() == 0 {
+			t.Fatalf("suppressed with recipient %+v", view)
+		}
+	}
+	end.Recipient = &modproto.AgentView{Name: end.Agent, EventAfter: 4}
+	recordEnd(t, svc, end)
+	if pending() != 0 || len(room.closes) != 5 || visitCounters(t, svc, task)[0] != 1 {
+		t.Fatalf("pending=%d, closes=%d, idle=%d", pending(), len(room.closes), visitCounters(t, svc, task)[0])
+	}
+	for _, req := range room.closes {
+		if req.IfRecipient == nil || req.IfRecipient.SourceSeq != 5 {
+			t.Fatalf("missing source sequence: %+v", req)
+		}
+	}
+}

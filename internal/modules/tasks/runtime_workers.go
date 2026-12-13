@@ -109,25 +109,28 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 			r.dispatch.Signal()
 		},
 	}
+	ev.PrepareEnd = func(ctx context.Context, e modproto.Event) (*modproto.AgentView, func() error, error) {
+		iterationID, _ := e.Data["iteration"].(string)
+		view, work, preloadErr := r.goal.prepareEventGoal(ctx, e.Agent, iterationID, e.Seq)
+		// Report a preload failure from completion so End and dispatch
+		// still run, in order, before the cursor is saved.
+		return view, func() error {
+			err := preloadErr
+			if work != nil {
+				err = r.goal.Complete(ctx, *work)
+			}
+			ev.Completed(e.Agent, iterationID)
+			return err
+		}, nil
+	}
 	ev.Prepare = func(ctx context.Context, e modproto.Event, _ uint64) (func() error, error) {
 		switch e.Type {
-		case modproto.EventIterationFinished:
-			iterationID, _ := e.Data["iteration"].(string)
-			work, err := r.goal.Prepare(ctx, e.Agent, iterationID)
-			if err != nil {
-				return nil, err
-			}
-			return func() error {
-				err := r.goal.Complete(ctx, work)
-				ev.Completed(e.Agent, iterationID)
-				return err
-			}, nil
 		case modproto.EventAgentConfigChanged:
 			enabled, ok := e.Data["enabled"].(bool)
 			if !ok {
 				return nil, fmt.Errorf("agent.config_changed for %s has no enabled value", e.Agent)
 			}
-			complete, err := r.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled)
+			complete, err := r.goal.PrepareGoalConfigChange(ctx, e.Agent, enabled, e.Seq)
 			if err != nil {
 				return nil, err
 			}

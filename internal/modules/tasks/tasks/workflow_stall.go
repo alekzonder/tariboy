@@ -17,6 +17,8 @@ import (
 
 // IterationEnd describes one finished iteration of an agent.
 type IterationEnd struct {
+	SourceSeq   int64               // sequence of the original iteration.finished event
+	Recipient   *modproto.AgentView // nil when the projection could not be read
 	Agent       string
 	IterationID string
 	GoalTaskKey string // the Goal the iteration ran with; "" when none
@@ -73,31 +75,20 @@ var staleNoticeKinds = []string{"task.goal", "task.assigned", "task.answered"}
 // notification worker, and the call's error is returned as closeErr; err is
 // a failure to record the intent or the rest of the transaction.
 func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end IterationEnd, key string) (closeErr, err error) {
-	recipient := "agent:" + strings.TrimSpace(end.Agent)
-	kinds := staleNoticeKinds
-	if end.HarnessError {
-		kinds = []string{"task.goal"}
+	req, err := IterationClose(end)
+	if err != nil || req.To == "" {
+		return nil, err
 	}
-	var callErr error
-	var req modproto.MailCloseRequest
-	// No letter is created at or before the zero time, and the core refuses
-	// that bound: there is nothing to close.
-	if !end.FinishedAt.IsZero() {
-		req = modproto.MailCloseRequest{
-			Kinds:         kinds,
-			To:            recipient,
-			Data:          map[string]string{"task_key": key},
-			CreatedBefore: end.FinishedAt.UTC().Format(time.RFC3339Nano),
-			Note:          "iteration-end:" + end.IterationID,
-		}
-		callCtx, cancel := MailContext(ctx)
-		_, callErr = s.mailroom().CloseMail(callCtx, req)
-		cancel()
-	}
+	callCtx, cancel := MailContext(ctx)
+	_, callErr := s.mailroom().CloseMail(callCtx, req)
+	cancel()
 	if callErr != nil {
 		closeErr = fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
 	}
-	if callErr == nil && end.HarnessError {
+	// A zero count says nothing about who owns unpublished notices.
+	view := end.Recipient
+	suppress := !end.HarnessError && view != nil && view.Name == strings.TrimSpace(end.Agent) && end.SourceSeq > view.EventAfter
+	if callErr == nil && !suppress {
 		return nil, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -110,13 +101,13 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 			return closeErr, err
 		}
 	}
-	if !end.HarnessError {
+	if suppress {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE task_notification_outbox SET published_at = ?, last_error = 'seen by the iteration before delivery'
 			WHERE published_at = '' AND channel = ? AND message_type IN ('task.assigned', 'task.answered')
 			AND json_extract(data, '$.task_key') = ?
 			AND event_sequence IN (SELECT sequence FROM task_events WHERE created_at <= ?)`,
-			modkit.FormatTime(s.clock()), recipient, key, modkit.FormatTime(end.FinishedAt)); err != nil {
+			modkit.FormatTime(s.clock()), req.To, key, modkit.FormatTime(end.FinishedAt)); err != nil {
 			return closeErr, err
 		}
 	}

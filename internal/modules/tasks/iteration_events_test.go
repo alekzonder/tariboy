@@ -207,13 +207,13 @@ func TestIterationEventsAppliesAFinishedIteration(t *testing.T) {
 	started := time.Date(2026, 12, 9, 10, 0, 0, 500_000_000, time.UTC)
 	ended := time.Date(2026, 12, 9, 10, 5, 0, 1, time.UTC)
 	wantEnds := []tasks.IterationEnd{
-		{Agent: "dev-1", IterationID: "it-1", GoalTaskKey: "DEV-1", StartedAt: started, FinishedAt: ended, HarnessError: true},
-		{Agent: "dev-2", IterationID: "it-2", StartedAt: started, FinishedAt: ended},
-		{Agent: "dev-1", IterationID: "it-3", GoalTaskKey: "DEV-1", StartedAt: started, FinishedAt: ended},
+		{SourceSeq: 1, Agent: "dev-1", IterationID: "it-1", GoalTaskKey: "DEV-1", StartedAt: started, FinishedAt: ended, HarnessError: true},
+		{SourceSeq: 2, Agent: "dev-2", IterationID: "it-2", StartedAt: started, FinishedAt: ended},
+		{SourceSeq: 3, Agent: "dev-1", IterationID: "it-3", GoalTaskKey: "DEV-1", StartedAt: started, FinishedAt: ended},
 	}
 	for i, end := range ends {
 		w := wantEnds[i]
-		if end.Agent != w.Agent || end.IterationID != w.IterationID || end.GoalTaskKey != w.GoalTaskKey ||
+		if end.SourceSeq != w.SourceSeq || end.Agent != w.Agent || end.IterationID != w.IterationID || end.GoalTaskKey != w.GoalTaskKey ||
 			!end.StartedAt.Equal(w.StartedAt) || !end.FinishedAt.Equal(w.FinishedAt) || end.HarnessError != w.HarnessError {
 			t.Fatalf("end %d = %+v; want %+v", i, end, w)
 		}
@@ -932,6 +932,12 @@ func TestIterationEventsGenerationCompareRepreparesStaleWork(t *testing.T) {
 		}
 	}
 	p, _ := readerWithPrepare(r, core, newMemCursor(), pf)
+	p.PrepareEnd = func(ctx context.Context, e modproto.Event) (*modproto.AgentView, func() error, error) {
+		generation := p.generation.Load()
+		view := &modproto.AgentView{Name: e.Agent, GoalConfigRevision: generation}
+		complete, err := pf.prepare(ctx, e, generation)
+		return view, complete, err
+	}
 	loadReader(t, p)
 
 	e1 := finished("dev-1", "it-1", "", "completed")
@@ -965,7 +971,10 @@ func TestIterationEventsGenerationCompareRepreparesStaleWork(t *testing.T) {
 	if again := completes[1]; !strings.HasSuffix(again, "#3") {
 		t.Fatalf("second completion = %q; want the reprepared (third) prepare", again)
 	}
-	rec, _ := r.snapshot()
+	rec, ends := r.snapshot()
+	if len(ends) != 2 || ends[1].Recipient == nil || ends[1].Recipient.GoalConfigRevision != 1 {
+		t.Fatalf("reprepared recipient missing: %+v", ends)
+	}
 	if !slices.Equal(rec, []string{"end it-1", "end it-2"}) {
 		t.Fatalf("ends = %q; want it-1 then it-2, each once", rec)
 	}
@@ -1238,7 +1247,7 @@ func TestIterationEventsDeletedAgentConfigAdvancesCursor(t *testing.T) {
 		if !ok || ev.Type != modproto.EventAgentConfigChanged {
 			return nil, fmt.Errorf("test Prepare: event %s has no enabled value", ev.Type)
 		}
-		return rec.PrepareGoalConfigChange(ctx, ev.Agent, enabled)
+		return rec.PrepareGoalConfigChange(ctx, ev.Agent, enabled, ev.Seq)
 	}
 	drain(t, p)
 	if seq, saves := cursor.state(); seq != 2 || !slices.Equal(saves, []int64{1, 2}) {
@@ -1257,5 +1266,84 @@ func TestIterationEventsDeletedAgentConfigAdvancesCursor(t *testing.T) {
 	}
 	if key := goalKey(prepareAgent); key != "" {
 		t.Fatalf("live agent's Goal row = %q; want cleared by its disable event", key)
+	}
+}
+
+type iterationPreload struct {
+	tasks.Mailroom
+	configProjection
+	calls []string
+}
+
+func (p *iterationPreload) Agent(ctx context.Context, name string) (modproto.AgentView, error) {
+	p.calls = append(p.calls, "agent")
+	return p.configProjection.Agent(ctx, name)
+}
+
+func (p *iterationPreload) RecentAgentIterations(context.Context, string) ([]modproto.IterationView, error) {
+	p.calls = append(p.calls, "recent")
+	return nil, errors.New("preload failed")
+}
+
+func (p *iterationPreload) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
+	p.calls = append(p.calls, fmt.Sprintf("close %d", req.IfRecipient.SourceSeq))
+	return 0, nil
+}
+
+func TestIterationEventsSkipObsoleteAndFailedGoalWork(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"agent", "history", "obsolete", "obsolete config"} {
+		t.Run(phase, func(t *testing.T) {
+			p := &iterationPreload{}
+			view := modproto.AgentView{Name: "worker", EventAfter: 7}
+			p.views = map[string]modproto.AgentView{"worker": view}
+			e := finished("worker", "iter", "T-1", "completed")
+			e.Seq = 8
+			want := []string{"agent", "end", "close 8", "completed"}
+			switch phase {
+			case "agent":
+				p.errs = map[string]error{"worker": errors.New("preload failed")}
+			case "history":
+				want = []string{"agent", "recent", "end", "close 8", "completed"}
+			case "obsolete":
+				e.Seq = 7
+				want = []string{"agent", "end", "close 7", "completed"}
+			case "obsolete config":
+				e = configChanged("worker", false, 2)
+				e.Seq = 6
+				want = []string{"agent"}
+			}
+			logs := &syncBuffer{}
+			r := &Runtime{
+				service:  tasks.NewService(openGoalStore(t).DB, "customer", time.Now),
+				goal:     NewReconciler(ReconcilerConfig{Agents: p}),
+				dispatch: newWorkflowIngressSignal(),
+			}
+			r.service.SetMailroom(p)
+			r.cfg.Log = slog.New(slog.NewTextHandler(logs, nil))
+			r.cfg.Hooks.BeforeIterationCompleted = func(agent, id string) { p.calls = append(p.calls, "completed") }
+			reader := r.newIterationEvents(nil)
+			cursor := newMemCursor()
+			reader.Cursor = cursor
+			reader.End = func(ctx context.Context, end tasks.IterationEnd) error {
+				p.calls = append(p.calls, "end")
+				if end.SourceSeq != e.Seq || (end.Recipient == nil) != (phase == "agent") || end.Recipient != nil && *end.Recipient != view {
+					t.Errorf("recipient: %+v, seq: %d", end.Recipient, end.SourceSeq)
+				}
+				return r.service.RecordIterationEnd(ctx, end)
+			}
+			if err := reader.applyEvent(t.Context(), e); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(p.calls, want) || len(r.dispatch.C()) != 1 {
+				t.Errorf("calls %v, dispatch %d; want %v and one wake", p.calls, len(r.dispatch.C()), want)
+			}
+			if saved, _ := cursor.state(); saved != e.Seq {
+				t.Errorf("saved %d, want %d", saved, e.Seq)
+			}
+			if strings.Contains(logs.String(), "preload failed") != (e.Seq == 8) {
+				t.Errorf("logs: %s", logs.String())
+			}
+		})
 	}
 }
