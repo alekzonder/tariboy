@@ -282,23 +282,25 @@ registration.
    work with `400 restore_failed`. An operator can retry after cleanup.
    An idle overwrite retires the old runtime after the core commit, even
    when a same-version archive contains the same running iteration ID.
+10. [Goal archives](2026-12-13-tasks-module-pr764b-goal-archive.md)
+    preserve the private Goal key and delivery time across explicit
+    same-version restores in the two-store fixture. Tests cover late
+    imports, lost replies, forced retries and recovery from the potentially
+    stale projection when no local pair was committed. Embedded Tasks
+    keeps the shared table in both startup modes.
 
 #### Remaining work
 
-1. **Current archives.** Preserve explicit archive operations for data
-   created on this version when Tasks uses its private database. Coordinate
-   the module's export and import with the destination owner and verify
-   retry after a failed import.
-2. **Process startup.** Register the provider before cleanup. Verify the
+1. **Process startup.** Register the provider before cleanup. Verify the
    shipped executable, attach permissions and data roots, initialize the
    configured customer, and reconcile addresses, limits, events and
    workers before publishing readiness. Test startup when Tasks is
    absent, disabled, unavailable and restarting. Keep unrelated agents
    running when optional services are absent.
-3. **Mail and restart.** Preserve one ordered delivery cursor per module,
+2. **Mail and restart.** Preserve one ordered delivery cursor per module,
    reliable close retries and deduplication through ordinary cleanup.
    Verify snapshots and recovery of work created on the new installation.
-4. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
+3. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
    for `ttasks` and `data.snapshot`. Remove embedded registration and
    the final dependency exceptions. Connect pool holds to removal and
    restore. Check clean installation, restart, `make build-core`,

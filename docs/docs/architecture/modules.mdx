@@ -1348,8 +1348,9 @@ the customer follower independently after verifying the installation and
 reconciling pool references. It reads the full registry, including stopped
 agents, before and after scanning the retained Goal changes. A different
 registry restarts the scan. A missing or contradictory reply keeps service
-blocked. Only this reconciliation can replace or retire a local
-[Goal owner](/docs/architecture/state-model#agent-lifetimes).
+blocked. Reconciliation retires missing [Goal owners](/docs/architecture/state-model#agent-lifetimes).
+It also binds replacements unless an [agent restore](#private-goal-archives)
+is still in progress.
 
 Startup, an expired cursor, a lifetime mismatch, a periodic check and
 the fixture's create and remove subscriptions all trigger reconciliation.
@@ -1360,6 +1361,50 @@ through an explicit empty page and waits for customer adoption before
 allowing preparation, preview, selection, assignment, projection repair
 or mail publication. The publisher then gets its first pass through due
 closes before [Goal delivery](/docs/architecture/messaging#goal-delivery).
+
+#### Private Goal archives
+
+Only the two-database fixture installs the Tasks archive hooks. It tests
+explicit backups and restores within the same version, including a rename
+or a forced replacement. Both daemon startup modes still back up the
+[shared Goal row](/docs/architecture/state-model#native-task-state).
+
+After checking the source owner, `agent.export` returns the local pair in
+`meta.json` under `modules.tasks`. It preserves both strings verbatim,
+including an empty selection and any fractional seconds in the delivery
+time. For example, a cleared selection can still have a delivery time.
+
+```json
+{"current_task_key":"","last_delivery_at":"2026-12-13T08:13:14.123456789Z"}
+```
+
+An owner without a row exports `{}`. Export never seeds the row. The
+archive carries no local owner identity, generation or completion record.
+
+Before the core transaction commits, restore binds the destination's
+in-memory reservation to the new incarnation and the archived Goal
+configuration revision. In the fixture, the list and single-agent reads
+expose `restore_revision` only for that incarnation while the reservation
+is active. The value stays fixed even if the agent changes Goal settings.
+The reservation ends on return, including rollback or failure.
+
+Tasks records the previous owner or its absence and the local generation
+before reading the destination through the module API. It checks the
+incarnation and active reservation, then rechecks ownership and generation
+in one local transaction. That transaction binds the new owner at the
+archived revision, clears pending completion evidence, replaces the pair
+or removes it for `{}`, and advances the generation. Tasks queues projection
+repair after commit. Reconciliation defers the marked name. Selection,
+workflow assignment, projection repair and pending Goal changes wait for
+a fresh read after release.
+
+A hook admitted before a timeout can still commit first. Once recovery
+or another import binds the owner, a late hook cannot overwrite a later
+choice or reset. On restart, Tasks keeps a committed pair for the matching
+owner even if the reply was lost. **Only a verified owner without a row**
+can fall back to the core projection, which may lag. This can happen when
+import was skipped or interrupted before commit. Startup never replays
+the hook. See [Backup and restore](#backup-and-restore) for retry behavior.
 
 ### Goal redelivery audit
 
@@ -1684,7 +1729,7 @@ core calls a hook only when the manifest declares it.
 | --- | --- | --- | --- | --- | --- |
 | `module.stop` | Before the core stops a running module process | `{"reason"}` | Ignored | 5 s | Logged; the stop goes on |
 | `agent.export` | Agent backup | `{"agent"}` | `{"data"}`, any JSON | 60 s | The backup fails |
-| `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables"}` | Ignored | 60 s | The restore fails |
+| `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables", "incarnation"}` | Ignored | 60 s | The restore fails |
 | `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
 | `maintenance.nightly` | Scheduled or manual cleanup with general retention enabled | `{"retention_days", "cutoff"}` | `deleted` and optional `error` | 5 min per provider | The run records the error and continues |
 | `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `modproto.IterationPrepareRequest` | `modproto.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
@@ -1780,11 +1825,15 @@ running for the next process or to end it.
 
 `agent.export` returns the module's data of one agent as `data`. A non-empty,
 non-`null` value goes into the archive's `meta.json` under
-`modules.<module>`.
+`modules.<module>`. A provider declaring `current_goal_task_key` in
+`agent_fields` must return explicit, non-null data. A missing or null
+answer fails the backup.
 
 `agent.import` gets that value as `data`. `agent` is the restored name,
 `old_name` the name in the archive, and `agent_dir` the absolute directory of
-the restored agent. For an archive that contains rows of the module's legacy
+the restored agent. Only the provider declaring `current_goal_task_key`
+receives the new destination `incarnation`. Scripts keeps its existing
+request fields. For an archive that contains rows of the module's legacy
 tables, `legacy_tables` holds that agent's rows of the module's legacy tables, by table
 name. On a restore with `--force`, the module replaces the data it holds for
 `agent`.
@@ -2116,14 +2165,19 @@ modules (`make build-core`), disable the core modules, or run the daemon with
 
 ### Backup and restore
 
+Choose a fresh output path to keep an earlier backup. The command truncates
+an existing output file before building the archive and removes the file
+if the build or close fails.
+
 | Case | Behavior |
 | --- | --- |
+| Backup of a missing agent, or a source whose incarnation or Goal configuration revision changes during the build | `400 backup_failed`. Retry with an existing, stable source |
 | Backup; no installed module declares `agent.export` | The archive has no `modules` section |
 | Backup; a module that declares `agent.export` is enabled and running | Its `data` goes into `meta.json` under `modules.<module>` |
 | Backup; that module is disabled, not running, or held off by `--modules=off` | `409 module_unavailable`, naming the module and its state; no archive is left. Enable or remove the module, then back up again |
 | Backup; the hook fails | `400 backup_failed`, naming the module |
 | Restore; the archive has a module section or legacy table rows, and that module is installed, enabled, running and declares `agent.import` | The core restores its rows and files, then calls `agent.import` |
-| Restore; that module is missing, disabled or not running | The restore succeeds without that data, and the answer names the module in `skipped_modules` |
+| Restore; that module is missing, disabled, down or held off by `--modules=off` | The restore succeeds without that data. The answer names the module once in `skipped_modules` |
 | Restore; `agent.import` fails | `400 restore_failed`: the agent itself was restored, the message names the module and asks to restore again with `--force` once the module works |
 
 The nightly maintenance run asks each enabled module that declares

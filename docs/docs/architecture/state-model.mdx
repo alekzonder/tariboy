@@ -194,6 +194,17 @@ remote reads and check it with the owner in the local transaction.
 Workflow assignment also rechecks the effective Goal and pool membership
 before writing a holder. Embedded Tasks still uses the shared database.
 
+In the [private Goal archive tests](/docs/architecture/modules#private-goal-archives),
+the core restores the agent and its projection first. An in-memory
+reservation links the new incarnation to the archived Goal revision.
+Tasks then commits the new owner and optional pair together.
+If import fails, the restored agent stays in place. After interruption,
+reconciliation discards any previous incarnation's selection and keeps
+a committed selection for the restored incarnation, including a cleared
+key. Without a local row, the restored projection can be stale. Restart
+does not retry the import. Once the module works, an explicit
+`restore --force` creates a fresh destination incarnation.
+
 ## Agent-owned tables
 
 The tables whose rows belong to one agent are listed once, in
@@ -202,6 +213,11 @@ table's scoping condition, the removal step that deletes it, and its place in
 an agent backup. `KeepOnRemove` marks the agent history: `iterations` and
 `ai_requests`. Agent backup and restore use the rows with a backup position.
 Iteration retention deletes the tables in `store.IterationTables`.
+
+An agent backup checks the source incarnation and Goal configuration
+revision before reading the tables and again after writing the archive.
+A missing or changed source fails the backup. Restore requires exactly
+one agent row matching the manifest before it can replace a destination.
 
 An agent backup also holds the data that protocol 2 modules keep for the
 agent: the archive's `meta.json` gets a `modules` section with each module's
@@ -761,9 +777,9 @@ eligible; a selected task is released if it becomes blocked. Only the
 reconciler writes the delivery timestamp, and it writes it to the owned row;
 the projection follows it.
 
-Agent backup carries the owned row (`task_agent_goals`, backup order 5,
-between `agents` and `schedules`), and a restore writes it back with the core
-rows. An archive older than the owned table (or one whose row is missing)
+With embedded Tasks, agent backup carries the owned row
+(`task_agent_goals`, backup order 5, between `agents` and `schedules`).
+Restore writes it back with the core rows. An archive older than the owned table (or one whose row is missing)
 reads the agent's projected pair as a virtual row — reads never seed — and
 the owned row is seeded lazily from that projection on the next Goal write or
 projection sync, with `ON CONFLICT DO NOTHING`: an existing owned row, an
