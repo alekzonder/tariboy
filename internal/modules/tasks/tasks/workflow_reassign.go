@@ -35,7 +35,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	}
 	// A key changed before any writes. After rollback, refresh once without
 	// allowing a replacement to inherit the operator's choice.
-	snap, err = s.snapshot(snap.ownerGeneration.Bind(ctx))
+	snap, err = s.snapshot(snap.admission.Bind(snap.ownerGeneration.Bind(ctx)))
 	if err != nil {
 		return Task{}, err
 	}

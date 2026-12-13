@@ -3,6 +3,7 @@ package tasksmodule
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -16,11 +17,17 @@ var privateIterationTypes = append([]string{modproto.EventAgentCreated, modproto
 type iterationRecovery struct {
 	goal    *Reconciler
 	active  chan struct{}
+	initial <-chan struct{}
+	onReady func()
 	ready   bool
 	blocked error
 	// Highest lifecycle signal that has requested a sweep. While the
 	// request is outstanding, no ordinary page may be applied.
 	lifecycle int64
+	// lifeMu seals registration before Run cancels and joins outstanding calls.
+	shutdown context.Context
+	stop     context.CancelFunc
+	drains   sync.WaitGroup
 }
 
 type iterationPosition struct {
@@ -39,7 +46,12 @@ func (p *IterationEvents) currentLocked(pos iterationPosition) bool {
 
 // A periodic pass requests a sweep even without a lifecycle notification.
 func (p *IterationEvents) recoverGoals(ctx context.Context) error {
-	_, err := p.privateStep(ctx, 0, nil, true)
+	ctx, done, err := p.registerDrain(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	_, err = p.privateStep(ctx, 0, nil, true)
 	return err
 }
 
@@ -70,7 +82,7 @@ func (p *IterationEvents) privateStep(ctx context.Context, wait time.Duration, a
 			return false, err
 		}
 		if force || !rec.ready {
-			rec.ready = false
+			p.invalidateLocked()
 			rec.active = make(chan struct{})
 			pos := p.positionLocked()
 			p.release()
@@ -91,7 +103,14 @@ func (p *IterationEvents) catchUp(ctx context.Context, pos iterationPosition) (e
 	defer func() {
 		p.acquire(context.Background())
 		rec := p.recovery
+		if err == nil {
+			err = ctx.Err()
+		}
 		rec.ready = err == nil
+		if err == nil && rec.onReady != nil {
+			p.goals.readiness.Open()
+			rec.onReady()
+		}
 		if errors.Is(err, errIncompatibleGoalPair) {
 			rec.blocked = err
 		}
@@ -114,6 +133,9 @@ func (p *IterationEvents) catchUp(ctx context.Context, pos iterationPosition) (e
 			var empty bool
 			empty, err = p.readPage(ctx, &pos, 0)
 			if empty {
+				if err == nil && p.recovery.onReady != nil {
+					return p.recovery.goal.waitAdopted(ctx)
+				}
 				return err
 			}
 		}
@@ -176,7 +198,7 @@ func (p *IterationEvents) readPage(ctx context.Context, pos *iterationPosition, 
 func (p *IterationEvents) validatePageLocked(after int64, events []modproto.Event, err error) error {
 	rec := p.recovery
 	if modkit.IsCursorExpired(err) {
-		rec.ready = false
+		p.invalidateLocked()
 		if _, cause := retentionStart(after, err); cause != nil {
 			if errors.Is(cause, errIncompatibleGoalPair) {
 				rec.blocked = cause
@@ -203,7 +225,7 @@ func (p *IterationEvents) validatePageLocked(after int64, events []modproto.Even
 	}
 	if signal > rec.lifecycle {
 		rec.lifecycle = signal
-		rec.ready = false
+		p.invalidateLocked()
 		return errGoalRecoveryRequired
 	}
 	return nil

@@ -214,6 +214,10 @@ func (s *TaskService) resolveLegacyCloses(ctx context.Context, due []mailCloseIn
 // that cannot be reached ends the pass without counting an attempt. The rows
 // are read and the iterator closed before the first call.
 func (s *TaskService) FlushMailCloses(ctx context.Context) (int, error) {
+	ctx, err := s.readiness.Admit(ctx)
+	if err != nil {
+		return 0, err
+	}
 	now := s.clock().UTC()
 	due, err := s.dueMailCloses(ctx, now)
 	if err != nil {
@@ -223,6 +227,9 @@ func (s *TaskService) FlushMailCloses(ctx context.Context) (int, error) {
 	room := s.mailroom()
 	ran := 0
 	for _, intent := range due {
+		if err := s.readiness.Check(ctx); err != nil {
+			return ran, err
+		}
 		callErr := intent.err
 		if callErr == nil {
 			callCtx, cancel := MailContext(ctx)
@@ -310,6 +317,9 @@ func (s *TaskService) SetOutboxSignal(signal func()) { s.outboxSignal = signal }
 func (s *core) mailroom() Mailroom {
 	if s.mail == nil {
 		return noMailroom{}
+	}
+	if s.readiness != nil {
+		return admittedCloses{s.mail, s.readiness}
 	}
 	return s.mail
 }

@@ -67,7 +67,8 @@ type Publisher struct {
 	limitsDownSince, limitsDownWarned time.Time
 	// adopted is the customer adoption barrier: while it is open, Flush and
 	// Run's start-up sync send nothing to the core.
-	adopted <-chan struct{}
+	adopted   <-chan struct{}
+	readiness *tasks.GoalReadiness
 }
 
 // limitsUnreachableWarn is how long the limits step of the passes finds the
@@ -166,7 +167,10 @@ func (p *Publisher) Flush(ctx context.Context) error {
 	if err := p.waitAdopted(ctx); err != nil {
 		return err
 	}
-	var err error
+	ctx, err := p.readiness.Admit(ctx)
+	if err != nil {
+		return err
+	}
 	if p.addresses != nil {
 		if addrErr := p.addresses.RepairQueueAddresses(ctx); addrErr != nil && !tasks.MailUnreachable(addrErr) {
 			err = fmt.Errorf("repair queue addresses: %w", addrErr)
@@ -187,7 +191,8 @@ func (p *Publisher) Flush(ctx context.Context) error {
 	if closeErr != nil {
 		err = errors.Join(err, closeErr)
 	}
-	if ran > 0 && p.afterCloses != nil {
+	first := closeErr == nil && p.readiness.FinishCloses(ctx)
+	if (first || ran > 0) && p.afterCloses != nil {
 		p.afterCloses()
 	}
 	return err
@@ -227,6 +232,9 @@ func (p *Publisher) flushNotifications(ctx context.Context) error {
 		return err
 	}
 	for _, row := range pending {
+		if err := p.readiness.Check(ctx); err != nil {
+			return err
+		}
 		stop, err := p.publish(ctx, row, now)
 		if err != nil || stop {
 			return err
@@ -310,6 +318,9 @@ func (p *Publisher) publish(ctx context.Context, row outboxRow, now time.Time) (
 func (p *Publisher) send(ctx context.Context, req modproto.MailSendRequest) (modproto.MailSendResponse, error) {
 	ctx, cancel := tasks.MailContext(ctx)
 	defer cancel()
+	if err := p.readiness.Check(ctx); err != nil {
+		return modproto.MailSendResponse{}, err
+	}
 	return p.mail.SendMail(ctx, req)
 }
 

@@ -138,10 +138,12 @@ func (r *Reconciler) IterationCompleted(agentName, iterationID string) {
 // history shapes, loaded before Reconciler.mu.
 type goalWork struct {
 	ownerGeneration *tasks.GoalGeneration
+	admission       *tasks.GoalPass
 	view            modproto.AgentView
 	recent          []modproto.IterationView
 	terminal        []modproto.IterationView
 	iterationID     string
+	completionSeq   int64
 }
 
 // Prepare loads one agent view and both required histories. It runs before
@@ -178,7 +180,7 @@ func (r *Reconciler) loadAgent(ctx context.Context, agentName string) (modproto.
 // prepareEventGoal retains the recipient even if a history read fails.
 // Events from an earlier lifetime have no Goal work to complete.
 func (r *Reconciler) prepareEventGoal(ctx context.Context, agentName, iterationID string, seq int64) (*modproto.AgentView, *goalWork, error) {
-	ctx, err := r.store.captureOwner(ctx)
+	ctx, err := r.store.captureEvent(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -205,7 +207,10 @@ func (r *Reconciler) prepareView(ctx context.Context, view modproto.AgentView, i
 	if err != nil {
 		return goalWork{}, fmt.Errorf("read terminal iterations for task goal %s: %w", view.Name, err)
 	}
-	return goalWork{ownerGeneration: tasks.CapturedGoalGeneration(ctx), view: view, recent: recent, terminal: terminal, iterationID: iterationID}, nil
+	return goalWork{
+		admission: tasks.CapturedGoalPass(ctx), ownerGeneration: tasks.CapturedGoalGeneration(ctx),
+		view: view, recent: recent, terminal: terminal, iterationID: iterationID,
+	}, nil
 }
 
 // Complete runs one prepared pass under Reconciler.mu, using only the
@@ -386,7 +391,10 @@ func (r *Reconciler) reconcileAgent(ctx context.Context, work goalWork) error {
 	if r.store.private && work.ownerGeneration == nil {
 		return errGoalOwnerChanged
 	}
-	ctx = work.ownerGeneration.Bind(ctx)
+	ctx = work.admission.Bind(work.ownerGeneration.Bind(ctx))
+	if err := r.store.gate().Delivery(ctx); err != nil {
+		return err
+	}
 	view := work.view
 	goal, err := r.store.ReconcileAgent(ctx, view, r.clock().UTC())
 	if err != nil {
@@ -397,8 +405,18 @@ func (r *Reconciler) reconcileAgent(ctx context.Context, work goalWork) error {
 
 func (r *Reconciler) deliverGoal(ctx context.Context, work goalWork, goal Goal) error {
 	view := work.view
+	if r.store.private {
+		if err := r.store.pendingCompletion(ctx, &work); err != nil {
+			return err
+		}
+	}
 	if goal.TaskKey == "" || goal.Waiting {
-		return nil
+		return r.store.finishDelivery(ctx, work, time.Time{})
+	}
+	if work.completionSeq != 0 {
+		if confirmed, err := r.confirmCompletion(ctx, work, goal); confirmed || err != nil {
+			return err
+		}
 	}
 	if handled, err := r.redeliver(ctx, work, goal); handled || err != nil {
 		return err
@@ -419,7 +437,7 @@ func (r *Reconciler) deliverGoal(ctx context.Context, work goalWork, goal Goal) 
 	if err := r.send(ctx, view, goalLetter(goal, generation)); err != nil {
 		return fmt.Errorf("send task goal for %s: %w", view.Name, err)
 	}
-	if err := r.store.MarkGoalDelivered(ctx, view, r.clock().UTC()); err != nil {
+	if err := r.store.finishDelivery(ctx, work, r.clock().UTC()); err != nil {
 		return fmt.Errorf("record task goal delivery for %s: %w", view.Name, err)
 	}
 	return nil
@@ -455,6 +473,9 @@ func goalLetter(goal Goal, iterationID string) modproto.MailSendRequest {
 func (r *Reconciler) send(ctx context.Context, view modproto.AgentView, req modproto.MailSendRequest) error {
 	if req.To != "agent:"+view.Name || !modproto.ValidAgentName(view.Name) || !modproto.ValidAgentIncarnation(view.Incarnation) {
 		return errors.New("invalid captured Goal recipient")
+	}
+	if err := r.store.gate().Delivery(ctx); err != nil {
+		return err
 	}
 	req.IfGoal = &modproto.GoalMailCondition{Incarnation: view.Incarnation, GoalConfigRevision: view.GoalConfigRevision}
 	ctx, cancel := tasks.MailContext(ctx)

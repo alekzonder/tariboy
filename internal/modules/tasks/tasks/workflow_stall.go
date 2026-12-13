@@ -93,17 +93,24 @@ func (s *WorkflowEngine) closeIterationNoticesTx(ctx context.Context, end Iterat
 			suppress = false
 		}
 	}
-	callCtx, cancel := MailContext(ctx)
-	_, callErr := s.mailroom().CloseMail(callCtx, req)
-	cancel()
+	// Recovery commits the same sequenced intent and local suppression
+	// without touching the core until the publisher's first admitted pass.
+	var callErr error
+	admitted, blocked := s.readiness.Admit(ctx)
+	if blocked == nil {
+		callCtx, cancel := MailContext(admitted)
+		_, callErr = s.mailroom().CloseMail(callCtx, req)
+		cancel()
+	}
+	queue := blocked != nil || callErr != nil
 	if callErr != nil {
 		closeErr = fmt.Errorf("close the notices of iteration %s: %w", end.IterationID, callErr)
 	}
-	if callErr == nil && !suppress {
+	if !queue && !suppress {
 		return nil, ownerErr
 	}
-	err = s.commitIterationNotices(ctx, end, req, suppress, callErr != nil)
-	if err != nil && callErr != nil && suppress && s.poolRefs != nil {
+	err = s.commitIterationNotices(ctx, end, req, suppress, queue)
+	if err != nil && queue && suppress && s.poolRefs != nil {
 		// Suppression rolled back. Retain the sequenced close independently,
 		// and return the original failure so the event is retried.
 		err = errors.Join(err, s.commitIterationNotices(ctx, end, req, false, true))
@@ -588,7 +595,7 @@ func (s *WorkflowEngine) CheckHolders(ctx context.Context, now time.Time) (int, 
 		}
 		ok, err := s.checkHolder(ctx, snap, id, now)
 		if errors.Is(err, errWorkflowGoalChanged) {
-			fresh, loadErr := s.snapshot(snap.ownerGeneration.Bind(ctx))
+			fresh, loadErr := s.snapshot(snap.admission.Bind(snap.ownerGeneration.Bind(ctx)))
 			if loadErr != nil {
 				err = loadErr
 			} else {

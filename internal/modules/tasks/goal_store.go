@@ -61,6 +61,7 @@ type GoalStore struct {
 	db, read   *sql.DB
 	projection ProjectionSink
 	private    bool
+	readiness  *tasks.GoalReadiness
 }
 
 // goalError is a Goal selection the agent must correct.

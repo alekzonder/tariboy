@@ -102,6 +102,9 @@ func (g *GoalSetter) Select(ctx context.Context, agent, iteration, key string) (
 	if _, err := g.Goals.Check(ctx, view, taskID, g.now()); err != nil {
 		return GoalSetResult{}, err
 	}
+	if err := store.gate().Check(ctx); err != nil {
+		return GoalSetResult{}, err
+	}
 	focus, err := g.Focus(ctx, modproto.IterationFocusRequest{
 		Agent: agent, Iteration: iteration, Key: taskID,
 		Labels: modproto.IterationLabels{TaskID: taskID, EpicID: attribution.EpicID},

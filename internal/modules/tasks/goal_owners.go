@@ -25,7 +25,11 @@ func (s *GoalStore) captureOwner(ctx context.Context) (context.Context, error) {
 	if s == nil || !s.private {
 		return ctx, nil
 	}
-	return tasks.CaptureGoalGeneration(ctx, s.read)
+	ctx, err := s.readiness.Admit(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	return s.captureEvent(ctx)
 }
 
 // Check the binding separately from the revision so an ordered event can
@@ -59,6 +63,9 @@ func (s *GoalStore) ownerRevisionTx(ctx context.Context, tx *sql.Tx, v modproto.
 }
 
 func (s *GoalStore) checkOwnerTx(ctx context.Context, tx *sql.Tx, v modproto.AgentView) error {
+	if err := s.readiness.Check(ctx); err != nil {
+		return err
+	}
 	revision, err := s.ownerRevisionTx(ctx, tx, v)
 	if err != nil {
 		return err

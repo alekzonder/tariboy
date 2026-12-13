@@ -128,7 +128,16 @@ func (p *Preparer) Prepare(ctx context.Context, req modproto.IterationPrepareReq
 // (logStaleClose). An unreachable core counts as nothing closed. Tidy
 // returns any other error.
 func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modproto.MailTidyResponse, error) {
+	store, _ := p.Goals.(*GoalStore)
+	gate := store.gate()
+	ctx, err := gate.Admit(ctx)
+	if err != nil {
+		return modproto.MailTidyResponse{}, err
+	}
 	p.drain(ctx)
+	if err := gate.Check(ctx); err != nil {
+		return modproto.MailTidyResponse{}, err
+	}
 	n, err := p.Tasks.CloseStaleTaskLetters(ctx, req.Agent)
 	if err != nil {
 		p.logStaleClose(req.Agent, err)
@@ -137,7 +146,7 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 		}
 		return modproto.MailTidyResponse{}, err
 	}
-	return modproto.MailTidyResponse{Closed: n}, nil
+	return modproto.MailTidyResponse{Closed: n}, gate.Check(ctx)
 }
 
 // drain applies the pending iteration events within its own deadline. A

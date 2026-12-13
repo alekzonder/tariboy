@@ -22,7 +22,11 @@ func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
 	launch(func() { r.followBudgetEvents(ctx) })
 	launch(func() { r.followIterationEvents(ctx) })
 	launch(func() { r.gatedTaskWorker(ctx, "goal", r.goal.Run) })
-	launch(func() { r.goalProjection.Run(ctx) })
+	launch(func() {
+		if r.waitGoals(ctx) {
+			r.goalProjection.Run(ctx)
+		}
+	})
 	launch(func() { runWorkflowDispatcher(ctx, r.service, r.dispatch.C(), workflowDispatchInterval, r.cfg.Log) })
 
 	if r.module.workflowCore == nil {
@@ -77,6 +81,9 @@ func (r *Runtime) gatedTaskWorker(ctx context.Context, name string, run func(con
 	case <-ctx.Done():
 		return
 	}
+	if !r.waitGoals(ctx) {
+		return
+	}
 	if before := r.cfg.Hooks.BeforeTaskWorker; before != nil {
 		before(name)
 	}
@@ -113,7 +120,9 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 		ev.goals = r.goal.store
 		if ev.goals != nil && ev.goals.private {
 			ev.recovery = &iterationRecovery{goal: r.goal}
+			ev.recovery.shutdown, ev.recovery.stop = context.WithCancel(context.Background())
 			r.goal.recoverGoals = ev.recoverGoals
+			r.gatePublication(ev)
 		}
 	}
 	ev.PrepareEnd = func(ctx context.Context, e modproto.Event) (*modproto.AgentView, func() error, error) {
@@ -122,11 +131,14 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 		// Report a preload failure from completion so End and dispatch
 		// still run, in order, before the cursor is saved.
 		return view, func() error {
+			defer ev.Completed(e.Agent, iterationID)
+			if ev.recovery != nil {
+				return r.goal.completePrivateEnd(ctx, e, view, work, preloadErr)
+			}
 			err := preloadErr
 			if work != nil {
 				err = r.goal.Complete(ctx, *work)
 			}
-			ev.Completed(e.Agent, iterationID)
 			return err
 		}, nil
 	}
