@@ -2,6 +2,7 @@ package tasksmodule
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -309,17 +310,17 @@ func TestHandoverRecoveryAmbiguousPost(t *testing.T) {
 	}
 }
 
-// Keep the envelope complete but drop or change the allocation counter.
-type invalidProbeCounter struct {
+// Keep the envelope complete but drop or change the counter or cursor.
+type invalidProbe struct {
 	*recoveryCore
-	table   string
-	counter *int64
+	table string
+	page  modproto.HandoverResponse
 }
 
-func (c invalidProbeCounter) Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
+func (c invalidProbe) Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
 	page, err := c.recoveryCore.Handover(ctx, table, after, limit)
 	if table == c.table {
-		page.Sequence = c.counter
+		page = c.page
 	}
 	return page, err
 }
@@ -331,10 +332,27 @@ func TestHandoverRecoveryProbeCounter(t *testing.T) {
 	if err := c.db.resumeHandover(t.Context(), c, 4); err == nil {
 		t.Fatal("ignored failed POST")
 	}
-	for _, core := range []invalidProbeCounter{{c, "task_comments", nil}, {c, "tasks", new(int64(-1))}, {c, "task_queues", new(int64(1))}} {
+	const large = 9007199254740993
+	comment := map[string]any{"id": json.Number("9007199254740993")}
+	empty := []map[string]any{}
+	for _, tc := range []struct {
+		name, table string
+		page        modproto.HandoverResponse
+	}{
+		{"missing counter", "task_comments", modproto.HandoverResponse{Rows: empty}},
+		{"negative counter", "tasks", taskPage(0, -1, empty...)},
+		{"unexpected counter", "task_queues", taskPage(0, 1, empty...)},
+		{"counter below cursor", "task_comments", taskPage(large, 0, comment)},
+		{"cursor differs from id", "task_comments", taskPage(1, large, comment)},
+		{"cursor differs from sequence", "task_events", taskPage(1, 12, map[string]any{"sequence": json.Number("2")})},
+	} {
 		c.reopen()
+		core := invalidProbe{c, tc.table, tc.page}
 		if err := c.db.resumeHandover(t.Context(), core, 4); err == nil || len(c.posts) != 0 {
-			t.Fatalf("accepted invalid probe counter for %s, sent %d confirmations", core.table, len(c.posts))
+			t.Fatalf("%s: accepted invalid probe for %s, sent %d confirmations", tc.name, tc.table, len(c.posts))
+		}
+		if len(c.probes) == 0 || c.probes[len(c.probes)-1] != tc.table {
+			t.Fatalf("%s: did not stop at %s", tc.name, tc.table)
 		}
 	}
 }
