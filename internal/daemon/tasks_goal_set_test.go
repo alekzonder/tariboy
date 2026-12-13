@@ -2,7 +2,7 @@ package daemon
 
 // POST /tools/goal/set, an agent's mid-iteration Goal selection, called on
 // the agent's tools socket of a started daemon (the real loop with a spawner
-// that holds the iteration open, the real AI proxy lease, the embedded tasks
+// that holds the iteration open, the real AI proxy lease, the supervised tasks
 // module, the real task service and Goal store). The test does not know which
 // side serves the route: its golden files were written from the core's
 // handler, and the route must answer the same once the tasks module serves
@@ -68,6 +68,7 @@ func (d *goalSetDaemon) agent(t *testing.T, name, image, capabilities string) {
 	}); err != nil {
 		t.Fatalf("create agent %s: %v", name, err)
 	}
+	waitGoalOwner(t, d.p.Socket(), name)
 	if _, err := d.cl.Call("POST", "/api/agents/"+name+"/start", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +299,10 @@ func TestGoalSetGolden(t *testing.T) {
 	d.goalAgent(t, "former")
 	formerIter := d.iterate(t, "former")
 	formerTask := d.named(t, "former-task", map[string]any{"queue": "HIDQ", "title": "Held once"})
-	d.sql(t, `INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at)
-		SELECT id, 'devs', 'former', '2026-12-01T00:00:00Z' FROM tasks WHERE task_key = ?`, formerTask)
+	if _, err := d.tasksDB.Exec(`INSERT INTO task_workflow_holders(task_id, pool, agent, dispatched_at)
+		SELECT id, 'devs', 'former', '2026-12-01T00:00:00Z' FROM tasks WHERE task_key = ?`, formerTask); err != nil {
+		t.Fatal(err)
+	}
 	d.check(t, "04-former-holder", d.record(t, "former", formerIter, true, keyBody(formerTask)))
 
 	// 5. The agent's Goal is disabled.
@@ -314,7 +317,7 @@ func TestGoalSetGolden(t *testing.T) {
 	closerIter := d.iterate(t, "closer")
 	doneTask := d.named(t, "done-task", map[string]any{"queue": "FLEX", "title": "Done", "assignee": "closer"})
 	d.settle(t, "closer", doneTask)
-	revision, err := strconv.ParseInt(d.value(t, `SELECT revision FROM tasks WHERE task_key = ?`, doneTask), 10, 64)
+	revision, err := strconv.ParseInt(tasksValue(t, d.tasksDB, `SELECT revision FROM tasks WHERE task_key = ?`, doneTask), 10, 64)
 	if err != nil {
 		t.Fatal(err)
 	}

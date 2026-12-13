@@ -10,11 +10,10 @@ package daemon
 // harness at /usr/bin/true.
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	"database/sql"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,15 +24,12 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modevents"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
-	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
 // How the spawner ends an iteration.
@@ -140,6 +136,7 @@ func (s *endSpawner) release() {
 // iteration.prepare calls of the loop recorded.
 type endDaemon struct {
 	*moduleDaemon
+	tasksDB  *sql.DB
 	sp       *endSpawner
 	mu       sync.Mutex
 	prepares []preparedCall
@@ -160,9 +157,23 @@ func newEndBase(t *testing.T) string {
 	return base
 }
 
-// holdReader keeps the background reader of the iteration events from
-// starting: only the drains of mail.tidy and iteration.prepare apply them.
-func holdReader(ctx context.Context) { <-ctx.Done() }
+// Block the ordinary long poll before it reaches the event log. The
+// non-waiting reads of recovery and hook drains still reach the core.
+func holdReader(refuse *atomic.Bool) func(http.Handler) http.Handler {
+	return beforeWorkerRequest("events", func(q *http.Request) {
+		params := q.URL.Query()
+		if !strings.Contains(params.Get("types"), modproto.EventIterationFinished) {
+			return
+		}
+		if params.Get("wait_s") != "0" {
+			<-q.Context().Done()
+			return
+		}
+		if refuse != nil && refuse.Load() {
+			panic(http.ErrAbortHandler)
+		}
+	})
+}
 
 // startEndDaemon starts the daemon on base with sp and the seams of opts.
 func startEndDaemon(t *testing.T, base string, sp *endSpawner, opts Options) *endDaemon {
@@ -175,7 +186,13 @@ func startEndDaemon(t *testing.T, base string, sp *endSpawner, opts Options) *en
 		defer d.mu.Unlock()
 		d.prepares = append(d.prepares, preparedCall{req: req, resp: resp})
 	}
-	d.moduleDaemon = startModuleDaemon(t, base, "", opts)
+	opts = workerOptions(t, base, opts)
+	if opts.Modules == "off" {
+		d.moduleDaemon = startModuleDaemon(t, base, tasksModuleBinaries(t), opts)
+	} else {
+		d.moduleDaemon = startTasksDaemon(t, base, opts)
+		d.tasksDB = openTasksDB(t, base)
+	}
 	// Registered after the daemon's stop, so it runs first: the iterations
 	// that still run end before the daemon stops.
 	t.Cleanup(sp.release)
@@ -207,6 +224,21 @@ func (d *endDaemon) prepared(t *testing.T, id string) preparedCall {
 func (d *endDaemon) worker(t *testing.T, name string) {
 	t.Helper()
 	d.loopAgent(t, name)
+	if d.tasksDB != nil {
+		waitGoalOwner(t, d.p.Socket(), name)
+	}
+	d.startWorker(t, name)
+}
+
+// A newly created agent is visible to an iteration only once the private
+// owner sweep admits it. Preview verifies admission without writing a Goal.
+func waitGoalOwner(t *testing.T, socket, name string) {
+	t.Helper()
+	waitAnswer(t, socket, "GET", "/api/agents/"+name+"/prompt", 200, `"name":"`+name+`"`)
+}
+
+func (d *endDaemon) startWorker(t *testing.T, name string) {
+	t.Helper()
 	if _, err := d.cl.Call("POST", "/api/agents/"+name+"/start", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -319,22 +351,47 @@ func (d *endDaemon) task(t *testing.T, body map[string]any) tasks.Task {
 // it counted last.
 func (d *endDaemon) visit(t *testing.T, key string) string {
 	t.Helper()
-	return d.value(t, `SELECT v.idle_iterations || ':' || v.idle_last_iteration FROM task_status_visits v
+	return tasksValue(t, d.tasksDB, `SELECT v.idle_iterations || ':' || v.idle_last_iteration FROM task_status_visits v
 		JOIN tasks t ON t.id = v.task_id WHERE t.task_key = ? AND v.left_at = ''`, key)
 }
 
 // newWorkflowBase is newEndBase with the agent worker and the queue DEV,
 // bound to a workflow whose status develop the pool devs (worker) owns and
 // which pauses a task after idle iterations in a row without a transition
-// request. A daemon creates the agent and stops; the workflow is written to
-// the database before the next daemon starts.
+// request. Create the pool and binding through the running child.
 func newWorkflowBase(t *testing.T, idle int) string {
 	t.Helper()
 	base := newEndBase(t)
 	d := startEndDaemon(t, base, &endSpawner{}, Options{})
 	d.loopAgent(t, "worker")
+	const source = `schema_version: 1
+name: idle
+workflow_version: 0.1.0
+initial_status: develop
+limits: { idle_iterations: %d }
+statuses:
+  - id: develop
+    owner: { pool: devs }
+    instructions: "./work.md"
+    transitions: [{ on: ready, to: done }]
+  - { id: done, terminal: true }
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "work.md"), []byte("Work."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Workflowfile.yaml"), fmt.Appendf(nil, source, idle), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sock := d.p.Socket()
+	op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q,"wait":true}`, dir))
+	if op.Status != "succeeded" {
+		t.Fatal(op)
+	}
+	workflowRequest(t, sock, "POST", "/api/task-queues", `{"prefix":"DEV","name":"Dev"}`)
+	workflowRequest(t, sock, "PATCH", "/api/task-queues/DEV/pools/devs", `{"agents":["worker"],"revision":0,"idempotency_key":"pool-DEV"}`)
+	workflowRequest(t, sock, "PUT", "/api/task-queues/DEV/workflow", `{"ref":"idle:0.1.0"}`)
 	d.stop()
-	seedIdleWorkflow(t, paths.New(base).DB(), idle)
 	return base
 }
 
@@ -365,59 +422,14 @@ func closeAssignedNotice(t *testing.T, base string) func(string) {
 	}
 }
 
-// seedIdleWorkflow writes the workflow of newWorkflowBase.
-func seedIdleWorkflow(t *testing.T, db string, idle int) {
-	t.Helper()
-	def := workflowfile.File{SchemaVersion: 1, Name: "idle", WorkflowVersion: "0.1.0", InitialStatus: "develop",
-		Limits: &workflowfile.Limits{IdleIterations: &idle},
-		Statuses: []workflowfile.Status{
-			{ID: "develop", Owner: workflowfile.Owner{Kind: workflowfile.OwnerPool, Pool: "devs"}, Instructions: "Work.",
-				Transitions: []workflowfile.Transition{{On: "ready", To: "done"}}},
-			{ID: "done", Terminal: true},
-		}}
-	raw, err := json.Marshal(def)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(raw)
-	digest := hex.EncodeToString(sum[:])
-	manifest, err := json.Marshal(workflowimage.Manifest{SchemaVersion: 1, Name: def.Name, Version: def.WorkflowVersion,
-		Digest: digest, BuiltAt: "2026-12-01T00:00:00Z", Definition: def})
-	if err != nil {
-		t.Fatal(err)
-	}
-	withStore(t, db, func(st *store.Store) {
-		if _, err := st.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
-			VALUES (?, ?, ?, ?, ?)`, digest, def.Name, def.WorkflowVersion, string(manifest), "2026-12-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-		ctx := context.Background()
-		svc := tasks.NewService(st.DB, tasks.DefaultCustomerLogin, time.Now)
-		svc.SetAgentSource(storetest.AgentSource(st.Reader()))
-		svc.SetWorkflowResolver(func(string) (string, error) { return digest, nil })
-		customer := tasks.CustomerActor(tasks.DefaultCustomerLogin)
-		if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "DEV", Name: "Dev"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := svc.RebindAgentPool(ctx, customer, "DEV", "devs", []string{"worker"}, 0, "pool-DEV"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := svc.SetQueueWorkflow(ctx, customer, "DEV", "idle:0.1.0", 0); err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
 // workflowTask starts worker and creates a task in DEV, which the dispatcher
 // gives to worker; it returns the task once worker holds it.
 func (d *endDaemon) workflowTask(t *testing.T, worker string) tasks.Task {
 	t.Helper()
-	if _, err := d.cl.Call("POST", "/api/agents/"+worker+"/start", nil); err != nil {
-		t.Fatal(err)
-	}
+	d.startWorker(t, worker)
 	task := d.task(t, map[string]any{"queue": "DEV", "title": "Build it"})
 	if !testutil.WaitFor(20*time.Second, func() bool {
-		return d.value(t, `SELECT assignee FROM tasks WHERE task_key = ?`, task.Key) == "agent:"+worker
+		return tasksValue(t, d.tasksDB, `SELECT assignee FROM tasks WHERE task_key = ?`, task.Key) == "agent:"+worker
 	}) {
 		t.Fatalf("task %s was never given to %s", task.Key, worker)
 	}
@@ -440,16 +452,29 @@ func TestAnIterationEndReachesTasksAsAnEvent(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	sp := &endSpawner{}
 	base := newEndBase(t)
-	// The Goal letter of the end is not held back by the delivery cooldown.
-	sp.steps = []spawnStep{{end: spawnDone, before: func(string) {
-		withStore(t, paths.New(base).DB(), func(st *store.Store) {
-			if _, err := st.DB.Exec(`INSERT INTO task_agent_goals(agent, last_delivery_at) VALUES ('worker', '2000-01-01T00:00:00.000000000Z')
-				ON CONFLICT(agent) DO UPDATE SET last_delivery_at = excluded.last_delivery_at`); err != nil {
-				t.Error(err)
-			}
-		})
-	}}}
+	// Let the first Goal letter arrive before ending its iteration, and
+	// remove the cooldown on that delivery before the next reconciliation.
 	d := startEndDaemon(t, base, sp, Options{})
+	sp.mu.Lock()
+	sp.steps = []spawnStep{{end: spawnDone, before: func(string) {
+		if !testutil.WaitFor(10*time.Second, func() bool {
+			res, err := d.tasksDB.Exec(`UPDATE task_agent_goals SET last_delivery_at='2000-01-01T00:00:00.000000000Z'
+				WHERE agent='worker' AND last_delivery_at!=''`)
+			if err != nil {
+				t.Error(err)
+				return true
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				t.Error(err)
+				return true
+			}
+			return n == 1
+		}) {
+			t.Error("the first Goal was not delivered")
+		}
+	}}}
+	sp.mu.Unlock()
 	d.flexibleQueue(t)
 	d.worker(t, "worker")
 	task := d.task(t, map[string]any{"queue": "FLEX", "title": "Write it", "assignee": "worker"})
@@ -482,7 +507,7 @@ func TestTheNextPreparationAppliesTheIdleEnd(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	base := newWorkflowBase(t, 1)
 	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone, before: closeAssignedNotice(t, base)}}}
-	d := startEndDaemon(t, base, sp, Options{beforeIterationEvents: holdReader})
+	d := startEndDaemon(t, base, sp, Options{wrapCoreAPI: holdReader(nil)})
 	task := d.workflowTask(t, "worker")
 
 	first := sp.iteration(t, 0)
@@ -507,7 +532,7 @@ func TestTheNextPreparationAppliesTheIdleEnd(t *testing.T) {
 	if got := d.visit(t, task.Key); got != "1:"+first {
 		t.Fatalf("visit = %q; want one idle iteration, %s", got, first)
 	}
-	if reason := d.value(t, `SELECT workflow_paused_reason FROM tasks WHERE task_key = ?`, task.Key); reason != tasks.PauseIdleIterations {
+	if reason := tasksValue(t, d.tasksDB, `SELECT workflow_paused_reason FROM tasks WHERE task_key = ?`, task.Key); reason != tasks.PauseIdleIterations {
 		t.Fatalf("pause = %q; want %s", reason, tasks.PauseIdleIterations)
 	}
 	if note := d.value(t, `SELECT close_note FROM mail WHERE id = ?`, goal.id); note != "iteration-end:"+first {
@@ -522,9 +547,13 @@ func TestTheNextPreparationAppliesTheIdleEnd(t *testing.T) {
 func TestTheNextPreparationChoosesAfterTheEnd(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone}}}
-	d := startEndDaemon(t, newEndBase(t), sp, Options{beforeIterationEvents: holdReader})
+	base := newEndBase(t)
+	setup := startEndDaemon(t, base, &endSpawner{}, Options{})
+	setup.loopAgent(t, "worker")
+	setup.stop()
+	d := startEndDaemon(t, base, sp, Options{wrapCoreAPI: holdReader(nil)})
 	d.flexibleQueue(t)
-	d.worker(t, "worker")
+	d.startWorker(t, "worker")
 	goal := d.task(t, map[string]any{"queue": "FLEX", "title": "The Goal", "assignee": "worker", "priority": "P1"})
 	other := d.task(t, map[string]any{"queue": "FLEX", "title": "Another", "assignee": "worker", "priority": "P3"})
 
@@ -578,7 +607,7 @@ func TestARunnerErrorEndRedeliversTheGoal(t *testing.T) {
 	if got := d.visit(t, task.Key); !strings.HasPrefix(got, "0:") {
 		t.Fatalf("visit = %q; a harness error counts no idle iteration (retry letter %s)", got, retry.id)
 	}
-	if reason := d.value(t, `SELECT workflow_paused_reason FROM tasks WHERE task_key = ?`, task.Key); reason != "" {
+	if reason := tasksValue(t, d.tasksDB, `SELECT workflow_paused_reason FROM tasks WHERE task_key = ?`, task.Key); reason != "" {
 		t.Fatalf("task paused %q after a harness error", reason)
 	}
 }
@@ -590,8 +619,9 @@ func TestAnEndWrittenBeforeAStopIsAppliedAfterTheRestart(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	base := newWorkflowBase(t, 3)
 	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone, before: closeAssignedNotice(t, base)}}}
-	unreachable := func(context.Context) error { return modkit.ErrCoreNotReady }
-	d := startEndDaemon(t, base, sp, Options{beforeIterationEvents: holdReader, beforeDrain: unreachable})
+	var refuse atomic.Bool
+	d := startEndDaemon(t, base, sp, Options{wrapCoreAPI: holdReader(&refuse)})
+	refuse.Store(true) // Startup itself needs a successful recovery drain.
 	task := d.workflowTask(t, "worker")
 	first := sp.iteration(t, 0)
 	if got := d.prepared(t, first).resp.Focus.Key; got != task.Key {
@@ -608,62 +638,65 @@ func TestAnEndWrittenBeforeAStopIsAppliedAfterTheRestart(t *testing.T) {
 		t.Fatalf("visit after the restart = %q; want one idle iteration, %s", again.visit(t, task.Key), first)
 	}
 	// The cursor moves past the event: a third start would not apply it again.
-	saved := `SELECT CASE WHEN c.seq >= e.seq THEN 'saved' ELSE 'behind' END FROM task_event_cursor c, module_events e
-		WHERE c.name = 'iteration' AND e.type = ? AND json_extract(e.data, '$.iteration') = ?`
-	if !testutil.WaitFor(10*time.Second, func() bool {
-		return again.value(t, saved, modproto.EventIterationFinished, first) == "saved"
-	}) {
-		t.Fatalf("the cursor of the reader is %q the event of %s", again.value(t, saved, modproto.EventIterationFinished, first), first)
-	}
+	again.awaitApplied(t, first)
 	if got := again.visit(t, task.Key); got != "1:"+first {
 		t.Fatalf("visit = %q; the end counts once", got)
 	}
 }
 
-// Review F1: agent b's end is applied by the drain of agent a's
-// iteration.prepare, and the Goal reconcile of that end (Completed) is held.
-// The drain returns at its deadline and a's iteration starts instead of
-// failing at the preparation's limit; once the reconcile is released, b's end
-// is applied once and the cursor moves past it. The background reader is
-// held, and every drain is refused until the core calls iteration.prepare
-// for a, so the mail.tidy drains before it (whose own limit would end a held
-// drain) apply nothing.
+// Read the core event and the private cursor separately.
+func (d *endDaemon) finishSequence(t *testing.T, id string) int {
+	t.Helper()
+	return countRows(t, d.p.DB(), `SELECT seq FROM module_events WHERE type=? AND json_extract(data,'$.iteration')=?`, modproto.EventIterationFinished, id)
+}
+
+func (d *endDaemon) applied(t *testing.T, seq int) bool {
+	t.Helper()
+	return tasksValue(t, d.tasksDB, `SELECT COUNT(*) FROM task_event_cursor WHERE name='iteration' AND seq >= ?`, seq) == "1"
+}
+
+func (d *endDaemon) awaitApplied(t *testing.T, id string) {
+	t.Helper()
+	seq := d.finishSequence(t, id)
+	if !testutil.WaitFor(10*time.Second, func() bool { return d.applied(t, seq) }) {
+		t.Fatalf("iteration cursor did not reach end %d of %s", seq, id)
+	}
+}
+
+// Hold the preload for b's end while a prepares. The drain timeout
+// bounds a's wait. The module test also holds completion under the lock.
 func TestAPreparationDoesNotWaitForTheGoalReconcileOfAnotherEnd(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
-	var refuse atomic.Bool
-	refuse.Store(true)
-	refused := func(context.Context) error {
-		if refuse.Load() {
-			return modkit.ErrCoreNotReady
-		}
-		return nil
-	}
+	var refuse, hold atomic.Bool
 	entered, release := make(chan struct{}), make(chan struct{})
-	var mu sync.Mutex
-	var completed []string
-	var enterOnce, releaseOnce sync.Once
-	held := func(agent, iterationID string) {
-		mu.Lock()
-		completed = append(completed, agent+" "+iterationID)
-		mu.Unlock()
-		if agent == "b" {
-			enterOnce.Do(func() { close(entered) })
-			<-release
+	resume := sync.OnceFunc(func() { close(release) })
+	signal := sync.OnceFunc(func() { close(entered) })
+	pause := beforeWorkerRequest("agents/b/iterations/terminal", func(q *http.Request) {
+		if hold.Load() {
+			signal()
+			select {
+			case <-q.Context().Done():
+			case <-release:
+			}
 		}
-	}
-	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone}}}
+	})
 	allow := func(req modproto.IterationPrepareRequest) {
 		if req.Agent == "a" {
+			hold.Store(true)
 			refuse.Store(false)
 		}
 	}
-	d := startEndDaemon(t, newEndBase(t), sp, Options{beforeIterationEvents: holdReader, beforeDrain: refused,
-		beforePrepare: allow, beforeIterationCompleted: held})
-	// Registered after the daemon's stop, so it runs first: the held
-	// application ends before the reader's Run waits for it.
-	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	d.worker(t, "a")
-	d.worker(t, "b")
+	sp := &endSpawner{steps: []spawnStep{{end: spawnNotDone, before: func(string) { refuse.Store(true) }}}}
+	base := newEndBase(t)
+	setup := startEndDaemon(t, base, &endSpawner{}, Options{})
+	setup.loopAgent(t, "a")
+	setup.loopAgent(t, "b")
+	setup.stop()
+	d := startEndDaemon(t, base, sp, Options{
+		wrapCoreAPI: func(next http.Handler) http.Handler { return holdReader(&refuse)(pause(next)) }, beforePrepare: allow})
+	defer resume()
+	d.startWorker(t, "a")
+	d.startWorker(t, "b")
 	if _, err := d.cl.Call("POST", "/api/agents/b/exec", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
@@ -681,100 +714,52 @@ func TestAPreparationDoesNotWaitForTheGoalReconcileOfAnotherEnd(t *testing.T) {
 	if call := d.prepared(t, started); call.req.Agent != "a" {
 		t.Fatalf("iteration %s is of %q; want a's", started, call.req.Agent)
 	}
-	if status := d.value(t, `SELECT status FROM iterations WHERE id = ?`, started); status != "running" {
+	if status := d.value(t, `SELECT status FROM iterations WHERE id=?`, started); status != "running" {
 		t.Fatalf("a's iteration %s is %q while the reconcile is held; want running", started, status)
 	}
-	saved := `SELECT CASE WHEN c.seq >= e.seq THEN 'saved' ELSE 'behind' END FROM task_event_cursor c, module_events e
-		WHERE c.name = 'iteration' AND e.type = ? AND json_extract(e.data, '$.iteration') = ?`
-	if got := d.value(t, saved, modproto.EventIterationFinished, ended); got == "saved" {
+	if d.applied(t, d.finishSequence(t, ended)) {
 		t.Fatalf("the cursor is past the end of %s while its reconcile is held", ended)
 	}
-	releaseOnce.Do(func() { close(release) })
-	if !testutil.WaitFor(20*time.Second, func() bool {
-		return d.value(t, saved, modproto.EventIterationFinished, ended) == "saved"
-	}) {
-		t.Fatalf("the end of %s was not saved after the release", ended)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if n := slices.Index(completed, "b "+ended); n < 0 || slices.Contains(completed[n+1:], "b "+ended) {
-		t.Fatalf("Completed calls = %q; want the end of %s once", completed, ended)
-	}
+	resume()
+	d.awaitApplied(t, ended)
 }
 
 // agent stop writes agent.changed, and the reader wakes the Goal reconciler
 // on it: a pass runs at once and selects the Goal of another agent whose
 // task was given to it without a signal, long before the minute's tick.
 //
-// Block each full scan before it reads any agents. The startup scan holds
-// all setup signals in the reconciler's single pending slot. Once the next
-// scan consumes that slot, only the stop should wake another scan.
+// The module test verifies exact scan order and exclusion of setup wakes.
 func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
-	entered, release := make(chan struct{}), make(chan struct{})
-	defer close(release) // Free a held scan even if setup fails.
-	gate := func() {
-		select {
-		case entered <- struct{}{}:
-			<-release
-		case <-t.Context().Done():
-		}
-	}
-	awaitPass := func(reason string) {
-		t.Helper()
-		select {
-		case <-entered:
-		case <-time.After(15 * time.Second):
-			t.Fatalf("no full Goal pass for %s", reason)
-		}
-	}
-	d := startEndDaemon(t, newEndBase(t), &endSpawner{}, Options{beforeGoalReconcile: gate})
+	d := startEndDaemon(t, newEndBase(t), &endSpawner{}, Options{})
+	d.flexibleQueue(t)
+	task := d.task(t, map[string]any{"queue": "FLEX", "title": "Unassigned"})
+	d.worker(t, "worker")
+	d.worker(t, "other")
 	awaitChange := func(agent, reason string) {
 		t.Helper()
 		if !testutil.WaitFor(15*time.Second, func() bool {
-			return d.value(t, `SELECT COUNT(*) FROM module_events e JOIN task_event_cursor c
-				ON c.name = 'iteration' AND c.seq >= e.seq
-				WHERE e.type = ? AND e.agent = ? AND json_extract(e.data, '$.reason') = ?`,
-				modproto.EventAgentChanged, agent, reason) != "0"
+			seq := countRows(t, d.p.DB(), `SELECT COALESCE(MAX(seq),0) FROM module_events
+				WHERE type=? AND agent=? AND json_extract(data,'$.reason')=?`, modproto.EventAgentChanged, agent, reason)
+			return seq > 0 && d.applied(t, seq)
 		}) {
 			t.Fatalf("the reader did not apply the %s event for %s", reason, agent)
 		}
 	}
-
-	awaitPass("startup")
-	d.flexibleQueue(t)
-	task := d.task(t, map[string]any{"queue": "FLEX", "title": "Unassigned"})
-	sentinel := d.task(t, map[string]any{"queue": "FLEX", "title": "Sentinel", "priority": "P0"})
-	d.worker(t, "worker")
-	d.worker(t, "other")
-	// Creating a task signals before returning. The reader signals each start
-	// before saving its cursor, so the last start covers all setup wakes.
 	awaitChange("other", "start")
-	release <- struct{}{}
-
-	// Assign the sentinel silently after startup. Its Goal letter proves
-	// the setup pass already checked other (earlier in name order).
-	awaitPass("setup")
-	d.sql(t, `UPDATE tasks SET assignee = 'agent:worker' WHERE task_key = ?`, sentinel.Key)
-	release <- struct{}{}
-	d.awaitGoalLetter(t, "worker", "sentinel Goal", func(l goalLetter) bool {
-		return strings.Contains(l.data, sentinel.Key)
-	})
-	d.sql(t, `UPDATE tasks SET assignee = 'agent:other' WHERE task_key = ?`, task.Key)
+	// A sentinel letter shows the reconciler has already checked other.
+	sentinel := d.task(t, map[string]any{"queue": "FLEX", "title": "Sentinel", "priority": "P0", "assignee": "worker"})
+	d.awaitGoalLetter(t, "worker", "sentinel Goal", func(l goalLetter) bool { return strings.Contains(l.data, sentinel.Key) })
+	if _, err := d.tasksDB.Exec(`UPDATE tasks SET assignee='agent:other' WHERE task_key=?`, task.Key); err != nil {
+		t.Fatal(err)
+	}
 	if got := d.value(t, `SELECT current_goal_task_key FROM agents WHERE name = 'other'`); got != "" {
 		t.Fatalf("other's Goal = %q before the stop", got)
-	}
-	select {
-	case <-entered:
-		t.Fatal("unexpected full Goal pass before the stop")
-	default:
 	}
 	if _, err := d.cl.Call("POST", "/api/agents/worker/stop", nil); err != nil {
 		t.Fatal(err)
 	}
 	awaitChange("worker", "stop")
-	awaitPass("stop")
-	release <- struct{}{}
 	if !testutil.WaitFor(15*time.Second, func() bool {
 		return d.value(t, `SELECT current_goal_task_key FROM agents WHERE name = 'other'`) == task.Key
 	}) {
@@ -786,8 +771,8 @@ func TestAgentStopWakesTheGoalReconcilerThroughItsEvent(t *testing.T) {
 	}
 }
 
-// A removed recipient cannot be preloaded. Its pending end still completes
-// once, and the guarded close finds no letters without leaving a retry.
+// A removed recipient cannot be preloaded. Its pending end still advances
+// the private cursor, and the guarded close leaves no retry.
 func TestIterationEndAfterRecipientRemoval(t *testing.T) {
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
 	base := newEndBase(t)
@@ -806,19 +791,9 @@ func TestIterationEndAfterRecipientRemoval(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	var completed atomic.Int32
-	d := startEndDaemon(t, base, &endSpawner{}, Options{beforeIterationCompleted: func(agent, id string) {
-		if agent == "gone" && id == "gone-1" {
-			completed.Add(1)
-		}
-	}})
-	if !testutil.WaitFor(10*time.Second, func() bool {
-		return d.value(t, `SELECT COUNT(*) FROM task_event_cursor WHERE name='iteration' AND seq >=
-			(SELECT seq FROM module_events WHERE agent='gone' AND type='iteration.finished')`) == "1"
-	}) {
-		t.Fatal("cursor did not advance past the removed recipient")
-	}
-	if completed.Load() != 1 || d.value(t, "SELECT COUNT(*) FROM task_mail_close_outbox") != "0" {
-		t.Fatalf("completions %d, want one and no pending closes", completed.Load())
+	d := startEndDaemon(t, base, &endSpawner{}, Options{})
+	d.awaitApplied(t, "gone-1")
+	if pending := tasksValue(t, d.tasksDB, "SELECT COUNT(*) FROM task_mail_close_outbox"); pending != "0" {
+		t.Fatalf("pending closes for removed recipient = %s", pending)
 	}
 }

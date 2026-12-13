@@ -15,7 +15,7 @@ import (
 )
 
 // TestAnIterationGetsItsFocusFromTheTasksModule runs one iteration of an
-// agent whose Goal is a task, through a started daemon with the embedded
+// agent whose Goal is a task, through a started daemon with the supervised
 // tasks module: the loop asks iteration.prepare, and the iteration's
 // prompt.md holds the module's Goal section with the task's key and title
 // and the mode line flexible, and its AI lease carries task_id = the key.
@@ -27,10 +27,11 @@ func TestAnIterationGetsItsFocusFromTheTasksModule(t *testing.T) {
 	storetest.Seed(t, paths.New(base).DB())
 	buildBasicImage(t, filepath.Join(base, "images"), "tasks")
 	spawner := &captureSpawner{fired: make(chan struct{}), holdResult: true}
-	d := startModuleDaemon(t, base, "", Options{Spawner: spawner})
+	d := startTasksDaemon(t, base, workerOptions(t, base, Options{Spawner: spawner}))
 	t.Cleanup(func() { _ = spawner.finish() })
 
 	d.createAgent(t, "worker", "context,tasks")
+	waitGoalOwner(t, d.p.Socket(), "worker")
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "FLEX", "name": "Flexible"}); err != nil {
 		t.Fatal(err)
 	}
