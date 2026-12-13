@@ -46,7 +46,7 @@ type candidate struct {
 // Only reconcile the list we successfully read. An absent request or
 // changed source cancels its pending read and retires its retry history.
 func (w *worker) reconcilePreparations(jobs []candidate, sources bool) {
-	if len(w.preparing) == 0 && len(w.retry) == 0 {
+	if len(w.preparing) == 0 && len(w.eligibleAt) == 0 {
 		return
 	}
 	pending := make(map[preparationKey]bool, len(jobs))
@@ -58,20 +58,26 @@ func (w *worker) reconcilePreparations(jobs []candidate, sources bool) {
 			p.cancel()
 		}
 	}
-	for key := range w.retry {
+	for key := range w.eligibleAt {
 		if (key.kind == tasks.RunKindSource) == sources && !pending[key] {
-			delete(w.retry, key)
+			delete(w.eligibleAt, key)
 		}
 	}
 }
 
-// A slow read can outlast another job's cooldown. Try fresh work first,
-// checks before watches and sources, then the oldest retries across both
-// tables. Equal priorities retain the service's listing order.
+// Keep each job's first eligible time while it waits for a slot. A failure
+// moves it behind work already waiting, but a newly due source cannot jump
+// ahead of an overdue retry. Checks win ties across the two lists.
 func (w *worker) schedule(ctx context.Context, jobs []candidate) {
+	now := w.clock()
+	for _, job := range jobs {
+		if _, waiting := w.eligibleAt[job.key]; !waiting && w.preparing[job.key] == nil {
+			w.eligibleAt[job.key] = now
+		}
+	}
 	sort.SliceStable(jobs, func(i, j int) bool {
 		a, b := jobs[i].key, jobs[j].key
-		if order := w.retry[a].Compare(w.retry[b]); order != 0 {
+		if order := w.eligibleAt[a].Compare(w.eligibleAt[b]); order != 0 {
 			return order < 0
 		}
 		return a.kind == tasks.RunKindCheck && b.kind != tasks.RunKindCheck
@@ -84,10 +90,10 @@ func (w *worker) schedule(ctx context.Context, jobs []candidate) {
 		if job.key.kind != tasks.RunKindCheck && w.parallel > 1 && nonCheck >= w.parallel-1 {
 			continue
 		}
-		if w.clock().Before(w.retry[job.key]) || w.busy(job) {
+		if now.Before(w.eligibleAt[job.key]) || w.busy(job) {
 			continue
 		}
-		delete(w.retry, job.key)
+		delete(w.eligibleAt, job.key)
 		w.prepareAsync(ctx, job)
 	}
 }
@@ -120,7 +126,7 @@ func (w *worker) claimPrepared(ctx context.Context) {
 			if start == nil || !start(ctx) {
 				// Wakes for other jobs must not spin on an unavailable core
 				// or a refused claim. Let the next job use this slot now.
-				w.retry[key] = w.clock().Add(w.interval)
+				w.eligibleAt[key] = w.clock().Add(w.interval)
 			}
 		default:
 		}

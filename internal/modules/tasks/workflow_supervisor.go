@@ -90,7 +90,7 @@ type worker struct {
 	parallel     int
 	interval     time.Duration
 	preparing    map[preparationKey]*preparation
-	retry        map[preparationKey]time.Time
+	eligibleAt   map[preparationKey]time.Time
 	finished     chan struct{}
 	wg           sync.WaitGroup
 	runs         map[workflowIdentity]*observedRun
@@ -103,7 +103,7 @@ type worker struct {
 // handoff the next worker takes over by reading the same running rows.
 func (s *Supervisor) Run(ctx context.Context) {
 	w := &worker{s: s, log: s.Log, clock: s.Clock, parallel: s.Parallel,
-		preparing: make(map[preparationKey]*preparation), retry: make(map[preparationKey]time.Time),
+		preparing: make(map[preparationKey]*preparation), eligibleAt: make(map[preparationKey]time.Time),
 		finished: make(chan struct{}, 1), runs: make(map[workflowIdentity]*observedRun),
 		quietDirs: map[string][]string{}, watchStarted: map[string]time.Time{}}
 	if w.log == nil {
