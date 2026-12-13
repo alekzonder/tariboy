@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr763a-goal-continuity.md`](2026-12-13-tasks-module-pr763a-goal-continuity.md).
+> [`2026-12-13-tasks-module-pr763b-goal-mail.md`](2026-12-13-tasks-module-pr763b-goal-mail.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -45,7 +45,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.6.1 is merged as [#398](https://github.com/alekzonder/tariboy/pull/398).
 - Tasks PR 7.6.2a is merged as [#399](https://github.com/alekzonder/tariboy/pull/399).
 - Tasks PR 7.6.2b is merged as [#400](https://github.com/alekzonder/tariboy/pull/400).
-- The PR 7.6.3a base is `2ad9d195`, with 0 family imports, 1 core import and
+- Tasks PR 7.6.3a is merged as [#401](https://github.com/alekzonder/tariboy/pull/401).
+- The PR 7.6.3b base is `76abcc08`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -361,7 +362,7 @@ Design and test each part against the preceding merge before moving on.
      teardown race. Roll back by stopping the daemon and starting PR
      7.6.2a (#399) on the unchanged shared database.
 
-   - **PR 7.6.3a Goal cooldowns.** On 64-bit Linux, #393 and #394
+   - **PR 7.6.3a Goal cooldowns** merged as #401. On 64-bit Linux, #393 and #394
      retried after three months because `goal_delivery_cooldown_s=10000000000`
      overflowed `time.Duration`. #393 logged `pause_s=-8446744073`. The
      audit endpoint in #394 rejected that value, leaving the retry unlogged.
@@ -374,6 +375,11 @@ Design and test each part against the preceding merge before moving on.
      leaves agent identity checks at delivery and close for PR 7.6.3b.
      PR 7.6.3c covers ownership after handover and recovery from gaps in
      the event log. Tasks still runs embedded against the shared database.
+
+   - Follow the [PR 7.6.3b plan](2026-12-13-tasks-module-pr763b-goal-mail.md) and
+     [design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md) for
+     conditional mail writes for the intended agent.
+
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
    PR 7.7 must prove the installation pair, frozen source and process
@@ -451,6 +457,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.6.1 (measured) | 0 | 1 | 0 |
 | PR 7.6.2a (measured) | 0 | 1 | 0 |
 | PR 7.6.2b (measured) | 0 | 1 | 0 |
+| PR 7.6.3a (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
