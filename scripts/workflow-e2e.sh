@@ -10,20 +10,23 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/test-image-fixture.sh"
+source "$ROOT/scripts/test-tasks-ready.sh"
 BIN="$ROOT/bin"
 FIXTURE="$ROOT/scripts/testdata/workflow-e2e"
 SANDBOX="$(mktemp -d)"
 BASE="$SANDBOX/base"
 RUNTIME="$SANDBOX/runtime"
-mkdir -p "$BASE" "$RUNTIME" "$SANDBOX/builder-work"
+export HOME="$SANDBOX/home"
+mkdir -p "$BASE" "$RUNTIME" "$HOME" "$SANDBOX/builder-work"
 export TARIBOY_BASE_DIR="$BASE"
 export TARIBOY_RUNTIME_DIR="$RUNTIME"
 export TARIBOY_ONBOARDING=off
+export TARIBOY_NO_AUTOSTART=1
 export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
 unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET E2E_TOKEN
 SOCK="$RUNTIME/tariboyd.sock"
-DB="$BASE/tariboyd.db"
+DB="$BASE/plugins/tasks/workdir/tasks.db"
 DAEMON_LOG="$SANDBOX/daemon.log"
 DPID=""
 STARTED_AT=$SECONDS
@@ -92,11 +95,7 @@ step() { STEP="$1"; echo "--- $1"; }
 start_daemon() {
   TARIBOY_SHELL_ENV=1 "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level warn >>"$DAEMON_LOG" 2>&1 &
   DPID=$!
-  for _ in $(seq 1 200); do
-    if [ -S "$SOCK" ] && "$BIN/tariboy" --socket "$SOCK" agent ps >/dev/null 2>&1; then return; fi
-    sleep 0.05
-  done
-  fail "isolated daemon did not become ready"
+  wait_for_tasks "$BIN/tariboy" "$SOCK"
 }
 stop_daemon() {
   kill "$DPID" 2>/dev/null || true
@@ -184,7 +183,7 @@ logged_runs() {
   return 0
 }
 
-[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy-tasks" ] || fail "build the binaries first: make build"
+[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] || fail "build the binaries first: make build"
 
 step "start an isolated daemon (base=$BASE, no HTTP listener)"
 start_daemon
@@ -337,6 +336,34 @@ WANT_SHA="$(printf '%s' "$TOKEN" | python3 -c 'import hashlib,sys; print(hashlib
 [ "$(cat "$STATE/agent-check.mark")" = from-builder ] || fail "the run_as agent check did not get the holder's environment"
 [ "$(cat "$STATE/agent-check.sha")" = "$WANT_SHA" ] || fail "the queue secret did not override the agent's value"
 
+# Keep the first task at approval while testing cancellation. Once it
+# reaches finish, three consecutive failing watches would pause it.
+step "an operator move and a cancel stop a running watch"
+KEY_B="$(op create --queue E2E --title "move and cancel" --json | field key)"
+wait_for 30 "dispatch of $KEY_B to builder" holder_is "$KEY_B" builder
+op artifacts set "$KEY_B" finish_mode sleep >/dev/null
+op workflow move "$KEY_B" --to finish --reason "e2e: start a long watch" >/dev/null
+sleeping() { [ -s "$BASE/tasks/$1/state/finish.pids" ] && has_run "$1" 'r["state"]=="running"'; }
+wait_for 30 "a running finish watch on $KEY_B" sleeping "$KEY_B"
+SLEEP_RUN="$(run_where "$KEY_B" 'r["state"]=="running"')"
+SLEEP_PID="$(tail -n1 "$BASE/tasks/$KEY_B/state/finish.pids")"
+op workflow move "$KEY_B" --to approval --reason "e2e: operator override" >/dev/null || fail "workflow move failed"
+status_is "$KEY_B" approval || fail "the move did not reach approval"
+run_cancelled() { [ "$(run_field "$1" "$2" state)" = cancelled ]; }
+wait_for 20 "the moved-away watch run to be cancelled" run_cancelled "$KEY_B" "$SLEEP_RUN"
+wait_for 10 "the moved-away watch process to exit" pid_gone "$SLEEP_PID"
+op workflow move "$KEY_B" --to finish --reason "e2e: start it again" >/dev/null
+second_sleep() { [ "$(wc -l <"$BASE/tasks/$KEY_B/state/finish.pids")" -ge 2 ] && has_run "$KEY_B" 'r["state"]=="running"'; }
+wait_for 30 "a second running finish watch on $KEY_B" second_sleep
+SLEEP_RUN="$(run_where "$KEY_B" 'r["state"]=="running"')"
+SLEEP_PID="$(tail -n1 "$BASE/tasks/$KEY_B/state/finish.pids")"
+op cancel "$KEY_B" >/dev/null || fail "cancel failed"
+VB="$(op show "$KEY_B" --json)"
+[ "$(printf '%s' "$VB" | field task.category)" = cancelled ] || fail "the cancelled task's category is not cancelled: $VB"
+[ "$(printf '%s' "$VB" | field task.status)" = finish ] || fail "cancel did not keep the workflow status: $VB"
+wait_for 20 "the cancelled task's watch run to be cancelled" run_cancelled "$KEY_B" "$SLEEP_RUN"
+wait_for 10 "the cancelled task's watch process to exit" pid_gone "$SLEEP_PID"
+
 step "the customer advances: customer -> script status; the watch is quiet twice, then reports merged"
 op advance "$KEY" --outcome approved --from approval >/dev/null || fail "the customer could not advance"
 wait_for 60 "the monitor watch to move the task to finish" status_is "$KEY" finish
@@ -368,32 +395,6 @@ FAILURES="$(visit_counters "$FINISH_VISIT" | cut -d'|' -f2)"
 EVENTS="$(op events "$KEY" --limit 500 --json)"
 contains "$EVENTS" '"workflow.script_failed"' || fail "no workflow.script_failed event"
 status_is "$KEY" finish || fail "a failed watch moved the task"
-
-step "an operator move and a cancel stop a running watch"
-KEY_B="$(op create --queue E2E --title "move and cancel" --json | field key)"
-wait_for 30 "dispatch of $KEY_B to builder" holder_is "$KEY_B" builder
-op artifacts set "$KEY_B" finish_mode sleep >/dev/null
-op workflow move "$KEY_B" --to finish --reason "e2e: start a long watch" >/dev/null
-sleeping() { [ -s "$BASE/tasks/$1/state/finish.pids" ] && has_run "$1" 'r["state"]=="running"'; }
-wait_for 30 "a running finish watch on $KEY_B" sleeping "$KEY_B"
-SLEEP_RUN="$(run_where "$KEY_B" 'r["state"]=="running"')"
-SLEEP_PID="$(tail -n1 "$BASE/tasks/$KEY_B/state/finish.pids")"
-op workflow move "$KEY_B" --to approval --reason "e2e: operator override" >/dev/null || fail "workflow move failed"
-status_is "$KEY_B" approval || fail "the move did not reach approval"
-run_cancelled() { [ "$(run_field "$1" "$2" state)" = cancelled ]; }
-wait_for 20 "the moved-away watch run to be cancelled" run_cancelled "$KEY_B" "$SLEEP_RUN"
-wait_for 10 "the moved-away watch process to exit" pid_gone "$SLEEP_PID"
-op workflow move "$KEY_B" --to finish --reason "e2e: start it again" >/dev/null
-second_sleep() { [ "$(wc -l <"$BASE/tasks/$KEY_B/state/finish.pids")" -ge 2 ] && has_run "$KEY_B" 'r["state"]=="running"'; }
-wait_for 30 "a second running finish watch on $KEY_B" second_sleep
-SLEEP_RUN="$(run_where "$KEY_B" 'r["state"]=="running"')"
-SLEEP_PID="$(tail -n1 "$BASE/tasks/$KEY_B/state/finish.pids")"
-op cancel "$KEY_B" >/dev/null || fail "cancel failed"
-VB="$(op show "$KEY_B" --json)"
-[ "$(printf '%s' "$VB" | field task.category)" = cancelled ] || fail "the cancelled task's category is not cancelled: $VB"
-[ "$(printf '%s' "$VB" | field task.status)" = finish ] || fail "cancel did not keep the workflow status: $VB"
-wait_for 20 "the cancelled task's watch run to be cancelled" run_cancelled "$KEY_B" "$SLEEP_RUN"
-wait_for 10 "the cancelled task's watch process to exit" pid_gone "$SLEEP_PID"
 
 step "a plain daemon stop interrupts a long watch, and the next start resumes the watch schedule"
 op artifacts set "$KEY" finish_mode sleep >/dev/null

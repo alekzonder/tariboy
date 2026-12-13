@@ -3,15 +3,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/test-tasks-ready.sh"
 BASE="$(mktemp -d)"
 RUNTIME="$(mktemp -d)"
 BIN="$RUNTIME/bundle"
 export TARIBOY_BASE_DIR="$BASE"
 export TARIBOY_RUNTIME_DIR="$RUNTIME"
 export TARIBOY_ONBOARDING=off
+export TARIBOY_NO_AUTOSTART=1
 export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
-unset TARIBOY_TOOLS_SOCKET
+unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET
 
 SOCK="$RUNTIME/tariboyd.sock"
 DPID=""
@@ -19,9 +21,9 @@ trap '"$BIN/tariboy" --socket "$SOCK" agent kill worker >/dev/null 2>&1 || true;
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Compile the current source without modifying workspace artifacts. The
-# bundled scripts module sits beside the daemon, as in an installation.
+# bundled Tasks and Scripts modules sit beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 
@@ -29,17 +31,19 @@ done
 ttasks() { "$BIN/tariboy-tasks" "$@"; }
 [ -x "$BIN/tariboy-mail" ] || fail "missing $BIN/tariboy-mail"
 tmail() { "$BIN/tariboy-mail" "$@"; }
-mkdir "$RUNTIME/prerequisites"
+mkdir "$RUNTIME/prerequisites" "$RUNTIME/home"
 ln -s "$(command -v python3)" "$RUNTIME/prerequisites/python3"
 
 # Model fresh Desktop startup: no optional CLI install or Tasks alias on PATH.
-TARIBOY_SHELL_ENV=1 PATH="$RUNTIME/prerequisites:/usr/bin:/bin" "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level error &
+HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 PATH="$RUNTIME/prerequisites:/usr/bin:/bin" "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level error &
 DPID=$!
+wait_for_tasks "$BIN/tariboy" "$SOCK"
+TASKS_CLIENT="$BASE/plugins/tasks/$(ttasks --version)/tariboy-tasks"
 for _ in $(seq 1 200); do
-  [ -S "$SOCK" ] && break
+  [ "$(readlink "$RUNTIME/bin/ttasks" 2>/dev/null)" = "$TASKS_CLIENT" ] && break
   sleep 0.05
 done
-[ -S "$SOCK" ] || fail "isolated daemon did not start"
+[ "$(readlink "$RUNTIME/bin/ttasks")" = "$TASKS_CLIENT" ] || fail "ttasks does not select $TASKS_CLIENT"
 
 IMAGE_SOURCE="$RUNTIME/tasks-image"
 mkdir -p "$IMAGE_SOURCE/skills/tasks/scripts" "$IMAGE_SOURCE/skills/scripts/scripts"
@@ -139,7 +143,7 @@ done
 [ -s "$RUNTIME/agent-tasks.json" ] || fail "daemon-launched agent could not invoke bundled ttasks"
 grep -q '"queue":"AGT"' "$RUNTIME/agent-tasks.json" || fail "launched agent did not see assigned task"
 test ! -e "$BASE/agents/worker/bin/ttasks" && test ! -L "$BASE/agents/worker/bin/ttasks" || fail "agent-local ttasks was created"
-test "$(readlink "$RUNTIME/bin/ttasks")" = "$BIN/tariboy-tasks" || fail "runtime alias does not select the bundled payload"
+test "$(readlink "$RUNTIME/bin/ttasks")" = "$TASKS_CLIENT" || fail "runtime alias does not select the Tasks module's client"
 AGENT="$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks mine --json)"
 printf '%s' "$AGENT" | grep -q '"queue":"AGT"' || fail "agent did not see assigned AGT task"
 if printf '%s' "$AGENT" | grep -q '"queue":"OPS"'; then

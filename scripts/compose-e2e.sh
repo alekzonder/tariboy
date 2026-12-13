@@ -10,6 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/test-image-fixture.sh"
+source "$ROOT/scripts/test-tasks-ready.sh"
 BIN="$ROOT/bin"
 FIXTURE="$ROOT/scripts/testdata/compose-e2e"
 SANDBOX="$(mktemp -d)"
@@ -23,7 +24,8 @@ PROJECT="$SANDBOX/project"
 CLI_LOG="$SANDBOX/cli.log"
 DAEMON_LOG="$SANDBOX/daemon.log"
 DAEMON2_LOG="$SANDBOX/daemon2.log"
-mkdir -p "$BASE" "$RUNTIME" "$BASE2" "$RUNTIME2" "$SANDBOX/bin"
+export HOME="$SANDBOX/home"
+mkdir -p "$BASE" "$RUNTIME" "$BASE2" "$RUNTIME2" "$SANDBOX/bin" "$HOME" "$SANDBOX/home2"
 : >"$CLI_LOG"
 DPID=""
 DPID2=""
@@ -109,20 +111,13 @@ fail() { echo "FAIL [$STEP]: $*" >&2; exit 1; }
 STEP="setup"
 step() { STEP="$1"; echo "--- $1"; }
 
-# start_daemon BASE SOCK LOG starts an isolated daemon and prints its PID.
+# Record the PID for cleanup before readiness can fail.
 start_daemon() {
-  local base="$1" sock="$2" log="$3" pid
-  TARIBOY_BASE_DIR="$base" TARIBOY_RUNTIME_DIR="$(dirname "$sock")" \
+  local base="$1" sock="$2" log="$3" home="$4" pid_var="$5"
+  HOME="$home" TARIBOY_BASE_DIR="$base" TARIBOY_RUNTIME_DIR="$(dirname "$sock")" \
     "$BIN/tariboyd" --base-dir "$base" --http-addr "" --log-level warn >>"$log" 2>&1 &
-  pid=$!
-  for _ in $(seq 1 200); do
-    if [ -S "$sock" ] && "$BIN/tariboy" --socket "$sock" agent ps >/dev/null 2>&1; then
-      START_PID="$pid"
-      return
-    fi
-    sleep 0.05
-  done
-  fail "isolated daemon at $base did not become ready"
+  printf -v "$pid_var" '%s' "$!"
+  wait_for_tasks "$BIN/tariboy" "$sock"
 }
 
 # capture CMD... runs a command that may fail, keeps OUT, ERR and CODE, and
@@ -223,7 +218,7 @@ make_store_image() {
   printf 'image_version: %s\n' "$2" >>"$1/Tariboyfile.yaml"
 }
 
-[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] || fail "build the binaries first: make build"
+[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] || fail "build the binaries first: make build"
 
 step "prepare the Stores and the project, start an isolated daemon (base=$BASE, no HTTP listener)"
 mkdir -p "$PROJECT"
@@ -246,8 +241,7 @@ git -C "$SEED" tag v2
 git clone -q --bare "$SEED" "$SANDBOX/team.git"
 # The path Store "local" next to the compose file.
 make_store_image "$PROJECT/local-store/images/reviewer" 1.0.0
-start_daemon "$BASE" "$SOCK" "$DAEMON_LOG"
-DPID="$START_PID"
+start_daemon "$BASE" "$SOCK" "$DAEMON_LOG" "$HOME" DPID
 
 FILE="$PROJECT/Tariboycompose.yaml"
 
@@ -362,8 +356,7 @@ capture t1 compose pack -f "$FILE" -o "$ARCHIVE"
 # No second daemon runs yet: validate --archive works offline.
 capture t2 compose validate --archive "$ARCHIVE"
 [ "$CODE" -eq 0 ] || fail "validate --archive exited $CODE: $OUT $ERR"
-start_daemon "$BASE2" "$SOCK2" "$DAEMON2_LOG"
-DPID2="$START_PID"
+start_daemon "$BASE2" "$SOCK2" "$DAEMON2_LOG" "$SANDBOX/home2" DPID2
 capture t2 compose validate --archive "$ARCHIVE" --daemon
 [ "$CODE" -eq 0 ] || fail "validate --archive --daemon exited $CODE: $OUT $ERR"
 capture t2 compose unpack "$ARCHIVE" --yes
