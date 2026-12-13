@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
@@ -170,6 +172,77 @@ func TestGoalRecoveryAdmission(t *testing.T) {
 	if _, err := prep.Prepare(ctx, req); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type recoveryCloseOutage struct {
+	tasks.Mailroom
+	sequences []int64
+}
+
+func (m *recoveryCloseOutage) CloseMail(ctx context.Context, req modproto.MailCloseRequest) (int, error) {
+	if req.IfRecipient == nil {
+		return 0, errors.New("missing iteration close guard")
+	}
+	m.sequences = append(m.sequences, req.IfRecipient.SourceSeq)
+	if len(m.sequences) == 1 {
+		return 0, modkit.ErrCoreNotReady
+	}
+	return m.Mailroom.CloseMail(ctx, req)
+}
+
+func TestGoalRecoveryRetriesBothClosesAndWakesForLatestCompletion(t *testing.T) {
+	h := newPrivateFixture(t)
+	h.seedRecovery()
+	h.seed(strings.Replace(recoveryFinish, `"finished"`, `"second"`, 1))
+	r := h.recoveryRuntime(h.recoveryCore(nil, nil))
+	startCustomer(t, r)
+	ctx := t.Context()
+	m := mail.New(h.core, func() time.Time { return goalNow.Add(-time.Hour) }, goalDirectory{h.core})
+	letters, err := m.Send(mail.Letter{To: "agent:worker", From: SenderGoal, Kind: KindGoal, Body: "working", Data: map[string]any{"task_key": "T-2"}})
+	if err != nil || len(letters) != 1 {
+		t.Fatalf("seed open Goal letter: %v, %v", letters, err)
+	}
+	room := &recoveryCloseOutage{Mailroom: r.publisher.mail}
+	r.service.SetMailroom(room)
+	drain(t, r.iterationEvents)
+	const pending = "SELECT json_extract(request,'$.if_recipient.source_seq') FROM task_mail_close_outbox ORDER BY id"
+	checkSchemaRows(t, h.db.reader, pending, "1", "2")
+
+	if err := r.publisher.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(room.sequences, []int64{1}) {
+		t.Fatalf("close sequences during outage = %v, want [1]", room.sequences)
+	}
+	checkSchemaRows(t, h.db.reader, pending, "1", "2")
+	if err := r.goal.Reconcile(ctx, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	checkSchemaRows(t, h.core.Reader(), "SELECT id FROM mail WHERE kind='task.goal'", letters[0].ID)
+	checkSchemaRows(t, h.db.reader, recoveryEvidence, "2:second")
+
+	// Discard the initial wake so only the retry can wake this pass.
+	select {
+	case <-r.goal.signals:
+	default:
+	}
+	if err := r.publisher.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(room.sequences, []int64{1, 1, 2}) {
+		t.Fatalf("close sequences after retry = %v, want [1 1 2]", room.sequences)
+	}
+	checkSchemaRows(t, h.db.reader, pending)
+	select {
+	case <-r.goal.signals:
+	default:
+		t.Fatal("retry did not wake the Goal reconciler")
+	}
+	if err := r.goal.Reconcile(ctx, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	checkSchemaRows(t, h.core.Reader(), "SELECT idempotency_key FROM mail WHERE kind='task.goal' AND answered_at=''", "task-goal:worker:T-2:1:second")
+	checkSchemaRows(t, h.db.reader, recoveryEvidence, "0:")
 }
 
 func TestGoalRecoveryShutdown(t *testing.T) {
