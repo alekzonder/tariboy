@@ -3,10 +3,12 @@ package modkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"reflect"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/apischema"
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -64,4 +66,13 @@ func serviceHandler(h HookFunc) http.HandlerFunc {
 		}
 		WriteOK(w, result)
 	}
+}
+
+// CallService invokes a service shared by another module through the core.
+func (c *Client) CallService(ctx context.Context, module, name string, in, out any) error {
+	if !modproto.ValidModuleName(module) || !modproto.ValidDottedName(name) {
+		return errors.New("invalid module or service name")
+	}
+	// Leave time to receive the gateway's own 30-second timeout as a typed error.
+	return c.postRead(ctx, callTimeout+5*time.Second, "modules/"+module+"/services/"+name, in, out)
 }

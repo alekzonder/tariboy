@@ -1,6 +1,21 @@
 package modproto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"regexp"
+)
+
+var (
+	moduleName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	dottedName = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+)
+
+// ValidModuleName checks the plugin name shared by manifests and module API paths.
+func ValidModuleName(name string) bool { return moduleName.MatchString(name) }
+
+// ValidDottedName checks a service name or mail kind, both of which require
+// at least two dot-separated lowercase words.
+func ValidDottedName(name string) bool { return dottedName.MatchString(name) }
 
 // Manifest is the protocol 2 plugin.json.
 type Manifest struct {

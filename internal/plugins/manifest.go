@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -38,13 +37,11 @@ var reservedDirNames = []string{activeVersionFile, logsDirName, workdirName, soc
 
 func reservedDirName(name string) bool { return slices.Contains(reservedDirNames, name) }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-
 // ValidName reports whether name is a legal plugin name (the same pattern the
 // manifest enforces). It is the single source of truth reused by the host
 // primitives and the CLI handlers to refuse path-traversal names such as
 // "../victim" — never duplicate the regex, call this instead.
-func ValidName(name string) bool { return nameRE.MatchString(name) }
+func ValidName(name string) bool { return modproto.ValidModuleName(name) }
 
 var knownTypes = map[string]bool{
 	"mail-source": true, // sends letters through POST /api/plugin/mail

@@ -72,20 +72,26 @@ func DecodeServiceResult(raw []byte, out any) error {
 
 // DecodeServiceError returns a typed service error only for a valid error envelope.
 func DecodeServiceError(raw []byte, status int) error {
-	var env serviceEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.OK == nil || *env.OK ||
-		len(env.Error) == 0 || len(env.Result) != 0 {
+	// A duplicate ok or code must never authorize the report's outage fallback.
+	if !json.Valid(raw) {
 		return errors.New("invalid service error envelope")
 	}
-	var body struct {
-		Code    string         `json:"code"`
-		Message *string        `json:"message"`
-		Details map[string]any `json:"details"`
+	env := ExactJSONFields(raw, "ok", "error")
+	if string(env["ok"]) != "false" || env["error"] == nil {
+		return errors.New("invalid service error envelope")
 	}
-	dec := json.NewDecoder(bytes.NewReader(env.Error))
-	dec.UseNumber()
-	if err := dec.Decode(&body); err != nil || body.Code == "" || body.Message == nil {
+	body := ExactJSONFields(env["error"], "code", "message", "details")
+	result := &ServiceError{Status: status}
+	if json.Unmarshal(body["code"], &result.Code) != nil || result.Code == "" ||
+		json.Unmarshal(body["message"], &result.Msg) != nil {
 		return errors.New("invalid service error body")
 	}
-	return &ServiceError{Status: status, Code: body.Code, Msg: *body.Message, Data: body.Details}
+	if details := body["details"]; details != nil {
+		dec := json.NewDecoder(bytes.NewReader(details))
+		dec.UseNumber()
+		if err := dec.Decode(&result.Data); err != nil {
+			return errors.New("invalid service error details")
+		}
+	}
+	return result
 }

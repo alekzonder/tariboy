@@ -1069,3 +1069,42 @@ func decodeLeaseReply(dec *json.Decoder, out any) error {
 	}
 	return json.Unmarshal(env.Result, out)
 }
+
+// postRead accepts one complete, bounded reply. A failed connection to core
+// cannot establish whether the provider is available.
+func (c *Client) postRead(ctx context.Context, timeout time.Duration, path string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	resp, err := c.postNoRedirect(ctx, path, in)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	limit := int64(modproto.MaxServiceResponseBody)
+	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode < 300 || resp.StatusCode > 599 {
+			return fmt.Errorf("unexpected module API status %d", resp.StatusCode)
+		}
+		limit = modproto.MaxServiceErrorBody
+	}
+	if resp.ContentLength > limit {
+		return errors.New("module API response too large")
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return &transportError{err: err}
+	}
+	if int64(len(raw)) > limit {
+		return errors.New("module API response too large")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return modproto.DecodeServiceError(raw, resp.StatusCode)
+	}
+	return modproto.DecodeServiceResult(raw, out)
+}

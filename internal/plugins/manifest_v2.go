@@ -14,8 +14,6 @@ import (
 var senderRE = regexp.MustCompile(`^system:[a-z][a-z0-9-]*$`)
 
 var (
-	// mailKindRE is a letter kind: dot-separated lower-case words, at least two.
-	mailKindRE        = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 	mailRefusalCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	// mailPlaceholderRE finds every {...} of a refusal message or a prompt
 	// hint; mailDataPlaceholderRE is the allowed {data.<name>} form.
@@ -177,7 +175,7 @@ func (m Manifest) validateV2MailKinds() error {
 	seen := map[string]bool{}
 	for _, k := range m.Mail.Kinds {
 		switch {
-		case !mailKindRE.MatchString(k.Kind):
+		case !modproto.ValidDottedName(k.Kind):
 			return fmt.Errorf("module %s has invalid mail kind %q (want <domain>.<name> in lower case)", m.Name, k.Kind)
 		case seen[k.Kind]:
 			return fmt.Errorf("module %s declares mail kind %q more than once", m.Name, k.Kind)
@@ -321,7 +319,7 @@ func (m Manifest) validateV2Command(c modproto.Command, seen map[string]bool) er
 }
 
 func (m Manifest) validateV2ServiceRoute(s modproto.ServiceRoute, seen map[string]bool) error {
-	if !mailKindRE.MatchString(s.Name) {
+	if !modproto.ValidDottedName(s.Name) {
 		return fmt.Errorf("module %s has invalid service route name %q (want <domain>.<name> in lower case)", m.Name, s.Name)
 	}
 	if seen[s.Name] {

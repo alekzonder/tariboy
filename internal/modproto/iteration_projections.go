@@ -1,5 +1,10 @@
 package modproto
 
+import (
+	"encoding/json"
+	"errors"
+)
+
 type IterationImagesRequest struct {
 	IDs []string `json:"ids"`
 }
@@ -45,4 +50,25 @@ type AIUsageByIterationRow struct {
 	ImageRef         string  `json:"image_ref"`
 	ImageVersion     string  `json:"image_version"`
 	ImageDigest      string  `json:"image_digest"`
+}
+
+// Check one row at a time so an absent or null field cannot silently turn
+// into an empty image version or a zero counter.
+func decodeIterationRow(data []byte, out any, keys ...string) error {
+	if len(ExactJSONFields(data, keys...)) != len(keys) {
+		return errors.New("invalid iteration projection fields")
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (r *IterationImage) UnmarshalJSON(data []byte) error {
+	type row IterationImage
+	return decodeIterationRow(data, (*row)(r), "id", "agent", "image_ref", "image_version", "image_digest")
+}
+
+func (r *AIUsageByIterationRow) UnmarshalJSON(data []byte) error {
+	type row AIUsageByIterationRow
+	return decodeIterationRow(data, (*row)(r), "iteration", "agent", "task_key", "started_at",
+		"input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
+		"cost_usd", "image_ref", "image_version", "image_digest")
 }
