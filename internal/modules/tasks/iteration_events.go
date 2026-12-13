@@ -3,6 +3,7 @@ package tasksmodule
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -339,9 +340,10 @@ func (p *IterationEvents) prepareEvent(ctx context.Context, e modproto.Event, ge
 }
 
 type preparedEvent struct {
-	recipient *modproto.AgentView
-	complete  func() error
-	err       error
+	captureErr error
+	recipient  *modproto.AgentView
+	complete   func() error
+	err        error
 }
 
 // applyEvent prepares e before the lock, then applies it under the lock:
@@ -352,12 +354,16 @@ type preparedEvent struct {
 func (p *IterationEvents) applyEvent(ctx context.Context, e modproto.Event) error {
 	for {
 		generation := p.generation.Load()
+		var prepared preparedEvent
 		eventCtx, err := p.goals.captureOwner(ctx)
 		if err != nil {
-			return err
-		}
-		var prepared preparedEvent
-		if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
+			if e.Type != modproto.EventIterationFinished || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			// A finish still needs a sequenced close, accounting and dispatch.
+			// Leave the recipient and Goal work unset until capture succeeds.
+			prepared.captureErr, eventCtx = err, ctx
+		} else if e.Type == modproto.EventIterationFinished && p.PrepareEnd != nil {
 			prepared.recipient, prepared.complete, prepared.err = p.PrepareEnd(eventCtx, e)
 		} else {
 			prepared.complete, prepared.err = p.prepareEvent(eventCtx, e, generation)
@@ -390,15 +396,18 @@ func (p *IterationEvents) applyPreparedLocked(ctx context.Context, e modproto.Ev
 	case modproto.EventIterationFinished:
 		end, ok := iterationEnd(e)
 		if !ok {
+			if prepared.captureErr != nil {
+				return prepared.captureErr
+			}
 			p.logger().Warn("skip an iteration event of unknown shape", "seq", e.Seq, "type", e.Type, "agent", e.Agent)
 			break
 		}
 		end.Recipient = prepared.recipient
-		if err := p.recordEnd(ctx, end); err != nil {
+		if err := p.recordEnd(ctx, end); err != nil || prepared.captureErr != nil {
 			if p.goals != nil && p.goals.private && p.Completed != nil {
 				p.Completed(end.Agent, end.IterationID)
 			}
-			return err
+			return errors.Join(prepared.captureErr, err)
 		}
 		p.logCompletionError(e, prepareErr, complete)
 	case modproto.EventAgentChanged:

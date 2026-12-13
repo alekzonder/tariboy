@@ -23,6 +23,15 @@ func ownerFixture(t *testing.T) (*GoalStore, modproto.AgentView) {
 	return s, v
 }
 
+var replacementKeys = []string{"absent", "", "T-new"}
+
+func replacementDelivery(key string) string {
+	if key == "T-new" {
+		return modkit.FormatTime(goalNow.Add(-time.Hour))
+	}
+	return ""
+}
+
 // Model the commit of a same-name replacement while an operation is delayed.
 func replaceDuringGoal(t *testing.T, s *GoalStore, id, key string) {
 	t.Helper()
@@ -45,7 +54,7 @@ func replaceDuringGoal(t *testing.T, s *GoalStore, id, key string) {
 		t.Fatal(err)
 	}
 	if key != "absent" {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO task_agent_goals VALUES ('worker',?,'')", key); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO task_agent_goals VALUES ('worker',?,?)", key, replacementDelivery(key)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +66,7 @@ func replaceDuringGoal(t *testing.T, s *GoalStore, id, key string) {
 func checkReplacementGoal(t *testing.T, s *GoalStore, key string) {
 	t.Helper()
 	state, found, err := readGoalState(t.Context(), s.read, modproto.AgentView{Name: "worker"})
-	if err != nil || found != (key != "absent") || found && (state.CurrentTaskKey != key || state.LastDeliveryAt != "") {
+	if err != nil || found != (key != "absent") || found && (state.CurrentTaskKey != key || state.LastDeliveryAt != replacementDelivery(key)) {
 		t.Fatalf("replacement %q changed to %+v found=%v err=%v", key, state, found, err)
 	}
 }
@@ -104,25 +113,27 @@ func TestGoalOwnerDelayedWrite(t *testing.T) {
 
 func TestGoalOwnerProjection(t *testing.T) {
 	t.Parallel()
-	for _, all := range []bool{false, true} {
-		for _, id := range []string{oldGoalID, newGoalID} {
-			s, v := ownerFixture(t)
-			core := newProjectionCore()
-			core.views[v.Name], core.list = v, []modproto.AgentView{v}
-			w := ProjectionWorker{Store: s, Agents: core, Project: core.Project, BeforeSync: func(context.Context) error {
-				replaceDuringGoal(t, s, id, "absent")
-				return nil
-			}}
-			var err error
-			if all {
-				err = w.SyncAll(t.Context())
-			} else {
-				err = w.Sync(t.Context(), v.Name)
+	for _, key := range replacementKeys {
+		for _, all := range []bool{false, true} {
+			for _, id := range []string{oldGoalID, newGoalID} {
+				s, v := ownerFixture(t)
+				core := newProjectionCore()
+				core.views[v.Name], core.list = v, []modproto.AgentView{v}
+				w := ProjectionWorker{Store: s, Agents: core, Project: core.Project, BeforeSync: func(context.Context) error {
+					replaceDuringGoal(t, s, id, key)
+					return nil
+				}}
+				var err error
+				if all {
+					err = w.SyncAll(t.Context())
+				} else {
+					err = w.Sync(t.Context(), v.Name)
+				}
+				if err == nil || core.writes != 0 {
+					t.Errorf("all=%v id=%s writes=%d err=%v", all, id, core.writes, err)
+				}
+				checkReplacementGoal(t, s, key)
 			}
-			if err == nil || core.writes != 0 {
-				t.Errorf("all=%v id=%s writes=%d err=%v", all, id, core.writes, err)
-			}
-			checkReplacementGoal(t, s, "absent")
 		}
 	}
 }
@@ -147,31 +158,33 @@ func (m *ownerRoom) SendMail(_ context.Context, req modproto.MailSendRequest) (m
 
 func TestGoalOwnerAfterSend(t *testing.T) {
 	t.Parallel()
-	for _, retry := range []bool{true, false} {
-		s, v := ownerFixture(t)
-		c := configProjection{views: map[string]modproto.AgentView{v.Name: v}}
-		room := &ownerRoom{}
-		r := NewReconciler(ReconcilerConfig{Agents: c, GoalStore: s, Mail: room, Clock: func() time.Time { return goalNow }})
-		repair := &ProjectionWorker{}
-		s.SetProjectionSink(repair)
-		audited, sent := false, false
-		r.auditRedelivery = func(context.Context, string, modproto.RedeliveryAuditRequest) error { audited = true; return nil }
-		id := newGoalID
-		if retry {
-			id = oldGoalID
+	for _, key := range replacementKeys {
+		for _, retry := range []bool{true, false} {
+			s, v := ownerFixture(t)
+			c := configProjection{views: map[string]modproto.AgentView{v.Name: v}}
+			room := &ownerRoom{}
+			r := NewReconciler(ReconcilerConfig{Agents: c, GoalStore: s, Mail: room, Clock: func() time.Time { return goalNow }})
+			repair := &ProjectionWorker{}
+			s.SetProjectionSink(repair)
+			audited, sent := false, false
+			r.auditRedelivery = func(context.Context, string, modproto.RedeliveryAuditRequest) error { audited = true; return nil }
+			id := newGoalID
+			if retry {
+				id = oldGoalID
+			}
+			room.sent = func() { sent = true; replaceDuringGoal(t, s, id, key) }
+			work, err := r.Prepare(t.Context(), v.Name, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retry {
+				work.recent = []modproto.IterationView{{ID: "failed", Status: "timeout", EndedAt: modkit.FormatTime(goalNow.Add(-time.Hour))}}
+			}
+			if err := r.Complete(t.Context(), work); err == nil || !sent || audited || repair.pending[v.Name] != 1 {
+				t.Errorf("retry=%v sent=%v audit=%v repairs=%v err=%v", retry, sent, audited, repair.pending, err)
+			}
+			checkReplacementGoal(t, s, key)
 		}
-		room.sent = func() { sent = true; replaceDuringGoal(t, s, id, "") }
-		work, err := r.Prepare(t.Context(), v.Name, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if retry {
-			work.recent = []modproto.IterationView{{ID: "failed", Status: "timeout", EndedAt: modkit.FormatTime(goalNow.Add(-time.Hour))}}
-		}
-		if err := r.Complete(t.Context(), work); err == nil || !sent || audited || repair.pending[v.Name] != 1 {
-			t.Errorf("retry=%v sent=%v audit=%v repairs=%v err=%v", retry, sent, audited, repair.pending, err)
-		}
-		checkReplacementGoal(t, s, "")
 	}
 }
 
@@ -208,35 +221,39 @@ func TestGoalOwnerReadOnly(t *testing.T) {
 
 func TestGoalOwnerAfterPreload(t *testing.T) {
 	t.Parallel()
-	s, v := ownerFixture(t)
-	c := configProjection{views: map[string]modproto.AgentView{v.Name: v}}
-	r := NewReconciler(ReconcilerConfig{Agents: c, GoalStore: s, Clock: func() time.Time { return goalNow }})
-	work, err := r.Prepare(t.Context(), v.Name, "")
-	if err != nil {
-		t.Fatal(err)
+	for _, key := range replacementKeys {
+		s, v := ownerFixture(t)
+		c := configProjection{views: map[string]modproto.AgentView{v.Name: v}}
+		r := NewReconciler(ReconcilerConfig{Agents: c, GoalStore: s, Clock: func() time.Time { return goalNow }})
+		work, err := r.Prepare(t.Context(), v.Name, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		replaceDuringGoal(t, s, v.Incarnation, key)
+		if err := r.Complete(t.Context(), work); err == nil {
+			t.Fatal("completed superseded work")
+		}
+		checkReplacementGoal(t, s, key)
 	}
-	replaceDuringGoal(t, s, v.Incarnation, "absent")
-	if err := r.Complete(t.Context(), work); err == nil {
-		t.Fatal("completed superseded work")
-	}
-	checkReplacementGoal(t, s, "absent")
 }
 
 func TestGoalOwnerLateResponse(t *testing.T) {
 	t.Parallel()
-	s, v := ownerFixture(t)
-	replace := func() { replaceDuringGoal(t, s, v.Incarnation, "absent") }
-	if allowed, err := s.GoalDeliveryAllowed(t.Context(), &ownerRoom{read: replace}, v, goalNow); allowed || err == nil {
-		t.Errorf("late letters allowed=%v err=%v", allowed, err)
+	for _, key := range replacementKeys {
+		s, v := ownerFixture(t)
+		replace := func() { replaceDuringGoal(t, s, v.Incarnation, key) }
+		if allowed, err := s.GoalDeliveryAllowed(t.Context(), &ownerRoom{read: replace}, v, goalNow); allowed || err == nil {
+			t.Errorf("late letters allowed=%v err=%v", allowed, err)
+		}
+		core := newProjectionCore()
+		core.views[v.Name] = v
+		w := ProjectionWorker{Store: s, Agents: core, Project: func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
+			replace()
+			return v, nil
+		}}
+		if err := w.Sync(t.Context(), v.Name); err == nil {
+			t.Error("late projection completed")
+		}
+		checkReplacementGoal(t, s, key)
 	}
-	core := newProjectionCore()
-	core.views[v.Name] = v
-	w := ProjectionWorker{Store: s, Agents: core, Project: func(context.Context, string, string, modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
-		replace()
-		return v, nil
-	}}
-	if err := w.Sync(t.Context(), v.Name); err == nil {
-		t.Error("late projection completed")
-	}
-	checkReplacementGoal(t, s, "absent")
 }
