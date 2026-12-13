@@ -167,6 +167,21 @@ migration `0091` lack the [projection guard](/docs/architecture/modules#routes)
 against agent replacement. After Tasks moves to its own database, downgrade
 is unsupported.
 
+In the [private Tasks tests](/docs/architecture/modules#private-goal-recovery),
+`tasks.db` stores each agent's name, incarnation, event boundary and last
+applied Goal configuration revision in `goal_owners`. A pending wake also
+records the latest applicable finish sequence and iteration ID there.
+The optional `task_agent_goals` row holds the selected key and delivery
+time. An empty local key wins. Only a verified owner with no local row
+can use the projected pair from the core.
+
+A change of ownership advances the singleton `goal_owner_epoch` generation.
+Replacement drops the superseded pair and pending wake. The owner check
+keeps both for stopped agents. Operations capture the generation before
+remote reads and check it with the owner in the local transaction.
+Workflow assignment also rechecks the effective Goal and pool membership
+before writing a holder. Embedded Tasks still uses the shared database.
+
 ## Agent-owned tables
 
 The tables whose rows belong to one agent are listed once, in

@@ -366,8 +366,9 @@ does not record the end and does not wake the Goal reconciler.
    the restart (step 5).
 5. **Delivery at least once.** The reader saves its cursor after each event,
    and the event is in `tariboyd.db`, so an end survives a daemon restart: the
-   next reader applies every event after the saved cursor. An event whose
-   save failed is applied again. The status visit keeps the id of the
+   next reader applies every event after the saved cursor. A running reader
+   retries a pending save before draining more events. A restart before
+   that save succeeds can replay the event. The status visit keeps the id of the
    iteration it counted last (`idle_last_iteration`), so the same end
    recorded twice counts one idle iteration and pauses nothing more.
 6. **An expired cursor.** When the nightly maintenance has deleted events
@@ -377,6 +378,23 @@ does not record the end and does not wake the Goal reconciler.
    the deleted part are lost; the stale notices they would have closed are
    closed by the next `mail.tidy`. A drain at an expired cursor fails and is
    logged; it does not resync.
+
+The [private Tasks fixture](/docs/architecture/modules#private-goal-recovery)
+uses one application lock and one cursor for background reads and drains.
+After a confirmed retention gap it commits the reconciled owners and
+`first_seq - 1` together. A cursor ahead of the log blocks service.
+Rewinding it could count earlier iterations again. The reader never
+reconstructs missing finishes. Each retained Goal toggle commits its
+revision and selection together, so replay after a failed cursor save
+preserves a later manual choice.
+
+During recovery an end still counts and wakes dispatch. For a current
+recipient the reader saves the iteration ID and sequence after recording
+the end and before dispatch and cursor save, even when a history read
+failed. An unverified identity or a failed local write holds progress.
+A confirmed obsolete finish skips Goal work. The caller's timeout ends
+its wait. Shutdown cancels and joins outstanding drains, including
+preloads, recovery and adoption waits, before the database closes.
 
 The sequence records when the core wrote the event. If a worker finishes
 after a restore recreates a running iteration with the same ID, its event
