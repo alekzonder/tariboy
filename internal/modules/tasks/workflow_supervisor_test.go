@@ -1142,6 +1142,44 @@ func TestSupervisorSpacesTheWatchesOfOneWorkflow(t *testing.T) {
 	}
 }
 
+func TestSupervisorUsesOneWatchSpacingCutoffPerPass(t *testing.T) {
+	t.Parallel()
+	last := time.Unix(100, 0)
+	due := last.Add(time.Hour)
+	// With a fresh clock read per watch, only the second would be due.
+	now := due.Add(-2 * time.Nanosecond)
+	w := &worker{
+		clock: func() time.Time {
+			at := now
+			now = now.Add(time.Nanosecond)
+			return at
+		},
+		parallel:     3,
+		preparing:    make(map[preparationKey]*preparation),
+		eligibleAt:   make(map[preparationKey]time.Time),
+		watchStarted: map[string]time.Time{"demo": last},
+	}
+	defer w.wg.Wait()
+	watch := func(task string) candidate {
+		return candidate{
+			key:          preparationKey{kind: tasks.RunKindWatch, task: task, workflow: "demo"},
+			watchSpacing: time.Hour,
+			prepare:      func(context.Context) claim { return nil },
+		}
+	}
+	first, second := watch("DEV-2"), watch("DEV-3")
+	jobs := []candidate{first, second}
+	w.schedule(t.Context(), jobs)
+	for key := range w.preparing {
+		t.Fatalf("prepared %s in a pass that began before the spacing elapsed", key.task)
+	}
+	now = due
+	w.schedule(t.Context(), jobs)
+	if len(w.preparing) != 1 || w.preparing[first.key] == nil {
+		t.Fatalf("preparing %v at the spacing deadline, want only the first watch", w.preparing)
+	}
+}
+
 func TestSupervisorNeverOverlapsWatchesOfOneWorkflow(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, spacedWatch(1, "DEV-1", "scripts/sleep.sh", time.Millisecond),

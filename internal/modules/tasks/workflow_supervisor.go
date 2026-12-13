@@ -231,7 +231,7 @@ func (w *worker) preparingScripts() bool {
 	return false
 }
 
-func (w *worker) busy(job candidate) bool {
+func (w *worker) busy(job candidate, now time.Time) bool {
 	if job.key.kind == tasks.RunKindSource {
 		return w.sourceBusy(job.key.source)
 	}
@@ -250,7 +250,7 @@ func (w *worker) busy(job candidate) bool {
 		}
 	}
 	last, ok := w.watchStarted[job.key.workflow]
-	return job.key.kind == tasks.RunKindWatch && ok && w.clock().Sub(last) < job.watchSpacing
+	return job.key.kind == tasks.RunKindWatch && ok && now.Sub(last) < job.watchSpacing
 }
 
 func (w *worker) scriptClaim(ctx context.Context, job tasks.RunJob) claim {
