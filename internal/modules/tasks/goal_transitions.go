@@ -45,11 +45,6 @@ func (r *Reconciler) prepareTransition(ctx context.Context, e modproto.Event) (f
 }
 
 func (r *Reconciler) completeTransition(ctx context.Context, work goalWork, change modproto.AgentConfigChanged) error {
-	if r.store.readiness == nil {
-		if err := r.waitAdopted(ctx); err != nil {
-			return err
-		}
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	goal, err := r.store.transition(ctx, work.view, change, r.clock().UTC())

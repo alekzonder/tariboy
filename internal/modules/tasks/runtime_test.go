@@ -36,9 +36,8 @@ func runtimeTestConfig(t *testing.T, st *store.Store) RuntimeConfig {
 	return RuntimeConfig{
 		DB: st.DB, Read: st.Reader(),
 		BaseDir: t.TempDir(), WorkflowsDir: t.TempDir(),
-		Version: "test", CustomerLogin: tasks.DefaultCustomerLogin, LegacyPrincipal: "user:legacy",
-		Log:               slog.New(slog.DiscardHandler),
-		PendingPrincipals: func(int64) (map[string]bool, error) { return nil, nil },
+		Version: "test", CustomerLogin: tasks.DefaultCustomerLogin,
+		Log: slog.New(slog.DiscardHandler),
 	}
 }
 
@@ -227,28 +226,11 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	ctx := t.Context()
 	st := storetest.Open(t)
 	cfg := runtimeTestConfig(t, st)
-	checked := false
-	cfg.PendingPrincipals = func(cursor int64) (map[string]bool, error) {
-		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		conn, err := st.DB.Conn(bounded)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := conn.Close(); err != nil {
-			t.Fatal(err)
-		}
-		checked = true
-		return nil, nil
-	}
 	drains := 0
 	cfg.Hooks.BeforeDrain = func(context.Context) error { drains++; return modkit.ErrCoreNotReady }
 	r, err := NewRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if checked {
-		t.Fatal("checked waits before binding the core")
 	}
 	if _, err := r.service.GetQueue(ctx, tasks.CustomerActor(cfg.CustomerLogin), "TASK"); err != nil {
 		t.Fatal(err)
@@ -271,20 +253,14 @@ func TestRuntimeBuildAndBind(t *testing.T) {
 	if m.cfg.WorkflowImages == nil || p.Workflow != m.cfg.WorkflowImages {
 		t.Fatal("preparer and module must share workflow images")
 	}
-	if adopted := r.customerEvents.Adopted(); r.publisher.adopted != adopted || r.goal.adopted != adopted {
-		t.Fatal("publisher and Goal must share the customer adoption barrier")
-	}
-	if r.customerEvents.Core != nil || r.iterationEvents.Core != nil || m.workflowCore != nil || g.Agents != nil || g.Focus != nil {
+	if r.iterationEvents.Core != nil || m.workflowCore != nil || g.Agents != nil || g.Focus != nil {
 		t.Fatal("client already bound")
 	}
 	mailSvc := mail.New(st, time.Now, storedir.New(st, cfg.CustomerLogin))
 	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity()).(*modkit.Client)
 	r.Bind(ctx, ctx, core)
-	if !checked {
-		t.Fatal("pending principals were not checked at binding")
-	}
 	if got, err := r.mailroom.get(); err != nil || got != core ||
-		r.customerEvents.Core != core || r.iterationEvents.Core != core ||
+		r.iterationEvents.Core != core ||
 		g.Agents != core || g.Focus == nil || m.workflowCore != core {
 		t.Fatal("core client was not shared")
 	}
@@ -365,24 +341,17 @@ func cancelRuntimeWorkers(t *testing.T, r *Runtime, ready <-chan struct{}) {
 		t.Error("workers did not reach the expected startup point")
 	}
 	cancel()
-	waitRuntimeWorkers(t, r, &wg)
+	waitRuntimeWorkers(t, &wg)
 }
 
-func waitRuntimeWorkers(t *testing.T, r *Runtime, wg *sync.WaitGroup) {
+func waitRuntimeWorkers(t *testing.T, wg *sync.WaitGroup) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Error("workers did not stop after cancellation")
-		// Release a stuck Goal completion before tearing down the store.
-		r.customerEvents.closeAdopted()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			t.Fatal("workers still running after releasing adoption")
-		}
+		t.Fatal("workers did not stop after cancellation")
 	}
 }
 
@@ -394,20 +363,21 @@ func TestRuntimeWorkersUnbound(t *testing.T) {
 	cancelRuntimeWorkers(t, openTestRuntime(t, cfg), diagnostic)
 }
 
-func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
+func TestRuntimeWorkersCancelDuringRegistration(t *testing.T) {
 	t.Parallel()
-	cfg := runtimeTestConfig(t, storetest.Open(t))
+	st := storetest.Open(t)
+	cfg := runtimeTestConfig(t, st)
 	var stops atomic.Int32
 	cfg.StopReason = func() string {
 		stops.Add(1)
 		return modproto.StopReasonHandoff
 	}
 	held := make(chan struct{})
-	started := make(chan string, 2)
-	cfg.Hooks.BeforeCustomerEvents = func(ctx context.Context) { close(held); <-ctx.Done() }
-	cfg.Hooks.BeforeTaskWorker = func(name string) { started <- name }
-	r := openTestRuntime(t, cfg)
-	r.Bind(t.Context(), t.Context(), unreachableRuntimeClient(t))
+	var first sync.Once
+	cfg.Hooks.BeforeLimitsSync = func(ctx context.Context) {
+		first.Do(func() { close(held); <-ctx.Done() })
+	}
+	r := boundWorkerRuntime(t, st, cfg)
 	cancelRuntimeWorkers(t, r, held)
 	if stops.Load() != 1 {
 		t.Fatalf("stop reason read %d times", stops.Load())
@@ -416,11 +386,9 @@ func TestRuntimeWorkersCancelDuringAdoption(t *testing.T) {
 		t.Fatal("lost the publisher's registration channel")
 	}
 	select {
-	case name := <-started:
-		t.Fatalf("%s started before adoption", name)
 	case <-r.QueueAddressesSynced():
-		t.Fatal("registered before adoption")
 	default:
+		t.Fatal("canceled registration did not finish")
 	}
 }
 
@@ -478,7 +446,7 @@ func boundWorkerRuntime(t *testing.T, st *store.Store, cfg RuntimeConfig) *Runti
 	return r
 }
 
-func disableWorkerGoal(t *testing.T, st *store.Store, r *Runtime) <-chan struct{} {
+func disableWorkerGoal(t *testing.T, st *store.Store, r *Runtime, hold bool) <-chan struct{} {
 	t.Helper()
 	agents := agent.NewStore(st)
 	a, err := agents.Get("worker")
@@ -498,6 +466,9 @@ func disableWorkerGoal(t *testing.T, st *store.Store, r *Runtime) <-chan struct{
 		}
 		return func() error {
 			close(entered)
+			if hold {
+				<-ctx.Done()
+			}
 			return complete()
 		}, nil
 	}
@@ -508,32 +479,17 @@ func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
-	entered := disableWorkerGoal(t, st, r)
+	entered := disableWorkerGoal(t, st, r, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	drain := r.module.cfg.Prepare.Drain
-	done := make(chan error, 1)
-	go func() { done <- drain(ctx) }()
-	failDrain := func(reason string) {
-		t.Helper()
-		r.customerEvents.closeAdopted()
-		select {
-		case err := <-done:
-			t.Fatalf("%s: %v", reason, err)
-		case <-time.After(3 * time.Second):
-			t.Fatalf("%s and did not stop after adoption", reason)
-		}
+	if err := drain(ctx); !errors.Is(err, modkit.ErrCoreNotReady) {
+		t.Fatalf("early drain = %v, want core not ready", err)
 	}
 	select {
 	case <-entered:
-		failDrain("early drain entered the application lock and waited for adoption")
-	case <-time.After(5 * time.Second):
-		failDrain("early drain timed out")
-	case err := <-done:
-		if !errors.Is(err, modkit.ErrCoreNotReady) {
-			r.customerEvents.closeAdopted()
-			t.Fatalf("early drain = %v, want core not ready", err)
-		}
+		t.Fatal("early drain entered the application lock")
+	default:
 	}
 	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor != 0 {
 		t.Fatalf("early cursor = %d, %v", cursor, err)
@@ -543,13 +499,13 @@ func TestRuntimePreparationDrainBeforeWorkers(t *testing.T) {
 	r.StartWorkers(ctx, wg.Go)
 	defer func() {
 		cancel()
-		waitRuntimeWorkers(t, r, &wg)
+		waitRuntimeWorkers(t, &wg)
 	}()
 	if err := drain(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor == 0 {
-		t.Fatalf("cursor after adoption = %d, %v", cursor, err)
+		t.Fatalf("cursor after worker startup = %d, %v", cursor, err)
 	}
 }
 
@@ -558,10 +514,9 @@ func TestRuntimeWorkersCancelProjectionDrainBeforeIterationRun(t *testing.T) {
 	st := storetest.Open(t)
 	cfg := runtimeTestConfig(t, st)
 	cfg.Hooks.BeforeIterationEvents = func(ctx context.Context) { <-ctx.Done() }
-	cfg.Hooks.BeforeCustomerEvents = cfg.Hooks.BeforeIterationEvents
 	r := boundWorkerRuntime(t, st, cfg)
 	// Only the projection drain can reach this completion before cancellation.
-	waiting := disableWorkerGoal(t, st, r)
+	waiting := disableWorkerGoal(t, st, r, true)
 	cancelRuntimeWorkers(t, r, waiting)
 	if cursor, err := r.service.EventCursor(iterationCursor); err != nil || cursor != 0 {
 		t.Fatalf("iteration cursor = %d, %v; want pending config event", cursor, err)
@@ -572,7 +527,6 @@ func TestPreparedIterationWakesWorkflowDispatcherAfterGoal(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	r := boundWorkerRuntime(t, st, runtimeTestConfig(t, st))
-	r.customerEvents.closeAdopted()
 	// Ignore a wake from seeding the default queue.
 	select {
 	case <-r.dispatch.C():
@@ -671,7 +625,6 @@ func TestGoalConfigDisableFailureReenableProjectsNewGoal(t *testing.T) {
 	core := moduleapitest.NewCore(t, st, mailSvc, moduleapitest.TasksIdentity())
 	r.Bind(ctx, ctx, core.(*modkit.Client))
 	r.iterationEvents.setLifetime(ctx)
-	r.customerEvents.closeAdopted()
 	rec := r.goal
 	rec.clock = clock
 	worker := r.goalProjection
@@ -892,7 +845,7 @@ esac
 	r.StartWorkers(ctx, wg.Go)
 	defer func() {
 		cancel()
-		waitRuntimeWorkers(t, r, &wg)
+		waitRuntimeWorkers(t, &wg)
 	}()
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		var n int

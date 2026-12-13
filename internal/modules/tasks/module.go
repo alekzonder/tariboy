@@ -255,7 +255,7 @@ func manifest(version string) modproto.Manifest {
 			modproto.PermAuditRedelivery,
 		},
 		AgentFields:  []string{modproto.AgentFieldCurrentGoalTaskKey},
-		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged, modproto.EventCustomerRenamed},
+		Events:       []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged},
 		Capabilities: []string{capability, goalCapability},
 		Mail: modproto.MailV2{
 			Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},

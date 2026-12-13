@@ -94,7 +94,6 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 		}
 	}), token)
 	r.Bind(t.Context(), t.Context(), core)
-	r.customerEvents.closeAdopted()
 	// A Goal configuration completion would hold this cursor on any returned error.
 	event := modproto.Event{Type: modproto.EventAgentConfigChanged, Seq: 1, Agent: "worker", Data: map[string]any{"field": "goal_enabled", "enabled": true, "goal_config_revision": 1}}
 	if mode == "normal" {

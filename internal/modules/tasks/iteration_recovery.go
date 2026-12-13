@@ -133,9 +133,6 @@ func (p *IterationEvents) catchUp(ctx context.Context, pos iterationPosition) (e
 			var empty bool
 			empty, err = p.readPage(ctx, &pos, 0)
 			if empty {
-				if err == nil && p.recovery.onReady != nil {
-					return p.recovery.goal.waitAdopted(ctx)
-				}
 				return err
 			}
 		}
