@@ -105,10 +105,6 @@ func TestDatabaseSchema(t *testing.T) {
 			checkSchemaRows(t, db.reader, "SELECT json_array(singleton,generation) FROM goal_owner_epoch", "[1,0]")
 			continue
 		}
-		if table == "task_legacy_keys_migrated" {
-			checkSchemaRows(t, db.reader, "SELECT id FROM task_legacy_keys_migrated", "1")
-			continue
-		}
 		checkSchemaRows(t, db.reader, "SELECT count(*) FROM "+table, "0")
 	}
 }
