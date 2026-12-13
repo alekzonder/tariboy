@@ -40,7 +40,7 @@ func (h *rehearsal) populate() RuntimeConfig {
 		t.Fatal(err)
 	}
 	h.seed(`
-	INSERT INTO agents(name,image_ref) VALUES ('worker','bare');
+	INSERT INTO agents(name,image_ref,enabled) VALUES ('worker','bare',0);
 	INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('FIX','Fixture','then','now'),('TASK','Existing','then','now');
 	INSERT INTO task_workflow_versions VALUES (1,'archived',1,'{}','published','then','now','then');
 	INSERT INTO task_legacy_keys_migrated VALUES (1,'already migrated');

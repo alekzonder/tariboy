@@ -27,7 +27,13 @@ type recoveryCore struct {
 
 func newRecoveryCore(t *testing.T) *recoveryCore {
 	dir := privateDatabaseDir(t)
+	holdRehearsalLock(t, dir)
 	return &recoveryCore{t: t, dir: dir, db: openTestDatabase(t, dir), done: make(map[string]bool)}
+}
+
+func (c *recoveryCore) verifyPair(ctx context.Context) error {
+	c.checkConnections(ctx)
+	return nil
 }
 
 func (c *recoveryCore) reopen() {
@@ -48,6 +54,11 @@ func (c *recoveryCore) checkConnections(ctx context.Context) {
 	if ctx.Err() != nil || c.db.writer.Stats().InUse != 0 || c.db.reader.Stats().InUse != 0 {
 		c.t.Fatal("core call after cancellation or with an open connection")
 	}
+}
+
+func (c *recoveryCore) Agents(ctx context.Context) ([]modproto.AgentView, error) {
+	c.checkConnections(ctx)
+	return []modproto.AgentView{}, nil
 }
 
 func (c *recoveryCore) Handover(ctx context.Context, table string, after int64, limit int) (modproto.HandoverResponse, error) {
@@ -94,7 +105,7 @@ func (c *recoveryCore) HandoverDone(ctx context.Context, table string) error {
 
 func (c *recoveryCore) resume() {
 	c.t.Helper()
-	if err := c.db.resumeHandover(c.t.Context(), c, 4); err != nil {
+	if err := c.db.resumeHandover(c.t.Context(), c, 4, c.verifyPair); err != nil {
 		c.t.Fatal(err)
 	}
 	checkSchemaRows(c.t, c.db.reader, "SELECT table_name FROM handover_tables WHERE confirmed=1 ORDER BY rowid", handoverTables...)
@@ -102,7 +113,7 @@ func (c *recoveryCore) resume() {
 
 func (c *recoveryCore) reject() {
 	c.t.Helper()
-	err := c.db.resumeHandover(c.t.Context(), c, 4)
+	err := c.db.resumeHandover(c.t.Context(), c, 4, c.verifyPair)
 	if err == nil || strings.Contains(err.Error(), "private") || len(c.posts) != 0 {
 		c.t.Fatalf("unsafe startup: err=%v, confirmations=%v", err, c.posts)
 	}
@@ -111,7 +122,7 @@ func (c *recoveryCore) reject() {
 func TestHandoverRecoveryAfterEveryTable(t *testing.T) {
 	t.Parallel()
 	c := newRecoveryCore(t)
-	if err := c.db.importHandover(t.Context(), modkit.Env{}, 4); err == nil {
+	if err := c.db.importHandover(t.Context(), modkit.Env{}, 4, c.verifyPair); err == nil {
 		t.Fatal("missing SDK client accepted")
 	}
 	// Each run imports one more table and finds a conflicting core
@@ -252,7 +263,7 @@ func TestHandoverRecoveryRemoteHistory(t *testing.T) {
 		}
 		return nil
 	}
-	if err := c.db.resumeHandover(t.Context(), c, 4); err == nil || strings.Contains(err.Error(), "private") {
+	if err := c.db.resumeHandover(t.Context(), c, 4, c.verifyPair); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatalf("partial confirmation: %v", err)
 	}
 	c.reopen()
@@ -293,7 +304,7 @@ func TestHandoverRecoveryAmbiguousPost(t *testing.T) {
 				}
 				return nil
 			}
-			err := c.db.resumeHandover(ctx, c, 4)
+			err := c.db.resumeHandover(ctx, c, 4, c.verifyPair)
 			if err == nil || strings.Contains(err.Error(), "private") || !slices.Equal(c.posts, handoverTables[:4]) {
 				t.Fatalf("ambiguous response: err=%v posts=%v", err, c.posts)
 			}
@@ -329,7 +340,7 @@ func TestHandoverRecoveryProbeCounter(t *testing.T) {
 	t.Parallel()
 	c := newRecoveryCore(t)
 	c.post = func(string) error { return errors.New("stop after local ready") }
-	if err := c.db.resumeHandover(t.Context(), c, 4); err == nil {
+	if err := c.db.resumeHandover(t.Context(), c, 4, c.verifyPair); err == nil {
 		t.Fatal("ignored failed POST")
 	}
 	const large = 9007199254740993
@@ -348,7 +359,7 @@ func TestHandoverRecoveryProbeCounter(t *testing.T) {
 	} {
 		c.reopen()
 		core := invalidProbe{c, tc.table, tc.page}
-		if err := c.db.resumeHandover(t.Context(), core, 4); err == nil || len(c.posts) != 0 {
+		if err := c.db.resumeHandover(t.Context(), core, 4, c.verifyPair); err == nil || len(c.posts) != 0 {
 			t.Fatalf("%s: accepted invalid probe for %s, sent %d confirmations", tc.name, tc.table, len(c.posts))
 		}
 		if len(c.probes) == 0 || c.probes[len(c.probes)-1] != tc.table {
@@ -361,7 +372,7 @@ func TestHandoverRecoveryProbeErrors(t *testing.T) {
 	t.Parallel()
 	c := newRecoveryCore(t)
 	c.post = func(string) error { return errors.New("stop after local ready") }
-	if err := c.db.resumeHandover(t.Context(), c, 4); err == nil {
+	if err := c.db.resumeHandover(t.Context(), c, 4, c.verifyPair); err == nil {
 		t.Fatal("ignored failed POST")
 	}
 	c.reopen()
