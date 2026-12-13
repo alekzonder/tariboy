@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/backup"
 	"github.com/alekzonder/tariboy/internal/events"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -292,6 +294,9 @@ func TestRestoreBusyReservation(t *testing.T) {
 	if _, err := m.Exec("smoke", ""); err == nil {
 		t.Error("Exec queued on a reserved name")
 	}
+	if err := m.Kill("smoke"); err == nil || !strings.Contains(err.Error(), "being restored") {
+		t.Errorf("Kill on a reserved name = %v", err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	waiting := make(chan error, 1)
 	go func() {
@@ -360,5 +365,93 @@ func TestRestoreDuringRestart(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("restart blocked")
+	}
+}
+
+func TestRestoreBusyReprovision(t *testing.T) {
+	t.Parallel()
+	m, as, dir, s := newManager(t, &fakeRunner{})
+	t.Cleanup(m.Shutdown)
+	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildBasic2(t, m.cfg.ImgStore)
+	guard, err := m.BeginRestore(t.Context(), name)
+	if err != nil || guard.Busy != nil {
+		t.Fatalf("reserve: %v %v", err, guard.Busy)
+	}
+	defer guard.Release()
+	// Model the import phase after commit and file unpack, before release.
+	guard.Committed()
+	before := persistedAgent(t, as, name)
+	for _, sub := range []string{"image", "bin"} {
+		mustWrite(t, filepath.Join(dir, name, sub, "marker"), "restored")
+	}
+	if err := m.Reprovision(name, "basic2:latest"); err == nil || !strings.Contains(err.Error(), "being restored") {
+		t.Errorf("Reprovision during restore = %v", err)
+	}
+	if got := persistedAgent(t, as, name); !reflect.DeepEqual(got, before) {
+		t.Errorf("refusal changed settings: image=%s enabled=%t", got.ImageRef, got.Enabled)
+	}
+	for _, sub := range []string{"image", "bin"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name, sub, "marker")); err != nil || string(got) != "restored" {
+			t.Errorf("refusal changed %s: %q, %v", sub, got, err)
+		}
+	}
+	if got := changedReasons(t, s, name); len(got) != 0 {
+		t.Errorf("refusal wrote agent.changed: %v", got)
+	}
+}
+
+func TestRestoreDuringKillDial(t *testing.T) {
+	t.Parallel()
+	r := &killBlockingRunner{started: make(chan string, 1), returnAfterCancel: &Outcome{Status: "done", DoneFlag: true}}
+	m, as, _, s := newManager(t, r)
+	t.Cleanup(m.Shutdown)
+	pause, resume, dialing := restoreBarrier(t)
+	m.cfg.ConnectShim = func(sock string) (*shim.Client, error) {
+		pause()
+		return shim.Connect(sock)
+	}
+	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := restoreSmoke(t, m, s)
+	if _, err := m.Exec(name, ""); err != nil {
+		t.Fatal(err)
+	}
+	id := awaitCurrentIteration(t, m, name)
+	rt := m.runtimes.runtime(name)
+	killed := make(chan error, 1)
+	go func() { killed <- m.Kill(name) }()
+	awaitRestoreBarrier(t, dialing)
+	// Let the original iteration finish and release its own use. Only the
+	// pending connection can now keep a replacement off the same socket.
+	rt.cancel()
+	finished := make(chan struct{})
+	go func() { m.wg.Wait(); close(finished) }()
+	awaitRestoreBarrier(t, finished)
+	if it, err := as.GetIteration(name, id); err != nil || it.Status != "done" {
+		t.Fatalf("original iteration = %+v, %v", it, err)
+	}
+	if err := restore(); err == nil || !strings.Contains(err.Error(), "retry") {
+		t.Errorf("restore during Kill dial = %v", err)
+	}
+	resume()
+	select {
+	case err := <-killed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kill blocked after dial")
+	}
+	if err := restore(); err != nil {
+		t.Fatalf("restore after Kill: %v", err)
+	}
+	if got := persistedAgent(t, as, name).ModuleView().Incarnation; got == rt.engine.incarnation {
+		t.Fatal("restore did not replace the agent")
 	}
 }
