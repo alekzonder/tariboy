@@ -8,8 +8,7 @@ sidebar:
 
 `tariboyd` without any module is the **core**. A **module** is a separate
 process that the core starts, supervises, and talks to over HTTP on Unix
-sockets; an [embedded module](#embedded-modules) is the one exception, served
-inside the daemon process over the same socket protocol. A module can add
+sockets. A module can add
 operator commands, operator routes, agent tool routes and agent programs, and
 it can keep its own database. It reaches the core only through the documented
 [module API](#module-api).
@@ -23,9 +22,8 @@ operator runs modules.
 
 | Term | Meaning |
 | --- | --- |
-| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Native Tasks, workflows, assessments, Stores, backup and maintenance, and the module host itself. |
-| Core module | A module developed and released with Tariboy. Apart from an embedded module, its executable ships beside `tariboyd`, the daemon installs it at start, and it is enabled by default; it is still a separate process, and a core-only daemon runs without it. Agent scripts are the core module `scripts`. |
-| Embedded module | A core module that the daemon serves inside its own process, on a real module socket and with a real module token, but without an executable. The task routes are the embedded module `tasks`. See [Embedded modules](#embedded-modules). |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, assessments, Stores, backup and maintenance, and the module host itself. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. A core-only daemon runs without either. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
@@ -52,7 +50,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Module processes use the daemon socket. Embedded Tasks gets a
+  start. Most modules use the daemon socket. Tasks gets a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -166,7 +164,7 @@ shortened.
 | Field | Meaning and rules |
 | --- | --- |
 | `name` | Plugin name, `^[a-z0-9][a-z0-9_-]*$`. |
-| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`, and `embedded`, the working directory of an [embedded module](#embedded-modules) of the same name). |
+| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`, and `embedded`). |
 | `protocol_version` | `2`. A protocol 1 manifest that has any protocol 2 field is rejected. |
 | `exec` | Executable file relative to the version directory. An absolute path or a path that leaves the directory is rejected; at start the resolved path, after symlinks, must stay inside the directory. |
 | `description` | Optional text. |
@@ -218,13 +216,11 @@ letter's `data` (`<name>` matches `^[a-z][a-z0-9_]*$`). Any other `{...}`
 is a validation error. A `{data.<name>}` that is absent or not a string
 renders empty in a refusal; a prompt hint with an empty value is left out.
 The core keeps the rules of the enabled modules in memory and rebuilds them
-when the set of modules changes; an embedded module's rule wins over an
-installed module that declares the same kind.
+when the set of modules changes.
 
 A declared kind is the module's own to send, too. `mail/send` of the module
 API and `POST /api/plugin/mail` of a protocol 1 plugin refuse a letter whose
-`kind` an enabled installed module or an embedded module other than the
-sender declares, or that the core sends itself, with `403 forbidden`:
+`kind` another enabled module declares, or that the core sends itself, with `403 forbidden`:
 `module <name> may not send letters of kind <kind>: it belongs to <owner>`
 (`plugin <name> ...` for a protocol 1 plugin, `the core` for a core kind). A
 kind nobody declares and an empty kind pass, so a module whose manifest
@@ -271,12 +267,11 @@ Besides validation, every install, operator or bundled, checks:
 | Check | Answer |
 | --- | --- |
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
-| An ordinary disk install, including a bundled one, requests `audit.redelivery` or `agents.references` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
+| An install requests `audit.redelivery` or `agents.references` outside the host's verified Tasks launch path | `403 permission_denied` at the permission check |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
-| An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
-| A mail kind or an address scheme that another installed module or an embedded module already declares | `409 capability_conflict`, `module X declares mail kind "k", which plugin Y already declares` (the same for an address scheme) |
+| A mail kind or an address scheme that another installed module already declares | `409 capability_conflict`, `module X declares mail kind "k", which plugin Y already declares` (the same for an address scheme) |
 | `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
 
 Any other install failure, a validation error included, is
@@ -292,13 +287,13 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock`, the socket to listen on |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks uses `<runtime-dir>/modules/tasks.sock` to keep the socket path short |
 | `TARIBOY_PLUGIN_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The daemon's Unix socket, for the module API |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks uses the private listener |
 | `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
 
-The directory `<base-dir>/plugins/<name>/`, which holds the socket, the
+The directory `<base-dir>/plugins/<name>/`, which normally holds the socket, the
 version directories, `workdir/` and `logs/`, is created with mode `0700`.
 A module should listen only when that directory is not open to group or
 other, and should make its socket `0600`; `modkit` does both.
@@ -310,7 +305,8 @@ Readiness:
    The name must equal the installed name and the protocol must be `2`.
 2. The core calls `GET /health`. The first `2xx` answer makes the module
    `running`. The core then [activates](#activation) it and links its agent
-   programs.
+   programs. [Tasks](#supervised-tasks-startup) declares routes before
+   launch and answers 503 until its own recovery completes.
 3. The core calls `GET /health` every 5 seconds. Three failures in a row
    restart the module.
 
@@ -367,110 +363,12 @@ it is not restarted. Install does not run these checks, so
 state. A new version replaces the active one only when the new manifest is
 accepted; when it is refused, the module stops serving.
 
-## Embedded modules
+## The Tasks module
 
-An embedded module is a protocol 2 module whose handler runs inside the
-`tariboyd` process. It is the transitional form of a module that is still
-being moved out of the core: the module becomes a separate process later, and
-then the embedded form is removed. The one embedded module is `tasks`, Native
-Tasks, in `internal/modules/tasks`.
-
-Everything between the core and the module is real:
-
-| Item | Value |
-| --- | --- |
-| Manifest | Built from the module's code with `modkit` and validated as a core module's manifest, except that it has no `exec` |
-| Socket | `<runtime-dir>/modules/<name>.sock`, mode `0600`, in a directory with mode `0700` that the daemon creates (and tightens to `0700` if it is wider). It lives in the runtime directory, the socket directory, because the base directory may be too long for a socket path. The gateway reaches the module over it as it reaches a module process |
-| Working directory | `<base-dir>/plugins/<name>/embedded/`, mode `0700` |
-| Token | A module token with the manifest's permissions, minted when the daemon starts and revoked when it stops |
-| Activation | The same path as a module process: commands and groups in the registry, routes in the gateway, the same conflict checks |
-
-The socket is real because the task event stream, `GET /api/tasks/ws`, switches
-protocols, which needs a real connection. It also means that serialization,
-the identity headers and the gateway's time limits apply to the module's
-routes as they would to a module process.
-
-How it differs from a module process:
-
-- There is no executable, handshake, health check or restart. The daemon
-  serves the module after the operator API server exists and before the
-  operator listeners bind, so no request finds its routes missing. Failed
-  activation aborts daemon startup.
-- At daemon stop the steps run in this order: the operator API servers, the
-  access log, the AI proxy, the workers, the operations, the plugins and
-  module processes, the agent manager, which closes the agents' tools sockets,
-  then the embedded module, the private module API, the AI proxy listener,
-  telemetry, the store and the PID file. The module stops after all its
-  callers have closed and before the store closes. Stopping the module
-  withdraws its routes and revokes its token.
-- If the module's server ends on its own while the daemon runs, the daemon
-  logs the error `embedded module server stopped`, revokes the module's
-  token and marks it not running: `tariboy plugin ls` shows it as `stopped`.
-  Its routes stay in the gateway, so the operator task routes and an agent's
-  `/tools/tasks/` and `/tools/goal/set` calls answer
-  `503 module_unavailable` until the daemon is restarted. Because its token is revoked, the task workers' module API
-  calls are refused too: task notifications back off and retry, no new Goal
-  letter is sent, and letters to the task queues are accepted and wait for
-  delivery. The iteration events are not read either: the ends of iterations
-  wait in the event log, and the module applies them after the restart. The
-  task budgets stay registered as AI limits and the AI proxy
-  goes on refusing under them, but no budget change reaches the core and no
-  refused task is paused or blocked. It is not restarted on its own: restart
-  the daemon.
-- The module builds its own task service over the daemon's database pools.
-  Its `task_*` tables still live in `tariboyd.db`.
-  The task service and its workers send, read and close letters,
-  register the queue addresses and the task budgets, and read the AI
-  spending of the budgets and the AI usage of `tasks.activity` through the
-  module API with the module's token. Tasks uses the same client for agent
-  and group projections, both iteration histories and Goal updates guarded
-  by agent lifetime and configuration revision. It answers the core's pool
-  membership check from its own tables.
-- A stale socket file that a crashed daemon left at the module's socket path
-  is removed by the module's server once it holds the module lock
-  (`module.lock` in its working directory), never before: a daemon that
-  starts while another still drains does not unlink the other's live socket,
-  and fails on the lock instead. A leftover process of an operator
-  plugin with the module's name, on that plugin's own socket, is stopped under
-  the rules of [Leftover processes from an earlier
-  daemon](#leftover-processes-from-an-earlier-daemon).
-- It runs with `--modules=off` too, and in a core-only build: the task routes
-  are part of every daemon.
-- `tariboy plugin ls` lists it as `running` and enabled, with no types, and
-  `tariboy plugin inspect` shows it as a bundled protocol 2 module with no
-  `exec`.
-- Its lifecycle is the daemon's. Every `tariboy plugin` command that names
-  it answers `409 module_embedded`, `module tasks is part of the daemon in
-  this version`: `plugin disable`, `enable`, `restart`, `rm` with or without
-  `--force`, `logs`, `routes`, `action`, and `plugin install` of a package
-  with that name. `plugin ls` and `plugin inspect` answer normally.
-- Its name is reserved, and its capability counts as provided: an install that
-  declares the capability is `409 capability_conflict`, and a module that
-  requires it by name finds it installed.
-
-An operator plugin with the name of an embedded module, installed before the
-name was taken, is not started. The daemon logs one warning at start,
-`plugin not started: its name belongs to a module of the daemon in this
-version; reinstall the plugin under another name`, with the plugin's name.
-Its data and its package, its `workdir/` included, are not changed, and its
-operator commands are not routed. The daemon does create the embedded
-module's `embedded/` directory inside `<base-dir>/plugins/<name>/`, and the
-record still goes through the host's usual preparation at start, unless
-modules are off: the
-migration of a legacy package layout and the `disabled` marker. To keep using that plugin, install it again
-under another name.
-
-This is a current limitation: while the name is embedded, every `tariboy
-plugin` command on it is refused, so the old record and its package directory
-`<base-dir>/plugins/tasks/` stay, and this version has no supported way to
-remove them. While that package is installed as an enabled protocol 2 module,
-the `tariboy` CLI also prints `tariboy: warning: module tasks: …` on every
-call if its commands collide with the ones the CLI registers for the embedded
-module.
-
-### The tasks module
-
-The embedded module `tasks` serves:
+The daemon installs `tariboy-module-tasks` and its client `tariboy-tasks`
+from the same directory as `tariboyd`. The module declares `ttasks` under
+[agent programs](#agent-programs). It owns `<base-dir>/plugins/tasks/workdir/tasks.db`
+and serves the following routes through the gateway.
 
 - the 58 task operator commands (`tasks.*`) with their HTTP routes under
   `/api/tasks`, `/api/task-queues`, `/api/task-principals` and
@@ -499,8 +397,10 @@ reconciler and applies Goal configuration transitions (see
 It declares the hook
 `agent.remove.check` for its pool memberships and
 [`maintenance.nightly`](#maintenancenightly) for expired task trees, their
-files and task mutation idempotency records. The core database backup
-includes the embedded module's rows, so Tasks has no separate `data.snapshot`.
+files and task mutation idempotency records. It handles `module.stop`
+for workflow handoff, `agent.export` and `agent.import` for
+[Goal archives](#private-goal-archives), and `data.snapshot` for nightly
+database copies. `agent.created` and `agent.removed` trigger ownership checks.
 
 The operator OpenAPI spec includes the command paths, arguments, results
 and errors described in [Native Tasks](/docs/tasks). The
@@ -510,27 +410,27 @@ off and while the daemon is down. Every task command is `cli_hidden` and is
 left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
 client in operator mode, which builds its commands from the same code.
 
-The core uses three private Tasks service routes. Their typed request and
-result contracts live in `internal/taskproto`.
+The core uses four private Tasks service routes with typed contracts.
 
 | Service | Caller and purpose |
 | --- | --- |
+| `startup.status` | The host checks recovery and registration for the current process. |
 | `metrics.snapshot` | Metrics reads task history and workflow metadata for one key or a server report. |
 | `assessment.subject` | Assessment creation resolves a task and checks its link to the subject iteration's agent. |
 | `task.titles` | Agent Usage resolves titles that are visible to the reported agent. |
 
 The module serves these routes on its existing Unix socket and reads its task
-tables in `tariboyd.db`.
+tables in `tasks.db`.
 
 The Tasks manifest declares these permissions, capabilities and mail rules.
 
 - the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `ai.limits`, `ai.usage`, `events.read`,
   `iteration.focus`, `agents.read`, `agents.fields`, `operations.write`,
-  `stores.workflows.read`, `runtime.environment` and
+  `stores.workflows.read`, `runtime.environment`, `agents.references` and
   [`audit.redelivery`](#goal-redelivery-audit), the declared agent
   field `current_goal_task_key`, and the event types `ai.limit.exhausted`,
-  `iteration.finished`, `agent.changed` and `agent.config_changed`;
+  `iteration.finished`, `agent.changed`, `agent.config_changed`, `agent.created` and `agent.removed`;
 - the capabilities `tasks` and `goal`;
 - the senders `system:budget`, `system:goal`, `system:tasks` and
   `system:workflow`, and the key prefixes `task-goal:` and `tn-`, so a letter
@@ -555,9 +455,8 @@ table:
   the commit; the iteration-end close and the stale-notice close are direct
   calls. See [Task notifications](/docs/architecture/messaging#task-notifications).
 - Each task queue is the address `queue:<prefix>`. Tasks registers every
-  queue when its worker starts and a new queue right after its commit; the
-  daemon reports ready only after that start-up registration ended, or after
-  10 seconds, and a listener that fails meanwhile ends the start at once. The
+  queue during recovery and a new queue right after its commit. The
+  daemon waits up to ten seconds for the initial registration attempt. The
   letters arrive at the module's `POST /deliver`, where a queue trigger may
   create a task.
 
@@ -583,9 +482,9 @@ either:
   sync returns, the pass goes on. A core that cannot be reached is called
   again by the next pass; a set the core refused is sent again no sooner than
   a minute later; and the module sends its set at least once an hour even
-  when nothing marked it. The worker registers the set at start, after the
+  when nothing marked it. Tasks registers the set at start, after the
   queue addresses. The AI proxy starts serving, and the daemon reports
-  ready, only after both ended or after the 10 seconds above, whichever
+  ready, only after both attempts end or after the 10 seconds above, whichever
   comes first; the proxy's listener is bound before, so the requests of
   iterations running across a restart wait for it. The limits are kept in
   `tariboyd.db`. The proxy checks the last committed set, even when
@@ -623,17 +522,13 @@ read and recomputes the pair. The worker drops a deleted agent on
 `404 not_found`, retries an unreachable core after 1 second and other
 failures after 1 minute. The core also checks the intended agent during
 [Goal delivery](/docs/architecture/messaging#goal-delivery) and iteration
-closes. Tasks still shares the core database. A local selection, a seed
-from the projection, an update to an unpublished notification or a
-delivery timestamp recorded after a successful send can still race with
-replacement of the agent under the same name.
+closes. [Private Goal recovery](#private-goal-recovery) guards local writes
+against work prepared for another incarnation.
 
 A `goal_enabled` transition bumps the revision, clears the projected key and
-writes `agent.config_changed` in the same core transaction. Backup and
-restore carry the owned row. After restoring an old archive without that
-row, Tasks reads the projection as a virtual row and seeds the owned row
-on the next write or full sync. An existing row always takes precedence,
-even with an empty key. See
+writes `agent.config_changed` in the same core transaction. An existing
+Tasks row always takes precedence, even with an empty key. Only a verified
+owner missing its local row can use the projection. See
 [State model](/docs/architecture/state-model#native-task-state).
 
 The daemon resolves the [customer login](/docs/architecture/state-model#customer-identity-and-read-state)
@@ -648,53 +543,26 @@ for builds. The core owns the Store catalog and the operation runner.
 Tasks also declares [`runtime.environment`](#workflow-environments) for
 workflow scripts and required secret checks.
 
-#### Tasks startup
+### Tasks startup
 
-The daemon owns the database pools, agent and group data, customer login,
-event log, audit, environment, module host and sockets. The embedded
-`tasksmodule.Runtime` owns the service and its workers. Both production
-startup modes use this runtime.
+Provide an empty data directory before the first start. The daemon
+resolves the customer login once, defaulting to `customer`, and supplies
+absolute data and workflow image paths to the child. Tasks creates its
+private schema under the SDK lock. On restart it reopens the database
+of this installation. It never resets an unreadable or mismatched file.
 
-1. `openStore` resolves the configured customer login before registration.
-   It saves `customer` when the setting is absent or blank. Commands,
-   mail and Tasks use that identity for this daemon run.
-2. The daemon resolves the data and workflow image directories against its
-   working directory, preserving symlink prefixes. `NewRuntime` requires
-   both paths to be absolute before it migrates task keys, builds the
-   service and seeds the default queue. After the daemon prepares the bare
-   image, `OpenModule` opens the workflow image store shared by commands,
-   archives, iteration preparation and scripts. Tasks recovers publications
-   and installs a local tag resolver here. It waits for the authenticated
-   client before following tags.
-3. After building the manager and API, the daemon serves the module API on
-   a [private socket](/docs/security-controls) even with a custom Unix or
-   TCP-only operator listener or `--modules=off`. The host sets the operator
-   deadlines and registers Tasks. `Bind` attaches one `modkit.Client` with
-   this socket and the module token. Using the startup context, Tasks follows
-   queue workflow tags, reads both projections and checks for
-   [orphaned waits](/docs/architecture/state-model).
-   The daemon then starts the embedded server and activates its routes
-   before cleaning up data of missing modules, reattaching agents or
-   starting installed plugins.
-4. `StartWorkers` enables iteration drains with the worker context and
-   starts the event readers, publisher, Goal reconciler and projection
-   worker, workflow dispatcher and script supervisor. Earlier preparations
-   can proceed without a drain. The publisher registers queue addresses
-   and starts its first flush with address repair and budget sync.
-5. Registration can finish before the operator listeners bind. The daemon
-   waits independently for the primary API to start serving, then up to ten
-   seconds for the first registration pass. A failed registration still counts
-   as an attempt. A timeout warns and startup continues. A listener error
-   during startup or cancellation before primary serving skips both proxy
-   serving and `Ready`. Cancellation during the registration wait skips proxy
-   serving and still calls the optional `Ready` once before shutdown.
+The core serves its module API on a private Unix socket for Tasks even
+with a custom Unix or TCP-only operator listener. The child uses one
+authenticated client for registry reads, workflow tag resolution, orphan
+wait cleanup, mail, budgets and other callbacks. It opens the workflow
+image store once for commands, archives, iteration preparation and scripts.
 
 Tasks uses the data root (`<base-dir>`) for task and queue source state,
 run logs, recorder files, nightly cleanup, import staging and temporary
 exports. The workflow image root (`<base-dir>/workflows`) holds the image
 files and tags. Tasks uses the supplied paths throughout its lifetime.
 Changing the working directory or environment after startup does not
-redirect these files. The embedded working directory holds the module lock.
+redirect these files. The module lock lives in `plugins/tasks/workdir/`.
 The daemon still owns agent images.
 
 Tasks loads the registry with `GET agents` and `GET groups` under `agents.read`
@@ -706,42 +574,38 @@ Tasks has no fallback to direct store reads. A local Goal row takes precedence
 over the projection even when its task key is empty. Dry-run previews stay
 offline.
 
-On shutdown the daemon stops operation leases and event long polls with the
-operator API, cancels and joins the workers, then stops the operation runner.
-The embedded server and private module API remain available through manager
-shutdown, including when an accepted agent call delivers its body late.
-Agent and group reads still work then. The core refuses new environment
-preparation and redelivery audit calls as soon as the daemon cancels or
-stops operation leases.
-On cancellation or listener loss the embedded server drains workflow image
-handlers and stops active builds. After Tasks stops and its token is revoked,
-the daemon gives the private server one second to drain, closes remaining
-connections and waits for handlers before closing the store. A failure of
-the private listener ends the daemon with an error.
+On shutdown the daemon ends operation leases and event long polls.
+It drains the manager's accepted agent requests before stopping the
+module. The private API remains available through that drain. The core
+refuses new environment preparation and redelivery audit calls once it
+cancels or stops operation leases. A failure of the private listener ends
+the daemon with an error.
 
-#### Supervised Tasks startup
-
-Only an internal daemon test fixture substitutes a supervised child for
-embedded Tasks. It starts with an empty installation and tests its own
-restarts. The shipped daemon has no switch for this mode.
+### Supervised Tasks startup
 
 The host accounts for the installed owner before cleanup and declares the
 enabled provider before agent reattachment. Before each launch it verifies
 the installation, active version, manifest and executable against the
-sibling beside the test daemon. It issues a fresh token for the private
-module API and applies the same operator deadlines as embedded Tasks.
+sibling programs beside `tariboyd`. The required manifest comes from
+[the host's generated declaration](/docs/development#the-tasks-module).
+An installed, enabled provider stays required even if its sibling is
+missing. Only a verified launch gets a fresh token for the private module
+API. The host applies workflow deadline rules at declaration and launch.
 Every replacement child receives the same login and absolute roots.
 The child uses [its own database](/docs/architecture/state-model#modules)
 under the SDK lock.
 
-| Provider in the fixture | Operator route | Authorized agent tool | Required iteration preparation |
+| Tasks state | Operator route | Authorized agent tool | Required iteration preparation |
 | --- | --- | --- | --- |
 | Absent, removed, disabled or modules off | 404 | 503 | Skipped, with no registration wait |
 | Enabled but still starting, down or missing its executable | 503 | 503 | Fails and retries under the usual rules |
 | Ready | Served | Served | Runs |
 
-The daemon distinguishes three signals from the current child. It ignores
-late replies from a previous process.
+The daemon distinguishes three signals from the current child and ignores
+late replies from an earlier process. Once the primary API serves, the
+daemon waits up to ten seconds for the first registration attempt before
+serving the proxy and reporting ready. From an operator shell, check
+`tariboy tasks list --limit 1` for readiness of Tasks itself.
 
 1. **Health.** The SDK serves `/health`, `module.stop` and the private
    `startup.status` service. The first valid poll after activation lets the
@@ -787,12 +651,11 @@ interrupt them. The child joins admitted handlers, builds, drains, workers
 and snapshots before closing the database and releasing the SDK lock.
 The host waits for that process to finish before reusing its socket.
 
-#### Workflow script handoff
+### Workflow script handoff
 
 The Tasks supervisor uses the daemon's stop reason before
-cancelling its worker context. Embedded Tasks gets that reason directly.
-It runs even with `--modules=off`. Each check, watch or queue source gets a
-private `tariboyd --workflow-recorder` process. This mode starts no services,
+cancelling its worker context. Each check, watch or queue source gets a
+private `tariboy-module-tasks --workflow-recorder` process. This mode starts no services,
 opens no database and needs no module token. The recorder and script each
 have their own process group.
 
@@ -818,13 +681,13 @@ three-second window. A result still awaiting a database write can be
 recovered on the next start. See the [run records](/docs/architecture/state-model#workflow-run-recovery)
 and [upgrade limits](/docs/task-workflows#restarts-and-upgrades).
 
-#### The iteration hooks of Tasks
+### The iteration hooks of Tasks
 
 The module declares `iteration.prepare` and `mail.tidy`, and is their only
 provider. Its `Preparer` (`internal/modules/tasks/prepare.go`) answers both:
 
 - `iteration.prepare` applies the pending iteration events (not in a dry
-  run), reads the agent's Goal from the `agent_config` snapshot the core
+  run), checks the local Goal against the `agent_config` snapshot the core
   sends with the request — the module never reads the `agents` table itself,
   and a snapshot naming another agent (or naming none) is refused as no row (in a dry
   run, the reconcile without a commit, still from that snapshot and with no
@@ -936,10 +799,10 @@ plugin list and proxies the request with the agent identity headers.
 | --- | --- |
 | Operator command | The whole answer within 30 seconds |
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
-| Agent route | Response headers within 30 seconds, then the body streams without a limit. The [supervised Tasks fixture](#supervised-tasks-startup) bounds the whole tool call at 30 seconds |
+| Agent route | Response headers within 30 seconds, then the body streams without a limit. The [supervised Tasks module](#supervised-tasks-startup) bounds the whole tool call at 30 seconds |
 
-The plugin host assigns seven exceptions at each embedded Tasks
-registration, including with `--modules=off`. Each registration gets its own
+The plugin host assigns seven exceptions when declaring Tasks and
+on each verified launch. Each registration gets its own
 in-memory rules, keyed by the exact registered HTTP method and path template.
 Validation, listing, inspection, removal and both archive transfers keep the
 operator request's deadline and cancellation without the gateway's 30-second
@@ -955,9 +818,9 @@ timeouts. Disconnecting from a waiting build ends the wait while the
 
 | Condition | Answer |
 | --- | --- |
-| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart; for an embedded module, its server ended on its own | `503 module_unavailable`, `module <name> is unavailable` |
+| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart, or the declared Tasks provider is still starting | `503 module_unavailable`, `module <name> is unavailable` |
 | The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
-| The module is inactive because it was disabled, removed, stopped or refused, has yet to start, or is an installed module held off by `--modules=off` | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
+| The module is inactive because it was disabled, removed, stopped or refused, has yet to be declared, or is an installed module held off by `--modules=off` | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
 | The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
@@ -1231,7 +1094,7 @@ processes can still omit `incarnation` and use the revision check alone.
 The host has no installation date for this decision. Omission by a
 trusted writer gives `400 bad_request`. An explicit empty, null, malformed
 or duplicate incarnation always fails with HTTP 400.
-Of the shipped modules, only embedded Tasks declares `agents.fields`.
+Of the shipped modules, only Tasks declares `agents.fields`.
 Scripts reads agent views and can ignore the two added fields.
 
 **`POST agents/{name}/runtime`.** The launch of a command "as the agent", the
@@ -1307,9 +1170,8 @@ labels.
 
 ### Agent references
 
-No shipped manifest requests `agents.references`. Only test fixtures
-grant it. Both routes require a trusted token issued by the host for an
-embedded module or a [verified Tasks child](#supervised-tasks-startup).
+Only Tasks requests `agents.references`. Both routes require a trusted
+token issued by the host for a [verified Tasks child](#supervised-tasks-startup).
 The token identifies the owner. An authorized request without a configured
 reference store gets `503 unavailable`. After acquiring the writer, the
 core rechecks the token lifetime, permission, cancellation and shutdown
@@ -1335,7 +1197,7 @@ before applying a patch.
   reply leaves the commit uncertain. Read the full set again before
   deciding what to hold or release.
 
-In the fixture, removal marks the name before taking the runtime gate.
+Agent removal marks the name before taking the runtime gate.
 A hold that sees the marker fails and a release remains possible. Every
 enabled `agent.remove.check` hook runs in name order. Incomplete
 inventory, a failed call, a stopped provider or a change of token lifetime
@@ -1348,27 +1210,23 @@ A remaining owner, even a disabled or absent module, gives `400 rm_failed` with
 The marker stays through teardown. `keep` and a purge of leftovers also
 serialize on the name and temporarily block new holds, but skip hooks
 and owner reads. Restore marks the destination through file unpack and
-module import. A forced replacement uses the [foreign key](/docs/architecture/state-model#module-agent-references)
+module import. A forced replacement checks durable references before entering the
+runtime gate. It also retains the [foreign key](/docs/architecture/state-model#module-agent-references)
 in the restore transaction and makes no removal hook call.
 
 #### Private Tasks pool recovery
 
-Only the two-database tests run this path. Embedded Tasks still uses
-`tariboyd.db` and the [shared foreign key](#agentremovecheck), including
-with `--modules=off`. A bind after the hook allows removal can still
-make that key reject deletion after shutdown has begun.
-
-The fixture takes the SDK workdir lock before opening `tasks.db` and
+Tasks takes the SDK workdir lock before opening `tasks.db` and
 holds it until the database closes. On first open, the SDK installs
 the private schema, including the pool member identity table and all eight
 triggers. The service creates the default `TASK` queue if absent. Tasks
 declares no `legacy_tables` and copies no task data from the core.
 
-On every start, the fixture verifies that the core and the private
+On every start, Tasks verifies that the core and the private
 database belong to the same installation before Tasks can change core
 references. Tasks checks local memberships and saved
 [incarnations](/docs/architecture/state-model#agent-lifetimes) against
-the full agent projection, including disabled agents. The supervised fixture
+the full agent projection, including disabled agents. The module
 admits work and snapshots only after successful reconciliation and
 [registration](#supervised-tasks-startup).
 A sticky or manually selected holder must also match the operation’s
@@ -1393,9 +1251,8 @@ a newer confirmation.
 
 #### Private Goal recovery
 
-The authenticated two-database tests also run Goal recovery. Production
-uses embedded Tasks in both startup modes. After verifying the installation
-and reconciling pool references, the fixture reads the full registry,
+After verifying the installation and reconciling pool references, Tasks
+reads the full registry,
 including stopped agents, before and after scanning the retained Goal
 changes. A different registry restarts the scan. A missing or contradictory
 reply keeps service blocked. Reconciliation retires missing [Goal owners](/docs/architecture/state-model#agent-lifetimes).
@@ -1403,7 +1260,7 @@ It also binds replacements unless an [agent restore](#private-goal-archives)
 is still in progress.
 
 Startup, an expired cursor, a lifetime mismatch, a periodic check and
-the fixture's create and remove subscriptions all trigger reconciliation.
+the module's create and remove subscriptions all trigger reconciliation.
 Each pass invalidates work prepared before it, even when the owner and
 cursor stay the same. Ordinary event saves leave admission unchanged.
 The reader [replays retained events](/docs/architecture/iteration-loop#the-end-of-an-iteration)
@@ -1414,10 +1271,10 @@ over due closes before [Goal delivery](/docs/architecture/messaging#goal-deliver
 
 #### Private Goal archives
 
-Only the two-database fixture installs the Tasks archive hooks. It tests
-explicit backups and restores within the same version, including a rename
-or a forced replacement. Both daemon startup modes still back up the
-[shared Goal row](/docs/architecture/state-model#native-task-state).
+An agent backup carries the authoritative Goal selection in `modules.tasks`.
+The core agent row holds its projection.
+The same version supports restores under a new name or with `--force`.
+The archive does not contain the task tree or queue.
 
 After checking the source owner, `agent.export` returns the local pair in
 `meta.json` under `modules.tasks`. It preserves both strings verbatim,
@@ -1433,7 +1290,7 @@ archive carries no local owner identity, generation or completion record.
 
 Before the core transaction commits, restore binds the destination's
 in-memory reservation to the new incarnation and the archived Goal
-configuration revision. In the fixture, the list and single-agent reads
+configuration revision. The list and single-agent reads
 expose `restore_revision` only for that incarnation while the reservation
 is active. The value stays fixed even if the agent changes Goal settings.
 The reservation ends on return, including rollback or failure.
@@ -1458,7 +1315,7 @@ the hook. See [Backup and restore](#backup-and-restore) for retry behavior.
 
 ### Goal redelivery audit
 
-Embedded Tasks calls `POST agents/{name}/audit/redelivery` once after it
+Tasks calls `POST agents/{name}/audit/redelivery` once after it
 commits a [retry delivery](/docs/architecture/messaging#goal-delivery)
 and queues projection repair. The request names an existing agent and
 contains exactly five fields.
@@ -1603,9 +1460,9 @@ validation details. A lost acknowledgement fails the wait. Check operation
 history before starting another build.
 
 An operator disconnect ends the wait only. The build runs under the module
-context. On shutdown or loss of the embedded listener, Tasks stops admitting
+context. On shutdown or loss of the module listener, Tasks stops admitting
 image requests, cancels builds and waits for builds and synchronous handlers
-to finish before the shared database closes.
+to finish before the private database closes.
 
 ### The module API contract
 
@@ -1655,7 +1512,7 @@ module registered is `400 unknown_recipient`.
   the core resumes at the first unacknowledged letter, even if the module
   already committed its effects. Handlers must make retries idempotent.
 - **Stopped module.** While the module is not running (crashed, restarting,
-  `plugin disable`, or an embedded module whose server stopped), its letters
+  `plugin disable` or modules off), its letters
   are accepted and wait; it gets them in order when it runs again.
 - **Removed address.** When a module removes an address, or a `PUT` drops it,
   the letters to it that the module has not received are marked dead with
@@ -1680,7 +1537,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
 | `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision` and, for trusted writers, `incarnation`. Core modules only |
-| `agents.references` | Reading and changing the module's own [agent references](#agent-references). Trusted test fixtures only |
+| `agents.references` | Reading and changing the module's own [agent references](#agent-references). Verified Tasks only |
 | `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Trusted Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
@@ -1763,6 +1620,8 @@ recover, a module reconciles its state with the core through the read API (for
 example, it removes the data of agents that `GET agents` no longer lists),
 then saves and reads on from `first_seq - 1`, or from `0` when the log still
 answers it. Neither cursor expires again, even when no event follows.
+Tasks treats an [iteration cursor ahead of the log](/docs/architecture/iteration-loop#the-end-of-an-iteration)
+as an error to avoid counting finishes twice.
 
 ## Hooks
 
@@ -1784,16 +1643,14 @@ core calls a hook only when the manifest declares it.
 
 ### `iteration.prepare` and `mail.tidy`
 
-Only a module shipped with tariboy (bundled or embedded) may declare either
+Only a module shipped with Tariboy may declare either
 hook: `iteration.prepare` decides what an agent works on and can keep its
 iterations from starting. An operator install that declares one is
 `403 permission_denied` naming the hook. Each hook has one provider: a second
 module that declares it is refused at install with `409 capability_conflict`
 naming the hook and the module that provides it, so no rule merges the
-answers of several modules. The provider is the embedded module that declares
-the hook, or else the installed and enabled module that does; a disabled or
-removed module stops being the provider at once. An embedded module provides
-its hooks with `--modules=off` too. When no module provides a hook, the core
+answers of several modules. Disabling or removing a module withdraws its hooks.
+Starting with `--modules=off` skips them too. When no module provides a hook, the core
 does not call it (`plugins.(*Host).PrepareIteration` and `TidyMail` report it
 as not handled); a provider that is not running is an error.
 
@@ -1830,7 +1687,7 @@ does not know is written into the mode line with the module's text.
 Only a module shipped with tariboy may declare `agent.remove.check`; an
 operator install that declares it is `403 permission_denied` naming the hook.
 Unlike the two single-provider hooks above, every enabled module that
-declares it is consulted, in module-name order (the embedded `tasks` module
+declares it is consulted, in module-name order (the `tasks` module
 included), before the core stops the agent or deletes any row. The request is
 `{"agent", "mode"}`, where `mode` is `remove` or `purge`; `keep` is never
 sent, and a purge of leftovers with no agent row makes no call at all. Every
@@ -1840,17 +1697,11 @@ provider order is the answer, with its `message` (or `removal of agent <name>
 refused` when the message is empty). Any provider that is not running or
 whose hook call fails makes the whole check fail closed: `503
 module_unavailable`, `module <name> is unavailable`, naming that provider and
-taking precedence over any refusal. With no provider the removal is allowed.
-The `tasks` module answers from its pool memberships: an agent in a task
-queue pool is refused with the message naming each queue and pool; the pool
-table's `ON DELETE RESTRICT` foreign key stays as defense in depth behind the
-check. Each provider gets 10 seconds (`AgentRemoveCheckTimeout`).
-
-Embedded Tasks still shares the core database. A pool bind can commit
-after the hook allows removal. In that case the existing foreign key can
-reject deletion after runtime shutdown has already begun. The
-[agent reference guard](#agent-references) is only connected in tests.
-This race remains until the private database path is active.
+taking precedence over any refusal. Each provider gets 10 seconds (`AgentRemoveCheckTimeout`).
+Tasks refuses a pool member and names each queue and pool.
+After all providers allow removal, even when there are none, the core
+checks [durable references](#agent-references) before stopping the agent.
+The restrictive foreign key in the core backs up this check.
 
 ### `module.stop`
 
@@ -1896,9 +1747,8 @@ Any protocol 2 module can declare this hook without an extra permission.
 After a successful core backup, module snapshots and iteration pruning,
 the core calls enabled providers one at a time in module-name order. It
 holds no transaction or writer connection during a call. With `--modules=off`
-it skips module processes and still calls embedded Tasks. If the core cannot
-list installed modules, it records a cleanup error and still calls embedded
-providers. With modules on, the core also reports unreadable manifests of
+it skips module cleanup. Failure to list installed modules is a cleanup error.
+With modules on, the core also reports unreadable manifests of
 enabled modules. An unavailable provider, a failed call or a timeout is a
 cleanup error. Each provider gets one attempt per run. The core never retries
 a timeout because the module may already have committed.
@@ -1929,7 +1779,7 @@ over once. Both GET and POST check the live module token, the manifest's
 `store.LegacyModuleTables`. Both lists must name the table. New tables also
 require a host-issued bundled identity. A failed ownership check returns
 `403 forbidden`. Only Scripts has a grant today, for `scripts`, `script_runs`
-and `script_result_outbox`. Tasks remains embedded with no legacy grant.
+and `script_result_outbox`. Tasks has no legacy grant.
 
 `GET handover/{table}` returns rows in `rowid` order after the cursor
 `after` (default 0). The row `limit` is 1 to 5000 (default 1000). A bad
@@ -2052,18 +1902,11 @@ modules after the core's entries, in module-name order: under `deleted` for
 rows when it reads the `agent.removed` event of a `remove` or `purge`, and
 keeps them for `keep`.
 
-The removal report is registry-derived: it is built from
-`store.AgentTables`, so a registered table appears truthfully whether or not
-it was named before. The one deliberate change in the tasks boundary work is
-that `agent.rm`'s `deleted` list now includes `task_agent_goals` — the
-Tasks-owned Goal table is registered `PhaseCore` and really is deleted with
-the agent on `remove` and `purge` (and listed under `kept` on `keep`). The
-answer shape is unchanged (`deleted`/`kept` string lists), so the operator
-OpenAPI schema and the generated UI types do not change; suppressing the
-entry to keep an old golden would make the report lie about the deletion.
-Before any teardown, the core also asks every `agent.remove.check` provider
-(see [Hooks](#hooks)): a refusal stops the removal before the agent is
-stopped, and a down provider refuses it fail-closed.
+The `tasks` manifest declares `task_agent_goals` once. It appears after
+the core entries when Tasks is installed and enabled. Tasks processes the
+removal through its event reader. The core keeps no copy of that table.
+Before teardown, [agent removal checks](#agentremovecheck) and
+[durable references](#agent-references) protect pool members.
 
 ## Operating modules
 
@@ -2081,9 +1924,9 @@ The enabled state is stored in the database and survives a daemon restart. The
 `disabled` marker mirrors it for tools without database access; a daemon
 start with modules on rewrites the marker to match the database.
 
-`plugin disable`, `plugin rm` and `plugin restart` wait up to 15 seconds for
-the process to stop: the 5-second hook, the 5-second `SIGTERM` grace, and a
-margin.
+Stopping a module normally allows up to 15 seconds for the hook and
+process shutdown. Tasks first drains accepted tool requests as described
+[above](#supervised-tasks-startup).
 
 Removing a core module writes a tombstone in `plugin_tombstones`, so the next
 daemon start does not install it again, and an operator install of that name
@@ -2094,11 +1937,30 @@ keep a module's data: `plugin rm` deletes it.
 `plugin disable` keeps the module's AI limits in the core, and the AI proxy
 goes on refusing the requests under them; nothing updates them while the
 module is off, and nobody reacts to the refusals. `plugin rm` drops them.
-When dropping them fails after the module's record is gone (the daemon logs
-`module removed: AI limits not dropped`), the next daemon start drops the
-limits and the mail addresses of every module that has neither an installed
-record nor an embedded registration, and logs
-`data of modules that are gone dropped`.
+
+**Removing Tasks deletes its private database.** Use
+`tariboy plugin disable tasks` to preserve tasks, Goal choices, queue
+secrets, mail registrations, limits and pool references. Disabling
+interrupts active workflow scripts. To remove an installation deliberately,
+run `tariboy plugin rm tasks`. A running process requires `--force`.
+The flag still requires a successful drain, process exit and a free SDK lock.
+
+1. The host verifies the installation, stops the process and records the
+   disabled installation and a removal marker together. While both exist,
+   startup and enable cannot restart it. If removal fails, correct the
+   reported problem and repeat the explicit removal command.
+2. Only after confirming that the installation directory is gone does
+   the host delete the installation record, references and reference
+   version together. The marker stays. An absent record or a startup
+   failure alone never authorizes removal.
+3. After that commit the host drops queue addresses, the cursor and limits.
+   Pending queue letters become dead with reason `module_removed`. A
+   cleanup failure blocks reinstallation. A retry or daemon start can
+   complete this cleanup without touching files.
+
+`tariboy plugin enable tasks` after successful removal installs a fresh
+module from the bundled pair and clears the marker. It cannot restore
+deleted tasks.
 
 ### Core modules at daemon start
 
@@ -2117,15 +1979,17 @@ At each start, unless modules are off, the daemon:
 3. starts every enabled plugin and module that is installed and not running
    yet.
 
-Each plugin or module therefore starts once per daemon start. A bundled
+Tasks is selected separately before agent reattachment and follows
+[verified startup](#supervised-tasks-startup). A bundled
 install changes nothing when the active version already holds the same
 `plugin.json`, executable and agent programs, byte for byte, as the files
 beside the daemon. A new version, after an update, is installed and started
 as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
-`already exists with different bytes`, and the installed version starts. A
-name with a tombstone is skipped. A disabled record stays disabled across
+`already exists with different bytes`, and the installed version normally
+starts. Tasks refuses to launch if the installed files differ from their
+siblings. A name with a tombstone is skipped. A disabled record stays disabled across
 daemon starts, the Telegram plugin included: the new files are installed, and
 nothing starts. A core module whose capability an operator-installed plugin
 already declares is skipped with `capability_conflict` in the daemon log. A
@@ -2134,13 +1998,15 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build keeps running. To run the new build on an isolated
-development daemon (never on the live one):
+start, and the old build normally keeps running. Tasks stays unavailable
+on a mismatch. Use a fresh, isolated installation for a rebuilt Tasks pair.
+To run a new Scripts build on an isolated development daemon (never on the
+live one):
 
 1. Stop the daemon.
-2. Delete the version directory `<base-dir>/plugins/<name>/<version>/`, and
-   nothing else. The module's data in `<base-dir>/plugins/<name>/workdir/`
-   and its logs in `<base-dir>/plugins/<name>/logs/` stay.
+2. Delete the version directory `<base-dir>/plugins/scripts/<version>/`, and
+   nothing else. The module's data in `<base-dir>/plugins/scripts/workdir/`
+   and its logs in `<base-dir>/plugins/scripts/logs/` stay.
 3. Start the daemon. With the version directory gone, the bundled install no
    longer finds an installed copy to compare with: it installs the new files
    under the same version and starts the module once, with its data as it
@@ -2188,26 +2054,27 @@ error; the flag wins over the variable. With modules off:
   included, and no bundled plugin is installed;
 - installed versions and enabled states do not change. `plugin enable` and
   `plugin install` record their change but start nothing;
-- the gateway and the module API are mounted, but no module is active except
-  the [embedded module](#embedded-modules) `tasks`, so the operator routes of
-  other modules answer `404 not_found` and the agent routes of core modules
-  such as `scripts` answer `503 module_unavailable`;
+- the gateway and module API are mounted with no active module. Tasks,
+  workflow and Scripts operator routes return 404. Authorized module tools
+  return 503. Agents run ordinary iterations with mail and no Goal provider.
+  Existing pool holds, registered addresses and AI limits remain in the core.
 - the event log is still written, and a module reads what it missed at its next
   start;
-- agents have no module programs such as `tscripts` on their runtime `PATH`;
+- the runtime `bin` directory has no `ttasks` or `tscripts` link. A global
+  installation can still put the clients on `PATH`.
 - an agent backup fails with `module_unavailable` when an installed module
   declares the `agent.export` hook (see [Backup and restore](#backup-and-restore)).
 
-The CLI reads module commands from the manifests under `<base-dir>/plugins/`,
-so `tariboy --help` lists them while the daemon is down. With
-`TARIBOY_MODULES=off` in the CLI's environment it lists none of them. The
-`tasks` group of the embedded module comes from the CLI's own code and is
-always listed; its commands are `cli_hidden` and are not listed, because
-`tariboy tasks …` runs the `ttasks` client.
+The CLI reads module commands from installed manifests even when the
+daemon is down. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
+discovery. Static Tasks and workflow help stays available. `tariboy tasks …`
+uses the same client as `ttasks` in operator mode.
 
-There are three ways to a permanent core-only installation: build without
-modules (`make build-core`), disable the core modules, or run the daemon with
-`--modules=off`.
+For a fresh core-only installation, build into an empty directory with
+`core_bin=$(mktemp -d)` then `make BINDIR="$core_bin" build-core`.
+This produces `tariboyd`, `tariboy`,
+`tariboy-shim` and `tariboy-mail`. Reusing an output directory can leave
+modules beside the daemon.
 
 ### Backup and restore
 
@@ -2284,20 +2151,11 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   manifest's `ui` section is ignored. The **Scripts** tab calls the same HTTP
   routes, which answer `404` on a host where the module is not active
   (disabled, removed or modules off) and `503` while it crashed or restarts.
-- Agent scripts are a module process. The task operator routes, the task event
-  stream, the task tool route and the Goal selection route are served by the
-  embedded module `tasks`, which also records the end of each iteration from
-  the event `iteration.finished`, applies `agent.config_changed` transitions
-  and holds the authoritative Goal rows. It serves workflow images through
-  the gateway. Its workers run in the
-  daemon and its tables are in `tariboyd.db`. Metrics, assessment creation
-  and Usage call its
-  [service routes](#service-routes) over the embedded module socket. The
-  iteration's focus, lease labels and Goal text come from the module through
-  `iteration.prepare` from the core's `agent_config` snapshot, and the task
-  letters go through the module API. Assessments, metrics, Stores,
-  Compose and onboarding are part of the core, and Telegram is a protocol 1
-  plugin.
+- The Tasks UI shares the Desktop bundle and requires a running Tasks
+  provider. Task metrics and task-bearing assessment writes need its
+  [service routes](#service-routes). Server metrics can return core results
+  alone. Usage can show keys without titles. Assessments, metrics, Stores,
+  Compose and onboarding remain core features. Telegram uses protocol 1.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
@@ -2313,17 +2171,9 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   or the reserved `customer.renamed`.
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
-  scheme; only `plugin rm` and the module's own address calls do. When
-  `plugin rm` has deleted the module's record but dropping its addresses
-  fails (the daemon logs `module removed: mail addresses not dropped`), the
-  addresses stay registered with no module behind them until the next daemon
-  start: letters to them are accepted and wait undelivered meanwhile. At
-  start, before any installed module starts and with modules off too, the
-  daemon drops the addresses and the cursor of every module that has neither
-  an installed record (enabled or disabled) nor an embedded registration, and
-  marks its undelivered letters dead with reason `module_removed`. A module of
-  that name installed again before that restart holds those addresses and
-  receives the letters.
+  scheme; only `plugin rm` and the module's own address calls do. If address cleanup fails, the addresses may still accept
+  letters until cleanup completes. Tasks requires the
+  [removal evidence](#install-enable-disable-and-remove) above.
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
 - `internal/modkit` is not a public SDK.

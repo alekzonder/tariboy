@@ -128,7 +128,7 @@ key, which the event does not carry — decides the reset below.
 
 #### The iteration task
 
-One iteration works one task: the iteration task. The embedded `tasks` module
+One iteration works one task: the iteration task. The supervised `tasks` module
 chooses it when the daemon asks the hook `iteration.prepare` (see
 [The iteration focus](#the-iteration-focus)), and the daemon keeps it as the
 iteration's focus. The prompt letters, the Goal block and the AI proxy
@@ -203,10 +203,10 @@ open letters in render order and sends at most the first 500 of them, each
 with its `id`, `kind`, `from`, focus key and `data`; when more are open, it logs
 `open letters cut for iteration.prepare` at debug level. The request also
 carries `agent_config`, one core `AgentView` snapshot of the agent taken from
-the row the iteration launched with; the module reads the Goal from that
-snapshot alone (the reconcile commits its result to the Tasks-owned Goal
-row), closes the stale notices among the letters, chooses the iteration
-task, resolves the lease labels, and builds two prompt texts. It never reads
+the row the iteration launched with. Tasks uses the identity and settings
+from that snapshot to reconcile the local Goal and commits the result to
+its own database. It closes stale notices, chooses the iteration task,
+resolves the lease labels and builds two prompt texts. It never reads
 the `agents` table itself, and a snapshot naming another agent is refused as
 no row. The request and the answer are described in
 [Hooks](/docs/architecture/modules#hooks).
@@ -248,28 +248,20 @@ that names the hook and the module, for example
 `prepare iteration: module tasks hook iteration.prepare: module hook iteration.prepare returned 500: internal: read current agent goal: ...`,
 or `... context deadline exceeded` after the limit, or `... plugin not running`.
 While the agent has open letters, the message wake starts the next attempt
-with its backoff (30 seconds, doubled up to 10 minutes). The daemon does not
-restart the server of the embedded `tasks` module: if that server ends on its
-own, the daemon logs `embedded module server stopped` and marks the module
-down, the module stays the provider of the hook, and the preparation of every
-agent that is not on a `bare` image fails with `plugin not running` until the
-daemon restarts. The same applies to a
-failure of the lease labels, a parent cycle or an error of the walk to the
-root: the preparation now fails before the prompt is written, and the
-iteration's `iteration.finished` event carries an empty focus key, as for any
-failed Goal read, so the iteration's Goal letter stays open. Before, the Goal was read first, the
-labels failed after the prompt was written, and the end closed the Goal letter
-for a later send.
+with its backoff (30 seconds, doubled up to 10 minutes). The supervisor restarts a crashed
+Tasks process. While an enabled provider is recovering or unavailable,
+preparation remains mandatory. A parent cycle or failure to resolve
+lease labels also fails preparation before the prompt is written. The
+`iteration.finished` event then carries an empty focus key.
 
 When no module provides `iteration.prepare`, and for an agent on a `bare`
 image, the hook is not called and the core's defaults apply: mode `request`
 with the core's request text, the Goal section
 `No goal selected for this iteration.`, no focus, every open letter, no lease
-labels, and no Goal read recorded for the iteration. The daemon registers the
-embedded `tasks` module before it starts the agents' loops, so the first
-iteration after a start already has its provider. In those first iterations
-the module API may not listen yet: the module's close of stale notices then
-fails, is logged at debug level, and the notices stay in the choice.
+labels, and no Goal read recorded for the iteration. The host declares an enabled provider
+before agent reattachment. Only an absent, disabled or removed Tasks
+module or a daemon with `--modules=off` skips Tasks preparation for
+non-bare agents.
 
 The runner bounds the call by 30 seconds (`modproto.IterationPrepareTimeout`),
 the same limit the plugin host applies to the hook; it keeps its own bound so
@@ -300,9 +292,9 @@ does not record the end and does not wake the Goal reconciler.
    forgets it only after the write has committed. An iteration that was
    running across a daemon restart ends with an empty focus key.
 2. **The reader.** The module reads `iteration.finished`, `agent.changed` and
-   `agent.config_changed`
+   `agent.config_changed`, `agent.created` and `agent.removed`
    with one reader and one cursor, `iteration`, kept in the module's
-   `task_event_cursor`. The daemon runs the reader in the background, and
+   `task_event_cursor`. Tasks runs the reader in the background, and
    `mail.tidy` and `iteration.prepare` drain it (step 4). One lock covers every
    application, so the events are applied one at a time, in the order of the
    log, and each once by this reader. For an `iteration.finished`, the module
@@ -313,25 +305,12 @@ does not record the end and does not wake the Goal reconciler.
    below that boundary skips Goal work, including any selection reset.
    Iteration accounting and the dispatcher wake still run for a finish.
    A failure to record the end is logged as
-   `record iteration end` (at debug level when only the mail could not be
-   reached, as a warning otherwise), and the reader goes on. A close of letters
-   that failed stays an intent that the notification worker runs. For a
-   current `agent.config_changed`, the module preloads the projection and
-   both histories before the lock, then under it resets the agent's Goal
-   selection and lets the event's own `enabled` value decide: a disable stops
-   there (the clearing happens before any later send), an enable completes the
-   reconcile, which selects from current task state. The event value, not the
-   preloaded view, decides, so a drain that applies a disable whose view
-   already shows a later re-enable still clears first. A malformed
-   `agent.config_changed`, a reader with no `Prepare` configured, or a failed
-   reset/reconcile holds the cursor: the generation does not advance, the
-   event is read again, and its completion may be re-prepared — it is never
-   skipped past. The one exception is an agent deleted before its event is
-   applied: its preload answers `404 not_found`, the module logs it and
-   completes the event as a no-op — the cursor advances and nothing resets,
-   because the agent row and its owned Goal row are already deleted — so
-   later events are not held behind it. Every other failure above still
-   holds.
+   `record iteration end`. A failed letter close leaves an intent for the
+   notification worker. For a current `agent.config_changed`, the event's
+   `enabled` value decides the reset. A disable clears the selection. An
+   enable clears it and selects from current state. A malformed event,
+   failed reset or unverified owner holds the cursor. A confirmed obsolete
+   event skips Goal work for the replacement agent.
 3. **The record.** The module closes the agent's open `task.goal`,
    `task.assigned` and `task.answered` letters about the focus key created up
    to the end, and counts an idle iteration; see
@@ -361,9 +340,7 @@ does not record the end and does not wake the Goal reconciler.
    the reader or the next drain applies what is left. The iteration may then
    start before the previous end was applied: the idle iteration counts one
    iteration late, and the Goal letter closes one iteration late. The
-   background application runs until the daemon stops; an end it was
-   recording when the daemon stopped is not saved and is applied again after
-   the restart (step 5).
+   module cancels and joins outstanding drains before closing its database.
 5. **Delivery at least once.** The reader saves its cursor after each event,
    and the event is in `tariboyd.db`, so an end survives a daemon restart: the
    next reader applies every event after the saved cursor. A running reader
@@ -371,22 +348,13 @@ does not record the end and does not wake the Goal reconciler.
    that save succeeds can replay the event. The status visit keeps the id of the
    iteration it counted last (`idle_last_iteration`), so the same end
    recorded twice counts one idle iteration and pauses nothing more.
-6. **An expired cursor.** When the nightly maintenance has deleted events
-   after the cursor, the background reader logs
-   `the iteration events expired before they were read; reconciling every Goal`,
-   reads on from the oldest kept event and runs one full Goal pass. The ends in
-   the deleted part are lost; the stale notices they would have closed are
-   closed by the next `mail.tidy`. A drain at an expired cursor fails and is
-   logged; it does not resync.
-
-The [private Tasks fixture](/docs/architecture/modules#private-goal-recovery)
-uses one application lock and one cursor for background reads and drains.
-After a confirmed retention gap it commits the reconciled owners and
-`first_seq - 1` together. A cursor ahead of the log blocks service.
-Rewinding it could count earlier iterations again. The reader never
-reconstructs missing finishes. Each retained Goal toggle commits its
-revision and selection together, so replay after a failed cursor save
-preserves a later manual choice.
+6. **An expired cursor.** After a confirmed retention gap,
+   [Tasks recovery](/docs/architecture/modules#private-goal-recovery)
+   commits the reconciled owners and `first_seq - 1` together. A cursor
+   ahead of the log blocks service. Rewinding it could count earlier
+   iterations again. The reader never reconstructs missing finishes.
+   Each retained Goal toggle commits its revision and selection together,
+   so replay after a failed cursor save preserves a later manual choice.
 
 During recovery an end still counts and wakes dispatch. For a current
 recipient the reader saves the iteration ID and sequence after recording
@@ -549,8 +517,8 @@ retry and starts no second iteration. When the pause ends, the reconciler
 decides again from the newest iteration, so one failure gives one new
 iteration. The engine retry stays in memory and writes no event.
 
-Every non-bare agent receives daemon-owned Goal guidance inside **Task Processing
-Order**, regardless of image plugins or runtime entries. The `tasks` module
+With Tasks enabled, every non-bare agent receives Goal guidance inside
+**Task Processing Order**, regardless of image plugins or runtime entries. The `tasks` module
 builds it and sends it as the slot `goal`. The guidance has two forms, chosen by
 the selected task.
 
@@ -626,8 +594,8 @@ carries no iteration and no letters, and it carries the same `agent_config`
 snapshot a real preparation carries, supplied by the core from the agent row —
 the module makes no core call of its own for `agent_config`, computes the Goal
 reconcile from that snapshot without committing it (the preview reads the
-owned Goal row, or the projected pair as a virtual row when an old archive has
-none, through the read pool and seeds nothing), chooses no letter task and
+owned Goal row, or the projected pair as a virtual row when the verified
+owner has no local row, through the read pool and seeds nothing), chooses no letter task and
 resolves no labels, and writes nothing. The preview therefore shows the Goal
 the next iteration gets when no letter chooses another task, and
 `agents.current_goal_task_key`, the mail and the task tables stay as they were.
@@ -1017,7 +985,8 @@ other tools calls and every other agent continue.
 
 ### Forced agent restore
 
-For an existing destination, `restore --force` takes the removal marker
+For an existing destination, `restore --force` takes the removal marker,
+refuses a name with [durable references](/docs/architecture/modules#agent-references)
 and briefly enters that agent's lifecycle gate. The manager checks for
 active workers and reserves an idle name under the registry lock. It
 releases both locks before the restore transaction. The reservation lasts

@@ -94,14 +94,13 @@ stable warning; neither the inherited nor resolved path nor shell startup
 output may be logged, audited, or included in support bundles.
 
 After resolving the account baseline, a packaged daemon prepends its shared
-runtime `bin` directory, which contains the `ttasks` and `tmail` symlinks to
-the sibling `tariboy-tasks` and `tariboy-mail` payloads. While the `scripts`
-module runs, the directory also holds `tscripts`, a link to the module's own
-copy of `tariboy-scripts` under `<base-dir>/plugins/scripts/<version>/`; a
-daemon with modules off, or without the module, has no `tscripts` there. This
-makes the bundled clients available to fresh Desktop agents without the
-optional CLI installation. Each alias is refreshed atomically and retained
-across restart handoff.
+runtime `bin` directory. `tmail` points to the sibling `tariboy-mail`.
+Tasks and Scripts publish `ttasks` and `tscripts` through `agent_bins`.
+Their targets are `<base-dir>/plugins/tasks/<version>/tariboy-tasks` and
+`<base-dir>/plugins/scripts/<version>/tariboy-scripts`. A missing or
+disabled module contributes no link. With `--modules=off` neither alias
+is present. Fresh Desktop agents get these tools without the optional CLI
+installation.
 
 The final iteration environment preserves this precedence:
 
@@ -403,7 +402,7 @@ prints the 30 most complex functions and the average, and it never fails.
 `tbox/`. Only `fmt-check` and `tbox-fmt-check` are part of `backend-check`;
 run `make fmt` yourself when either reports drift.
 
-`make build` produces every binary, the core modules included. It is not
+`make build` produces all eleven binaries, the core modules included. It is not
 part of `check`, which writes nothing into `bin/`, and it is the first build
 step of `full-check`. `make build-core` builds only the core: `tariboyd`,
 `tariboy`, `tariboy-shim` and `tariboy-mail`; see [Modules](#modules).
@@ -418,31 +417,37 @@ cross-compiles one archive for each server platform into
 `dist/server-archives/<version>/`:
 `tariboy_<version>_linux-x86_64.tar.gz`,
 `tariboy_<version>_linux-aarch64.tar.gz` and
-`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the nine
+`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the ten
 binaries of the Desktop set (`DESKTOP_BINARIES`: every binary of `make build`
-except `tariboy-store`, with `tbox` and `tariboy-module-scripts` included),
+except `tariboy-store`, including `tbox`, `tariboy-module-scripts`,
+`tariboy-scripts`, `tariboy-module-tasks` and `tariboy-tasks`),
 `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
-`make install` installs the resulting commands under `$HOME/.local/bin`; it is
-not required for normal unit-test work.
+`make install` copies all eleven programs directly to `$HOME/.local/bin`
+and creates the three aliases below. It stops on the first copy error
+and leaves files already copied in place. Unit tests need no installation.
 
-The Tasks mode E2E inside `backend-check` builds its eight required binaries
-(`tariboy-module-scripts` beside the daemon among them) in
-temporary directories, so the check never regenerates workspace `bin/`. It also
+The Tasks mode E2E inside `backend-check` builds its nine required programs,
+including both module pairs, in temporary directories. It checks that
+`bin/ttasks` in the runtime selects the versioned Tasks client. The Tasks,
+workflow and Compose suites wait with a deadline for a successful Tasks
+read before using the module, including after a workflow restart and on
+Compose's second daemon. Workflow assertions read the isolated
+`plugins/tasks/workdir/tasks.db`. The Tasks mode E2E also
 tests `tscripts` on the isolated agent: `run`, `logs`, `schedule` with the
 quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
 `schedule --quiet-exit`, and that the runtime `bin/tscripts` link points to
 the `scripts` module's own program.
 
-`make server-install` builds all ten real server binaries, `tbox` and
-`tariboy-module-scripts` included,
+`make server-install` builds all eleven programs, including `tariboy-store`,
 stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
-`$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
+twelve `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
 aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias, and `tariboy-module-scripts` has no link: the daemon finds it
-beside `tariboyd`. It does not start or restart the daemon.
+no alias. The daemon finds both module executables beside `tariboyd`.
+Neither module executable gets a managed link. The installer does not
+start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
@@ -578,8 +583,9 @@ for isolated daemon starts with real recorder children. The tests use
 Python 3 scripts and barriers to cover live handoff, exit and timeout while
 down, a failed completion across another restart, late cancellation, unbind,
 secret rotation, legacy recovery and a plain stop. The workflow E2E uses
-a plain stop and start for its interruption case. Keep recorder dispatch
-before ordinary flag parsing and test setup. See
+a plain stop and start for its interruption case. Keep `--workflow-recorder` dispatch
+in `cmd/tariboy-module-tasks` before ordinary parsing. `tariboyd` accepts
+flags only and exits 2 on extra positional arguments. See
 [Workflow script handoff](/docs/architecture/modules#workflow-script-handoff).
 
 ### Modules
@@ -595,12 +601,11 @@ modules](/docs/architecture/modules). The core modules live under
 - **Core build.** `make build-core` builds `tariboyd`, `tariboy`,
   `tariboy-shim` and `tariboy-mail` without any module process. The test
   `TestDaemonDoesNotLinkModules` in `cmd/tariboyd` fails when the daemon links
-  any package under `internal/modules/` except `internal/modules/tasks`,
-  `internal/modules/tasks/tasks` and `internal/modules/tasks/workflowimage`.
-  The latter two are the service and image store already linked by
-  [embedded Tasks](/docs/architecture/modules#embedded-modules), which runs
-  even with `--modules=off`. Remove all three exceptions when Tasks moves
-  to a separate process.
+  any package under `internal/modules/`. Use a fresh directory, for example
+  `core_bin=$(mktemp -d)` then `make BINDIR="$core_bin" build-core`.
+  A build leaves unrelated files in place. Test a full bundle with
+  `--modules=off` separately. In both cases agents, mail and iterations run
+  without Tasks or Scripts.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
   non-test Go files in `internal/modules` and `internal/modkit`. Allowed
   repository imports are `internal/modproto`, `internal/modkit`,
@@ -616,14 +621,10 @@ modules](/docs/architecture/modules). The core modules live under
   `script_handoff_test.go`) run the real module binary against an isolated
   daemon.
 - **Rebuilt module, same version.** An installed version directory never
-  changes, so a daemon started beside a rebuilt `tariboy-module-<name>` of
-  an unchanged version logs `already exists with different bytes` and keeps
-  starting the installed copy. On an isolated development daemon (never the
-  live one), stop the daemon, delete only
-  `<base-dir>/plugins/<name>/<version>/`, and start it again: it installs
-  and starts the new files. The module's data in
-  `<base-dir>/plugins/<name>/workdir/` and its logs stay. A release changes
-  the version instead. See
+  changes. A different Scripts build can log `already exists with different bytes`
+  and continue with the installed copy. Tasks verifies both installed programs
+  against their siblings on every launch and refuses to start on a mismatch.
+  Use an empty, isolated installation to test a rebuilt pair. See
   [Core modules at daemon start](/docs/architecture/modules#core-modules-at-daemon-start).
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
@@ -665,54 +666,61 @@ The 58 task commands, five workflow image commands, two raw workflow
 archive routes, the task event stream `GET /api/tasks/ws` and
 the agent tool routes `POST /tools/tasks/{action}` and `POST /tools/goal/set`
 are defined in
-`internal/modules/tasks` and served by the embedded module `tasks` through the
-gateway; see [Embedded modules](/docs/architecture/modules#embedded-modules).
-The daemon starts it in `internal/daemon/tasks_module.go`.
+`internal/modules/tasks`. The gateway forwards them to the
+[supervised Tasks module](/docs/architecture/modules#the-tasks-module).
+
+- **Trusted manifest.** The host reads a compiled copy of
+  `internal/plugins/tasks-manifest.json` to declare Tasks even when an
+  installed provider cannot start. It supplies the current version for the
+  empty version in the file. A version bump alone needs no regeneration.
+  If `ProcessManifest` changes, regenerate the
+  file from the module, review the diff and verify parity.
+
+  ```bash
+  go test ./internal/modules/tasks -run TasksManifestHostContract -update-tasks-manifest
+  go test ./internal/modules/tasks -run TasksManifestHostContract
+  ```
 
 - **CLI.** `cmd/tariboy-tasks` and `cmd/tariboy` pass `cli.ModuleHost` to
   `taskcli.Runner` in `internal/modules/tasks/taskcli`. The host supplies
   socket resolution, transport and the command registry. The runner selects
   the mode and exposes operator commands from the `tasks.*` subset of
-  `tasksmodule.Commands`.
+  `tasksmodule.Commands`. Dynamic discovery skips these static registrations.
   `ttasks` handles help and version locally. A nonempty `TARIBOY_TOOLS_SOCKET`
   selects the agent socket even if it is unreachable. `tariboy tasks`
   resolves paths before help and always uses the operator socket for calls.
 - **SDK.** Tasks and Scripts share the time and SQLite helpers in
   `internal/modkit/db.go`. Use `IsUniqueViolation` for wrapped UNIQUE and
   PRIMARY KEY errors and `WarnCleanup` for unexpected cleanup errors.
-- **Runtime.** `tasksmodule.NewRuntime` in `internal/modules/tasks/runtime.go`
-  builds the service, event hub, Goal store and notification publisher.
-  Pass absolute `BaseDir` and `WorkflowsDir` in `RuntimeConfig` before the
-  task key migration. `OpenModule` shares one workflow image store across
-  handlers, iteration preparation and scripts. After registration and before
-  serving, `Bind` uses one authenticated client for tag following, orphan
-  cleanup, registry reads, [workflow environments](/docs/architecture/modules#workflow-environments)
+- **Runtime.** `cmd/tariboy-module-tasks` uses `tasksmodule.NewProcess`.
+  Hold the SDK lock from before opening `tasks.db` until after close.
+  Verify the installation and reconcile pool references before composing
+  the runtime. Pass absolute `BaseDir` and `WorkflowsDir` in `RuntimeConfig`.
+  `OpenModule` shares one workflow image store across handlers, iteration
+  preparation and scripts. `Bind` uses one authenticated client for tag
+  following, orphan cleanup, registry reads,
+  [workflow environments](/docs/architecture/modules#workflow-environments)
   and [redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
-  Pass the startup context for the first tag sweep and cleanup, the
-  operation context for builds and the request context for imports.
-  `StartWorkers` in `runtime_workers.go` adds the workers to the daemon's shutdown group. See [Tasks startup](/docs/architecture/modules#tasks-startup).
-- **Private Goal recovery tests.** Use `newPrivateFixture` with
-  `recoveryCore` and `recoveryRuntime` in `goal_recovery_socket_test.go`.
-  Keep the SDK lock until the private database closes. Verify the
-  installation and reconcile pool references before composing the
-  runtime around `db.goals` and the strict client. Only private fixtures
-  add the reference grant and lifecycle subscriptions. Production registers
-  embedded Tasks in both startup modes. See [Private Goal recovery](/docs/architecture/modules#private-goal-recovery).
-  Run `go test -race -p 1 -count=3 ./internal/modules/tasks/... -run 'PrivateGoal|GoalOwner|GoalConfig|GoalRecovery|IterationRecovery'`
-  for ownership, cursor, admission and crash coverage.
-- **Supervised startup tests.** `internal/daemon/tasks_startup_test.go`
-  builds `internal/daemon/testdata/tasks-module` as a sibling in an isolated
-  directory. Only the internal daemon fixture substitutes it for embedded
-  Tasks. Start with an empty installation and reopen the same database.
-  Use `ProcessManifest` for the declaration and `NewProcess` for the SDK
-  entry point. Keep [health, first attempt and admission](/docs/architecture/modules#supervised-tasks-startup)
+  `StartWorkers` starts workers under the child lifetime.
+- **Private database.** Use `taskstest.Open(t)` from
+  `internal/modules/tasks/taskstest` for Tasks tables. Use a separate
+  `storetest` database for core tables. After an intentional schema change,
+  run `go test ./internal/modules/tasks -run '^TestDatabaseSchema$' -update-database-schema`
+  and review the private schema diff.
+- **Recovery tests.** Verify [Goal ownership](/docs/architecture/modules#private-goal-recovery),
+  cursors and crash behavior with
+  `go test -race -p 1 -count=3 ./internal/modules/tasks/... -run 'PrivateGoal|GoalOwner|GoalConfig|GoalRecovery|IterationRecovery'`.
+  In `internal/daemon`, `tasksModuleBinaries(t)` builds the shipped child and
+  client together, with race instrumentation under `go test -race`. Start
+  with an empty installation and reopen the same database. Keep
+  [health, first attempt and admission](/docs/architecture/modules#supervised-tasks-startup)
   separate. Test with
   `go test -count=1 ./internal/{daemon,plugins,gateway,modkit,moduleapi} ./internal/modules/tasks/... -run 'TasksStartup|Registration|WorkflowHandoff|ListenerFailure'`.
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
-  Only the embedded CLI registration applies `DecorateWorkflowCLI` for
+  The static CLI registration applies `DecorateWorkflowCLI` for
   absolute paths, validation exit codes and build log following or detach.
-  `plugins.Host.AddEmbedded` assigns the seven rules from
+  The host assigns the seven rules from
   `plugins.TasksOperatorDeadlines()`. Test fixtures that activate the
   gateway directly use the same helper. Keep these
   [exceptions](/docs/architecture/modules#timeouts-and-errors) out of
@@ -778,15 +786,15 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
 - **The AI spending of Tasks.** Tasks reaches the core's AI accounting only
   through the `tasks.Ledger` interface in `internal/modules/tasks/tasks/ledger.go`
   (`SetAILimits`, `AIUsageSum`, `AIUsageByLabel`), which `modkit.Core`
-  satisfies and `Service.SetLedger` sets; no SQL in `internal/modules/tasks/tasks` names
+  satisfies and `Service.SetLedger` sets; no production SQL in `internal/modules/tasks/tasks` names
   `ai_requests`. Each task budget is an AI limit of the core:
   `Service.BudgetLimits` builds the whole set from the tree and
   `SyncBudgetLimits` sends it. A command whose commit can change the set calls
   `markLimitsChanged` after the commit and before `signal`. Spending that a
   transaction needs is read before the transaction opens (`readBudget`,
-  `budgetUpdateSpend`), because the module API handler needs the one write
-  connection; the transaction re-reads the chain of limits and decides with
-  the spending read. A test without a module API uses a fake ledger
+  `budgetUpdateSpend`). Keep remote calls outside transactions. Re-read
+  the chain of limits inside the transaction and use the spending already read.
+  A test without a module API uses a fake ledger
   (`internal/modules/tasks/tasks/ledger_fake_test.go`, or `storeLedger` behind
   `withTaskUsage` in `internal/commands`).
 - **Pass order.** One pass of the notification worker (`Publisher.Flush`)
@@ -824,26 +832,23 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   and review the diff of the files in the pull request. The loop's side is
   tested with a fake hook in `internal/loop/prepare_hook_test.go`, and
   `internal/daemon/tasks_prepare_test.go` runs one iteration through a daemon
-  with the embedded module.
+  with the supervised module.
 - **The end of an iteration.** `tasksmodule.IterationEvents`
   (`internal/modules/tasks/iteration_events.go`) applies the events
   `iteration.finished`, `agent.changed` and `agent.config_changed` under one
   cursor, `iteration`. `Run` follows the log and `Drain` applies pending events.
   `Preparer` calls `Drain` inside `mail.tidy` and `iteration.prepare` with a
-  5-second deadline that bounds only the caller's wait. `StartWorkers`
-  sets the reader's lifetime before starting projection repair and the
-  remaining workers. Earlier embedded drains return `modkit.ErrCoreNotReady`
-  and preparation continues. Once enabled, even a drain before `Run` uses
-  the worker context. The supervised fixture enables drains during recovery.
+  5-second deadline that bounds only the caller's wait. Tasks enables
+  drains during recovery and uses the worker lifetime even before `Run`.
   `Run` waits for the application in flight before it returns.
   `Runtime.newIterationEvents` in `internal/modules/tasks/runtime_workers.go`
   preloads Goal work before taking the reader's lock. Under the lock the
   reader records the iteration end, reconciles the Goal and wakes the workflow
   dispatcher, in that order. A callback into the module here could deadlock
-  with preparation waiting for the same drain. The test seams of
-  `daemon.Options` for this path are `beforeIterationEvents`, `beforeDrain`,
-  `beforePrepare`, `onPrepare` and `beforeIterationCompleted`. The reader's
-  tests are in
+  with preparation waiting for the same drain. Use `RuntimeHooks` to test
+  drain and completion ordering in the module. At the host boundary,
+  `daemon.Options` exposes `beforePrepare`, `onPrepare` and `wrapCoreAPI`.
+  The reader's tests are in
   `iteration_events_test.go`, the daemon's in
   `internal/daemon/tasks_iteration_end_test.go`. The loop calls no Tasks
   code.
@@ -857,7 +862,7 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
 - **Nightly cleanup.** The daemon wires `maintenance.Service.Nightly` to
   `moduleData.Nightly`. `Runtime.OpenModule` sets `Config.Nightly` to
   `Service.CleanupExpired`. Release the core writer before dispatch.
-  Tasks needs it for its own transactions. Return partial failures in
+  Tasks runs private transactions. Return partial failures in
   `MaintenanceNightlyResponse.Error` with a nil Go error so the typed
   [hook](/docs/architecture/modules#maintenancenightly) keeps committed counts.
 - **Progress tests.** Three tests in
@@ -876,10 +881,7 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`,
   which rewrites the file and refuses to add an entry. Adding a crossing needs
   `-update-boundary -grow-boundary` and an explanation in the pull request.
-  The lists hold 0 family imports, 1 core import and 0 SQL crossings.
-  Only `internal/daemon` imports `internal/modules/tasks` in the core,
-  for first-run customer discovery and embedded registration.
-  `internal/loop` imports no package of the Tasks family.
+  The lists hold 0 family imports, 0 core imports and 0 SQL crossings.
   `TestContractDependencies` checks the production graph with `go list -deps`.
   Compose and its [shared contracts](#shared-compose-contracts) must stay free
   of Tasks-family dependencies, including indirect ones. The contracts also
@@ -893,13 +895,13 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   `goal_config_revision` increment; its data is exactly
   `{field, enabled, goal_config_revision}` and never carries a task key. The
   tasks module's iteration reader applies it under the `iteration` cursor:
-  a malformed event, a missing `Prepare`, or a failed reset/reconcile holds
-  the cursor and is retried — the one exception is a deleted agent, whose
-  `404 not_found` preload is logged and completed as a no-op (the cursor
-  advances and nothing resets, because its rows are already deleted); the
-  event's own `enabled` value decides —
-  disable clears the selection and stops, enable clears then re-selects from
-  current task state. Agent removal asks every enabled module that declares
+  a malformed event, failed reset or unverified owner holds the cursor.
+  The event's own `enabled` value decides whether to clear the selection
+  and stop or to clear it and re-select from current state. Confirmed
+  obsolete events cannot change a replacement's Goal. After checking
+  [durable references](/docs/architecture/modules#agent-references),
+  the core can reject removal or forced replacement even with modules off.
+  Agent removal also asks every enabled provider of
   `agent.remove.check` (shipped modules only, Tasks included) before any
   teardown; see [Hooks](/docs/architecture/modules#hooks). The check is
   never sent for `keep`, nor for a purge of leftovers with no agent row.
@@ -917,13 +919,15 @@ The daemon starts it in `internal/daemon/tasks_module.go`.
   `BenchmarkCloseStaleTaskLetters` in
   `internal/modules/tasks/tasks/stale_close_bench_test.go` (the stale-notice check of an
   agent with an empty inbox, which every message peek of the loop runs,
-  against the one SQL statement it ran before). Two compare the task budgets
-  with what Tasks ran in SQL before, in `internal/modules/tasks/tasks/budget_bench_test.go`
-  next to the oracle: `BenchmarkTaskBudgetCheck` (the check of one request
-  three levels under a limit of 200 and of 20 000 keys, the old recursive
-  statements against `ailimits.Check`) and `BenchmarkTaskBudgetCommand`
-  (`TaskBudget` of the 200-key task through the module API against the old
-  direct sum): `go test ./internal/modules/tasks/tasks -run '^$' -bench BenchmarkTaskBudget`.
+  against the historical single SQL statement on a synthetic fixture).
+  `internal/modules/tasks/tasks/budget_bench_test.go` compares a request
+  three levels under a 200- or 20,000-key limit (`BenchmarkTaskBudgetCheck`)
+  and a 200-key budget command (`BenchmarkTaskBudgetCommand`). Their
+  `before` cases now query recursive keys and aliases in Tasks, pass one
+  JSON array to the core and sum its `ai_requests`. This includes the cost
+  of transferring the keys, so historical single-database timings are not
+  directly comparable. Run
+  `go test ./internal/modules/tasks/tasks -run '^$' -bench BenchmarkTaskBudget`.
   `BenchmarkIterationPrepare` in `internal/modules/tasks/prepare_bench_test.go`
   compares `Preparer.Prepare` in process with the same request of ten open
   letters through `plugins.Host.PrepareIteration` and the module socket; the
@@ -1436,8 +1440,9 @@ Use the build target affected by the change during iteration. Run both when
 shared UI code is consumed by both applications. `npm run build:store` is a
 build, not a check: it regenerates the committed `internal/storeui/dist` bundle
 and is not part of either entry point. Tasks changes also run
-`test:tasks-browser`: it builds the current working-tree daemon, starts it with
-temporary isolated state, and exercises real Tasks API, WebSocket updates,
+`test:tasks-browser`. It builds the working-tree daemon, Tasks child and
+client together, starts an isolated instance, waits for a successful
+`GET /api/tasks?limit=1` and exercises the Tasks API, WebSocket updates,
 `PATCH` saves, and pointer drag-and-drop through a test-only Vite fixture.
 Images workspace layout changes also run `test:images-browser`: it starts a
 test-only Vite fixture with fake image data and never connects to or starts a
@@ -1547,6 +1552,10 @@ failure artifacts; its small typed W3C client sends commands through
 new `*.pw.ts` specs and reuse the fixture instead of launching another driver
 inside a test.
 
+Only the Tasks-specific priority, notification and Goal tests wait for a
+successful `GET /api/tasks?limit=1` before creating tasks. Generic Desktop
+readiness is independent of Tasks.
+
 Each fixture run creates fresh owner-only base, runtime, and Desktop app-data
 directories, rejects the live `127.0.0.1:9990` listener, chooses free driver
 ports, and stops its isolated daemon before removing temporary state. It never
@@ -1644,11 +1653,10 @@ or `Cargo.toml` changes on `main`, weekly, and on manual dispatch. If the cache
 is missing or evicted, the release still succeeds and compiles every
 dependency.
 
-The tray action **Install/Update CLI** owns the local five-file payload and
-six-command-path install. It preflights and atomically switches `tariboyd`,
-`tariboy`, `tariboy-tasks`, `ttasks`, `tariboy-shim`, and
-`tariboy-plugin-telegram` links under `~/.local/bin`; `ttasks` points to the
-real `tariboy-tasks` payload. It then restarts the bundled daemon even when the
+The tray action **Install/Update CLI** checks the ten Desktop programs
+and atomically switches eleven links under `~/.local/bin`. These include
+`ttasks`, `tscripts` and `tmail`. Neither module executable gets a link.
+It then restarts the bundled daemon even when the
 links already target the same app path. Its filesystem and lifecycle work must
 stay off the UI thread. Changes to
 this flow require Rust installer tests plus the daemon restart-handoff tests;
@@ -1875,7 +1883,8 @@ live state:
   `time.Sleep` loop, and prove that something did not happen with a hook, a
   fake timer, or `testing/synctest`. A `time.Sleep` that must stay in a test
   has a comment that says why. A test that starts `daemon.Run` waits on
-  `Options.Ready` instead of polling the daemon socket.
+  `Options.Ready` instead of polling the daemon socket. When testing Tasks,
+  separately wait for a successful read unless testing startup itself.
 - **Mark independent tests with `t.Parallel()`.** Tests that use `t.Setenv`,
   `os.Chdir`, or package-level state stay sequential, also when a helper they
   call does it. A sequential test has a comment that says why. In

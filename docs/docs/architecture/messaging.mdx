@@ -143,8 +143,10 @@ Send ─▶ one row per recipient (one transaction)
 
 The loop starts a message-triggered iteration only for a started agent whose
 open inbox count is above zero; a positive `interval_s` is not needed. A
-stopped agent keeps its letters open until it is started. At prepare time the
-runner selects the iteration task, the one task that the iteration works (see
+stopped agent keeps its letters open until it is started. Without Tasks,
+the runner renders ordinary batches without a task filter. With Tasks
+enabled, the module
+selects the iteration task, the one task that the iteration works (see
 [The iteration task](/docs/architecture/iteration-loop#the-iteration-task)).
 The task of a letter is the `task_key` value in its `data`. The runner reads
 the oldest open letters about the iteration task, requests first and notices
@@ -214,7 +216,7 @@ the states, the hook command, the block format and the harness table.
 
 Every producer writes through the one `Send` operation, so the Inbox and Sent
 views never miss a letter. The producers of Native Tasks, the task
-notifications and the Goal letters, are part of the embedded tasks module:
+notifications and the Goal letters, are part of the supervised Tasks module:
 they send through the module API (`POST mail/send`), which calls the same
 operation.
 
@@ -269,7 +271,7 @@ A letter stored dead because the inbox is full counts as sent. Tasks
 commits the delivery timestamp before requesting the audit. If that
 commit fails, the letter can exist without an audit entry.
 
-In the [private Tasks fixture](/docs/architecture/modules#private-goal-recovery),
+During [Tasks recovery](/docs/architecture/modules#private-goal-recovery),
 replay queues sequenced iteration closes locally. Only a matching lifetime
 can suppress notices still awaiting publication. The supervised child waits
 for [both registrations](/docs/architecture/modules#supervised-tasks-startup)
@@ -421,12 +423,11 @@ unchanged.
 
 A plugin that wants a workflow event to create a task sends a letter to
 `queue:<prefix>`. Each task queue is an address of the tasks module: the
-module registers every queue when its notification worker starts, and a new
-queue right after the command that created it commits. The daemon reports
-ready only after the start-up registration ended (at most 10 seconds), so a
-letter to an existing queue sent after ready is accepted. A letter to a queue
-whose registration failed is `unknown_recipient` until the worker's next pass
-registers it again.
+module registers every queue during startup and a new queue just after
+its creation commits. The daemon waits up to ten seconds for the first
+registration attempt when Tasks is enabled. A letter to an address that
+has never been registered returns `unknown_recipient` until registration
+succeeds. The core keeps registered addresses while Tasks is down.
 
 The letter is stored closed, and the core [delivers it to the
 module](/docs/architecture/modules#letters-to-a-module-address) at
@@ -448,16 +449,11 @@ A letter to an agent never trips a trigger.
   transaction. A letter committed while the trigger is being created may or
   may not fire it.
 - While the tasks module is down, its queue letters wait and are delivered
-  in order once it runs again; after the embedded module's server stopped,
-  that is after a daemon restart.
+  in order once the current child confirms its registrations.
 
-Embedded Tasks, in both production modes, uses the command key
-`workflow-trigger:<trigger ID>:<letter ID>` to suppress duplicates. Cleanup
-can expire that key while the core still retains the pending letter. A late
-retry can then create a second task.
-
-In the [private Tasks tests](/docs/architecture/modules#supervised-tasks-startup),
-each successful trigger also records its own [last applied sequence](/docs/architecture/state-model#native-task-state).
+In addition to the `workflow-trigger:<trigger ID>:<letter ID>` command
+key, each successful trigger records its own
+[last applied sequence](/docs/architecture/state-model#native-task-state).
 If two triggers match and only the first commits, retry runs just the
 second, even after key cleanup and restart.
 

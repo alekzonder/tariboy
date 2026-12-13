@@ -6,14 +6,22 @@ sidebar:
   icon: list-tree
 ---
 
-Native Tasks are Tariboy's central work domain. They live in the existing
-host-local `tariboyd.db`.
+The bundled [Tasks module](/docs/plugins/built-in/tasks) runs as
+`tariboy-module-tasks`. It owns tasks, Goal and workflows in
+`<base-dir>/plugins/tasks/workdir/tasks.db`. Provide an empty data
+directory for the first start. The next start reopens this installation's
+database. Tariboy never resets an unreadable or mismatched database.
 
-Every daemon starts with a default `TASK` queue named `Tasks`, with no owners
-and no responsible agent. At each start `tariboyd` creates it when it is
-absent and records a `task.queue_created` event by `system:tariboyd`; an
-existing `TASK` queue, whether created by hand or by compose, is left
-unchanged.
+Tasks creates a default `TASK` queue named `Tasks` with no owners or
+responsible agent if that prefix is absent. It records `task.queue_created`
+by `system:tariboyd` and leaves an existing queue unchanged.
+
+From an operator shell, check `tariboy tasks list --limit 1` before
+starting dependent work. Daemon readiness can precede a successful Tasks
+read. An enabled module that is recovering or down returns 503. If Tasks
+is absent, disabled, removed or held off by `--modules=off`, operator
+routes return 404 and agents continue with ordinary mail and no Goal.
+See [Troubleshooting Tasks](/docs/support#tasks).
 
 A queue with no workflow holds flexible tasks, the model described below. A
 queue can instead be bound to a [workflow image](/docs/workflow-images): a task
@@ -28,15 +36,11 @@ Every task belongs to a queue and receives an immutable queue key such as
 `TEST-fkt3`: the queue prefix, a dash, and four random characters drawn from
 `23456789abcdefghjkmnpqrstuvwxyz` — the digits and lowercase letters that cannot
 be confused for one another when a key is read aloud or copied by hand. The key
-is random rather than a per-queue counter so that two daemons never mint the
-same key, which is what lets a task keep its key when it
+is random to reduce collisions between hosts. A task keeps its key when it
 [moves to another server](#moving-a-task-to-another-server). Keys are matched
 case-insensitively, so `test-FKT3` finds the same task.
 
-Daemons upgraded from a numeric key such as `TEST-12` rewrite every task to a
-random key on first start and keep the old key as a permanent alias, so a key
-already written into an agent context, a branch name, a pull request title or a
-comment keeps resolving to its task.
+A random suffix can be all digits. A restart preserves the exact key.
 
 A task records its author, customer, assignee, optional group,
 status, priority, pull request URL, block reason, parent, ordered siblings,
@@ -91,16 +95,16 @@ question to the customer stays open. Questions for another principal do not
 change status.
 
 A task that follows a workflow reports the workflow status (`plan`, `review`, ...)
-as `status` and one of those five values as `category`, which the daemon derives
+as `status` and one of those five values as `category`, which Tasks derives
 from the status owner; `waiting_on` says whether a `wait_customer` task waits on
-the `customer`, on a `script`, or on a `pause`. A `pause` is a task the daemon
+the `customer`, on a `script`, or on a `pause`. A `pause` is a task the module
 stopped because it stalled (too many idle iterations, rejected requests, or
 script failures, or a holder that cannot work): it keeps its status and
 assignee, shows for the customer as a task in `wait_customer` with an open wait
 and a comment that names the reason and the three commands to decide, and
 resumes only with `ttasks workflow resume KEY --decision continue|release` or
 ends with `ttasks cancel`; a plain reply does not resume it. See
-[Pauses](/docs/task-workflows#pauses). The daemon assigns the task, so `ttasks done`,
+[Pauses](/docs/task-workflows#pauses). Tasks assigns the task, so `ttasks done`,
 `ttasks update --status`, `ttasks assign`, and `ttasks ready --claim` are
 refused with `workflow_managed`. The agent or customer that owns the status
 leaves it with `ttasks advance`; a transition that declares checks applies only
@@ -275,28 +279,22 @@ does not change. `ttasks ask` on a missing principal fails with
 principal opens one wait on it, also when the question text mentions that
 principal again.
 
-An older daemon also opened waits on principals that do not exist, for example
-`agent:tariboy-pm.` with the closing dot of a sentence. No answer can resolve
-such a wait. When `tariboyd` starts, it closes each open wait on a principal
-that does not exist or that has a name a mention cannot match. It also closes
-the open question letters of that wait. The daemon log gets one `Info` record
-for each closed wait, with the task key, the wait ID, the principal and the
-reason (`principal_not_found` or `invalid_principal_name`). One more record
-gives the number of closed waits. Waits on the customer and on existing
-agents stay open, and the task status does not change. If the customer login
-is empty, all waits on `user:*` principals stay open.
+At startup Tasks reads the agent and group registry from the core. It
+closes waits for missing principals and queues the corresponding question
+letters for closure. A failed registry read skips cleanup. The configured
+customer and existing agents, including disabled ones, keep their waits.
 
 An enabled agent normally follows one sticky assigned task as its Goal. It
 releases that selection when the task is done, cancelled, loses assignment or
 visibility, remains in `wait_customer` beyond the agent's configured grace
 period, or eligible assigned work has a strictly higher priority. A task's pull
-request URL does not affect Goal selection or release. The goal is daemon-owned
-and read-only to the agent; see [Agents and the iteration
-loop](/docs/architecture/iteration-loop).
+request URL does not affect Goal selection or release. The Tasks module owns
+the selection.
+An agent can [select a Goal](/docs/plugins/built-in/goal) during an iteration.
 
-Before each iteration the daemon asks the tasks module, through the hook
-`iteration.prepare`, which task the iteration works on, the labels of its AI
-lease, and the Goal and mode texts of its prompt; see
+When enabled, Tasks receives an `iteration.prepare` request from the daemon
+before each non-bare iteration. It returns the iteration task, AI lease labels and
+Goal and mode texts for the prompt. See
 [The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus).
 When the module fails to answer, the iteration does not start: the daemon log
 gets an `Error` record `iteration runner failed` with the agent, the
@@ -390,7 +388,7 @@ needs a person: red when a check could not run or the status's watch script
 failed, accent-coloured when a check rejected the request; its tooltip carries
 the script's words and the count behind it (see
 [Attention summary](/docs/task-workflows#attention-summary)). A red
-**paused** marker outranks both when the daemon paused the task (its tooltip
+**paused** marker outranks both when Tasks paused the task (its tooltip
 gives the reason). Active, Closed, and All use the category too. There is no
 filter by workflow status. Flexible tasks keep the labels described above.
 
@@ -549,7 +547,7 @@ when the server requests a reset. Revision conflicts (`409`) also refetch the
 authoritative tree/detail before another edit.
 
 The Tasks toolbar starts in **Active** view. Its `GET /api/tasks` request sends
-`status_view=active`, and the daemon applies that predicate to the task's
+`status_view=active`, and Tasks applies that predicate to the task's
 category before it builds the response. A flexible task's category equals its
 status; a workflow task's category is the one its workflow status maps to.
 Active returns the categories `open`, `in_progress`, and `wait_customer`;
@@ -631,7 +629,7 @@ refusal's event `ai.limit.exhausted`, usually within a second (see
 | Task | Reaction | How the customer lifts it |
 | --- | --- | --- |
 | A workflow task | The task pauses with the reason `budget_exhausted`. The pause question names the task with the limit, the spending and the limit. | Raise the limit or set `0`, then resume with `ttasks workflow resume KEY --decision continue` or `release`. While the limit is still spent, the resume fails with `budget_exhausted`. |
-| A flexible task | The task gets the block reason `budget exhausted: task KEY spent $X of $Y`, and a comment by `system:budget` mentions the customer. A blocked task is not a Goal, so the agent takes other work. | Raise the limit above the spending or set `0`. The daemon then lifts, in the same write, each block in the subtree that names this task. A block with other text stays. The customer can also clear a block with `ttasks update KEY --manual-block-reason ""`. An agent cannot clear a budget block. |
+| A flexible task | The task gets the block reason `budget exhausted: task KEY spent $X of $Y`, and a comment by `system:budget` mentions the customer. A blocked task is not a Goal, so the agent takes other work. | Raise the limit above the spending or set `0`. Tasks then lifts, in the same write, each block in the subtree that names this task. A block with other text stays. The customer can also clear a block with `ttasks update KEY --manual-block-reason ""`. An agent cannot clear a budget block. |
 
 A task that is already paused, blocked or closed does not change. A parent with
 a limit is not blocked itself: each task of the subtree is paused or blocked at
@@ -651,13 +649,10 @@ Limits of a task budget:
   Until then a new subtask's requests are not limited, and a task moved out of
   a budget, or a changed or removed limit, still decides with the old limit.
   See [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
-- After a daemon restart the AI proxy serves only once the limits are
-  registered again, or after 10 seconds, whichever comes first. The requests
-  of iterations that run across the restart wait for it, so they are checked
-  against the current budgets.
-- The limits stay in the core while the `tasks` module is stopped, and the
-  proxy goes on refusing under them; no task is paused or blocked and no
-  change of a budget reaches the core until the daemon is restarted.
+- With Tasks enabled, the daemon waits up to ten seconds for its first
+  attempt to register queues and limits. The proxy uses the last committed
+  limits, even while Tasks is down or disabled. Budget changes and reactions
+  to refusals wait for the module to resume.
 - A move to another queue creates a new task without the limit. A move to
   another server does not carry the limit.
 
@@ -670,7 +665,7 @@ it says that the current workflow stops. After the move the Tasks workspace
 opens the new task. The same move is `ttasks requeue KEY --queue QUEUE` for the
 operator; agents cannot move tasks between queues.
 
-The daemon does the whole move in one transaction: it creates the new task in
+Tasks does the whole move in one transaction: it creates the new task in
 the target queue with the same title, description, priority, pull request,
 group, and comments, and cancels the old task. If the old task followed a
 workflow, its scripts stop and its questions close, as with `ttasks cancel`. If
@@ -713,8 +708,7 @@ transfer tasks.
 
 ## Agent capability
 
-Tasks are native daemon functionality, but prompt and command exposure is
-optional per image:
+An image opts into the Tasks agent commands with its plugin list.
 
 ```yaml
 plugins:

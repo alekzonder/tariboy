@@ -79,7 +79,9 @@ both prerequisites; non-bare images then prepend their agent bin directory,
 while bare images do not.
 
 After resolving `PATH`, the daemon appends `~/.local/bin` when it is missing,
-so agents find the managed `tariboy` and `ttasks` links.
+so agents find the managed `tariboy` link. The daemon prepends its
+runtime `bin` directory. While Tasks runs its `ttasks` link selects
+`<base-dir>/plugins/tasks/<version>/tariboy-tasks`.
 
 ## Daemon host tools
 
@@ -139,6 +141,10 @@ keys, `known_hosts`, and organization authentication. Tariboy never adds
 
 ## Install and update behavior
 
+Use an empty installation for the first start with supervised Tasks.
+Preserve that installation for restarts. The installer manages programs
+and links. It does not convert an older data directory.
+
 **Update Tariboy** on a Linux host whose CLI supports `tariboy update
 --cleanup` runs on the server: Desktop runs
 `tariboy update <Desktop version> --cleanup` on the server over SSH. The server
@@ -178,27 +184,28 @@ fails, the step **Download release** fails with the URL in the message.
 Desktop removes the staging directory, and the active release on the host
 does not change. Desktop does not fall back to an upload.
 
-The archive holds the nine binaries (`tariboyd`, `tariboy`, `tariboy-tasks`,
-`tariboy-mail`, `tariboy-scripts`, `tariboy-module-scripts`, `tariboy-shim`,
-`tariboy-plugin-telegram` and the standalone [`tbox`](/docs/binaries/tbox)), a
-version marker, checksums, and a copy of the installer.
-`tariboy-module-scripts` gets no link in `~/.local/bin`: the daemon finds it
-beside `tariboyd` in the release directory and starts it as the
-[`scripts` core module](/docs/architecture/modules). Desktop does not run that copy. It runs its own built-in
-`remote-install.sh`, which:
+The archive holds ten programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
+`tariboy-module-tasks`, `tariboy-mail`, `tariboy-scripts`,
+`tariboy-module-scripts`, `tariboy-shim`, `tariboy-plugin-telegram` and
+the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
+and a copy of the installer. Both module executables live beside the
+daemon and have no link in `~/.local/bin`. The eight other programs and
+the `ttasks`, `tmail` and `tscripts` aliases account for eleven links.
 
-- validates checksums;
-- serializes installs with `flock`, or with a `python3` file lock where `flock`
-  is absent (macOS);
-- publishes a versioned release directory;
-- atomically switches managed CLI symlinks;
-- verifies the daemon reports the requested version;
-- rolls back the previous release on activation failure.
+Desktop runs its own built-in `remote-install.sh`. Under `flock` or a
+`python3` file lock, the installer checks the staged release and any
+existing release it would reuse. It verifies the version, every required
+program and the complete checksum list before switching links. It refuses
+symlinks, empty files, missing programs or checksums, and non-executable
+installed programs. Removing a program and its digest together also
+fails. It checks a staged version again on activation.
 
-Reactivating a release that predates `tariboy-tasks` removes both newer Tasks
-links transactionally. Reactivating a release that predates `tbox` removes the
-`tbox` link in the same way. Selecting the newer release again restores them;
-every selected release must contain its required payloads before links switch.
+Desktop verifies the daemon version after restart. Only explicit rollback
+to a different release can restore a layout that predates a program. It
+requires the expected active version to match under the lock. For example,
+returning to a release without the Tasks client removes both `tariboy-tasks`
+and `ttasks` links. Rollback restores the program layout only. Never use an
+older release against this installation's data.
 
 An update refuses to replace unrelated regular files in `~/.local/bin`.
 Choosing **Update Tariboy** authorizes the version switch and daemon restart;
@@ -215,7 +222,6 @@ app:
 
 ```bash
 ssh build-box 'tariboy update latest'
-ssh build-box 'tariboy update 0.64.0'
 ```
 
 `latest` resolves the newest published GitHub release; an explicit version
@@ -248,12 +254,10 @@ a warning: the update itself has already succeeded.
 
 ```bash
 ssh build-box 'tariboy update latest --cleanup'
-ssh build-box 'tariboy update 0.64.0 --cleanup --keep 3'
+ssh build-box 'tariboy update latest --cleanup --keep 3'
 ```
 
-Releases published before this archive existed cannot be fetched this way:
-move to the first release that carries it through the desktop app once, then
-`tariboy update` works from there.
+Choose a release with a complete server archive for the target platform.
 
 The host dialog presents provisioning and updates as one vertical sequence:
 

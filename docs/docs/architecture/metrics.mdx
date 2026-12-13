@@ -182,8 +182,7 @@ If B returns typed `503 module_unavailable`, the server report uses A alone.
 The task aggregates are empty and tagged rows go to workflow `none`.
 `usage_without_task` still counts only rows whose stored `task_id` is null
 or empty. Other service errors, including malformed or oversized responses,
-fail the report. With `--modules=off`, the embedded Tasks module still runs,
-so the report can still use all three snapshots.
+fail the report. With `--modules=off`, the server report also uses A alone.
 
 ### Tasks with several agents or versions
 

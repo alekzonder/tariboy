@@ -86,10 +86,10 @@ dist/releases/0.116.0/
 downloads the archive of its platform when the desktop app installs or
 updates it, and a Linux host also downloads it with `tariboy update`. The app
 itself carries no server binaries, so a release without these archives cannot
-install Tariboy on a server. Each archive holds the nine server binaries
-(`tbox` and the `scripts` core module `tariboy-module-scripts` among them, at
-the release version), `VERSION`, their `SHA256SUMS`,
-and the fixed `remote-install.sh`. The artifact
+install Tariboy on a server. Each archive holds the same ten programs as
+the Desktop bundle, including `tbox`, `tariboy-module-scripts`,
+`tariboy-scripts`, `tariboy-module-tasks` and `tariboy-tasks`, plus
+`VERSION`, `SHA256SUMS` and the fixed `remote-install.sh`. The artifact
 gate extracts each one, checks those entries, their architecture, `VERSION`,
 internal checksums, and that the installer matches the repository copy. It
 also makes sure that the app bundles only the `darwin-arm64` set.
@@ -139,6 +139,20 @@ packet whose key identifier differs from the public key pinned in the supplied
 Tauri configuration. This key-identity gate catches an accidental wrong signing
 Secret; it does not cryptographically verify the archive. It appends both updater
 assets to `SHA256SUMS` without dropping the DMG entries.
+
+## Disposable-host acceptance
+
+Run `scripts/remote-provision-smoke.sh` and `scripts/product-alpha-e2e.sh`
+only on an authorized disposable Linux host with GNU coreutils `timeout`
+and an empty, isolated installation. Both check the installed module and
+client, then retry `ttasks list --limit 1 --json` with a deadline. Daemon
+status can succeed before Tasks accepts reads. Product alpha selects a free
+loopback port on the remote host and uses it for the daemon and tunnel.
+
+Expect eleven managed links including `ttasks`, `tmail` and `tscripts`.
+Neither module executable gets a link. Verify a missing Tasks file or
+digest blocks activation. Only explicit rollback to a different release
+can restore an earlier layout, after checking the expected active version.
 
 ## Two-person review
 
@@ -218,7 +232,9 @@ Use the [demo script](internal-alpha-demo-script.md) for kickoff and the
    reason on the release issue.
 2. Ask affected users to disable Autopilot; use Kill only for unsafe active work.
 3. Preserve non-sensitive logs and export support bundles with user review.
-4. Reinstall the previous verified DMG.
+4. Preserve data separately. Rollback restores binaries and links only.
+   Reinstall the previous verified DMG only with a compatible installation.
+   Never point an older daemon at this version's data.
 5. Update hosts so their remote daemon matches the rolled-back app.
 6. Record affected version, commit, scope, and recovery in the repository issue.
 

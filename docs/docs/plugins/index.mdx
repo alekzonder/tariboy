@@ -12,9 +12,8 @@ execution, and prompt behavior are not the same.
 
 <CardGroup cols={2}>
   <Card title="Built-in plugins" href="/docs/plugins/built-in" icon="package-check">
-    Daemon-owned capabilities such as context, messages, and Native Tasks and
-    Goal, plus instruction-only plugins such as workdir, and the `scripts`
-    capability that the core module `scripts` provides.
+    Core capabilities such as context and messages, instruction-only plugins
+    such as workdir, and capabilities provided by Tasks and Scripts.
   </Card>
   <Card title="External plugins" href="#external-plugins" icon="unplug">
     Bundles that the daemon installs and supervises as subprocesses, modules
@@ -30,12 +29,9 @@ A **module** is a plugin whose `plugin.json` declares
 add operator commands and routes, agent tool routes and agent programs, keep
 its own database, and call the daemon's module API. A plugin with a protocol 1
 manifest, such as Telegram, stays a plugin. **Core modules** ship with Tariboy
-beside `tariboyd` and are installed at daemon start; the `scripts` capability
-is the core module `scripts`. The task operator commands, the task event
-stream and the agent tool route of the `tasks` capability are served by the
-[embedded module](/docs/architecture/modules#embedded-modules) `tasks`, which
-runs inside the daemon process. Every other module is an **external
-module**.
+beside `tariboyd`. The daemon installs and supervises them by default.
+`scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
+and workflows. Every other module is an **external module**.
 See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
 and for operating modules.
 
@@ -43,9 +39,9 @@ and for operating modules.
 
 | Property | Built-in plugin | External plugin |
 | --- | --- | --- |
-| Implementation | Tariboy daemon, agent API, bundled shim, or prompt instruction | Separately distributed executable |
+| Implementation | Daemon, core module, bundled shim, or prompt instruction | Separately distributed executable |
 | Installation | Ships with Tariboy | `tariboy plugin install <directory>` |
-| Runtime process | No additional plugin process | One supervised process per active plugin name |
+| Runtime process | One supervised process for each active core module | One supervised process per active plugin name |
 | Image declaration | `plugins: [{name: context}]` | The installed plugin name |
 | Version selection | Tariboy release | Active installed version; images select by name |
 | Prompt injection in schema v2 | Never implicit | Never implicit |
@@ -169,6 +165,11 @@ rejected.
 | `tariboy plugin restart NAME` | Stops and starts the plugin in place. |
 | `tariboy plugin rm NAME` | Stops the plugin and deletes `$PLUGINS/<name>/`, its working directory included. |
 | `tariboy plugin logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
+
+For a running Tasks module, `plugin rm tasks` requires `--force` and
+deletes the private database. Use `plugin disable tasks` to preserve it.
+Read the [removal and retry rules](/docs/architecture/modules#install-enable-disable-and-remove)
+before removing it.
 
 `disable`, `restart` and `rm` wait up to 15 seconds for the process to stop. A
 bundled plugin that the operator disabled stays disabled across daemon starts,
@@ -308,7 +309,7 @@ topics, reactions, edits, and webhooks are not supported.
 
 ## Related reference
 
-- [Built-in plugins](/docs/plugins/built-in) lists every daemon-owned
+- [Built-in plugins](/docs/plugins/built-in) lists every built-in
   capability and its command surface.
 - [Core and modules](/docs/architecture/modules) defines protocol 2 modules,
   the module API and the core modules.

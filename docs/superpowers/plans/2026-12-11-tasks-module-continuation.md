@@ -2,7 +2,7 @@
 
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
-> The current implementation plan is
+> The stage 2 switch plan is
 > [`2026-12-13-tasks-module-pr79-switch.md`](2026-12-13-tasks-module-pr79-switch.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
@@ -19,8 +19,8 @@ empty installation. No legacy data transfer, automatic cleanup or in-place
 upgrade is planned. Keep normal persistence and recovery on the new version.
 Earlier plans and the historical handoff describe superseded requirements.
 
-Tasks stays embedded until the process switch. The private service starts
-from its own empty database. Each PR keeps `main` working.
+The process switch in PR 7.9 completes stage 2 on the switch branch.
+Earlier entries describe the implementation at the time of each PR.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md`, with the
 stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
@@ -310,20 +310,14 @@ registration.
     skips that effect even after key expiry and task cleanup. Embedded
     Tasks still relies on expiring keys. Separate question close retries
     keep the original filters and leave later questions open.
-
-#### Remaining work
-
-1. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
-   for `ttasks` and `data.snapshot`. Remove embedded registration and
-   the final dependency exceptions. Connect pool holds to removal and
-   restore. Check clean installation, restart, `make build-core`,
-   `--modules=off`, Desktop, server and remote packages. Run `make check`
-   and `make full-check` at the switch and applicable host gates.
-   Repeat the private mail restart cases against the shipped process,
-   including registration delays, withdrawal during delivery and close
-   retries after lost replies or interrupted local deletion.
-
-Expected boundary **0 / 0 / 0**.
+13. [Process switch](2026-12-13-tasks-module-pr79-switch.md) ships
+    `tariboy-module-tasks` with `tariboy-tasks`. Tasks, Goal and workflow
+    run under supervision with their own `tasks.db`, snapshots, pool
+    references, agent archive hooks and durable trigger delivery. The
+    daemon has no Tasks implementation dependency or Tasks tables.
+    `make build-core` and `--modules=off` keep agents, iterations and mail
+    working independently. Desktop and server releases require both
+    Tasks programs. Later programme stages remain separate.
 
 ## Boundary ledger
 
@@ -355,7 +349,7 @@ Expected boundary **0 / 0 / 0**.
 | PR 7.6.4b (startup base) | 0 | 1 | 0 |
 | PR 7.7 (measured) | 0 | 1 | 0 |
 | PR 7.8 (measured) | 0 | 1 | 0 |
-| PR 7 | 0 | 0 | 0 |
+| PR 7.9 (measured) | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
 

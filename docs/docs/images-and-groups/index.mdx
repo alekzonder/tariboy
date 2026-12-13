@@ -35,8 +35,8 @@ general-purpose source:
 A **group** ties agents together with a designated **lead**. A letter to
 `group:<g>` goes to every member except the sender; members ask one another
 with letters to `agent:<member>`. Group members can share a working directory.
-Native Tasks stays daemon-owned and applies live group membership when checking
-task visibility.
+The [Tasks module](/docs/plugins/built-in/tasks) reads current group
+membership from the daemon to check task visibility.
 
 ## Historical group Usage
 
@@ -81,7 +81,7 @@ which preview began.
 
 For automation, the operator CLI moves a whole compose project, with its
 runnable images and workflow images, in one compose archive. Both commands
-need a running daemon:
+need a running daemon and, for workflow images, the Tasks module:
 
 ```bash
 tariboy compose pack -f ./Tariboycompose.yaml -o ./team.tar.gz
