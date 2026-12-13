@@ -277,7 +277,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch rt.permission {
-		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery:
+		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
+			modproto.PermAuditRedelivery, modproto.PermAgentsFields:
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)

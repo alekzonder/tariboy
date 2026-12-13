@@ -556,53 +556,53 @@ func (s *Store) SetCurrentGoal(name, key string) error {
 	return affected(res)
 }
 
-// ProjectAgentField writes one complete module-owned agent projection. The
-// current Goal arm updates its key and delivery time together, and its WHERE
-// clause rejects a stale configuration revision or a non-empty Goal while
-// disabled. No request value is used as a SQL identifier.
+// ProjectAgentField writes a Goal key and delivery time together. Read the
+// result or the reason for refusal before another writer can replace the agent.
 func (s *Store) ProjectAgentField(name, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
-	switch field {
-	case modproto.AgentFieldCurrentGoalTaskKey:
-		if req.LastDeliveryAt != "" {
-			if _, err := store.ParseTime(req.LastDeliveryAt); err != nil {
-				return modproto.AgentView{}, err
-			}
-		}
-		res, err := s.db.Exec(`UPDATE agents SET current_goal_task_key=?, last_goal_delivery_at=?
-			WHERE name=? AND goal_config_revision=? AND (goal_enabled=1 OR ?='')`,
-			req.Value, req.LastDeliveryAt, name, req.GoalConfigRevision, req.Value)
-		if err != nil {
+	if field != modproto.AgentFieldCurrentGoalTaskKey {
+		return modproto.AgentView{}, fmt.Errorf("unknown agent field %q", field)
+	}
+	if req.LastDeliveryAt != "" {
+		if _, err := store.ParseTime(req.LastDeliveryAt); err != nil {
 			return modproto.AgentView{}, err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return modproto.AgentView{}, err
-		}
-		if n == 1 {
-			a, err := s.Get(name)
-			if err != nil {
-				return modproto.AgentView{}, err
-			}
-			return a.ModuleView(), nil
-		}
-		var enabled, revision uint64
-		err = s.db.QueryRow(`SELECT goal_enabled, goal_config_revision FROM agents WHERE name=?`, name).Scan(&enabled, &revision)
-		if errors.Is(err, sql.ErrNoRows) {
-			return modproto.AgentView{}, ErrNotFound
-		}
-		if err != nil {
-			return modproto.AgentView{}, err
-		}
-		if revision != req.GoalConfigRevision {
-			return modproto.AgentView{}, ErrProjectionConflict
-		}
-		if enabled == 0 && req.Value != "" {
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	defer tx.Rollback()
+
+	// Even a legacy v1 caller that omits the incarnation needs an identity row.
+	res, err := tx.Exec(`UPDATE agents SET current_goal_task_key=?, last_goal_delivery_at=?
+		WHERE name=? AND goal_config_revision=? AND (goal_enabled=1 OR ?='')
+		AND EXISTS (SELECT 1 FROM agent_identities i
+			WHERE i.name=agents.name AND (?='' OR i.incarnation=?))`,
+		req.Value, req.LastDeliveryAt, name, req.GoalConfigRevision, req.Value, req.Incarnation, req.Incarnation)
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	a, err := scanAgent(tx.QueryRow(getAgentSQL, name))
+	if err != nil {
+		return modproto.AgentView{}, err
+	}
+	if a.GoalConfigRevision != req.GoalConfigRevision || (req.Incarnation != "" && a.incarnation != req.Incarnation) {
+		return modproto.AgentView{}, ErrProjectionConflict
+	}
+	if n != 1 {
+		if !a.GoalEnabled && req.Value != "" {
 			return modproto.AgentView{}, ErrGoalDisabled
 		}
 		return modproto.AgentView{}, ErrProjectionConflict
-	default:
-		return modproto.AgentView{}, fmt.Errorf("unknown agent field %q", field)
 	}
+	if err := tx.Commit(); err != nil {
+		return modproto.AgentView{}, err
+	}
+	return a.ModuleView(), nil
 }
 
 func (s *Store) SetImageIdentity(name, ref, digest string) error {

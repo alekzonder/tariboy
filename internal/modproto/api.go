@@ -316,6 +316,9 @@ type AgentFieldProjectionRequest struct {
 	Value              string `json:"value"`
 	LastDeliveryAt     string `json:"last_delivery_at"`
 	GoalConfigRevision uint64 `json:"goal_config_revision"`
+	// Incarnation and GoalConfigRevision come from the same agent view.
+	// Older v1 clients omit the incarnation.
+	Incarnation string `json:"incarnation,omitempty"`
 }
 
 // GroupView is the narrow stored-group projection of the module API.

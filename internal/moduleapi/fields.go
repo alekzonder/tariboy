@@ -1,6 +1,7 @@
 package moduleapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -35,9 +36,25 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent field "+field)
 		return
 	}
-	var req modproto.AgentFieldProjectionRequest
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &req) {
+	// Check the exact keys before decoding the struct. Case folding and
+	// duplicate keys could otherwise disguise an explicitly supplied ID.
+	var raw json.RawMessage
+	fields := strictBody(w, r, &raw, badProjection, "value", "last_delivery_at", "goal_config_revision", "incarnation")
+	if fields == nil {
 		return
+	}
+	var req modproto.AgentFieldProjectionRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
+		return
+	}
+	if _, present := fields["incarnation"]; present {
+		// An explicit clear and revision zero must be distinguishable from omitted fields.
+		if !modproto.ValidAgentIncarnation(req.Incarnation) || fields["value"] == nil ||
+			fields["last_delivery_at"] == nil || fields["goal_config_revision"] == nil {
+			badProjection(w)
+			return
+		}
 	}
 	view, err := a.cfg.Fields.ProjectAgentField(name, field, req)
 	switch {
@@ -54,4 +71,8 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 	default:
 		api.WriteOK(w, view)
 	}
+}
+
+func badProjection(w http.ResponseWriter) {
+	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid agent field projection")
 }
