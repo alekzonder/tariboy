@@ -301,10 +301,9 @@ func checkNoTasksOwner(q interface{ QueryRow(string, ...any) *sql.Row }) error {
 }
 
 func (s *Store) checkNoTasksRegistrations() error {
-	// The initial embedded schema seeds a zero cursor before any installation.
 	var found bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mail_addresses WHERE module='tasks')
- OR EXISTS(SELECT 1 FROM mail_address_cursors WHERE module='tasks' AND delivered_seq<>0)
+ OR EXISTS(SELECT 1 FROM mail_address_cursors WHERE module='tasks')
  OR EXISTS(SELECT 1 FROM ai_limits WHERE module='tasks')`).Scan(&found)
 	if err != nil {
 		return err

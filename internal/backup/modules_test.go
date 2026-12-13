@@ -386,28 +386,17 @@ func TestGoalExportReplaced(t *testing.T) {
 	}
 }
 
-func privateGoalTables() []tableSpec {
-	return slices.DeleteFunc(slices.Clone(backupTables), func(s tableSpec) bool { return s.name == "task_agent_goals" })
-}
-
 func TestGoalArchivePrivateTables(t *testing.T) {
 	t.Parallel()
 	s, dir := seed(t)
-	specs := privateGoalTables()
 	dst := storetest.Open(t)
 	refs := store.NewAgentReferences(dst)
 	dstDir := t.TempDir()
-	// Both sides must work without the shared table.
-	for _, st := range []*store.Store{s, dst} {
-		if _, err := st.DB.Exec("DROP TABLE task_agent_goals"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, section := range []string{`{}`, `{"current_task_key":"","last_delivery_at":""}`, `{"current_task_key":"T-1","last_delivery_at":"` + ownedGoalDelivery + `"}`} {
 		modules := &fakeModules{export: map[string]json.RawMessage{"tasks": json.RawMessage(section)}, available: map[string]bool{"tasks": true}}
 		for _, secrets := range []bool{false, true} {
 			var arc bytes.Buffer
-			if _, err := buildWith(&arc, s, dir, "bot", Options{Modules: modules, IncludeSecrets: secrets}, clk, specs); err != nil {
+			if _, err := Build(&arc, s, dir, "bot", Options{Modules: modules, IncludeSecrets: secrets}, clk); err != nil {
 				t.Fatal(err)
 			}
 			m := readMeta(t, arc.Bytes())
@@ -416,7 +405,7 @@ func TestGoalArchivePrivateTables(t *testing.T) {
 			}
 			modules.imports = nil
 			opts := RestoreOptions{NewName: "clone", Force: true, References: refs, Modules: modules}
-			if _, err := restoreWith(&arc, dst, dstDir, opts, specs); err != nil {
+			if _, err := Restore(&arc, dst, dstDir, opts); err != nil {
 				t.Fatal(err)
 			}
 			req := modules.imports["tasks"]

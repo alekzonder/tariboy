@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -343,11 +344,13 @@ func TestAgentReferenceCounts(t *testing.T) {
 	f.page(t, "?offset=500&limit=500&version="+v, v, 501, pairs[500])
 }
 
-// Exercise the operator's 1 MiB request through the gateway and the embedded
+// Exercise the operator's 1 MiB request through the gateway and the Tasks
 // pool command, including the actual membership check against a stored agent.
 func bindLongMember(t *testing.T, st *store.Store, name string) {
 	t.Helper()
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	private := taskstest.Open(t)
+	svc := tasks.NewService(private.DB, "customer", time.Now)
+	svc.SetReader(private.Reader())
 	svc.SetAgentSource(storetest.AgentSource(st.Reader()))
 	if _, err := svc.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "OPS", Name: "Ops"}); err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ func TestTaskMetricsReadsSnapshotBeforeCore(t *testing.T) {
 		if req.Key != "DEV-1" || req.Since != "" || req.Until != "" || len(req.TaskKeys) != 0 {
 			t.Fatalf("snapshot request = %+v", req)
 		}
-		exec(t, st, `INSERT INTO ai_requests(id, ts, agent, iteration, input_tokens, status, task_id)
+		exec(t, st.DB, `INSERT INTO ai_requests(id, ts, agent, iteration, input_tokens, status, task_id)
 			VALUES ('snapshot-order', ?, 'alice', 'it-1', 9, 'ok', 'DEV-1')`, ts(1, 0, 0))
 		if inUse := db.Stats().InUse; inUse != 0 {
 			t.Fatalf("snapshot still running with %d core connections in use", inUse)

@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -18,7 +19,8 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
+	private := taskstest.Open(t)
+	taskService := commandTasks(private, time.Now)
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	wireUsageTitles(t, c, taskService)
 	queue, err := taskService.CreateQueue(t.Context(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{
@@ -55,7 +57,7 @@ func TestAgentUsageGroupingAndTotals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := c.Store.DB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('USE-old', ?, '')`, task.ID); err != nil {
+	if _, err := private.DB.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('USE-old', ?, '')`, task.ID); err != nil {
 		t.Fatal(err)
 	}
 	const aiKey = "use-OLD"
@@ -120,7 +122,7 @@ func TestAgentUsageGroupsCrossQueueGoalByTaskAndRealRoot(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
+	taskService := commandTasks(taskstest.Open(t), time.Now)
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	wireUsageTitles(t, c, taskService)
 	customer := tasks.CustomerActor("customer")

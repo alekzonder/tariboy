@@ -14,14 +14,16 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
 type fixture struct {
-	st  *store.Store
-	svc *Service
+	st      *store.Store
+	private *taskstest.Store
+	svc     *Service
 	// task is assigned to dev; other is assigned to nobody.
 	task, other string
 }
@@ -53,7 +55,8 @@ func newFixture(t *testing.T) fixture {
 			t.Fatal(err)
 		}
 	}
-	svc := tasks.NewService(st.DB, "customer", time.Now)
+	private := taskstest.Open(t)
+	svc := tasks.NewService(private.DB, "customer", time.Now)
 	ctx := context.Background()
 	actor := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, actor, tasks.CreateQueueInput{Prefix: "DEV", Name: "Dev"}); err != nil {
@@ -67,10 +70,10 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.SetReader(st.Reader())
+	svc.SetReader(private.Reader())
 	assessments := New(st.DB, steppingClock())
 	assessments.SetSubjects(svc)
-	return fixture{st: st, svc: assessments, task: task.Key, other: other.Key}
+	return fixture{st: st, private: private, svc: assessments, task: task.Key, other: other.Key}
 }
 
 func score(n int) *int { return &n }
@@ -139,11 +142,11 @@ func TestAddFillsAssessorAndSnapshots(t *testing.T) {
 
 func TestAddSnapshotsTheWorkflow(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.st.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
+	if _, err := f.private.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
 		VALUES ('wf-digest', 'development', '0.10.1', '{}', '2026-11-01T00:00:00.000000000Z')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DB.Exec(`UPDATE tasks SET workflow_digest = 'wf-digest' WHERE task_key = ?`, f.other); err != nil {
+	if _, err := f.private.DB.Exec(`UPDATE tasks SET workflow_digest = 'wf-digest' WHERE task_key = ?`, f.other); err != nil {
 		t.Fatal(err)
 	}
 	in := validInput()
@@ -170,7 +173,7 @@ func TestAddLinksIterationAndTask(t *testing.T) {
 
 	// An event the iteration's agent wrote on the task links them, even after
 	// the task left the agent.
-	if _, err := f.st.DB.Exec(`INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, created_at)
+	if _, err := f.private.DB.Exec(`INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, created_at)
 		SELECT 'te-x', id, queue_prefix, 'comment', 'agent:dev', '2026-11-02T07:30:00.000000000Z' FROM tasks WHERE task_key = ?`, f.other); err != nil {
 		t.Fatal(err)
 	}
@@ -522,11 +525,11 @@ func TestAssessmentAddKeepsSnapshotAfterTaskChanges(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	provider := f.svc.subjects
-	if _, err := f.st.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
+	if _, err := f.private.DB.Exec(`INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
 		VALUES ('wf-digest', 'development', '0.10.1', '{}', '2026-11-01T00:00:00.000000000Z')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DB.Exec(`UPDATE tasks SET workflow_digest = 'wf-digest' WHERE task_key = ?`, f.task); err != nil {
+	if _, err := f.private.DB.Exec(`UPDATE tasks SET workflow_digest = 'wf-digest' WHERE task_key = ?`, f.task); err != nil {
 		t.Fatal(err)
 	}
 	f.svc.SetSubjects(assessmentSubjectFunc(func(ctx context.Context, req taskproto.AssessmentSubjectRequest) (taskproto.AssessmentSubjectResponse, error) {
@@ -538,7 +541,7 @@ func TestAssessmentAddKeepsSnapshotAfterTaskChanges(t *testing.T) {
 			return got, err
 		}
 		wantNoAssessmentRows(t, f)
-		if _, err := f.st.DB.ExecContext(ctx, `UPDATE tasks SET task_key = 'DEV-replaced',
+		if _, err := f.private.DB.ExecContext(ctx, `UPDATE tasks SET task_key = 'DEV-replaced',
 			assignee = '', workflow_digest = NULL WHERE task_key = ?`, f.task); err != nil {
 			t.Fatal(err)
 		}

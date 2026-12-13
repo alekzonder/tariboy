@@ -1,7 +1,6 @@
 package store
 
 import (
-	"reflect"
 	"sort"
 	"testing"
 )
@@ -16,10 +15,6 @@ var agentKeyedExempt = map[string]string{
 	"module_agent_references": "module holds restrict agent deletion until the owner releases them",
 	"module_events":           "module event log: agent.removed is written here, and modules read it after the agent is gone",
 	"eval_results":            "eval history keyed by image and iteration: kept for image quality reports",
-	"task_agent_pool_members": "tasks own pool membership (FK RESTRICT to agents; a remove or purge rejects a pool member first)",
-	"task_queue_owners":       "tasks own queue ownership",
-	"task_reminders":          "tasks own reminder lifecycle",
-	"task_workflow_holders":   "tasks own workflow holders (cascade from tasks)",
 }
 
 var agentKeyColumns = map[string]bool{"agent": true, "agent_name": true, "produced_by_agent": true}
@@ -27,23 +22,6 @@ var agentKeyColumns = map[string]bool{"agent": true, "agent_name": true, "produc
 // TestAgentKeyedTablesAreRegistered fails when a migration adds a table keyed
 // by an agent that is neither in AgentTables, removed by ON DELETE CASCADE from
 // a registry table, nor exempt with a reason.
-// TestTaskAgentGoalsRegistration pins the embedded-stage ownership contract:
-// the rows are removed with the agent's core rows and backed up before schedules.
-func TestTaskAgentGoalsRegistration(t *testing.T) {
-	t.Parallel()
-	for _, at := range AgentTables {
-		if at.Name != "task_agent_goals" {
-			continue
-		}
-		want := AgentTable{Name: "task_agent_goals", Where: "agent = ?", AgentCol: "agent", OrderBy: "agent", Phase: PhaseCore, BackupOrder: 5}
-		if !reflect.DeepEqual(at, want) {
-			t.Fatalf("task_agent_goals registration = %+v; want %+v", at, want)
-		}
-		return
-	}
-	t.Fatal("task_agent_goals is missing from AgentTables")
-}
-
 func TestAgentKeyedTablesAreRegistered(t *testing.T) {
 	t.Parallel()
 	s := open(t)

@@ -9,6 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -16,7 +17,7 @@ import (
 func TestTaskActivityRejectsBadBounds(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
-	call := taskCaller(t, tasksServer(t, tasks.NewService(c.Store.DB, "customer", time.Now), withTaskUsage(c.Store)))
+	call := taskCaller(t, tasksServer(t, commandTasks(taskstest.Open(t), time.Now), withTaskUsage(c.Store)))
 	for _, key := range []string{"since", "until"} {
 		if _, err := call("tasks.activity", registry.Params{key: "yesterday"}); !isCode(err, "bad_time") {
 			t.Fatalf("%s err = %#v, want bad_time", key, err)
@@ -36,7 +37,7 @@ func TestTaskActivityAgentShares(t *testing.T) {
 	}
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since.Add(time.Minute)
-	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
+	taskService := commandTasks(taskstest.Open(t), func() time.Time { return now })
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")
@@ -86,7 +87,7 @@ func TestTaskActivityTruncatesRowsButNotTotals(t *testing.T) {
 	}
 	since := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
 	now := since
-	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time { return now })
+	taskService := commandTasks(taskstest.Open(t), func() time.Time { return now })
 	taskService.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	call := taskCaller(t, tasksServer(t, taskService, withTaskUsage(c.Store)))
 	customer := tasks.CustomerActor("customer")

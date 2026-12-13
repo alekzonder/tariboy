@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -21,8 +22,9 @@ import (
 
 func BenchmarkTaskService(b *testing.B) {
 	st := storetest.Open(b)
-	svc := tasks.NewService(st.DB, "customer", nil)
-	svc.SetReader(st.Reader())
+	private := taskstest.Open(b)
+	svc := tasks.NewService(private.DB, "customer", nil)
+	svc.SetReader(private.Reader())
 	customer := tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(b.Context(), customer, tasks.CreateQueueInput{Prefix: "DEV", Name: "Development"}); err != nil {
 		b.Fatal(err)

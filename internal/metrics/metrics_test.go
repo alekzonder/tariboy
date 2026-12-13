@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/taskproto"
@@ -25,9 +27,9 @@ func ts(day, hour, minute int) string {
 	return store.FormatTime(time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC))
 }
 
-func exec(t *testing.T, st *store.Store, q string, args ...any) {
+func exec(t *testing.T, db *sql.DB, q string, args ...any) {
 	t.Helper()
-	if _, err := st.DB.Exec(q, args...); err != nil {
+	if _, err := db.Exec(q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
 }
@@ -47,19 +49,21 @@ func exec(t *testing.T, st *store.Store, q string, args ...any) {
 //   - it-x: an iteration of carol on developer 2.0.0 without a task.
 //
 // Each extra function then adds its own rows.
-func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
+func newFixture(t *testing.T, extra ...func(core, private *sql.DB)) *Reader {
 	t.Helper()
 	st := storetest.Open(t)
-	exec(t, st, `INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', ?, ?)`, ts(1, 0, 0), ts(1, 0, 0))
+	module := taskstest.Open(t)
+	core, private := st.DB, module.DB
+	exec(t, private, `INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Dev', ?, ?)`, ts(1, 0, 0), ts(1, 0, 0))
 	for _, wf := range [][]string{{"wfd1", "0.10.0"}, {"wfd2", "0.10.1"}} {
-		exec(t, st, `INSERT INTO task_workflow_images(digest, name, version, manifest, built_at) VALUES (?, 'development', ?, '{}', ?)`, wf[0], wf[1], ts(1, 0, 0))
+		exec(t, private, `INSERT INTO task_workflow_images(digest, name, version, manifest, built_at) VALUES (?, 'development', ?, '{}', ?)`, wf[0], wf[1], ts(1, 0, 0))
 	}
 	task := func(id int, key, status, digest, started, completed string) {
 		var d any
 		if digest != "" {
 			d = digest
 		}
-		exec(t, st, `INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, workflow_digest,
+		exec(t, private, `INSERT INTO tasks(id, task_key, queue_prefix, title, status, author, customer, workflow_digest,
 			created_at, updated_at, started_at, completed_at) VALUES (?, ?, 'DEV', ?, ?, 'user:customer', 'user:customer', ?, ?, ?, ?, ?)`,
 			id, key, "task "+key, status, d, ts(1, 0, 0), ts(1, 0, 0), started, completed)
 	}
@@ -67,10 +71,10 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	task(2, "DEV-2", "done", "", "", ts(2, 5, 0))
 	task(3, "DEV-3", "in_progress", "wfd2", ts(3, 0, 0), "")
 	task(4, "DEV-4", "in_progress", "", ts(5, 2, 0), "") // imported from another server
-	exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-7', 2, ?)`, ts(2, 0, 0))
+	exec(t, private, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-7', 2, ?)`, ts(2, 0, 0))
 
 	visit := func(task, seq int, status, entered, left, outcome string, rejected int, digest string) {
-		exec(t, st, `INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by, left_at, outcome,
+		exec(t, private, `INSERT INTO task_status_visits(task_id, sequence, status_id, entered_at, entered_by, left_at, outcome,
 			rejected_requests, workflow_digest) VALUES (?, ?, ?, ?, 'agent:alice', ?, ?, ?, ?)`, task, seq, status, entered, left, outcome, rejected, digest)
 	}
 	visit(1, 1, "implement", ts(1, 10, 0), ts(1, 12, 0), "ready", 2, "wfd1")
@@ -83,7 +87,7 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	visit(3, 1, "implement", ts(3, 0, 0), "", "", 0, "wfd2")
 
 	event := func(task int, kind, payload, at string) {
-		exec(t, st, `INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, payload, created_at)
+		exec(t, private, `INSERT INTO task_events(event_id, task_id, queue_prefix, kind, actor, payload, created_at)
 			VALUES (?, ?, 'DEV', ?, 'user:customer', ?, ?)`, kind+at, task, kind, payload, at)
 	}
 	event(2, "task.created", `{"key":"DEV-2"}`, ts(2, 0, 0))
@@ -94,30 +98,30 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	event(4, "task.imported", `{"key":"DEV-4"}`, ts(5, 0, 0))
 	event(4, "task.updated", `{"status":"in_progress"}`, ts(5, 2, 0))
 
-	exec(t, st, `INSERT INTO task_comments(id, task_id, author, body, created_at, updated_at) VALUES (1, 1, 'agent:alice', 'q', ?, ?)`, ts(1, 11, 0), ts(1, 11, 0))
+	exec(t, private, `INSERT INTO task_comments(id, task_id, author, body, created_at, updated_at) VALUES (1, 1, 'agent:alice', 'q', ?, ?)`, ts(1, 11, 0), ts(1, 11, 0))
 	for _, w := range [][]string{{"user:customer", ts(1, 11, 0)}, {"user:customer", ts(1, 13, 30)}, {"agent:bob", ts(1, 14, 0)}} {
-		exec(t, st, `INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal, requesting_comment_id, requested_at, resolved_at)
+		exec(t, private, `INSERT INTO task_waiting_for(task_id, expected_principal, requesting_principal, requesting_comment_id, requested_at, resolved_at)
 			VALUES (1, ?, 'agent:alice', 1, ?, ?)`, w[0], w[1], w[1])
 	}
 
 	// The two assessments of DEV-1 assess its two iterations: two objects,
 	// so metrics count both.
 	assess := func(seq int, key, iteration string, axes map[string]any) {
-		exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id) VALUES (?, ?, ?, ?, ?)`,
+		exec(t, core, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id) VALUES (?, ?, ?, ?, ?)`,
 			seq, "as-"+key+string(rune('a'+seq)), ts(1, 17, 0), key, iteration)
 		for axis, score := range axes {
 			if score == nil {
-				exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict) VALUES (?, ?, 'not_applicable')`, seq, axis)
+				exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict) VALUES (?, ?, 'not_applicable')`, seq, axis)
 				continue
 			}
-			exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, ?, 'scored', ?)`, seq, axis, score)
+			exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, ?, 'scored', ?)`, seq, axis, score)
 		}
 	}
 	assess(1, "DEV-1", "it-1a", map[string]any{"image_process": 80, "role": 90, "task_fit": 70})
 	assess(2, "DEV-1", "it-1b", map[string]any{"image_process": 60, "role": nil, "task_fit": 50})
 
 	iteration := func(id, agent, version, digest, started string) {
-		exec(t, st, `INSERT INTO iterations(id, agent, trigger, status, started_at, image_ref, image_version, image_digest)
+		exec(t, core, `INSERT INTO iterations(id, agent, trigger, status, started_at, image_ref, image_version, image_digest)
 			VALUES (?, ?, 'manual', 'done', ?, 'developer:latest', ?, ?)`, id, agent, started, version, digest)
 	}
 	iteration("it-1a", "alice", "1.0.0", "sha1", ts(1, 10, 5))
@@ -129,7 +133,7 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	n := 0
 	request := func(iteration, agent, digest string, task any, at string, in, out, cw, cr int, cost float64) {
 		n++
-		exec(t, st, `INSERT INTO ai_requests(id, ts, agent, iteration, image_name, image_tag, image_digest, input_tokens, output_tokens,
+		exec(t, core, `INSERT INTO ai_requests(id, ts, agent, iteration, image_name, image_tag, image_digest, input_tokens, output_tokens,
 			cache_write_tokens, cache_read_tokens, cost_usd, status, task_id) VALUES (?, ?, ?, ?, 'developer', 'latest', ?, ?, ?, ?, ?, ?, 'ok', ?)`,
 			"r"+string(rune('a'+n)), at, agent, iteration, digest, in, out, cw, cr, cost, task)
 	}
@@ -141,10 +145,10 @@ func newFixture(t *testing.T, extra ...func(*store.Store)) *Reader {
 	request("it-3", "bob", "sha1", "DEV-3", ts(3, 1, 1), 5, 0, 0, 0, 0.05)
 	request("it-x", "carol", "sha2", nil, ts(4, 0, 1), 1, 0, 0, 0, 1.00)
 	for _, add := range extra {
-		add(st)
+		add(core, private)
 	}
-	svc := tasks.NewService(st.DB, "customer", nil)
-	svc.SetReader(st.Reader())
+	svc := tasks.NewService(private, "customer", nil)
+	svc.SetReader(module.Reader())
 	return New(st.Reader(), svc, func() time.Time { return fixtureNow })
 }
 
@@ -264,7 +268,7 @@ func TestTaskMetricsUnknownTask(t *testing.T) {
 
 func TestTaskMetricsQualityAcrossCurrentAndOldKeys(t *testing.T) {
 	t.Parallel()
-	r := newFixture(t, func(st *store.Store) {
+	r := newFixture(t, func(core, private *sql.DB) {
 		for i, item := range []struct {
 			key, iteration string
 			score          int
@@ -273,9 +277,9 @@ func TestTaskMetricsQualityAcrossCurrentAndOldKeys(t *testing.T) {
 			{"DEV-2", "it-2a", 60},
 			{"OLD-7", "it-2b", 80},
 		} {
-			exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id) VALUES (?, ?, ?, ?, ?)`,
+			exec(t, core, `INSERT INTO assessments(seq, id, created_at, task_key, iteration_id) VALUES (?, ?, ?, ?, ?)`,
 				i+3, fmt.Sprintf("extra-%d", i), ts(2, 6, i), item.key, item.iteration)
-			exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, 'role', 'scored', ?)`, i+3, item.score)
+			exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (?, 'role', 'scored', ?)`, i+3, item.score)
 		}
 	})
 	m, err := r.Task(t.Context(), "OLD-7")
@@ -304,8 +308,8 @@ func period() Filter {
 
 func TestReportReadsPeriodThenTasksThenLifetime(t *testing.T) {
 	t.Parallel()
-	var st *store.Store
-	r := newFixture(t, func(s *store.Store) { st = s })
+	var core, private *sql.DB
+	r := newFixture(t, func(c, p *sql.DB) { core, private = c, p })
 	provider := r.snapshots
 	f := period()
 	calls := 0
@@ -318,19 +322,19 @@ func TestReportReadsPeriodThenTasksThenLifetime(t *testing.T) {
 		if inUse := r.db.Stats().InUse; inUse != 0 {
 			t.Fatalf("Tasks invoked with %d core connections in use", inUse)
 		}
-		exec(t, st, `UPDATE tasks SET status = 'done', completed_at = ? WHERE id = 4`, ts(5, 3, 0))
-		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-4', 4, ?)`, ts(5, 3, 0))
+		exec(t, private, `UPDATE tasks SET status = 'done', completed_at = ? WHERE id = 4`, ts(5, 3, 0))
+		exec(t, private, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('OLD-4', 4, ?)`, ts(5, 3, 0))
 		snapshot, err := provider.MetricsSnapshot(ctx, req)
 		if err != nil {
 			return taskproto.MetricsSnapshotResponse{}, err
 		}
 		// Only C can see these writes. OLD-4 was absent from the period keys.
-		exec(t, st, `UPDATE tasks SET status = 'cancelled' WHERE id = 4`)
-		exec(t, st, `UPDATE iterations SET image_version = '9.0.0' WHERE id = 'it-x'`)
-		exec(t, st, `INSERT INTO ai_requests(id, ts, agent, iteration, input_tokens, status, task_id)
+		exec(t, private, `UPDATE tasks SET status = 'cancelled' WHERE id = 4`)
+		exec(t, core, `UPDATE iterations SET image_version = '9.0.0' WHERE id = 'it-x'`)
+		exec(t, core, `INSERT INTO ai_requests(id, ts, agent, iteration, input_tokens, status, task_id)
 			VALUES ('late-ai', ?, 'alice', 'late-it', 11, 'ok', 'OLD-4')`, ts(5, 3, 0))
-		exec(t, st, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'late-score', ?, 'OLD-4')`, ts(5, 3, 0))
-		exec(t, st, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
+		exec(t, core, `INSERT INTO assessments(seq, id, created_at, task_key) VALUES (10, 'late-score', ?, 'OLD-4')`, ts(5, 3, 0))
+		exec(t, core, `INSERT INTO assessment_axes(assessment_seq, axis, verdict, score) VALUES (10, 'role', 'scored', 70)`)
 		return snapshot, nil
 	})
 	rep, err := r.Report(t.Context(), f)
@@ -399,8 +403,8 @@ func TestReportTotalsAndSlices(t *testing.T) {
 
 func TestReportPrefersCurrentKeyToAlias(t *testing.T) {
 	t.Parallel()
-	r := newFixture(t, func(st *store.Store) {
-		exec(t, st, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
+	r := newFixture(t, func(core, private *sql.DB) {
+		exec(t, private, `INSERT INTO task_key_aliases(old_key, task_id, created_at) VALUES ('DEV-3', 2, ?)`, ts(2, 0, 0))
 	})
 	rep, err := r.Report(t.Context(), period())
 	if err != nil {

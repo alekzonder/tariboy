@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/registry"
 )
@@ -23,10 +24,10 @@ import (
 type prepareFunc = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
 
 // modulePreview answers iteration.prepare with the tasks module's real
-// Preparer over the test's store, as the embedded module does in the daemon.
+// Preparer over the private database.
 // images may be nil.
-func modulePreview(c *registry.Ctx, svc *tasks.Service, images *workflowimage.Store) prepareFunc {
-	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(c.Store.DB, c.Store.Reader()), Tasks: svc}
+func modulePreview(private *taskstest.Store, svc *tasks.Service, images *workflowimage.Store) prepareFunc {
+	p := &tasksmodule.Preparer{Goals: tasksmodule.NewGoalStore(private.DB, private.Reader()), Tasks: svc}
 	if images != nil {
 		p.Workflow = images
 	}
@@ -75,7 +76,8 @@ func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "dev", Enabled: true, GoalEnabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
 		t.Fatal(err)
 	}
-	svc := tasks.NewService(c.Store.DB, "customer", time.Now)
+	private := taskstest.Open(t)
+	svc := commandTasks(private, time.Now)
 	ctx, customer := context.Background(), tasks.CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, tasks.CreateQueueInput{Prefix: "STALE", Name: "Stale"}); err != nil {
 		t.Fatal(err)
@@ -95,7 +97,7 @@ func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
 	if _, err := c.Store.DB.Exec(`UPDATE agents SET current_goal_task_key=? WHERE name='dev'`, finished.Key); err != nil {
 		t.Fatal(err)
 	}
-	c.PrepareIteration = modulePreview(c, svc, nil)
+	c.PrepareIteration = modulePreview(private, svc, nil)
 	provisionPromptImage(t, c, "dev", 2)
 
 	var goalKey string
@@ -107,7 +109,7 @@ func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
 		return goalKey
 	}
 	beforeKey := readGoalKey()
-	beforeMail, beforeEvents := tableRows(t, c.Store.DB, "mail"), tableRows(t, c.Store.DB, "task_events")
+	beforeMail, beforeEvents := tableRows(t, c.Store.DB, "mail"), tableRows(t, private.Reader(), "task_events")
 
 	res, err := h(t, "prompt.get")(c, registry.Params{"name": "dev"})
 	if err != nil {
@@ -123,7 +125,7 @@ func TestPromptPreviewOfAStaleGoalWritesNothing(t *testing.T) {
 	if got := tableRows(t, c.Store.DB, "mail"); got != beforeMail {
 		t.Fatalf("mail changed by the preview:\nbefore %s\nafter %s", beforeMail, got)
 	}
-	if got := tableRows(t, c.Store.DB, "task_events"); got != beforeEvents {
+	if got := tableRows(t, private.Reader(), "task_events"); got != beforeEvents {
 		t.Fatalf("task_events changed by the preview:\nbefore %s\nafter %s", beforeEvents, got)
 	}
 }

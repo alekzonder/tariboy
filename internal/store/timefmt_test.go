@@ -108,13 +108,6 @@ func TestSQLNowIsCanonical(t *testing.T) {
 	}
 }
 
-func TestTaskAgentGoalDeliveryTimeIsRegistered(t *testing.T) {
-	t.Parallel()
-	if !IsTimeColumn("task_agent_goals", "last_delivery_at") {
-		t.Fatal("task_agent_goals.last_delivery_at is not in timeColumns")
-	}
-}
-
 // TestTimeColumnsCoverSchema fails when a new time column is not registered,
 // so the backfill and backup restore keep every stored time canonical.
 func TestTimeColumnsCoverSchema(t *testing.T) {

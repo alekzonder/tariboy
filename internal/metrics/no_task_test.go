@@ -2,13 +2,13 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
@@ -18,9 +18,9 @@ import (
 //   - a request of it-x with an empty task_id (0.50);
 //   - a request of it-3 with task_id NULL before it-3 selected DEV-3 (0.25),
 //     so it-3 has requests both without a task and with one.
-func withoutTaskRequests(st *store.Store) {
+func withoutTaskRequests(core, _ *sql.DB) {
 	add := func(id, iteration, agent, digest string, task any, at string, in int64, cost float64) {
-		if _, err := st.DB.Exec(`INSERT INTO ai_requests(id, ts, agent, iteration, image_name, image_tag, image_digest, input_tokens,
+		if _, err := core.Exec(`INSERT INTO ai_requests(id, ts, agent, iteration, image_name, image_tag, image_digest, input_tokens,
 			output_tokens, cache_write_tokens, cache_read_tokens, cost_usd, status, task_id)
 			VALUES (?, ?, ?, ?, 'developer', 'latest', ?, ?, 0, 0, 0, ?, 'ok', ?)`, id, at, agent, iteration, digest, in, cost, task); err != nil {
 			panic(err)

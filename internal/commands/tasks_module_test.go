@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
@@ -21,6 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
@@ -29,6 +31,12 @@ import (
 
 // These tests serve the Tasks handler in process through the gateway and
 // call its operator commands over HTTP.
+
+func commandTasks(private *taskstest.Store, clock func() time.Time) *tasks.Service {
+	svc := tasks.NewService(private.DB, "customer", clock)
+	svc.SetReader(private.Reader())
+	return svc
+}
 
 // tasksManifest is the tasks module's manifest as the daemon reads it.
 func tasksManifest(t *testing.T) plugins.Manifest {

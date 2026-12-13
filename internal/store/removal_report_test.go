@@ -130,13 +130,17 @@ func TestRemovalReportAppendsModuleData(t *testing.T) {
 	modules := []ModuleData{
 		{Module: "zeta", Names: []string{"z-two", "z-one"}},
 		{Module: "alpha", Names: []string{"a-one"}},
+		{Module: "tasks", Names: []string{"task_agent_goals"}},
 	}
 	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
 		coreDeleted, coreKept := RemovalReport(mode, nil)
+		if slices.Contains(coreDeleted, "task_agent_goals") || slices.Contains(coreKept, "task_agent_goals") {
+			t.Errorf("%s: core-only report includes Tasks data", mode)
+		}
 		deleted, kept := RemovalReport(mode, modules)
-		wantDeleted, wantKept := coreDeleted, append(slices.Clone(coreKept), "a-one", "z-two", "z-one")
+		wantDeleted, wantKept := coreDeleted, append(slices.Clone(coreKept), "a-one", "task_agent_goals", "z-two", "z-one")
 		if mode != RemoveModeKeep {
-			wantDeleted, wantKept = append(slices.Clone(coreDeleted), "a-one", "z-two", "z-one"), coreKept
+			wantDeleted, wantKept = append(slices.Clone(coreDeleted), "a-one", "task_agent_goals", "z-two", "z-one"), coreKept
 		}
 		if !slices.Equal(deleted, wantDeleted) || !slices.Equal(kept, wantKept) {
 			t.Errorf("%s: report = %v / %v, want %v / %v", mode, deleted, kept, wantDeleted, wantKept)

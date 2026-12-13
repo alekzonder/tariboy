@@ -190,7 +190,7 @@ func TestModuleDataNightly(t *testing.T) {
 	t.Parallel()
 	const hook = modproto.HookMaintenanceNightly
 	tasks := moduleInfo("tasks", true, true, hook)
-	tasks.Bundled = true
+	tasks.Bundled, tasks.Manifest.Exec = true, "tariboy-module-tasks"
 	host := &fakeModuleHost{
 		modules: []plugins.ModuleInfo{
 			moduleInfo("z", true, true, hook),
@@ -243,23 +243,31 @@ func TestModuleDataNightlyModulesOff(t *testing.T) {
 	t.Parallel()
 	const hook = modproto.HookMaintenanceNightly
 	tasks := moduleInfo("tasks", true, true, hook)
-	tasks.Bundled = true
+	tasks.Bundled, tasks.Manifest.Exec = true, "tariboy-module-tasks"
 	process := moduleInfo("process", true, false, hook)
 	process.Bundled, process.Manifest.Exec = true, "module-process"
 	host := &fakeModuleHost{
-		off:     true,
-		modules: []plugins.ModuleInfo{tasks, process, moduleInfo("external", true, false, hook)},
+		modules: []plugins.ModuleInfo{tasks},
 		answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{"deleted":{"tasks":2},"error":"task_idempotency: failed"}`)},
 	}
 	got, err := newModuleData(host).Nightly(31, time.Now())
 	if err == nil || err.Error() != "task_idempotency: failed" || !maps.Equal(got, map[string]int64{"tasks": 2}) || len(host.calls) != 1 {
-		t.Fatalf("nightly with modules off = %v, %v, calls = %v", got, err, host.calls)
+		t.Fatalf("nightly with modules enabled = %v, %v, calls = %v", got, err, host.calls)
 	}
 
 	tasks.Running = false
-	host.modules = []plugins.ModuleInfo{tasks}
+	host.modules = []plugins.ModuleInfo{tasks, process, moduleInfo("external", true, false, hook)}
+	host.off = true
+	host.calls = nil
+	got, err = newModuleData(host).Nightly(31, time.Now())
+	if err != nil || len(got) != 0 || len(host.calls) != 0 {
+		t.Fatalf("nightly with modules off = %v, %v, calls = %v", got, err, host.calls)
+	}
+	embedded := moduleInfo("embedded", true, false, hook)
+	embedded.Bundled = true
+	host.modules = []plugins.ModuleInfo{embedded}
 	_, err = newModuleData(host).Nightly(31, time.Now())
-	if !errors.Is(err, plugins.ErrNotRunning) || !strings.Contains(err.Error(), "module tasks") {
+	if !errors.Is(err, plugins.ErrNotRunning) || !strings.Contains(err.Error(), "module embedded") {
 		t.Fatalf("stopped embedded module with modules off = %v", err)
 	}
 }

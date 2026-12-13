@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/registry"
 )
 
@@ -131,7 +132,8 @@ func TestPromptPreviewV2UsesTemplateWithoutDrainingRuntimeMessages(t *testing.T)
 	t.Parallel()
 	c, as, _ := ctxWithStore(t)
 	as.Create(agent.Agent{Name: "v2", UserPrompt: "USER", Enabled: true, OnTimeout: "restart", OnError: "restart"})
-	taskService := tasks.NewService(c.Store.DB, "customer", time.Now)
+	private := taskstest.Open(t)
+	taskService := commandTasks(private, time.Now)
 	if _, err := taskService.CreateQueue(context.Background(), tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "NOGL", Name: "No goal runtime"}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +142,7 @@ func TestPromptPreviewV2UsesTemplateWithoutDrainingRuntimeMessages(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	c.PrepareIteration = modulePreview(c, taskService, nil)
+	c.PrepareIteration = modulePreview(private, taskService, nil)
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt", "layers"), 0o700); err != nil {
 		t.Fatal(err)
@@ -192,7 +194,8 @@ func TestPromptPreviewV2RendersAuthoritativeGoal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	taskService := tasks.NewService(c.Store.DB, "customer", func() time.Time {
+	private := taskstest.Open(t)
+	taskService := commandTasks(private, func() time.Time {
 		return time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	})
 	ctx := context.Background()
@@ -206,7 +209,7 @@ func TestPromptPreviewV2RendersAuthoritativeGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.PrepareIteration = modulePreview(c, taskService, nil)
+	c.PrepareIteration = modulePreview(private, taskService, nil)
 
 	l := agentdir.New(agentsDir(c), "v2")
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt"), 0o700); err != nil {
@@ -286,8 +289,9 @@ func TestPromptPreviewStatesIterationMode(t *testing.T) {
 		if err := as.Create(agent.Agent{Name: "dev", Enabled: true, OnTimeout: "restart", OnError: "restart"}); err != nil {
 			t.Fatal(err)
 		}
-		svc := tasks.NewService(c.Store.DB, "customer", time.Now)
-		c.PrepareIteration = modulePreview(c, svc, nil)
+		private := taskstest.Open(t)
+		svc := commandTasks(private, time.Now)
+		c.PrepareIteration = modulePreview(private, svc, nil)
 		if tt.mode != "request" {
 			ctx := context.Background()
 			if _, err := svc.CreateQueue(ctx, tasks.CustomerActor("customer"), tasks.CreateQueueInput{Prefix: "MODE", Name: "Modes"}); err != nil {
@@ -300,7 +304,7 @@ func TestPromptPreviewStatesIterationMode(t *testing.T) {
 			if tt.mode == "workflow" {
 				// No workflow image store is wired, so the module takes the
 				// workflow-data fallback; the mode still comes from the row.
-				if _, err := c.Store.DB.Exec(`UPDATE tasks SET workflow_digest = 'd1', workflow_status = 'implement' WHERE id = ?`, task.ID); err != nil {
+				if _, err := private.DB.Exec(`UPDATE tasks SET workflow_digest = 'd1', workflow_status = 'implement' WHERE id = ?`, task.ID); err != nil {
 					t.Fatal(err)
 				}
 			}

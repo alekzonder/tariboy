@@ -291,6 +291,20 @@ func TestCoreOnlyDaemon(t *testing.T) {
 	base := newModuleBase(t)
 	spawner := &captureSpawner{fired: make(chan struct{})}
 	d := startModuleDaemon(t, base, bins, Options{Modules: "off", Spawner: spawner})
+	st, err := store.Open(d.p.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	err = st.Reader().QueryRow(`SELECT
+		(SELECT count(*) FROM sqlite_schema WHERE tbl_name='tasks' OR tbl_name GLOB 'task_*') +
+		(SELECT count(*) FROM mail_addresses WHERE address LIKE 'queue:%' OR module='tasks') +
+		(SELECT count(*) FROM mail_address_cursors WHERE module='tasks')`).Scan(&count)
+	st.Close()
+	if err != nil || count != 0 {
+		t.Fatalf("core-only Tasks schema or registrations: %d, %v", count, err)
+	}
+
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
 		"name": "solo", "image": "basic:latest", "harness": "stub", "plugins": "context,scripts,schedule", "loop": true,
 	}); err != nil {
