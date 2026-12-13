@@ -1942,13 +1942,16 @@ module is off, and nobody reacts to the refusals. `plugin rm` drops them.
 `tariboy plugin disable tasks` to preserve tasks, Goal choices, queue
 secrets, mail registrations, limits and pool references. Disabling
 interrupts active workflow scripts. To remove an installation deliberately,
-run `tariboy plugin rm tasks`. A running process requires `--force`.
+run `tariboy plugin rm tasks`. While the supervisor is active,
+including during startup and restart attempts, removal requires `--force`.
 The flag still requires a successful drain, process exit and a free SDK lock.
 
 1. The host verifies the installation, stops the process and records the
    disabled installation and a removal marker together. While both exist,
    startup and enable cannot restart it. If removal fails, correct the
-   reported problem and repeat the explicit removal command.
+   reported problem and repeat the explicit removal command. If the
+   process has stopped but the disabled state could not be recorded,
+   the enabled provider still answers `503 module_unavailable`.
 2. Only after confirming that the installation directory is gone does
    the host delete the installation record, references and reference
    version together. The marker stays. An absent record or a startup

@@ -67,14 +67,14 @@ func (h *Host) tasksExited() error {
 }
 
 func (h *Host) drainTasksInstallation(reason string) error {
-	h.stop("tasks", reason)
+	h.stopLife("tasks", reason, true)
 	if err := h.awaitDrain("tasks"); err != nil {
 		return err
 	}
 	return h.tasksExited()
 }
 
-func (h *Host) removeTasks() error {
+func (h *Host) removeTasks(force bool) error {
 	release, err := h.reserveTasks("tasks")
 	if err != nil {
 		return err
@@ -85,14 +85,14 @@ func (h *Host) removeTasks() error {
 		return err
 	}
 	if ok {
-		if err := h.removeTasksInstallation(rec); err != nil {
+		if err := h.removeTasksInstallation(rec, force); err != nil {
 			return err
 		}
 	}
 	return h.cleanupTasks()
 }
 
-func (h *Host) removeTasksInstallation(rec Record) error {
+func (h *Host) removeTasksInstallation(rec Record, force bool) error {
 	if err := h.verifyTasksOwner(rec); err != nil {
 		return err
 	}
@@ -105,6 +105,11 @@ func (h *Host) removeTasksInstallation(rec Record) error {
 	if rp != nil && rp.rec.installationID != rec.installationID {
 		return errors.New("tasks installation changed")
 	}
+	// A supervisor can start or replace a child at any time. Check it
+	// inside the reservation that also excludes enable and restart.
+	if !force && rp != nil {
+		return ErrRunning
+	}
 	if err := h.drainTasksInstallation(modproto.StopReasonDisable); err != nil {
 		return err
 	}
@@ -116,6 +121,7 @@ func (h *Host) removeTasksInstallation(rec Record) error {
 	if err := h.cfg.Store.beginTasksRemoval(rec); err != nil {
 		return err
 	}
+	h.withdraw(rec.Name)
 	h.rebuildMailKinds()
 	if err := os.RemoveAll(h.dir(rec.Name)); err != nil {
 		return err

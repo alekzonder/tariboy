@@ -448,16 +448,21 @@ func seedExpiredTasks(t *testing.T, base string) *store.Store {
 	return st
 }
 
-func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
-	base := testutil.ShortDir(t)
-	st := seedExpiredTasks(t, base)
-	d := startTasksDaemon(t, base, Options{})
+func addInvalidPlugin(t *testing.T, st *store.Store) {
+	t.Helper()
 	if err := plugins.NewStore(st, nil).Upsert(plugins.Record{Name: "broken", Version: "1", ProtocolVersion: 2, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DB.Exec(`UPDATE plugins SET types='invalid' WHERE name='broken'`); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
+	base := testutil.ShortDir(t)
+	st := seedExpiredTasks(t, base)
+	d := startTasksDaemon(t, base, Options{})
+	addInvalidPlugin(t, st)
 	res := runMaintenance(t, d.p.Socket())
 	if !strings.Contains(res.Error, "list installed modules") || res.Deleted["tasks"] != 2 || res.Deleted["task_idempotency"] != 1 {
 		t.Errorf("maintenance with an invalid plugin: %+v", res)

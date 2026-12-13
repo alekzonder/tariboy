@@ -242,7 +242,7 @@ type ModuleData interface {
 // plugins.Host and consumed by the plugin.* command handlers.
 type PluginControl interface {
 	Install(sourcePath string) (map[string]any, error)
-	Remove(name string) error
+	RemoveForOperator(name string, force bool) error
 	// Restart cycles one named plugin's process in place (stop + wait-drain +
 	// start from the stored record) without touching any other plugin or the
 	// daemon. Consumed by the plugin.restart command handler.

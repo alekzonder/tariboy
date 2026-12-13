@@ -108,6 +108,63 @@ func TestTasksPoolRestore(t *testing.T) {
 	}
 }
 
+// Sequential because each daemon isolates its process environment.
+func TestTasksRemovalRequiresForceWithInvalidPlugin(t *testing.T) {
+	base := testutil.ShortDir(t)
+	st := storetest.OpenAt(t, paths.New(base).DB())
+	d := startTasksDaemon(t, base, Options{})
+	addInvalidPlugin(t, st)
+	sock := d.p.Socket()
+	code, body := unixCall(t, sock, "DELETE", "/api/plugins/tasks", "")
+	if code != 400 || !strings.Contains(body, `"code":"running"`) || !strings.Contains(body, "use --force") {
+		t.Fatalf("remove running Tasks = %d %s", code, body)
+	}
+	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 200 {
+		t.Fatalf("after refusal = %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "tasks.db")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Sequential because each daemon isolates its process environment.
+func TestTasksRemovalFailedTombstone(t *testing.T) {
+	base := testutil.ShortDir(t)
+	st := storetest.OpenAt(t, paths.New(base).DB())
+	d := startTasksDaemon(t, base, Options{})
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject BEFORE INSERT ON plugin_tombstones
+		WHEN NEW.name='tasks' BEGIN SELECT RAISE(FAIL,'blocked'); END`); err != nil {
+		t.Fatal(err)
+	}
+	sock := d.p.Socket()
+	code, body := unixCall(t, sock, "DELETE", "/api/plugins/tasks?force=true", "")
+	if code != 400 || !strings.Contains(body, "blocked") {
+		t.Fatalf("expected tombstone rejection, got %d %s", code, body)
+	}
+	var enabled, removed bool
+	if err := st.DB.QueryRow(`SELECT enabled, EXISTS(SELECT 1 FROM plugin_tombstones WHERE name='tasks')
+		FROM plugins WHERE name='tasks'`).Scan(&enabled, &removed); err != nil || !enabled || removed {
+		t.Fatalf("enabled=%t removed=%t err=%v", enabled, removed, err)
+	}
+	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 503 || !strings.Contains(body, "module_unavailable") {
+		t.Fatalf("enabled but unavailable = %d %s", code, body)
+	}
+	checkTaskLink(t, d.p, true)
+	if _, err := st.DB.Exec("DROP TRIGGER reject"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Call("DELETE", "/api/plugins/tasks?force=true", nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 404 {
+		t.Fatalf("removed = %d %s", code, body)
+	}
+	checkTaskLink(t, d.p, false)
+	if _, err := d.cl.Call("DELETE", "/api/plugins/tasks", nil); err != nil {
+		t.Fatal("retry after committed removal", err)
+	}
+}
+
 // Sequential because supervisedOptions isolates environment variables.
 func TestTasksRemoval(t *testing.T) {
 	dir := tasksModuleBinaries(t)
