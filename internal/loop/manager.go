@@ -137,6 +137,8 @@ type ManagerConfig struct {
 	// error (a module is unavailable) rejects it unchanged. Nil skips the
 	// check.
 	RemoveCheck func(ctx context.Context, agent, mode string) (modproto.AgentRemoveCheckResponse, error)
+	// References, when configured, is shared with restore and the module API.
+	References *store.AgentReferences
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
 	PromptHint      func(mail.Letter) string
@@ -1326,7 +1328,17 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 	if mode != store.RemoveModeRemove && mode != store.RemoveModeKeep && mode != store.RemoveModePurge {
 		return fmt.Errorf("unknown remove mode %q", mode)
 	}
-	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	ctx := m.runtimes.baseContext()
+	if m.cfg.References != nil {
+		finish, err := m.cfg.References.BeginRemoval(ctx, name)
+		if err != nil {
+			return err
+		}
+		// The runtime gate opens before shutdown. Keep this marker until the
+		// database and filesystem work is complete, including for keep.
+		defer finish()
+	}
+	release, err := m.runtimes.lockAgent(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -1338,18 +1350,10 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 		}
 		return err
 	}
-	if mode != store.RemoveModeKeep && m.cfg.RemoveCheck != nil {
-		resp, err := m.cfg.RemoveCheck(m.runtimes.baseContext(), name, string(mode))
-		if err != nil {
+	if mode != store.RemoveModeKeep {
+		if err := m.checkRemoval(ctx, name, mode); err != nil {
 			release()
 			return err
-		}
-		if !resp.Allow {
-			release()
-			if resp.Message != "" {
-				return errors.New(resp.Message)
-			}
-			return fmt.Errorf("removal of agent %s refused", name)
 		}
 	}
 	servers, err := m.runtimes.remove(name, ag.Enabled, force)
@@ -1382,6 +1386,33 @@ func (m *Manager) Remove(name string, force bool, mode store.RemoveMode) error {
 	for _, d := range []string{l.ImageDir(), l.BinDir(), l.Workdir()} {
 		if err := os.RemoveAll(d); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// Ask providers first so a refusal can explain how to clear the reference.
+// The durable check also covers owners with no running provider.
+func (m *Manager) checkRemoval(ctx context.Context, name string, mode store.RemoveMode) error {
+	if m.cfg.RemoveCheck != nil {
+		resp, err := m.cfg.RemoveCheck(ctx, name, string(mode))
+		if err != nil {
+			return err
+		}
+		if !resp.Allow {
+			if resp.Message != "" {
+				return errors.New(resp.Message)
+			}
+			return fmt.Errorf("removal of agent %s refused", name)
+		}
+	}
+	if m.cfg.References != nil {
+		owner, err := m.cfg.References.FirstOwner(ctx, name)
+		if err != nil {
+			return err
+		}
+		if owner != "" {
+			return fmt.Errorf("agent %s is referenced by module %s", name, owner)
 		}
 	}
 	return nil

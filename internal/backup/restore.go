@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,10 @@ type RestoreOptions struct {
 	// Modules imports the archive's module data; nil means no modules, and
 	// every module section of the archive is skipped.
 	Modules ModuleImporter
+	// References serializes replacement with removal and other restores.
+	// Context bounds the wait for the destination marker when supplied.
+	References *store.AgentReferences
+	Context    context.Context
 }
 
 // ModuleImporter imports a module's data of a restored agent (the
@@ -67,6 +72,17 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err != nil {
 		return Restored{}, err
 	}
+	if opts.References != nil {
+		ctx := opts.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		finish, err := opts.References.BeginRemoval(ctx, opts.destination(meta.Manifest))
+		if err != nil {
+			return Restored{}, err
+		}
+		defer finish()
+	}
 	target, exists, err := restoreTargetOf(s, agentsDir, meta.Manifest, opts)
 	if err != nil {
 		return Restored{}, err
@@ -85,6 +101,13 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	return Restored{Manifest: meta.Manifest, Skipped: skipped}, nil
 }
 
+func (opts RestoreOptions) destination(man Manifest) string {
+	if opts.NewName != "" {
+		return opts.NewName
+	}
+	return man.Agent
+}
+
 // restoreTargetOf checks the archive against the daemon and names the agent
 // it is restored into, and whether that agent exists.
 func restoreTargetOf(s *store.Store, agentsDir string, man Manifest, opts RestoreOptions) (restoreTarget, bool, error) {
@@ -96,13 +119,9 @@ func restoreTargetOf(s *store.Store, agentsDir string, man Manifest, opts Restor
 		return restoreTarget{}, false, fmt.Errorf("archive schema version %d is newer than daemon %d (data newer than binary)",
 			man.SchemaVersion, sv)
 	}
-	oldName := man.Agent
-	newName := oldName
-	if opts.NewName != "" {
-		newName = opts.NewName
-	}
 	// The (possibly renamed) agent name must be valid so it can never lexically
 	// escape agentsDir when joined into a path, and to reject a traversing --name.
+	newName := opts.destination(man)
 	if !agent.ValidName(newName) {
 		return restoreTarget{}, false, fmt.Errorf("restore: invalid agent name %q", newName)
 	}
@@ -115,7 +134,7 @@ func restoreTargetOf(s *store.Store, agentsDir string, man Manifest, opts Restor
 	if exists && !opts.Force {
 		return restoreTarget{}, false, fmt.Errorf("agent %q already exists (use --force to overwrite)", newName)
 	}
-	return restoreTarget{agentsDir: agentsDir, oldName: oldName, newName: newName}, exists, nil
+	return restoreTarget{agentsDir: agentsDir, oldName: man.Agent, newName: newName}, exists, nil
 }
 
 // legacyModule returns the module that owns a legacy table

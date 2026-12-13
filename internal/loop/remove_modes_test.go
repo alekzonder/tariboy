@@ -3,10 +3,12 @@ package loop
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
@@ -14,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // removeFixture runs one agent with durable history: CONTEXT.md, audit.jsonl,
@@ -381,5 +384,229 @@ func TestRunAfterRemoveReusesHistory(t *testing.T) {
 	}
 	if its, _ := as.ListIterations("again"); len(its) != 1 {
 		t.Fatalf("iterations after run = %d, want the kept one", len(its))
+	}
+}
+
+func TestAgentReferenceRemoveRace(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []store.RemoveMode{store.RemoveModeRemove, store.RemoveModePurge} {
+		t.Run(string(mode), func(t *testing.T) {
+			m, as, l, s := removeFixture(t, "held")
+			refs := store.NewAgentReferences(s)
+			m.cfg.References = refs
+			// Keep the seeded open letter from starting an unrelated iteration.
+			m.cfg.Mail = nil
+			if err := m.Start("held"); err != nil {
+				t.Fatal(err)
+			}
+			rt := m.runtimes.runtime("held")
+			if rt == nil {
+				t.Fatal("no runtime")
+			}
+			l = l.WithRuntime(m.cfg.RuntimeDir)
+			ln, err := net.Listen("unix", l.ShimSock())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			ag, err := as.Get("held")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pair := modproto.AgentReference{Name: "held", Incarnation: ag.ModuleView().Incarnation}
+			hold := modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{pair}, Release: []modproto.AgentReference{}}
+			if _, err := refs.Patch(t.Context(), "owner", hold, nil); err != nil {
+				t.Fatal(err)
+			}
+			before := leakedRowCount(t, s, "held")
+			events := countRows(t, s, `SELECT count(*) FROM module_events`)
+			err = m.Remove("held", true, mode)
+			if err == nil || err.Error() != "agent held is referenced by module owner" {
+				t.Errorf("remove: %v", err)
+			}
+			if got, err := as.Get("held"); err != nil || !got.Enabled || got.ModuleView().Incarnation != pair.Incarnation || m.runtimes.runtime("held") != rt {
+				t.Errorf("agent or runtime changed: %v", err)
+			}
+			for _, p := range []string{l.Sock(), l.ShimSock(), l.ContextPath(), l.Workdir(), l.ImageDir(), l.BinDir(), l.AuditLog(), l.IterationDir("iter-1")} {
+				if _, err := os.Stat(p); err != nil {
+					t.Error(err)
+				}
+			}
+			if leakedRowCount(t, s, "held") != before || countRows(t, s, `SELECT count(*) FROM module_events`) != events ||
+				countRows(t, s, `SELECT count(*) FROM iterations JOIN iteration_tags ON iterations.id = iteration_tags.iteration_id`) != 1 || refs.Removing("held") {
+				t.Fatal("rejected removal changed rows or leaked marker")
+			}
+		})
+	}
+}
+
+// The initial agent read can itself need the writer. Take the writer only
+// once the hook runs, then keep it until the final owner check is waiting.
+func TestAgentReferenceRemoveWriterBarrier(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"rollback", "commit"} {
+		t.Run(outcome, func(t *testing.T) {
+			commit := outcome == "commit"
+			m, _, l, s := removeFixture(t, "held")
+			refs := store.NewAgentReferences(s)
+			m.cfg.References = refs
+			l = l.WithRuntime(m.cfg.RuntimeDir)
+			ln, err := net.Listen("unix", l.ShimSock())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			hook := make(chan struct{})
+			allow := make(chan struct{})
+			m.cfg.RemoveCheck = func(context.Context, string, string) (modproto.AgentRemoveCheckResponse, error) {
+				close(hook)
+				<-allow
+				return modproto.AgentRemoveCheckResponse{Allow: true}, nil
+			}
+			done := make(chan error, 1)
+			go func() { done <- m.Remove("held", true, store.RemoveModeRemove) }()
+			select {
+			case <-hook:
+			case err := <-done:
+				t.Fatalf("no hook: %v", err)
+			}
+			if !refs.Removing("held") || refs.Removing("other") {
+				t.Error("missing or mis-scoped marker")
+			}
+			tx, err := s.DB.Begin()
+			if err != nil {
+				close(allow)
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			// Stand in for an admitted writer, bypassing the now-set marker.
+			if _, err := tx.Exec(`INSERT INTO module_agent_references VALUES ('owner','held');
+				INSERT INTO module_agent_reference_versions VALUES ('owner',lower(hex(randomblob(16))))`); err != nil {
+				close(allow)
+				t.Fatal(err)
+			}
+			before := s.DB.Stats().WaitCount
+			close(allow)
+			if !testutil.WaitFor(5*time.Second, func() bool { return s.DB.Stats().WaitCount > before }) {
+				t.Fatal("remove did not wait for writer")
+			}
+			if _, err := os.Stat(l.ShimSock()); err != nil || !refs.Removing("held") {
+				t.Errorf("teardown before commit or marker cleared: %v", err)
+			}
+			if commit {
+				err = tx.Commit()
+			} else {
+				err = tx.Rollback()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = <-done
+			if commit && (err == nil || err.Error() != "agent held is referenced by module owner") || !commit && err != nil || refs.Removing("held") {
+				t.Fatalf("commit=%v, remove=%v, marked=%v", commit, err, refs.Removing("held"))
+			}
+		})
+	}
+}
+
+func TestAgentReferenceRemoveGate(t *testing.T) {
+	t.Parallel()
+	m, _, l, s := removeFixture(t, "held")
+	refs := store.NewAgentReferences(s)
+	m.cfg.References = refs
+	release, err := m.runtimes.lockAgent(t.Context(), "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.runtimes.setBase(ctx, cancel)
+	done := make(chan error, 1)
+	go func() { done <- m.Remove("held", true, store.RemoveModeRemove) }()
+	if !testutil.WaitFor(5*time.Second, func() bool { return refs.Removing("held") }) {
+		t.Fatal("agent gate acquired before marker")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || refs.Removing("held") {
+		t.Fatalf("gate cancellation: %v", err)
+	}
+	release()
+	m.runtimes.setBase(t.Context(), nil)
+	if _, err := s.DB.Exec(`DROP TABLE module_agent_references`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Remove("held", true, store.RemoveModeRemove); err == nil || refs.Removing("held") {
+		t.Fatalf("failed owner read: %v", err)
+	}
+	if _, err := os.Stat(l.Workdir()); err != nil {
+		t.Fatal(err)
+	}
+	m.cfg.RemoveCheck = func(context.Context, string, string) (modproto.AgentRemoveCheckResponse, error) {
+		t.Fatal("unexpected hook")
+		return modproto.AgentRemoveCheckResponse{}, nil
+	}
+	if err := m.Remove("held", true, store.RemoveModeKeep); err != nil || refs.Removing("held") {
+		t.Fatalf("keep: %v", err)
+	}
+	if err := m.cfg.Store.Remove("held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Remove("held", true, store.RemoveModePurge); err != nil || refs.Removing("held") {
+		t.Fatalf("leftovers: %v", err)
+	}
+}
+
+// Pause a real PATCH on the writer before it checks the marker. In the first
+// order the manager can be waiting in Store.Get. In the second it already
+// received the hook's allowance and must wait in FirstOwner.
+func TestAgentReferenceRemoveQueuedHold(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before marker", "after allowance"} {
+		t.Run(when, func(t *testing.T) {
+			m, as, _, s := removeFixture(t, "held")
+			refs := store.NewAgentReferences(s)
+			m.cfg.References = refs
+			ag, err := as.Get("held")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pair := modproto.AgentReference{Name: "held", Incarnation: ag.ModuleView().Incarnation}
+			hold := modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{pair}, Release: []modproto.AgentReference{}}
+			admitted, resume := make(chan struct{}), make(chan struct{})
+			patch := make(chan error, 1)
+			begin := func() {
+				go func() {
+					_, err := refs.Patch(t.Context(), "owner", hold, func() error {
+						close(admitted)
+						<-resume
+						return nil
+					})
+					patch <- err
+				}()
+				<-admitted
+			}
+			if when == "before marker" {
+				begin()
+			} else {
+				m.cfg.RemoveCheck = func(context.Context, string, string) (modproto.AgentRemoveCheckResponse, error) {
+					begin()
+					return modproto.AgentRemoveCheckResponse{Allow: true}, nil
+				}
+			}
+			before := s.DB.Stats().WaitCount
+			done := make(chan error, 1)
+			go func() { done <- m.Remove("held", true, store.RemoveModeRemove) }()
+			if !testutil.WaitFor(5*time.Second, func() bool { return refs.Removing("held") && s.DB.Stats().WaitCount > before }) {
+				t.Error("manager did not wait for writer under marker")
+			}
+			close(resume)
+			if err := <-patch; !errors.Is(err, store.ErrAgentRemoving) {
+				t.Errorf("hold = %v", err)
+			}
+			if err := <-done; err != nil || refs.Removing("held") {
+				t.Fatalf("remove = %v", err)
+			}
+		})
 	}
 }

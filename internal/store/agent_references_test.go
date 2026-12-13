@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func TestAgentReferenceMigration(t *testing.T) {
@@ -397,5 +399,61 @@ func TestAgentReferenceValidation(t *testing.T) {
 		if err := req.Validate(); !errors.Is(err, modproto.ErrInvalidAgentReference) {
 			t.Errorf("invalid patch %d: %v", i, err)
 		}
+	}
+}
+
+// A writer can have passed the marker check before removal starts. Its
+// uncommitted hold is invisible to the read pool.
+func TestAgentReferenceFirstOwner(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	r := NewAgentReferences(s)
+	pair := newReferencedAgent(t, s, "bot")
+	applyReferences(t, r, "zulu", referencePatch("0", []modproto.AgentReference{pair}, nil))
+	tx, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if r.Removing(pair.Name) {
+		t.Fatal("premature marker")
+	}
+	if err := changeReference(t.Context(), tx, "alpha", pair, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO module_agent_reference_versions VALUES ('alpha',lower(hex(randomblob(16))))`); err != nil {
+		t.Fatal(err)
+	}
+	finish, err := r.BeginRemoval(t.Context(), pair.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	if page := readReferences(t, r, "alpha"); page.Total != 0 {
+		t.Fatal("read pool saw uncommitted hold")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	before := s.DB.Stats().WaitCount
+	go func() {
+		_, err := r.FirstOwner(ctx, pair.Name)
+		done <- err
+	}()
+	if !testutil.WaitFor(5*time.Second, func() bool { return s.DB.Stats().WaitCount > before }) {
+		t.Fatal("owner read did not wait for writer")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled read: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := r.FirstOwner(t.Context(), pair.Name); err != nil || owner != "alpha" {
+		t.Fatalf("first owner = %q,%v", owner, err)
+	}
+	if owner, err := r.FirstOwner(t.Context(), "other"); err != nil || owner != "" {
+		t.Fatalf("unreferenced owner = %q,%v", owner, err)
 	}
 }
