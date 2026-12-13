@@ -93,9 +93,9 @@ func newMailRoom(db *basestore.Store, clock func() time.Time) *mailRoom {
 	return &mailRoom{m: mail.New(db, clock, questionDirectory{})}
 }
 
-// withMailRoom sets a mailRoom on svc over its store with its clock.
+// withMailRoom sets a mailRoom on svc over the core store with its clock.
 func withMailRoom(svc *Service) *mailRoom {
-	room := newMailRoom(&basestore.Store{DB: svc.db}, svc.clock)
+	room := newMailRoom(coreOf(svc), svc.clock)
 	svc.SetMailroom(room)
 	return room
 }

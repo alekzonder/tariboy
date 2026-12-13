@@ -3,10 +3,6 @@ package tasks
 import (
 	"context"
 	"testing"
-	"time"
-
-	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // TestDismissWaitsClosesQuestionsOfADoneTask: the customer removes an
@@ -14,10 +10,7 @@ import (
 // the question letter closes, and the asker learns no answer is needed.
 func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	svc := NewService(st.DB, "customer", func() time.Time { return now })
-	withDBAgentSource(svc)
+	svc := newTestService(t)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	seedAgent(t, svc, "worker", "")
@@ -31,9 +24,8 @@ func TestDismissWaitsClosesQuestionsOfADoneTask(t *testing.T) {
 	if _, err := svc.AddComment(ctx, AgentActor("worker"), task.Key, AddCommentInput{Body: "@user:customer one more thing?"}); err != nil {
 		t.Fatal(err)
 	}
-	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	svc.SetMailroom(&mailRoom{m: m})
-	letters := deliverQuestions(t, st.DB, m, task.Key, "")
+	m := svc.mail.(*mailRoom).m
+	letters := deliverQuestions(t, svc.db, m, task.Key, "")
 	detail := assertTaskStatus(t, svc, task.Key, StatusWaitCustomer)
 	if _, err := svc.CompleteTask(ctx, customer, task.Key, CompleteInput{Revision: detail.Task.Revision}); err != nil {
 		t.Fatal(err)

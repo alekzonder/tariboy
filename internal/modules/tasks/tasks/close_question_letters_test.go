@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
 // enqueueQuestion queues the question notification of asker's mention of
@@ -69,7 +68,7 @@ func intentRequests(t *testing.T, svc *Service) []string {
 func questionTask(t *testing.T) (*Service, *mail.Mail, Task) {
 	t.Helper()
 	svc := newTestService(t)
-	m := mail.New(&basestore.Store{DB: svc.db}, svc.clock, questionDirectory{})
+	m := mail.New(coreOf(svc), svc.clock, questionDirectory{})
 	svc.SetMailroom(&mailRoom{m: m})
 	ctx := context.Background()
 	customer := CustomerActor("customer")

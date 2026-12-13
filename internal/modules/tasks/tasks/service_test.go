@@ -2,27 +2,54 @@ package tasks
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
-func newTestService(t *testing.T) *Service {
+func newTestService(t testing.TB) *Service {
 	t.Helper()
-	st := storetest.Open(t)
-	svc := NewService(st.DB, "customer", func() time.Time {
+	return newTestServiceAt(t, "customer", func() time.Time {
 		return time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
 	})
+}
+
+func newTestServiceAt(t testing.TB, customer string, clock func() time.Time) *Service {
+	t.Helper()
+	private := taskstest.Open(t)
+	core := storetest.Open(t)
+	svc := NewService(private.DB, customer, clock)
+	svc.SetReader(private.Reader())
+	svc.SetAgentSource(dbAgentSource{db: core.Reader()})
+	withLedger(t, svc, core)
 	withMailRoom(svc)
-	withLedger(t, svc)
-	withDBAgentSource(svc)
 	return svc
 }
 
+// coreOf returns the separate core store shared by the test doubles.
+// Tests can replace the agent source or mailroom without losing the store.
+func coreOf(svc *Service) *store.Store { return ledgerOf(svc).core }
+
 // ledgerOf is the sumLedger newTestService set on svc.
 func ledgerOf(svc *Service) *sumLedger { return svc.ledger.(*sumLedger) }
+
+func TestServiceUsesPrivateDatabase(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	for name, db := range map[string]*sql.DB{"writer": svc.db, "reader": svc.reader()} {
+		var private, core int
+		err := db.QueryRow(`SELECT count(*) FILTER (WHERE name IN ('tasks', 'goal_owners', 'trigger_delivery')),
+			count(*) FILTER (WHERE name IN ('agents', 'mail', 'ai_requests')) FROM sqlite_schema WHERE type = 'table'`).Scan(&private, &core)
+		if err != nil || private != 3 || core != 0 {
+			t.Errorf("%s tables: private=%d core=%d err=%v, want 3 and 0", name, private, core, err)
+		}
+	}
+}
 
 func TestNormalizePullRequest(t *testing.T) {
 	t.Parallel()

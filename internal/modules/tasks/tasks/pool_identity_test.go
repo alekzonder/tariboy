@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"context"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,11 +10,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
-// A separate registry owns the agent lifetimes and holds. The workflow
-// fixture keeps local fixture agents only to satisfy the old shared FK.
+// The core registry owns agent lifetimes and holds.
 type selectionReferences struct{ refs *store.AgentReferences }
 
 func (r selectionReferences) AgentReferences(ctx context.Context) (modproto.AgentReferencePage, error) {
@@ -26,26 +23,12 @@ func (r selectionReferences) PatchAgentReferences(ctx context.Context, p modprot
 	return r.refs.Patch(ctx, "tasks", p, nil)
 }
 
-func selectionFixture(t *testing.T, sticky bool) (svc, registry *Service) {
+func selectionFixture(t *testing.T, sticky bool) *Service {
 	t.Helper()
 	ctx := t.Context()
 	svc, actor := workflowFixture(t)
-	st := storetest.Open(t)
-	registry = NewService(st.DB, "customer", nil)
-	for _, name := range []string{"dev-1", "dev-2", "reviewer-1"} {
-		seedAgent(t, registry, name, "")
-	}
-	enableAgents(t, registry)
-	migration, err := os.ReadFile("../migrations/0003_pool_identities.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.db.Exec(string(migration) + `
-		CREATE TABLE goal_owner_epoch(singleton INTEGER PRIMARY KEY,generation INTEGER);
-		INSERT INTO goal_owner_epoch VALUES (1,0);`); err != nil {
-		t.Fatal(err)
-	}
-	svc.SetReader(svc.db)
+	st := coreOf(svc)
+	enableAgents(t, svc)
 	svc.SetAgentSource(moduleapitest.NewCore(t, st, nil, moduleapitest.TasksIdentity()))
 	if err := svc.InitPoolReferences(ctx, selectionReferences{store.NewAgentReferences(st)}, selectionOwnerCheck); err != nil {
 		t.Fatal(err)
@@ -58,7 +41,7 @@ func selectionFixture(t *testing.T, sticky bool) (svc, registry *Service) {
 	if _, err := svc.SetQueueWorkflow(ctx, actor, "DEV", "development:0.1.0", 0); err != nil {
 		t.Fatal(err)
 	}
-	return svc, registry
+	return svc
 }
 
 func setDevelopers(t *testing.T, svc *Service, revision int64, names ...string) {
@@ -70,7 +53,7 @@ func setDevelopers(t *testing.T, svc *Service, revision int64, names ...string) 
 
 // Capture the projection before the last unbind and deliver it after an
 // explicit rebind to the replacement. Return the live source for the retry.
-func replaceDeveloper(t *testing.T, svc, registry *Service) agentSnapshotSource {
+func replaceDeveloper(t *testing.T, svc *Service) agentSnapshotSource {
 	t.Helper()
 	live := svc.agentSource
 	views, err := live.Agents(t.Context())
@@ -78,9 +61,9 @@ func replaceDeveloper(t *testing.T, svc, registry *Service) agentSnapshotSource 
 		t.Fatal(err)
 	}
 	setDevelopers(t, svc, 1, "dev-2")
-	deleteAgent(t, registry, "dev-1")
-	seedAgent(t, registry, "dev-1", "")
-	enableAgents(t, registry)
+	deleteAgent(t, svc, "dev-1")
+	seedAgent(t, svc, "dev-1", "")
+	enableAgents(t, svc)
 	setDevelopers(t, svc, 2, "dev-1", "dev-2")
 	svc.SetAgentSource(&fakeAgentSource{agents: views})
 	return live
@@ -106,7 +89,7 @@ func TestPoolIdentitySelection(t *testing.T) {
 	for _, reason := range []string{dispatchFreeMember, dispatchPreviousHolder, dispatchSticky} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
-			svc, registry := selectionFixture(t, reason == dispatchSticky)
+			svc := selectionFixture(t, reason == dispatchSticky)
 			actor, ctx := operatorOf(svc), t.Context()
 			if reason == dispatchFreeMember {
 				setLocalGoalKey(t, svc, "dev-1", "busy")
@@ -119,7 +102,7 @@ func TestPoolIdentitySelection(t *testing.T) {
 			}
 			if reason == dispatchFreeMember {
 				setLocalGoalKey(t, svc, "dev-1", "")
-				setAgent(t, registry, "dev-1", "current_goal_task_key = 'busy'")
+				setAgent(t, svc, "dev-1", "current_goal_task_key = 'busy'")
 			} else {
 				enter(t, svc, task.Key, "approval", "ask")
 				attempt = func() error {
@@ -130,7 +113,7 @@ func TestPoolIdentitySelection(t *testing.T) {
 					setLocalGoalKey(t, svc, "dev-1", "busy")
 				}
 			}
-			live := replaceDeveloper(t, svc, registry)
+			live := replaceDeveloper(t, svc)
 			refuseStaleSelection(t, svc, task, attempt)
 			svc.SetAgentSource(live)
 			if err := attempt(); err != nil {
@@ -144,7 +127,7 @@ func TestPoolIdentitySelection(t *testing.T) {
 	for _, name := range []string{"reassign", "current holder", "missing ID"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			svc, registry := selectionFixture(t, false)
+			svc := selectionFixture(t, false)
 			actor, ctx := operatorOf(svc), t.Context()
 			task := mustCreateDev(t, svc, actor, "reassign")
 			if name == "reassign" {
@@ -156,7 +139,7 @@ func TestPoolIdentitySelection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			live := replaceDeveloper(t, svc, registry)
+			live := replaceDeveloper(t, svc)
 			if name == "missing ID" {
 				svc.SetAgentSource(live)
 				if _, err := svc.db.Exec("DELETE FROM pool_member_identities WHERE agent='dev-1'"); err != nil {
@@ -176,12 +159,12 @@ func TestPoolIdentityAvailability(t *testing.T) {
 	for _, action := range []string{"mark", "pause", "clear"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
-			svc, registry := selectionFixture(t, false)
+			svc := selectionFixture(t, false)
 			task := mustCreateDev(t, svc, operatorOf(svc), "availability")
 			if action != "clear" {
-				setAgent(t, registry, "dev-1", "enabled = 0")
+				setAgent(t, svc, "dev-1", "enabled = 0")
 			}
-			replaceDeveloper(t, svc, registry)
+			replaceDeveloper(t, svc)
 			if action != "mark" {
 				forceHolders(t, svc, task, "unavailable_since = ?", svc.now())
 			}
@@ -199,7 +182,7 @@ func TestPoolIdentityAvailability(t *testing.T) {
 
 func TestPoolIdentityLeftPool(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	task := mustCreateDev(t, svc, operatorOf(svc), "availability")
 	setDevelopers(t, svc, 1, "dev-2")
 	if _, err := svc.CheckHolders(t.Context(), svc.clock()); err != nil {

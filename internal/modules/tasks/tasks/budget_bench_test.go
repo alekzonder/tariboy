@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -35,7 +36,7 @@ type budgetBenchTree struct {
 func newBudgetBenchTree(b *testing.B, keys, perKey int) budgetBenchTree {
 	b.Helper()
 	st := storetest.Open(b)
-	db := st.DB
+	db := taskstest.Open(b).DB
 	ctx := context.Background()
 	svc := tasks.NewService(db, "customer", time.Now)
 	// The service reads spending (setting a budget does) through the real
@@ -83,7 +84,16 @@ func newBudgetBenchTree(b *testing.B, keys, perKey int) budgetBenchTree {
 		}
 		subtree = append(subtree, key)
 	}
-	ins, err := tx.Prepare(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id) VALUES (?, '2026-12-09T12:00:00.000000000Z', 'dev', 0.0123, ?)`)
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+
+	usage, err := st.DB.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer usage.Rollback()
+	ins, err := usage.Prepare(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id) VALUES (?, '2026-12-09T12:00:00.000000000Z', 'dev', 0.0123, ?)`)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -95,7 +105,7 @@ func newBudgetBenchTree(b *testing.B, keys, perKey int) budgetBenchTree {
 			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := usage.Commit(); err != nil {
 		b.Fatal(err)
 	}
 	return budgetBenchTree{st: st, svc: svc, rootID: root.ID, rootKey: root.Key, leafKey: leaf.Key}
@@ -112,16 +122,16 @@ var budgetBenchSizes = []struct {
 // BenchmarkTaskBudgetCheck measures one check of a request labelled with the
 // key of a task three levels under a limit that is not exhausted, the common
 // case: the whole subtree's spending is summed and the request is served.
-// before runs the recursive statements of the task budget check Tasks ran in
-// the proxy; now runs the core's ailimits.Check over the limits the module
-// registers from the same tree.
+// before runs the independent recursive oracle, including the cost of
+// transferring the keys between stores. now runs the core's ailimits.Check
+// over the limits the module registers from the same tree.
 func BenchmarkTaskBudgetCheck(b *testing.B) {
 	ctx := context.Background()
 	for _, size := range budgetBenchSizes {
 		tree := newBudgetBenchTree(b, size.keys, size.perKey)
 		b.Run(size.name+"/before", func(b *testing.B) {
 			for b.Loop() {
-				if _, over, err := tasks.OldExhaustedBudget(ctx, tree.svc, tree.leafKey); err != nil || over {
+				if _, over, err := tasks.OldExhaustedBudget(ctx, tree.svc, tree.st.Reader(), tree.leafKey); err != nil || over {
 					b.Fatalf("old check of %s: over %v, %v", tree.leafKey, over, err)
 				}
 			}
@@ -157,7 +167,7 @@ func BenchmarkTaskBudgetCommand(b *testing.B) {
 	tree := newBudgetBenchTree(b, budgetBenchSizes[0].keys, budgetBenchSizes[0].perKey)
 	b.Run("before", func(b *testing.B) {
 		for b.Loop() {
-			if spent, err := tasks.OldSubtreeSpend(ctx, tree.svc, tree.rootID); err != nil || spent == 0 {
+			if spent, err := tasks.OldSubtreeSpend(ctx, tree.svc, tree.st.Reader(), tree.rootID); err != nil || spent == 0 {
 				b.Fatalf("old sum: %v, %v", spent, err)
 			}
 		}

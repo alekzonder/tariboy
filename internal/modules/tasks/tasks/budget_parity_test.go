@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
@@ -34,7 +35,7 @@ type budgetVerdict struct {
 func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	db := st.DB
+	db := taskstest.Open(t).DB
 	ctx := context.Background()
 	svc := tasks.NewService(db, "customer", time.Now)
 	// The service reads the spending through the real module API.
@@ -77,7 +78,7 @@ func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 	}
 	spend := func(key string, cost float64) {
 		t.Helper()
-		if _, err := db.Exec(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id)
+		if _, err := st.DB.Exec(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id)
 			VALUES (lower(hex(randomblob(8))), '2026-12-09T12:00:00.000000000Z', 'dev', ?, ?)`, cost, key); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +95,7 @@ func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 	childB := create(tasks.CreateTaskInput{ParentKey: keyOf(rootB), Title: "child B"})
 	rootC := create(tasks.CreateTaskInput{Queue: "TASK", Title: "root C"})
 	childC := create(tasks.CreateTaskInput{ParentKey: keyOf(rootC), Title: "child C"})
-	// Seed one alias directly. Migration would also rewrite random all-digit suffixes.
+	// Seed one alias directly.
 	if _, err := db.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at)
 		VALUES ('TASK-17', ?, '2026-12-09T12:00:00.000000000Z')`, leafA); err != nil {
 		t.Fatal(err)
@@ -148,7 +149,7 @@ func TestBudgetLimitsDecideAsTheTaskBudgetCheck(t *testing.T) {
 
 	over := 0
 	for _, key := range keys {
-		block, blocked, err := tasks.OldExhaustedBudget(ctx, svc, key)
+		block, blocked, err := tasks.OldExhaustedBudget(ctx, svc, st.Reader(), key)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 var orphanStart = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
@@ -27,9 +26,7 @@ type orphanFixture struct {
 
 func newOrphanFixture(t *testing.T, customer string) orphanFixture {
 	t.Helper()
-	st := storetest.Open(t)
-	svc := NewService(st.DB, customer, func() time.Time { return orphanStart.Add(-time.Hour) })
-	withDBAgentSource(svc)
+	svc := newTestServiceAt(t, customer, func() time.Time { return orphanStart.Add(-time.Hour) })
 	ctx := context.Background()
 	actor := CustomerActor(customer)
 	if _, err := svc.CreateQueue(ctx, actor, CreateQueueInput{Prefix: "ORP", Name: "Orphans"}); err != nil {
@@ -43,7 +40,7 @@ func newOrphanFixture(t *testing.T, customer string) orphanFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return orphanFixture{st: st, svc: svc, task: task, commentID: comment.Comment.ID}
+	return orphanFixture{st: coreOf(svc), svc: svc, task: task, commentID: comment.Comment.ID}
 }
 
 // insertWait opens a wait the way an old daemon stored it, without the
@@ -81,7 +78,7 @@ func (f orphanFixture) wait(t *testing.T, id int64) waitRow {
 // the fixture's agents and groups rows.
 func (f orphanFixture) snapshot(t *testing.T) AgentSnapshot {
 	t.Helper()
-	src := dbAgentSource{db: f.svc.db}
+	src := f.svc.agentSource
 	agents, err := src.Agents(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +123,7 @@ func TestCloseOrphanWaitsClosesWaitsOnMissingAgents(t *testing.T) {
 	// The old daemon that opened the wait on agent:worker also sent asker's
 	// question to it.
 	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
-	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
+	letters := deliverQuestions(t, f.svc.db, m, f.task.Key, "")
 	n, err := CloseOrphanWaits(context.Background(), f.svc.db, f.snapshot(t), &mailRoom{m: m}, f.svc.customer,
 		func() time.Time { return orphanStart }, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -158,14 +155,14 @@ func TestCloseOrphanWaitsWithoutAMailroomLeavesTheCloseToTheWorker(t *testing.T)
 	f.insertWait(t, "agent:worker")
 	m := mail.New(f.st, func() time.Time { return orphanStart }, questionDirectory{})
 	enqueueQuestion(t, f.svc, f.task, "agent:asker", "agent:worker", store.FormatTime(orphanStart.Add(-time.Hour)))
-	letters := deliverQuestions(t, f.st.DB, m, f.task.Key, "")
+	letters := deliverQuestions(t, f.svc.db, m, f.task.Key, "")
 	if n, _ := f.run(t); n != 1 {
 		t.Fatalf("closed = %d; want 1", n)
 	}
 	if got, _, _ := m.Show("agent:worker", letters[0].ID); !got.Open() {
 		t.Fatalf("question letter = %+v; want open until the worker runs", got)
 	}
-	daemon := NewService(f.st.DB, "customer", func() time.Time { return orphanStart })
+	daemon := NewService(f.svc.db, "customer", func() time.Time { return orphanStart })
 	daemon.SetMailroom(&mailRoom{m: m})
 	if n := flushCloses(t, daemon); n != 1 {
 		t.Fatalf("flush ran %d; want 1", n)

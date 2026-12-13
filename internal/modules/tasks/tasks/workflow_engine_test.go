@@ -737,7 +737,7 @@ func TestOutcomeClosesTheQuestionLettersAfterFlush(t *testing.T) {
 	f := newStaleMail(t, svc)
 	note := func(id string) string {
 		var got string
-		if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&got); err != nil {
+		if err := coreOf(svc).DB.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		return got

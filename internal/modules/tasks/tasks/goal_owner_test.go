@@ -24,7 +24,7 @@ func selectionOwnerCheck(ctx context.Context, tx *sql.Tx, v modproto.AgentView) 
 
 func TestGoalOwnerAvailability(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	ctx := t.Context()
 	actor := operatorOf(svc)
 	setLocalGoalKey(t, svc, "dev-1", "busy")
@@ -66,7 +66,7 @@ func (r ownerCloseRoom) CloseMail(context.Context, modproto.MailCloseRequest) (i
 
 func TestGoalOwnerWorkflowVisibility(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	ctx := t.Context()
 	stale := errors.New("old view")
 	svc.poolRefs.ownerRevision = func(ctx context.Context, tx *sql.Tx, v modproto.AgentView) (uint64, error) {
@@ -85,7 +85,7 @@ func TestGoalOwnerWorkflowVisibility(t *testing.T) {
 
 func TestGoalOwnerManualSelection(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	ctx, actor := t.Context(), operatorOf(svc)
 	task := mustCreateDev(t, svc, actor, "manual")
 	snap, err := svc.engine.snapshot(ctx)
@@ -115,7 +115,7 @@ func TestGoalOwnerNoticeFailure(t *testing.T) {
 				name += "/remote-failure"
 			}
 			t.Run(name, func(t *testing.T) {
-				svc, _ := selectionFixture(t, false)
+				svc := selectionFixture(t, false)
 				task := mustCreateDev(t, svc, operatorOf(svc), "test")
 				end := iterationEnd("dev-1", task.Key)
 				end.Recipient.GoalConfigRevision = 1
@@ -172,7 +172,7 @@ func TestGoalOwnerNoticeFailure(t *testing.T) {
 
 func TestGoalOwnerNoticeSQLFailure(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	task := mustCreateDev(t, svc, operatorOf(svc), "test")
 	end := iterationEnd("dev-1", task.Key)
 	if _, err := svc.db.Exec(`CREATE TRIGGER reject_notice BEFORE UPDATE OF published_at ON task_notification_outbox BEGIN SELECT RAISE(ABORT,'cannot suppress notice'); END`); err != nil {
@@ -188,7 +188,7 @@ func TestGoalOwnerNoticeSQLFailure(t *testing.T) {
 
 func TestGoalOwnerNoticeOutboxSignal(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	task := mustCreateDev(t, svc, operatorOf(svc), "test")
 	end := iterationEnd("dev-1", task.Key)
 	remote := errors.New("remote failure")
@@ -207,7 +207,7 @@ func TestGoalOwnerNoticeOutboxSignal(t *testing.T) {
 
 func TestGoalOwnerNoticeRepeatedFailure(t *testing.T) {
 	t.Parallel()
-	svc, _ := selectionFixture(t, false)
+	svc := selectionFixture(t, false)
 	task := mustCreateDev(t, svc, operatorOf(svc), "test")
 	end := iterationEnd("dev-1", task.Key)
 	local, remote := errors.New("read error"), errors.New("remote failure")

@@ -8,7 +8,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // questionDirectory accepts the agents and the customer these tests use.
@@ -28,17 +27,14 @@ func (questionDirectory) GroupMembers(string) ([]string, bool, error) { return n
 // the worker closes the letter.
 func TestAnswerSurvivesAFailedEagerClose(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	svc := NewService(st.DB, "customer", func() time.Time { return now })
-	withDBAgentSource(svc)
+	svc := newTestService(t)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "ASK", Title: "sent", Assignee: "requester"})
-	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
+	m := svc.mail.(*mailRoom).m
 	var letters []mail.Letter
 	for _, c := range []struct {
 		name string
@@ -47,14 +43,14 @@ func TestAnswerSurvivesAFailedEagerClose(t *testing.T) {
 		if _, err := svc.AddComment(ctx, AgentActor("requester"), task.Key, AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
 			t.Fatal(err)
 		}
-		letters = deliverQuestions(t, st.DB, m, task.Key, "")
+		letters = deliverQuestions(t, svc.db, m, task.Key, "")
 		svc.mail = c.room
 		answer, err := svc.AddComment(ctx, customer, task.Key, AddCommentInput{Body: "Answer " + c.name})
 		if err != nil {
 			t.Fatalf("%s: the answer failed with its close: %v", c.name, err)
 		}
 		var attempts int
-		if err := st.DB.QueryRow(`SELECT attempts FROM task_mail_close_outbox
+		if err := svc.db.QueryRow(`SELECT attempts FROM task_mail_close_outbox
 			WHERE json_extract(request, '$.note') = ?`, fmt.Sprintf("task-comment:%d", answer.Comment.ID)).Scan(&attempts); err != nil {
 			t.Fatalf("%s: intent of the answer: %v", c.name, err)
 		}
@@ -91,21 +87,18 @@ func (hungRoom) CloseMail(ctx context.Context, _ modproto.MailCloseRequest) (int
 func TestAnswerWaitsForAHungEagerCloseOnlyItsBound(t *testing.T) {
 	defer func(old time.Duration) { eagerCloseTimeout = old }(eagerCloseTimeout)
 	eagerCloseTimeout = 300 * time.Millisecond
-	st := storetest.Open(t)
-	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	svc := NewService(st.DB, "customer", func() time.Time { return now })
-	withDBAgentSource(svc)
+	svc := newTestService(t)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "ASK", Title: "sent", Assignee: "requester"})
-	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
+	m := svc.mail.(*mailRoom).m
 	if _, err := svc.AddComment(ctx, AgentActor("requester"), task.Key, AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
 		t.Fatal(err)
 	}
-	letters := deliverQuestions(t, st.DB, m, task.Key, "")
+	letters := deliverQuestions(t, svc.db, m, task.Key, "")
 	svc.SetMailroom(hungRoom{&mailRoom{m: m}})
 	started := time.Now()
 	answer, err := svc.AddComment(ctx, customer, task.Key, AddCommentInput{Body: "Answer"})
@@ -117,7 +110,7 @@ func TestAnswerWaitsForAHungEagerCloseOnlyItsBound(t *testing.T) {
 		t.Fatalf("the answer took %s; want about the eager close bound %s", took, eagerCloseTimeout)
 	}
 	var attempts int
-	if err := st.DB.QueryRow(`SELECT attempts FROM task_mail_close_outbox
+	if err := svc.db.QueryRow(`SELECT attempts FROM task_mail_close_outbox
 		WHERE json_extract(request, '$.note') = ?`, fmt.Sprintf("task-comment:%d", answer.Comment.ID)).Scan(&attempts); err != nil || attempts != 0 {
 		t.Fatalf("intent of the answer: attempts %d, %v; want one with no attempt", attempts, err)
 	}
@@ -131,10 +124,7 @@ func TestAnswerWaitsForAHungEagerCloseOnlyItsBound(t *testing.T) {
 // outbox has not sent yet is never sent.
 func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	svc := NewService(st.DB, "customer", func() time.Time { return now })
-	withDBAgentSource(svc)
+	svc := newTestService(t)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
@@ -149,9 +139,8 @@ func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 	}
 	// The outbox already sent the first question: a letter, and its row is
 	// published.
-	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	svc.SetMailroom(&mailRoom{m: m})
-	letters := deliverQuestions(t, st.DB, m, sent.Key, "")
+	m := svc.mail.(*mailRoom).m
+	letters := deliverQuestions(t, svc.db, m, sent.Key, "")
 	answer, err := svc.AddComment(ctx, customer, sent.Key, AddCommentInput{Body: "Approved"})
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +161,7 @@ func TestWaitResolutionClosesQuestionLetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	var published, lastError string
-	if err := st.DB.QueryRow(`SELECT published_at, last_error FROM task_notification_outbox
+	if err := svc.db.QueryRow(`SELECT published_at, last_error FROM task_notification_outbox
 		WHERE message_type = 'task.question' AND json_extract(data, '$.task_key') = ?`, pending.Key).Scan(&published, &lastError); err != nil {
 		t.Fatal(err)
 	}
@@ -583,10 +572,7 @@ func assertTaskStatus(t *testing.T, svc *Service, key, want string) TaskDetail {
 // the question is answered on the task. The asker is in data.from.
 func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	svc := NewService(st.DB, "customer", func() time.Time { return now })
-	withDBAgentSource(svc)
+	svc := newTestService(t)
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "ASK", Name: "Questions"}); err != nil {
@@ -596,10 +582,9 @@ func TestQuestionLetterClosesWhateverSender(t *testing.T) {
 	if _, err := svc.AddComment(ctx, AgentActor("requester"), task.Key, AddCommentInput{Body: "Need input from @user:customer"}); err != nil {
 		t.Fatal(err)
 	}
-	m := mail.New(st, func() time.Time { return now }, questionDirectory{})
-	svc.SetMailroom(&mailRoom{m: m})
+	m := svc.mail.(*mailRoom).m
 	// The outbox sends the question as system:tasks; data.from keeps the asker.
-	letters := deliverQuestions(t, st.DB, m, task.Key, "system:tasks")
+	letters := deliverQuestions(t, svc.db, m, task.Key, "system:tasks")
 	// An unrelated question to the same recipient from another asker stays open.
 	other, err := m.Send(mail.Letter{From: "system:tasks", To: "user:customer", Kind: "task.question",
 		Body: "?", NeedsReply: true, Data: map[string]any{"task_key": task.Key, "from": "agent:someone"}})

@@ -4,8 +4,6 @@ import (
 	"context"
 	"reflect"
 	"testing"
-
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // PoolMemberships lists the queue pools holding the agent, sorted by queue
@@ -17,7 +15,6 @@ func TestAgentRemovalPoolMemberships(t *testing.T) {
 		t.Fatalf("memberships before pools = %+v, %v", got, err)
 	}
 	for _, stmt := range []string{
-		`INSERT INTO agents(name,image_ref) VALUES ('dev','basic:latest'),('other','basic:latest')`,
 		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DAO','DAO','t','t'),('DEV','DEV','t','t')`,
 		`INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'DEV','reviewers','t','t'),(2,'DAO','developers','t','t'),(3,'DAO','others','t','t')`,
 		`INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'dev',0),(2,'dev',0),(3,'other',0)`,
@@ -36,24 +33,22 @@ func TestAgentRemovalPoolMemberships(t *testing.T) {
 	}
 }
 
-// The pool members table keeps ON DELETE RESTRICT to agents: deleting a pool
-// member's agent row directly fails while the membership remains.
+// Tasks protects the local pool. The core protects agents through its own
+// module_agent_references foreign key.
 func TestAgentRemovalPoolMembershipForeignKeyRestricts(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := NewService(st.DB, "customer", nil)
+	svc := newTestService(t)
 	for _, stmt := range []string{
-		`INSERT INTO agents(name,image_ref) VALUES ('dev','basic:latest')`,
 		`INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DAO','DAO','t','t')`,
 		`INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'DAO','developers','t','t')`,
 		`INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'dev',0)`,
 	} {
-		if _, err := st.DB.Exec(stmt); err != nil {
+		if _, err := svc.db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.DB.Exec(`DELETE FROM agents WHERE name='dev'`); err == nil {
-		t.Fatal("delete of a pool member's agent row succeeded, want the FK to restrict it")
+	if _, err := svc.db.Exec(`DELETE FROM task_agent_pools WHERE id=1`); err == nil {
+		t.Fatal("delete of a nonempty pool succeeded, want the FK to restrict it")
 	} else {
 		t.Logf("restrict error (expected): %v", err)
 	}
