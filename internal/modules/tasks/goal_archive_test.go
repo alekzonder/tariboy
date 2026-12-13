@@ -17,7 +17,7 @@ import (
 // Sequential because the two-store fixture sets HOME and owns the SDK lock.
 func (h *privateFixture) archiveRuntime() (*Runtime, map[string]modkit.HookFunc) {
 	r := h.recoveryRuntime(h.recoveryCore(nil, nil))
-	startCustomer(h.t, r)
+	r.iterationEvents.setLifetime(h.t.Context())
 	drain(h.t, r.iterationEvents)
 	hooks, err := r.privateGoalHooks()
 	if err != nil {
@@ -198,7 +198,7 @@ func TestGoalExportEpoch(t *testing.T) {
 		})
 	}, nil)
 	r := h.recoveryRuntime(env)
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	drain(t, r.iterationEvents)
 	hooks, err := r.privateGoalHooks()
 	if err != nil {

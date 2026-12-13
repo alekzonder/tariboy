@@ -174,8 +174,6 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 			BeforeDrain:              o.beforeDrain,
 			BeforeIterationCompleted: o.beforeIterationCompleted,
 			BeforeGoalReconcile:      o.beforeGoalReconcile,
-			BeforeCustomerEvents:     o.beforeCustomerEvents,
-			BeforeTaskWorker:         o.beforeTaskWorker,
 			BeforeIterationEvents:    o.beforeIterationEvents,
 			BudgetEventHook:          o.budgetEventHook,
 		},
@@ -213,17 +211,18 @@ func resolvedExeDir(exe string, log *slog.Logger) string {
 
 // coreParts are the store and what every later phase shares through it.
 type coreParts struct {
-	st            *store.Store
-	metrics       *telemetry.Metrics
-	agents        *agent.Store
-	removals      *store.AgentReferences
-	groups        *groups.Store
-	mail          *mail.Mail
-	hub           *events.Hub
-	audit         *audit.Registry
-	rec           Recorder
-	customerLogin string
-	assessments   *assessment.Service
+	st                *store.Store
+	metrics           *telemetry.Metrics
+	agents            *agent.Store
+	removals          *store.AgentReferences
+	groups            *groups.Store
+	mail              *mail.Mail
+	hub               *events.Hub
+	audit             *audit.Registry
+	rec               Recorder
+	customerLogin     string
+	customerPrincipal string
+	assessments       *assessment.Service
 	// limits are the AI spending limits modules register; the module API
 	// writes them and the AI proxy checks them on the same instance.
 	limits *ailimits.Store
@@ -271,10 +270,11 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 
 	as := agent.NewStore(st)
 	gs := groups.NewStore(st, time.Now)
-	customerLogin, err := resolveCustomerLogin(st)
+	configured, err := resolveCustomerLogin(st)
 	if err != nil {
 		return nil, fmt.Errorf("resolve customer login: %w", err)
 	}
+	customerLogin, principal := operatorLogin(configured)
 	hub := events.NewHub()
 	// Per-agent audit log (audit.jsonl). One shared *audit.Log per agent backs
 	// the Recorder, the loop engine's lifecycle sink, and the runner's log tailer.
@@ -288,7 +288,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 
 	return &coreParts{
 		st: st, metrics: metrics, agents: as, groups: gs, mail: mailbox, hub: hub, audit: auditReg,
-		rec: rec, customerLogin: customerLogin, assessments: assessment.New(st.DB, time.Now),
+		rec: rec, customerLogin: customerLogin, customerPrincipal: principal, assessments: assessment.New(st.DB, time.Now),
 		limits: ailimits.New(st), events: modevents.New(st), removals: store.NewAgentReferences(st),
 	}, nil
 }
@@ -322,12 +322,9 @@ func buildTasks(ctx context.Context, proc *process, c *coreParts) (*taskParts, e
 	runtime, err := tasksmodule.NewRuntime(ctx, tasksmodule.RuntimeConfig{
 		DB: st.DB, Read: st.Reader(), Version: version.Version, Log: log,
 		BaseDir: base, WorkflowsDir: workflows,
-		CustomerLogin: c.customerLogin, LegacyPrincipal: "user:" + accountCustomerLogin(),
-		PendingPrincipals: func(cursor int64) (map[string]bool, error) {
-			return pendingCustomerRenames(st.DB, cursor)
-		},
-		StopReason: moduleStopReason(p),
-		Hooks:      proc.taskHooks,
+		CustomerLogin: c.customerLogin,
+		StopReason:    moduleStopReason(p),
+		Hooks:         proc.taskHooks,
 	})
 	if err != nil {
 		return nil, err
@@ -572,10 +569,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	// gateway. The gateway asks the API server, built last, for its routes.
 	reg := commands.BuildRegistry()
 	serverRoutes := &lateRouteTaken{}
-	// The operator's principal is the customer login the core resolved at
-	// start; the tasks module takes the customer from it.
-	login, operator := operatorLogin(c.customerLogin)
-	pl.modules = buildModules(proc, c, pl, reg, func() string { return operator }, serverRoutes.taken)
+	pl.modules = buildModules(proc, c, pl, reg, func() string { return c.customerPrincipal }, serverRoutes.taken)
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
 	// every agent's iterations per its policy after the database backup.
@@ -699,7 +693,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Modules:       modData,
 		Groups:        groupProv,
 		Assessments:   c.assessments,
-		Operator:      login,
+		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},

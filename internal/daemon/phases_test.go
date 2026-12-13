@@ -27,6 +27,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/schedule"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
@@ -276,8 +277,8 @@ func seedStartupWaits(t *testing.T, c *coreParts, principals []string) {
 	}
 }
 
-// No wait can close before the authenticated snapshot and pending rename
-// checks. The module must finish cleanup before workers or agents start.
+// No wait can close before the authenticated snapshot.
+// The module must finish cleanup before workers or agents start.
 func TestTasksStartupOrphanCleanup(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -288,7 +289,6 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 		{"empty", []string{"agent:worker", "agent:ghost", "agent:worker-.", "user:previous"}},
 		{"agents unavailable", nil},
 		{"incomplete groups", nil},
-		{"pending rename", nil},
 		{"canceled", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -299,12 +299,6 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 			defer cancel()
 			waits := []string{"agent:worker", "agent:ghost", "agent:worker-.", "user:customer", "user:previous"}
 			seedStartupWaits(t, c, waits)
-			if tc.name == "pending rename" {
-				if _, err := c.st.DB.Exec(`INSERT INTO module_events(type, agent, ts, data) VALUES
-					('customer.renamed', '', '2026-12-01T00:00:00Z', '{"previous":"user:previous","current":"user:customer"}')`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			tk, err := buildTasks(ctx, proc, c)
 			if err != nil {
 				t.Fatal(err)
@@ -413,6 +407,11 @@ func TestBuildProxyDoesNotListen(t *testing.T) {
 func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	t.Parallel()
 	o := phaseOptions(t)
+	withStore(t, paths.New(o.BaseDir).DB(), func(st *store.Store) {
+		if err := st.ConfigSet(customerLoginKey, " user:shared "); err != nil {
+			t.Fatal(err)
+		}
+	})
 	proc, c, _ := phaseCore(t, o)
 	tk, err := buildTasks(context.Background(), proc, c)
 	if err != nil {
@@ -422,7 +421,9 @@ func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.customerLogin = " user:shared "
+	if c.customerLogin != "shared" {
+		t.Errorf("boot login = %q, want shared", c.customerLogin)
+	}
 	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
 	if mg.manager == nil || mg.reg == nil {
 		t.Fatal("manager parts missing")

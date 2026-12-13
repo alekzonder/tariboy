@@ -82,12 +82,9 @@ func (h *privateFixture) recoveryRuntime(env plugins.EmbeddedEnv) *Runtime {
 	svc := h.privateService(core)
 	svc.SetMailroom(core)
 	r := &Runtime{cfg: RuntimeConfig{Log: slog.Default()}, service: svc, goalStore: h.db.goals, dispatch: newWorkflowIngressSignal()}
-	r.customerEvents = &CustomerEvents{Core: core, Cursor: svc, Apply: svc.ApplyCustomerRename}
-	adopted := r.customerEvents.Adopted()
-	r.goal = NewReconciler(ReconcilerConfig{Agents: core, GoalStore: r.goalStore, Mail: core, Adopted: adopted, Clock: func() time.Time { return goalNow }})
+	r.goal = NewReconciler(ReconcilerConfig{Agents: core, GoalStore: r.goalStore, Mail: core, Clock: func() time.Time { return goalNow }})
 	r.goal.auditRedelivery = core.AuditRedelivery
 	r.publisher = NewPublisher(h.db.writer, core, time.Now, nil)
-	r.publisher.SetAdoptionBarrier(adopted)
 	r.publisher.SetCloser(svc)
 	r.publisher.SetAfterCloses(r.goal.Signal)
 	svc.SetOutboxSignal(r.publisher.Signal)
@@ -109,15 +106,6 @@ func awaitRecovery[T any](t *testing.T, ch <-chan T) T {
 	panic("unreachable")
 }
 
-func startCustomer(t *testing.T, r *Runtime) {
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); r.followCustomerEvents(ctx) }()
-	t.Cleanup(func() { cancel(); awaitRecovery(t, done) })
-	r.iterationEvents.setLifetime(ctx)
-	awaitRecovery(t, r.customerEvents.Adopted())
-}
-
 func TestGoalRecoveryAdmission(t *testing.T) {
 	h := newPrivateFixture(t)
 	h.seedRecovery()
@@ -131,7 +119,7 @@ func TestGoalRecoveryAdmission(t *testing.T) {
 		})
 	}, nil)
 	r := h.recoveryRuntime(env)
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	ctx := t.Context()
 	v, err := r.goal.agents.Agent(ctx, "worker")
 	if err != nil {
@@ -195,7 +183,7 @@ func TestGoalRecoveryRetriesBothClosesAndWakesForLatestCompletion(t *testing.T) 
 	h.seedRecovery()
 	h.seed(strings.Replace(recoveryFinish, `"finished"`, `"second"`, 1))
 	r := h.recoveryRuntime(h.recoveryCore(nil, nil))
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	ctx := t.Context()
 	m := mail.New(h.core, func() time.Time { return goalNow.Add(-time.Hour) }, goalDirectory{h.core})
 	letters, err := m.Send(mail.Letter{To: "agent:worker", From: SenderGoal, Kind: KindGoal, Body: "working", Data: map[string]any{"task_key": "T-2"}})
@@ -298,7 +286,7 @@ func TestGoalRecoveryInvalidatesAdmission(t *testing.T) {
 	h := newPrivateFixture(t)
 	h.goalAt(9)
 	r := h.recoveryRuntime(h.recoveryCore(nil, nil))
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	p := r.iterationEvents
 	drain(t, p)
 	if err := r.publisher.Flush(t.Context()); err != nil {
@@ -378,7 +366,7 @@ func TestGoalRecoveryCompletionFailure(t *testing.T) {
 		})
 	}, nil)
 	r := h.recoveryRuntime(env)
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	ctx, p := t.Context(), r.iterationEvents
 	drain(t, p)
 	if err := r.publisher.Flush(ctx); err != nil {
@@ -423,12 +411,11 @@ func TestGoalRecoveryCompletionFailure(t *testing.T) {
 	h.checkTransition(9, "T-2", modkit.FormatTime(goalNow))
 }
 
-func TestGoalRecoveryAdoption(t *testing.T) {
+func TestGoalRecoveryWorkersWaitForEmptyPage(t *testing.T) {
 	for _, phase := range []string{"stop", "deliver"} {
 		t.Run(phase, func(t *testing.T) {
 			h := newPrivateFixture(t)
 			h.seedRecovery()
-			h.seed(`INSERT INTO module_events(type,agent,ts,data) VALUES ('customer.renamed','','2026-09-03T11:59:31Z','{"previous":"user:customer","current":"user:test"}')`)
 			seedIteration(t, h.core, "finished", agent.IterationHarnessError, goalNow.Add(-time.Minute))
 			var audits atomic.Int32
 			sent := make(chan struct{}, 1)
@@ -443,16 +430,7 @@ func TestGoalRecoveryAdoption(t *testing.T) {
 			r := h.recoveryRuntime(env)
 			r.mailroom.bind(r.iterationEvents.Core)
 			r.module = &Module{}
-			entered, release, empty := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			r.customerEvents.Apply = func(ctx context.Context, from, to string) error {
-				close(entered)
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-release:
-					return r.service.ApplyCustomerRename(ctx, from, to)
-				}
-			}
+			release, empty := make(chan struct{}), make(chan struct{})
 			p := r.iterationEvents
 			core := p.Core
 			signalEmpty := sync.OnceFunc(func() { close(empty) })
@@ -460,6 +438,11 @@ func TestGoalRecoveryAdoption(t *testing.T) {
 				events, err := core.Events(ctx, after, types, wait)
 				if len(types) > 1 && after == 1 && wait == 0 && err == nil && len(events) == 0 {
 					signalEmpty()
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-release:
+					}
 				}
 				return events, err
 			}}
@@ -469,7 +452,6 @@ func TestGoalRecoveryAdoption(t *testing.T) {
 			done := make(chan struct{})
 			go func() { wg.Wait(); close(done) }()
 			defer func() { cancel(); awaitRecovery(t, done) }()
-			awaitRecovery(t, entered)
 			awaitRecovery(t, empty)
 			checkSchemaRows(t, h.db.reader, recoveryEvidence, "1:finished")
 			checkSchemaRows(t, h.core.Reader(), recoveryLetters)
@@ -481,7 +463,6 @@ func TestGoalRecoveryAdoption(t *testing.T) {
 			if audits.Load() != 1 {
 				t.Fatalf("audits=%d", audits.Load())
 			}
-			checkSchemaRows(t, h.db.reader, "SELECT seq FROM task_event_cursor WHERE name='customer'", "2")
 			checkSchemaRows(t, h.db.reader, recoveryEvidence, "0:")
 			h.checkTransition(9, "T-2", modkit.FormatTime(goalNow))
 			checkSchemaRows(t, h.core.Reader(), recoveryLetters, recoveryKey)
@@ -495,7 +476,7 @@ func TestGoalRecoveryRetryPrecedence(t *testing.T) {
 	seedIteration(t, h.core, "later", agent.IterationHarnessError, goalNow.Add(-time.Minute))
 	var audits atomic.Int32
 	r := h.recoveryRuntime(h.recoveryCore(nil, &audits))
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	drain(t, r.iterationEvents)
 	if err := r.publisher.Flush(t.Context()); err != nil {
 		t.Fatal(err)

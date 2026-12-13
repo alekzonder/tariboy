@@ -14,14 +14,12 @@ import (
 
 // RuntimeConfig supplies the host resources used by embedded Tasks.
 type RuntimeConfig struct {
-	DB, Read                                *sql.DB
-	BaseDir, WorkflowsDir                   string // Absolute paths selected by the host.
-	Version, CustomerLogin, LegacyPrincipal string
-	Log                                     *slog.Logger
-	StopReason                              func() string
-	// PendingPrincipals returns after closing all event rows on the shared writer.
-	PendingPrincipals func(int64) (map[string]bool, error)
-	Hooks             RuntimeHooks
+	DB, Read               *sql.DB
+	BaseDir, WorkflowsDir  string // Absolute paths selected by the host.
+	Version, CustomerLogin string
+	Log                    *slog.Logger
+	StopReason             func() string
+	Hooks                  RuntimeHooks
 }
 
 // RuntimeHooks are optional test callbacks for the embedded worker lifecycle.
@@ -30,8 +28,6 @@ type RuntimeHooks struct {
 	BeforeDrain              func(context.Context) error
 	BeforeIterationCompleted func(agent, iterationID string)
 	BeforeGoalReconcile      func()
-	BeforeCustomerEvents     func(context.Context)
-	BeforeTaskWorker         func(name string)
 	BeforeIterationEvents    func(context.Context)
 	BudgetEventHook          func(key string) error
 }
@@ -48,7 +44,6 @@ type Runtime struct {
 	goalStore       *GoalStore
 	goalProjection  *ProjectionWorker
 	dispatch        *workflowIngressSignal
-	customerEvents  *CustomerEvents
 	iterationEvents *IterationEvents
 	module          *Module
 }
@@ -75,13 +70,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	svc.SetLogger(cfg.Log)
 	svc.SetMailroom(&r.mailroom)
 	svc.SetLedger(&r.mailroom)
-	r.customerEvents = &CustomerEvents{
-		Cursor: svc, Apply: svc.ApplyCustomerRename, Log: cfg.Log,
-		Resync: func(ctx context.Context) error { return svc.ResyncCustomerAdoption(ctx, cfg.LegacyPrincipal) },
-	}
-	adopted := r.customerEvents.Adopted()
 	r.publisher = NewPublisher(cfg.DB, &r.mailroom, time.Now, cfg.Log)
-	r.publisher.SetAdoptionBarrier(adopted)
 	r.publisher.SetCloser(svc)
 	r.publisher.SetQueueAddresses(svc)
 	r.publisher.SetLimits(hookedLimits(svc, cfg.Hooks.BeforeLimitsSync))
@@ -94,7 +83,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	r.goalStore.SetProjectionSink(r.goalProjection)
 	r.goal = NewReconciler(ReconcilerConfig{
 		Agents: &r.mailroom, GoalStore: r.goalStore, Mail: &r.mailroom, Clock: time.Now, Log: cfg.Log,
-		Adopted: adopted, BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
+		BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
 	})
 	r.publisher.SetAfterCloses(r.goal.Signal)
 	signal := withWorkflowDispatch(r.goal.Signal, r.dispatch.Signal)
@@ -106,8 +95,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	return r, nil
 }
 
-// A failed projection cannot stand in for an empty registry. A pending
-// rename protects any open wait that the customer follower must adopt.
+// A failed projection cannot stand in for an empty registry.
 func (r *Runtime) closeOrphanWaits(ctx context.Context, core *modkit.Client) {
 	cfg := r.cfg
 	agents, err := core.Agents(ctx)
@@ -117,29 +105,12 @@ func (r *Runtime) closeOrphanWaits(ctx context.Context, core *modkit.Client) {
 	}
 	groups, err := core.Groups(ctx)
 	if err != nil {
-		cfg.Log.Error("build startup agent snapshot, skipping orphan wait cleanup", "err", err)
+		cfg.Log.Error("build startup group snapshot, skipping orphan wait cleanup", "err", err)
 		return
 	}
-	cursor, err := r.service.EventCursor(customerCursor)
-	if err != nil {
-		cfg.Log.Error("read the customer cursor, skipping orphan wait cleanup", "err", err)
-		return
-	}
-	previous, err := cfg.PendingPrincipals(cursor)
-	var pending bool
-	if err == nil {
-		pending, err = pendingCustomerWaits(ctx, cfg.DB, previous)
-	}
-	switch {
-	case err != nil:
-		cfg.Log.Error("read pending customer renames, skipping orphan wait cleanup", "err", err)
-	case pending:
-		cfg.Log.Info("skipping orphan wait cleanup until the customer adoption is applied")
-	default:
-		snapshot := tasks.NewAgentSnapshot(agents, groups)
-		if _, err := tasks.CloseOrphanWaits(ctx, cfg.DB, snapshot, nil, cfg.CustomerLogin, time.Now, cfg.Log); err != nil {
-			cfg.Log.Error("close waits on missing principals", "err", err)
-		}
+	snapshot := tasks.NewAgentSnapshot(agents, groups)
+	if _, err := tasks.CloseOrphanWaits(ctx, cfg.DB, snapshot, nil, cfg.CustomerLogin, time.Now, cfg.Log); err != nil {
+		cfg.Log.Error("close waits on missing principals", "err", err)
 	}
 }
 
@@ -171,7 +142,6 @@ func (r *Runtime) Bind(startup, lifetime context.Context, core *modkit.Client) {
 	}
 	r.closeOrphanWaits(startup, core)
 	r.mailroom.bind(core)
-	r.customerEvents.Core = core
 	r.iterationEvents.Core = core
 	r.goal.auditRedelivery = core.AuditRedelivery
 	r.module.cfg.GoalSet.Focus = core.SetIterationFocus
@@ -188,8 +158,7 @@ func (r *Runtime) drainIterationEvents(ctx context.Context) error {
 			return err
 		}
 	}
-	// Reattached agents can prepare before StartWorkers. A completion
-	// waiting for customer adoption must have a cancellable worker lifetime.
+	// Reattached agents may prepare before the worker lifetime is available.
 	life := r.iterationEvents.lifetime()
 	if life == nil {
 		return modkit.ErrCoreNotReady

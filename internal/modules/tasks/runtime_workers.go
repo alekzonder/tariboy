@@ -10,23 +10,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-// StartWorkers adds each worker to the host's shutdown group. Only the
-// publisher and Goal reconciler must wait for initial customer adoption.
+// StartWorkers adds each worker to the host's shutdown group.
 func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
-	// Enable drains once customer adoption can progress, before projection repair.
-	launch(func() { r.followCustomerEvents(ctx) })
+	// Enable drains before projection repair.
 	if r.iterationEvents != nil {
 		r.iterationEvents.setLifetime(ctx)
 	}
-	launch(func() { r.gatedTaskWorker(ctx, "publisher", r.publisher.Run) })
+	launch(func() { r.gatedTaskWorker(ctx, r.publisher.Run) })
 	launch(func() { r.followBudgetEvents(ctx) })
 	launch(func() { r.followIterationEvents(ctx) })
-	launch(func() { r.gatedTaskWorker(ctx, "goal", r.goal.Run) })
-	launch(func() {
-		if r.waitGoals(ctx) {
-			r.goalProjection.Run(ctx)
-		}
-	})
+	launch(func() { r.gatedTaskWorker(ctx, r.goal.Run) })
+	launch(func() { r.gatedTaskWorker(ctx, r.goalProjection.Run) })
 	launch(func() { runWorkflowDispatcher(ctx, r.service, r.dispatch.C(), workflowDispatchInterval, r.cfg.Log) })
 
 	if r.module.workflowCore == nil {
@@ -66,28 +60,10 @@ func (cfg RuntimeConfig) workflowContext(parent context.Context) context.Context
 // QueueAddressesSynced closes after the initial address and budget sync.
 func (r *Runtime) QueueAddressesSynced() <-chan struct{} { return r.publisher.QueueAddressesSynced() }
 
-func (r *Runtime) followCustomerEvents(ctx context.Context) {
-	if before := r.cfg.Hooks.BeforeCustomerEvents; before != nil {
-		before(ctx)
+func (r *Runtime) gatedTaskWorker(ctx context.Context, run func(context.Context)) {
+	if r.waitGoals(ctx) {
+		run(ctx)
 	}
-	if err := r.customerEvents.Run(ctx); err != nil {
-		r.cfg.Log.Error("customer events not followed", "err", err)
-	}
-}
-
-func (r *Runtime) gatedTaskWorker(ctx context.Context, name string, run func(context.Context)) {
-	select {
-	case <-r.customerEvents.Adopted():
-	case <-ctx.Done():
-		return
-	}
-	if !r.waitGoals(ctx) {
-		return
-	}
-	if before := r.cfg.Hooks.BeforeTaskWorker; before != nil {
-		before(name)
-	}
-	run(ctx)
 }
 
 func (r *Runtime) followIterationEvents(ctx context.Context) {

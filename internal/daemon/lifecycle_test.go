@@ -206,7 +206,7 @@ func TestRunCancelDuringRegistrationAfterAPIStarts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	o.HTTPAddr = "127.0.0.1:0"
-	o.beforeCustomerEvents = func(ctx context.Context) { <-ctx.Done() }
+	o.beforeLimitsSync = func(ctx context.Context) { <-ctx.Done() }
 	ready := false
 	o.Ready = func() { ready = true }
 	o.serveHook = func(name string, serve func() error) func() error {

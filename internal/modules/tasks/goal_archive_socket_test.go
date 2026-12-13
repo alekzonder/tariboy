@@ -127,7 +127,7 @@ func TestGoalArchiveRestart(t *testing.T) {
 	}
 }
 
-// End the subtest to stop the customer follower, close both databases and
+// End the subtest to close both databases and
 // release the SDK lock before the restart opens either file.
 func interruptArchive(t *testing.T, path, dir, phase string) string {
 	var id string
@@ -231,7 +231,7 @@ func testLateImport(t *testing.T, order string) {
 		})
 	}, nil)
 	r := h.recoveryRuntime(env)
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	drain(t, r.iterationEvents)
 	hooks, err := r.privateGoalHooks()
 	if err != nil {

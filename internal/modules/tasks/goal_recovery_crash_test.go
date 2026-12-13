@@ -60,7 +60,7 @@ func TestGoalRecoveryCrash(t *testing.T) {
 				checkSchemaRows(t, h.core.Reader(), recoveryLetters, recoveryKey)
 			}
 			r := h.recoveryRuntime(env)
-			startCustomer(t, r)
+			r.iterationEvents.setLifetime(t.Context())
 			drain(t, r.iterationEvents)
 			if err := r.publisher.Flush(ctx); err != nil {
 				t.Fatal(err)
@@ -106,7 +106,7 @@ func crashGoalRuntime(t *testing.T, phase string) {
 		return ctx.Err()
 	}
 	r := h.recoveryRuntime(plugins.EmbeddedEnv{Socket: os.Getenv("GOAL_CORE"), Token: os.Getenv("GOAL_TOKEN")})
-	startCustomer(t, r)
+	r.iterationEvents.setLifetime(t.Context())
 	p := r.iterationEvents
 	switch phase {
 	case "owner":

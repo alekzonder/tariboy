@@ -178,10 +178,8 @@ const (
 	// data is AgentConfigChanged and never carries a task key. Only a module
 	// shipped with tariboy may declare it.
 	EventAgentConfigChanged = "agent.config_changed"
-	// EventCustomerRenamed is written in the same transaction that persists
-	// a first-run customer login adoption, one event per previous principal;
-	// its data is CustomerRenamed with full user:<login> principals. Only a
-	// module shipped with tariboy may declare it.
+	// EventCustomerRenamed remains reserved for shipped modules. The core
+	// does not emit it when the configured customer login changes.
 	EventCustomerRenamed = "customer.renamed"
 )
 

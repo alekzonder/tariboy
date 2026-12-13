@@ -103,7 +103,7 @@ func TasksIdentity() plugins.Identity {
 		AddressSchemes:    []string{"queue"},
 		Senders:           []string{"system:budget", "system:goal", "system:tasks", "system:workflow"},
 		LegacyKeyPrefixes: []string{"task-goal:", "tn-"},
-		Events:            []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged, modproto.EventCustomerRenamed},
+		Events:            []string{modproto.EventAILimitExhausted, modproto.EventIterationFinished, modproto.EventAgentChanged, modproto.EventAgentConfigChanged},
 		Kinds: []string{
 			"task.question", "task.answered", "task.assigned", "task.triage", "task.goal", "task.budget_exhausted",
 		},
