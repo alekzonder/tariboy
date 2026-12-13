@@ -75,6 +75,7 @@ type Reconciler struct {
 	afterFunc       func(time.Duration, func()) Stopper
 	adopted         <-chan struct{}
 	beforeReconcile func()
+	recoverGoals    func(context.Context) error
 	// The one redelivery timer, armed for the earliest due date.
 	timerMu  sync.Mutex
 	timer    Stopper
@@ -391,6 +392,11 @@ func (r *Reconciler) reconcileAgent(ctx context.Context, work goalWork) error {
 	if err != nil {
 		return fmt.Errorf("reconcile task goal for %s: %w", view.Name, err)
 	}
+	return r.deliverGoal(ctx, work, goal)
+}
+
+func (r *Reconciler) deliverGoal(ctx context.Context, work goalWork, goal Goal) error {
+	view := work.view
 	if goal.TaskKey == "" || goal.Waiting {
 		return nil
 	}
@@ -480,6 +486,10 @@ func (r *Reconciler) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if r.recoverGoals != nil {
+				r.logFailure(r.recoverGoals(ctx))
+				continue
+			}
 			run()
 		case <-r.signals:
 			run()
