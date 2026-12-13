@@ -99,14 +99,23 @@ func (h *storeHandover) MarkDone(table, module string) error {
 	return store.MarkHandoverDone(h.db, table, module, h.clock())
 }
 
-// handoverAllowed answers 403 unless the table is both in the module's
-// manifest and in the core's list of tables the module may take over.
+// handoverAllowed checks both lists. New tables also require a bundled
+// identity, which only the host can grant.
 func (a *API) handoverAllowed(w http.ResponseWriter, table string, id plugins.Identity) bool {
-	if slices.Contains(id.LegacyTables, table) && slices.Contains(store.LegacyModuleTables[id.Name], table) {
+	if slices.Contains(id.LegacyTables, table) && slices.Contains(store.LegacyModuleTables[id.Name], table) &&
+		(id.Bundled || !store.StrictHandover(table)) {
 		return true
 	}
 	api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" may not take over table "+table)
 	return false
+}
+
+// Database errors can contain source data. WriteError logs its input in full.
+func (a *API) handoverError(w http.ResponseWriter, table, module string, err error) {
+	if store.StrictHandover(table) {
+		err = errors.New("handover failed for table " + table)
+	}
+	api.WriteError(w, a.cfg.Log, "module "+module+" handover", err)
 }
 
 // getHandover is GET handover/{table}: a page of rows after
@@ -136,7 +145,7 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 	}
 	done, err := a.cfg.Handover.Done(table)
 	if err != nil {
-		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
+		a.handoverError(w, table, id.Name, err)
 		return
 	}
 	if done {
@@ -150,7 +159,7 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 		return
 	}
 	if err != nil {
-		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
+		a.handoverError(w, table, id.Name, err)
 		return
 	}
 	api.WriteOK(w, resp)
@@ -187,7 +196,7 @@ func (a *API) postHandoverDone(w http.ResponseWriter, r *http.Request, id plugin
 		return
 	}
 	if err := a.cfg.Handover.MarkDone(table, id.Name); err != nil {
-		api.WriteError(w, a.cfg.Log, "module "+id.Name+" handover", err)
+		a.handoverError(w, table, id.Name, err)
 		return
 	}
 	api.WriteOK(w, modproto.HandoverResponse{Rows: []map[string]any{}, Done: true})
