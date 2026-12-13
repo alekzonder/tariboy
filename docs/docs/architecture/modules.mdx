@@ -1316,8 +1316,10 @@ On every start, the fixture verifies that the core and the private
 database belong to the same installation before Tasks can change core
 references. Tasks checks local memberships and saved
 [incarnations](/docs/architecture/state-model#agent-lifetimes) against
-the full agent projection, including disabled agents. Work and snapshots
-wait for successful reconciliation. A failed check blocks startup.
+the full agent projection, including disabled agents. The fixture
+admits work only after successful reconciliation. When Tasks runs as
+a separate process, the host must also wait for reconciliation to
+succeed before allowing snapshots.
 A sticky or manually selected holder must also match the operation’s
 captured identity inside the assignment transaction.
 
