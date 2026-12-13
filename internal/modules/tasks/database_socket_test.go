@@ -40,12 +40,16 @@ type privateFixture struct {
 // Sequential tests only. Each isolates its environment and owns both stores.
 func newPrivateFixture(t *testing.T) *privateFixture {
 	t.Helper()
+	return newPrivateFixtureAt(t, storetest.Open(t), privateDatabaseDir(t))
+}
+
+func newPrivateFixtureAt(t *testing.T, core *store.Store, dir string) *privateFixture {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
 	t.Setenv("TARIBOY_RUNTIME_DIR", t.TempDir())
 	t.Setenv("TARIBOY_HTTP_ADDR", "127.0.0.1:0")
-	core := storetest.Open(t)
-	h := &privateFixture{t: t, core: core, dir: privateDatabaseDir(t), tokens: plugins.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
+	h := &privateFixture{t: t, core: core, dir: dir, tokens: plugins.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
 	h.host = plugins.NewHost(plugins.HostConfig{Tokens: h.tokens, Store: plugins.NewStore(core, nil), PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
 	t.Cleanup(h.host.StopAll)
 	env, err := h.host.AddEmbedded(plugins.Manifest{
