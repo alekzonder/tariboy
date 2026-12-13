@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -255,14 +256,14 @@ func strictHandoverTable(t *testing.T) string {
 func TestHandoverRowsStrict(t *testing.T) {
 	table := strictHandoverTable(t)
 	s := open(t)
-	exec := func(query string, args ...any) {
+	exec := func(t *testing.T, query string, args ...any) {
 		t.Helper()
 		if _, err := s.DB.Exec(query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TABLE handover_values (id INTEGER PRIMARY KEY, label TEXT, n INTEGER, amount REAL, note TEXT)`)
-	read := func(after int64) HandoverPage {
+	exec(t, `CREATE TABLE handover_values (id INTEGER PRIMARY KEY, label TEXT, n INTEGER, amount REAL, note TEXT)`)
+	read := func(t *testing.T, after int64) HandoverPage {
 		t.Helper()
 		page, err := HandoverRows(s.DB, table, after, 10)
 		if err != nil {
@@ -270,12 +271,12 @@ func TestHandoverRowsStrict(t *testing.T) {
 		}
 		return page
 	}
-	if page := read(0); page.Rows == nil || len(page.Rows) != 0 || page.Next != 0 || page.More {
+	if page := read(t, 0); page.Rows == nil || len(page.Rows) != 0 || page.Next != 0 || page.More {
 		t.Fatal("expected an empty first page")
 	}
 	const label = "abc\x00\uFFFD\U0001F98A"
-	exec(`INSERT INTO handover_values VALUES (7, ?, -9223372036854775808, 0.125, NULL)`, label)
-	if page := read(0); len(page.Rows) != 1 || page.Next != 7 || page.More ||
+	exec(t, `INSERT INTO handover_values VALUES (7, ?, -9223372036854775808, 0.125, NULL)`, label)
+	if page := read(t, 0); len(page.Rows) != 1 || page.Next != 7 || page.More ||
 		!maps.Equal(page.Rows[0], map[string]any{
 			"id": int64(7), "label": label, "n": int64(math.MinInt64), "amount": 0.125, "note": nil,
 		}) {
@@ -299,27 +300,60 @@ func TestHandoverRowsStrict(t *testing.T) {
 		{"infinite real", 8, "", 1, math.Inf(1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			exec(`INSERT INTO handover_values VALUES (?, ?, ?, ?, ?)`, tc.id, tc.label, tc.n, tc.amount, secret)
+			exec(t, `INSERT INTO handover_values VALUES (?, ?, ?, ?, ?)`, tc.id, tc.label, tc.n, tc.amount, secret)
 			page, err := HandoverRows(s.DB, table, 0, 10)
 			if err == nil || len(page.Rows) != 0 || page.Next != 0 || page.More {
 				t.Errorf("lossy page accepted or partially returned (%d rows)", len(page.Rows))
 			} else if strings.Contains(err.Error(), secret) {
 				t.Error("error contains source data")
 			}
-			exec(`UPDATE handover_values SET id = 9, label = '', n = 9007199254740993, amount = 2 WHERE id = ?`, tc.id)
-			if replay := read(0); len(replay.Rows) != 2 || replay.Next != 9 || replay.More ||
+			exec(t, `UPDATE handover_values SET id = 9, label = '', n = 9007199254740993, amount = 2 WHERE id = ?`, tc.id)
+			if replay := read(t, 0); len(replay.Rows) != 2 || replay.Next != 9 || replay.More ||
 				replay.Rows[1]["n"] != int64(9007199254740993) || replay.Rows[1]["amount"] != float64(2) {
 				t.Error("replay did not preserve repaired rows")
 			}
-			exec(`DELETE FROM handover_values WHERE id = 9`)
+			exec(t, `DELETE FROM handover_values WHERE id = 9`)
 		})
 	}
-	if end := read(7); len(end.Rows) != 0 || end.Next != 7 || end.More {
+	if end := read(t, 7); len(end.Rows) != 0 || end.Next != 7 || end.More {
 		t.Fatal("empty continuation must preserve cursor")
 	}
-	exec(`ALTER TABLE handover_values ADD COLUMN other NUMERIC DEFAULT 1`)
+	exec(t, `ALTER TABLE handover_values ADD COLUMN other NUMERIC DEFAULT 1`)
 	if _, err := HandoverRows(s.DB, table, 0, 10); err == nil {
 		t.Error("unexpected column type accepted")
+	}
+}
+
+func TestHandoverRowSize(t *testing.T) {
+	t.Parallel()
+	const chunk = handoverTextChunkBytes
+	// Both a four-byte rune and an escaped line separator straddle chunk boundaries.
+	row := map[string]any{
+		"first":  strings.Repeat("x", chunk-1) + "\U0001F98A",
+		"second": strings.Repeat("y", chunk-2) + "\u2028\u2029" + strings.Repeat("<>&\x00\n\"\\", chunk),
+		"id":     int64(math.MaxInt64), "amount": 0.125, "note": nil,
+	}
+	for name, rec := range map[string]map[string]any{
+		"small":                {"text": "a\x00<b"},
+		"multiple large cells": row,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := maps.Clone(rec)
+			encoded, err := json.Marshal(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			size := len(encoded)
+			for _, budget := range []int{size + 1, size, size - 1, size / 2, 0} {
+				got, err := handoverRowSize(rec, budget)
+				if want := min(size, budget+1); err != nil || got != want {
+					t.Errorf("budget %d: size %d, err %v, want %d", budget, got, err, want)
+				}
+				if !maps.Equal(rec, before) {
+					t.Fatal("sizing changed the row")
+				}
+			}
+		})
 	}
 }
 
@@ -354,8 +388,12 @@ func TestHandoverRowsStrictPageBytes(t *testing.T) {
 
 	// The brackets and comma count. Adding one byte pushes row 17 onto the next page.
 	const target = 4 << 20
-	const empty = `[{"id":2,"payload":""},{"id":17,"payload":""}]`
-	fill := strings.Repeat("x", target-len(empty))
+	const prefix = "<\x00\u2028\U0001F98A"
+	base, err := json.Marshal([]map[string]any{{"id": 2, "payload": prefix}, {"id": 17, "payload": ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := prefix + strings.Repeat("x", target-len(base))
 	exec(`INSERT INTO handover_values VALUES (2, ?), (17, '')`, fill)
 	check(0, 10, 17, false, fill, "")
 	check(0, 1, 2, true, fill)
