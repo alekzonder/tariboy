@@ -27,3 +27,7 @@ func (m *Module) services() []modkit.Service {
 	}
 	return services
 }
+
+func (p *Process) startupService() modkit.Service {
+	return modkit.ServiceOf(taskproto.StartupStatusService, "Read the current registration attempt and service readiness", p.status)
+}

@@ -101,7 +101,9 @@ type worker struct {
 
 // Run observes existing and newly claimed runs until cancellation. On
 // handoff the next worker takes over by reading the same running rows.
-func (s *Supervisor) Run(ctx context.Context) {
+func (s *Supervisor) Run(ctx context.Context) { s.newWorker().run(ctx) }
+
+func (s *Supervisor) newWorker() *worker {
 	w := &worker{s: s, log: s.Log, clock: s.Clock, parallel: s.Parallel,
 		preparing: make(map[preparationKey]*preparation), eligibleAt: make(map[preparationKey]time.Time),
 		finished: make(chan struct{}, 1), runs: make(map[workflowIdentity]*observedRun),
@@ -119,10 +121,14 @@ func (s *Supervisor) Run(ctx context.Context) {
 	if w.interval <= 0 {
 		w.interval = DefaultInterval
 	}
+	return w
+}
+
+func (w *worker) run(ctx context.Context) {
 	defer w.shutdown(ctx)
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
-	wake := s.Wake
+	wake := w.s.Wake
 	for ctx.Err() == nil {
 		w.pass(ctx)
 		var prompt <-chan time.Time
@@ -148,6 +154,23 @@ func (s *Supervisor) Run(ctx context.Context) {
 }
 
 func (w *worker) pass(ctx context.Context) {
+	ready := w.observeRunning(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	var jobs []candidate
+	if ready {
+		w.claimPrepared(ctx)
+		jobs = w.passScripts(ctx)
+	}
+	sources := w.passSources(ctx)
+	if ready {
+		w.schedule(ctx, append(jobs, sources...))
+	}
+}
+
+// Account for every running check, watch and source without claiming work.
+func (w *worker) observeRunning(ctx context.Context) bool {
 	w.enumerate(ctx)
 	cancels, err := w.s.Jobs.CancelRequestedRuns(ctx)
 	if err != nil && ctx.Err() == nil {
@@ -161,21 +184,13 @@ func (w *worker) pass(ctx context.Context) {
 	ready := w.enumerated
 	for _, run := range w.runs {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		if !w.observe(ctx, run) {
 			ready = false
 		}
 	}
-	var jobs []candidate
-	if ready && ctx.Err() == nil {
-		w.claimPrepared(ctx)
-		jobs = w.passScripts(ctx)
-	}
-	sources := w.passSources(ctx)
-	if ready {
-		w.schedule(ctx, append(jobs, sources...))
-	}
+	return ready
 }
 
 // A released run holds only its task or source until persistence succeeds.

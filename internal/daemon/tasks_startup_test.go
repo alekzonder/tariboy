@@ -264,3 +264,54 @@ func TestTasksStartupAbsent(t *testing.T) {
 		})
 	}
 }
+
+// Sequential because supervisedOptions isolates environment variables.
+func TestTasksStartupInstallation(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	o := supervisedOptions(t, dir)
+	p := paths.New(o.BaseDir)
+	st := storetest.OpenAt(t, p.DB())
+	dbPath := filepath.Join(p.PluginsDir(), "tasks", "workdir", "tasks.db")
+	var id, revision string
+	check := func() {
+		t.Helper()
+		var current, next string
+		if !testutil.WaitFor(10*time.Second, func() bool {
+			return st.Reader().QueryRow(`SELECT installation_id, r.version FROM plugins p JOIN module_agent_reference_versions r ON p.name=r.module WHERE p.name='tasks'`).Scan(&current, &next) == nil && next != "0" && next != revision
+		}) {
+			t.Fatal("supervised Tasks did not confirm a fresh reference version")
+		}
+		if current == "" || (id != "" && current != id) {
+			t.Fatal("installation changed")
+		}
+		id, revision = current, next
+	}
+	d := startModuleDaemon(t, p.Base, dir, o)
+	check()
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	d = startModuleDaemon(t, p.Base, dir, o)
+	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 404, "not_found")
+	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	d.stop()
+	o.Modules = "off"
+	d = startModuleDaemon(t, p.Base, dir, o)
+	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 404, "not_found")
+	d.stop()
+	o.Modules = ""
+	d = startModuleDaemon(t, p.Base, dir, o)
+	check()
+	d.stop()
+	if reopened, err := os.Stat(dbPath); err != nil || !os.SameFile(info, reopened) {
+		t.Fatalf("private database replaced: %v", err)
+	}
+}

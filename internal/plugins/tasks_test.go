@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -120,5 +122,63 @@ func TestTasksStartupTombstoneWinsOverRecord(t *testing.T) {
 	}
 	if h2.running["tasks"] != nil {
 		t.Fatal("tombstoned provider still supervised")
+	}
+}
+
+func TestTasksStartupStalePoll(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	launch := testTasksLaunch(t)
+	invoked := make(chan struct{})
+	release := make(chan struct{})
+	launch.Attempted = make(chan struct{})
+	launch.CallService = func(ctx context.Context, module, name string, in, out any) error {
+		if module != "tasks" || name != "startup.status" {
+			t.Errorf("status: %s %s", module, name)
+		}
+		close(invoked)
+		select {
+		case <-ctx.Done():
+		case <-release:
+		}
+		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
+	}
+	h.tasks = &launch
+	m := launch.Source.Manifest
+	id := Identity{Name: m.Name, Protocol: modproto.ProtocolV2}
+	token, err := h.cfg.Tokens.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := &runningPlugin{ctx: t.Context(), state: "running", token: token}
+	h.running[m.Name] = rp
+	defer delete(h.running, m.Name)
+	h.serving[m.Name] = rp
+	done := make(chan struct{})
+	go func() { defer close(done); h.pollTasks(t.Context(), rp) }()
+	select {
+	case <-invoked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not poll")
+	}
+	next, err := h.cfg.Tokens.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp.mu.Lock()
+	rp.token = next
+	rp.mu.Unlock()
+	defer h.cfg.Tokens.Revoke(next)
+	h.cfg.Tokens.Revoke(token)
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("old poll outlived its provider")
+	}
+	select {
+	case <-launch.Attempted:
+		t.Fatal("accepted a stale attempt")
+	default:
 	}
 }

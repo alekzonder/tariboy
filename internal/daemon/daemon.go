@@ -207,6 +207,7 @@ func Run(ctx context.Context, o Options) error {
 		registrations = tk.runtime.QueueAddressesSynced()
 	} else {
 		tk.launch.CoreSocket = coreSocket
+		tk.launch.CallService = pl.modules.gateway.CallService
 		enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
 		if err != nil {
 			return fmt.Errorf("prepare Tasks provider: %w", err)

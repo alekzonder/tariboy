@@ -1,6 +1,7 @@
 package tasksmodule
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -144,4 +145,114 @@ func privateDatabaseFile(path string) (os.FileInfo, error) {
 		return nil, fmt.Errorf("tasks database requires an owner-only regular file with one link: %s", path)
 	}
 	return info, nil
+}
+
+// openInstallation runs only under the SDK lock. Check the original file
+// before SQLite can create tables, replay a journal or apply a foreign WAL.
+// The installation row is checkpointed into the main file before publication.
+func openInstallation(ctx context.Context, workdir, id string, core *modkit.Client) (*database, error) {
+	if id == "" {
+		return nil, errors.New("missing Tasks installation ID")
+	}
+	if err := checkPrivateDirectory(workdir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(workdir, "tasks.db")
+	main, err := checkDatabaseFiles(path)
+	if err != nil {
+		return nil, err
+	}
+	if main == nil {
+		refs, err := core.AgentReferences(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if refs.Version != "0" {
+			return nil, errors.New("missing private Tasks database")
+		}
+		if err := createInstallation(ctx, workdir, id); err != nil {
+			return nil, err
+		}
+	}
+	probe, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(verifyInstallation(ctx, probe, id), probe.Close()); err != nil {
+		return nil, err
+	}
+	db, err := openDatabase(workdir)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyInstallation(ctx, db.reader, id); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+func verifyInstallation(ctx context.Context, read *sql.DB, id string) error {
+	var found string
+	if err := read.QueryRowContext(ctx, "SELECT id FROM installation WHERE singleton=1").Scan(&found); err != nil {
+		return fmt.Errorf("read Tasks installation: %w", err)
+	}
+	if found != id {
+		return errors.New("private Tasks installation mismatch")
+	}
+	return nil
+}
+
+// Stage on the same filesystem beside the locked workdir. A crash before
+// rename leaves that directory pristine, so another first launch can retry.
+func createInstallation(ctx context.Context, workdir, id string) error {
+	if err := unusedWorkdir(workdir); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(workdir), ".tasks-init-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	db, err := openDatabase(dir)
+	if err != nil {
+		return err
+	}
+	_, err = db.writer.ExecContext(ctx, "INSERT INTO installation(singleton,id) VALUES(1,?)", id)
+	if err := errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := unusedWorkdir(workdir); err != nil {
+		return err
+	}
+	if err := os.Rename(db.path, filepath.Join(workdir, "tasks.db")); err != nil {
+		return err
+	}
+	// The core may commit its first reference version immediately after
+	// this return. Make the directory entry durable first.
+	dirFile, err := os.Open(workdir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dirFile.Sync(), dirFile.Close())
+}
+
+func unusedWorkdir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 1 || entries[0].Name() != "module.lock" {
+		return errors.New("private Tasks workdir is not empty")
+	}
+	lock, err := privateDatabaseFile(filepath.Join(dir, "module.lock"))
+	if err != nil {
+		return err
+	}
+	if lock == nil || lock.Size() != 0 {
+		return errors.New("invalid Tasks workdir lock")
+	}
+	return nil
 }

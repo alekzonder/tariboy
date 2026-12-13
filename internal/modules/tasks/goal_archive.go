@@ -26,10 +26,14 @@ func (r *Runtime) privateGoalHooks() (map[string]modkit.HookFunc, error) {
 		return nil, err
 	}
 	a := goalArchive{r.goalStore, agents}
+	return a.hooks(), nil
+}
+
+func (a goalArchive) hooks() map[string]modkit.HookFunc {
 	return map[string]modkit.HookFunc{
 		modproto.HookAgentExport: a.export,
 		modproto.HookAgentImport: a.importAgent,
-	}, nil
+	}
 }
 
 type archivedGoal struct {

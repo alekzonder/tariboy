@@ -27,15 +27,24 @@ func (r *Runtime) StartWorkers(ctx context.Context, launch func(func())) {
 		return
 	}
 	wake, unsubscribe := r.hub.Subscribe()
-	runner := &Supervisor{
-		Jobs: r.service, Sources: r.service, Images: r.module.cfg.WorkflowImages, BaseDir: r.cfg.BaseDir,
-		BaseEnv: r.module.workflowCore.GlobalShellEnv, AgentRuntime: r.module.workflowCore.ScriptRuntime,
-		Clock: time.Now, Wake: wake, Log: r.cfg.Log,
+	w := r.workflow
+	if w == nil {
+		w = r.workflowWorker()
 	}
+	r.workflow = nil // The launched worker now owns shutdown.
+	w.s.Wake = wake
 	launch(func() {
 		defer unsubscribe()
-		runner.Run(r.cfg.workflowContext(ctx))
+		w.run(r.cfg.workflowContext(ctx))
 	})
+}
+
+func (r *Runtime) workflowWorker() *worker {
+	return (&Supervisor{
+		Jobs: r.service, Sources: r.service, Images: r.module.cfg.WorkflowImages, BaseDir: r.cfg.BaseDir,
+		BaseEnv: r.module.workflowCore.GlobalShellEnv, AgentRuntime: r.module.workflowCore.ScriptRuntime,
+		Clock: time.Now, Log: r.cfg.Log,
+	}).newWorker()
 }
 
 const workflowHandoff workflowStop = modproto.StopReasonHandoff
@@ -160,10 +169,13 @@ func (r *Runtime) followBudgetEvents(ctx context.Context) {
 		log.Error("task budget events not followed: the tasks module has no core client", "err", err)
 		return
 	}
-	svc := &budgetEventHandler{Service: r.service, hook: r.cfg.Hooks.BudgetEventHook, log: log}
-	if err := FollowBudgetEvents(ctx, core, svc, log); err != nil {
+	if err := FollowBudgetEvents(ctx, core, r.budgetHandler(), log); err != nil {
 		log.Error("task budget events not followed", "err", err)
 	}
+}
+
+func (r *Runtime) budgetHandler() *budgetEventHandler {
+	return &budgetEventHandler{Service: r.service, hook: r.cfg.Hooks.BudgetEventHook, log: r.cfg.Log}
 }
 
 // budgetEventHandler is the task service the budget follower calls. A

@@ -15,6 +15,7 @@ import (
 )
 
 func main() {
+	tasksmodule.DispatchWorkflowRecorder()
 	if len(os.Args) == 2 && os.Args[1] == "manifest" {
 		m := tasksmodule.ProcessManifest(version.Version)
 		if err := json.NewEncoder(os.Stdout).Encode(m); err != nil {
@@ -23,7 +24,11 @@ func main() {
 		return
 	}
 	probe()
-	modkit.Main(tasksmodule.New(tasksmodule.Config{Version: version.Version}).Module, nil)
+	p := tasksmodule.NewProcess(tasksmodule.RuntimeConfig{
+		Version: version.Version, CustomerLogin: os.Getenv("TARIBOY_TASKS_CUSTOMER_LOGIN"),
+		BaseDir: os.Getenv("TARIBOY_TASKS_BASE_DIR"), WorkflowsDir: os.Getenv("TARIBOY_TASKS_WORKFLOWS_DIR"),
+	}, os.Getenv("TARIBOY_TASKS_INSTALLATION_ID"))
+	modkit.Main(p.Module, p.Start)
 }
 
 // Tests can hold the child before first health without persisting credentials.

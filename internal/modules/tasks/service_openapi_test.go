@@ -10,16 +10,17 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
 var updateServiceOpenAPI = flag.Bool("update-service-openapi", false, "rewrite testdata/services.openapi.json")
 
 func TestServiceOpenAPISnapshot(t *testing.T) {
 	t.Parallel()
-	svc := &tasks.Service{}
-	m := tasksmodule.New(tasksmodule.Config{Version: "1.0.0", Metrics: svc, Assessment: svc, Titles: svc})
-	doc := serviceOpenAPI(t, m.FullManifest().API.ServiceRoutes)
+	routes := tasksmodule.ProcessManifest("1.0.0").API.ServiceRoutes
+	if len(routes) != 4 {
+		t.Fatalf("private service routes = %d, want metrics, assessments, titles and status", len(routes))
+	}
+	doc := serviceOpenAPI(t, routes)
 	got, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -60,4 +61,40 @@ func decodeRecord(data []byte, out any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(out)
+}
+
+// StartupStatusService is available on the supervised socket before work.
+const StartupStatusService = "startup.status"
+
+type StartupStatusRequest struct{}
+
+// Even a successful request admits recovery. Only an explicit empty object is valid.
+func (*StartupStatusRequest) UnmarshalJSON(data []byte) error {
+	if modproto.ExactJSONFields(data) == nil {
+		return errors.New("invalid Tasks startup request")
+	}
+	return nil
+}
+
+type StartupStatusResponse struct {
+	Attempted bool `json:"attempted"`
+	Ready     bool `json:"ready"`
+}
+
+// Missing flags cannot be distinguished from explicit false after a regular
+// decode. Ready always implies a completed registration attempt.
+func (s *StartupStatusResponse) UnmarshalJSON(data []byte) error {
+	fields := modproto.ExactJSONFields(data, "attempted", "ready")
+	var result StartupStatusResponse
+	if json.Unmarshal(fields["attempted"], &result.Attempted) != nil || json.Unmarshal(fields["ready"], &result.Ready) != nil || result.Ready && !result.Attempted {
+		return errors.New("invalid Tasks startup status")
+	}
+	*s = result
+	return nil
+}
+
+func (s Services) StartupStatus(ctx context.Context) (StartupStatusResponse, error) {
+	var out StartupStatusResponse
+	err := s.call(ctx, StartupStatusService, StartupStatusRequest{}, &out)
+	return out, err
 }
