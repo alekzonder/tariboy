@@ -5,11 +5,13 @@
 package modevents
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -135,7 +137,15 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 	if err != nil {
 		return nil, err
 	}
-	if after+1 < first || after > last {
+	if first == 0 {
+		// Retention removed even MaxInt64. No first_seq exists for an
+		// expired cursor, but the last issued position is still current.
+		if after == last {
+			return []modproto.Event{}, nil
+		}
+		return nil, errors.New("event retention boundary exceeds the SQLite sequence range")
+	}
+	if after < first-1 || after > last {
 		return nil, &ExpiredError{First: first}
 	}
 	q := `SELECT seq, type, agent, ts, data FROM module_events WHERE seq > ?`
@@ -160,7 +170,7 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 		if err := rows.Scan(&e.Seq, &e.Type, &e.Agent, &e.TS, &data); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(data), &e.Data); err != nil {
+		if err := decodeData([]byte(data), &e); err != nil {
 			return nil, fmt.Errorf("event %d data: %w", e.Seq, err)
 		}
 		out = append(out, e)
@@ -168,8 +178,22 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 	return out, rows.Err()
 }
 
+// Check the original object before decoding to a map. Duplicate revisions
+// or flags would otherwise disappear before the module could check them.
+func decodeData(raw []byte, e *modproto.Event) error {
+	if e.Type != modproto.EventAgentConfigChanged {
+		return json.Unmarshal(raw, &e.Data)
+	}
+	if !json.Valid(raw) || len(modproto.ExactJSONFields(raw, "field", "enabled", "goal_config_revision")) != 3 {
+		return errors.New("invalid agent configuration event")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(&e.Data)
+}
+
 // bounds returns the first seq a read can return and the last seq ever
-// issued. An emptied table's first is last + 1.
+// issued. An emptied table's first is last + 1, or zero when exhausted.
 func (l *Log) bounds(ctx context.Context, db *sql.Tx) (first, last int64, err error) {
 	var minSeq, maxSeq sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT MIN(seq), MAX(seq) FROM module_events`).Scan(&minSeq, &maxSeq); err != nil {
@@ -185,6 +209,9 @@ func (l *Log) bounds(ctx context.Context, db *sql.Tx) (first, last int64, err er
 	last = max(last, maxSeq.Int64)
 	if minSeq.Valid {
 		return minSeq.Int64, last, nil
+	}
+	if last == math.MaxInt64 {
+		return 0, last, nil
 	}
 	return last + 1, last, nil
 }
