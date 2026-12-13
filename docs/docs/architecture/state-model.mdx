@@ -302,7 +302,7 @@ for modules.
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
 | `plugins.installation_id` | The random installation ID for the supervised Tasks test fixture (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Migration `0084` registered the existing task queues as `queue:<prefix>` of the module `tasks`. |
-| `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` delivered to its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
+| `mail_address_cursors` | Per module, `delivered_seq`: the highest letter `seq` acknowledged across its addresses. Migration `0084` started the cursor of `tasks` at the old queue-trigger ingress cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
 | `ai_limit_values` | The values of each limit: `module`, `limit_id`, `value` (a task key or old key for the tasks module), with an index on `value` for the check of the AI proxy (migration `0086`). Written and deleted with `ai_limits`. |
 
@@ -638,8 +638,8 @@ transaction.
   exceeds the retention period. `tariboy daemon reindex` can restore deleted
   rows from retained transcripts; the next run deletes them again.
 - **Mail** — closed letters: answered, archived, read or dead. Open letters,
-  and letters to a module address (such as a task queue) that the module has
-  not received yet, are never deleted. The mail cutoff covers every mailbox.
+  and letters to a module address (such as a task queue) still awaiting
+  acknowledgement, are never deleted. The mail cutoff covers every mailbox.
 - **Operations** — `operations` rows of builds that finished before the
   cutoff. A `running` operation is never deleted. After the deletion commits,
   the log file `<base-dir>/operations/<id>.log` of each deleted operation is
@@ -835,13 +835,27 @@ the subtree in `ai_limit_values`, and the AI proxy checks those (see
 holds `name` and `seq`: where each follower of the module event log stands,
 the last event it handled. The follower `budget` reads `ai.limit.exhausted`.
 
-Queues also own agent pools and queue triggers. Each queue is the mail address
-`queue:<prefix>` of the tasks module; the core delivers its letters in
-`mail.seq` order past a persisted cursor (`mail_address_cursors`), and a
-trigger applies a letter idempotently, so a letter delivered again after a
-restart never creates a task twice. Closes of task letters that a task
-transaction decides are written to `task_mail_close_outbox` in that
-transaction and run through the module API after the commit. The earlier task workflow engine tables were dropped by migration
+Queues also own agent pools and queue triggers. Each queue is an address
+`queue:<prefix>` of Tasks. One core cursor in `mail_address_cursors` orders
+delivery by `mail.seq` across all queues. The core retains unacknowledged
+letters independently of [command key cleanup](#nightly-backup-and-data-retention).
+Embedded Tasks relies on expiring command keys, so a replay after cleanup
+can repeat a [trigger](/docs/architecture/messaging#queue-triggers).
+
+Only the private Tasks fixture stores `trigger_delivery` in `tasks.db`.
+Each successful trigger has one row keyed by `trigger_id`. Its positive
+`last_applied_seq` advances in the same transaction as task creation,
+including the event, notifications and command key. A valid cached command
+result commits just the advance. A failed transaction leaves that trigger
+eligible for retry. Equal or earlier sequences have no effect. This mark
+survives snapshots, restart, key expiry and task tree cleanup. Deleting the
+trigger removes its mark by cascade.
+
+A task transaction records outgoing letter closes in `task_mail_close_outbox`.
+Tasks runs them through the module API after commit, independently of
+the incoming delivery cursor.
+
+The earlier task workflow engine tables were dropped by migration
 `0054`; tasks that had been managed became ordinary tasks and keep a
 `workflow.removed` event that records what they ran on. The unused
 `tasks.workflow_version_id` and `workflow_revision` columns and the empty
