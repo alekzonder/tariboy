@@ -771,7 +771,13 @@ from previous batches. Tasks retries unconfirmed or changed sets on later
 passes, waiting at least one minute after a budget refusal. A skipped
 retry leaves readiness unchanged.
 
-On withdrawal the host stops accepting new tools and joins delivery.
+The host checks the same child lifetime before each queue delivery and
+again before admitting the cursor write. Withdrawal blocks new deliveries
+and cursor writes, cancels pending calls to `/deliver` and waits for the
+delivery loop, including any cursor write already admitted. The loop
+holds no host lock across the socket call or database write.
+
+On withdrawal the host also stops accepting new tools.
 It drains accepted calls through the response body, including a late
 upload, within the agent request deadline of 30 seconds. The private
 API remains available for callbacks. The host then sends `module.stop`
@@ -1632,23 +1638,22 @@ module registered is `400 unknown_recipient`.
   whole set, for example at start), `POST mail/addresses` and
   `DELETE mail/addresses/{address}`. They outlive the module process: a
   module that restarts or is disabled keeps them.
-- **Cursor.** The core keeps one cursor per module in `mail_address_cursors`:
-  the highest letter `seq` the module has received. The first address of a
-  module creates it at the current position, so the module never gets a
-  letter written before it had an address.
+- **Cursor.** The core keeps one cursor per module in `mail_address_cursors`.
+  It starts at the mail position when the module first registers an address
+  and advances to each letter's `seq` as the core saves its acknowledgement.
 - **Delivery and order.** While the module runs, one delivery goroutine of
   the core reads the letters to the module's addresses past its cursor, up to
   50 at a time, in `seq` order, and posts each to the module's `POST /deliver`
   with the body `{"letter": {...}}`, the whole letter, within 10 seconds. A
-  `2xx` answer moves the cursor past the letter. `seq` is the commit order of
-  the letters, so the module gets them in the order they were written.
-- **Retry.** Any other answer, or no answer, stops the batch: the same letter
-  is offered again after the next letter to a module address or within 5
-  seconds. A letter that keeps failing blocks the letters after it; it is
-  never dead-lettered for failed deliveries and its `attempts` do not change.
-  Delivery is at least once, so `/deliver` must be idempotent: a letter can
-  arrive again after a daemon restart between the answer and the cursor
-  update.
+  complete, direct `2xx` reply allows the core to advance the cursor. The
+  core waits for that write before sending the next letter to any address
+  of the module.
+- **Retry.** A redirect, interrupted reply, timeout, other failed delivery
+  or failed cursor write stops the batch. The core retries the same letter
+  on a wake or after 5 seconds. Delivery failures leave `attempts` unchanged
+  and never mark the letter dead. Delivery is at least once. After a restart
+  the core resumes at the first unacknowledged letter, even if the module
+  already committed its effects. Handlers must make retries idempotent.
 - **Stopped module.** While the module is not running (crashed, restarting,
   `plugin disable`, or an embedded module whose server stopped), its letters
   are accepted and wait; it gets them in order when it runs again.
@@ -1659,8 +1664,7 @@ module registered is `400 unknown_recipient`.
   cursor and marks the letters it has not received dead with reason
   `module_removed`. A later letter to such an address is
   `unknown_recipient`.
-- **Retention.** Maintenance does not purge a letter that a module has not
-  received yet.
+- **Retention.** Maintenance keeps letters awaiting a cursor update.
 
 The tasks module registers `queue:<prefix>` for every task queue; see
 [Queue triggers](/docs/architecture/messaging#queue-triggers).

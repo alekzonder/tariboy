@@ -301,18 +301,26 @@ registration.
     Both implementations resolve one customer login per daemon run and
     preserve authorship across event pruning. Production keeps embedded
     Tasks in both modes.
+12. [Mail restart](2026-12-13-tasks-module-pr78-mail-restart.md)
+    keeps one core cursor across queues. A complete, direct 2xx reply from
+    the current handler allows a cursor write. The private fixture saves
+    each successful trigger's sequence with its effect. Retrying the whole
+    letter after partial success, a lost reply or a failed cursor write
+    skips that effect even after key expiry and task cleanup. Embedded
+    Tasks still relies on expiring keys. Separate question close retries
+    keep the original filters and leave later questions open.
 
 #### Remaining work
 
-1. **Mail and restart.** Preserve one ordered delivery cursor per module,
-   reliable close retries and deduplication through ordinary cleanup.
-   Verify snapshots and recovery of work created on the new installation.
-2. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
+1. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
    for `ttasks` and `data.snapshot`. Remove embedded registration and
    the final dependency exceptions. Connect pool holds to removal and
    restore. Check clean installation, restart, `make build-core`,
    `--modules=off`, Desktop, server and remote packages. Run `make check`
    and `make full-check` at the switch and applicable host gates.
+   Repeat the private mail restart cases against the shipped process,
+   including registration delays, withdrawal during delivery and close
+   retries after lost replies or interrupted local deletion.
 
 Expected boundary **0 / 0 / 0**.
 
@@ -345,6 +353,7 @@ Expected boundary **0 / 0 / 0**.
 | PR 7.6.3c (measured) | 0 | 1 | 0 |
 | PR 7.6.4b (startup base) | 0 | 1 | 0 |
 | PR 7.7 (measured) | 0 | 1 | 0 |
+| PR 7.8 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
