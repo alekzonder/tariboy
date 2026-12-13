@@ -24,6 +24,7 @@ import { W3CClient } from "./w3c";
 interface DesktopFixtures {
   desktop: W3CClient;
   desktopWorker: DesktopWorker;
+  tasksCapability: boolean;
   /** Optional request/group snapshots written to the fixture database before
    * the Desktop-owned daemon starts. */
   usageSeed: UsageSeed | undefined;
@@ -122,7 +123,32 @@ export async function waitForMainWindow(desktop: W3CClient): Promise<void> {
     .toBe(true);
 }
 
-export async function createTestImageSource(root: string): Promise<string> {
+// A daemon URL can be available while its Tasks module is still starting.
+export async function waitForTasks(desktop: W3CClient): Promise<void> {
+  await waitForMainWindow(desktop);
+  await expect
+    .poll(
+      () =>
+        desktop.execute<boolean>(`
+          return window.__TAURI_INTERNALS__.invoke("daemon_status")
+            .then(async ({ base_url }) => {
+              const response = await fetch(base_url + "/api/tasks?limit=1", {
+                cache: "no-store",
+                signal: AbortSignal.timeout(3000),
+              });
+              return response.ok && (await response.json()).ok;
+            })
+            .catch(() => false);
+        `),
+      { timeout: 30_000, message: "waiting for the isolated Tasks module" },
+    )
+    .toBe(true);
+}
+
+export async function createTestImageSource(
+  root: string,
+  tasksCapability = false,
+): Promise<string> {
   const source = join(root, "test-image-source");
   await mkdir(join(source, "skills/loop/scripts"), { recursive: true, mode: 0o700 });
   await mkdir(join(source, "skills/whoami"), { recursive: true, mode: 0o700 });
@@ -141,15 +167,29 @@ export async function createTestImageSource(root: string): Promise<string> {
   const launcher = join(source, "skills/loop/scripts/loop.sh");
   await writeFile(launcher, "#!/bin/sh\nexit 0\n");
   await chmod(launcher, 0o700);
+  if (tasksCapability) {
+    await mkdir(join(source, "skills/tasks/scripts"), { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(source, "skills/tasks/SKILL.md"),
+      "---\nname: tasks\ndescription: Test the agent Tasks capability.\n---\n",
+    );
+    await writeFile(
+      join(source, "skills/tasks/scripts/tasks.sh"),
+      '#!/bin/sh\nexec ttasks "$@"\n',
+      {
+        mode: 0o700,
+      },
+    );
+  }
   await writeFile(
     join(source, "Tariboyfile.yaml"),
     `schema_version: 2
 plugins:
   - name: whoami
-  - name: loop
+  - name: loop${tasksCapability ? "\n  - name: tasks" : ""}
 skills:
   - dir: ./skills/whoami
-  - dir: ./skills/loop
+  - dir: ./skills/loop${tasksCapability ? "\n  - dir: ./skills/tasks" : ""}
 prompts:
   - runtime: identity
   - file: ./skills/loop/finish.md
@@ -565,8 +605,9 @@ async function seedBasicImage(
   baseDir: string,
   environment: NodeJS.ProcessEnv,
   log: TailBuffer,
+  tasksCapability: boolean,
 ): Promise<void> {
-  const source = await createTestImageSource(baseDir);
+  const source = await createTestImageSource(baseDir, tasksCapability);
   const built = spawnSync(
     cli,
     ["image", "build", "--name", "basic", "--tag", "latest", "--path", source],
@@ -690,9 +731,10 @@ async function finishWorker(
 }
 
 export const test = base.extend<DesktopFixtures>({
+  tasksCapability: [false, { option: true }],
   usageSeed: [undefined, { option: true }],
   desktopWorker: [
-    async ({ usageSeed }, provide) => {
+    async ({ usageSeed, tasksCapability }, provide) => {
       await Promise.all([
         assertExecutable(application, "Tauri Desktop E2E application"),
         assertExecutable(daemon, "bundled test daemon"),
@@ -716,7 +758,7 @@ export const test = base.extend<DesktopFixtures>({
           await seedUsageDatabase(usageSeed, baseDir, runtimeDir, environment, log);
         }
         const session = await startDesktopSession(processes, drivers, environment, log);
-        await seedBasicImage(baseDir, environment, log);
+        await seedBasicImage(baseDir, environment, log, tasksCapability);
         await provide({
           client: session,
           log,

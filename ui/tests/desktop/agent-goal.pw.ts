@@ -1,7 +1,17 @@
-import { expect, test, waitForMainWindow } from "./fixture";
+import { expect, test, waitForTasks } from "./fixture";
 import type { W3CClient } from "./w3c";
 
-async function openAdvanced(desktop: W3CClient) {
+async function openGoalSettings(desktop: W3CClient, taskKey: string) {
+  // Leave the previous form before checking the persisted Goal settings.
+  await desktop.execute(`window.location.hash = "#/tasks"; return true;`);
+  await expect
+    .poll(() =>
+      desktop.execute<boolean>(
+        `return !!document.querySelector('[data-testid="task-row-${taskKey}"]');`,
+      ),
+    )
+    .toBe(true);
+  await desktop.execute(`window.location.hash = "#/agents/local/worker/settings"; return true;`);
   await expect
     .poll(() =>
       desktop.execute<boolean>(`
@@ -13,10 +23,16 @@ async function openAdvanced(desktop: W3CClient) {
       `),
     )
     .toBe(true);
+  await expect
+    .poll(() => desktop.execute<string>("return document.body.innerText"))
+    .toContain("Current goal");
 }
 
-test("configures an agent goal and task release fields", async ({ desktop, desktopWorker }) => {
-  await waitForMainWindow(desktop);
+test("configures an agent goal and keeps it after linking a pull request", async ({
+  desktop,
+  desktopWorker,
+}) => {
+  await waitForTasks(desktop);
 
   await desktop.execute(`
     window.__agentGoalSetup = "running";
@@ -34,9 +50,9 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
         };
         await call("POST", "/api/agents", { name: "worker", image: "basic:latest", harness: "stub" });
         await call("POST", "/api/task-queues", { prefix: "TARI", name: "Goals" });
-        await call("POST", "/api/tasks", { queue: "TARI", title: "Goal one", assignee: "agent:worker" });
+        const task = await call("POST", "/api/tasks", { queue: "TARI", title: "Goal one", assignee: "agent:worker" });
+        window.__agentGoalTaskKey = task.key;
         await call("POST", "/api/agents/worker/start");
-        window.location.hash = "#/agents/local/worker/configuration";
         window.__agentGoalSetup = "ready";
       })
       .catch((error) => { window.__agentGoalSetup = "error: " + String(error); });
@@ -48,16 +64,12 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
       timeout: 60_000,
     })
     .toBe("ready");
+  const taskKey = await desktop.execute<string>("return window.__agentGoalTaskKey");
+  expect(taskKey).toMatch(/^TARI-./);
   await expect
     .poll(() => desktop.execute<string>("return document.body.innerText"))
     .toContain("worker");
-  await desktop.execute(
-    `window.location.hash = "#/agents/local/worker/configuration"; return true;`,
-  );
-  await openAdvanced(desktop);
-  await expect
-    .poll(() => desktop.execute<string>("return document.body.innerText"))
-    .toContain("Current goal");
+  await openGoalSettings(desktop, taskKey);
   await expect
     .poll(
       () =>
@@ -66,7 +78,7 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
   `),
       { timeout: 30_000 },
     )
-    .toBe("TARI-1");
+    .toBe(taskKey);
 
   await desktop.elementClick(await desktop.findElement("css selector", "#goal-enabled"));
   await desktop.elementClick(
@@ -75,14 +87,7 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
   await expect
     .poll(() => desktop.execute<string>("return document.body.innerText"))
     .toContain("All changes saved");
-  await desktop.execute(`window.location.hash = "#/servers/local/tasks"; return true;`);
-  await desktop.execute(
-    `window.location.hash = "#/agents/local/worker/configuration"; return true;`,
-  );
-  await openAdvanced(desktop);
-  await expect
-    .poll(() => desktop.execute<string>("return document.body.innerText"))
-    .toContain("Current goal");
+  await openGoalSettings(desktop, taskKey);
   await expect
     .poll(() =>
       desktop.execute<boolean>(`
@@ -111,14 +116,7 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
   await expect
     .poll(() => desktop.execute<string>("return document.body.innerText"))
     .toContain("All changes saved");
-  await desktop.execute(`window.location.hash = "#/servers/local/tasks"; return true;`);
-  await desktop.execute(
-    `window.location.hash = "#/agents/local/worker/configuration"; return true;`,
-  );
-  await openAdvanced(desktop);
-  await expect
-    .poll(() => desktop.execute<string>("return document.body.innerText"))
-    .toContain("Current goal");
+  await openGoalSettings(desktop, taskKey);
   await expect
     .poll(() =>
       desktop.execute<boolean>(`
@@ -141,16 +139,17 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
   `),
       { timeout: 30_000 },
     )
-    .toBe("TARI-1");
+    .toBe(taskKey);
 
   await desktop.execute(`
     window.__agentGoalPR = "saving";
     window.__TAURI_INTERNALS__.invoke("daemon_status")
       .then(async (status) => {
-        const detailResponse = await fetch(status.base_url + "/api/tasks/TARI-1");
+        const taskURL = status.base_url + "/api/tasks/" + encodeURIComponent(window.__agentGoalTaskKey);
+        const detailResponse = await fetch(taskURL);
         const detailEnvelope = await detailResponse.json();
         const task = detailEnvelope.result.task;
-        const response = await fetch(status.base_url + "/api/tasks/TARI-1", {
+        const response = await fetch(taskURL, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -173,14 +172,8 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
     })
     .toBe("saved");
 
-  await desktop.execute(`window.location.hash = "#/servers/local/tasks"; return true;`);
-  await desktop.execute(
-    `window.location.hash = "#/agents/local/worker/configuration"; return true;`,
-  );
-  await openAdvanced(desktop);
-  await expect
-    .poll(() => desktop.execute<string>("return document.body.innerText"))
-    .toContain("Current goal");
+  // Adding a pull request leaves this open task eligible for Goal.
+  await openGoalSettings(desktop, taskKey);
   await expect
     .poll(
       () =>
@@ -189,17 +182,19 @@ test("configures an agent goal and task release fields", async ({ desktop, deskt
   `),
       { timeout: 30_000 },
     )
-    .toBe("No current goal");
+    .toBe(taskKey);
 
-  await desktop.execute(`window.location.hash = "#/servers/local/tasks?task=TARI-1"; return true;`);
+  await desktop.execute(
+    `window.location.hash = "#/tasks?task=${encodeURIComponent(taskKey)}"; return true;`,
+  );
   await expect
     .poll(() => desktop.execute<string>("return document.body.innerText"))
-    .toContain("TARI-1");
+    .toContain(taskKey);
   await expect
     .poll(() =>
       desktop.execute<string>(`
     return [...document.querySelectorAll(".task-detail-panel label")]
-      .find((label) => label.textContent.trim().startsWith("Pull request URL"))
+      .find((label) => label.textContent.trim() === "Pull request")
       ?.querySelector("input")?.value || "";
   `),
     )

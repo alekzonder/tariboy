@@ -14,9 +14,9 @@ export default defineConfig({
   webServer: [
     {
       command: "node tests/tasks-e2e-daemon.mjs",
-      url: "http://127.0.0.1:4176/api/daemon/status",
+      url: "http://127.0.0.1:4176/api/tasks?limit=1",
       reuseExistingServer: false,
-      timeout: 30_000,
+      timeout: 120_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     },
     {

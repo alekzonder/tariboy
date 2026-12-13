@@ -2,14 +2,16 @@ import { spawnSync } from "node:child_process";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 
-import { expect, test, waitForMainWindow } from "./fixture";
+import { expect, test, waitForTasks } from "./fixture";
+
+test.use({ tasksCapability: true });
 
 test("opens an agent customer question from the production Desktop notification flow", async ({
   desktop,
   desktopWorker,
 }) => {
   desktopWorker.registerAgentForCleanup("question-requester");
-  await waitForMainWindow(desktop);
+  await waitForTasks(desktop);
 
   await desktop.execute(`
     window.__customerQuestionSetup = "running";
@@ -29,15 +31,15 @@ test("opens an agent customer question from the production Desktop notification 
         const principals = await call("GET", "/api/task-principals");
         await call("POST", "/api/agents", {
           image: "basic:latest", name: "question-requester", harness: "stub",
-          interactive: true, env: "STUB_SLEEP=300,STUB_CALL_DONE=0",
+          interactive: false, env: "STUB_SLEEP=300,STUB_CALL_DONE=0",
         });
-        await call("POST", "/api/agents/question-requester/start", {});
         await call("POST", "/api/task-queues", {
           prefix: "ASK", name: "Desktop questions", owners: ["question-requester"],
         });
         const task = await call("POST", "/api/tasks", {
           queue: "ASK", title: "Choose the production behavior", assignee: "question-requester",
         });
+        await call("POST", "/api/agents/question-requester/start", {});
         window.__customerQuestionTaskKey = task.key;
         window.__customerQuestionCustomer = principals.customer;
         window.__customerQuestionSetup = "ready";
@@ -71,17 +73,25 @@ test("opens an agent customer question from the production Desktop notification 
       { timeout: 30_000 },
     )
     .toBe(true);
-  const tasks = join(desktopWorker.baseDir, "agents", "question-requester", "bin", "tasks");
+  const tasks = join(desktopWorker.runtimeDir, "bin", "ttasks");
   const commented = spawnSync(
     tasks,
     ["--json", "comment", setup.taskKey, `Need a decision from @${setup.customer}`],
     {
-      env: { ...process.env, TARIBOY_TOOLS_SOCKET: socket },
+      env: {
+        HOME: desktopWorker.baseDir,
+        TARIBOY_BASE_DIR: desktopWorker.baseDir,
+        TARIBOY_RUNTIME_DIR: desktopWorker.runtimeDir,
+        TARIBOY_TOOLS_SOCKET: socket,
+        TARIBOY_NO_AUTOSTART: "1",
+      },
       encoding: "utf8",
       timeout: 30_000,
     },
   );
-  expect(commented.status, commented.stderr || commented.stdout).toBe(0);
+  expect(commented.status, commented.error?.message || commented.stderr || commented.stdout).toBe(
+    0,
+  );
 
   await expect
     .poll(() =>
@@ -127,16 +137,14 @@ test("opens an agent customer question from the production Desktop notification 
     .poll(() => desktop.execute<string>("return window.location.hash;"), {
       timeout: 30_000,
     })
-    .toBe(`#/servers/local/tasks?task=${encodeURIComponent(setup.taskKey)}`);
+    .toBe(`#/tasks?host=local&task=${encodeURIComponent(setup.taskKey)}`);
   await expect
     .poll(() =>
       desktop.execute<string>(`
-    const label = [...document.querySelectorAll('.task-detail-panel label')]
-      .find((candidate) => candidate.textContent.trim().startsWith("Title"));
-    return label?.querySelector("input")?.value || "";
+    return document.querySelector('.task-detail-panel')?.innerText || "";
   `),
     )
-    .toBe("Choose the production behavior");
+    .toContain("Choose the production behavior");
   expect(
     await desktop.execute<string>(
       "return document.querySelector('.task-detail-panel')?.innerText || '';",
