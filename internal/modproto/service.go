@@ -51,20 +51,16 @@ func IsModuleUnavailable(err error) bool {
 		serviceErr.Status == http.StatusServiceUnavailable && serviceErr.Code == CodeModuleUnavailable
 }
 
-type serviceEnvelope struct {
-	OK     *bool           `json:"ok"`
-	Result json.RawMessage `json:"result"`
-	Error  json.RawMessage `json:"error"`
-}
-
 // DecodeServiceResult checks a service success envelope and decodes its result.
 func DecodeServiceResult(raw []byte, out any) error {
-	var env serviceEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.OK == nil || !*env.OK ||
-		len(env.Result) == 0 || bytes.Equal(env.Result, []byte("null")) || len(env.Error) != 0 {
+	if !json.Valid(raw) {
 		return errors.New("invalid service success envelope")
 	}
-	if err := json.Unmarshal(env.Result, out); err != nil {
+	env := ExactJSONFields(raw, "ok", "result")
+	if string(env["ok"]) != "true" || env["result"] == nil {
+		return errors.New("invalid service success envelope")
+	}
+	if err := json.Unmarshal(env["result"], out); err != nil {
 		return fmt.Errorf("invalid service result: %v", err)
 	}
 	return nil
