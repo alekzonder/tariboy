@@ -3,7 +3,7 @@
 > **For agentic workers:** this is the programme roadmap, not an implementation
 > plan. Execute one pull request at a time from its own detailed plan.
 > The current implementation plan is
-> [`2026-12-13-tasks-module-pr763b-goal-mail.md`](2026-12-13-tasks-module-pr763b-goal-mail.md).
+> [`2026-12-13-tasks-module-clean-start.md`](2026-12-13-tasks-module-clean-start.md).
 > The historical programme handoff, including host paths and the earlier
 > pause after Task 1, is
 > [`2026-12-11-tasks-module-project-handoff.md`](2026-12-11-tasks-module-project-handoff.md).
@@ -13,11 +13,14 @@ workflow run in a separate `tariboy-module-tasks` process with their own
 database, while the daemon without them keeps running agents, iterations and
 mail.
 
-**Architecture:** preserve the customer's chosen approach: seams first, the
-process and data move last. Tasks remains embedded while each remaining direct
-call, import and SQL crossing becomes a platform mechanism. Split the former
-PR 6 into 6a/6b/6c for the same reason PR 4 was split: independent reviewable
-boundaries and a working, releasable `main` after every pull request.
+**Deployment decision, 13 December 2026** — [Clean start](../specs/2026-12-13-tasks-module-clean-start-design.md)
+applies to stage 2 and all remaining stages. The operator will prepare an
+empty installation. No legacy data transfer, automatic cleanup or in-place
+upgrade is planned. Keep normal persistence and recovery on the new version.
+Earlier plans and the historical handoff describe superseded requirements.
+
+Tasks stays embedded until the process switch. The private service starts
+from its own empty database. Each PR keeps `main` working.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md`, with the
 stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
@@ -46,7 +49,8 @@ stage-1 model in `docs/superpowers/specs/2026-12-07-core-and-modules-design.md`.
 - Tasks PR 7.6.2a is merged as [#399](https://github.com/alekzonder/tariboy/pull/399).
 - Tasks PR 7.6.2b is merged as [#400](https://github.com/alekzonder/tariboy/pull/400).
 - Tasks PR 7.6.3a is merged as [#401](https://github.com/alekzonder/tariboy/pull/401).
-- The PR 7.6.3b base is `76abcc08`, with 0 family imports, 1 core import and
+- Tasks PR 7.6.3b is merged as [#402](https://github.com/alekzonder/tariboy/pull/402).
+- The clean start base is `6ad3adb6`, with 0 family imports, 1 core import and
   no SQL crossings.
 
 ## Programme rules
@@ -191,12 +195,9 @@ crossings**. The remaining import from `internal/daemon` to
 `internal/modules/tasks` covers first-run customer discovery and embedded
 registration.
 
-### 5. PR 7 — process, module database and handover
+### 5. PR 7 — process and private storage
 
-The process and database switch together in the last PR. The preparatory
-changes below keep the embedded service available and the original database
-authoritative. The table counts reflect the schema after migrations.
-Design and test each part against the preceding merge before moving on.
+#### Completed work
 
 1. **Exact handover.** Merged as #388. [PR 7.1](2026-12-12-tasks-module-pr71-handover.md)
    and its [design](../specs/2026-12-12-tasks-module-pr71-handover-design.md)
@@ -254,194 +255,44 @@ Design and test each part against the preceding merge before moving on.
      Both normal and `--modules=off` starts use embedded Tasks. For rollback,
      stop the daemon and start the PR 7.4.3 build (#393) on the same base.
      No database restore or file migration is needed.
-5. **Database and recovery.** Merged as #395 from the [PR 7.5.1 plan](2026-12-13-tasks-module-pr751-handover-values.md)
-   and [design](../specs/2026-12-13-tasks-module-pr751-handover-values-design.md) for lossless
-   pages, compaction conflicts, size limits and strict client validation.
-   Deploy the host and SDK together. Tasks stays embedded with no legacy
-   grant or schema change. Scripts retains compatibility with older hosts.
-   For rollback, stop the daemon and start the PR 7.4.4 build (#394) on the
-   same base. No restore is needed. Use the strict adapter for future imports.
-   Merged as #396 from the [PR 7.5.2 plan](2026-12-13-tasks-module-pr752-private-database.md) and
-   [design](../specs/2026-12-13-tasks-module-pr752-private-database-design.md) to prepare
-   the private database and consistent snapshots. Deploy PR 7.5.2 as an
-   ordinary daemon update. Embedded Tasks still uses `tariboyd.db` and
-   its backup, including with `--modules=off`. For rollback, stop the daemon
-   and start the PR 7.5.1 build (#395) on the same base. Neither direction
-   requires a data migration or restore.
+5. **Private storage.** #395 added strict SDK reads, #396 added the
+   private SQLite store and snapshots, and #397 rehearsed an importer.
+   The clean start decision retires the Tasks importer. Scripts keeps its
+   existing API and behavior.
+6. **Agent lifecycle.** #398 added agent identities and guarded projections.
+   #399 added the core reference API. #400 tested private pool reservations
+   and recovery with a temporary host. #401 fixed cooldown arithmetic.
+   #402 added conditional Goal sends and iteration closes. The running
+   embedded service still relies on the shared pool foreign key.
 
-   At the process switch, register `data.snapshot` before building
-   `Handler()`, which captures the hook set. Return `module_unavailable`
-   until the database is ready, the import and trigger installation have
-   committed and all handover acknowledgements have succeeded. Pass the
-   request directory to the private database and return the path in a
-   local `{path}` result. Drain snapshots before releasing the SDK workdir
-   lock. The core and module backups capture separate instants. A disabled
-   module may have no copy. If confirmed local data is missing, require
-   recovery from a suitable backup and refuse to import stale core rows.
+#### Remaining work
 
-   Merged as #397 from the [PR 7.5.3 plan](2026-12-13-tasks-module-pr753-import.md) and
-   [design](../specs/2026-12-13-tasks-module-pr753-import-design.md) for the staged import,
-   recovery and confirmation rehearsal.
-   The authenticated Unix rehearsal compared every column of 30 populated
-   tables after reopening, all 14 allocation counters and eight trigger
-   definitions. It covered an empty installation, deleted tails, a lost
-   server pass, compaction between pages and a lost acknowledgement after
-   commit. Two service starts preserved pending work and adopted both
-   recorder files. The grant belongs only to the isolated test server.
-   Deploy PR 7.5.3 as an ordinary daemon update. Tasks stays embedded and
-   continues to write `tariboyd.db`, including with `--modules=off`. For
-   rollback, stop the daemon and start PR 7.5.2 (#396) on the same base.
-   Neither direction needs a migration or restore.
+1. [Clean start](2026-12-13-tasks-module-clean-start.md) creates an empty
+   private store with its triggers, removes the Tasks importer and checks
+   pool references on restart. The operator prepares a clean data directory.
+2. **Goal state and current archives.** Keep accurate event positions and
+   preserve a selection through ordinary restart and event retention.
+   Protect assignment, delivery and projection from delayed operations on
+   a replaced agent. A running iteration in a current archive can retain
+   its ID, so a previous worker must never finish it after a forced restore.
+   Preserve explicit archive operations for data created on this version.
+3. **Process startup.** Register the provider before cleanup. Verify the
+   shipped executable, attach permissions and data roots, initialize the
+   configured customer, and reconcile addresses, limits, events and
+   workers before publishing readiness. Test startup when Tasks is
+   absent, disabled, unavailable and restarting. Keep unrelated agents
+   running when optional services are absent.
+4. **Mail and restart.** Preserve one ordered delivery cursor per module,
+   reliable close retries and deduplication through ordinary cleanup.
+   Verify snapshots and recovery of work created on the new installation.
+5. **Switch and ship.** Start `cmd/tariboy-module-tasks` with `agent_bins`
+   for `ttasks` and `data.snapshot`. Remove embedded registration and
+   the final dependency exceptions. Connect pool holds to removal and
+   restore. Check clean installation, restart, `make build-core`,
+   `--modules=off`, Desktop, server and remote packages. Run `make check`
+   and `make full-check` at the switch and applicable host gates.
 
-   Before PR 7.8, define how the host verifies that the two databases
-   belong to the same installation and transfer, including after restore.
-   Matching receipts alone cannot establish that. A reinstall clears the
-   removal marker, so the host must distinguish intentional deletion from
-   a lost private database before permitting a fresh start. Freeze all
-   legacy writes, including agent deletion, restore and cleanup, across
-   retries and restarts. A repair requires discarding the entire private
-   copy before any acknowledgement. Once a POST may have committed, resume
-   on that same frozen pair or restore a consistent pair. After ownership
-   moves, downgrade is unsupported.
-6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
-   counts and pool restrictions. Cover forced restore and recreation under
-   the same name while Tasks is disabled, missing or temporarily unavailable.
-   - Merged as #398 from the [PR 7.6.1 plan](2026-12-13-tasks-module-pr761-agent-incarnations.md) and
-     [design](../specs/2026-12-13-tasks-module-pr761-agent-incarnations-design.md) for agent identities and guarded
-     Goal projection before adopting private storage. Ship the embedded
-     worker and host together. The core adds one migration and keeps
-     `task_agent_goals` in the same database. A full core snapshot preserves
-     identities. Existing agent archives remain readable. A new archive
-     requires the destination's applied migration count to be at least
-     the archive's count. For rollback while Tasks is embedded, stop the
-     daemon and restart with #397. It can open the upgraded database but
-     loses the replacement guard. Starting the old binary leaves the migration
-     count unchanged. Keep a pre-upgrade snapshot for schema rollback.
-   - **PR 7.6.3** must protect the local Goal row, including delayed
-     `SyncAll` seeding, delivery in the core transaction, recording delivery
-     and replay after a cursor expires. Check all agents, including disabled
-     ones, and the applied configuration revision before use. Preserve
-     iteration accounting even when skipping a stale Goal change.
-   - **PR 7.6.4** must coordinate restore and finalization with the same
-     per-name guard as removal, including running work and module export
-     and import. Test skipped imports and mismatched snapshots.
-     An old worker's `FinalizeRunningIteration` can still target a restored
-     running row with the same ID. The resulting event can be newer than
-     `event_after`. Prove the old worker has joined or guard finalization
-     before enabling this path.
-   - Before removing embedded registration, inventory all supported
-     installed field writers. Only embedded Tasks currently ships with
-     `agents.fields`. Scripts uses read-only agent views. The v1 omission
-     exception applies to every authorized process regardless of install
-     date. Require `incarnation` for the replacement Tasks process using
-     verified host policy at every start. Test that a copied manifest or
-     name cannot select that policy and that switching to the process
-     never restores unguarded Goal writes.
-
-   - **PR 7.6.2a** merged as #399. It adds migration `0092` and the conditional
-     `agent-references` routes. See the [plan](2026-12-13-tasks-module-pr762a-pool-references.md) and
-     [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) for
-     the host API and removal ordering. No shipped manifest requests
-     `agents.references`. Only fixtures connect removal and restore to the
-     same coordinator as the API. Embedded Tasks still uses the shared
-     pool foreign key, including with `--modules=off`. A bind after hook
-     allowance can still reach that constraint after shutdown starts.
-     For rollback while both new tables are empty, stop the daemon and
-     start #398 on the upgraded database. It retains the applied migration
-     count of 97. A fresh #398 database at 96 rejects new agent archives.
-     Keep a pre-upgrade snapshot for schema rollback.
-
-   - **PR 7.6.2b** merged as #400. It rehearses the [private pool protocol](2026-12-13-tasks-module-pr762b-private-pool-references.md)
-     in two isolated databases. Under the SDK lock, verify the pair and
-     import identities before confirming the handover. On admission,
-     reconcile live memberships and references at a confirmed version.
-     Reserve before committing and release only after checking every
-     queue. The tests interrupt a helper before and after commit, delay
-     requests and replies, race removal and purge, and exercise forced
-     replacement. Embedded Tasks retains the shared foreign key and its
-     teardown race. Roll back by stopping the daemon and starting PR
-     7.6.2a (#399) on the unchanged shared database.
-
-   - **PR 7.6.3a Goal cooldowns** merged as #401. On 64-bit Linux, #393 and #394
-     retried after three months because `goal_delivery_cooldown_s=10000000000`
-     overflowed `time.Duration`. #393 logged `pause_s=-8446744073`. The
-     audit endpoint in #394 rejected that value, leaving the retry unlogged.
-     The [plan](2026-12-13-tasks-module-pr763a-goal-continuity.md) keeps
-     the two cooldown checks and the audit in integer seconds.
-     `TestRedeliveryLongCooldown` reproduces the early letter with no prior
-     delivery and checks both deadlines to the nanosecond. The private
-     socket test verifies one audit entry with `pause_s=10000000000`.
-   - **[PR 7.6.3b](2026-12-13-tasks-module-pr763b-goal-mail.md)** checks
-     `if_goal` before insertion or duplicate lookup and
-     `if_recipient.source_seq` on every iteration close attempt. Both
-     consult the same removal and restore marker inside the mail writer.
-     Legacy intents may predate completion events. If the recipient still
-     exists, even an exact match cannot prove its lifetime. Absence permits
-     only a temporary zero sequence and an explicit zero count. Older
-     binaries may ignore the condition. Downgrade with a guarded close
-     pending is unsupported. Test rollback on a matching pre-upgrade
-     snapshot or verify there are no affected pending closes and prevent
-     concurrent replacements.
-   - **PR 7.6.3c** in the [Goal continuity design](../specs/2026-12-13-tasks-module-pr763a-goal-continuity-design.md)
-     covers ownership after handover and recovery from gaps in the event
-     log. Tasks still runs embedded against the shared database. Local
-     selection, seeding, notification suppression and post-send delivery
-     marks can still cross a replacement. PR 7.6.4 must protect finalization
-     when a worker ends after restoration of the same iteration ID.
-
-7. **Boot ordering.** Reserve shipped names even with modules off. Register
-   enabled bundled modules before sweeping ownerless data.
-   PR 7.7 must prove the installation pair, frozen source and process
-   provenance through restarts and define who owns the workdir throughout
-   deletion and reinstall. Disablement, a missing package, modules off and
-   the ownerless data sweep preserve references. `OnModuleRemoved` fires
-   before filesystem deletion. Finish an interrupted tombstoned deletion
-   before reinstall. Only after confirmed workdir removal may the host
-   retire the old handover data and release that owner's references in
-   one transaction. Unknown state or failed cleanup authorizes no release.
-   Re-enabling the module must never reimport discarded pools.
-
-   At every process start, including restarts and upgrades, verify the
-   shipped Tasks executable beside the daemon and the installed manifest
-   and executable against that release. A name or stored bundled flag alone
-   is insufficient. Only after verification may the host mint a privileged
-   token (including `audit.redelivery`), pass the two absolute data paths or
-   attach the seven deadline exceptions. Keep the module lock and private
-   database in the module workdir. Preserve symlink spellings for recorded
-   paths. Resolve relative local source paths in direct HTTP workflow
-   validation and build requests against the daemon working directory,
-   even when the module runs elsewhere. Keep CLI path conversion and Store
-   leases intact.
-   Make the authenticated core API available during import. Resolve first-run
-   customer adoption and preserve tools for existing iterations. Supply the
-   chosen login and the previous customer principal before starting Tasks.
-   Replay pending renames from the imported customer cursor before orphan
-   cleanup, notification delivery or the first Goal reconciliation. A regression
-   test must cover an operator changing `customer_login` followed by retention
-   pruning unrelated module events. A cursor expiry by itself must never
-   transfer ownership of existing tasks to that new login. Gate new
-   work and readiness on migration, queue addresses and limits. Exercise
-   absent, disabled, unavailable and restarting providers.
-8. **Switch ownership.** Activate `cmd/tariboy-module-tasks`, its restricted
-   legacy table list, `agent_bins` for `ttasks` and `data.snapshot`.
-   PR 7.8 freezes legacy writes and retires embedded registration. In
-   one migration, seed the owner version and every distinct legacy member,
-   then rebuild the legacy member table without its agent foreign key.
-   Preserve the pool foreign key, uniqueness, positions and index. Test
-   rollback, first boot without a process and unbinding with stale legacy
-   rows. Replace the shared foreign-key proof only at this switch.
-
-   Wire one reference guard into the API, removal and restore before
-   accepting holds. Grant `agents.references` only to the verified process.
-   Require complete import, identity checks and reconciliation before
-   dispatch. Retry pending repair with a bounded deadline in an existing
-   worker pass. Keep a single writer throughout upgrade. Verify clean installation,
-   upgrade, `make build-core` and `--modules=off`. Include self-update,
-   Desktop and remote packaging. Run `make check`, `make full-check`, applicable
-   packaging gates and disposable-host checks where available. Downgrading
-   after moving the database is unsupported.
-
-Expected boundary: **0 / 0 / 0**.
+Expected boundary **0 / 0 / 0**.
 
 ## Boundary ledger
 
@@ -485,23 +336,3 @@ The final targets and every SQL reduction are mandatory.
 The module frontend is a separate parallel track and is not part of this
 backend roadmap. The stage-2 UI remains in the common bundle and shows the
 existing missing-module errors.
-
-## Deferred findings, not hidden blockers
-
-The deferred PR 4b findings do not block this sequence. Their durable state
-(cursors, outboxes, delivery timestamps and iteration dedupe state) must move
-correctly in PR 7, but unrelated behaviour changes stay out of these PRs.
-Examples of independent follow-ups are non-string `task_key` handling, event
-wakeup fan-out, drain latency and Goal-attribution races.
-
-PR 7.5.3 preserves close requests verbatim, including invalid JSON, retry
-times, attempt counts and permanent failures. Keep retrying indefinitely
-and let later requests proceed. Before activation, require an explicit
-close result. A reported `closed=0` succeeds. A missing or malformed reply
-must leave the request pending.
-
-Keep one core delivery cursor per module across all its addresses, ordered
-by letter sequence. Preserve `task_workflow_ingress_state` for compatibility
-without reseeding that cursor. Before activation, decide how long to retain
-the deduplication keys and test redelivery after task creation commits but
-the reply is lost, including across cleanup and an extended outage.
