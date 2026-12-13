@@ -48,7 +48,7 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
 		return
 	}
-	if _, present := fields["incarnation"]; present {
+	if _, present := fields["incarnation"]; present || id.RequiresAgentIncarnation() {
 		// An explicit clear and revision zero must be distinguishable from omitted fields.
 		if !modproto.ValidAgentIncarnation(req.Incarnation) || fields["value"] == nil ||
 			fields["last_delivery_at"] == nil || fields["goal_config_revision"] == nil {

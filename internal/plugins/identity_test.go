@@ -71,3 +71,17 @@ func TestIdentityForPluginStaysProtocol1(t *testing.T) {
 		t.Fatalf("identity = %+v", id)
 	}
 }
+
+func TestAgentFieldMintClearsEmbeddedProvenance(t *testing.T) {
+	t.Parallel()
+	reg := NewTokenRegistry(nil)
+	token, err := reg.Mint(Identity{Name: "tasks", Protocol: modproto.ProtocolV2, Bundled: true,
+		Permissions: []string{modproto.PermAgentsFields},
+		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey}, embedded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := reg.Resolve(token); !ok || id.RequiresAgentIncarnation() {
+		t.Fatal("ordinary mint must issue a process identity even when copied from embedded Tasks")
+	}
+}

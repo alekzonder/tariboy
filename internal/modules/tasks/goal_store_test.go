@@ -792,10 +792,11 @@ func testGoalView(t *testing.T, s *GoalStore, name string) modproto.AgentView {
 	var revision uint64
 	if err := s.db.QueryRow(`SELECT name, enabled, "group", image_ref, goal_enabled,
 		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
-		last_goal_delivery_at, goal_config_revision FROM agents WHERE name = ?`, name).
+		last_goal_delivery_at, goal_config_revision, incarnation, event_after
+		FROM agents JOIN agent_identities USING (name) WHERE name = ?`, name).
 		Scan(&view.Name, &view.Enabled, &view.Group, &view.Image, &view.GoalEnabled,
 			&view.GoalWaitCustomerTimeoutS, &view.GoalDeliveryCooldownS, &view.CurrentGoalTaskKey,
-			&view.LastGoalDeliveryAt, &revision); err != nil {
+			&view.LastGoalDeliveryAt, &revision, &view.Incarnation, &view.EventAfter); err != nil {
 		t.Fatal(err)
 	}
 	view.GoalConfigRevision = revision

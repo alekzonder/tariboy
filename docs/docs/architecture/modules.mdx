@@ -423,9 +423,9 @@ How it differs from a module process:
   register the queue addresses and the task budgets, and read the AI
   spending of the budgets and the AI usage of `tasks.activity` through the
   module API with the module's token. Tasks uses the same client for agent
-  and group projections, both iteration histories and revision-guarded
-  Goal field updates. It answers the core's pool membership check from
-  its own tables.
+  and group projections, both iteration histories and Goal updates guarded
+  by agent lifetime and configuration revision. It answers the core's pool
+  membership check from its own tables.
 - A stale socket file that a crashed daemon left at the module's socket path
   is removed by the module's server once it holds the module lock
   (`module.lock` in its working directory), never before: a daemon that
@@ -613,19 +613,24 @@ selected a Goal by calling the task service and the Goal store itself.
 The Goal state itself is Tasks-owned now. `task_agent_goals`
 (`current_task_key`, `last_delivery_at`) is the authoritative row; the core's
 `agents.current_goal_task_key` and `agents.last_goal_delivery_at` are its
-projection, written as one pair by `PUT agents/{name}/fields/current_goal_task_key`
-guarded by the `goal_config_revision` the writer read. Every Tasks-owned Goal
-commit enqueues a projection repair after the commit; the worker sends the
-pair the local row holds under the captured revision (an unreachable core
-retries after 1 second, any other failure after 1 minute, other agents
-unaffected — except a deleted agent, whose pending projection is dropped
-on `404 not_found`), and a stale revision is refused `409 projection_conflict` rather
-than overwriting a newer configuration. A `goal_enabled` transition bumps the
-revision, clears the projected key and writes `agent.config_changed` in the
-same core transaction. Backup and restore carry the owned row; an old archive
-without it reads the core projection as a virtual row and seeds the owned row
-lazily on the next write (an existing, even empty, owned row is never
-overwritten by the stale projection). See
+projection, written as one pair by `PUT agents/{name}/fields/current_goal_task_key`.
+After each Goal commit, Tasks enqueues a repair. The worker reads one agent
+view (all views at startup) and validates the names and incarnations before
+draining pending iteration events. A failed drain stops the attempt.
+After the drain the worker reads the latest owned pair and sends it with
+the `incarnation` and `goal_config_revision` captured before the drain.
+A conflict leaves the projection untouched. Each retry starts with a fresh
+read and recomputes the pair. The worker drops a deleted agent on
+`404 not_found`, retries an unreachable core after 1 second and other
+failures after 1 minute. These checks protect the core projection only.
+Local seeding, Goal delivery and event handling still use the agent name.
+
+A `goal_enabled` transition bumps the revision, clears the projected key and
+writes `agent.config_changed` in the same core transaction. Backup and
+restore carry the owned row. After restoring an old archive without that
+row, Tasks reads the projection as a virtual row and seeds the owned row
+on the next write or full sync. An existing row always takes precedence,
+even with an empty key. See
 [State model](/docs/architecture/state-model#native-task-state).
 
 The adoption of the fixed customer login reaches Tasks the same way. The
@@ -970,12 +975,12 @@ the process ends.
 | `POST mail/addresses` | `mail.addresses` | `{address}` | `{addresses}` |
 | `DELETE mail/addresses/{address}` | `mail.addresses` | — | `{addresses}` |
 | `GET mail/position` | `mail.addresses` | — | `{seq}` |
-| `GET agents` | `agents.read` | — | `[{name, enabled, group, image, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key, last_goal_delivery_at, goal_config_revision, policy_halted, halted}]` |
+| `GET agents` | `agents.read` | — | `[{name, incarnation, event_after, enabled, group, image, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key, last_goal_delivery_at, goal_config_revision, policy_halted, halted}]` |
 | `GET agents/{name}` | `agents.read` | — | The same fields for one agent |
 | `GET groups` | `agents.read` | — | `[{name}]`, the stored group names |
 | `GET agents/{name}/iterations` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 iterations of any status, insertion order (`rowid DESC`, read pool) |
 | `GET agents/{name}/iterations/terminal` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 ended iterations (`ended_at <> ''`, `ended_at DESC, id DESC`, read pool) |
-| `PUT agents/{name}/fields/{field}` | `agents.fields` | `{value, last_delivery_at, goal_config_revision}` | The agent view after the projection |
+| `PUT agents/{name}/fields/{field}` | `agents.fields` | `{value, last_delivery_at, goal_config_revision, incarnation}` (see v1 compatibility below) | The agent view after the projection |
 | `POST agents/{name}/audit/redelivery` | `audit.redelivery` | `{iteration_id, subject, failures, pause_s, last_status}` | `{attempted: true}`, a [Goal redelivery audit](#goal-redelivery-audit) attempt |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `POST runtime/environment` | `runtime.environment` | `{scope:"global"}` or `{scope:"agent", agent}` | `{data}`, a [prepared environment](#workflow-environments) |
@@ -1073,12 +1078,20 @@ through the store's read pool: `name`, `enabled`, `group` and `image` (the
 active image ref), the Goal settings `goal_enabled`,
 `goal_wait_customer_timeout_s` and `goal_delivery_cooldown_s`, the projected
 Goal pair `current_goal_task_key` and `last_goal_delivery_at`, the
-`goal_config_revision` that pair was written under, and the halt flags
+current `goal_config_revision`, and the halt flags
 `policy_halted` (an error-reason halt only) and `halted` (either halt). An
 unknown agent is `404 not_found`. The pair is a projection of the Tasks-owned
 Goal row, not its authority; a reader that must decide on the current Goal
 uses the owned row (workflow availability does; ordinary task visibility does
 not consult Goal state at all).
+
+Each view includes the [agent lifetime](/docs/architecture/state-model#agent-lifetimes)
+from the same read as the settings. `incarnation` is an opaque string of
+32 lowercase hexadecimal digits. `event_after` is a nonnegative 64-bit
+integer, included even at zero. Missing identity metadata fails the entire
+read. The same fields travel in `iteration.prepare`'s `agent_config`,
+including prompt previews. Operator responses and event payloads omit
+them. The event reader continues to use its saved cursor.
 
 **`GET groups`.** The stored group names, `[{name}]`, through the read pool —
 including a group with no members. A module decides principal existence and
@@ -1096,14 +1109,29 @@ window names the latest terminal iteration.
 
 **`PUT agents/{name}/fields/{field}`.** Writes one declared module-owned
 field projection. The only known field is `current_goal_task_key`, and the
-calling module must declare it in `agent_fields` (and hold `agents.fields`),
-else `403 forbidden`; an unknown field is `404 not_found`. The write is one
-complete pair — `value` (the key) and `last_delivery_at` together, under the
-`goal_config_revision` the writer read — in one guarded update. A stale
-revision is `409 projection_conflict` (`agent <name> Goal configuration
-changed; reload and retry`); a non-empty key while Goal is disabled is
-`409 goal_disabled`; a `last_delivery_at` that is neither empty nor canonical
-store time is `400 bad_request`. No request value is used as a SQL identifier.
+calling module must declare it in `agent_fields` and hold `agents.fields`
+or receive `403 forbidden`. An unknown field gives `404 not_found`. No
+request value is used as a SQL identifier.
+
+Send `value` (the key) and `last_delivery_at` together with the
+`goal_config_revision` and `incarnation` from one agent view. Both strings
+in the projected pair can be empty. A nonempty timestamp outside canonical
+store time gives `400 bad_request`. The core checks both guards in one
+update and reads the resulting view or the cause of refusal in the same
+transaction. An unknown agent gives `404 not_found`.
+A stale incarnation or revision gives
+`409 projection_conflict`, even if Goal is disabled. A current nonempty key
+while disabled gives `409 goal_disabled`. A current clear is allowed.
+
+Embedded writers must supply all four fields. The host identifies them
+by the origin of the token it minted. A name or copied manifest cannot
+select this policy. For v1 compatibility, any otherwise authorized module
+process can still omit `incarnation` and use the revision check alone.
+The host has no installation date for this decision. Omission by an
+embedded writer gives `400 bad_request`. An explicit empty, null, malformed
+or duplicate incarnation always fails with HTTP 400.
+Of the shipped modules, only embedded Tasks declares `agents.fields`.
+Scripts reads agent views and can ignore the two added fields.
 
 **`POST agents/{name}/runtime`.** The launch of a command "as the agent", the
 same launch the core uses for an agent's processes: `cwd` is the agent's
@@ -1401,7 +1429,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.read` | Reading letters of the module's own `mail.kinds` to one recipient. Core modules only |
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
-| `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision`. Core modules only |
+| `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision` and, for embedded writers, `incarnation`. Core modules only |
 | `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Embedded Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |

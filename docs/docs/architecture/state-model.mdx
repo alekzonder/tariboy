@@ -136,6 +136,37 @@ result or failure. If the write fails, the request returns a server error.
 At startup `MarkInterrupted` marks every remaining `running` row
 `interrupted`, including a row left by a failed finish write.
 
+## Agent lifetimes
+
+Migration `0091_agent_identities.sql` creates one local `agent_identities`
+row per agent, including disabled agents. The row holds a random 16-byte
+`incarnation` and an `event_after` sequence. An insert trigger creates it in
+the same transaction as the agent. Updates, reprovisioning and `keep`
+preserve it. Deleting the agent cascades to its identity. Recreating the
+same name, cloning or restoring an agent (including with `--force`) assigns a
+new identity. A rollback undoes both changes. A file unpack or module import
+failure after the core commit leaves the new identity in place.
+
+For a new row, `event_after` is the last sequence allocated anywhere in
+`module_events` before insertion, or zero if none was allocated. SQLite
+keeps this counter through retention and compaction. Events at or below
+that number predate the new row. The migration sets it to zero for all
+existing agents because the log cannot establish every earlier restore.
+This preserves pending work at the saved cursors. The boundary says when
+an event was recorded. An old worker may still finish after a restore.
+
+A full core database snapshot preserves these identities. The local table
+stays outside `store.AgentTables`, portable agent archives and removal
+reports. Existing archives remain readable. Restoring a portable archive
+requires a destination database with at least as many applied migrations
+as the archive records. This migration adds one. Starting an older binary
+on an upgraded database leaves that count in place, so this check cannot
+protect a downgrade. Keep a database snapshot from before upgrading.
+While Tasks is embedded the previous daemon still uses the shared tables,
+but it lacks the [projection guard](/docs/architecture/modules#routes)
+against agent replacement. After Tasks moves to its own database, downgrade
+is unsupported.
+
 ## Agent-owned tables
 
 The tables whose rows belong to one agent are listed once, in
@@ -641,14 +672,14 @@ authoritative Goal selection and delivery time are Tasks-owned, in
 per agent. The agent row's `current_goal_task_key` and `last_goal_delivery_at`
 are its projection: the two are written together only through
 `PUT agents/{name}/fields/current_goal_task_key`, guarded by the
-`goal_config_revision` the writer read — a stale revision is refused
-`409 projection_conflict`, a non-empty key while Goal is disabled is
-`409 goal_disabled`, and the projection worker enqueues a repair after every
-Tasks-owned commit and retries it (1 second while the core is unreachable,
-1 minute on any other failure). Disabling Goal clears the selected key;
-re-enabling it selects from current task state rather than restoring an old
-choice. The goal reconciler normally owns selection; an agent may explicitly
-select an active task assigned to itself during a live iteration. Manually
+`incarnation` and `goal_config_revision` that embedded Tasks read together.
+A stale identity or revision gives `409 projection_conflict`. A non-empty
+key while Goal is disabled gives `409 goal_disabled`. Tasks enqueues a
+repair after every Goal commit. The worker drops a deleted agent and retries
+other failures after 1 second for an unreachable core or 1 minute otherwise.
+Disabling Goal clears the selected key. Re-enabling it selects from
+current task state. The Goal reconciler normally owns selection. During
+a live iteration an agent can select an active task assigned to it. Manually
 blocked tasks and tasks with an active incoming `blocks` relation are not
 eligible; a selected task is released if it becomes blocked. Only the
 reconciler writes the delivery timestamp, and it writes it to the owned row;
