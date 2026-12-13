@@ -359,7 +359,10 @@ func TestAgentReferenceForcedRestore(t *testing.T) {
 	}
 	opts.Force = true
 	modules.imports = nil
-	if err := restore(); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") || refs.Removing("clone") {
+	if _, err := s.DB.Exec("DELETE FROM agents WHERE name='clone'"); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf("missing reference FK: %v", err)
+	}
+	if err := restore(); err == nil || !strings.Contains(err.Error(), "agent clone is referenced by module owner") || refs.Removing("clone") {
 		t.Fatalf("referenced restore: %v", err)
 	}
 	assertGoalStateRow(t, s, "clone", "kept", "")
@@ -372,6 +375,12 @@ func TestAgentReferenceForcedRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	hold.Version = next.Version
+	opts.BeginRestore = func(ctx context.Context, name string) (RestoreGuard, error) {
+		if _, err := refs.Patch(ctx, "owner", hold, nil); !errors.Is(err, store.ErrAgentRemoving) {
+			t.Errorf("hold during forced replacement of %s: %v", name, err)
+		}
+		return RestoreGuard{}, nil
+	}
 	if err := restore(); err != nil || refs.Removing("clone") || len(modules.imports) != 1 {
 		t.Fatalf("replacement: %v", err)
 	}

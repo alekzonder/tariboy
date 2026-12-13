@@ -22,8 +22,8 @@ const maxAddressesBody = 4 << 20
 // Addresses is the slice of the mail service the address routes need.
 type Addresses interface {
 	SetAddressesGuarded(module string, addresses []string, admit func() error) (int, error)
-	AddAddress(module, address string) error
-	RemoveAddress(module, address string) error
+	AddAddressGuarded(module, address string, admit func() error) error
+	RemoveAddressGuarded(module, address string, admit func() error) error
 	AddressCount(module string) (int, error)
 	Position() (int64, error)
 }
@@ -81,7 +81,7 @@ func (a *API) postAddress(w http.ResponseWriter, r *http.Request, id plugins.Ide
 	if !ownAddress(w, id, body.Address) {
 		return
 	}
-	a.answerAddresses(w, id, a.cfg.Addresses.AddAddress(id.Name, body.Address))
+	a.answerAddresses(w, id, a.cfg.Addresses.AddAddressGuarded(id.Name, body.Address, a.admitRegistration(r, id)))
 }
 
 // deleteAddress is DELETE mail/addresses/{address}: the address is removed
@@ -91,7 +91,7 @@ func (a *API) deleteAddress(w http.ResponseWriter, r *http.Request, id plugins.I
 		unavailable(w, "mail")
 		return
 	}
-	a.answerAddresses(w, id, a.cfg.Addresses.RemoveAddress(id.Name, r.PathValue("address")))
+	a.answerAddresses(w, id, a.cfg.Addresses.RemoveAddressGuarded(id.Name, r.PathValue("address"), a.admitRegistration(r, id)))
 }
 
 // getPosition is GET mail/position: the highest letter seq written.

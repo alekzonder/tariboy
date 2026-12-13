@@ -71,12 +71,7 @@ func (m *Mail) SetAddresses(module string, addresses []string) error {
 // size of this replacement, independent of any later POST or DELETE.
 func (m *Mail) SetAddressesGuarded(module string, addresses []string, admit func() error) (int, error) {
 	var count int
-	err := m.addressTx(func(tx *sql.Tx, now string) (written, error) {
-		if admit != nil {
-			if err := admit(); err != nil {
-				return written{}, err
-			}
-		}
+	err := m.addressTx(admit, func(tx *sql.Tx, now string) (written, error) {
 		keep := map[string]bool{}
 		for _, a := range addresses {
 			keep[a] = true
@@ -106,7 +101,12 @@ func (m *Mail) SetAddressesGuarded(module string, addresses []string, admit func
 // AddAddress registers address for module; it is a no-op when module holds
 // it already and address_taken when another module does.
 func (m *Mail) AddAddress(module, address string) error {
-	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
+	return m.AddAddressGuarded(module, address, nil)
+}
+
+// AddAddressGuarded verifies the lifetime after acquiring the writer.
+func (m *Mail) AddAddressGuarded(module, address string, admit func() error) error {
+	return m.addressTx(admit, func(tx *sql.Tx, now string) (written, error) {
 		if err := insertAddress(tx, module, address, now); err != nil {
 			return written{}, err
 		}
@@ -119,7 +119,12 @@ func (m *Mail) AddAddress(module, address string) error {
 // received are marked dead with reason DeadAddressRemoved in the same
 // transaction: no module would ever receive them.
 func (m *Mail) RemoveAddress(module, address string) error {
-	return m.addressTx(func(tx *sql.Tx, now string) (written, error) {
+	return m.RemoveAddressGuarded(module, address, nil)
+}
+
+// RemoveAddressGuarded verifies the lifetime after acquiring the writer.
+func (m *Mail) RemoveAddressGuarded(module, address string, admit func() error) error {
+	return m.addressTx(admit, func(tx *sql.Tx, now string) (written, error) {
 		var w written
 		return w, removeAddressTx(tx, module, address, now, &w)
 	})
@@ -257,12 +262,17 @@ func (m *Mail) RemoveModule(module string) (dead int, err error) {
 
 // addressTx runs fn in one write transaction and, after the commit, emits
 // what fn wrote.
-func (m *Mail) addressTx(fn func(tx *sql.Tx, now string) (written, error)) error {
+func (m *Mail) addressTx(admit func() error, fn func(tx *sql.Tx, now string) (written, error)) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if admit != nil {
+		if err := admit(); err != nil {
+			return err
+		}
+	}
 	w, err := fn(tx, store.FormatTime(m.now()))
 	if err != nil {
 		return err

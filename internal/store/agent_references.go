@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -98,6 +99,19 @@ func (r *AgentReferences) Removing(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.removing[name] != nil
+}
+
+// CheckRemoval checks the durable holds after BeginRemoval has marked name.
+// Removal checks the providers first. Forced restore only needs this check.
+func (r *AgentReferences) CheckRemoval(ctx context.Context, name string) error {
+	owner, err := r.FirstOwner(ctx, name)
+	if err != nil {
+		return err
+	}
+	if owner != "" {
+		return fmt.Errorf("agent %s is referenced by module %s", name, owner)
+	}
+	return nil
 }
 
 // FirstOwner returns the first module holding name, or "" if there is none.

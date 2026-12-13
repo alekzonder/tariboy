@@ -128,3 +128,62 @@ func TestRegistrationBounds(t *testing.T) {
 		t.Errorf("replacement lost rows: %d %v", n, err)
 	}
 }
+
+func TestTasksRemovalRetiredAddressWrites(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"POST", "DELETE"} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			st := storetest.Open(t)
+			reg := plugins.NewTokenRegistry(nil)
+			token, err := reg.Mint(moduleapitest.TasksIdentity())
+			if err != nil {
+				t.Fatal(err)
+			}
+			api := moduleapi.New(moduleapi.Config{Tokens: reg, Addresses: mail.New(st, time.Now, nil)})
+			path := modproto.APIPrefix + "mail/addresses"
+			if method == "DELETE" {
+				path += "/queue:NEW"
+			}
+			r := httptest.NewRequest(method, path, strings.NewReader(`{"address":"queue:OLD"}`))
+			r.Header.Set("Authorization", "Bearer "+token)
+			conn, err := st.DB.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			waits := st.DB.Stats().WaitCount
+			done := make(chan int, 1)
+			go func() { w := httptest.NewRecorder(); api.ServeHTTP(w, r); done <- w.Code }()
+			if !testutil.WaitFor(5*time.Second, func() bool { return st.DB.Stats().WaitCount > waits }) {
+				t.Fatal("request did not wait for writer")
+			}
+			reg.Revoke(token)
+			if _, err := reg.Mint(moduleapitest.TasksIdentity()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.ExecContext(t.Context(), `DELETE FROM mail_addresses WHERE module='tasks';
+   DELETE FROM mail_address_cursors WHERE module='tasks';
+   INSERT INTO mail_addresses VALUES ('queue:NEW','tasks','now');
+   INSERT INTO mail_address_cursors VALUES ('tasks',42)`); err != nil {
+				t.Fatal(err)
+			}
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case code := <-done:
+				if code != 401 {
+					t.Errorf("retired request = %d, want 401", code)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("blocked")
+			}
+			var addr string
+			var cursor int
+			if err := st.DB.QueryRow(`SELECT group_concat(address),delivered_seq FROM mail_addresses JOIN mail_address_cursors USING(module) WHERE module='tasks'`).Scan(&addr, &cursor); err != nil || addr != "queue:NEW" || cursor != 42 {
+				t.Fatalf("new registration changed: %q, %d, %v", addr, cursor, err)
+			}
+		})
+	}
+}

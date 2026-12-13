@@ -132,7 +132,7 @@ type ManagerConfig struct {
 	// and the letters are counted as they are.
 	TidyMail func(ctx context.Context, agent string) (bool, error)
 	// RemoveCheck asks the modules whether an agent may be removed or purged
-	// (plugins.Host.CheckAgentRemoval): it is called after the agent is read
+	// (plugins.Host.CheckGuardedAgentRemoval): it is called after the agent is read
 	// and before its runtime is touched, for the remove and purge modes
 	// only. A refusal (Allow false) rejects the removal with its message; an
 	// error (a module is unavailable) rejects it unchanged. Nil skips the
@@ -1519,13 +1519,7 @@ func (m *Manager) checkRemoval(ctx context.Context, name string, mode store.Remo
 		}
 	}
 	if m.cfg.References != nil {
-		owner, err := m.cfg.References.FirstOwner(ctx, name)
-		if err != nil {
-			return err
-		}
-		if owner != "" {
-			return fmt.Errorf("agent %s is referenced by module %s", name, owner)
-		}
+		return m.cfg.References.CheckRemoval(ctx, name)
 	}
 	return nil
 }

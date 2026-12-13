@@ -79,7 +79,10 @@ func (f *fakeAddresses) SetAddressesGuarded(module string, addresses []string, a
 	return len(f.held), nil
 }
 
-func (f *fakeAddresses) AddAddress(module, address string) error {
+func (f *fakeAddresses) AddAddressGuarded(module, address string, admit func() error) error {
+	if err := admit(); err != nil {
+		return err
+	}
 	f.record("add " + module + " " + address)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -87,7 +90,10 @@ func (f *fakeAddresses) AddAddress(module, address string) error {
 	return nil
 }
 
-func (f *fakeAddresses) RemoveAddress(module, address string) error {
+func (f *fakeAddresses) RemoveAddressGuarded(module, address string, admit func() error) error {
+	if err := admit(); err != nil {
+		return err
+	}
 	f.record("remove " + module + " " + address)
 	f.mu.Lock()
 	defer f.mu.Unlock()
