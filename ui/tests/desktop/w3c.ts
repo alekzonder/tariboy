@@ -64,7 +64,7 @@ export class W3CClient {
     await this.sessionRequest("POST", "/window", { handle });
   }
 
-  async findElement(using: "css selector", value: string): Promise<W3CElement> {
+  async findElement(using: "css selector" | "xpath", value: string): Promise<W3CElement> {
     const response = await this.sessionRequest<W3CElement>("POST", "/element", { using, value });
     return response.value as W3CElement;
   }

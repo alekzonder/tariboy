@@ -13,7 +13,8 @@ const daemonBin = path.join(testRoot, process.platform === "win32" ? "tariboyd.e
 mkdirSync(baseDir);
 mkdirSync(runtimeDir);
 
-const build = spawnSync("go", ["build", "-trimpath", "-o", daemonBin, "./cmd/tariboyd"], {
+const commands = ["./cmd/tariboyd", "./cmd/tariboy-tasks", "./cmd/tariboy-module-tasks"];
+const build = spawnSync("go", ["build", "-trimpath", "-o", testRoot, ...commands], {
   cwd: repoDir,
   stdio: "inherit",
 });
@@ -89,30 +90,36 @@ daemon.on("exit", (code, signal) => {
   resolveDaemonExit();
 });
 
-for (let attempt = 0; attempt < 100; attempt += 1) {
+async function read(path, signal) {
+  try {
+    const response = await fetch(baseURL + path, { signal });
+    if (response.ok) return await response.json();
+  } catch {
+    // The listener may not have started yet.
+  }
+}
+
+const deadline = AbortSignal.timeout(10_000);
+while (!deadline.aborted) {
   if (daemon.exitCode !== null || daemon.signalCode !== null) {
     throw new Error("isolated Tasks E2E daemon exited before becoming ready");
   }
-  let response;
-  try {
-    response = await fetch(`${baseURL}/api/daemon/status`);
-  } catch {
-    // The daemon is still starting.
-  }
-  if (response?.ok) {
-    const envelope = await response.json();
-    if (envelope?.result?.base_dir !== baseDir) {
+  const status = await read("/api/daemon/status", deadline);
+  if (status) {
+    if (status.result?.base_dir !== baseDir) {
       shutdown();
+      await daemonExit;
       throw new Error(`refusing daemon at ${baseURL}: it does not own the isolated test state`);
     }
-    console.log(`isolated Tasks E2E daemon ready at ${baseURL}`);
-    break;
-  }
-  if (attempt === 99) {
-    shutdown();
-    throw new Error(`isolated Tasks E2E daemon did not start at ${baseURL}`);
+    if ((await read("/api/tasks?limit=1", deadline))?.ok) break;
   }
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
+if (deadline.aborted) {
+  shutdown();
+  await daemonExit;
+  throw new Error(`isolated Tasks E2E daemon did not serve Tasks at ${baseURL}`);
+}
+console.log(`isolated Tasks E2E daemon ready at ${baseURL}`);
 await daemonExit;

@@ -1,4 +1,4 @@
-import { expect, test, waitForMainWindow } from "./fixture";
+import { expect, test, waitForTasks } from "./fixture";
 import type { W3CClient, W3CElement } from "./w3c";
 
 async function drag(desktop: W3CClient, source: W3CElement, target: W3CElement): Promise<void> {
@@ -24,7 +24,7 @@ async function drag(desktop: W3CClient, source: W3CElement, target: W3CElement):
 test("orders, edits, and reorders task priorities in the production Desktop", async ({
   desktop,
 }) => {
-  await waitForMainWindow(desktop);
+  await waitForTasks(desktop);
 
   await desktop.execute(`
     window.__taskPrioritySetup = "running";
@@ -57,7 +57,12 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
     })
     .toBe("ready");
 
-  await desktop.execute(`window.location.hash = "#/servers/local/tasks"; return true;`);
+  const { critical, criticalSecond, low } = await desktop.execute<{
+    critical: string;
+    criticalSecond: string;
+    low: string;
+  }>("return window.__taskPriorityKeys");
+  await desktop.execute(`window.location.hash = "#/tasks"; return true;`);
   await expect
     .poll(() => desktop.execute<string>("return document.body?.innerText || '';"))
     .toContain("Critical first");
@@ -68,7 +73,7 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
       .map((row) => row.getAttribute("data-testid"));
   `),
     )
-    .toEqual(["task-row-PRI-1", "task-row-PRI-2", "task-row-PRI-3"]);
+    .toEqual([critical, criticalSecond, low].map((key) => `task-row-${key}`));
   await expect
     .poll(() =>
       desktop.execute<string[]>(`
@@ -79,7 +84,7 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
     .toEqual(["P0 Critical", "P0 Critical", "P3 Low"]);
 
   await desktop.elementClick(
-    await desktop.findElement("css selector", '[data-testid="task-row-PRI-3"] .task-row-main'),
+    await desktop.findElement("css selector", `[data-testid="task-row-${low}"] .task-row-main`),
   );
   await expect
     .poll(() =>
@@ -100,21 +105,30 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
   await desktop.elementClick(
     await desktop.findElement(
       "xpath",
-      "//aside[contains(@class,'task-detail-panel')]//button[normalize-space(.)='Save task']",
+      "//*[contains(@class,'task-detail-panel')]//button[normalize-space(.)='Save task']",
     ),
   );
   await expect
     .poll(() =>
       desktop.execute<string>(`
-    return document.querySelector('[data-testid="task-row-PRI-3"] .task-priority')?.getAttribute("aria-label") || "";
+    return document.querySelector('[data-testid="task-row-${low}"] .task-priority')?.getAttribute("aria-label") || "";
   `),
     )
     .toBe("P0 Critical");
 
-  const secondGrip = await desktop.findElement("css selector", '[aria-label="Move PRI-2"]');
+  await desktop.elementClick(
+    await desktop.findElement("css selector", '[aria-label="Close task detail"]'),
+  );
+  await expect
+    .poll(() => desktop.execute<boolean>("return !document.querySelector('.task-detail-panel')"))
+    .toBe(true);
+  const secondGrip = await desktop.findElement(
+    "css selector",
+    `[aria-label="Move ${criticalSecond}"]`,
+  );
   const beforeFirst = await desktop.findElement(
     "css selector",
-    '[data-testid="drop-before-PRI-1"]',
+    `[data-testid="drop-before-${critical}"]`,
   );
   await drag(desktop, secondGrip, beforeFirst);
   await expect
@@ -127,8 +141,8 @@ test("orders, edits, and reorders task priorities in the production Desktop", as
       .then((response) => response.json())
       .then((envelope) => {
         const tasks = envelope.result.tasks;
-        const first = tasks.find((task) => task.key === "PRI-1");
-        const second = tasks.find((task) => task.key === "PRI-2");
+        const first = tasks.find((task) => task.key === window.__taskPriorityKeys.critical);
+        const second = tasks.find((task) => task.key === window.__taskPriorityKeys.criticalSecond);
         window.__taskPriorityOrder = second.position < first.position;
       })
       .finally(() => { window.__taskPriorityOrderPending = false; });
