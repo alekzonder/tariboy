@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"database/sql"
 	"regexp"
 	"slices"
 	"strings"
@@ -109,6 +110,13 @@ func (match Match) where() (string, []any, error) {
 // answered_at and close_note and nothing else, so a repeated call closes
 // nothing more.
 func (m *Mail) CloseMatching(match Match, note string) (int, error) {
+	return m.CloseMatchingGuarded(match, note, nil)
+}
+
+// CloseMatchingGuarded checks guard on the writer before updating even if no
+// letters match. False means an obsolete close, with no change. A nil guard
+// keeps CloseMatching's single statement without an explicit transaction.
+func (m *Mail) CloseMatchingGuarded(match Match, note string, guard func(*sql.Tx) (bool, error)) (int, error) {
 	if note == "" {
 		return 0, errInvalid("note is required")
 	}
@@ -117,13 +125,34 @@ func (m *Mail) CloseMatching(match Match, note string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	res, err := m.db.Exec(`UPDATE mail SET answered_at = ?, close_note = ? WHERE `+where,
+	exec := m.db.Exec
+	var tx *sql.Tx
+	if guard != nil {
+		tx, err = m.db.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
+		if ok, err := guard(tx); err != nil || !ok {
+			return 0, err
+		}
+		exec = tx.Exec
+	}
+	res, err := exec(`UPDATE mail SET answered_at = ?, close_note = ? WHERE `+where,
 		append([]any{formatNow(m.now()), note}, args...)...)
 	if err != nil {
 		return 0, err
 	}
 	n, err := res.RowsAffected()
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+	}
+	return int(n), nil
 }
 
 // ListMatching returns the letters match selects, oldest first unless

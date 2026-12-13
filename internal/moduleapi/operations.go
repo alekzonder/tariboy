@@ -76,24 +76,34 @@ func readBoundedJSON(w http.ResponseWriter, r *http.Request) []byte {
 }
 
 func readJSONLimit(w http.ResponseWriter, r *http.Request, limit int64) []byte {
-	var data []byte
-	var err error
-	if r.Body != nil && r.ContentLength <= limit {
-		data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	}
+	data, err := readRequestBody(w, r, limit)
 	ctrl := http.NewResponseController(w)
 	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
-	var tooLarge *http.MaxBytesError
-	switch {
-	case r.ContentLength > limit || errors.As(err, &tooLarge):
-		api.WriteErr(w, http.StatusRequestEntityTooLarge, "too_large", "request body exceeds the size limit")
-		return nil
-	case err != nil || !utf8.Valid(data) || !json.Valid(data):
-		api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
+	if err != nil || !utf8.Valid(data) || !json.Valid(data) {
+		writeBodyError(w, err)
 		return nil
 	}
 	_ = ctrl.SetReadDeadline(time.Time{})
 	return data
+}
+
+func readRequestBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	if r.ContentLength > limit {
+		return nil, &http.MaxBytesError{Limit: limit}
+	}
+	if r.Body == nil {
+		return nil, nil
+	}
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+}
+
+func writeBodyError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		api.WriteErr(w, http.StatusRequestEntityTooLarge, "too_large", "request body exceeds the size limit")
+		return
+	}
+	api.WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
 }
 
 // Retain the fields to distinguish absent, null and zero values.
@@ -102,33 +112,10 @@ func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.R
 	if data == nil {
 		return nil
 	}
-	fields := operationFields(data, keys...)
+	fields := modproto.ExactJSONFields(data, keys...)
 	if fields == nil || json.Unmarshal(data, dst) != nil {
 		bad(w)
 		return nil
-	}
-	return fields
-}
-
-// Struct decoding folds key case and merges repeated objects. Check exact
-// names and presence at each object level of the already valid JSON.
-func operationFields(data []byte, keys ...string) map[string]json.RawMessage {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil
-	}
-	fields := make(map[string]json.RawMessage)
-	for dec.More() {
-		tok, err := dec.Token()
-		key, ok := tok.(string)
-		if err != nil || !ok || !slices.Contains(keys, key) || fields[key] != nil {
-			return nil
-		}
-		var value json.RawMessage
-		if dec.Decode(&value) != nil || string(value) == "null" {
-			return nil
-		}
-		fields[key] = value
 	}
 	return fields
 }
@@ -301,14 +288,14 @@ func validFinish(req modproto.OperationFinishRequest, fields map[string]json.Raw
 		return false
 	}
 	if f := req.Failure; f != nil {
-		return operationFields(fields["failure"], "code", "message") != nil &&
+		return modproto.ExactJSONFields(fields["failure"], "code", "message") != nil &&
 			strings.TrimSpace(f.Code) != "" && strings.TrimSpace(f.Message) != ""
 	}
 	v := req.WorkflowResult
 	if v == nil || strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Version) == "" || strings.TrimSpace(v.Digest) == "" || v.Tags == nil {
 		return false
 	}
-	result := operationFields(fields["workflow_result"], "name", "version", "digest", "tags", "created")
+	result := modproto.ExactJSONFields(fields["workflow_result"], "name", "version", "digest", "tags", "created")
 	// encoding/json accepts null into []string elements as empty strings.
 	var tags []*string
 	return result["created"] != nil && json.Unmarshal(result["tags"], &tags) == nil && !slices.Contains(tags, nil)

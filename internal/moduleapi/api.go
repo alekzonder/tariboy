@@ -57,6 +57,8 @@ type EventReader interface {
 type Config struct {
 	Tokens *plugins.TokenRegistry
 	Mail   Sender
+	// Removing reads the host's destructive-operation marker under the mail writer.
+	Removing func(name string) bool
 	// Addresses serves the mail/addresses and mail/position routes; the
 	// daemon fills it with the mail service, as Mail.
 	Addresses       Addresses
@@ -331,4 +333,26 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission st
 
 func unavailable(w http.ResponseWriter, what string) {
 	api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", what+" is not available")
+}
+
+// liveIdentity rechecks the token after a request has waited for the writer.
+func (a *API) liveIdentity(r *http.Request, id plugins.Identity) (plugins.Identity, error) {
+	// Resolve releases its lock before returning. Compare the original
+	// lifetime even if a later registration has reused the token string.
+	current, ok := a.cfg.Tokens.Resolve(token(r))
+	if !ok || current.Lifetime() != id.Lifetime() {
+		return plugins.Identity{}, api.UserError{Status: http.StatusUnauthorized, Code: "unauthorized", Msg: "invalid module token"}
+	}
+	return current, nil
+}
+
+func (a *API) stopping(r *http.Request) bool {
+	select {
+	case <-a.operationsStopped:
+	case <-a.cfg.DaemonDone:
+	case <-r.Context().Done():
+	default:
+		return false
+	}
+	return true
 }

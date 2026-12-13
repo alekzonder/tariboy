@@ -116,6 +116,8 @@ type ServiceRoute struct {
 
 // MailSendRequest is the body of POST mail/send.
 type MailSendRequest struct {
+	// IfGoal restricts the send to the captured agent and Goal configuration.
+	IfGoal *GoalMailCondition `json:"if_goal,omitempty"`
 	// From is the sender, plugin:<name> or one of mail.senders.
 	From string `json:"from"`
 	// To is the recipient.
@@ -179,6 +181,8 @@ type MailSendResponse struct {
 // MailCloseRequest is the body of POST mail/close. It closes the open letters
 // of the module's kinds that every set field selects; IDs or Kinds is required.
 type MailCloseRequest struct {
+	// IfRecipient restricts the close to the lifetime of the source event.
+	IfRecipient *RecipientCondition `json:"if_recipient,omitempty"`
 	// IDs are letter ids.
 	IDs []string `json:"ids,omitempty"`
 	// Kinds are letter kinds, each one of the module's mail.kinds; empty

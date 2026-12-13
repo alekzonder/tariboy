@@ -29,14 +29,14 @@ func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id plugins.Ident
 		return
 	}
 	var body modproto.MailCloseRequest
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
+	if !decodeMailBody(w, r, &body) {
 		return
 	}
 	match, ok := closeMatch(w, id, body)
 	if !ok {
 		return
 	}
-	n, err := a.cfg.Mail.CloseMatching(match, body.Note)
+	n, err := a.closeLetters(r, id, body.IfRecipient, match, body.Note)
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" mail close", err)
 		return

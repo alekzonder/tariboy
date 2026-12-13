@@ -428,6 +428,22 @@
         ],
         "type": "object"
       },
+      "GoalMailCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "goal_config_revision": {
+            "type": "integer"
+          },
+          "incarnation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incarnation",
+          "goal_config_revision"
+        ],
+        "type": "object"
+      },
       "GroupView": {
         "additionalProperties": false,
         "properties": {
@@ -774,6 +790,9 @@
             },
             "type": "array"
           },
+          "if_recipient": {
+            "$ref": "#/components/schemas/RecipientCondition"
+          },
           "kinds": {
             "items": {
               "type": "string"
@@ -842,6 +861,9 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "if_goal": {
+            "$ref": "#/components/schemas/GoalMailCondition"
           },
           "instant": {
             "type": "boolean"
@@ -1022,6 +1044,18 @@
         },
         "required": [
           "operation"
+        ],
+        "type": "object"
+      },
+      "RecipientCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "source_seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_seq"
         ],
         "type": "object"
       },
