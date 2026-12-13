@@ -49,6 +49,119 @@ func eventStore(t *testing.T) (*Store, *store.Store, *int) {
 	return s, st, calls
 }
 
+type storedIdentity struct {
+	id    string
+	after int64
+}
+
+func readIdentity(t *testing.T, st *store.Store, name string) storedIdentity {
+	t.Helper()
+	var got storedIdentity
+	if err := st.DB.QueryRow(`SELECT incarnation, event_after FROM agent_identities WHERE name=?`, name).Scan(&got.id, &got.after); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func assertNoIdentity(t *testing.T, st *store.Store, name string) {
+	t.Helper()
+	var n int
+	if err := st.DB.QueryRow(`SELECT count(*) FROM agent_identities WHERE name=?`, name).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%s identity rows = %d, %v", name, n, err)
+	}
+}
+
+func TestIncarnationChangesWhenEveryAgentColumnRepeats(t *testing.T) {
+	t.Parallel()
+	s, st, _ := eventStore(t)
+	create := func() {
+		t.Helper()
+		if err := s.Create(Agent{Name: "alice", ImageRef: "i:latest"}); err != nil {
+			t.Fatal(err)
+		}
+		// SQLite, not the event clock, supplies created_at.
+		if _, err := st.DB.Exec(`UPDATE agents SET created_at=?, goal_config_revision=7 WHERE name='alice'`, store.FormatTime(s.now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	create()
+	if _, err := st.DB.Exec(`CREATE TEMP TABLE original AS SELECT rowid AS original_rowid, * FROM agents`); err != nil {
+		t.Fatal(err)
+	}
+	first := readIdentity(t, st, "alice")
+	if err := s.Remove("alice"); err != nil {
+		t.Fatal(err)
+	}
+	create()
+	var changed int
+	if err := st.DB.QueryRow(`SELECT count(*) FROM (SELECT * FROM original EXCEPT SELECT rowid,* FROM agents)`).Scan(&changed); err != nil || changed != 0 {
+		t.Fatalf("rowid or agent columns differ: %d, %v", changed, err)
+	}
+	next := readIdentity(t, st, "alice")
+	if first.id == next.id || first.after != 0 || next.after != 2 {
+		t.Fatalf("identity before and after recreation: %+v, %+v", first, next)
+	}
+}
+
+func TestIncarnationBoundaryAfterEventRetention(t *testing.T) {
+	t.Parallel()
+	s, st, _ := eventStore(t)
+	for _, name := range []string{"alice", "bob"} {
+		if err := s.Create(Agent{Name: name, ImageRef: "i:latest"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := readIdentity(t, st, "alice")
+	if got := readIdentity(t, st, "bob"); got.after != 1 {
+		t.Fatalf("bob identity = %+v, want after alice's event 1", got)
+	}
+	// As in a forced restore, deleting the row emits no removal event.
+	if _, err := st.DB.Exec(`DELETE FROM module_events; VACUUM; DELETE FROM agents WHERE name='alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(Agent{Name: "alice", ImageRef: "i:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	next := readIdentity(t, st, "alice")
+	if next.id == first.id || next.after != 2 {
+		t.Fatalf("identity = %+v, want new id after bob's event 2", next)
+	}
+	var seq int64
+	if err := st.DB.QueryRow(`SELECT seq FROM module_events WHERE agent='alice' AND type='agent.created'`).Scan(&seq); err != nil || seq != 3 {
+		t.Fatalf("new agent.created seq = %d, %v, want 3", seq, err)
+	}
+}
+
+func TestIncarnationSurvivesUpdatesAndReprovision(t *testing.T) {
+	t.Parallel()
+	s, st, _ := eventStore(t)
+	if err := s.Create(Agent{Name: "alice", ImageRef: "i:latest", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := readIdentity(t, st, "alice")
+	a, err := s.Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Model = "new-model"
+	for _, enabled := range []bool{true, false, true} {
+		a.Enabled, a.GoalEnabled = enabled, enabled
+		if err := s.Update(a); err != nil {
+			t.Fatal(err)
+		}
+		if got := readIdentity(t, st, a.Name); got != want {
+			t.Fatalf("after update enabled=%t identity=%+v, want %+v", enabled, got, want)
+		}
+	}
+	// Reprovision commits the image swap through SetImageIdentity.
+	if err := s.SetImageIdentity(a.Name, "new:latest", "digest"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readIdentity(t, st, a.Name); got != want {
+		t.Fatalf("after image swap identity=%+v, want %+v", got, want)
+	}
+}
+
 func TestCreateWritesEventAndNotifies(t *testing.T) {
 	t.Parallel()
 	s, st, calls := eventStore(t)
@@ -77,6 +190,7 @@ func TestCreateRollsBackWhenEventInsertFails(t *testing.T) {
 	if ok, _ := s.Exists("alice"); ok {
 		t.Fatal("the agent row survived a failed event insert")
 	}
+	assertNoIdentity(t, st, "alice")
 	if *calls != 0 {
 		t.Fatalf("hook called %d times for a failed create", *calls)
 	}
@@ -105,6 +219,7 @@ func TestRemoveModesWriteAgentRemoved(t *testing.T) {
 			if err := s.Create(Agent{Name: "bob", ImageRef: "i:latest", Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
+			before := readIdentity(t, st, "bob")
 			var err error
 			switch mode {
 			case "remove":
@@ -140,6 +255,11 @@ func TestRemoveModesWriteAgentRemoved(t *testing.T) {
 			}
 			if mode != "keep" && !errors.Is(getErr, ErrNotFound) {
 				t.Fatalf("Get after %s = %v, want ErrNotFound", mode, getErr)
+			}
+			if mode != "keep" {
+				assertNoIdentity(t, st, "bob")
+			} else if got := readIdentity(t, st, "bob"); got != before {
+				t.Fatalf("keep changed identity from %+v to %+v", before, got)
 			}
 		})
 	}

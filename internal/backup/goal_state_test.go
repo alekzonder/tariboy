@@ -4,10 +4,18 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/migrate"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
@@ -52,16 +60,44 @@ func TestGoalStateArchiveRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta := readMeta(t, built.Bytes())
+	if meta.Manifest.FormatVersion != 1 || meta.Modules != nil {
+		t.Fatalf("unexpected archive manifest or modules: %+v, %v", meta.Manifest, meta.Modules)
+	}
+	if _, ok := meta.Tables["agent_identities"]; ok {
+		t.Fatal("local identity table was exported")
+	}
+	for _, column := range []string{"incarnation", "event_after"} {
+		if _, ok := meta.Tables["agents"][0][column]; ok {
+			t.Fatalf("agents row exported %s", column)
+		}
+	}
+	if !slices.ContainsFunc(store.AgentTables, func(at store.AgentTable) bool {
+		return at.Name == "task_agent_goals" && at.BackupOrder == 5
+	}) {
+		t.Fatal("task_agent_goals must retain backup order 5")
+	}
 	rows := meta.Tables["task_agent_goals"]
 	if len(rows) != 1 || rows[0]["current_task_key"] != "TASK-owned" || rows[0]["last_delivery_at"] != ownedGoalDelivery {
 		t.Fatalf("archived Goal state = %+v", rows)
 	}
 
 	dst := storetestOpenForGoal(t)
-	if _, err := Restore(bytes.NewReader(built.Bytes()), dst, filepath.Join(t.TempDir(), "agents"), RestoreOptions{NewName: "clone"}); err != nil {
-		t.Fatal(err)
+	seen := map[string]bool{readLocalIdentity(t, src, "bot").id: true}
+	dir := t.TempDir()
+	for i, other := range []string{"a", "b", "c"} {
+		if err := agent.NewStore(dst).Create(agent.Agent{Name: other, ImageRef: "i:1"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Restore(bytes.NewReader(built.Bytes()), dst, dir, RestoreOptions{NewName: "clone", Force: i > 0}); err != nil {
+			t.Fatal(err)
+		}
+		got := readLocalIdentity(t, dst, "clone")
+		if seen[got.id] || got.after != int64(i+1) {
+			t.Fatalf("restore %d identity = %+v, want fresh local id after event %d", i, got, i+1)
+		}
+		seen[got.id] = true
+		assertGoalStateRow(t, dst, "clone", "TASK-owned", ownedGoalDelivery)
 	}
-	assertGoalStateRow(t, dst, "clone", "TASK-owned", ownedGoalDelivery)
 }
 
 // TestOldArchiveGoalStateLazySeedAndExistingRowWins covers an archive written
@@ -117,4 +153,147 @@ func TestOldArchiveGoalStateLazySeedAndExistingRowWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertGoalStateRow(t, dst, "clone", "", "")
+}
+
+type localIdentity struct {
+	id    string
+	after int64
+}
+
+func readLocalIdentity(t *testing.T, s *store.Store, name string) localIdentity {
+	t.Helper()
+	var got localIdentity
+	if err := s.DB.QueryRow(`SELECT incarnation,event_after FROM agent_identities WHERE name=?`, name).Scan(&got.id, &got.after); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// Open a fresh pre-0091 database. Running an older program on a database
+// already upgraded would still see the newer applied migration count.
+func beforeIdentities(t *testing.T) *store.Store {
+	t.Helper()
+	old := fstest.MapFS{}
+	files, err := os.ReadDir("../store/migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file.Name() >= "0091_agent_identities.sql" || !strings.HasSuffix(file.Name(), ".sql") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join("../store/migrations", file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[file.Name()] = &fstest.MapFile{Data: data}
+	}
+	db, err := sql.Open("sqlite", ":memory:?_pragma=foreign_keys(ON)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.Close() })
+	// The empty fixture has no agent timestamps to convert.
+	if err := migrate.Run(db, old, ".", map[string]migrate.Step{"canonical_timestamps": func(*sql.Tx) error { return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	return &store.Store{DB: db}
+}
+
+func TestIncarnationArchiveSchemaCompatibility(t *testing.T) {
+	t.Parallel()
+	old := beforeIdentities(t)
+	current, dir := seed(t)
+	var arc bytes.Buffer
+	man, err := Build(&arc, current, dir, "bot", Options{}, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(bytes.NewReader(arc.Bytes()), old, t.TempDir(), RestoreOptions{}); err == nil || !strings.Contains(err.Error(), "is newer than daemon") {
+		t.Fatalf("restore new archive on old database: %v", err)
+	}
+	if _, err := old.DB.Exec(`INSERT INTO agents(name,image_ref) VALUES ('old','i:1');
+		INSERT INTO task_agent_goals(agent,current_task_key) VALUES ('old','TASK-old')`); err != nil {
+		t.Fatal(err)
+	}
+	arc.Reset()
+	prior, err := Build(&arc, old, t.TempDir(), "old", Options{}, clk)
+	if err != nil || prior.SchemaVersion >= man.SchemaVersion || prior.FormatVersion != man.FormatVersion {
+		t.Fatalf("old manifest = %+v, %v, new = %+v", prior, err, man)
+	}
+	if _, err := Restore(bytes.NewReader(arc.Bytes()), current, dir, RestoreOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLocalIdentity(t, current, "old"); got.after != 1 || got.id == "" {
+		t.Fatalf("old archive identity = %+v", got)
+	}
+	assertGoalStateRow(t, current, "old", "TASK-old", "")
+}
+
+func TestIncarnationRestoreRollback(t *testing.T) {
+	t.Parallel()
+	s, dir := seed(t)
+	meta, _ := builtMeta(t, s, dir)
+	before := readLocalIdentity(t, s, "bot")
+	if _, err := s.DB.Exec(`INSERT INTO task_agent_goals(agent,current_task_key) VALUES ('bot','TASK-live')`); err != nil {
+		t.Fatal(err)
+	}
+	reject := func(want string) {
+		t.Helper()
+		_, err := Restore(bytes.NewReader(archiveWith(t, meta, nil)), s, dir, RestoreOptions{Force: true})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("restore error = %v, want %q", err, want)
+		}
+		if got := readLocalIdentity(t, s, "bot"); got != before {
+			t.Fatalf("rollback changed identity from %+v to %+v", before, got)
+		}
+		assertGoalStateRow(t, s, "bot", "TASK-live", "")
+	}
+	for _, col := range []string{"incarnation", "event_after"} {
+		meta.Tables["agents"][0][col] = "forged"
+		reject(`archive column "` + col + `" is not in table agents`)
+		delete(meta.Tables["agents"][0], col)
+	}
+	// Schedules follow the agent insert and its trigger.
+	meta.Tables["schedules"][0]["invalid"] = true
+	reject(`archive column "invalid" is not in table schedules`)
+	delete(meta.Tables["schedules"][0], "invalid")
+	if _, err := s.DB.Exec(`
+		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('OPS','Ops','t','t');
+		INSERT INTO task_agent_pools(id,queue_prefix,name,created_at,updated_at) VALUES (1,'OPS','workers','t','t');
+		INSERT INTO task_agent_pool_members(pool_id,agent,position) VALUES (1,'bot',0)`); err != nil {
+		t.Fatal(err)
+	}
+	reject("FOREIGN KEY")
+}
+
+func TestIncarnationRestoreCommittedBeforeFilesAndModules(t *testing.T) {
+	t.Parallel()
+	s, dir := seed(t)
+	meta, _ := builtMeta(t, s, dir)
+	const fake = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	meta.Tables["agent_identities"] = []map[string]any{{"name": "bot", "incarnation": fake, "event_after": 999}}
+	meta.Modules = map[string]json.RawMessage{"tasks": json.RawMessage(`{"incarnation":"` + fake + `","event_after":999}`)}
+	arc := archiveWith(t, meta, nil)
+	bad := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(bad, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("import failed")
+	mods := &fakeModules{available: map[string]bool{"tasks": true}, importErr: map[string]error{"tasks": failure}}
+	for _, target := range []string{bad, dir} {
+		before := readLocalIdentity(t, s, "bot")
+		_, err := Restore(bytes.NewReader(arc), s, target, RestoreOptions{Force: true, Modules: mods})
+		var pathErr *os.PathError
+		if target == bad && !errors.As(err, &pathErr) {
+			t.Fatalf("expected unpack error, got %v", err)
+		}
+		if target == dir && !errors.Is(err, failure) {
+			t.Fatalf("expected import error, got %v", err)
+		}
+		if got := readLocalIdentity(t, s, "bot"); got.id == before.id || got.id == fake || got.after != 1 {
+			t.Fatalf("identity after %v = %+v, previous %+v", err, got, before)
+		}
+	}
 }

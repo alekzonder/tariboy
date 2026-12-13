@@ -1,13 +1,17 @@
 package store
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 )
 
+// Internal metadata cascades with the agent but is never reported or archived.
+var internalCascades = map[string]string{"agent_identities": "agents"}
+
 // TestRemovalReportNamesEveryAgentTable proves each removal mode names every
-// registry table and every table that cascades from one exactly once, either
+// registry table and every public cascade exactly once, either
 // as deleted or as kept. A Legacy table is the module's to name (see
 // TestRemovalReportLeavesLegacyTablesToTheirModule).
 func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
@@ -15,6 +19,12 @@ func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 	for _, mode := range []RemoveMode{RemoveModeRemove, RemoveModeKeep, RemoveModePurge} {
 		deleted, kept := RemovalReport(mode, nil)
 		all := append(slices.Clone(deleted), kept...)
+		for _, item := range all {
+			name, _, _ := strings.Cut(item, " ")
+			if _, internal := internalCascades[name]; internal {
+				t.Errorf("%s: report names internal table %s: %v / %v", mode, name, deleted, kept)
+			}
+		}
 		for _, at := range AgentTables {
 			if legacyReportTable(at.Name) {
 				continue
@@ -134,14 +144,26 @@ func TestRemovalReportAppendsModuleData(t *testing.T) {
 	}
 }
 
-// TestCascadeParentMatchesSchema keeps CascadeParent in step with the
-// ON DELETE CASCADE foreign keys to registry tables.
+// TestCascadeParentMatchesSchema accounts for all ON DELETE CASCADE
+// foreign keys to registry tables, both public and internal.
 func TestCascadeParentMatchesSchema(t *testing.T) {
 	t.Parallel()
 	s := open(t)
 	registered := map[string]bool{}
 	for _, at := range AgentTables {
 		registered[at.Name] = true
+	}
+	want := maps.Clone(CascadeParent)
+	for child, parent := range internalCascades {
+		if _, public := CascadeParent[child]; public || registered[child] {
+			t.Errorf("internal cascade %s is also public", child)
+		}
+		for module, tables := range LegacyModuleTables {
+			if slices.Contains(tables, child) {
+				t.Errorf("internal cascade %s is a legacy table of %s", child, module)
+			}
+		}
+		want[child] = parent
 	}
 	rows, err := s.DB.Query(`SELECT m.name, f."table" FROM sqlite_master m, pragma_foreign_key_list(m.name) f
 		WHERE m.type = 'table' AND f.on_delete = 'CASCADE'`)
@@ -156,20 +178,16 @@ func TestCascadeParentMatchesSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		if registered[parent] {
+			if previous, duplicate := got[child]; duplicate {
+				t.Errorf("%s has multiple cascades from registry tables %s and %s", child, previous, parent)
+			}
 			got[child] = parent
 		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	for child, parent := range got {
-		if CascadeParent[child] != parent {
-			t.Errorf("table %s cascades from %s; CascadeParent says %q", child, parent, CascadeParent[child])
-		}
-	}
-	for child := range CascadeParent {
-		if got[child] == "" {
-			t.Errorf("CascadeParent lists %s, which cascades from no registry table", child)
-		}
+	if !maps.Equal(got, want) {
+		t.Errorf("registry cascades = %v, want %v", got, want)
 	}
 }
