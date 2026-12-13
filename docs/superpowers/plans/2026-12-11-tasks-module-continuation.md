@@ -277,13 +277,27 @@ Design and test each part against the preceding merge before moving on.
    Follow the [PR 7.5.3 plan](2026-12-13-tasks-module-pr753-import.md) and
    [design](../specs/2026-12-13-tasks-module-pr753-import-design.md) for the staged import,
    recovery and confirmation rehearsal.
-   Build and test a private schema, WAL writer,
-   read-only pool, snapshot and importer before activation. Import in
-   dependency order and preserve the compaction guard. Verify all 30
-   tables and 14 counters. Preserve keys, aliases, cursors, idempotency
-   records, triggers, outboxes and external files. Stage pages without
-   holding a transaction across calls. Restart a pass after compaction and
-   resume acknowledgements after a crash. Detect missing confirmed data.
+   The authenticated Unix rehearsal compared every column of 30 populated
+   tables after reopening, all 14 allocation counters and eight trigger
+   definitions. It covered an empty installation, deleted tails, a lost
+   server pass, compaction between pages and a lost acknowledgement after
+   commit. Two service starts preserved pending work and adopted both
+   recorder files. The grant belongs only to the isolated test server.
+   Deploy PR 7.5.3 as an ordinary daemon update. Tasks stays embedded and
+   continues to write `tariboyd.db`, including with `--modules=off`. For
+   rollback, stop the daemon and start PR 7.5.2 (#396) on the same base.
+   Neither direction needs a migration or restore.
+
+   Before PR 7.8, define how the host verifies that the two databases
+   belong to the same installation and transfer, including after restore.
+   Matching receipts alone cannot establish that. A reinstall clears the
+   removal marker, so the host must distinguish intentional deletion from
+   a lost private database before permitting a fresh start. Freeze all
+   legacy writes, including agent deletion, restore and cleanup, across
+   retries and restarts. A repair requires discarding the entire private
+   copy before any acknowledgement. Once a POST may have committed, resume
+   on that same frozen pair or restore a consistent pair. After ownership
+   moves, downgrade is unsupported.
 6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
    counts and pool restrictions. Cover forced restore and recreation under
    the same name while Tasks is disabled, missing or temporarily unavailable.
@@ -309,7 +323,10 @@ Design and test each part against the preceding merge before moving on.
    even when the module runs elsewhere. Keep CLI path conversion and Store
    leases intact.
    Make the authenticated core API available during import. Resolve first-run
-   customer adoption and preserve tools for existing iterations. A regression
+   customer adoption and preserve tools for existing iterations. Supply the
+   chosen login and the previous customer principal before starting Tasks.
+   Replay pending renames from the imported customer cursor before orphan
+   cleanup, notification delivery or the first Goal reconciliation. A regression
    test must cover an operator changing `customer_login` followed by retention
    pruning unrelated module events. A cursor expiry by itself must never
    transfer ownership of existing tasks to that new login. Gate new
@@ -345,6 +362,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.4.4 (measured) | 0 | 1 | 0 |
 | PR 7.5.1 (measured) | 0 | 1 | 0 |
 | PR 7.5.2 (measured) | 0 | 1 | 0 |
+| PR 7.5.3 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
@@ -371,7 +389,14 @@ correctly in PR 7, but unrelated behaviour changes stay out of these PRs.
 Examples of independent follow-ups are non-string `task_key` handling, event
 wakeup fan-out, drain latency and Goal-attribution races.
 
-Two earlier decisions need an explicit PR 7 review: permanently rejected close
-intents currently retry forever, and address delivery uses one cursor per
-module rather than per address. Decide their final module-database behaviour in
-the PR 7 design instead of changing them opportunistically in PR 5 or PR 6.
+PR 7.5.3 preserves close requests verbatim, including invalid JSON, retry
+times, attempt counts and permanent failures. Keep retrying indefinitely
+and let later requests proceed. Before activation, require an explicit
+close result. A reported `closed=0` succeeds. A missing or malformed reply
+must leave the request pending.
+
+Keep one core delivery cursor per module across all its addresses, ordered
+by letter sequence. Preserve `task_workflow_ingress_state` for compatibility
+without reseeding that cursor. Before activation, decide how long to retain
+the deduplication keys and test redelivery after task creation commits but
+the reply is lost, including across cleanup and an extended outage.
