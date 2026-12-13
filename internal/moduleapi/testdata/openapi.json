@@ -67,6 +67,104 @@
         ],
         "type": "object"
       },
+      "AIUsageByIterationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "include_fallback_versions": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string"
+          },
+          "task_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AIUsageByIterationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "fallback_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AIUsageByIterationRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "AIUsageByIterationRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "image_digest": {
+            "type": "string"
+          },
+          "image_ref": {
+            "type": "string"
+          },
+          "image_version": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "iteration": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "task_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "iteration",
+          "agent",
+          "task_key",
+          "started_at",
+          "input_tokens",
+          "output_tokens",
+          "cache_write_tokens",
+          "cache_read_tokens",
+          "cost_usd",
+          "image_ref",
+          "image_version",
+          "image_digest"
+        ],
+        "type": "object"
+      },
       "AIUsageByLabelResponse": {
         "additionalProperties": false,
         "properties": {
@@ -591,6 +689,64 @@
         "required": [
           "leases",
           "set"
+        ],
+        "type": "object"
+      },
+      "IterationImage": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "image_digest": {
+            "type": "string"
+          },
+          "image_ref": {
+            "type": "string"
+          },
+          "image_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "image_ref",
+          "image_version",
+          "image_digest"
+        ],
+        "type": "object"
+      },
+      "IterationImagesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "IterationImagesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/IterationImage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
         ],
         "type": "object"
       },
@@ -2140,6 +2296,89 @@
         "x-permission": "ai.limits"
       }
     },
+    "/api/module/v1/ai/usage/by-iteration": {
+      "post": {
+        "operationId": "ai.usage.by_iteration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIUsageByIterationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AIUsageByIterationResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read AI usage by iteration for a period or task keys",
+        "x-permission": "ai.usage"
+      }
+    },
     "/api/module/v1/ai/usage/by-label": {
       "get": {
         "operationId": "ai.usage.by_label",
@@ -2797,6 +3036,89 @@
         "x-permission": "iteration.focus"
       }
     },
+    "/api/module/v1/iterations/images": {
+      "post": {
+        "operationId": "iterations.images",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IterationImagesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/IterationImagesResponse"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read image snapshots of one or two iterations",
+        "x-permission": "iterations.images"
+      }
+    },
     "/api/module/v1/mail/addresses": {
       "post": {
         "operationId": "mail.addresses.add",
@@ -3410,6 +3732,107 @@
         ],
         "summary": "Send a letter as the module",
         "x-permission": "mail.send"
+      }
+    },
+    "/api/module/v1/modules/{module}/services/{service}": {
+      "post": {
+        "operationId": "modules.call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Call a shared module service using its request and result objects",
+        "x-permission": "modules.call:{module}"
       }
     },
     "/api/module/v1/operations": {

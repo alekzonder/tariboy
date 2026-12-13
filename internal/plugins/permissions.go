@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -42,11 +43,15 @@ func (id Identity) CanAuditRedelivery() bool {
 		id.Protocol == modproto.ProtocolV2 && slices.Contains(id.Permissions, modproto.PermAuditRedelivery)
 }
 
-// CanReferenceAgents requires host-issued provenance. A disk-backed
-// module can also be bundled and declare the same permission on restart.
+// TrustedModule requires host-issued provenance. A disk-backed module can
+// also be bundled and declare the same permissions on restart.
+func (id Identity) TrustedModule() bool {
+	return id.trusted && id.Bundled && id.Protocol == modproto.ProtocolV2
+}
+
+// CanReferenceAgents checks the approved identity and grant at dispatch.
 func (id Identity) CanReferenceAgents() bool {
-	return id.trusted && id.Bundled && id.Protocol == modproto.ProtocolV2 &&
-		slices.Contains(id.Permissions, modproto.PermAgentsReferences)
+	return id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermAgentsReferences)
 }
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
@@ -61,15 +66,23 @@ func (id Identity) CanReferenceAgents() bool {
 // the permission ai.limits, so only a bundled module may declare that event.
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
-// Ordinary disk installs are never eligible for audit.redelivery or agents.references.
+// Ordinary disk installs are never eligible for audit.redelivery, agents.references,
+// iterations.images or modules.call:<module>.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
 
+func requiresTrustedModule(permission string) bool {
+	return permission == modproto.PermAgentsReferences || permission == modproto.PermIterationsImages ||
+		strings.HasPrefix(permission, modproto.PermModulesCallPrefix)
+}
+
 func checkPermissions(m Manifest, bundled, trusted bool) error {
-	if m.HasPermission(modproto.PermAgentsReferences) && !(bundled && trusted) {
-		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted modules", m.Name, modproto.PermAgentsReferences)}
+	for _, p := range m.Permissions {
+		if !(bundled && trusted) && requiresTrustedModule(p) {
+			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted modules", m.Name, p)}
+		}
 	}
 	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, trusted) {
 		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,

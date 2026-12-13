@@ -33,6 +33,7 @@ var (
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
 		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery, modproto.PermAgentsReferences,
+		modproto.PermIterationsImages,
 	}
 	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	knownHooks       = []string{
@@ -102,6 +103,12 @@ func (m Manifest) validateV2Names() error {
 		{"event", m.Events, knownEvents},
 	} {
 		for _, item := range list.items {
+			if target, ok := strings.CutPrefix(item, modproto.PermModulesCallPrefix); ok && list.what == "permission" {
+				if !ValidName(target) || target == m.Name {
+					return fmt.Errorf("module %s declares invalid service target %q", m.Name, target)
+				}
+				continue
+			}
 			if !slices.Contains(list.known, item) {
 				return fmt.Errorf("module %s declares unknown %s %q", m.Name, list.what, item)
 			}

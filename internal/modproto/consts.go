@@ -32,7 +32,7 @@ const (
 // Headers the daemon sets on a request it proxies to a module. A client's own
 // values are removed first, so a module sees only the daemon's.
 const (
-	// HeaderCaller names the kind of caller: operator or agent.
+	// HeaderCaller identifies the caller as operator, agent, core or module:<name>.
 	HeaderCaller = "X-Tariboy-Caller"
 	// HeaderPrincipal names the authenticated principal of the call.
 	HeaderPrincipal = "X-Tariboy-Principal"
@@ -79,6 +79,10 @@ const (
 	// PermAIUsage allows reading the AI spending of a label's values. Core
 	// modules only.
 	PermAIUsage = "ai.usage"
+	// PermIterationsImages grants a trusted module iteration image snapshots.
+	PermIterationsImages = "iterations.images"
+	// PermModulesCallPrefix must be followed by the exact target module name.
+	PermModulesCallPrefix = "modules.call:"
 	// PermIterationFocus allows setting and taking back the AI lease labels
 	// and the focus key of an agent's running iteration. Core modules only:
 	// it relabels an iteration's AI spending.
