@@ -61,8 +61,11 @@ func metricsSnapshotTasks(ctx context.Context, tx *sql.Tx, req taskproto.Metrics
 		query = `WITH keys AS (SELECT value FROM json_each(?))
 			SELECT ` + columns + ` FROM tasks
 			WHERE (status = 'done' AND completed_at >= ? AND completed_at < ?)
-				OR task_key IN (SELECT value FROM keys)
-				OR id IN (SELECT task_id FROM task_key_aliases WHERE old_key IN (SELECT value FROM keys))
+				OR id IN (
+					SELECT t.id FROM keys k JOIN tasks t ON t.task_key = k.value
+					UNION ALL
+					SELECT a.task_id FROM keys k JOIN task_key_aliases a ON a.old_key = k.value
+				)
 			ORDER BY id`
 		args = []any{string(keys), req.Since, req.Until}
 	}
