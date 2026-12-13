@@ -141,7 +141,14 @@ func TestRunInstallsRelease(t *testing.T) {
 		t.Fatalf("Run: %v\n%s", err, out.String())
 	}
 
-	for name, payload := range map[string]string{"tariboyd": "tariboyd", "tariboy-scripts": "tariboy-scripts", "tscripts": "tariboy-scripts", "tbox": "tbox"} {
+	for name, payload := range map[string]string{
+		"tariboyd":        "tariboyd",
+		"tariboy-tasks":   "tariboy-tasks",
+		"ttasks":          "tariboy-tasks",
+		"tariboy-scripts": "tariboy-scripts",
+		"tscripts":        "tariboy-scripts",
+		"tbox":            "tbox",
+	} {
 		link, err := os.Readlink(filepath.Join(home, ".local", "bin", name))
 		if err != nil {
 			t.Fatalf("read %s link: %v", name, err)
@@ -151,14 +158,15 @@ func TestRunInstallsRelease(t *testing.T) {
 			t.Fatalf("%s -> %q, want %q", name, link, want)
 		}
 	}
-	// The scripts module is a payload file beside tariboyd, where the daemon
-	// discovers it, and has no managed link: it is not a user command.
-	module := filepath.Join(home, ".local", "lib", "tariboy", testVersion, "tariboy-module-scripts")
-	if info, err := os.Stat(module); err != nil || info.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("module executable %s: %v", module, err)
-	}
-	if _, err := os.Lstat(filepath.Join(home, ".local", "bin", "tariboy-module-scripts")); !os.IsNotExist(err) {
-		t.Fatalf("the module must have no managed link, Lstat error: %v", err)
+	// The daemon discovers both modules beside itself without managed links.
+	for _, name := range []string{"tariboy-module-scripts", "tariboy-module-tasks"} {
+		module := filepath.Join(home, ".local", "lib", "tariboy", testVersion, name)
+		if info, err := os.Lstat(module); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			t.Fatalf("module executable %s: %v", module, err)
+		}
+		if _, err := os.Lstat(filepath.Join(home, ".local", "bin", name)); !os.IsNotExist(err) {
+			t.Fatalf("%s must have no managed link, Lstat error: %v", name, err)
+		}
 	}
 	installed, err := os.ReadFile(filepath.Join(home, ".local", "lib", "tariboy", testVersion, "VERSION"))
 	if err != nil {
@@ -343,7 +351,7 @@ func managedHome(t *testing.T, version string) string {
 		if err := os.WriteFile(filepath.Join(release, name), []byte("#!/bin/sh\necho "+version+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if name == "tariboy-module-scripts" {
+		if strings.HasPrefix(name, "tariboy-module-") {
 			continue // a module has no managed link
 		}
 		if err := os.Symlink(filepath.Join(release, name), filepath.Join(bin, name)); err != nil {
@@ -471,38 +479,24 @@ func requireInstallTools(t *testing.T) {
 	}
 }
 
-// tbox ships in every release like the other payloads, so an archive without it
-// is incomplete and the installer never runs.
-func TestInstallRefusesArchiveWithoutTbox(t *testing.T) {
-	stage := t.TempDir()
-	for _, name := range append([]string{"VERSION", sumsName, installerName}, payloadBinaries...) {
-		if name == "tbox" {
-			continue
-		}
-		if err := os.WriteFile(filepath.Join(stage, name), []byte("x\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := install(context.Background(), testOptions(t, t.TempDir(), "", testVersion, "linux", "amd64"), stage, ".stage-test", testVersion)
-	if err == nil || !strings.Contains(err.Error(), "incomplete") || !strings.Contains(err.Error(), "tbox") {
-		t.Fatalf("expected an incomplete-archive error naming tbox, got %v", err)
-	}
-}
-
-// The scripts module ships in every release, so an archive without it is
-// incomplete and the installer never runs.
-func TestInstallRefusesArchiveWithoutTheScriptsModule(t *testing.T) {
-	stage := t.TempDir()
-	for _, name := range append([]string{"VERSION", sumsName, installerName}, payloadBinaries...) {
-		if name == "tariboy-module-scripts" {
-			continue
-		}
-		if err := os.WriteFile(filepath.Join(stage, name), []byte("x\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := install(context.Background(), testOptions(t, t.TempDir(), "", testVersion, "linux", "amd64"), stage, ".stage-test", testVersion)
-	if err == nil || !strings.Contains(err.Error(), "incomplete") || !strings.Contains(err.Error(), "tariboy-module-scripts") {
-		t.Fatalf("expected an incomplete-archive error naming the module, got %v", err)
+func TestInstallRefusesIncompleteArchiveBeforeRunningInstaller(t *testing.T) {
+	t.Parallel()
+	for _, missing := range []string{"tbox", "tariboy-module-scripts", "tariboy-tasks", "tariboy-module-tasks"} {
+		t.Run(missing, func(t *testing.T) {
+			stage := t.TempDir()
+			for _, name := range append([]string{"VERSION", sumsName, installerName}, payloadBinaries...) {
+				if name == missing {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(stage, name), []byte("exit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts := testOptions(t, t.TempDir(), "", testVersion, "linux", "amd64")
+			err := install(t.Context(), opts, stage, ".stage-test", testVersion)
+			if err == nil || !strings.Contains(err.Error(), "incomplete") || !strings.Contains(err.Error(), missing) {
+				t.Fatalf("expected an incomplete-archive error naming %s, got %v", missing, err)
+			}
+		})
 	}
 }
