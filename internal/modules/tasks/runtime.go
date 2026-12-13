@@ -16,7 +16,6 @@ type RuntimeConfig struct {
 	DB, Read                                         *sql.DB
 	Version, BaseDir, CustomerLogin, LegacyPrincipal string
 	Log                                              *slog.Logger
-	Audit                                            func(string) Recorder
 	StopReason                                       func() string
 	// PendingPrincipals returns after closing all event rows on the shared writer.
 	PendingPrincipals func(int64) (map[string]bool, error)
@@ -87,7 +86,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 	r.goalStore.SetProjectionSink(r.goalProjection)
 	r.goal = NewReconciler(ReconcilerConfig{
 		Agents: &r.mailroom, GoalStore: r.goalStore, Mail: &r.mailroom, Clock: time.Now, Log: cfg.Log,
-		Audit: cfg.Audit, Adopted: adopted, BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
+		Adopted: adopted, BeforeReconcile: cfg.Hooks.BeforeGoalReconcile,
 	})
 	r.publisher.SetAfterCloses(r.goal.Signal)
 	signal := withWorkflowDispatch(r.goal.Signal, r.dispatch.Signal)
@@ -165,6 +164,7 @@ func (r *Runtime) Bind(startup, lifetime context.Context, core *modkit.Client) {
 	r.mailroom.bind(core)
 	r.customerEvents.Core = core
 	r.iterationEvents.Core = core
+	r.goal.auditRedelivery = core.AuditRedelivery
 	r.module.cfg.GoalSet.Focus = core.SetIterationFocus
 	r.module.cfg.GoalSet.Agents = core
 	r.module.cfg.Prepare.Drain = r.drainIterationEvents

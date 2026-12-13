@@ -18,15 +18,6 @@ const redeliveryPauseMax = 10 * time.Minute
 // pause reaches its bound long before.
 const failureStreakWindow = 64
 
-// EventGoalRedelivered is the audit event written for each Goal sent again
-// after a failed iteration.
-const EventGoalRedelivered = "goal_redelivered"
-
-// Recorder is the slice of the agent's audit log the reconciler writes to.
-type Recorder interface {
-	Record(typ, source, iterationID string, data map[string]any) int64
-}
-
 // Stopper stops an armed timer.
 type Stopper interface {
 	Stop() bool
@@ -117,7 +108,7 @@ func redeliveryPause(cooldown time.Duration, n int) time.Duration {
 // redeliver decides the Goal wake after a failed newest iteration and
 // reports whether it handled the agent. It sends the Goal again with reason
 // retry once the growing pause has passed, at most once per failed
-// iteration, and writes a goal_redelivered event; before that it arms the
+// iteration, and reports the delivery to the core. Before that it arms the
 // timer. A halted loop gets nothing until Start clears the halt.
 func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (bool, error) {
 	view := work.view
@@ -155,13 +146,14 @@ func (r *Reconciler) redeliver(ctx context.Context, work goalWork, goal Goal) (b
 	if err := r.store.MarkGoalDelivered(ctx, view, now); err != nil {
 		return true, fmt.Errorf("record task goal delivery for %s: %w", view.Name, err)
 	}
-	if r.audit != nil {
-		if rec := r.audit(view.Name); rec != nil {
-			rec.Record(EventGoalRedelivered, "system", streak.LastID, map[string]any{
-				"task_key": goal.TaskKey, "failures": streak.Count,
-				"pause_s": int(redeliveryPause(streak.Cooldown, streak.Count) / time.Second), "last_status": string(streak.LastStatus),
-			})
-		}
+	// The writer is free and the projection queued. Audit is best effort:
+	// a failed or lost acknowledgement must never hold the event cursor.
+	if r.auditRedelivery != nil {
+		_ = r.auditRedelivery(ctx, view.Name, modproto.RedeliveryAuditRequest{
+			IterationID: streak.LastID, Subject: goal.TaskKey, Failures: streak.Count,
+			PauseS:     int(redeliveryPause(streak.Cooldown, streak.Count) / time.Second),
+			LastStatus: streak.LastStatus,
+		})
 	}
 	return true, nil
 }

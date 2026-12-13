@@ -96,6 +96,7 @@ func TasksIdentity() plugins.Identity {
 			modproto.PermMailAddresses, modproto.PermAILimits, modproto.PermAIUsage, modproto.PermEventsRead,
 			modproto.PermIterationFocus, modproto.PermAgentsRead, modproto.PermAgentsFields,
 			modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
+			modproto.PermAuditRedelivery,
 		},
 		AgentFields:       []string{modproto.AgentFieldCurrentGoalTaskKey},
 		AddressSchemes:    []string{"queue"},

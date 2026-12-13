@@ -176,28 +176,21 @@ type fakeAudit struct {
 }
 
 type auditEvent struct {
-	agent, typ, source, iterationID string
-	data                            map[string]any
+	agent string
+	modproto.RedeliveryAuditRequest
 }
 
-func (a *fakeAudit) For(agentName string) Recorder { return auditFor{a, agentName} }
+func (a *fakeAudit) record(_ context.Context, name string, req modproto.RedeliveryAuditRequest) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.events = append(a.events, auditEvent{name, req})
+	return nil
+}
 
 func (a *fakeAudit) all() []auditEvent {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]auditEvent(nil), a.events...)
-}
-
-type auditFor struct {
-	a     *fakeAudit
-	agent string
-}
-
-func (r auditFor) Record(typ, source, iterationID string, data map[string]any) int64 {
-	r.a.mu.Lock()
-	defer r.a.mu.Unlock()
-	r.a.events = append(r.a.events, auditEvent{r.agent, typ, source, iterationID, data})
-	return int64(len(r.a.events))
 }
 
 // fakeTimers records the timers the reconciler arms.
@@ -258,11 +251,13 @@ func newRedeliveryFixture(t *testing.T) *redeliveryFixture {
 }
 
 func (f *redeliveryFixture) reconciler(s *GoalStore) *Reconciler {
-	return NewReconciler(ReconcilerConfig{
+	r := NewReconciler(ReconcilerConfig{
 		GoalStore: s, Agents: goalProjection(f.base), Mail: f.core, Clock: func() time.Time { return f.now },
-		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Audit: f.audit.For, AfterFunc: f.timers.after,
+		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AfterFunc: f.timers.after,
 	})
+	r.auditRedelivery = f.audit.record
+	return r
 }
 
 // fail records a finished iteration with status that ends now and closes the
@@ -344,8 +339,8 @@ func testRedeliversAfter(t *testing.T, status agent.IterationStatus) {
 		t.Fatalf("retry letters right after the failure = %d", got)
 	}
 	ev := f.expectPause(time.Minute)
-	if ev.agent != "worker" || ev.typ != "goal_redelivered" || ev.source != "system" || ev.iterationID != id ||
-		ev.data["task_key"] != "T-1" || ev.data["failures"] != 1 || ev.data["pause_s"] != 60 || ev.data["last_status"] != string(status) {
+	if ev.agent != "worker" || ev.IterationID != id ||
+		ev.Subject != "T-1" || ev.Failures != 1 || ev.PauseS != 60 || ev.LastStatus != string(status) {
 		t.Fatalf("event = %#v", ev)
 	}
 	letters := goalLetters(t, f.mail, "worker")
@@ -362,14 +357,14 @@ func TestReconcileRedeliveryBackoffAndReset(t *testing.T) {
 	for i, status := range statuses {
 		f.end(status)
 		ev := f.expectPause(time.Duration(pauses[i]) * time.Second)
-		if ev.data["failures"] != i+1 || ev.data["pause_s"] != pauses[i] || ev.data["last_status"] != string(status) {
+		if ev.Failures != i+1 || ev.PauseS != pauses[i] || ev.LastStatus != string(status) {
 			t.Fatalf("failure %d event = %#v", i+1, ev)
 		}
 	}
 	f.end(agent.IterationDone)
 	f.now = f.now.Add(time.Minute)
 	f.end(agent.IterationTimeout)
-	if ev := f.expectPause(time.Minute); ev.data["failures"] != 1 || ev.data["pause_s"] != 60 {
+	if ev := f.expectPause(time.Minute); ev.Failures != 1 || ev.PauseS != 60 {
 		t.Fatalf("event after done = %#v; done resets the count", ev)
 	}
 }
@@ -384,7 +379,7 @@ func TestReconcileRedeliverySurvivesRestart(t *testing.T) {
 	f.end(agent.IterationHarnessError)
 	// A new reconciler on the same database reads the count back: n = 3.
 	f.r = f.reconciler(NewGoalStore(f.base.DB, f.base.Reader()))
-	if ev := f.expectPause(4 * time.Minute); ev.data["failures"] != 3 {
+	if ev := f.expectPause(4 * time.Minute); ev.Failures != 3 {
 		t.Fatalf("event after restart = %#v", ev)
 	}
 }
@@ -480,5 +475,25 @@ func TestReconcileRedeliveryEarlierDueRearms(t *testing.T) {
 	defer f.timers.mu.Unlock()
 	if len(f.timers.armed) != 2 || f.timers.armed[1] != time.Minute || !f.timers.stoped[0] || f.timers.stoped[1] {
 		t.Fatalf("timers = %v stopped = %v; an earlier due date replaces the timer", f.timers.armed, f.timers.stoped)
+	}
+}
+
+func TestReconcileRedeliveryFailedMark(t *testing.T) {
+	t.Parallel()
+	f := newRedeliveryFixture(t)
+	seedIteration(t, f.base, "worker-failed", agent.IterationTimeout, f.now.Add(-time.Hour))
+	execGoalSQL(t, f.r.store, `CREATE TRIGGER fail_mark BEFORE UPDATE OF last_delivery_at ON task_agent_goals
+		BEGIN SELECT RAISE(ABORT,'mark failed'); END`)
+	if err := f.r.Reconcile(t.Context(), "worker", ""); err == nil {
+		t.Fatal("expected marking delivery to fail")
+	}
+	execGoalSQL(t, f.r.store, `DROP TRIGGER fail_mark`)
+	if n, err := f.core.CloseMail(t.Context(), iterationEndClose("worker-failed", f.now)); err != nil || n != 1 {
+		t.Fatalf("closed %d retry letters, want one, err %v", n, err)
+	}
+	f.now = f.now.Add(time.Hour)
+	f.reconcile()
+	if f.retries() != 1 || len(f.audit.all()) != 0 {
+		t.Fatal("a failed delivery mark must not be audited or retried")
 	}
 }
