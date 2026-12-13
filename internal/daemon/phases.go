@@ -71,6 +71,33 @@ type process struct {
 	taskHooks     tasksmodule.RuntimeHooks
 }
 
+func processPaths(o Options) (paths.Paths, error) {
+	p := paths.New(o.BaseDir)
+	var err error
+	if o.BaseDir == "" {
+		p, err = paths.Resolve(os.Getenv)
+		if err != nil {
+			return paths.Paths{}, err
+		}
+	}
+	if o.runtimeDir != "" {
+		p.Runtime = o.runtimeDir
+	}
+	if o.supervisedTasks {
+		// The child starts in its own workdir. Anchor both roots here before
+		// deriving the installed executable, workdir and both socket paths.
+		p.Base, err = absoluteTaskRoot(p.Base)
+		if err != nil {
+			return paths.Paths{}, fmt.Errorf("resolve task data directory: %w", err)
+		}
+		p.Runtime, err = absoluteTaskRoot(p.RuntimeDir())
+		if err != nil {
+			return paths.Paths{}, fmt.Errorf("resolve task runtime directory: %w", err)
+		}
+	}
+	return p, nil
+}
+
 // setupProcess prepares the process: logger, PATH, base layout, the
 // single-instance guard and pidfile, and the listen spec. Every change to the
 // process environment happens here, before any goroutine starts.
@@ -96,16 +123,9 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 		ensureLocalBin(home)
 	}
 
-	p := paths.New(o.BaseDir)
-	if o.BaseDir == "" {
-		var err error
-		p, err = paths.Resolve(os.Getenv)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if o.runtimeDir != "" {
-		p.Runtime = o.runtimeDir
+	p, err := processPaths(o)
+	if err != nil {
+		return nil, err
 	}
 	if err := p.EnsureBase(); err != nil {
 		return nil, fmt.Errorf("ensure base dir: %w", err)
