@@ -99,6 +99,8 @@ func TestServiceClient(t *testing.T) {
 		"partial success":  readReply(206, ok),
 		"malformed":        readReply(200, `{"result":{}}`),
 		"null result":      readReply(200, `{"ok":true,"result":null}`),
+		"duplicate ok":     readReply(200, `{"ok":false,"ok":true,"result":{}}`),
+		"duplicate result": readReply(200, `{"ok":true,"result":{"count":12},"result":{}}`),
 		"trailing":         readReply(200, ok+" {}"),
 		"cut success":      cut(200, ok),
 		"cut outage":       cut(503, outage),
