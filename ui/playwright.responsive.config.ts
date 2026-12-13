@@ -24,13 +24,15 @@ export default defineConfig({
   webServer: [
     {
       command: "node tests/tasks-e2e-daemon.mjs",
-      url: "http://127.0.0.1:4176/api/tasks?limit=1",
-      reuseExistingServer: false,
+      env: { TARIBOY_UI_DEV_API_PORT: "4176" },
+      // Only this launcher verifies the daemon owns its temporary base before reading Tasks.
+      wait: { stdout: /^isolated Tasks E2E daemon ready at http:\/\/127\.0\.0\.1:4176$/m },
       timeout: 120_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     },
     {
       command: "npx vite --config vite.tasks-test.config.ts --port 4177",
+      env: { TARIBOY_UI_DEV_API_PORT: "4176" },
       url: "http://127.0.0.1:4177/tests/tasks-fixture.html",
       reuseExistingServer: false,
       timeout: 30_000,
