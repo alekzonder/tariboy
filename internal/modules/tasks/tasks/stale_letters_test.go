@@ -633,20 +633,32 @@ func TestCloseStaleAmongHoldsNoConnectionDuringTheCall(t *testing.T) {
 
 func TestIterationCloseOnlyIDsAreEager(t *testing.T) {
 	t.Parallel()
-	svc, _, _ := requestFixture(t)
+	svc, _, task := requestFixture(t)
 	room := &lettersRoom{}
-	res, err := svc.db.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at)
-		VALUES ('{"to":"agent:dev-1","if_recipient":{"source_seq":3},"note":"iteration-end:it"}','','')`)
+	svc.SetMailroom(room)
+	req, err := IterationClose(iterationEnd("dev-1", task.Key))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := res.LastInsertId()
+	tx, err := svc.db.BeginTx(t.Context(), nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	id, err := insertMailCloseTx(t.Context(), tx, req, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	runMailClosesNow(t.Context(), svc.db, room, svc.logger(), []int64{id})
 	if len(room.closes) != 0 {
 		t.Fatalf("eager close: %+v", room.closes)
+	}
+	ran, err := svc.FlushMailCloses(t.Context())
+	if err != nil || ran != 1 || !reflect.DeepEqual(room.closes, []modproto.MailCloseRequest{req}) {
+		t.Fatalf("worker ran %d closes: %+v, %v; want %+v", ran, room.closes, err, req)
 	}
 }
 
