@@ -401,3 +401,23 @@ CREATE INDEX idx_task_script_runs_task ON task_script_runs(task_id, id);
 CREATE INDEX idx_task_script_runs_visit ON task_script_runs(visit_id);
 
 CREATE INDEX idx_task_artifacts_current ON task_artifacts(task_id, name, id DESC);
+
+-- An owner can exist without a selected Goal or even without a pair.
+CREATE TABLE goal_owners (
+    agent TEXT NOT NULL PRIMARY KEY,
+    incarnation TEXT NOT NULL UNIQUE CHECK (
+        length(incarnation) = 32 AND length(CAST(incarnation AS BLOB)) = 32
+        AND incarnation NOT GLOB '*[^0-9a-f]*'
+    ),
+    event_after INTEGER NOT NULL CHECK (event_after >= 0),
+    applied_revision INTEGER NOT NULL CHECK (applied_revision >= 0),
+    completion_seq INTEGER NOT NULL DEFAULT 0 CHECK (completion_seq >= 0),
+    completion_id TEXT NOT NULL DEFAULT '',
+    CHECK ((completion_seq = 0) = (completion_id = ''))
+) STRICT;
+
+CREATE TABLE goal_owner_epoch (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    generation INTEGER NOT NULL CHECK (generation >= 0)
+) STRICT;
+INSERT INTO goal_owner_epoch VALUES (1, 0);

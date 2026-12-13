@@ -22,10 +22,14 @@ func (db *database) preparePoolReferences(ctx context.Context, svc *tasks.Servic
 	if !verified {
 		return errors.New("cannot verify private tasks installation")
 	}
-	if client == nil || svc == nil {
+	if client == nil || svc == nil || db.goals == nil || !db.goals.private {
 		return errors.New("missing private tasks service or client")
 	}
+	reader, err := modkit.NewStrictGoalReader(client)
+	if err != nil {
+		return err
+	}
 	svc.SetReader(db.reader)
-	svc.SetAgentSource(client)
-	return svc.InitPoolReferences(ctx, client)
+	svc.SetAgentSource(reader)
+	return svc.InitPoolReferences(ctx, reader, db.goals.ownerRevisionTx)
 }

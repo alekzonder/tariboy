@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,17 +17,25 @@ import (
 const workflowActor = "system:workflow"
 
 // snapshot loads the agent snapshot of a workflow pass and overlays the
-// Tasks-owned current Goal keys of task_agent_goals, read locally before any
-// transaction. Availability always uses that authoritative key, never the
+// Tasks-owned current Goal keys of task_agent_goals, read locally after remote
+// work finishes. Availability always uses that authoritative key, never the
 // eventually consistent AgentView.CurrentGoalTaskKey: a present local row
 // (an intentionally empty key included) overrides the projection, and only a
 // missing row — an old restore awaiting its lazy seed — falls back to it.
 func (s *WorkflowEngine) snapshot(ctx context.Context) (AgentSnapshot, error) {
+	if s.poolRefs != nil {
+		var err error
+		ctx, err = CaptureGoalGeneration(ctx, s.read)
+		if err != nil {
+			return AgentSnapshot{}, err
+		}
+	}
 	snap, err := s.core.snapshot(ctx)
 	if err != nil {
 		return AgentSnapshot{}, err
 	}
-	goals, err := s.currentGoals(ctx)
+	snap.ownerGeneration = CapturedGoalGeneration(ctx)
+	goals, err := s.currentGoals(ctx, snap)
 	if err != nil {
 		return AgentSnapshot{}, err
 	}
@@ -34,7 +43,23 @@ func (s *WorkflowEngine) snapshot(ctx context.Context) (AgentSnapshot, error) {
 }
 
 // currentGoals reads every agent's Tasks-owned current Goal key.
-func (s *WorkflowEngine) currentGoals(ctx context.Context) (map[string]string, error) {
+func (s *WorkflowEngine) currentGoals(ctx context.Context, snap AgentSnapshot) (map[string]string, error) {
+	if s.poolRefs != nil {
+		tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		goals := make(map[string]string, len(snap.agents))
+		for name := range snap.agents {
+			key, err := s.privateGoalTx(ctx, tx, snap, name)
+			if err != nil {
+				return nil, err
+			}
+			goals[name] = key
+		}
+		return goals, nil
+	}
 	rows, err := s.reader().QueryContext(ctx, `SELECT agent, current_task_key FROM task_agent_goals`)
 	if err != nil {
 		return nil, err
@@ -49,6 +74,27 @@ func (s *WorkflowEngine) currentGoals(ctx context.Context) (map[string]string, e
 		goals[agent] = key
 	}
 	return goals, rows.Err()
+}
+
+// Only a known owner with a missing pair may use the registry's projection.
+func (c *core) privateGoalTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, name string) (string, error) {
+	view, ok := snap.View(name)
+	if !ok || snap.ownerGeneration == nil {
+		return "", errors.New("missing private Goal snapshot")
+	}
+	revision, err := c.poolRefs.ownerRevision(snap.ownerGeneration.Bind(ctx), tx, view)
+	if err != nil {
+		return "", err
+	}
+	if revision != view.GoalConfigRevision {
+		return "", errors.New("private Goal revision changed")
+	}
+	var key string
+	err = tx.QueryRowContext(ctx, "SELECT current_task_key FROM task_agent_goals WHERE agent=?", name).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return view.CurrentGoalTaskKey, nil
+	}
+	return key, err
 }
 
 // currentStatus finds a status of the manifest by ID.

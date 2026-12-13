@@ -136,15 +136,20 @@ func (r *Reconciler) IterationCompleted(agentName, iterationID string) {
 // goalWork is immutable preloaded reconcile work: one agent view and both
 // history shapes, loaded before Reconciler.mu.
 type goalWork struct {
-	view        modproto.AgentView
-	recent      []modproto.IterationView
-	terminal    []modproto.IterationView
-	iterationID string
+	ownerGeneration *tasks.GoalGeneration
+	view            modproto.AgentView
+	recent          []modproto.IterationView
+	terminal        []modproto.IterationView
+	iterationID     string
 }
 
 // Prepare loads one agent view and both required histories. It runs before
 // Reconciler.mu and makes no Tasks write and no core write.
 func (r *Reconciler) Prepare(ctx context.Context, agentName, iterationID string) (goalWork, error) {
+	ctx, err := r.store.captureOwner(ctx)
+	if err != nil {
+		return goalWork{}, err
+	}
 	view, err := r.loadAgent(ctx, agentName)
 	if err != nil {
 		return goalWork{}, err
@@ -172,6 +177,10 @@ func (r *Reconciler) loadAgent(ctx context.Context, agentName string) (modproto.
 // prepareEventGoal retains the recipient even if a history read fails.
 // Events from an earlier lifetime have no Goal work to complete.
 func (r *Reconciler) prepareEventGoal(ctx context.Context, agentName, iterationID string, seq int64) (*modproto.AgentView, *goalWork, error) {
+	ctx, err := r.store.captureOwner(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	view, err := r.loadAgent(ctx, agentName)
 	if err != nil {
 		return nil, nil, err
@@ -195,7 +204,7 @@ func (r *Reconciler) prepareView(ctx context.Context, view modproto.AgentView, i
 	if err != nil {
 		return goalWork{}, fmt.Errorf("read terminal iterations for task goal %s: %w", view.Name, err)
 	}
-	return goalWork{view: view, recent: recent, terminal: terminal, iterationID: iterationID}, nil
+	return goalWork{ownerGeneration: tasks.CapturedGoalGeneration(ctx), view: view, recent: recent, terminal: terminal, iterationID: iterationID}, nil
 }
 
 // Complete runs one prepared pass under Reconciler.mu, using only the
@@ -253,7 +262,7 @@ func (r *Reconciler) PrepareGoalConfigChange(ctx context.Context, agentName stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := r.store.Reset(ctx, work.view); err != nil {
+		if err := r.store.Reset(work.ownerGeneration.Bind(ctx), work.view); err != nil {
 			return fmt.Errorf("reset task goal for %s: %w", work.view.Name, err)
 		}
 		if !enabled {
@@ -315,12 +324,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 	if r.agents == nil {
 		return errors.New("task goal reconciliation has no agent projection")
 	}
+	ctx, err := r.store.captureOwner(ctx)
+	if err != nil {
+		return err
+	}
 	var views []modproto.AgentView
 	var failures []error
 	if agentName != "" {
-		view, err := r.agents.Agent(ctx, agentName)
+		view, err := r.loadAgent(ctx, agentName)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("get agent for task goals: %w", err))
+			failures = append(failures, err)
 		} else {
 			views = []modproto.AgentView{view}
 		}
@@ -358,7 +371,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 			failures = append(failures, err)
 		}
 	}
-	err := errors.Join(failures...)
+	err = errors.Join(failures...)
 	if modkit.IsUnreachable(err) {
 		r.armRedelivery(r.clock().Add(unreachableRetry))
 	}
@@ -369,6 +382,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, agentName, iterationID strin
 // is due. The selection's transaction has committed before the first call to
 // the core. Caller holds Reconciler.mu.
 func (r *Reconciler) reconcileAgent(ctx context.Context, work goalWork) error {
+	if r.store.private && work.ownerGeneration == nil {
+		return errGoalOwnerChanged
+	}
+	ctx = work.ownerGeneration.Bind(ctx)
 	view := work.view
 	goal, err := r.store.ReconcileAgent(ctx, view, r.clock().UTC())
 	if err != nil {

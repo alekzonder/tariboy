@@ -40,12 +40,14 @@ func selectionFixture(t *testing.T, sticky bool) (svc, registry *Service) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.db.Exec(string(migration)); err != nil {
+	if _, err := svc.db.Exec(string(migration) + `
+		CREATE TABLE goal_owner_epoch(singleton INTEGER PRIMARY KEY,generation INTEGER);
+		INSERT INTO goal_owner_epoch VALUES (1,0);`); err != nil {
 		t.Fatal(err)
 	}
 	svc.SetReader(svc.db)
 	svc.SetAgentSource(moduleapitest.NewCore(t, st, nil, moduleapitest.TasksIdentity()))
-	if err := svc.InitPoolReferences(ctx, selectionReferences{store.NewAgentReferences(st)}); err != nil {
+	if err := svc.InitPoolReferences(ctx, selectionReferences{store.NewAgentReferences(st)}, selectionOwnerCheck); err != nil {
 		t.Fatal(err)
 	}
 	mustRebindPool(t, svc, actor, "developers", []string{"dev-1", "dev-2"}, 0)

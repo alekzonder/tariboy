@@ -126,7 +126,7 @@ type holderPick struct {
 // pool until another agent replaces its row or an operator move clears it.
 // Agent is "" when nobody is chosen; a later DispatchPending pass applies the
 // same rule again.
-func pickHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, pool string, sticky bool, busy map[string]bool) (holderPick, error) {
+func (s *WorkflowEngine) pickHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, pool string, sticky bool, busy map[string]bool) (holderPick, error) {
 	var pick holderPick
 	err := tx.QueryRowContext(ctx, `
 		SELECT h.agent FROM task_workflow_holders h
@@ -136,7 +136,12 @@ func pickHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return holderPick{}, err
 	}
-	free, err := freeMembersTx(ctx, tx, snap, task, pool, busy)
+	// Recalculate eligibility for this pool in the writer, including members
+	// that were busy when the pass began. Never mutate the pass's snapshot.
+	if s.poolRefs != nil {
+		snap.goals = map[string]string{}
+	}
+	free, err := s.freeMembersTx(ctx, tx, snap, task, pool, busy)
 	if err != nil {
 		return holderPick{}, err
 	}
@@ -162,19 +167,24 @@ func pickHolderTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task
 			pick.FreeMemberAvailable = true
 		}
 	}
+	if pick.Agent != "" {
+		if err := s.checkPoolIdentityTx(ctx, tx, snap, pick.Agent); err != nil {
+			return holderPick{}, err
+		}
+	}
 	return pick, nil
 }
 
 // freeMembersTx returns the free members of pool for task in dispatch order.
 // The member rows, the released-holder test, the other-assigned-work test and
 // the least-recently-dispatched order are read from the Tasks tables in this
-// transaction; availability, the Goal-enabled setting and the current Goal
-// are decided purely from snap. The assigned-work test matches Goal selection
+// transaction. Private dispatch fills the local Goal overlay in that same
+// transaction. The assigned-work test matches Goal selection
 // in tasksmodule. The current Goal key is filled only after the reconciler
 // runs, so without the assigned-work test one free agent would collect
 // every new task. A current Goal on this task itself does not make its
 // holder busy. The holder asked for a move between two statuses of one pool.
-func freeMembersTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, pool string, busy map[string]bool) ([]string, error) {
+func (s *WorkflowEngine) freeMembersTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Task, pool string, busy map[string]bool) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT m.agent,
 		  EXISTS (
@@ -221,6 +231,13 @@ func freeMembersTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, task Tas
 	}
 	var free []string
 	for _, c := range candidates {
+		if s.poolRefs != nil {
+			goal, err := s.privateGoalTx(ctx, tx, snap, c.name)
+			if err != nil {
+				return nil, err
+			}
+			snap.goals[c.name] = goal
+		}
 		if c.released || c.busy || busy[c.name] {
 			continue
 		}
@@ -340,11 +357,8 @@ func (s *WorkflowEngine) dispatchTask(ctx context.Context, snap AgentSnapshot, i
 		return "", nil
 	}
 	sticky := manifest.Definition.StatusStickyHolder(status.ID)
-	pick, err := pickHolderTx(ctx, tx, snap, task, status.Owner.Pool, sticky, busy)
+	pick, err := s.pickHolderTx(ctx, tx, snap, task, status.Owner.Pool, sticky, busy)
 	if err != nil || pick.Agent == "" {
-		return "", err
-	}
-	if err := s.checkPoolIdentityTx(ctx, tx, snap, pick.Agent); err != nil {
 		return "", err
 	}
 	now := s.now()

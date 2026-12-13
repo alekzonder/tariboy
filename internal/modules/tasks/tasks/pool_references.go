@@ -17,11 +17,20 @@ type PoolReferenceClient interface {
 	PatchAgentReferences(context.Context, modproto.AgentReferencePatch) (modproto.AgentReferenceResult, error)
 }
 
+// GoalOwnerRevision validates the captured generation and agent lifetime in
+// the supplied transaction. No core call or new connection is allowed.
+type GoalOwnerRevision func(context.Context, *sql.Tx, modproto.AgentView) (uint64, error)
+
+// ErrGoalLifetimeChanged indicates a superseded recipient. Operational errors
+// and missing metadata are returned separately and must be retried.
+var ErrGoalLifetimeChanged = errors.New("private Goal lifetime changed")
+
 type poolReferenceState struct {
-	client     PoolReferenceClient
-	membership chan struct{}
-	version    string
-	repair     bool
+	ownerRevision GoalOwnerRevision
+	client        PoolReferenceClient
+	membership    chan struct{}
+	version       string
+	repair        bool
 }
 
 func (r *poolReferenceState) lock(ctx context.Context) error {
@@ -43,14 +52,17 @@ func (r *poolReferenceState) invalidate() { r.version, r.repair = "", true }
 
 // InitPoolReferences binds a fresh private service before use. Do not serve
 // from it unless the initial reconciliation succeeds.
-func (s *Service) InitPoolReferences(ctx context.Context, client PoolReferenceClient) error {
+func (s *Service) InitPoolReferences(ctx context.Context, client PoolReferenceClient, ownerRevision GoalOwnerRevision) error {
 	if s.agentSource == nil {
 		return errNoAgentSource
 	}
-	if s.read == nil || client == nil || s.poolRefs != nil {
+	if s.db == nil || s.read == nil || client == nil || s.poolRefs != nil || ownerRevision == nil {
 		return errors.New("invalid tasks pool reference configuration")
 	}
-	s.poolRefs = &poolReferenceState{client: client, membership: make(chan struct{}, 1), repair: true}
+	if _, err := CaptureGoalGeneration(ctx, s.read); err != nil {
+		return err
+	}
+	s.poolRefs = &poolReferenceState{client: client, ownerRevision: ownerRevision, membership: make(chan struct{}, 1), repair: true}
 	return s.ReconcilePoolReferences(ctx)
 }
 
@@ -268,6 +280,22 @@ func poolIdentityTx(ctx context.Context, tx *sql.Tx, name string) (string, error
 	return id, nil
 }
 
+var errWorkflowGoalChanged = errors.New("workflow Goal changed during holder selection")
+
+// Only pre-write checks can signal a retry. The caller must release the
+// writer successfully before a new registry load.
+func rollbackGoalChange(ctx context.Context, tx *sql.Tx, err error) error {
+	if errors.Is(err, errWorkflowGoalChanged) {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			if errors.Is(rollbackErr, sql.ErrTxDone) && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return rollbackErr
+		}
+	}
+	return err
+}
+
 // A pool may have been rebound to a replacement between snapshot capture
 // and this transaction. Historical holders are preferences by name only.
 func (c *core) checkPoolIdentityTx(ctx context.Context, tx *sql.Tx, snap AgentSnapshot, name string) error {
@@ -281,6 +309,13 @@ func (c *core) checkPoolIdentityTx(ctx context.Context, tx *sql.Tx, snap AgentSn
 	view, ok := snap.View(name)
 	if !ok || saved == "" || saved != view.Incarnation {
 		return errors.New("tasks pool agent identity mismatch")
+	}
+	key, err := c.privateGoalTx(ctx, tx, snap, name)
+	if err != nil {
+		return err
+	}
+	if key != snap.CurrentGoal(name) {
+		return errWorkflowGoalChanged
 	}
 	return nil
 }

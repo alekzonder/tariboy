@@ -109,6 +109,9 @@ func (r *Runtime) newIterationEvents(signal func()) *IterationEvents {
 			r.dispatch.Signal()
 		},
 	}
+	if r.goal != nil {
+		ev.goals = r.goal.store
+	}
 	ev.PrepareEnd = func(ctx context.Context, e modproto.Event) (*modproto.AgentView, func() error, error) {
 		iterationID, _ := e.Data["iteration"].(string)
 		view, work, preloadErr := r.goal.prepareEventGoal(ctx, e.Agent, iterationID, e.Seq)

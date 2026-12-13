@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -28,6 +29,20 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 	if err != nil {
 		return Task{}, err
 	}
+	task, err := s.reassignWorkflow(ctx, actor, key, name, snap)
+	if !errors.Is(err, errWorkflowGoalChanged) {
+		return task, err
+	}
+	// A key changed before any writes. After rollback, refresh once without
+	// allowing a replacement to inherit the operator's choice.
+	snap, err = s.snapshot(snap.ownerGeneration.Bind(ctx))
+	if err != nil {
+		return Task{}, err
+	}
+	return s.reassignWorkflow(ctx, actor, key, name, snap)
+}
+
+func (s *WorkflowEngine) reassignWorkflow(ctx context.Context, actor Actor, key, name string, snap AgentSnapshot) (Task, error) {
 	ctx, eager := withEagerCloses(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -43,7 +58,7 @@ func (s *WorkflowEngine) ReassignWorkflow(ctx context.Context, actor Actor, key,
 		return Task{}, err
 	}
 	if err := s.checkPoolIdentityTx(ctx, tx, snap, name); err != nil {
-		return Task{}, err
+		return Task{}, rollbackGoalChange(ctx, tx, err)
 	}
 	if task.Assignee == agentPrincipal(name) {
 		task.Access = "write"

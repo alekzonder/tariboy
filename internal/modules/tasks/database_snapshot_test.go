@@ -26,6 +26,9 @@ func TestDatabaseSnapshotDuringWrite(t *testing.T) {
 	if _, err := db.writer.Exec(`
 		PRAGMA wal_autocheckpoint=0;
 		PRAGMA wal_checkpoint(TRUNCATE);
+		UPDATE goal_owner_epoch SET generation=17;
+		INSERT INTO goal_owners VALUES ('worker','0123456789abcdef0123456789abcdef',2,5,9007199254740993,'ended');
+		INSERT INTO task_agent_goals VALUES ('worker','00123','now');
 		INSERT INTO task_mail_close_outbox(id,request,created_at,next_attempt_at)
 		VALUES (1,'committed','now','now'),(9007199254740993,'deleted','now','now');
 		DELETE FROM task_mail_close_outbox WHERE id>1;`); err != nil {
@@ -64,6 +67,9 @@ func TestDatabaseSnapshotDuringWrite(t *testing.T) {
 	}
 	copyDB := openTestDatabase(t, dir)
 	checkSchemaRows(t, copyDB.reader, query, "committed")
+	checkSchemaRows(t, copyDB.reader, "SELECT generation FROM goal_owner_epoch", "17")
+	checkSchemaRows(t, copyDB.reader, `SELECT json_array(agent,current_task_key,completion_seq,completion_id)
+		FROM goal_owners JOIN task_agent_goals USING(agent)`, `["worker","00123",9007199254740993,"ended"]`)
 	checkSchemaRows(t, copyDB.reader, "SELECT seq FROM sqlite_sequence WHERE name='task_mail_close_outbox'", "9007199254740993")
 	const objects = "SELECT sql FROM sqlite_schema WHERE type IN ('index','trigger') AND sql IS NOT NULL ORDER BY name"
 	checkSchemaRows(t, copyDB.reader, objects, schemaRows(t, db.reader, objects)...)

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
 	"strings"
@@ -14,9 +15,10 @@ import (
 // code reads it but never calls its source: visibility, mentions, pool
 // membership and startup orphan cleanup decide from the snapshot alone.
 type AgentSnapshot struct {
-	agents map[string]modproto.AgentView
-	groups map[string]bool
-	goals  map[string]string
+	agents          map[string]modproto.AgentView
+	groups          map[string]bool
+	goals           map[string]string
+	ownerGeneration *GoalGeneration
 }
 
 // agentSnapshotSource is the narrow agent read of the core the snapshot
@@ -95,9 +97,10 @@ func (s AgentSnapshot) names() []string {
 // never consults Goal state.
 func (s AgentSnapshot) WithCurrentGoals(goals map[string]string) AgentSnapshot {
 	out := AgentSnapshot{
-		agents: make(map[string]modproto.AgentView, len(s.agents)),
-		groups: make(map[string]bool, len(s.groups)),
-		goals:  make(map[string]string, len(goals)),
+		agents:          make(map[string]modproto.AgentView, len(s.agents)),
+		groups:          make(map[string]bool, len(s.groups)),
+		goals:           make(map[string]string, len(goals)),
+		ownerGeneration: s.ownerGeneration,
 	}
 	for name, view := range s.agents {
 		out.agents[name] = view
@@ -181,4 +184,37 @@ func (a Actor) actorGroup() string {
 	}
 	name := strings.TrimPrefix(a.Principal, "agent:")
 	return a.snapshot.Group(name)
+}
+
+// GoalGeneration belongs to the private database and advances on every
+// ownership change, independently of configuration and projection revisions.
+type GoalGeneration int64
+type goalGenerationKey struct{}
+
+func (g *GoalGeneration) Bind(ctx context.Context) context.Context {
+	if g == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, goalGenerationKey{}, g)
+}
+
+func CapturedGoalGeneration(ctx context.Context) *GoalGeneration {
+	g, _ := ctx.Value(goalGenerationKey{}).(*GoalGeneration)
+	return g
+}
+
+// CaptureGoalGeneration runs once before an operation does remote work.
+// Nested operations must not silently refresh a stale generation.
+func CaptureGoalGeneration(ctx context.Context, reader *sql.DB) (context.Context, error) {
+	if reader == nil {
+		return nil, errors.New("missing private Goal reader")
+	}
+	if CapturedGoalGeneration(ctx) != nil {
+		return ctx, nil
+	}
+	var generation GoalGeneration
+	if err := reader.QueryRowContext(ctx, "SELECT generation FROM goal_owner_epoch WHERE singleton=1").Scan(&generation); err != nil {
+		return nil, err
+	}
+	return generation.Bind(ctx), nil
 }

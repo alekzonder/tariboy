@@ -75,6 +75,11 @@ type GoalSetResult struct {
 
 // Select selects key as the Goal of agent during iteration.
 func (g *GoalSetter) Select(ctx context.Context, agent, iteration, key string) (GoalSetResult, error) {
+	store, _ := g.Goals.(*GoalStore)
+	ctx, err := store.captureOwner(ctx)
+	if err != nil {
+		return GoalSetResult{}, err
+	}
 	attribution, err := resolveNativeTaskAttribution(ctx, g.Tasks, agent, key)
 	if err != nil {
 		return GoalSetResult{}, err
@@ -90,6 +95,9 @@ func (g *GoalSetter) Select(ctx context.Context, agent, iteration, key string) (
 	view, err := g.Agents.Agent(ctx, agent)
 	if err != nil {
 		return GoalSetResult{}, err
+	}
+	if view.Name != agent {
+		return GoalSetResult{}, errGoalOwnerChanged
 	}
 	if _, err := g.Goals.Check(ctx, view, taskID, g.now()); err != nil {
 		return GoalSetResult{}, err

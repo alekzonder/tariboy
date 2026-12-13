@@ -60,6 +60,7 @@ LEFT JOIN tasks p ON p.id = t.parent_id` + tasks.TaskWorkflowJoin + `
 type GoalStore struct {
 	db, read   *sql.DB
 	projection ProjectionSink
+	private    bool
 }
 
 // goalError is a Goal selection the agent must correct.
@@ -115,7 +116,7 @@ func ensureStateTx(ctx context.Context, tx *sql.Tx, view modproto.AgentView) err
 // It does not enqueue: ProjectionWorker.SyncAll projects the captured snapshot
 // itself after this seed.
 func (s *GoalStore) EnsureGoalState(ctx context.Context, view modproto.AgentView) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return err
 	}
@@ -130,7 +131,7 @@ func (s *GoalStore) EnsureGoalState(ctx context.Context, view modproto.AgentView
 // every refusal of Set, in the same order and with the same error. It reads in
 // a read-only transaction of the read pool and never calls the core.
 func (s *GoalStore) Check(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginGoalTx(ctx, view, true)
 	if err != nil {
 		return tasks.Task{}, err
 	}
@@ -145,7 +146,7 @@ func (s *GoalStore) Check(ctx context.Context, view modproto.AgentView, key stri
 // Set selects an active task assigned to the agent as its sticky Goal. Only
 // task_agent_goals changes; projection repair is enqueued after the commit.
 func (s *GoalStore) Set(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return tasks.Task{}, err
 	}
@@ -203,7 +204,7 @@ func checkGoal(tx *sql.Tx, view modproto.AgentView, state GoalState, key string,
 // when necessary. Selection and Tasks-owned persistence share one transaction;
 // projection repair starts only after that transaction commits.
 func (s *GoalStore) ReconcileAgent(ctx context.Context, view modproto.AgentView, now time.Time) (Goal, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return Goal{}, err
 	}
@@ -228,7 +229,7 @@ func (s *GoalStore) ReconcileAgent(ctx context.Context, view modproto.AgentView,
 
 // Current reconciles the sticky selection and returns its authoritative task.
 func (s *GoalStore) Current(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
@@ -255,7 +256,7 @@ func (s *GoalStore) Current(ctx context.Context, view modproto.AgentView, now ti
 // reconcile would leave. It uses the read pool and a virtual AgentView row
 // only when the owned row is missing.
 func (s *GoalStore) Preview(ctx context.Context, view modproto.AgentView, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginGoalTx(ctx, view, true)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
@@ -275,7 +276,7 @@ func (s *GoalStore) Preview(ctx context.Context, view modproto.AgentView, now ti
 // work it as a Goal now, by the rules of Set. It changes nothing: the sticky
 // Goal stays as it is and no projection is enqueued.
 func (s *GoalStore) Candidate(ctx context.Context, view modproto.AgentView, key string, now time.Time) (tasks.Task, bool, error) {
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginGoalTx(ctx, view, true)
 	if err != nil {
 		return tasks.Task{}, false, err
 	}
@@ -302,14 +303,21 @@ func (s *GoalStore) Candidate(ctx context.Context, view modproto.AgentView, key 
 // has elapsed since the last one: the owned last_delivery_at, or without it
 // the newest Goal letter. The local read ends before the core mail calls.
 func (s *GoalStore) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mailroom, view modproto.AgentView, now time.Time) (bool, error) {
-	state, _, err := readGoalState(ctx, s.read, view)
+	ctx, err := s.captureOwner(ctx)
+	if err != nil {
+		return false, err
+	}
+	state, err := s.goalState(ctx, view)
 	if err != nil {
 		return false, err
 	}
 	principal := "agent:" + view.Name
 	open, err := readGoalLetters(ctx, mailroom, modproto.MailLettersQuery{To: principal, Kinds: []string{KindGoal}, State: "open", Limit: 1})
-	if err != nil || len(open) > 0 {
+	if err != nil {
 		return false, err
+	}
+	if len(open) > 0 {
+		return false, s.recheckOwner(ctx, view)
 	}
 	last := state.LastDeliveryAt
 	if last == "" {
@@ -322,6 +330,9 @@ func (s *GoalStore) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mail
 		if len(newest) > 0 {
 			last = newest[0].CreatedAt
 		}
+	}
+	if err := s.recheckOwner(ctx, view); err != nil {
+		return false, err
 	}
 	if last == "" {
 		return true, nil
@@ -348,7 +359,7 @@ func readGoalLetters(ctx context.Context, mailroom tasks.Mailroom, q modproto.Ma
 // timestamp. A missing owned row is seeded from the view first, so the clear
 // is authoritative over the stale core projection.
 func (s *GoalStore) Reset(ctx context.Context, view modproto.AgentView) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return err
 	}
@@ -367,7 +378,7 @@ func (s *GoalStore) Reset(ctx context.Context, view modproto.AgentView) error {
 }
 
 func (s *GoalStore) MarkGoalDelivered(ctx context.Context, view modproto.AgentView, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginGoalTx(ctx, view, false)
 	if err != nil {
 		return err
 	}
@@ -508,4 +519,15 @@ func validGoal(task tasks.Task, waitAt string, timeoutS int, now time.Time) (boo
 	default:
 		return false, false, nil
 	}
+}
+
+// goalState releases its read snapshot before a mail or projection call.
+func (s *GoalStore) goalState(ctx context.Context, view modproto.AgentView) (GoalState, error) {
+	tx, err := s.beginGoalTx(ctx, view, true)
+	if err != nil {
+		return GoalState{}, err
+	}
+	defer tx.Rollback()
+	state, _, err := readGoalState(ctx, tx, view)
+	return state, err
 }
