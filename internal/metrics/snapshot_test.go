@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
@@ -49,5 +50,27 @@ func TestTaskMetricsNilProviderIsUnavailable(t *testing.T) {
 	var serviceErr *modproto.ServiceError
 	if !errors.As(err, &serviceErr) || serviceErr.Status != 503 || serviceErr.Code != "module_unavailable" {
 		t.Fatalf("nil provider returned %v", err)
+	}
+}
+
+func TestTaskMetricsSnapshotLargeKeySet(t *testing.T) {
+	t.Parallel()
+	r := newFixture(t)
+	provider := r.snapshots
+	r.snapshots = metricsSnapshotFunc(func(ctx context.Context, req taskproto.MetricsSnapshotRequest) (taskproto.MetricsSnapshotResponse, error) {
+		snapshot, err := provider.MetricsSnapshot(ctx, req)
+		if err != nil {
+			return taskproto.MetricsSnapshotResponse{}, err
+		}
+		aliases := make([]string, 33000)
+		for i := range aliases {
+			aliases[i] = fmt.Sprintf("OLD-%d", i+100)
+		}
+		snapshot.Tasks[0].Aliases = aliases
+		return snapshot, nil
+	})
+	task, err := r.Task(t.Context(), "DEV-1")
+	if err != nil || task.Usage.Iterations != 2 || task.Quality.Role.Count != 1 {
+		t.Fatalf("large snapshot task = %+v, %v", task, err)
 	}
 }

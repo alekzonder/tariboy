@@ -90,13 +90,7 @@ func (r *Reader) Task(ctx context.Context, key string) (TaskMetrics, error) {
 		return TaskMetrics{}, &Error{Status: http.StatusNotFound, Code: "not_found", Msg: fmt.Sprintf("task %q not found", key)}
 	}
 	d := snapshotData(snapshot)
-	if err := r.read(ctx, func(tx *sql.Tx) error {
-		fallback, err := loadFallbackVersions(ctx, tx)
-		if err != nil {
-			return err
-		}
-		return loadCore(ctx, tx, d, fallback)
-	}); err != nil {
+	if err := r.loadCore(ctx, d, nil); err != nil {
 		return TaskMetrics{}, err
 	}
 	return d.taskMetrics(d.tasks[snapshot.Tasks[0].ID], r.now()), nil
@@ -316,23 +310,22 @@ func (r *Reader) Report(ctx context.Context, f Filter) (MetricsReport, error) {
 		return MetricsReport{}, errInvalid("since must be before until")
 	}
 	since, until := store.FormatTime(f.Since), store.FormatTime(f.Until)
-	var fallback map[string]string
-	var rows []iterRow
+	var usage modproto.AIUsageByIterationResponse
 	if err := r.read(ctx, func(tx *sql.Tx) error {
 		var err error
-		fallback, err = loadFallbackVersions(ctx, tx)
-		if err != nil {
-			return err
-		}
-		rows, err = loadIterations(ctx, tx, `a.ts >= ? AND a.ts < ?`, []any{since, until}, fallback)
+		usage, err = store.AIUsageByIteration(ctx, tx, modproto.AIUsageByIterationRequest{
+			Since: since, Until: until, IncludeFallbackVersions: true,
+		})
 		return err
 	}); err != nil {
 		return MetricsReport{}, err
 	}
 	keys := map[string]struct{}{}
-	for _, row := range rows {
-		if row.taskKey != "" {
-			keys[row.taskKey] = struct{}{}
+	rows := make([]iterRow, 0, len(usage.Rows))
+	for _, row := range usage.Rows {
+		rows = append(rows, iterationRow(row, usage.FallbackVersions))
+		if row.TaskKey != "" {
+			keys[row.TaskKey] = struct{}{}
 		}
 	}
 	snapshot, err := r.readSnapshot(ctx, taskproto.MetricsSnapshotRequest{
@@ -345,7 +338,7 @@ func (r *Reader) Report(ctx context.Context, f Filter) (MetricsReport, error) {
 		return MetricsReport{}, err
 	}
 	d := snapshotData(snapshot)
-	if err := r.read(ctx, func(tx *sql.Tx) error { return loadCore(ctx, tx, d, fallback) }); err != nil {
+	if err := r.loadCore(ctx, d, usage.FallbackVersions); err != nil {
 		return MetricsReport{}, err
 	}
 	return d.report(f, rows, since, until, now), nil

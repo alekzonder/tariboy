@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/assessment"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
 
@@ -75,37 +77,55 @@ func parseTime(s string) time.Time {
 	return t
 }
 
-// loadCore reads lifetime AI usage and the latest assessment scores for the
-// current and old keys in d.
-func loadCore(ctx context.Context, tx *sql.Tx, d *data, fallback map[string]string) error {
+// loadCore reads lifetime usage and latest scores in one snapshot. A report
+// supplies the period's fallback map, even when empty. A single task needs
+// the map from this snapshot instead.
+func (r *Reader) loadCore(ctx context.Context, d *data, fallback map[string]string) error {
 	if len(d.keys) == 0 {
 		return nil
 	}
-	keys, keyArgs := inList(slices.Collect(maps.Keys(d.keys)))
-	if err := query(ctx, tx, `SELECT a.task_key, x.axis, x.score FROM assessments a JOIN assessment_axes x ON x.assessment_seq = a.seq
-		WHERE x.verdict = 'scored' AND a.task_key IN (`+keys+`) AND `+assessment.IsLatest, keyArgs, func(r *sql.Rows) error {
+	keys := slices.Collect(maps.Keys(d.keys))
+	return r.read(ctx, func(tx *sql.Tx) error {
+		usage, err := store.AIUsageByIteration(ctx, tx, modproto.AIUsageByIterationRequest{
+			TaskKeys: keys, IncludeFallbackVersions: fallback == nil,
+		})
+		if err != nil {
+			return err
+		}
+		if fallback == nil {
+			fallback = usage.FallbackVersions
+		}
+		for _, row := range usage.Rows {
+			if t := d.task(row.TaskKey); t != nil {
+				t.iters = append(t.iters, iterationRow(row, fallback))
+			}
+		}
+		return loadScores(ctx, tx, d, keys)
+	})
+}
+
+func loadScores(ctx context.Context, tx *sql.Tx, d *data, keys []string) error {
+	keyJSON, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT a.task_key, x.axis, x.score FROM assessments a JOIN assessment_axes x ON x.assessment_seq = a.seq
+		WHERE x.verdict = 'scored' AND a.task_key IN (SELECT value FROM json_each(?)) AND `+assessment.IsLatest, string(keyJSON))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
 		var key, axis string
 		var score int64
-		if err := r.Scan(&key, &axis, &score); err != nil {
+		if err := rows.Scan(&key, &axis, &score); err != nil {
 			return err
 		}
 		if t := d.task(key); t != nil {
 			t.scores[axis] = append(t.scores[axis], score)
 		}
-		return nil
-	}); err != nil {
-		return err
 	}
-	iters, err := loadIterations(ctx, tx, `a.task_id IN (`+keys+`)`, keyArgs, fallback)
-	if err != nil {
-		return err
-	}
-	for _, it := range iters {
-		if t := d.task(it.taskKey); t != nil {
-			t.iters = append(t.iters, it)
-		}
-	}
-	return nil
+	return rows.Err()
 }
 
 func (d *data) task(key string) *taskRec {
@@ -115,82 +135,15 @@ func (d *data) task(key string) *taskRec {
 	return nil
 }
 
-// inList returns the placeholders and the arguments of an IN list.
-// shortcut: one argument per value, under SQLite's 32766 variable limit for
-// the tasks one report period completes; batch the list if that grows.
-func inList[T any](values []T) (string, []any) {
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
+func iterationRow(row modproto.AIUsageByIterationRow, fallback map[string]string) iterRow {
+	return iterRow{
+		iteration: row.Iteration, agent: row.Agent, taskKey: row.TaskKey,
+		start: parseTime(row.StartedAt), cost: row.CostUSD,
+		tokens: MetricsTokens{Input: row.InputTokens, Output: row.OutputTokens,
+			CacheWrite: row.CacheWriteTokens, CacheRead: row.CacheReadTokens},
+		image: imageVer{name: imageName(row.ImageRef), ref: row.ImageRef, digest: row.ImageDigest,
+			version: cmp.Or(row.ImageVersion, fallback[row.ImageDigest], UnknownVersion)},
 	}
-	return strings.TrimSuffix(strings.Repeat("?,", len(values)), ","), args
-}
-
-func query(ctx context.Context, tx *sql.Tx, q string, args []any, scan func(*sql.Rows) error) error {
-	rows, err := tx.QueryContext(ctx, q, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
-
-// loadFallbackVersions maps an image digest to the version an iterations
-// row recorded for it: the version of an iteration whose row retention
-// removed.
-func loadFallbackVersions(ctx context.Context, tx *sql.Tx) (map[string]string, error) {
-	out := map[string]string{}
-	err := query(ctx, tx, `SELECT image_digest, MAX(image_version) FROM iterations
-		WHERE image_digest <> '' AND image_version <> '' GROUP BY image_digest`, nil, func(r *sql.Rows) error {
-		var digest, version string
-		if err := r.Scan(&digest, &version); err != nil {
-			return err
-		}
-		out[digest] = version
-		return nil
-	})
-	return out, err
-}
-
-// loadIterations sums ai_requests matching cond per iteration, agent and task
-// key, with the image version of the iteration.
-func loadIterations(ctx context.Context, tx *sql.Tx, cond string, args []any, fallbackVersions map[string]string) ([]iterRow, error) {
-	var out []iterRow
-	err := query(ctx, tx, `SELECT a.iteration, a.agent, COALESCE(a.task_id, ''), MIN(a.ts),
-			SUM(a.input_tokens), SUM(a.output_tokens), SUM(a.cache_write_tokens), SUM(a.cache_read_tokens), SUM(a.cost_usd),
-			MAX(a.image_name), MAX(a.image_tag), MAX(a.image_digest),
-			COALESCE(i.started_at, ''), COALESCE(i.image_ref, ''), COALESCE(i.image_version, ''), COALESCE(i.image_digest, '')
-		FROM ai_requests a LEFT JOIN iterations i ON i.id = a.iteration
-		WHERE `+cond+` GROUP BY a.iteration, a.agent, a.task_id`, args, func(r *sql.Rows) error {
-		var it iterRow
-		var firstTS, aiName, aiTag, aiDigest, started, ref, version, digest string
-		if err := r.Scan(&it.iteration, &it.agent, &it.taskKey, &firstTS, &it.tokens.Input, &it.tokens.Output,
-			&it.tokens.CacheWrite, &it.tokens.CacheRead, &it.cost, &aiName, &aiTag, &aiDigest, &started, &ref, &version, &digest); err != nil {
-			return err
-		}
-		if ref == "" { // no iterations row: retention removed it
-			ref, digest, version = aiName, aiDigest, ""
-			if aiTag != "" {
-				ref += ":" + aiTag
-			}
-		}
-		if version == "" {
-			version = cmp.Or(fallbackVersions[digest], UnknownVersion)
-		}
-		it.image = imageVer{name: imageName(ref), version: version, ref: ref, digest: digest}
-		if started == "" {
-			started = firstTS
-		}
-		it.start = parseTime(started)
-		out = append(out, it)
-		return nil
-	})
-	return out, err
 }
 
 // imageName strips the tag or digest from an image reference.
