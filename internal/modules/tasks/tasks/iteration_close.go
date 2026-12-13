@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,4 +32,26 @@ func IterationClose(end IterationEnd) (modproto.MailCloseRequest, error) {
 		Note:          "iteration-end:" + end.IterationID,
 		IfRecipient:   &modproto.RecipientCondition{SourceSeq: end.SourceSeq},
 	}, nil
+}
+
+// IsLegacyIterationClose identifies the two requests produced at iteration
+// end before the outbox carried a source sequence.
+func IsLegacyIterationClose(req modproto.MailCloseRequest) bool {
+	return req.IfRecipient == nil && iterationCloseShape(req)
+}
+
+func iterationCloseShape(req modproto.MailCloseRequest) bool {
+	name, agent := strings.CutPrefix(req.To, "agent:")
+	id, iteration := strings.CutPrefix(req.Note, "iteration-end:")
+	if req.IDs != nil || req.Author != nil ||
+		!agent || !modproto.ValidAgentName(name) || !iteration || strings.TrimSpace(id) == "" {
+		return false
+	}
+	key := req.Data["task_key"]
+	if len(req.Data) != 1 || key == "" || key != strings.TrimSpace(key) ||
+		(!slices.Equal(req.Kinds, staleNoticeKinds) && !slices.Equal(req.Kinds, []string{"task.goal"})) {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, req.CreatedBefore)
+	return err == nil && !at.IsZero() && at.UTC().Format(time.RFC3339Nano) == req.CreatedBefore
 }

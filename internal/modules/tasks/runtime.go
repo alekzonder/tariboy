@@ -164,6 +164,7 @@ func (r *Runtime) OpenModule(ctx context.Context) *Module {
 // available to accepted tool calls until the manager has closed.
 func (r *Runtime) Bind(startup, lifetime context.Context, core *modkit.Client) {
 	r.service.SetAgentSource(core)
+	r.service.SetLegacyCloseResolver(legacyCloseResolver(core))
 	r.service.SetGlobalEnv(core.GlobalShellEnv)
 	if err := r.service.FollowQueueWorkflows(startup, ""); err != nil {
 		r.cfg.Log.Warn("follow queue workflows", "err", err)
