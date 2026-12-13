@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 /// It remains separate from CARGO_PKG_VERSION so bundled payloads and the
 /// running daemon are checked against the same release value.
 pub const VERSION: &str = env!("TARIBOY_VERSION");
-pub const BINARIES: [&str; 9] = [
+pub const BINARIES: [&str; 10] = [
     "tariboyd",
     "tariboy",
     "tariboy-tasks",
+    "tariboy-module-tasks",
     "tariboy-mail",
     "tariboy-scripts",
     "tariboy-module-scripts",
@@ -176,10 +177,14 @@ impl Bundle {
 }
 
 fn validate_platform_bundle(dir: &Path, expected_version: &str) -> Result<PlatformBundle, String> {
+    use std::os::unix::fs::PermissionsExt;
     for name in BINARIES {
         let path = dir.join(name);
-        if !path.is_file() {
-            return Err(format!("bundled binary is missing: {}", path.display()));
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|error| format!("inspect bundled binary {}: {error}", path.display()))?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.permissions().mode() & 0o111 == 0
+        {
+            return Err(format!("invalid bundled executable: {}", path.display()));
         }
     }
     let version_path = dir.join(VERSION_FILE);
@@ -299,7 +304,7 @@ mod tests {
         let dir = root.join(platform.directory());
         std::fs::create_dir_all(&dir).unwrap();
         for binary in BINARIES {
-            std::fs::write(dir.join(binary), format!("#!/bin/sh\necho {version}\n")).unwrap();
+            crate::testbin::executable(&dir, binary, &format!("echo {version}"));
         }
         std::fs::write(dir.join(VERSION_FILE), format!("{version}\n")).unwrap();
         dir
@@ -334,37 +339,28 @@ mod tests {
         let dir = write_bundle(root.path(), Platform::LinuxX86_64, VERSION);
         let bundle = Bundle::new(root.path().to_path_buf());
 
-        std::fs::remove_file(dir.join("tariboy-tasks")).unwrap();
-        assert!(bundle
-            .platform(Platform::LinuxX86_64)
-            .unwrap_err()
-            .contains("tariboy-tasks"));
-        std::fs::write(dir.join("tariboy-tasks"), b"binary").unwrap();
-        std::fs::remove_file(dir.join("tariboy-mail")).unwrap();
-        assert!(bundle
-            .platform(Platform::LinuxX86_64)
-            .unwrap_err()
-            .contains("tariboy-mail"));
-        std::fs::write(dir.join("tariboy-mail"), b"binary").unwrap();
-        std::fs::remove_file(dir.join("tariboy-scripts")).unwrap();
-        assert!(bundle
-            .platform(Platform::LinuxX86_64)
-            .unwrap_err()
-            .contains("tariboy-scripts"));
-        std::fs::write(dir.join("tariboy-scripts"), b"binary").unwrap();
-        std::fs::remove_file(dir.join("tbox")).unwrap();
-        assert!(bundle
-            .platform(Platform::LinuxX86_64)
-            .unwrap_err()
-            .contains("tbox"));
-        std::fs::write(dir.join("tbox"), b"binary").unwrap();
-        std::fs::remove_file(dir.join("tariboy-shim")).unwrap();
-        assert!(bundle
-            .platform(Platform::LinuxX86_64)
-            .unwrap_err()
-            .contains("tariboy-shim"));
-
-        std::fs::write(dir.join("tariboy-shim"), b"binary").unwrap();
+        for name in [
+            "tariboyd",
+            "tariboy",
+            "tariboy-tasks",
+            "tariboy-module-tasks",
+            "tariboy-mail",
+            "tariboy-scripts",
+            "tariboy-module-scripts",
+            "tariboy-shim",
+            "tariboy-plugin-telegram",
+            "tbox",
+        ] {
+            let path = dir.join(name);
+            assert!(path.is_file(), "missing binary in bundle: {name}");
+            std::fs::remove_file(&path).unwrap();
+            assert!(bundle
+                .platform(Platform::LinuxX86_64)
+                .unwrap_err()
+                .contains(name));
+            crate::testbin::executable(&dir, name, "exit 0");
+        }
+        assert_eq!(BINARIES.len(), 10);
         assert!(bundle.platform(Platform::LinuxX86_64).is_ok());
 
         std::fs::write(dir.join(VERSION_FILE), b"other-version\n").unwrap();
@@ -372,6 +368,32 @@ mod tests {
             .platform(Platform::LinuxX86_64)
             .unwrap_err()
             .contains("version mismatch"));
+    }
+
+    #[test]
+    fn local_bundle_requires_real_executables_before_linking() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = write_bundle(root.path(), Platform::local(), VERSION);
+        let bundle = Bundle::new(root.path().to_path_buf());
+        for name in [
+            "tariboy-tasks",
+            "tariboy-module-tasks",
+            "tariboy-module-scripts",
+        ] {
+            let path = dir.join(name);
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, "not executable").unwrap();
+            assert!(bundle.local_bundle().unwrap_err().contains(name));
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(dir.join("tariboyd"), &path).unwrap();
+            assert!(bundle.local_bundle().unwrap_err().contains(name));
+            std::fs::remove_file(&path).unwrap();
+            crate::testbin::executable(&dir, name, "exit 0");
+            std::fs::write(&path, []).unwrap();
+            assert!(bundle.local_bundle().unwrap_err().contains(name));
+            crate::testbin::executable(&dir, name, "exit 0");
+        }
+        assert!(bundle.local_bundle().is_ok());
     }
 
     #[test]
