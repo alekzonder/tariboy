@@ -331,16 +331,3 @@ func actorOf(principal string) (tasks.Actor, error) {
 	}
 	return tasks.Actor{}, errUnknownPrincipal
 }
-
-// OperatorDeadlines is host policy for embedded Tasks. Disk manifests cannot set it.
-func OperatorDeadlines() map[string]modproto.OperatorDeadline {
-	return map[string]modproto.OperatorDeadline{
-		"POST /api/workflow-images/validate":           modproto.DeadlineCaller,
-		"POST /api/workflow-images/build":              modproto.DeadlineWait,
-		"GET /api/workflow-images":                     modproto.DeadlineCaller,
-		"GET /api/workflow-images/{name}/{tag}":        modproto.DeadlineCaller,
-		"DELETE /api/workflow-images/{name}/{tag}":     modproto.DeadlineCaller,
-		"GET /api/workflow-images/{name}/{tag}/export": modproto.DeadlineCaller,
-		"POST /api/workflow-image-imports":             modproto.DeadlineCaller,
-	}
-}

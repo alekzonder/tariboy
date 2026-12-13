@@ -251,9 +251,9 @@ principal is stored but arms nothing.
 ### Goal delivery
 
 The per-agent Goal reconciler sends `task.goal` with the selected task key and
-the `selected` or `iteration_completed` reason. The `iteration_completed` pass
-runs when the tasks module applies the event `iteration.finished` of the
-agent's iteration, right after it records the end. No Goal letter is sent
+the reason `selected`, `iteration_completed` or `retry`. The
+`iteration_completed` pass runs when Tasks applies `iteration.finished`,
+right after it records the end. No Goal letter is sent
 before the customer adoption barrier opens (the follower's initial drain of
 `customer.renamed`): every pass — the periodic scan, a signal, an inline
 completion and a Goal-configuration completion — waits on it first, so a
@@ -262,10 +262,21 @@ under a previous principal. Preparing a pass (reading the agent projection
 and both iteration histories) is not gated; only the sending pass waits. Its idempotency key includes
 the agent, task key, task revision and terminal iteration identity, so recovery
 and repeated scans do not duplicate a generation. An open Goal letter
-suppresses another one; a dead one does not, and a positive per-agent cooldown
-(60 seconds by default) still suppresses rapid repeats. The reconciler never
-starts an iteration directly: the letter wakes the agent. Disabled agents or
-disabled loops receive no new Goal letter.
+suppresses another one. A dead one allows a new generation. A positive
+per-agent cooldown (60 seconds by default) still suppresses rapid repeats.
+The letter wakes the agent. Disabled agents or disabled loops receive no
+new Goal letter.
+
+If the newest iteration in the recent history ended in `harness_error`,
+`timeout` or `no_i_am_done`, the reconciler uses `retry` after the failure
+pause. It uses that iteration's ID even when processing an older event.
+A policy halt suppresses the retry. An existing letter with the same
+idempotency key, even closed or dead, also suppresses it.
+
+Only a retry requests a [redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+A letter stored dead because the inbox is full counts as sent. Tasks
+commits the delivery timestamp before requesting the audit. If that
+commit fails, the letter can exist without an audit entry.
 
 ### Task notifications
 

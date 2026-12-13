@@ -173,7 +173,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -271,6 +271,7 @@ Besides validation, every install, operator or bundled, checks:
 | Check | Answer |
 | --- | --- |
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
+| A disk install, including a bundled one, requests `audit.redelivery` | `403 permission_denied` at the permission check. The embedded name reservation still takes precedence |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An install, operator or bundled, uses the name of an [embedded module](#embedded-modules) | `409 module_embedded`, `module <name> is part of the daemon in this version`, before the other install checks |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
@@ -521,11 +522,13 @@ result contracts live in `internal/taskproto`.
 The module serves these routes on its existing Unix socket and reads its task
 tables in `tariboyd.db`.
 
-Its manifest declares the mail and the AI spending of Tasks:
+The Tasks manifest declares these permissions, capabilities and mail rules.
 
 - the permissions `mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `ai.limits`, `ai.usage`, `events.read`,
-  `iteration.focus`, `agents.read` and `agents.fields`, the declared agent
+  `iteration.focus`, `agents.read`, `agents.fields`, `operations.write`,
+  `stores.workflows.read`, `runtime.environment` and
+  [`audit.redelivery`](#goal-redelivery-audit), the declared agent
   field `current_goal_task_key`, and the event types `ai.limit.exhausted`,
   `iteration.finished`, `agent.changed`, `agent.config_changed` and
   `customer.renamed`;
@@ -661,11 +664,14 @@ database move is planned for PR 7.
    opening the transaction that updates mail, records `customer.renamed` and
    saves the login. The one-time queue-address migration also reads
    `task_queues` and the old ingress cursor.
-2. `NewRuntime` migrates task keys, builds the service and seeds the default
-   queue. After the daemon prepares the bare image, `OpenModule` opens the
-   workflow image store shared by commands, archives, iteration preparation
-   and scripts. Tasks recovers publications and installs a local tag resolver
-   here. It waits for the authenticated client before following tags.
+2. The daemon resolves the data and workflow image directories against its
+   working directory, preserving symlink prefixes. `NewRuntime` requires
+   both paths to be absolute before it migrates task keys, builds the
+   service and seeds the default queue. After the daemon prepares the bare
+   image, `OpenModule` opens the workflow image store shared by commands,
+   archives, iteration preparation and scripts. Tasks recovers publications
+   and installs a local tag resolver here. It waits for the authenticated
+   client before following tags.
 3. After building the manager and API, the daemon serves the module API on
    a [private socket](/docs/security-controls) even with a custom Unix or
    TCP-only operator listener or `--modules=off`. The host sets the operator
@@ -690,6 +696,14 @@ database move is planned for PR 7.
    serving and `Ready`. Cancellation during the registration wait skips proxy
    serving and still calls the optional `Ready` once before shutdown.
 
+Tasks uses the data root (`<base-dir>`) for task and queue source state,
+run logs, recorder files, nightly cleanup, import staging and temporary
+exports. The workflow image root (`<base-dir>/workflows`) holds the image
+files and tags. Tasks uses the supplied paths throughout its lifetime.
+Changing the working directory or environment after startup does not
+redirect these files. The embedded working directory holds the module lock.
+The daemon still owns agent images.
+
 Tasks loads the registry with `GET agents` and `GET groups` under `agents.read`
 before a write transaction. The core serves these as two separate read-pool
 queries, so they can observe different instants. An explicit empty list is
@@ -703,8 +717,9 @@ On shutdown the daemon stops operation leases and event long polls with the
 operator API, cancels and joins the workers, then stops the operation runner.
 The embedded server and private module API remain available through manager
 shutdown, including when an accepted agent call delivers its body late.
-Agent and group reads still work then. Environment preparation stops as
-soon as the daemon cancels or stops operation leases.
+Agent and group reads still work then. The core refuses new environment
+preparation and redelivery audit calls as soon as the daemon cancels or
+stops operation leases.
 On cancellation or listener loss the embedded server drains workflow image
 handlers and stops active builds. After Tasks stops and its token is revoked,
 the daemon gives the private server one second to drain, closes remaining
@@ -862,13 +877,20 @@ plugin list and proxies the request with the agent identity headers.
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
 | Agent route | Response headers within 30 seconds, then the body streams without a limit |
 
-The host sets exceptions in memory when it registers embedded Tasks, keyed
-by exact HTTP method and path template. Validation, listing, inspection,
-removal and both archive transfers use the operator request context without
-the gateway's 30-second limit. A build gets the same treatment only with
-`operations.write` and a declared boolean `wait` bound to `true`. The usual
-limits apply to other requests. A copied manifest, module name, header or
-URL cannot grant an exception.
+The plugin host assigns seven exceptions at each embedded Tasks
+registration, including with `--modules=off`. Each registration gets its own
+in-memory rules, keyed by the exact registered HTTP method and path template.
+Validation, listing, inspection, removal and both archive transfers keep the
+operator request's deadline and cancellation without the gateway's 30-second
+limit. For builds, Tasks must hold `operations.write` and declare `wait` as a
+boolean without a schema. The exception applies only when the bound value
+is true. Both `true` and `"true"` qualify. A missing or false value keeps
+the ordinary limit.
+
+Stream routes always keep the header limit. A copied manifest, module name,
+header or URL cannot grant an exception. Clients can impose their own
+timeouts. Disconnecting from a waiting build ends the wait while the
+[operation](#workflow-build-operations) continues.
 
 | Condition | Answer |
 | --- | --- |
@@ -954,6 +976,7 @@ the process ends.
 | `GET agents/{name}/iterations` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 iterations of any status, insertion order (`rowid DESC`, read pool) |
 | `GET agents/{name}/iterations/terminal` | `agents.read` | — | `[{id, status, ended_at}]`: the newest 64 ended iterations (`ended_at <> ''`, `ended_at DESC, id DESC`, read pool) |
 | `PUT agents/{name}/fields/{field}` | `agents.fields` | `{value, last_delivery_at, goal_config_revision}` | The agent view after the projection |
+| `POST agents/{name}/audit/redelivery` | `audit.redelivery` | `{iteration_id, subject, failures, pause_s, last_status}` | `{attempted: true}`, a [Goal redelivery audit](#goal-redelivery-audit) attempt |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `POST runtime/environment` | `runtime.environment` | `{scope:"global"}` or `{scope:"agent", agent}` | `{data}`, a [prepared environment](#workflow-environments) |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
@@ -1153,6 +1176,41 @@ labels.
 
 **Handover routes.** See [Legacy table handover](#legacy-table-handover).
 
+### Goal redelivery audit
+
+Embedded Tasks calls `POST agents/{name}/audit/redelivery` once after it
+commits a [retry delivery](/docs/architecture/messaging#goal-delivery)
+and queues projection repair. The request names an existing agent and
+contains exactly five fields.
+
+| Field | Accepted value |
+| --- | --- |
+| `iteration_id` | ID of the newest failed iteration in the recent history, 1 to 256 bytes |
+| `subject` | Delivered task key, 1 to 256 bytes, preserved verbatim including legacy and imported keys |
+| `failures` | Failure count in the recent window, 1 to 64 |
+| `pause_s` | Positive integer seconds. A configured cooldown longer than 600 seconds still applies |
+| `last_status` | `harness_error`, `timeout` or `no_i_am_done` |
+
+Invalid JSON or UTF-8 gives `400 bad_json`. An oversized body gives
+`413 too_large`. Invalid, duplicate or unknown fields give `400 bad_request`.
+The core validates the agent and rechecks the token lifetime,
+permission, embedded identity and cancellation. An unknown agent gives
+`404 agent_not_found` and shutdown gives `503 unavailable`. The core trusts
+Tasks to report the delivery and iteration history. It records
+`goal_redelivered` from `system` in the same per-agent sequence as other
+daemon entries, with the iteration ID and data fields `task_key` (from
+`subject`), `failures`, `pause_s` and `last_status`. It emits no operator
+stream event.
+
+HTTP 200 with `{"ok":true,"result":{"attempted":true}}` confirms an attempt.
+A log write can still fail. A crash after the delivery commit can lose the
+entry, and a lost reply leaves the outcome unknown. Cancellation cannot
+undo a write already underway. The SDK waits at most two seconds or until
+earlier caller cancellation. During that wait Tasks holds the Goal
+reconciler lock and, for inline event handling, the reader lock. It releases
+the SQLite writer before the call. If the audit fails, Tasks continues
+without repeating the call or the letter. The event cursor can advance.
+
 ### Workflow environments
 
 `POST runtime/environment` requires a live bundled identity with
@@ -1195,7 +1253,9 @@ module API socket. The core locks the Store catalog, checks the registered
 Store, the directories and the regular `Workflowfile.yaml`, then flushes a random ID
 and the absolute directory path. The open response holds the lock against
 refresh and removal. Direct edits to the files remain possible. Tasks
-handles a local `--path` itself.
+handles a local `--path` itself. The CLI makes the path absolute before
+sending it. Direct HTTP validation and build requests resolve relative
+local paths against the daemon's working directory.
 
 After 10 seconds waiting for the lock, the core returns `409 store_busy`
 without acquiring the source. Only this complete response lets the SDK
@@ -1342,6 +1402,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `mail.addresses` | Registering addresses of the module's `mail.address_schemes` and reading the mail position |
 | `agents.read` | The agent list and one agent, the stored groups, and both iteration histories, read-only |
 | `agents.fields` | Projecting the agent fields declared in `agent_fields` (the one known field is `current_goal_task_key`), guarded by `goal_config_revision`. Core modules only |
+| `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Embedded Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
 | `events.read` | The event log, limited to the types in `events` |
@@ -1934,7 +1995,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - A module is not isolated: it runs under the daemon's account, so the
   permissions are a contract, not a sandbox. For that reason an external module
   cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`,
-  `mail.send_as`, `mail.read`,
+  `mail.send_as`, `mail.read`, `audit.redelivery`,
   `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write` or
   `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
