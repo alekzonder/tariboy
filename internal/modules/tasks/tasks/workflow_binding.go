@@ -43,27 +43,18 @@ func (s *WorkflowEngine) RebindAgentPool(
 	if poolName == "" {
 		return AgentPool{}, newError(http.StatusBadRequest, "missing_pool", "agent pool name is required")
 	}
-	agents = normalizePoolAgents(agents)
-	snap, err := s.core.snapshot(ctx)
-	if err != nil {
-		return AgentPool{}, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return AgentPool{}, err
-	}
-	defer tx.Rollback()
-	if replayed, ok, err := readTaskIdempotency[AgentPool](
-		ctx, tx, actor.Principal, "rebind_agent_pool", idempotencyKey,
-	); err != nil {
-		return AgentPool{}, err
-	} else if ok {
-		return replayed, nil
-	}
+	return runPoolEdit(ctx, s.core, poolEdit{
+		actor: actor, action: rebindAgentPool, key: idempotencyKey,
+		queue: queue, name: poolName, agents: normalizePoolAgents(agents), revision: revision,
+	}, poolEdit.rebindTx)
+}
+
+func (e poolEdit) checkRebind(ctx context.Context, tx *sql.Tx) (AgentPool, error) {
+	queue, poolName, agents := e.queue, e.name, e.agents
 	if err := requireQueueExists(ctx, tx, queue); err != nil {
 		return AgentPool{}, err
 	}
-	if err := requireAgentsExist(snap, agents); err != nil {
+	if err := requireAgentsExist(e.snap, agents); err != nil {
 		return AgentPool{}, err
 	}
 	if len(agents) == 0 {
@@ -75,43 +66,39 @@ func (s *WorkflowEngine) RebindAgentPool(
 	if err != nil {
 		return AgentPool{}, err
 	}
-	now := s.now()
-	pool, err := rebindPoolTx(ctx, tx, queue, poolName, agents, revision, now, current, found)
+	if !found {
+		current = AgentPool{Queue: queue, Name: poolName}
+	}
+	if e.revision != current.Revision || found && e.revision <= 0 {
+		return AgentPool{}, poolRevisionConflict(current)
+	}
+	return current, nil
+}
+
+func (e poolEdit) rebindTx(ctx context.Context, tx *sql.Tx, current AgentPool, now string) (AgentPool, error) {
+	pool, err := rebindPoolTx(ctx, tx, current, e.agents, now)
 	if err != nil {
 		return AgentPool{}, err
 	}
-	if err := rebindPoolMembersTx(ctx, tx, pool.ID, agents); err != nil {
+	if err := rebindPoolMembersTx(ctx, tx, pool.ID, e.agents); err != nil {
 		return AgentPool{}, err
 	}
-	if _, err := appendQueueEventTx(ctx, tx, Queue{Prefix: queue, Revision: pool.Revision},
-		"task.agent_pool_rebound", actor, map[string]any{
+	if _, err := appendQueueEventTx(ctx, tx, Queue{Prefix: e.queue, Revision: pool.Revision},
+		"task.agent_pool_rebound", e.actor, map[string]any{
 			"pool": pool.Name, "agents": pool.Agents,
 		}, now); err != nil {
 		return AgentPool{}, err
 	}
-	if err := writeTaskIdempotency(
-		ctx, tx, actor.Principal, "rebind_agent_pool", idempotencyKey, pool, now,
-	); err != nil {
-		return AgentPool{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return AgentPool{}, err
-	}
-	s.signal()
 	return pool, nil
 }
 
-// rebindPoolTx upserts the pool row of a rebind: an existing pool is
-// revision-checked and bumped, a new one is inserted at revision 1. The
-// members are rebound by the caller.
-func rebindPoolTx(ctx context.Context, tx *sql.Tx, queue, poolName string, agents []string, revision int64, now string, current AgentPool, found bool) (AgentPool, error) {
-	if found {
-		if revision <= 0 || revision != current.Revision {
-			return AgentPool{}, poolRevisionConflict(current)
-		}
+// An existing pool has a positive revision, a new one starts at revision 1.
+func rebindPoolTx(ctx context.Context, tx *sql.Tx, current AgentPool, agents []string, now string) (AgentPool, error) {
+	queue, poolName := current.Queue, current.Name
+	if current.Revision > 0 {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE task_agent_pools SET revision = revision + 1, updated_at = ?
-			WHERE id = ? AND revision = ?`, now, current.ID, revision)
+			WHERE id = ? AND revision = ?`, now, current.ID, current.Revision)
 		if err != nil {
 			return AgentPool{}, err
 		}
@@ -129,9 +116,6 @@ func rebindPoolTx(ctx context.Context, tx *sql.Tx, queue, poolName string, agent
 		pool.UpdatedAt = now
 		pool.Agents = agents
 		return pool, nil
-	}
-	if revision != 0 {
-		return AgentPool{}, poolRevisionConflict(AgentPool{Queue: queue, Name: poolName})
 	}
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO task_agent_pools(queue_prefix, name, revision, created_at, updated_at)
@@ -172,38 +156,41 @@ func (s *WorkflowEngine) DeleteAgentPool(
 	}
 	queue = strings.ToUpper(strings.TrimSpace(queue))
 	poolName = strings.TrimSpace(poolName)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return AgentPoolDeleted{}, err
-	}
-	defer tx.Rollback()
-	if replayed, ok, err := readTaskIdempotency[AgentPoolDeleted](
-		ctx, tx, actor.Principal, "delete_agent_pool", idempotencyKey,
-	); err != nil || ok {
-		return replayed, err
-	}
+	return runPoolEdit(ctx, s.core, poolEdit{
+		actor: actor, action: deleteAgentPool, key: idempotencyKey,
+		queue: queue, name: poolName, revision: revision,
+	}, poolEdit.deleteTx)
+}
+
+func (e poolEdit) checkDelete(ctx context.Context, tx *sql.Tx) (AgentPool, error) {
+	queue, poolName := e.queue, e.name
 	current, found, err := agentPoolByName(ctx, tx, queue, poolName)
 	if err != nil {
-		return AgentPoolDeleted{}, err
+		return AgentPool{}, err
 	}
 	if !found {
-		return AgentPoolDeleted{}, notFound("workflow_pool_not_found", "workflow agent pool not found")
+		return AgentPool{}, notFound("workflow_pool_not_found", "workflow agent pool not found")
 	}
-	if revision != current.Revision {
-		return AgentPoolDeleted{}, poolRevisionConflict(current)
+	if e.revision != current.Revision {
+		return AgentPool{}, poolRevisionConflict(current)
 	}
 	if err := requirePoolUnused(ctx, tx, queue, poolName); err != nil {
-		return AgentPoolDeleted{}, err
+		return AgentPool{}, err
 	}
 	var visits int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM task_status_visits v JOIN tasks t ON t.id = v.task_id
 		WHERE t.queue_prefix = ? AND v.left_at = '' AND v.owner_pool = ?`, queue, poolName).Scan(&visits); err != nil {
-		return AgentPoolDeleted{}, err
+		return AgentPool{}, err
 	}
 	if visits > 0 {
-		return AgentPoolDeleted{}, poolsEmptyError([]string{poolName})
+		return AgentPool{}, poolsEmptyError([]string{poolName})
 	}
+	return current, nil
+}
+
+func (e poolEdit) deleteTx(ctx context.Context, tx *sql.Tx, current AgentPool, now string) (AgentPoolDeleted, error) {
+	queue, poolName := e.queue, e.name
 	if err := rebindPoolMembersTx(ctx, tx, current.ID, nil); err != nil {
 		return AgentPoolDeleted{}, err
 	}
@@ -215,21 +202,12 @@ func (s *WorkflowEngine) DeleteAgentPool(
 		WHERE pool = ? AND task_id IN (SELECT id FROM tasks WHERE queue_prefix = ?)`, poolName, queue); err != nil {
 		return AgentPoolDeleted{}, err
 	}
-	now := s.now()
+
 	if _, err := appendQueueEventTx(ctx, tx, Queue{Prefix: queue, Revision: current.Revision},
-		"task.agent_pool_deleted", actor, map[string]any{"pool": poolName}, now); err != nil {
+		"task.agent_pool_deleted", e.actor, map[string]any{"pool": poolName}, now); err != nil {
 		return AgentPoolDeleted{}, err
 	}
 	result := AgentPoolDeleted{Deleted: true, Queue: queue, Name: poolName}
-	if err := writeTaskIdempotency(
-		ctx, tx, actor.Principal, "delete_agent_pool", idempotencyKey, result, now,
-	); err != nil {
-		return AgentPoolDeleted{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return AgentPoolDeleted{}, err
-	}
-	s.signal()
 	return result, nil
 }
 

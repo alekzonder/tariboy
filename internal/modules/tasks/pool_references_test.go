@@ -3,11 +3,13 @@ package tasksmodule
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -44,6 +46,7 @@ type referenceTrace struct {
 	h           *rehearsal
 	beforePatch func(modproto.AgentReferencePatch)
 	shorten     bool
+	losePatch   int
 
 	mu                            sync.Mutex
 	patches                       []modproto.AgentReferencePatch
@@ -83,6 +86,9 @@ func (tr *referenceTrace) wrap(api http.Handler) http.Handler {
 		}
 		if tr.shorten && r.URL.Query().Get("offset") == "500" {
 			rec.Body.Truncate(rec.Body.Len() / 2)
+		}
+		if r.Method == http.MethodPatch && len(tr.patches) == tr.losePatch {
+			rec.Body.Reset() // the core committed, but the reply never arrived
 		}
 		w.WriteHeader(rec.Code)
 		_, _ = w.Write(rec.Body.Bytes())
@@ -304,4 +310,287 @@ func TestPoolReferenceConflictLimit(t *testing.T) {
 		trace.projections != 3 || trace.reads != 3 || trace.conflicts != 3 {
 		t.Fatalf("three conflicts: err=%v reads=%d projections=%d conflicts=%d", err, trace.reads, trace.projections, trace.conflicts)
 	}
+}
+
+// FIX/devs has a disabled member and an open visit. TASK has no pools.
+func poolEditFixture(t *testing.T) (*tasks.Service, *referenceTrace) {
+	t.Helper()
+	h := newRehearsal(t)
+	h.populate()
+	h.seed("INSERT INTO agents(name,image_ref) VALUES ('next','bare'),('other','bare')")
+	h.transfer(4, "")
+	tr := &referenceTrace{h: h}
+	svc := h.privateService(h.poolClient(tr.wrap))
+	tr.mu.Lock()
+	tr.patches, tr.reads = nil, 0
+	tr.mu.Unlock()
+	return svc, tr
+}
+
+func (tr *referenceTrace) checkEdits(reads int, want ...string) {
+	t := tr.h.t
+	t.Helper()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	var got []string
+	for _, p := range tr.patches {
+		if len(p.Hold)+len(p.Release) == 0 {
+			got = append(got, "confirm")
+		}
+		for _, ref := range p.Hold {
+			got = append(got, "+"+ref.Name)
+		}
+		for _, ref := range p.Release {
+			got = append(got, "-"+ref.Name)
+		}
+	}
+	if tr.reads != reads || !slices.Equal(got, want) {
+		t.Fatalf("reference reads=%d patches=%v, want %d %v", tr.reads, got, reads, want)
+	}
+}
+
+func (tr *referenceTrace) checkMembers(names ...string) {
+	h := tr.h
+	h.t.Helper()
+	checkSchemaRows(h.t, h.db.reader, "SELECT DISTINCT agent FROM task_agent_pool_members ORDER BY agent", names...)
+	checkSchemaRows(h.t, h.core.Reader(), "SELECT agent FROM module_agent_references ORDER BY agent", names...)
+	want := schemaRows(h.t, h.core.Reader(), "SELECT name||':'||incarnation FROM agent_identities JOIN module_agent_references ON agent=name ORDER BY name")
+	checkSchemaRows(h.t, h.db.reader, "SELECT agent||':'||incarnation FROM pool_member_identities ORDER BY agent", want...)
+}
+
+func TestPoolReferenceEdit(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	svc, tr := poolEditFixture(t)
+	ctx, actor := t.Context(), tasks.CustomerActor("test")
+	set := func(pool string, rev int64, agents ...string) (tasks.AgentPool, error) {
+		return svc.RebindAgentPool(ctx, actor, " fix ", pool, agents, rev, "")
+	}
+	if _, err := set("extra", 1, "next"); tasks.ErrorCode(err) != "revision_conflict" {
+		t.Fatal(err)
+	}
+	if _, err := set("devs", 0, "next"); tasks.ErrorCode(err) != "revision_conflict" {
+		t.Fatal(err)
+	}
+	if _, err := set("devs", 3); tasks.ErrorCode(err) != "workflow_pool_empty" {
+		t.Fatalf("required pool: %v", err)
+	}
+	if _, err := svc.DeleteAgentPool(ctx, actor, "FIX", "devs", 3, ""); tasks.ErrorCode(err) != "workflow_pool_empty" {
+		t.Fatalf("open visit: %v", err)
+	}
+	tr.checkEdits(0)
+	if pool, err := set(" extra ", 0, "agent:other", "next", "other"); err != nil || !slices.Equal(pool.Agents, []string{"next", "other"}) {
+		t.Fatalf("created: %+v %v", pool, err)
+	}
+	tr.h.privateExec("UPDATE task_status_visits SET owner_pool='extra' WHERE id=1")
+	if _, err := svc.DeleteAgentPool(ctx, actor, "FIX", "extra", 1, ""); tasks.ErrorCode(err) != "workflow_pool_empty" {
+		t.Fatalf("delete with only an open visit: %v", err)
+	}
+	tr.h.privateExec("UPDATE task_status_visits SET owner_pool='devs' WHERE id=1")
+	if pool, err := set("extra", 1, "next"); err != nil || pool.Revision != 2 {
+		t.Fatalf("rebound: %+v %v", pool, err)
+	}
+	tr.checkEdits(0, "+next", "+other", "+next", "-other")
+	tr.checkMembers("next", "worker")
+	if _, err := set("extra", 2); err != nil {
+		t.Fatal(err)
+	}
+	tr.checkEdits(0, "+next", "+other", "+next", "-other", "-next")
+	tr.checkMembers("worker")
+	tr.h.privateExec("UPDATE pool_member_identities SET incarnation=lower(hex(randomblob(16)))")
+	if _, err := set("extra", 3, "worker"); err == nil {
+		t.Fatal("ignored other pool's saved incarnation")
+	}
+	tr.checkEdits(0, "+next", "+other", "+next", "-other", "-next")
+}
+
+func TestPoolReferenceReplay(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	svc, tr := poolEditFixture(t)
+	ctx, actor := t.Context(), tasks.CustomerActor("test")
+	signals := 0
+	svc.SetGoalSignal(func() { signals++ })
+	set, err := svc.RebindAgentPool(ctx, actor, "TASK", "any", []string{"next"}, 0, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := svc.RebindAgentPool(ctx, actor, "FIX", "devs", []string{"other"}, 9, "key")
+	if err != nil || !reflect.DeepEqual(replayed, set) || signals != 1 {
+		t.Fatalf("replay %+v signals=%d err=%v", replayed, signals, err)
+	}
+	tr.checkEdits(0, "+next")
+	deleted, err := svc.DeleteAgentPool(ctx, actor, "TASK", "any", 1, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := svc.DeleteAgentPool(ctx, actor, "FIX", "devs", 9, "key")
+	if err != nil || again != deleted || signals != 2 {
+		t.Fatalf("delete replay %+v signals=%d err=%v", again, signals, err)
+	}
+	tr.checkEdits(0, "+next", "-next")
+	// A stored reply becomes visible only after preflight. The final
+	// writer must skip both the event and the wake, then drop the spare hold.
+	tr.mu.Lock()
+	tr.beforePatch = func(p modproto.AgentReferencePatch) {
+		if len(p.Hold) == 0 {
+			return
+		}
+		if _, err := tr.h.db.writer.Exec(`INSERT INTO task_idempotency
+			SELECT actor,action,'late',response,created_at FROM task_idempotency
+			WHERE action='rebind_agent_pool' AND idempotency_key='key'`); err != nil {
+			t.Error(err)
+		}
+	}
+	tr.mu.Unlock()
+	late, err := svc.RebindAgentPool(ctx, actor, "FIX", "devs", []string{"other"}, 3, "late")
+	if err != nil || !reflect.DeepEqual(late, set) || signals != 2 {
+		t.Fatalf("writer replay %+v signals=%d err=%v", late, signals, err)
+	}
+	tr.checkEdits(0, "+next", "-next", "+other", "-other")
+	tr.checkMembers("worker")
+	checkSchemaRows(t, tr.h.db.reader, "SELECT kind FROM task_events WHERE kind LIKE 'task.agent_pool_%' ORDER BY sequence", "task.agent_pool_rebound", "task.agent_pool_deleted")
+}
+
+func TestPoolReferenceSharedMember(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	svc, tr := poolEditFixture(t)
+	ctx, actor := t.Context(), tasks.CustomerActor("test")
+	if _, err := svc.RebindAgentPool(ctx, actor, "TASK", "devs", []string{"worker"}, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	tr.checkEdits(0, "+worker")
+	// Hold the FIX rebind at reservation while a delete in TASK starts.
+	arrived, proceed := make(chan struct{}), make(chan struct{})
+	tr.mu.Lock()
+	tr.beforePatch = func(p modproto.AgentReferencePatch) {
+		if len(p.Hold) != 0 {
+			close(arrived)
+			<-proceed
+		}
+	}
+	tr.mu.Unlock()
+	done := make(chan error, 2)
+	go func() { _, err := svc.RebindAgentPool(ctx, actor, "FIX", "devs", []string{"next"}, 3, ""); done <- err }()
+	select {
+	case <-arrived:
+	case err := <-done:
+		t.Fatalf("no hold: %v", err)
+	}
+	started := make(chan struct{})
+	go func() { close(started); _, err := svc.DeleteAgentPool(ctx, actor, "TASK", "devs", 1, ""); done <- err }()
+	<-started
+	close(proceed)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.checkEdits(0, "+worker", "+next", "-worker")
+	tr.checkMembers("next")
+}
+
+func TestPoolReferenceCleanupFault(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	for _, fault := range []string{"hold reply", "final check", "local write", "commit", "cleanup read", "release reply"} {
+		t.Run(fault, func(t *testing.T) {
+			svc, tr := poolEditFixture(t)
+			h := tr.h
+			ctx, actor := t.Context(), tasks.CustomerActor("test")
+			set := func(name string) (tasks.AgentPool, error) {
+				return svc.RebindAgentPool(ctx, actor, "FIX", "devs", []string{name}, 3, "swap")
+			}
+			tr.mu.Lock()
+			switch fault {
+			case "hold reply":
+				tr.losePatch = 1
+			case "final check":
+				tr.beforePatch = func(p modproto.AgentReferencePatch) {
+					if len(tr.patches) == 1 {
+						if _, err := h.db.writer.Exec("UPDATE task_agent_pools SET revision=4 WHERE id=1"); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+			case "local write":
+				h.privateExec("CREATE TEMP TRIGGER fail BEFORE INSERT ON task_idempotency BEGIN SELECT RAISE(ABORT,'rollback'); END")
+			case "commit":
+				// Fail at COMMIT, after all statements have succeeded.
+				h.privateExec(`CREATE TEMP TABLE deferred_fk (id INTEGER PRIMARY KEY,
+					missing INTEGER REFERENCES deferred_fk(id) DEFERRABLE INITIALLY DEFERRED);
+					CREATE TEMP TRIGGER fail BEFORE INSERT ON task_idempotency BEGIN
+					INSERT INTO deferred_fk VALUES (1,2); END`)
+			case "cleanup read":
+				closed, err := sql.Open("sqlite", ":memory:")
+				if err != nil {
+					t.Fatal(err)
+				}
+				closed.Close()
+				svc.SetGoalSignal(func() { svc.SetReader(closed) })
+			case "release reply":
+				tr.losePatch = 2
+			}
+			tr.mu.Unlock()
+			pool, err := set("next")
+			svc.SetGoalSignal(nil)
+			svc.SetReader(h.db.reader)
+			if fault == "cleanup read" || fault == "release reply" {
+				if err != nil || pool.Revision != 4 {
+					t.Fatalf("lost committed result: %+v %v", pool, err)
+				}
+				if again, err := set("other"); err != nil || !reflect.DeepEqual(pool, again) {
+					t.Fatalf("lost replay %+v %v", again, err)
+				}
+				if fault == "cleanup read" {
+					tr.checkEdits(0, "+next")
+				} else {
+					tr.checkEdits(0, "+next", "-worker")
+				}
+			} else {
+				if err == nil {
+					t.Fatal("unexpected success")
+				}
+				if fault == "hold reply" || fault == "commit" {
+					tr.checkEdits(0, "+next")
+				} else {
+					tr.checkEdits(0, "+next", "-next")
+				}
+				checkSchemaRows(t, h.db.reader, "SELECT agent FROM task_agent_pool_members", "worker")
+				checkSchemaRows(t, h.db.reader, "SELECT agent FROM pool_member_identities", "worker")
+				checkSchemaRows(t, h.db.reader, "SELECT kind FROM task_events WHERE kind='task.agent_pool_rebound'")
+				if fault == "local write" || fault == "commit" {
+					h.privateExec("DROP TRIGGER fail")
+				}
+			}
+			if _, err := svc.RebindAgentPool(ctx, actor, "TASK", "other", []string{"other"}, 0, "fresh"); err != nil {
+				t.Fatal(err)
+			}
+			tr.mu.Lock()
+			defer tr.mu.Unlock()
+			if tr.reads != 1 {
+				t.Fatalf("repair reads = %d, want 1", tr.reads)
+			}
+			if fault == "cleanup read" || fault == "release reply" {
+				tr.checkMembers("next", "other")
+			} else {
+				tr.checkMembers("other", "worker")
+			}
+		})
+	}
+}
+
+func TestPoolReferenceCleanupFaultHiddenMember(t *testing.T) {
+	// Sequential for the rehearsal's temporary grant.
+	svc, tr := poolEditFixture(t)
+	ctx, actor := t.Context(), tasks.CustomerActor("test")
+	if _, err := svc.RebindAgentPool(ctx, actor, "TASK", "extra", []string{"other", "worker"}, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	// SQLite compares a BLOB unequal to the identical bytes bound as TEXT.
+	// Damage the second name after commit. Even the first must stay held.
+	svc.SetGoalSignal(func() {
+		tr.h.privateExec("UPDATE task_agent_pool_members SET agent=CAST(agent AS BLOB); UPDATE pool_member_identities SET agent=CAST(agent AS BLOB)")
+	})
+	if _, err := svc.DeleteAgentPool(ctx, actor, "TASK", "extra", 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	tr.checkEdits(0, "+other", "+worker")
 }
