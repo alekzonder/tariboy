@@ -3,7 +3,9 @@ package moduleapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,8 +15,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -357,7 +361,7 @@ func bindLongMember(t *testing.T, st *store.Store, name string) {
 	if err := gw.Activate(manifest); err != nil {
 		t.Fatal(err)
 	}
-	srv := api.NewServer(reg, &registry.Ctx{})
+	srv := api.NewServer(reg, &registry.Ctx{Log: slog.New(slog.DiscardHandler)})
 	srv.SetGateway(gw)
 	body := `{"agents":["` + name + `"],"revision":0,"idempotency_key":"r"}`
 	if len(body) != 1<<20 {
@@ -421,4 +425,39 @@ func TestAgentReferenceBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.call(t, "GET", "", "", 500, "internal")
+}
+
+func TestAgentReferenceClientRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := newReferenceFixture(t)
+	c := moduleapitest.Serve(t, f.handler, f.token)
+	ctx := t.Context()
+	before, err := c.AgentReferences(ctx)
+	if err != nil || before.Version != "0" || before.Total != 0 || before.References == nil {
+		t.Fatalf("initial set = %+v, %v", before, err)
+	}
+	pair := f.agent(t, "example")
+	req := modproto.AgentReferencePatch{Version: before.Version, Hold: []modproto.AgentReference{pair}}
+	ack, err := c.PatchAgentReferences(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.AgentReferences(ctx)
+	if err != nil || got.Version != ack.Version || got.Total != 1 || !slices.Equal(got.References, req.Hold) {
+		t.Fatalf("after hold = %+v, %v", got, err)
+	}
+	req.Release, req.Hold = req.Hold, nil
+	var ce *modkit.CoreError
+	if _, err := c.PatchAgentReferences(ctx, req); !errors.As(err, &ce) || ce.Status != 409 || ce.Code != modproto.CodeReferenceConflict {
+		t.Fatalf("stale release = %v", err)
+	}
+	req.Version = ack.Version
+	released, err := c.PatchAgentReferences(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := c.AgentReferences(ctx)
+	if err != nil || after.Version != released.Version || after.Total != 0 || after.References == nil {
+		t.Fatalf("after release = %+v, %v", after, err)
+	}
 }
