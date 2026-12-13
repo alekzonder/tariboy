@@ -4,17 +4,23 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 // projectionCore is a narrow fake of the two core reads and the guarded field
-// write. Project records an attempted write only after its revision check, so
+// write. Project counts a write only when both guards match, so
 // the tests can distinguish an attempted stale PUT from a published write.
 type projectionCore struct {
 	mu          sync.Mutex
@@ -61,7 +67,10 @@ func (c *projectionCore) Project(_ context.Context, agent, field string, req mod
 	if call <= len(c.errors) {
 		err = c.errors[call-1]
 	}
-	if err == nil && req.GoalConfigRevision == view.GoalConfigRevision {
+	if err == nil && (req.GoalConfigRevision != view.GoalConfigRevision || req.Incarnation != view.Incarnation) {
+		err = &modkit.CoreError{Status: 409, Code: "projection_conflict", Msg: "projection_conflict"}
+	}
+	if err == nil {
 		c.writes++
 	}
 	c.mu.Unlock()
@@ -95,7 +104,6 @@ func TestProjectionSyncCapturesViewBeforeDrain(t *testing.T) {
 	}
 	core := newProjectionCore()
 	core.views["worker"] = view
-	core.errors = []error{errors.New("projection_conflict")}
 	worker := &ProjectionWorker{Store: s, Agents: core, Project: core.Project}
 	worker.BeforeSync = func(context.Context) error {
 		core.mu.Lock()
@@ -115,7 +123,7 @@ func TestProjectionSyncCapturesViewBeforeDrain(t *testing.T) {
 	if got := strings.Join(calls, ","); got != "agent,before,project" {
 		t.Fatalf("calls = %s; want one captured read before the drain and no refresh", got)
 	}
-	if agentCalls != 1 || len(requests) != 1 || requests[0].GoalConfigRevision != 4 {
+	if agentCalls != 1 || len(requests) != 1 || requests[0].GoalConfigRevision != 4 || requests[0].Incarnation != view.Incarnation {
 		t.Fatalf("Agent calls %d, requests %+v; want one captured revision 4", agentCalls, requests)
 	}
 	if writes != 0 {
@@ -159,7 +167,7 @@ func TestProjectionSyncAllSeedsMissingRowsWithCapturedViews(t *testing.T) {
 		t.Fatalf("reads Agent=%d Agents=%d, requests=%d", agentCalls, agentsCalls, len(requests))
 	}
 	req := requests[0]
-	if req.Value != "T-1" || req.LastDeliveryAt != view.LastGoalDeliveryAt || req.GoalConfigRevision != 9 {
+	if req.Value != "T-1" || req.LastDeliveryAt != view.LastGoalDeliveryAt || req.GoalConfigRevision != 9 || req.Incarnation != view.Incarnation {
 		t.Fatalf("projection request = %+v; want the captured pair and revision", req)
 	}
 }
@@ -183,11 +191,16 @@ func TestProjectionSyncBeforeSyncErrorSkipsProjection(t *testing.T) {
 	view := testGoalView(t, s, "worker")
 	core := newProjectionCore()
 	core.views["worker"] = view
+	core.list = []modproto.AgentView{view}
 	worker := &ProjectionWorker{Store: s, Agents: core, Project: core.Project,
 		BeforeSync: func(context.Context) error { return errors.New("drain failed") }}
 	if err := worker.Sync(context.Background(), "worker"); err == nil || !strings.Contains(err.Error(), "drain failed") {
 		t.Fatalf("Sync error = %v; want the drain failure", err)
 	}
+	if err := worker.SyncAll(t.Context()); err == nil || !strings.Contains(err.Error(), "drain failed") {
+		t.Fatalf("SyncAll error = %v; want the drain failure", err)
+	}
+	assertNoProjectionSeed(t, s)
 	_, requests, _, agentCalls, _ := core.snapshot()
 	if agentCalls != 1 || len(requests) != 0 {
 		t.Fatalf("Agent calls %d, projection calls %d; want captured read and no PUT", agentCalls, len(requests))
@@ -292,7 +305,7 @@ func (r stubAgentReader) Agent(_ context.Context, name string) (modproto.AgentVi
 	if r.agentErr != nil {
 		return modproto.AgentView{}, r.agentErr
 	}
-	return modproto.AgentView{Name: name, Enabled: true, Image: "basic:latest", GoalEnabled: true}, nil
+	return modproto.AgentView{Name: name, Incarnation: "0123456789abcdef0123456789abcdef", Enabled: true, Image: "basic:latest", GoalEnabled: true}, nil
 }
 
 func (r stubAgentReader) Agents(context.Context) ([]modproto.AgentView, error) { return nil, nil }
@@ -378,4 +391,137 @@ func TestProjectionWorkerBoundsCoreAnswerRetry(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func assertNoProjectionSeed(t *testing.T, s *GoalStore) {
+	t.Helper()
+	var rows int
+	if err := s.db.QueryRow("SELECT count(*) FROM task_agent_goals").Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("owned rows = %d, %v; want no seed", rows, err)
+	}
+}
+
+func TestProjectionRejectsInvalidCaptureBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, agent, incarnation string
+	}{
+		{"missing incarnation", "worker", ""},
+		{"invalid incarnation", "worker", "abcd"},
+		{"missing name", "", "0123456789abcdef0123456789abcdef"},
+		{"blank name", " ", "0123456789abcdef0123456789abcdef"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := goalStore(t, goalNow)
+			seedAgent(t, s, "first", goalNow)
+			core := newProjectionCore()
+			bad := modproto.AgentView{Name: tc.agent, Incarnation: tc.incarnation}
+			core.views[tc.agent] = bad
+			core.list = []modproto.AgentView{testGoalView(t, s, "first"), bad}
+			w := &ProjectionWorker{Store: s, Agents: core, Project: core.Project}
+			if err := w.Sync(t.Context(), tc.agent); err == nil {
+				t.Error("Sync accepted invalid view")
+			}
+			if err := w.SyncAll(t.Context()); err == nil {
+				t.Error("SyncAll accepted invalid second view")
+			}
+			_, requests, _, _, _ := core.snapshot()
+			if len(requests) != 0 {
+				t.Errorf("projection attempted with invalid capture: %+v", requests)
+			}
+			assertNoProjectionSeed(t, s)
+		})
+	}
+}
+
+func TestProjectionRejectsMismatchedAgent(t *testing.T) {
+	t.Parallel()
+	s := goalStore(t, goalNow)
+	core := newProjectionCore()
+	core.views["other"] = testGoalView(t, s, "worker")
+	w := &ProjectionWorker{Store: s, Agents: core, Project: core.Project}
+	err := w.Sync(t.Context(), "other")
+	_, requests, _, _, _ := core.snapshot()
+	if err == nil || len(requests) != 0 {
+		t.Fatalf("mismatched view: err %v, requests %+v", err, requests)
+	}
+}
+
+func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
+	t.Parallel()
+	for _, all := range []bool{false, true} {
+		name := "Sync"
+		if all {
+			name = "SyncAll"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := storetest.Open(t)
+			s := NewGoalStore(st.DB, st.Reader())
+			seedAgent(t, s, "worker", goalNow)
+			old := testGoalView(t, s, "worker")
+			agents := agent.NewStore(st)
+			tokens, token := embeddedTasksToken(t)
+			api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, nil), Fields: agents})
+			t.Cleanup(api.StopOperations)
+			var reads atomic.Int32
+			core := &lateCore{}
+			core.bind(moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					reads.Add(1)
+				}
+				api.ServeHTTP(w, r)
+			}), token))
+			w := &ProjectionWorker{Store: s, Agents: core, Project: core.ProjectAgentField}
+			syncGoal := func() error { return w.Sync(t.Context(), "worker") }
+			if all {
+				syncGoal = func() error { return w.SyncAll(t.Context()) }
+			}
+			const stamp = "2026-12-11T10:00:00.123456789Z"
+			var next modproto.AgentView
+			w.BeforeSync = func(context.Context) error {
+				if reads.Load() != 1 {
+					t.Fatalf("reads before drain = %d, want one", reads.Load())
+				}
+				if err := agents.Delete("worker"); err != nil {
+					return err
+				}
+				seedAgent(t, s, "worker", goalNow)
+				if _, err := s.db.Exec(`UPDATE agents SET current_goal_task_key='T-new', last_goal_delivery_at=? WHERE name='worker'`, stamp); err != nil {
+					return err
+				}
+				next = testGoalView(t, s, "worker")
+				if next.Incarnation == old.Incarnation || next.GoalConfigRevision != old.GoalConfigRevision {
+					t.Fatal("expected a replacement at the same revision")
+				}
+				// The replacement already owns a row, so no lazy seed can affect this test.
+				_, err := s.db.Exec(`INSERT INTO task_agent_goals(agent,current_task_key,last_delivery_at) VALUES ('worker','T-local','')`)
+				return err
+			}
+			err := syncGoal()
+			var conflict *modkit.CoreError
+			if !errors.As(err, &conflict) || conflict.Status != 409 || conflict.Code != "projection_conflict" {
+				t.Errorf("stale projection = %v, want 409 projection_conflict", err)
+			}
+			if got := testGoalView(t, s, "worker"); got != next || reads.Load() != 1 {
+				t.Fatalf("replacement after stale write = %+v, reads=%d; want %+v and one read", got, reads.Load(), next)
+			}
+			assertGoalStateRowForProjection(t, s, "T-local", "")
+			// A later pass must read both the new identity and the latest owned
+			// pair. An explicit clear still overrides the projected task key.
+			const delivered = "2026-12-11T11:00:00.987654321Z"
+			if _, err := s.db.Exec(`UPDATE task_agent_goals SET current_task_key='',last_delivery_at=? WHERE agent='worker'`, delivered); err != nil {
+				t.Fatal(err)
+			}
+			w.BeforeSync = nil
+			if err := syncGoal(); err != nil {
+				t.Fatal(err)
+			}
+			next.CurrentGoalTaskKey, next.LastGoalDeliveryAt = "", delivered
+			if got := testGoalView(t, s, "worker"); got != next || reads.Load() != 2 {
+				t.Fatalf("retry = %+v, reads=%d; want %+v and two reads", got, reads.Load(), next)
+			}
+		})
+	}
 }

@@ -36,6 +36,10 @@ type Identity struct {
 // Lifetime returns the channel unique to this token, closed on revocation.
 func (id Identity) Lifetime() <-chan struct{} { return id.lifetime }
 
+// RequiresAgentIncarnation distinguishes embedded writers shipped with the
+// host from process writers that may still use the original v1 request.
+func (id Identity) RequiresAgentIncarnation() bool { return id.embedded }
+
 // TokenRegistry maps short-lived plugin-tokens to scoped identities. In-memory
 // only; minted at plugin start, revoked at stop, re-minted on restart.
 type TokenRegistry struct {

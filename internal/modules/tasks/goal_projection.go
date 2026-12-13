@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,15 +73,20 @@ func (w *ProjectionWorker) Enqueue(agent string) {
 	}
 }
 
-// Sync captures the core view and its revision before the event barrier. It
-// deliberately never reads that view again: a configuration transition after
-// the capture makes the guarded PUT fail closed instead of accepting an older
-// Goal under a newer revision.
+func validProjectionView(view modproto.AgentView) bool {
+	return strings.TrimSpace(view.Name) != "" && modproto.ValidAgentIncarnation(view.Incarnation)
+}
+
+// Sync captures the lifetime and revision before draining events. A replacement
+// or a configuration change after this read must conflict with the PUT.
 func (w *ProjectionWorker) Sync(ctx context.Context, agent string) error {
 	w.init()
 	view, err := w.Agents.Agent(ctx, agent)
 	if err != nil {
 		return err
+	}
+	if view.Name != agent || !validProjectionView(view) {
+		return errors.New("invalid agent view for Goal projection")
 	}
 	if w.BeforeSync != nil {
 		if err := w.BeforeSync(ctx); err != nil {
@@ -90,16 +96,16 @@ func (w *ProjectionWorker) Sync(ctx context.Context, agent string) error {
 	return w.syncCaptured(ctx, view)
 }
 
-// syncCaptured reads the latest owned pair after every owning transaction has
-// committed, but uses only the view/revision captured before the barrier. The
-// response of Project is not used as an atomic snapshot of the write.
+// syncCaptured reads the latest owned pair after the drain, retaining both
+// guards from the original view. Only a separate retry may read a new view.
 func (w *ProjectionWorker) syncCaptured(ctx context.Context, view modproto.AgentView) error {
 	state, _, err := readGoalState(ctx, w.Store.read, view)
 	if err != nil {
 		return err
 	}
 	_, err = w.Project(ctx, view.Name, modproto.AgentFieldCurrentGoalTaskKey, modproto.AgentFieldProjectionRequest{
-		Value: state.CurrentTaskKey, LastDeliveryAt: state.LastDeliveryAt, GoalConfigRevision: view.GoalConfigRevision,
+		Value: state.CurrentTaskKey, LastDeliveryAt: state.LastDeliveryAt,
+		GoalConfigRevision: view.GoalConfigRevision, Incarnation: view.Incarnation,
 	})
 	return err
 }
@@ -113,6 +119,11 @@ func (w *ProjectionWorker) SyncAll(ctx context.Context) error {
 		return err
 	}
 	views = append([]modproto.AgentView(nil), views...)
+	for _, view := range views {
+		if !validProjectionView(view) {
+			return errors.New("invalid agent view for Goal projection")
+		}
+	}
 	if w.BeforeSync != nil {
 		if err := w.BeforeSync(ctx); err != nil {
 			return err

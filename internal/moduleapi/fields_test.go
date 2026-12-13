@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func newAgentFieldAPI(t *testing.T) (*API, *agent.Store, map[string]string) {
@@ -340,5 +341,58 @@ func TestAgentFieldProjectionIncarnationRequiresCompletePairAndRevision(t *testi
 	got, err := as.Get("alice")
 	if err != nil || got.ModuleView() != before {
 		t.Fatalf("incomplete projection changed agent: %+v, %v", got.ModuleView(), err)
+	}
+}
+
+func TestAgentFieldEmbeddedWriterRequiresIncarnation(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	as := agent.NewStore(st)
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	reg := plugins.NewTokenRegistry(nil)
+	host := plugins.NewHost(plugins.HostConfig{
+		Tokens: reg, Store: plugins.NewStore(st, time.Now),
+		PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
+	})
+	t.Cleanup(host.StopAll)
+	const field = modproto.AgentFieldCurrentGoalTaskKey
+	env, err := host.AddEmbedded(plugins.Manifest{
+		Name: "writer", Version: "1", ProtocolVersion: modproto.ProtocolV2,
+		Permissions: []string{modproto.PermAgentsFields}, AgentFields: []string{field},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.StopEmbedded(env.Name) })
+	id, ok := reg.Resolve(env.Token)
+	if !ok {
+		t.Fatal("embedded token does not resolve")
+	}
+	process, err := reg.Mint(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Tokens: reg, Fields: as, Log: quiet()})
+	legacy := agentFieldBody(t, modproto.AgentFieldProjectionRequest{Value: "TASK-old"})
+	rr := projectField(a, env.Token, "alice", field, legacy)
+	if rr.Code != 400 || errCode(t, rr) != "bad_request" {
+		t.Errorf("embedded omission = %d %s, want 400 bad_request", rr.Code, rr.Body)
+	}
+	cur, err := as.Get("alice")
+	if err != nil || cur.CurrentGoalTaskKey != "" {
+		t.Fatalf("embedded omission wrote %q, err=%v", cur.CurrentGoalTaskKey, err)
+	}
+	guarded := agentFieldBody(t, modproto.AgentFieldProjectionRequest{Value: "TASK-current", Incarnation: cur.ModuleView().Incarnation})
+	if rr := projectField(a, env.Token, "alice", field, guarded); rr.Code != 200 {
+		t.Fatalf("guarded = %d %s", rr.Code, rr.Body)
+	}
+	host.StopEmbedded(env.Name)
+	if rr := projectField(a, env.Token, "alice", field, guarded); rr.Code != 401 || errCode(t, rr) != "unauthorized" {
+		t.Fatalf("revoked = %d %s", rr.Code, rr.Body)
+	}
+	if rr := projectField(a, process, "alice", field, legacy); rr.Code != 200 {
+		t.Fatalf("process with identical manifest = %d %s", rr.Code, rr.Body)
 	}
 }

@@ -304,7 +304,36 @@ Design and test each part against the preceding merge before moving on.
    the same name while Tasks is disabled, missing or temporarily unavailable.
    - Follow the [PR 7.6.1 plan](2026-12-13-tasks-module-pr761-agent-incarnations.md) and
      [design](../specs/2026-12-13-tasks-module-pr761-agent-incarnations-design.md) for agent identities and guarded
-     Goal projection before adopting private storage.
+     Goal projection before adopting private storage. Ship the embedded
+     worker and host together. The core adds one migration and keeps
+     `task_agent_goals` in the same database. A full core snapshot preserves
+     identities. Existing agent archives remain readable. A new archive
+     requires the destination's applied migration count to be at least
+     the archive's count. For rollback while Tasks is embedded, stop the
+     daemon and restart with #397. It can open the upgraded database but
+     loses the replacement guard. Starting the old binary leaves the migration
+     count unchanged. Keep a pre-upgrade snapshot for schema rollback.
+   - **PR 7.6.2** must protect pool references across replacement, including
+     when Tasks was offline. Preserve removal restrictions.
+   - **PR 7.6.3** must protect the local Goal row, including delayed
+     `SyncAll` seeding, delivery in the core transaction, recording delivery
+     and replay after a cursor expires. Check all agents, including disabled
+     ones, and the applied configuration revision before use. Preserve
+     iteration accounting even when skipping a stale Goal change.
+   - **PR 7.6.4** must coordinate restore with running work and module
+     export and import. Test skipped imports and mismatched snapshots.
+     An old worker's `FinalizeRunningIteration` can still target a restored
+     running row with the same ID. The resulting event can be newer than
+     `event_after`. Prove the old worker has joined or guard finalization
+     before enabling this path.
+   - Before removing embedded registration, inventory all supported
+     installed field writers. Only embedded Tasks currently ships with
+     `agents.fields`. Scripts uses read-only agent views. The v1 omission
+     exception applies to every authorized process regardless of install
+     date. Require `incarnation` for the replacement Tasks process using
+     verified host policy at every start. Test that a copied manifest or
+     name cannot select that policy and that switching to the process
+     never restores unguarded Goal writes.
 
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
@@ -368,6 +397,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.5.1 (measured) | 0 | 1 | 0 |
 | PR 7.5.2 (measured) | 0 | 1 | 0 |
 | PR 7.5.3 (measured) | 0 | 1 | 0 |
+| PR 7.6.1 (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
