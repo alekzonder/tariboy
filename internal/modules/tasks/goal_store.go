@@ -330,7 +330,7 @@ func (s *GoalStore) GoalDeliveryAllowed(ctx context.Context, mailroom tasks.Mail
 	if err != nil {
 		return false, err
 	}
-	return !now.Before(at.Add(time.Duration(view.GoalDeliveryCooldownS) * time.Second)), nil
+	return cooldownWait(at, now, view.GoalDeliveryCooldownS) == 0, nil
 }
 
 // readGoalLetters is one bounded read of the agent's Goal letters from the core.
