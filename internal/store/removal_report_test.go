@@ -21,7 +21,7 @@ func TestRemovalReportNamesEveryAgentTable(t *testing.T) {
 		all := append(slices.Clone(deleted), kept...)
 		for _, item := range all {
 			name, _, _ := strings.Cut(item, " ")
-			if _, internal := internalCascades[name]; internal {
+			if _, internal := internalCascades[name]; internal || name == "module_agent_references" || name == "module_agent_reference_versions" {
 				t.Errorf("%s: report names internal table %s: %v / %v", mode, name, deleted, kept)
 			}
 		}
