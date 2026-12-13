@@ -1,6 +1,7 @@
 package moduleapi
 
 import (
+	"encoding/json"
 	"reflect"
 	"regexp"
 	"strings"
@@ -18,7 +19,7 @@ func OpenAPI() map[string]any {
 	components := map[string]any{}
 	for _, rt := range routes {
 		path := modproto.APIPrefix + rt.path
-		result, schemas := apischema.ResultSchemas(rt.resultType())
+		result, schemas := routeSchemas(rt.resultType())
 		merge(components, schemas)
 		if rt.list {
 			result = map[string]any{"type": "array", "items": result}
@@ -37,7 +38,7 @@ func OpenAPI() map[string]any {
 			op["parameters"] = params
 		}
 		if rt.request != nil {
-			body, schemas := apischema.ResultSchemas(reflect.TypeOf(rt.request))
+			body, schemas := routeSchemas(reflect.TypeOf(rt.request))
 			merge(components, schemas)
 			op["requestBody"] = map[string]any{"required": true,
 				"content": map[string]any{"application/json": map[string]any{"schema": body}}}
@@ -60,6 +61,14 @@ func OpenAPI() map[string]any {
 				"description": "The per-life plugin token; X-Plugin-Token is accepted as well."}},
 		},
 	}
+}
+
+func routeSchemas(t reflect.Type) (map[string]any, map[string]map[string]any) {
+	// Only the service bridge passes through provider-defined objects.
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return map[string]any{"type": "object"}, nil
+	}
+	return apischema.ResultSchemas(t)
 }
 
 // merge adds component schemas. Schemas are named by their Go type name, so

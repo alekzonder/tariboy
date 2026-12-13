@@ -65,16 +65,18 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 // focus are the loop manager's.
 func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
 	cfg := moduleapi.Config{
-		Tokens:      pl.tokens,
-		Mail:        c.mail,
-		Addresses:   c.mail,
-		Agents:      moduleapi.NewStoreReader(c.agents, c.groups),
-		Fields:      c.agents,
-		Runtime:     runtime,
-		Environment: environment,
-		Events:      mods.events,
-		Handover:    moduleapi.NewStoreHandover(c.st.DB, time.Now),
-		KindOwner:   pl.host.MailKindOwner,
+		Tokens:            pl.tokens,
+		Mail:              c.mail,
+		Addresses:         c.mail,
+		Agents:            moduleapi.NewStoreReader(c.agents, c.groups),
+		Fields:            c.agents,
+		Runtime:           runtime,
+		Environment:       environment,
+		Events:            mods.events,
+		Handover:          moduleapi.NewStoreHandover(c.st.DB, time.Now),
+		KindOwner:         pl.host.MailKindOwner,
+		Reader:            c.st.Reader(),
+		CallModuleService: mods.gateway.CallModuleService,
 		// The limits store the AI proxy checks, and the proxy's request log.
 		AI:             moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
 		Focus:          focus,

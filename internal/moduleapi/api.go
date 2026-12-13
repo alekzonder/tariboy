@@ -6,6 +6,8 @@ package moduleapi
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -79,6 +81,10 @@ type Config struct {
 	// AI serves the ai/limits and ai/usage routes; the daemon fills it with
 	// the AI limits store and the AI proxy's request log.
 	AI AI
+	// Reader supplies the core's read-only pool for iteration snapshots.
+	Reader *sql.DB
+	// CallModuleService dispatches a service explicitly shared by its provider.
+	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
 	// loop manager.
 	Focus      Focus
@@ -132,10 +138,11 @@ type route struct {
 	// path is relative to modproto.APIPrefix; {name} marks a wildcard.
 	path string
 	// permission is the manifest permission the route needs.
-	permission string
-	summary    string
-	operation  string
-	handler    func(*API, http.ResponseWriter, *http.Request, plugins.Identity)
+	permission  string
+	trustedRead bool
+	summary     string
+	operation   string
+	handler     func(*API, http.ResponseWriter, *http.Request, plugins.Identity)
 	// query documents the query parameters in the OpenAPI model.
 	query []queryParam
 	// request is a zero value of the body type, or nil.
@@ -179,8 +186,19 @@ var aiUsageQuery = []queryParam{
 	{"until", "string", "Exclusive upper bound of the request time, in the stored time format."},
 }
 
+const servicePermission = modproto.PermModulesCallPrefix + "{module}"
+
 // routes is the route table of module API version 1.
 var routes = []route{
+	{method: http.MethodPost, path: "modules/{module}/services/{service}", permission: servicePermission, trustedRead: true,
+		summary: "Call a shared module service using its request and result objects", operation: "modules.call",
+		handler: (*API).postModuleCall, request: json.RawMessage{}, result: json.RawMessage{}},
+	{method: http.MethodPost, path: "iterations/images", permission: modproto.PermIterationsImages, trustedRead: true,
+		summary: "Read image snapshots of one or two iterations", operation: "iterations.images",
+		handler: (*API).postIterationImages, request: modproto.IterationImagesRequest{}, result: modproto.IterationImagesResponse{}},
+	{method: http.MethodPost, path: "ai/usage/by-iteration", permission: modproto.PermAIUsage, trustedRead: true,
+		summary: "Read AI usage by iteration for a period or task keys", operation: "ai.usage.by_iteration",
+		handler: (*API).postAIUsageByIteration, request: modproto.AIUsageByIterationRequest{}, result: modproto.AIUsageByIterationResponse{}},
 	{method: http.MethodPost, path: "mail/send", permission: modproto.PermMailSend,
 		summary: "Send a letter as the module", operation: "mail.send",
 		handler: (*API).sendMail, request: modproto.MailSendRequest{}, result: mail.MailSendResult{}},
@@ -288,21 +306,36 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		switch rt.permission {
-		case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
-			modproto.PermAuditRedelivery, modproto.PermAgentsFields, modproto.PermAgentsReferences:
+		if rt.trustedRead || boundedUpload(rt.permission) {
 			// Even an early refusal can drain part of the body in net/http.
 			ctrl := http.NewResponseController(w)
 			deadline := time.Now().Add(operationIOTimeout)
 			_ = ctrl.SetReadDeadline(deadline)
 			_ = ctrl.SetWriteDeadline(deadline)
 		}
-		id, ok := a.authenticate(w, r, rt.permission)
+		permission := rt.permission
+		if permission == servicePermission {
+			permission = modproto.PermModulesCallPrefix + r.PathValue("module")
+		}
+		id, ok := a.authenticate(w, r, permission)
 		if !ok {
+			return
+		}
+		if rt.trustedRead && !id.TrustedModule() {
+			api.WriteErr(w, http.StatusForbidden, "forbidden", "read requires a trusted module")
 			return
 		}
 		rt.handler(a, w, r, id)
 	}
+}
+
+func boundedUpload(permission string) bool {
+	switch permission {
+	case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
+		modproto.PermAuditRedelivery, modproto.PermAgentsFields, modproto.PermAgentsReferences:
+		return true
+	}
+	return false
 }
 
 // token extracts the plugin token from Authorization: Bearer or X-Plugin-Token.
