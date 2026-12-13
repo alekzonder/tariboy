@@ -256,6 +256,14 @@ Design and test each part against the preceding merge before moving on.
 6. **Agent lifecycle.** Preserve Goal archive and restore semantics, removal
    counts and pool restrictions. Cover forced restore and recreation under
    the same name while Tasks is disabled, missing or temporarily unavailable.
+   - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
+     scheduling and the audit field `pause_s`. On 64-bit hosts, converting
+     `goal_delivery_cooldown_s=10000000000` to `time.Duration` wraps negative.
+     Both #393 and PR 7.4.4 retried after only three months. The former
+     logged `pause_s=-8446744073`. The new audit endpoint rejects that
+     value, leaving the retry unlogged. Test the largest whole-second
+     duration, one second above it and this example. Verify that no retry
+     occurs early and that a due retry reports the correct positive pause.
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
    At every process start, including restarts and upgrades, verify the

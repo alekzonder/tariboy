@@ -335,8 +335,8 @@ type RuntimeResponse struct {
 // RedeliveryAuditRequest identifies one delivery after a failed iteration.
 // Subject and IterationID are opaque strings of 1 to 256 bytes each.
 type RedeliveryAuditRequest struct {
-	IterationID string `json:"iteration_id" jsonschema:"minLength=1,maxLength=256"`
-	Subject     string `json:"subject" jsonschema:"minLength=1,maxLength=256"`
+	IterationID string `json:"iteration_id" jsonschema:"minLength=1,maxLength=256,description=ID of the latest failed iteration (1 to 256 UTF-8 bytes)."`
+	Subject     string `json:"subject" jsonschema:"minLength=1,maxLength=256,description=Delivered task key (1 to 256 UTF-8 bytes)."`
 	Failures    int    `json:"failures" jsonschema:"minimum=1,maximum=64"`
 	PauseS      int    `json:"pause_s" jsonschema:"minimum=1"`
 	LastStatus  string `json:"last_status" jsonschema:"enum=harness_error,enum=timeout,enum=no_i_am_done"`
