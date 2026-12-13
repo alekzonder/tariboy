@@ -191,7 +191,8 @@ func Run(ctx context.Context, o Options) error {
 		close(tk.launch.Attempted)
 	}
 	// Keep only the program links of the modules that will start.
-	pl.bins.sweep(pl.host.AgentPrograms())
+	retained := pl.bins.sweep(pl.host.AgentPrograms())
+	pl.host.RetainTasksLinks(retained)
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, px, mg, &stack)

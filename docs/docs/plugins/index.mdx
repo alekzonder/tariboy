@@ -166,8 +166,9 @@ rejected.
 | `tariboy plugin rm NAME` | Stops the plugin and deletes `$PLUGINS/<name>/`, its working directory included. |
 | `tariboy plugin logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
 
-For a running Tasks module, `plugin rm tasks` requires `--force` and
-deletes the private database. Use `plugin disable tasks` to preserve it.
+`plugin rm tasks` deletes the private database. It requires `--force`
+while the supervisor is active, including during startup and restart
+attempts. Use `plugin disable tasks` to preserve the database.
 Read the [removal and retry rules](/docs/architecture/modules#install-enable-disable-and-remove)
 before removing it.
 

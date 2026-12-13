@@ -339,25 +339,28 @@ func (b *agentBins) active(name string) bool {
 // pointed at that file, so an agent's call reaches the module's 503 while it
 // starts instead of "command not found"; the module links it again once it
 // serves. A kept file that does not exist, or that belongs to another module
-// than the link's, is not kept.
-func (b *agentBins) sweep(keep map[string]string) {
+// than the link's, is not kept. Return only links actually retained.
+func (b *agentBins) sweep(keep map[string]string) map[string]string {
 	dir := filepath.Join(b.runtimeDir, "bin")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return nil
 	}
+	retained := make(map[string]string)
 	for _, e := range entries {
 		if e.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		b.removeRetired(e.Name())
 		if b.keepLink(e.Name(), keep[e.Name()]) {
+			retained[e.Name()] = keep[e.Name()]
 			continue
 		}
 		if err := b.unlink(e.Name()); err != nil {
 			b.log.Warn("remove stale module program link", "program", e.Name(), "err", err)
 		}
 	}
+	return retained
 }
 
 // keepLink keeps <runtime>/bin/<name>, pointed at want, when it links a

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -508,6 +509,45 @@ func TestTasksStartupAgentAlias(t *testing.T) {
 	checkTaskLink(t, d.p, true)
 	d.stop()
 	checkTaskLink(t, d.p, false)
+}
+
+// Sequential because each daemon sets the default command search path.
+func TestTasksStartupAgentAliasBeforeHealth(t *testing.T) {
+	dir := tasksModuleBinaries(t)
+	for _, action := range []string{"disable", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			o := supervisedOptions(t, dir)
+			d := startTasksDaemon(t, o.BaseDir, o)
+			if err := os.WriteFile(d.p.HandoffMarker(), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			d.stop()
+			checkTaskLink(t, d.p, true)
+
+			// Hold the SDK lock so no replacement can reach its first health check.
+			lock, err := os.Open(filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "module.lock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				t.Fatal(err)
+			}
+			d = startTasksAtReady(t, o.BaseDir, dir, o)
+			checkTaskLink(t, d.p, true)
+			if code, body := unixCall(t, d.p.Socket(), "GET", "/api/task-queues", ""); code != 503 {
+				t.Fatalf("before health = %d %s", code, body)
+			}
+			if action == "disable" {
+				if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				d.stop()
+			}
+			checkTaskLink(t, d.p, false)
+		})
+	}
 }
 
 // Sequential because each installation has its own process environment.

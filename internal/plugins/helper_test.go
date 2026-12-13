@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+// Remove lets lifecycle tests request an unconditional stop and removal.
+func (h *Host) Remove(name string) error {
+	return h.RemoveForOperator(name, true)
+}
+
 // TestMain lets the test binary re-exec itself as a real plugin process (no
 // python in `go test`). The execRunner spawns os.Args[0] with TARIBOY_FAKE_PLUGIN=1.
 func TestMain(m *testing.M) {

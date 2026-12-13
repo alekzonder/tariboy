@@ -54,6 +54,9 @@ func TestTasksRemovalDrain(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("not started")
 	}
+	if err := h.RemoveForOperator("tasks", false); err != ErrRunning {
+		t.Fatalf("remove before handshake = %v, want force requirement", err)
+	}
 	rec, _, err := h.cfg.Store.Get("tasks")
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +145,9 @@ func TestTasksRemovalSurvivor(t *testing.T) {
 	}
 	if _, err := h.Disable("tasks"); err != nil {
 		t.Fatal(err)
+	}
+	if h.serving["tasks"] != nil {
+		t.Fatal("disable before launch left Tasks announced")
 	}
 	if err := os.MkdirAll(h.workdir("tasks"), 0700); err != nil {
 		t.Fatal(err)

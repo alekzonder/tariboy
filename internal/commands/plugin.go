@@ -172,16 +172,10 @@ func pluginRm() registry.Command {
 			if err := checkNamedPlugin(pc, name); err != nil {
 				return nil, err
 			}
-			// Without --force, refuse to remove a running plugin (mirrors
-			// `agent rm`): the operator must stop it or opt in explicitly.
-			if !p.Bool("force") {
-				if info, err := pc.Inspect(name); err == nil {
-					if state, _ := info["state"].(string); state == "running" {
-						return nil, api.UserError{Code: "running", Msg: "plugin " + name + " is running; use --force"}
-					}
+			if err := pc.RemoveForOperator(name, p.Bool("force")); err != nil {
+				if errors.Is(err, plugins.ErrRunning) {
+					return nil, api.UserError{Code: "running", Msg: "plugin " + name + " is running; use --force"}
 				}
-			}
-			if err := pc.Remove(name); err != nil {
 				return nil, api.UserError{Code: "rm_failed", Msg: err.Error()}
 			}
 			return PluginRemoved{Removed: name}, nil

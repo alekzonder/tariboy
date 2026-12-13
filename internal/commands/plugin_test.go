@@ -62,7 +62,10 @@ func (f *fakePlugins) Disable(name string) (map[string]any, error) {
 	f.disabled = name
 	return map[string]any{"name": name, "enabled": false}, nil
 }
-func (f *fakePlugins) Remove(name string) error { f.removed = name; return nil }
+func (f *fakePlugins) RemoveForOperator(name string, force bool) error {
+	f.removed = name
+	return nil
+}
 func (f *fakePlugins) Restart(name string) error {
 	if f.restartErr != nil {
 		return f.restartErr
@@ -168,14 +171,16 @@ func TestPluginTraversalNameRejected(t *testing.T) {
 	}
 }
 
-// runningPlugins reports "echo" as running from both List and Inspect so the
-// rm force-gate can see it.
+// runningPlugins requires explicit force to remove its process.
 type runningPlugins struct {
 	fakePlugins
 }
 
-func (r *runningPlugins) Inspect(name string) (map[string]any, error) {
-	return map[string]any{"name": name, "state": "running"}, nil
+func (r *runningPlugins) RemoveForOperator(name string, force bool) error {
+	if !force {
+		return plugins.ErrRunning
+	}
+	return r.fakePlugins.RemoveForOperator(name, force)
 }
 
 // TestPluginRmForce proves --force wiring: without --force a running plugin is

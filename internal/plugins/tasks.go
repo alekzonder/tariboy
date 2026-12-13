@@ -118,6 +118,23 @@ func (h *Host) declareTasks() error {
 	return nil
 }
 
+// RetainTasksLinks attaches the links kept by the startup sweep to the
+// declaration so it can withdraw them even if no child reaches health.
+func (h *Host) RetainTasksLinks(retained map[string]string) {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	rp := h.serving["tasks"]
+	if rp == nil {
+		return
+	}
+	dir := h.versionDir(rp.manifest.Name, rp.manifest.Version)
+	for _, bin := range rp.manifest.AgentBins {
+		if retained[bin.Name] == filepath.Join(dir, bin.Exec) {
+			rp.links = append(rp.links, bin.Name)
+		}
+	}
+}
+
 func (h *Host) tasksUnavailable(name string) bool {
 	if !h.supervisedTasks(name) {
 		return false

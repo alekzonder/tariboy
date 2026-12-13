@@ -62,6 +62,9 @@ var ErrHostStopping = errors.New("plugin host is stopping")
 // ErrNotFound is returned by Inspect for an unknown plugin.
 var ErrNotFound = errors.New("plugin not found")
 
+// ErrRunning requires the operator to stop the plugin or request forced removal.
+var ErrRunning = errors.New("plugin is running")
+
 // ErrInvalidName is returned by the name-taking primitives (Remove/Logs/Inspect)
 // when name fails the manifest name pattern. This is the primitive-level guard
 // that keeps a traversing name (e.g. "../victim") from reaching any filesystem
@@ -226,6 +229,9 @@ type runningPlugin struct {
 	// the agent programs it linked. Under Host.moduleMu.
 	manifest Manifest
 	links    []string
+	// Tasks removal keeps the announcement until the disable transaction
+	// commits, even when the supervisor finishes first. Under Host.moduleMu.
+	keepAnnounced bool
 	// delivering is set once the address delivery of this run started; it
 	// runs until ctx ends, across the lives of the run. Under Host.moduleMu.
 	delivering bool
@@ -847,7 +853,7 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 		}
 		return nil
 	}
-	if prev == rp && h.withdrawn(rp) {
+	if prev == rp && !rp.keepAnnounced && h.withdrawn(rp) {
 		h.withdrawLocked(m.Name)
 	}
 	return nil
@@ -960,7 +966,13 @@ func (h *Host) Stop(name string) error {
 // HostConfig.StopReason). The supervisor and sink drainer exit on that
 // context. A stop for good (an explicit reason other than handoff) withdraws
 // the module at once, before its process is signalled.
-func (h *Host) stop(name, reason string) {
+func (h *Host) stop(name, reason string) *runningPlugin {
+	return h.stopLife(name, reason, false)
+}
+
+// stopLife can cancel a process with its normal hook reason while leaving
+// the decision to withdraw its routes and programs to the caller.
+func (h *Host) stopLife(name, reason string, keepAnnounced bool) *runningPlugin {
 	h.mu.Lock()
 	rp := h.running[name]
 	delete(h.running, name)
@@ -975,12 +987,18 @@ func (h *Host) stop(name, reason string) {
 	}
 	h.mu.Unlock()
 	if rp != nil {
+		if keepAnnounced {
+			h.moduleMu.Lock()
+			rp.keepAnnounced = true
+			h.moduleMu.Unlock()
+		}
 		rp.setStopReason(reason)
 		rp.cancel()
 	}
-	if reason != "" && reason != modproto.StopReasonHandoff {
+	if !keepAnnounced && reason != "" && reason != modproto.StopReasonHandoff {
 		h.withdraw(name)
 	}
+	return rp
 }
 
 // awaitDrain waits, at most the drain grace, for a stopping life of name
@@ -1112,6 +1130,10 @@ func (h *Host) StopAll() {
 		h.stop(n, "")
 	}
 	h.wg.Wait()
+	// A declared Tasks provider can have no serving life to withdraw it.
+	if h.supervisedTasks("tasks") && (h.cfg.StopReason == nil || h.cfg.StopReason() != modproto.StopReasonHandoff) {
+		h.withdraw("tasks")
+	}
 }
 
 // Install validates+copies a plugin dir into PluginsDir, records it, and starts it.
@@ -1425,12 +1447,12 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 	}()
 }
 
-// Remove stops the plugin, deletes the row and files, and tells
+// RemoveForOperator checks force, stops the plugin, deletes the row and files, and tells
 // OnModuleRemoved once the row is gone. Removing a bundled plugin writes its
 // tombstone, so EnsureBundled does not install it again.
-func (h *Host) Remove(name string) error {
+func (h *Host) RemoveForOperator(name string, force bool) error {
 	if h.supervisedTasks(name) {
-		return h.removeTasks()
+		return h.removeTasks(force)
 	}
 	if err := checkName(name); err != nil {
 		return err
@@ -1441,6 +1463,9 @@ func (h *Host) Remove(name string) error {
 	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
+	}
+	if !force && ok && h.recordEntry(rec)["state"] == "running" {
+		return ErrRunning
 	}
 	// Wait for the process: Remove deletes the files it runs from.
 	h.stopWait(name, modproto.StopReasonDisable)
