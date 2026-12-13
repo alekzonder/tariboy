@@ -56,7 +56,7 @@ func TestDatabaseSchema(t *testing.T) {
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE name GLOB 'handover_*'")
 	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "installation", "pool_member_identities", "goal_owners", "goal_owner_epoch")
+	names = append(names, "installation", "pool_member_identities", "goal_owners", "goal_owner_epoch", "trigger_delivery")
 	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,
@@ -174,4 +174,43 @@ func TestDatabaseSchemaGoalOwners(t *testing.T) {
 	}
 	checkSchemaRows(t, db.reader, "SELECT completion_seq||completion_id FROM goal_owners", "0")
 	checkSchemaRows(t, db.reader, "SELECT agent FROM task_agent_goals")
+}
+
+func TestDatabaseSchemaTriggerDelivery(t *testing.T) {
+	t.Parallel()
+	dir := privateDatabaseDir(t)
+	db := openTestDatabase(t, dir)
+	checkSchemaRows(t, db.reader, "SELECT strict FROM pragma_table_list WHERE name='trigger_delivery'", "1")
+	checkSchemaRows(t, db.reader, `SELECT name||':'||type||':'||pk FROM pragma_table_info('trigger_delivery') ORDER BY cid`,
+		"trigger_id:INTEGER:1", "last_applied_seq:INTEGER:0")
+	checkSchemaRows(t, db.reader, `SELECT "from"||':'||"table"||':'||"to"||':'||on_delete FROM pragma_foreign_key_list('trigger_delivery')`,
+		"trigger_id:task_queue_workflow_triggers:id:CASCADE")
+	if _, err := db.writer.Exec(`
+		INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('TEST','Test','then','now');
+		INSERT INTO task_queue_workflow_triggers(queue_prefix,pattern,correlation_key,action,created_by,created_at,updated_at)
+		VALUES ('TEST','system:*','','create_task','user:test','then','now')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, seq := range []any{nil, -1, 0, 1.5, "invalid"} {
+		if _, err := db.writer.Exec("INSERT INTO trigger_delivery VALUES(1,?)", seq); err == nil {
+			t.Errorf("accepted sequence %v", seq)
+		}
+	}
+	if _, err := db.writer.Exec("INSERT INTO trigger_delivery VALUES(2,1)"); err == nil {
+		t.Fatal("accepted missing trigger")
+	}
+	if _, err := db.writer.Exec("INSERT INTO trigger_delivery VALUES(1,9007199254740993)"); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := privateDatabaseDir(t)
+	if _, err := db.snapshot(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, snapshot} {
+		reopened := openTestDatabase(t, path)
+		checkSchemaRows(t, reopened.reader, "SELECT last_applied_seq FROM trigger_delivery WHERE trigger_id=1", "9007199254740993")
+	}
 }
