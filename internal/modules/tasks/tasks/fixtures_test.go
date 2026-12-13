@@ -19,7 +19,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 
@@ -221,7 +220,7 @@ func tasksMentioning(t *testing.T, svc *Service, queue, text string) []Task {
 // empty.
 func seedAgent(t *testing.T, svc *Service, name, group string) {
 	t.Helper()
-	if _, err := svc.db.Exec(`INSERT INTO agents(name, image_ref, image_digest, "group") VALUES (?, 'basic:latest', 'digest', ?)`,
+	if _, err := coreOf(svc).DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, "group") VALUES (?, 'basic:latest', 'digest', ?)`,
 		name, group); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +230,7 @@ func seedAgent(t *testing.T, svc *Service, name, group string) {
 // does when an operator turns them on.
 func enableAgents(t *testing.T, svc *Service) {
 	t.Helper()
-	if _, err := svc.db.Exec(`UPDATE agents SET enabled = 1, goal_enabled = 1`); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`UPDATE agents SET enabled = 1, goal_enabled = 1`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -239,7 +238,7 @@ func enableAgents(t *testing.T, svc *Service) {
 // setAgent applies SQL assignments to one agent's registry row.
 func setAgent(t *testing.T, svc *Service, name, assignments string) {
 	t.Helper()
-	if _, err := svc.db.Exec(`UPDATE agents SET `+assignments+` WHERE name = ?`, name); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`UPDATE agents SET `+assignments+` WHERE name = ?`, name); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -253,17 +252,6 @@ func setLocalGoalKey(t *testing.T, svc *Service, agent, key string) {
 		ON CONFLICT(agent) DO UPDATE SET current_task_key = excluded.current_task_key`, agent, key); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// agentGoalTaskKey returns the agent's current Goal task key from the
-// registry row the tasks package maintains.
-func agentGoalTaskKey(t *testing.T, db *sql.DB, name string) string {
-	t.Helper()
-	var key string
-	if err := db.QueryRow(`SELECT current_goal_task_key FROM agents WHERE name = ?`, name).Scan(&key); err != nil {
-		t.Fatal(err)
-	}
-	return key
 }
 
 // storeManifest records m as a published workflow image, as the image store
@@ -353,7 +341,7 @@ func insertQueueLetter(t *testing.T, q interface {
 // does, and moves the cursor after each. It returns how many it delivered.
 func deliverPending(t *testing.T, svc *Service) int {
 	t.Helper()
-	m := mail.New(&basestore.Store{DB: svc.db}, svc.clock, questionDirectory{})
+	m := mail.New(coreOf(svc), svc.clock, questionDirectory{})
 	letters, err := m.Undelivered("tasks", 100)
 	if err != nil {
 		t.Fatal(err)
@@ -632,7 +620,7 @@ func lastRequestID(t *testing.T, svc *Service, task Task) int64 {
 // clearMessages deletes every bus message, as retention does.
 func clearMessages(t *testing.T, svc *Service) {
 	t.Helper()
-	if _, err := svc.db.Exec(`DELETE FROM mail`); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`DELETE FROM mail`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -649,7 +637,7 @@ func dropPoolMember(t *testing.T, svc *Service, agent string) {
 // deleteAgent removes an agent's registry row, as the agents registry does.
 func deleteAgent(t *testing.T, svc *Service, name string) {
 	t.Helper()
-	if _, err := svc.db.Exec(`DELETE FROM agents WHERE name = ?`, name); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`DELETE FROM agents WHERE name = ?`, name); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -680,7 +668,7 @@ func sendQueueLetter(t *testing.T, svc *Service, l queueLetter) int64 {
 	if l.CreatedAt == "" {
 		l.CreatedAt = svc.now()
 	}
-	return insertQueueLetter(t, svc.db, l)
+	return insertQueueLetter(t, coreOf(svc).DB, l)
 }
 
 // forceAgentHolders applies SQL assignments to every holder row of agent.

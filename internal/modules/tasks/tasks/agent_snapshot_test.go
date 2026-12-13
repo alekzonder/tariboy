@@ -7,9 +7,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 )
 
 // fakeAgentSource is a recording agentSnapshotSource over a fixed projection.
@@ -76,12 +77,6 @@ func (s dbAgentSource) Groups(ctx context.Context) ([]modproto.GroupView, error)
 		out = append(out, v)
 	}
 	return out, rows.Err()
-}
-
-// withDBAgentSource makes svc read its agent projection from its own
-// database, so tests that seed agents rows exercise the snapshot route.
-func withDBAgentSource(svc *Service) {
-	svc.SetAgentSource(dbAgentSource{db: svc.reader()})
 }
 
 func TestAgentSnapshotPureAccessors(t *testing.T) {
@@ -305,14 +300,12 @@ func TestSnapshotCustomerActorSkipsFetchAndAgentLoadsOnce(t *testing.T) {
 
 func TestSnapshotLoadsWhileWriterHeld(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
-	svc := NewService(st.DB, "customer", nil)
-	svc.SetReader(st.Reader())
+	svc := newTestService(t)
+	st := coreOf(svc)
 	seedAgent(t, svc, "reader-agent", "dev-team")
 	// A held writer on the single write connection must not block the
 	// snapshot route, which reads through the read pool the way the module
 	// API's agent projection does.
-	svc.SetAgentSource(dbAgentSource{db: st.Reader()})
 	tx, err := st.DB.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +314,9 @@ func TestSnapshotLoadsWhileWriterHeld(t *testing.T) {
 	if _, err := tx.Exec(`UPDATE agents SET "group" = "group" WHERE name = 'reader-agent'`); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := svc.core.snapshot(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	snap, err := svc.core.snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +350,8 @@ func (f *errAgentSource) calls() int { return f.agentsCalls + f.groupsCalls }
 // and no transaction starts (nothing is written).
 func TestSnapshotNilSourceFailsClosed(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
+	st := taskstest.Open(t)
 	svc := NewService(st.DB, "customer", nil)
-	seedAgent(t, svc, "worker", "")
 	ctx := context.Background()
 	customer := CustomerActor("customer")
 	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "NIL", Name: "Nil"}); err != nil {
@@ -399,7 +393,7 @@ func TestRequireHelpersAuthorizePurely(t *testing.T) {
 	}
 	for name, src := range sources {
 		t.Run(name, func(t *testing.T) {
-			svc := NewService(storetest.Open(t).DB, "customer", nil)
+			svc := NewService(taskstest.Open(t).DB, "customer", nil)
 			if src != nil {
 				svc.SetAgentSource(src)
 			}

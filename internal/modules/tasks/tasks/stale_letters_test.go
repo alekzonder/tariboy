@@ -12,7 +12,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
 // staleMail sends letters to agent:dev-1 at the given minutes after
@@ -25,7 +24,7 @@ type staleMail struct {
 
 func newStaleMail(t *testing.T, svc *Service) *staleMail {
 	f := &staleMail{t: t}
-	f.m = mail.New(&basestore.Store{DB: svc.db}, func() time.Time { return f.now }, questionDirectory{})
+	f.m = mail.New(coreOf(svc), func() time.Time { return f.now }, questionDirectory{})
 	return f
 }
 
@@ -117,7 +116,7 @@ func TestRecordIterationEndHarnessErrorClosesGoalOnly(t *testing.T) {
 		}
 	}
 	var note string
-	if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, goal.ID).Scan(&note); err != nil || note != "iteration-end:it-1" {
+	if err := coreOf(svc).DB.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, goal.ID).Scan(&note); err != nil || note != "iteration-end:it-1" {
 		t.Fatalf("close note = %q, %v", note, err)
 	}
 	if got := visitCounters(t, svc, task); got[0] != 0 {
@@ -217,7 +216,7 @@ func TestCloseStaleTaskLettersFollowsAnAlias(t *testing.T) {
 		t.Fatalf("closed = %d, %v once the task is done; want 1", n, err)
 	}
 	var note string
-	if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, viaAlias.ID).Scan(&note); err != nil || note != "task-not-assigned-work" {
+	if err := coreOf(svc).DB.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, viaAlias.ID).Scan(&note); err != nil || note != "task-not-assigned-work" {
 		t.Fatalf("close note = %q, %v", note, err)
 	}
 }
@@ -293,7 +292,7 @@ func TestIterationEndCloseFallsBackToAnIntent(t *testing.T) {
 	}
 	for _, l := range []mail.Letter{assigned, goal} {
 		var note string
-		if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, l.ID).Scan(&note); err != nil || note != "iteration-end:it-1" {
+		if err := coreOf(svc).DB.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, l.ID).Scan(&note); err != nil || note != "iteration-end:it-1" {
 			t.Fatalf("%s close note = %q, %v", l.Kind, note, err)
 		}
 	}
@@ -446,7 +445,7 @@ func candidatesOf(letters ...mail.Letter) []StaleCandidate {
 func closeNote(t *testing.T, svc *Service, id string) string {
 	t.Helper()
 	var note string
-	if err := svc.db.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&note); err != nil {
+	if err := coreOf(svc).DB.QueryRow(`SELECT close_note FROM mail WHERE id = ?`, id).Scan(&note); err != nil {
 		t.Fatal(err)
 	}
 	return note
@@ -621,7 +620,7 @@ func (r heldRoom) CloseMail(ctx context.Context, req modproto.MailCloseRequest) 
 func TestCloseStaleAmongHoldsNoConnectionDuringTheCall(t *testing.T) {
 	t.Parallel()
 	svc, _, task := requestFixture(t)
-	svc.SetMailroom(heldRoom{mailRoom: newMailRoom(&basestore.Store{DB: svc.db}, svc.clock), t: t, db: svc.db})
+	svc.SetMailroom(heldRoom{mailRoom: newMailRoom(coreOf(svc), svc.clock), t: t, db: svc.db})
 	f := newStaleMail(t, svc)
 	notice := f.send(1, "task.goal", task.Key)
 	forceStatus(t, svc, task, StatusDone)

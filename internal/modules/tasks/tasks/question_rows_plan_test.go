@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 )
 
 // The question rows of an answer are found by the partial index on the task
@@ -12,7 +12,7 @@ import (
 // inside the task transaction, on the one write connection.
 func TestQuestionRowsSearchTheIndex(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
+	st := taskstest.Open(t)
 	for _, q := range []struct {
 		selectSQL, cond string
 		index           string // the index the plan must search by; "" any

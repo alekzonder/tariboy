@@ -2,14 +2,17 @@ package tasks_test
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -46,11 +49,11 @@ func BenchmarkCloseStaleTaskLetters(b *testing.B) {
 		}
 	})
 	b.Run("direct_sql_before", func(b *testing.B) {
-		st, _, _ := benchStaleStore(b)
+		db := benchStaleBefore(b)
 		now := store.FormatTime(time.Now())
 		b.ReportAllocs()
 		for b.Loop() {
-			res, err := st.DB.Exec(staleCloseBeforeSQL, now, "agent:worker", "task.goal", "task.assigned", "task.answered")
+			res, err := db.Exec(staleCloseBeforeSQL, now, "agent:worker", "task.goal", "task.assigned", "task.answered")
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -61,12 +64,11 @@ func BenchmarkCloseStaleTaskLetters(b *testing.B) {
 	})
 }
 
-// benchStaleStore is a store with one queue and one task of the agent worker,
-// whose inbox is empty, a task service and a mail service over it.
+// benchStaleStore gives worker one task in Tasks and an empty inbox in core.
 func benchStaleStore(b *testing.B) (*store.Store, *tasks.Service, *mail.Mail) {
 	b.Helper()
 	st := storetest.Open(b)
-	svc := tasks.NewService(st.DB, "customer", nil)
+	svc := tasks.NewService(taskstest.Open(b).DB, "customer", nil)
 	svc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
@@ -77,4 +79,26 @@ func benchStaleStore(b *testing.B) (*store.Store, *tasks.Service, *mail.Mail) {
 		b.Fatal(err)
 	}
 	return st, svc, mail.New(st, nil, intentDirectory{})
+}
+
+// benchStaleBefore gives the historical single statement an isolated
+// synthetic database with only the columns and indexes it reads.
+func benchStaleBefore(b *testing.B) *sql.DB {
+	b.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(b.TempDir(), "before.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`
+		CREATE TABLE mail (recipient TEXT, kind TEXT, data TEXT, answered_at TEXT,
+			dead_at TEXT, close_note TEXT, created_at TEXT);
+		CREATE INDEX idx_mail_inbox ON mail(recipient, answered_at, created_at);
+		CREATE TABLE tasks (id INTEGER PRIMARY KEY, task_key TEXT UNIQUE, assignee TEXT,
+			status TEXT, workflow_digest TEXT, workflow_owner_kind TEXT, workflow_paused_reason TEXT);
+		CREATE TABLE task_key_aliases (old_key TEXT PRIMARY KEY, task_id INTEGER);
+		INSERT INTO tasks(task_key,assignee,status) VALUES ('BEN-b1','agent:worker','open');`); err != nil {
+		b.Fatal(err)
+	}
+	return db
 }

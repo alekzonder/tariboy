@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 var cleanupNow = time.Date(2026, 9, 24, 3, 0, 0, 11, time.UTC)
@@ -19,7 +19,7 @@ var cleanupCutoff = cleanupNow.AddDate(0, 0, -90)
 
 func cleanupService(t *testing.T) (*tasks.Service, *sql.DB) {
 	t.Helper()
-	db := storetest.Open(t).DB
+	db := taskstest.Open(t).DB
 	return tasks.NewService(db, "customer", nil), db
 }
 

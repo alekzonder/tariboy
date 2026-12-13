@@ -3,9 +3,8 @@ package tasks
 import (
 	"context"
 	"testing"
-	"time"
 
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 )
 
 // seedScaleQueue returns a service whose queue BIG holds n open root tasks,
@@ -13,11 +12,7 @@ import (
 // call could build quickly. The agent runner is the queue's responsible agent.
 func seedScaleQueue(tb testing.TB, n int) *Service {
 	tb.Helper()
-	st := storetest.Open(tb)
-	svc := NewService(st.DB, "customer", func() time.Time {
-		return time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
-	})
-	withDBAgentSource(svc)
+	svc := newTestService(tb)
 	if _, err := svc.CreateQueue(context.Background(), CustomerActor("customer"), CreateQueueInput{
 		Prefix: "BIG", Name: "Big", ResponsibleAgent: "runner",
 	}); err != nil {
@@ -79,7 +74,7 @@ func BenchmarkListTasks50k(b *testing.B) {
 func TestListTasksReturnsTheSequenceReadError(t *testing.T) {
 	t.Parallel()
 	svc := newTestService(t)
-	reader := storetest.Open(t).DB
+	reader := taskstest.Open(t).DB
 	if _, err := reader.Exec(`ALTER TABLE task_events RENAME TO task_events_gone`); err != nil {
 		t.Fatal(err)
 	}

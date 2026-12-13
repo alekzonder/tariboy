@@ -9,7 +9,7 @@ import (
 // tasksAddresses lists the mail addresses the module tasks holds, sorted.
 func tasksAddresses(t *testing.T, svc *Service) []string {
 	t.Helper()
-	rows, err := svc.db.Query(`SELECT address FROM mail_addresses WHERE module = 'tasks' ORDER BY address`)
+	rows, err := coreOf(svc).DB.Query(`SELECT address FROM mail_addresses WHERE module = 'tasks' ORDER BY address`)
 	if err != nil {
 		t.Fatal(err)
 	}

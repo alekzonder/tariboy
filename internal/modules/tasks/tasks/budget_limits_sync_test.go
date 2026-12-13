@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -93,7 +94,7 @@ func newLedgerFixture(t *testing.T) *ledgerFixture {
 		defer f.mu.Unlock()
 		return f.now
 	}
-	f.svc = tasks.NewService(f.st.DB, "customer", clock)
+	f.svc = tasks.NewService(taskstest.Open(t).DB, "customer", clock)
 	m := mail.New(f.st, clock, intentDirectory{})
 	core := moduleapitest.NewCore(t, f.st, m, moduleapitest.TasksIdentity())
 	f.svc.SetMailroom(core)
@@ -207,7 +208,7 @@ func TestSyncBudgetLimitsKeepsTheMarkWhenTheCoreIsDown(t *testing.T) {
 // TestSyncBudgetLimitsOfAServiceWithoutLedger fails as an unreachable core.
 func TestSyncBudgetLimitsOfAServiceWithoutLedger(t *testing.T) {
 	t.Parallel()
-	svc := tasks.NewService(storetest.Open(t).DB, "customer", nil)
+	svc := tasks.NewService(taskstest.Open(t).DB, "customer", nil)
 	if err := svc.SyncBudgetLimits(context.Background()); !tasks.MailUnreachable(err) {
 		t.Fatalf("sync without a ledger = %v; want an unreachable core", err)
 	}
@@ -335,7 +336,7 @@ func TestCleanupExpiredSyncsBudgetLimits(t *testing.T) {
 	t.Parallel()
 	f := newLedgerFixture(t)
 	f.sync(t)
-	if _, err := f.st.DB.Exec(`UPDATE tasks SET status='done', completed_at=? WHERE task_key=?`, store.FormatTime(f.now.Add(-time.Hour)), f.root.Key); err != nil {
+	if _, err := tasks.ServiceDB(f.svc).Exec(`UPDATE tasks SET status='done', completed_at=? WHERE task_key=?`, store.FormatTime(f.now.Add(-time.Hour)), f.root.Key); err != nil {
 		t.Fatal(err)
 	}
 	signals := 0

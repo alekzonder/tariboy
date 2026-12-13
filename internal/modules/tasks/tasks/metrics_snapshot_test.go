@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
@@ -26,10 +26,10 @@ func snapshotExec(t *testing.T, svc *Service, query string, args ...any) {
 
 func metricsSnapshotFixture(t *testing.T) *Service {
 	t.Helper()
-	st := storetest.Open(t)
+	st := taskstest.Open(t)
 	svc := NewService(st.DB, "customer", nil)
 	svc.SetReader(st.Reader())
-	withDBAgentSource(svc)
+	svc.SetAgentSource(&fakeAgentSource{})
 	snapshotExec(t, svc, `INSERT INTO task_queues(prefix, name, created_at, updated_at) VALUES ('DEV', 'Development', ?, ?)`, snapshotSince, snapshotSince)
 	snapshotExec(t, svc, `INSERT INTO task_workflow_images(digest, name, version, manifest, built_at)
 		VALUES ('v1', 'development', '1.0.0', '{}', ?), ('v2', 'development', '2.0.0', '{}', ?)`, snapshotSince, snapshotSince)
@@ -152,7 +152,7 @@ func TestMetricsSnapshotReportUsesReader(t *testing.T) {
 
 func TestMetricsSnapshotEmptyArrays(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t)
+	st := taskstest.Open(t)
 	svc := NewService(st.DB, "customer", nil)
 	svc.SetReader(st.Reader())
 	got, err := svc.MetricsSnapshot(t.Context(), taskproto.MetricsSnapshotRequest{Key: "DEV-missing"})

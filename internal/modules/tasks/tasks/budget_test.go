@@ -14,7 +14,7 @@ import (
 // spend records one AI request of cost on the task key, as the proxy does.
 func spend(t *testing.T, svc *Service, key string, cost float64) {
 	t.Helper()
-	if _, err := svc.db.Exec(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id)
+	if _, err := coreOf(svc).DB.Exec(`INSERT INTO ai_requests(id, ts, agent, cost_usd, task_id)
 		VALUES (lower(hex(randomblob(8))), '2026-07-31T12:00:00.000000000Z', 'dev-1', ?, ?)`, cost, key); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestExhaustedBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		oldBlock, oldOK, err := oracleExhaustedBudget(ctx, svc.db, key)
+		oldBlock, oldOK, err := oracleExhaustedBudget(ctx, svc.db, coreOf(svc).Reader(), key)
 		if err != nil {
 			t.Fatal(err)
 		}

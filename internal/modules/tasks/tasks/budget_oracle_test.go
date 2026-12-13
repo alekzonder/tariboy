@@ -12,20 +12,29 @@ import (
 
 // oracleSubtreeSpend sums the cost of every AI request of the task, its
 // descendants, and their old keys.
-func oracleSubtreeSpend(ctx context.Context, q queryer, taskID int64) (float64, error) {
-	var spent float64
+func oracleSubtreeSpend(ctx context.Context, q, core queryer, taskID int64) (float64, error) {
+	// Keep both halves independent of the service and ailimits. Pass the
+	// recursive query's set across in one value even for very large trees.
+	var keys string
 	err := q.QueryRowContext(ctx, `
 		WITH RECURSIVE sub(id) AS (
 			SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
-		SELECT COALESCE(SUM(r.cost_usd), 0) FROM ai_requests r WHERE r.task_id IN (
+		SELECT json_group_array(task_key) FROM (
 			SELECT t.task_key FROM tasks t JOIN sub ON sub.id = t.id
-			UNION SELECT a.old_key FROM task_key_aliases a JOIN sub ON sub.id = a.task_id)`, taskID).Scan(&spent)
+			UNION SELECT a.old_key FROM task_key_aliases a JOIN sub ON sub.id = a.task_id)`, taskID).Scan(&keys)
+	if err != nil {
+		return 0, err
+	}
+	var spent float64
+	err = core.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(cost_usd), 0) FROM ai_requests
+		WHERE task_id IN (SELECT value FROM json_each(?))`, keys).Scan(&spent)
 	return math.Round(spent*1e6) / 1e6, err
 }
 
 // oracleExhaustedBudget returns the nearest task, from the task of key up to
 // its root, whose limit its subtree spent.
-func oracleExhaustedBudget(ctx context.Context, q queryer, key string) (BudgetBlock, bool, error) {
+func oracleExhaustedBudget(ctx context.Context, q, core queryer, key string) (BudgetBlock, bool, error) {
 	key = NormalizeKey(key)
 	rows, err := q.QueryContext(ctx, `
 		WITH RECURSIVE up(id, depth) AS (
@@ -56,7 +65,7 @@ func oracleExhaustedBudget(ctx context.Context, q queryer, key string) (BudgetBl
 		return BudgetBlock{}, false, err
 	}
 	for _, l := range limits {
-		if l.block.SpentUSD, err = oracleSubtreeSpend(ctx, q, l.id); err != nil {
+		if l.block.SpentUSD, err = oracleSubtreeSpend(ctx, q, core, l.id); err != nil {
 			return BudgetBlock{}, false, err
 		}
 		if l.block.SpentUSD >= l.block.BudgetUSD {

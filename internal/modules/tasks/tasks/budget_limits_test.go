@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
@@ -87,7 +86,7 @@ func allSpendKeys(t *testing.T, svc *Service) []string {
 // the same sum.
 func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.AILimit) {
 	t.Helper()
-	if _, err := svc.db.Exec(`DELETE FROM ai_requests`); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`DELETE FROM ai_requests`); err != nil {
 		t.Fatal(err)
 	}
 	cost := map[string]float64{}
@@ -100,7 +99,7 @@ func checkLimitsMatchSubtreeSpend(t *testing.T, svc *Service, limits []modproto.
 		if err := svc.db.QueryRow(`SELECT id FROM tasks WHERE 'task:' || id = ?`, l.ID).Scan(&id); err != nil {
 			t.Fatalf("limit %s names no task: %v", l.ID, err)
 		}
-		want, err := oracleSubtreeSpend(context.Background(), svc.db, id)
+		want, err := oracleSubtreeSpend(context.Background(), svc.db, coreOf(svc).Reader(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,20 +149,10 @@ func TestBudgetLimitsFollowTheTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The leaf has an old key: a legacy numeric key the migration rewrote.
-	if _, err := svc.db.Exec(`UPDATE tasks SET task_key = 'TASK-17' WHERE id = ?`, leaf.ID); err != nil {
+	// Include spending recorded against an alias of the leaf.
+	if _, err := svc.db.Exec(`INSERT INTO task_key_aliases(old_key, task_id, created_at)
+		VALUES ('TASK-17', ?, ?)`, leaf.ID, svc.now()); err != nil {
 		t.Fatal(err)
-	}
-	if err := MigrateLegacyKeys(svc.db, func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) }); err != nil {
-		t.Fatal(err)
-	}
-	// The migration also rewrites a random key that happens to be all
-	// digits, so every task is read again by its id.
-	for _, task := range []*Task{&root, &child, &grandchild, &leaf, &other, &unbudgeted} {
-		var err error
-		if *task, err = taskByID(ctx, svc.db, task.ID); err != nil {
-			t.Fatal(err)
-		}
 	}
 	setBudget(t, svc, root.Key, 10)
 	setBudget(t, svc, grandchild.Key, 2.5)

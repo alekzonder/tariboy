@@ -18,13 +18,14 @@ import (
 // with the core's sum (ailimits.Store.Sum) over the test's store, and
 // refuses what POST ai/usage/sum refuses. A call that arrives while the
 // service holds the single write connection (an open transaction) fails the
-// test: the handler of the module API would need the same connection. With
+// test: the service must release its writer before calling the core. With
 // down set every call fails as a core that is not listening; with omit set
 // the answer leaves out the first set's sum. during runs once inside the
 // next sum call, after the probe, before the sum.
 type sumLedger struct {
 	t      testing.TB
 	db     *sql.DB
+	core   *basestore.Store
 	sums   *ailimits.Store
 	mu     sync.Mutex
 	calls  int
@@ -34,11 +35,10 @@ type sumLedger struct {
 	during func()
 }
 
-// withLedger sets a sumLedger on svc over its store.
-func withLedger(t testing.TB, svc *Service) *sumLedger {
-	l := &sumLedger{t: t, db: svc.db, sums: ailimits.New(&basestore.Store{DB: svc.db})}
+// withLedger sets a sumLedger on svc with a private writer probe and core usage.
+func withLedger(t testing.TB, svc *Service, core *basestore.Store) {
+	l := &sumLedger{t: t, db: svc.db, core: core, sums: ailimits.New(core)}
 	svc.SetLedger(l)
-	return l
 }
 
 func (l *sumLedger) SetAILimits(context.Context, []modproto.AILimit) (int, error) { return 0, nil }

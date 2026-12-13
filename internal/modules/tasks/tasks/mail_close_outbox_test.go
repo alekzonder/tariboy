@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -75,7 +76,8 @@ func (r *closeRoom) closeCalls() int {
 // API to the real mail service, with a task DEV-… whose assignee asked the
 // customer a question the customer got as a letter.
 type intentFixture struct {
-	st       *store.Store
+	st       *taskstest.Store
+	core     *store.Store
 	now      time.Time
 	svc      *tasks.Service
 	mail     *mail.Mail
@@ -87,12 +89,12 @@ type intentFixture struct {
 
 func newIntentFixture(t *testing.T) *intentFixture {
 	t.Helper()
-	f := &intentFixture{st: storetest.Open(t), now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+	f := &intentFixture{st: taskstest.Open(t), core: storetest.Open(t), now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return f.now }
 	f.svc = tasks.NewService(f.st.DB, "customer", clock)
-	f.svc.SetAgentSource(storetest.AgentSource(f.st.Reader()))
-	f.mail = mail.New(f.st, clock, intentDirectory{})
-	f.room = &closeRoom{Mailroom: moduleapitest.NewCore(t, f.st, f.mail, moduleapitest.TasksIdentity())}
+	f.svc.SetAgentSource(storetest.AgentSource(f.core.Reader()))
+	f.mail = mail.New(f.core, clock, intentDirectory{})
+	f.room = &closeRoom{Mailroom: moduleapitest.NewCore(t, f.core, f.mail, moduleapitest.TasksIdentity())}
 	f.svc.SetMailroom(f.room)
 	ctx := context.Background()
 	customer := tasks.CustomerActor("customer")
@@ -171,7 +173,7 @@ type intentRow struct {
 	Attempts                                     int
 }
 
-func intents(t *testing.T, st *store.Store) []intentRow {
+func intents(t *testing.T, st *taskstest.Store) []intentRow {
 	t.Helper()
 	rows, err := st.DB.Query(`SELECT request, created_at, attempts, next_attempt_at, last_error
 		FROM task_mail_close_outbox ORDER BY id`)
@@ -280,7 +282,7 @@ func TestCloseIntentRunsOnceAcrossRestart(t *testing.T) {
 	f := newIntentFixture(t)
 	comment := f.answerOffline(t, f.svc)
 	restarted := tasks.NewService(f.st.DB, "customer", func() time.Time { return f.now })
-	restarted.SetAgentSource(storetest.AgentSource(f.st.Reader()))
+	restarted.SetAgentSource(storetest.AgentSource(f.core.Reader()))
 	restarted.SetMailroom(f.room)
 	if n := f.flush(t, restarted); n != 1 {
 		t.Fatalf("the restarted service ran %d; want 1", n)
@@ -471,8 +473,10 @@ const legacyGoalClose = `{"note":"iteration-end:private-id","to":"agent:worker",
 
 func TestLegacyCloseMixedBatch(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "tasks.db")
-	st := storetest.OpenAt(t, path)
+	dir := t.TempDir()
+	path, corePath := filepath.Join(dir, "tasks.db"), filepath.Join(dir, "core.db")
+	st := taskstest.OpenAt(t, path)
+	core := storetest.OpenAt(t, corePath)
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	add := func(raw string) {
@@ -486,7 +490,7 @@ func TestLegacyCloseMixedBatch(t *testing.T) {
 	}
 	add(`{"ids":["m-1"],"note":"task-comment:1"}`)
 	add(`{"kinds":["task.goal"],"to":"agent:worker","note":"unrelated"}`)
-	room := &closeRoom{Mailroom: moduleapitest.NewCore(t, st, mail.New(st, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
+	room := &closeRoom{Mailroom: moduleapitest.NewCore(t, core, mail.New(core, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
 	var log bytes.Buffer
 	svc := tasks.NewService(st.DB, "customer", clock)
 	svc.SetMailroom(room)
@@ -500,13 +504,17 @@ func TestLegacyCloseMixedBatch(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(path)
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st = taskstest.OpenAt(t, path)
+	core, err := store.Open(corePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer core.Close()
 	svc = tasks.NewService(st.DB, "customer", clock)
-	room = &closeRoom{Mailroom: moduleapitest.NewCore(t, st, mail.New(st, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
+	room = &closeRoom{Mailroom: moduleapitest.NewCore(t, core, mail.New(core, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
 	svc.SetMailroom(room)
 	svc.SetLogger(slog.New(slog.DiscardHandler))
 	if n, err := svc.FlushMailCloses(t.Context()); err != nil || n != 2 || room.closeCalls() != 2 || !slices.Equal(room.closes[0].IDs, []string{"m-1"}) || room.closes[1].Note != "unrelated" || room.closes[1].IfRecipient != nil {

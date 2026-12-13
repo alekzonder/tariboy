@@ -9,7 +9,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
 func triggerFixture(t *testing.T) (*Service, Actor) {
@@ -62,7 +61,7 @@ func TestQueueTriggerFiresForQueueRecipient(t *testing.T) {
 		CreateQueueWorkflowTriggerInput{Pattern: "plugin:*", CorrelationKey: "issue-7", Action: "create_task"}); err != nil {
 		t.Fatal(err)
 	}
-	m := mail.New(&basestore.Store{DB: svc.db}, svc.clock, queueDirectory{})
+	m := mail.New(coreOf(svc), svc.clock, queueDirectory{})
 	send := func(to, subject, key string) mail.Letter {
 		t.Helper()
 		out, err := m.Send(mail.Letter{From: "plugin:metrics", To: to, Subject: subject, Body: "details",
@@ -305,7 +304,7 @@ func TestQueueWorkflowTriggerIsOperatorOnlyAndPersistent(t *testing.T) {
 		t.Fatalf("listed = %#v, %v", listed, err)
 	}
 	restarted := NewService(svc.db, "customer", svc.clock)
-	withDBAgentSource(restarted)
+	restarted.SetAgentSource(svc.agentSource)
 	recovered, err := restarted.ListQueueWorkflowTriggers(context.Background(), operator, "DEV")
 	if err != nil || len(recovered) != 1 || recovered[0].ID != created.ID {
 		t.Fatalf("restart recovery = %#v, %v", recovered, err)
