@@ -82,6 +82,9 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		DaemonDone: ctx.Done(),
 		Log:        log,
 	}
+	if c.removals != nil {
+		cfg.Removing = c.removals.Removing
+	}
 	if c.audit != nil {
 		// Embedded Tasks is the only approved caller. Keep the existing event
 		// and sequence, without emitting a new operator stream notification.

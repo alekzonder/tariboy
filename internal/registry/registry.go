@@ -83,6 +83,8 @@ type Ctx struct {
 	Mail          *mail.Mail
 	Assessments   *assessment.Service // read side of the assessment store; nil outside the daemon
 	Plugins       PluginControl
+	// AgentReferences supplies only the destination marker for restore.
+	AgentReferences *store.AgentReferences
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules      ModuleData
