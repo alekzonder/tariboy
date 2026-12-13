@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -100,12 +101,12 @@ func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.
 			}
 			continue
 		}
-		var req modproto.MailCloseRequest
-		if err := json.Unmarshal([]byte(raw), &req); err != nil || len(req.IDs) == 0 {
+		req, err := decodeMailClose(raw)
+		if err != nil || len(req.IDs) == 0 {
 			continue
 		}
 		callCtx, cancel := context.WithDeadline(ctx, deadline)
-		_, err := room.CloseMail(callCtx, req)
+		_, err = room.CloseMail(callCtx, req)
 		cancel()
 		if err != nil {
 			log.Debug("task mail close left to the worker", "intent", id, "err", err)
@@ -120,15 +121,95 @@ func runMailClosesNow(ctx context.Context, db *sql.DB, room Mailroom, log *slog.
 	}
 }
 
+// LegacyCloseEvidence records the result for one intent. In the shared
+// store an explicit zero with no error means the recipient is absent.
+// A missing entry leaves the lifetime unknown.
+type LegacyCloseEvidence struct {
+	SourceSeq int64
+	Err       error
+}
+
+type legacyCloseResolver func(context.Context, map[int64]modproto.MailCloseRequest) map[int64]LegacyCloseEvidence
+
+// SetLegacyCloseResolver installs the registry check before workers start.
+func (s *Service) SetLegacyCloseResolver(resolve func(context.Context, map[int64]modproto.MailCloseRequest) map[int64]LegacyCloseEvidence) {
+	s.legacyCloses = resolve
+}
+
+var errUnknownLifetime = errors.New("iteration close recipient lifetime unknown")
+
 // mailCloseIntent is one due row of task_mail_close_outbox.
 type mailCloseIntent struct {
 	id       int64
-	request  string
+	request  modproto.MailCloseRequest
+	err      error
 	attempts int
 }
 
+// Outbox rows are generated requests. Reject ambiguous fields before a
+// duplicate note can hide an iteration close, or a duplicate filter can
+// change its meaning. Ordinary closes keep their own filters.
+func decodeMailClose(raw string) (modproto.MailCloseRequest, error) {
+	var req modproto.MailCloseRequest
+	data := []byte(raw)
+	if err := json.Unmarshal(data, &req); err != nil {
+		return req, err
+	}
+	fields := modproto.ExactJSONFields(data, "ids", "kinds", "to", "data", "author", "created_before", "note", "if_recipient")
+	// A zero sequence only exists in memory after proving absence.
+	if req.IfRecipient != nil && req.IfRecipient.SourceSeq == 0 {
+		return req, errors.New("invalid persisted recipient sequence")
+	}
+	if fields == nil {
+		return req, errors.New("invalid mail close intent")
+	}
+	if strings.HasPrefix(strings.TrimSpace(req.Note), "iteration-end:") {
+		if !iterationCloseShape(req) || len(modproto.ExactJSONFields(fields["data"], "task_key")) != 1 {
+			return req, errors.New("invalid iteration close intent")
+		}
+		if req.IfRecipient == nil {
+			return req, errUnknownLifetime
+		}
+	}
+	return req, nil
+}
+
+// resolveLegacyCloses runs once per due batch, after the query has closed.
+// Never persist the temporary condition or infer a positive sequence.
+func (s *TaskService) resolveLegacyCloses(ctx context.Context, due []mailCloseIntent) {
+	batch := make(map[int64]modproto.MailCloseRequest)
+	for _, row := range due {
+		if row.err == errUnknownLifetime {
+			batch[row.id] = row.request
+		}
+	}
+	if len(batch) == 0 {
+		return
+	}
+	var results map[int64]LegacyCloseEvidence
+	if s.legacyCloses != nil {
+		callCtx, cancel := MailContext(ctx)
+		defer cancel()
+		results = s.legacyCloses(callCtx, batch)
+	}
+	for i := range due {
+		row := &due[i]
+		if row.err != errUnknownLifetime {
+			continue
+		}
+		result, ok := results[row.id]
+		switch {
+		case MailUnreachable(result.Err):
+			row.err = result.Err
+		case ok && result.Err == nil && result.SourceSeq == 0:
+			row.err = nil
+			row.request.IfRecipient = &modproto.RecipientCondition{SourceSeq: 0}
+		}
+	}
+}
+
 // FlushMailCloses runs the due closes in id order and returns how many ran.
-// A row is deleted when its call succeeds, whatever it closed. A failed call
+// A legacy no-match requires an explicit zero before deletion. A failed call
 // counts an attempt and delays the row; the rows after it still run. A core
 // that cannot be reached ends the pass without counting an attempt. The rows
 // are read and the iterator closed before the first call.
@@ -138,15 +219,19 @@ func (s *TaskService) FlushMailCloses(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	s.resolveLegacyCloses(ctx, due)
 	room := s.mailroom()
 	ran := 0
 	for _, intent := range due {
-		var req modproto.MailCloseRequest
-		callErr := json.Unmarshal([]byte(intent.request), &req)
+		callErr := intent.err
 		if callErr == nil {
 			callCtx, cancel := MailContext(ctx)
-			_, callErr = room.CloseMail(callCtx, req)
+			var closed int
+			closed, callErr = room.CloseMail(callCtx, intent.request)
 			cancel()
+			if guard := intent.request.IfRecipient; callErr == nil && guard != nil && guard.SourceSeq == 0 && closed != 0 {
+				callErr = errUnknownLifetime
+			}
 		}
 		if MailUnreachable(callErr) {
 			s.logger().Debug("task mail close deferred: core unreachable", "intent", intent.id, "err", callErr)
@@ -181,10 +266,12 @@ func (s *TaskService) dueMailCloses(ctx context.Context, now time.Time) ([]mailC
 	var due []mailCloseIntent
 	for rows.Next() {
 		var intent mailCloseIntent
-		if err := rows.Scan(&intent.id, &intent.request, &intent.attempts); err != nil {
+		var raw string
+		if err := rows.Scan(&intent.id, &raw, &intent.attempts); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		intent.request, intent.err = decodeMailClose(raw)
 		due = append(due, intent)
 	}
 	if err := rows.Close(); err != nil {
@@ -202,6 +289,10 @@ func (s *TaskService) backOffMailClose(ctx context.Context, intent mailCloseInte
 		UPDATE task_mail_close_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?`,
 		attempts, modkit.FormatTime(next), mailErrorText(callErr), intent.id); err != nil {
 		return err
+	}
+	if errors.Is(callErr, errUnknownLifetime) {
+		s.logger().Warn(errUnknownLifetime.Error(), "intent", intent.id)
+		return nil
 	}
 	s.logger().Warn("task mail close failed", "intent", intent.id, "attempts", attempts, "err", callErr)
 	return nil

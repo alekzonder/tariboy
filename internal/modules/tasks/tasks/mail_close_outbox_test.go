@@ -1,13 +1,16 @@
 package tasks_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -461,5 +464,128 @@ func TestIterationCloseMalformedConditionNeverDispatched(t *testing.T) {
 		if row.Attempts != 1 || row.LastError == "" {
 			t.Fatalf("missing backoff: %+v", row)
 		}
+	}
+}
+
+const legacyGoalClose = `{"note":"iteration-end:private-id","to":"agent:worker","kinds":["task.goal"],"data":{"task_key":"T-1"},"created_before":"2026-09-03T12:00:00.123Z"}`
+
+func TestLegacyCloseMixedBatch(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "tasks.db")
+	st := storetest.OpenAt(t, path)
+	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	add := func(raw string) {
+		t.Helper()
+		if _, err := st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'','')`, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 101 {
+		add(legacyGoalClose)
+	}
+	add(`{"ids":["m-1"],"note":"task-comment:1"}`)
+	add(`{"kinds":["task.goal"],"to":"agent:worker","note":"unrelated"}`)
+	room := &closeRoom{Mailroom: moduleapitest.NewCore(t, st, mail.New(st, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
+	var log bytes.Buffer
+	svc := tasks.NewService(st.DB, "customer", clock)
+	svc.SetMailroom(room)
+	svc.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	if n, err := svc.FlushMailCloses(t.Context()); err != nil || n != 0 || room.closeCalls() != 0 {
+		t.Fatalf("no resolver ran %d, calls %d, %v", n, room.closeCalls(), err)
+	}
+	if !strings.Contains(log.String(), `msg="iteration close recipient lifetime unknown" intent=1`) || strings.Contains(log.String(), "private-id") || strings.Contains(log.String(), "worker") {
+		t.Fatalf("unexpected warning %q", log.String())
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc = tasks.NewService(st.DB, "customer", clock)
+	room = &closeRoom{Mailroom: moduleapitest.NewCore(t, st, mail.New(st, clock, intentDirectory{}), moduleapitest.TasksIdentity())}
+	svc.SetMailroom(room)
+	svc.SetLogger(slog.New(slog.DiscardHandler))
+	if n, err := svc.FlushMailCloses(t.Context()); err != nil || n != 2 || room.closeCalls() != 2 || !slices.Equal(room.closes[0].IDs, []string{"m-1"}) || room.closes[1].Note != "unrelated" || room.closes[1].IfRecipient != nil {
+		t.Fatalf("second page ran %d, calls %+v, %v", n, room.closes, err)
+	}
+	rows := intents(t, st)
+	if len(rows) != 101 {
+		t.Fatalf("pending %d", len(rows))
+	}
+	for _, r := range rows {
+		if r.Request != legacyGoalClose || r.LastError != "iteration close recipient lifetime unknown" || r.Attempts != 1 || r.NextAttemptAt != modkit.FormatTime(now.Add(2*time.Second)) {
+			t.Fatalf("bad retry %+v", r)
+		}
+	}
+}
+
+func TestLegacyCloseMalformed(t *testing.T) {
+	t.Parallel()
+	f := newIntentFixture(t)
+	bad := []string{`{`, `null`}
+	for _, pair := range [][2]string{
+		{"private-id", ""}, {"agent:worker", "agent:Worker"}, {"agent:worker", "agent: worker"},
+		{"T-1", " T-1"}, {"T-1", " "}, {`"task_key":"T-1"`, `"task_key":"wrong","task_key":"T-1"`},
+		{`"task_key":"T-1"`, `"other":"value","task_key":"T-1"`},
+		{".123Z", ".1230Z"}, {".123Z", ".123+00:00"}, {"2026-09-03T12:00:00.123Z", "0001-01-01T00:00:00Z"},
+		{`"task.goal"`, `"task.goal","task.answered","task.assigned"`},
+		{`"to"`, `"To"`}, {`"to"`, `"to":"agent:other","to"`},
+		{"{", `{"ids":[],`}, {"{", `{"ids":["m-1"],`}, {"{", `{"author":["agent:worker"],`}, {"{", `{"unknown":true,`},
+		{"{", `{"if_recipient":null,`}, {"{", `{"if_recipient":{"source_seq":42},"ids":["m-1"],`},
+		{"{", `{"if_recipient":{"source_seq":0},`},
+		{`"iteration-end:private-id"`, `"iteration-end:private-id","note":"unrelated"`},
+	} {
+		bad = append(bad, strings.Replace(legacyGoalClose, pair[0], pair[1], 1))
+	}
+	for _, raw := range bad {
+		if _, err := f.st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'','')`, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.flush(t, f.svc); n != 0 || f.room.closeCalls() != 0 {
+		t.Fatalf("ran %d, calls %d", n, f.room.closeCalls())
+	}
+	rows := intents(t, f.st)
+	if len(rows) != len(bad) {
+		t.Fatalf("pending %d", len(rows))
+	}
+	for i, r := range rows {
+		if r.Request != bad[i] || r.Attempts != 1 || r.LastError == "" || r.LastError == "iteration close recipient lifetime unknown" {
+			t.Fatalf("malformed %+v", r)
+		}
+	}
+}
+
+func TestLegacyCloseResolverFailure(t *testing.T) {
+	t.Parallel()
+	f := newIntentFixture(t)
+	for _, raw := range []string{legacyGoalClose, `{"ids":["m-2"],"note":"task-comment:1"}`} {
+		if _, err := f.st.DB.Exec(`INSERT INTO task_mail_close_outbox(request,created_at,next_attempt_at) VALUES (?,'','')`, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := intents(t, f.st)
+	evidence := tasks.LegacyCloseEvidence{Err: modkit.ErrCoreNotReady}
+	f.svc.SetLegacyCloseResolver(func(_ context.Context, batch map[int64]modproto.MailCloseRequest) map[int64]tasks.LegacyCloseEvidence {
+		if len(batch) != 1 || !tasks.IsLegacyIterationClose(batch[1]) {
+			t.Fatalf("batch %+v", batch)
+		}
+		return map[int64]tasks.LegacyCloseEvidence{1: evidence}
+	})
+	if n := f.flush(t, f.svc); n != 0 || f.room.closeCalls() != 0 || !slices.Equal(intents(t, f.st), before) {
+		t.Fatalf("unreachable registry: ran %d, rows %+v", n, intents(t, f.st))
+	}
+	evidence = tasks.LegacyCloseEvidence{SourceSeq: 47}
+	if n := f.flush(t, f.svc); n != 1 || f.room.closeCalls() != 1 || f.room.closes[0].Note != "task-comment:1" {
+		t.Fatalf("unproven sequence: ran %d, calls %+v", n, f.room.closes)
+	}
+	f.now = f.now.Add(2 * time.Second)
+	evidence = tasks.LegacyCloseEvidence{}
+	if n := f.flush(t, f.svc); n != 1 || f.room.closeCalls() != 2 || f.room.closes[1].IfRecipient == nil || f.room.closes[1].IfRecipient.SourceSeq != 0 {
+		t.Fatalf("retry: ran %d, calls %+v", n, f.room.closes)
 	}
 }

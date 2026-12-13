@@ -55,6 +55,7 @@ type core struct {
 	goalSignal   func()
 	outboxSignal func()
 	mail         Mailroom
+	legacyCloses legacyCloseResolver
 	// mailAnswered is set by the first Mailroom read that succeeds; until
 	// then a read that finds the core unreachable waits for it (mailStartWait).
 	mailAnswered  atomic.Bool

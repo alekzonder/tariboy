@@ -41,6 +41,7 @@ func (f *conditionalMail) AgentExists(name string) (bool, error) {
 	return name == "worker", nil
 }
 func (f *conditionalMail) InboxCap(name string) (int, error) {
+	f.lookups.Add(1)
 	if f.resolved != nil {
 		return 1, f.resolved()
 	}
