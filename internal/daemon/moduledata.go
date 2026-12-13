@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -103,6 +104,12 @@ func (d *moduleData) Available(module string) bool {
 
 // Import calls agent.import of module.
 func (d *moduleData) Import(module string, req modproto.ImportRequest) error {
+	// Preserve the existing hook body for Scripts and all other providers.
+	if !slices.ContainsFunc(d.host.Modules(), func(m plugins.ModuleInfo) bool {
+		return m.Name == module && slices.Contains(m.Manifest.AgentFields, modproto.AgentFieldCurrentGoalTaskKey)
+	}) {
+		req.Incarnation = ""
+	}
 	return d.host.Hook(module, modproto.HookAgentImport, req, nil, modproto.AgentDataHookTimeout)
 }
 

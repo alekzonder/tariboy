@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"database/sql"
@@ -99,6 +100,9 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err != nil {
 		return Restored{}, err
 	}
+	if rows := meta.Tables["agents"]; len(rows) != 1 || rows[0]["name"] != target.oldName {
+		return Restored{}, errors.New("restore: expected one agent matching the archive manifest")
+	}
 	var guard RestoreGuard
 	if exists && opts.BeginRestore != nil {
 		guard, err = opts.BeginRestore(ctx, target.newName)
@@ -109,7 +113,8 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 			defer guard.Release()
 		}
 	}
-	if err := restoreRows(s, specs, meta.Tables, target, exists, guard.Busy); err != nil {
+	incarnation, err := restoreRows(s, specs, meta.Tables, target, exists, guard.Busy, opts.References)
+	if err != nil {
 		return Restored{}, err
 	}
 	if guard.Committed != nil {
@@ -119,7 +124,7 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err := unpackFiles(files, target); err != nil {
 		return Restored{}, err
 	}
-	skipped, err := importModules(opts.Modules, meta, legacyRows(specs, meta.Tables), target)
+	skipped, err := importModules(opts.Modules, meta, legacyRows(specs, meta.Tables), target, incarnation)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -194,7 +199,7 @@ func legacyRows(specs []tableSpec, tables map[string][]map[string]any) map[strin
 // rows. An unavailable module is skipped and returned, sorted. The core rows
 // are committed by now, so a failed import is reported as the agent restored
 // without that module's data; the other modules are still imported.
-func importModules(imp ModuleImporter, meta Meta, legacy map[string]map[string][]map[string]any, target restoreTarget) ([]string, error) {
+func importModules(imp ModuleImporter, meta Meta, legacy map[string]map[string][]map[string]any, target restoreTarget, incarnation string) ([]string, error) {
 	var names []string
 	for name := range meta.Modules {
 		names = append(names, name)
@@ -220,7 +225,7 @@ func importModules(imp ModuleImporter, meta Meta, legacy map[string]map[string][
 			continue
 		}
 		req := modproto.ImportRequest{Agent: target.newName, OldName: target.oldName, AgentDir: agentDir,
-			Data: meta.Modules[name], LegacyTables: legacy[name]}
+			Data: meta.Modules[name], LegacyTables: legacy[name], Incarnation: incarnation}
 		if err := imp.Import(name, req); err != nil {
 			failed = append(failed, name)
 			errs = append(errs, fmt.Errorf("module %s: %w", name, err))
@@ -242,20 +247,35 @@ type restoreTarget struct {
 
 // restoreRows writes the archive's rows in one transaction: any failure before
 // the commit rolls back everything, including the deletes of an overwrite.
-func restoreRows(s *store.Store, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool, busy error) error {
+func restoreRows(s *store.Store, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool, busy error, refs *store.AgentReferences) (string, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	if err := writeRestoreRows(tx, specs, tables, target, exists); err != nil {
-		return err
+		return "", err
 	}
 	// A pool or module reference must still report its foreign-key failure.
 	if busy != nil {
-		return busy
+		return "", busy
 	}
-	return tx.Commit()
+	// Bind before commit so even the first reader of the new row sees the
+	// original revision, regardless of later Goal configuration changes.
+	var incarnation string
+	var revision uint64
+	err = tx.QueryRow(`SELECT i.incarnation, a.goal_config_revision FROM agents a
+		JOIN agent_identities i ON i.name=a.name WHERE a.name=?
+		AND typeof(i.incarnation)='text' AND typeof(a.goal_config_revision)='integer'`, target.newName).Scan(&incarnation, &revision)
+	if err != nil {
+		return "", err
+	}
+	if refs != nil {
+		if err := refs.BindRestore(target.newName, incarnation, revision); err != nil {
+			return "", err
+		}
+	}
+	return incarnation, tx.Commit()
 }
 
 func writeRestoreRows(tx *sql.Tx, specs []tableSpec, tables map[string][]map[string]any, target restoreTarget, exists bool) error {
@@ -384,7 +404,7 @@ func readArchive(r io.Reader) (Meta, map[string][]byte, error) {
 		}
 		switch {
 		case h.Name == "meta.json":
-			if err := json.Unmarshal(data, &meta); err != nil {
+			if err := decodeArchiveMeta(data, &meta); err != nil {
 				return Meta{}, nil, err
 			}
 			haveMeta = true
@@ -402,6 +422,40 @@ func readArchive(r io.Reader) (Meta, map[string][]byte, error) {
 		return Meta{}, nil, fmt.Errorf("archive missing meta.json")
 	}
 	return meta, files, nil
+}
+
+// Decode Goal revisions directly into SQLite integers. Other numeric cells,
+// including rows sent to Scripts, retain the original float64 conversion.
+func decodeArchiveMeta(data []byte, meta *Meta) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(meta); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("restore: trailing data in meta.json")
+	}
+	for table, rows := range meta.Tables {
+		for _, row := range rows {
+			for column, value := range row {
+				number, ok := value.(json.Number)
+				if table == "agents" && column == "goal_config_revision" {
+					revision, err := number.Int64()
+					if !ok || err != nil || revision < 0 {
+						return errors.New("restore: invalid goal_config_revision")
+					}
+					row[column] = revision
+				} else if ok {
+					f, err := number.Float64()
+					if err != nil {
+						return err
+					}
+					row[column] = f
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // safeRel confirms a cleaned relative path stays within the destination: no

@@ -291,3 +291,25 @@ func TestModuleDataNightlyInvalidResults(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleDataRestoreRevision(t *testing.T) {
+	t.Parallel()
+	goal := moduleInfo("goal", true, true, modproto.HookAgentImport)
+	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal, moduleInfo("scripts", true, true, modproto.HookAgentImport)}}
+	md := newModuleData(host)
+	const original = `{"agent":"clone","old_name":"bot","agent_dir":"/abs/clone","data":{"tables":{}}}`
+	const bound = `{"agent":"clone","old_name":"bot","agent_dir":"/abs/clone","data":{"tables":{}},"incarnation":"0123456789abcdef0123456789abcdef"}`
+	var req modproto.ImportRequest
+	if err := json.Unmarshal([]byte(bound), &req); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"scripts": original, "goal": bound} {
+		if err := md.Import(name, req); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := json.Marshal(host.bodies[name+" agent.import"]); err != nil || string(got) != want {
+			t.Errorf("%s import = %s, %v, want %s", name, got, err, want)
+		}
+	}
+}

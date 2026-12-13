@@ -266,3 +266,27 @@ func TestGoalRegistryCompleteStore(t *testing.T) {
 		t.Fatalf("agent without identity = %v", err)
 	}
 }
+
+func TestGoalRegistryRestoreRevision(t *testing.T) {
+	t.Parallel()
+	view := modproto.AgentView{Name: "worker", Incarnation: strings.Repeat("a", 32), GoalConfigRevision: 1<<53 + 1}
+	b, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRevision := func(s string) string { return string(b[:len(b)-1]) + `,"restore_revision":` + s + "}" }
+	for _, n := range []string{"0", "9007199254740993"} {
+		var got modproto.AgentView
+		if err := decodeGoalView([]byte(withRevision(n)), &got); err != nil {
+			t.Errorf("rejected baseline %s: %v", n, err)
+		}
+	}
+	for _, bad := range []string{"null", "-1", "1.5", "1e2", "9007199254740994", `"1"`, `0,"restore_revision":0`, `0,"RESTORE_REVISION":0`} {
+		if decodeGoalView([]byte(withRevision(bad)), new(modproto.AgentView)) == nil {
+			t.Errorf("accepted invalid baseline %s", bad)
+		}
+	}
+	if decodeGoalView([]byte(strings.Replace(withRevision("0"), `"enabled":false,`, "", 1)), new(modproto.AgentView)) == nil {
+		t.Error("optional revision replaced required enabled field")
+	}
+}

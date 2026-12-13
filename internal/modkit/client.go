@@ -531,9 +531,12 @@ func decodeGoalView(raw json.RawMessage, view *modproto.AgentView) error {
 	fields := []string{"name", "incarnation", "event_after", "enabled", "group", "image", "goal_enabled",
 		"goal_wait_customer_timeout_s", "goal_delivery_cooldown_s", "current_goal_task_key",
 		"last_goal_delivery_at", "goal_config_revision", "policy_halted", "halted"}
-	if len(modproto.ExactJSONFields(raw, fields...)) != len(fields) || json.Unmarshal(raw, view) != nil ||
+	seen := modproto.ExactJSONFields(raw, append(fields, "restore_revision")...)
+	delete(seen, "restore_revision")
+	if len(seen) != len(fields) || json.Unmarshal(raw, view) != nil ||
 		!modproto.ValidAgentName(view.Name) || !modproto.ValidAgentIncarnation(view.Incarnation) ||
-		view.EventAfter < 0 || view.GoalConfigRevision > math.MaxInt64 {
+		view.EventAfter < 0 || view.GoalConfigRevision > math.MaxInt64 ||
+		view.RestoreRevision != nil && *view.RestoreRevision > view.GoalConfigRevision {
 		return errInvalidEvidence
 	}
 	return nil
