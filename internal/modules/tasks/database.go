@@ -131,6 +131,10 @@ func prepareDatabaseFile(path string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A restrictive umask can strip owner access during creation.
+	if err := f.Chmod(0o600); err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
 	info, err := f.Stat()
 	return info, errors.Join(err, f.Close())
 }
