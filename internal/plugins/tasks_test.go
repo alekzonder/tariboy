@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func testTasksLaunch(t *testing.T) TasksLaunch {
@@ -24,7 +25,7 @@ func testTasksLaunch(t *testing.T) TasksLaunch {
 		t.Fatal(err)
 	}
 	sibling := filepath.Join(t.TempDir(), m.Exec)
-	if err := os.WriteFile(sibling, []byte("#!/bin/sh\necho '"+string(raw)+"'\n"), 0700); err != nil {
+	if err := testutil.WriteExecutable(sibling, []byte("#!/bin/sh\necho '"+string(raw)+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	return TasksLaunch{Source: BundledModule{Manifest: m, Executable: sibling}}
@@ -360,11 +361,11 @@ func TestTasksStartupVerifiesAgentProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(src.Executable, []byte("#!/bin/sh\necho '"+string(raw)+"'\n"), 0700); err != nil {
+	if err := testutil.WriteExecutable(src.Executable, []byte("#!/bin/sh\necho '"+string(raw)+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	sibling := filepath.Join(filepath.Dir(src.Executable), "tariboy-tasks")
-	if err := os.WriteFile(sibling, []byte("#!/bin/sh\n"), 0700); err != nil {
+	if err := testutil.WriteExecutable(sibling, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {

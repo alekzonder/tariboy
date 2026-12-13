@@ -167,7 +167,8 @@ func TestTasksRemovalSurvivor(t *testing.T) {
 	if _, err := os.Stat(lock.Name()); err != nil {
 		t.Fatal(err)
 	}
-	if err := lock.Close(); err != nil {
+	// A parallel test's fork can retain the open file until exec.
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
 	if err := off.Remove("tasks"); err != nil {
