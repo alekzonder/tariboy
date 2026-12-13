@@ -84,6 +84,24 @@ func TestTasksStartupProvider(t *testing.T) {
 				if err := os.WriteFile(o.AuthTokenFile, []byte("test-only"), 0600); err != nil {
 					t.Fatal(err)
 				}
+			} else {
+				// Launch through relative symlinks, then replace the child from another directory.
+				root := testutil.ShortDir(t)
+				p.Base = filepath.Join(root, "selected")
+				if err := os.Symlink(o.BaseDir, p.Base); err != nil {
+					t.Fatal(err)
+				}
+				runtime := filepath.Join(root, "runtime")
+				if err := os.Symlink(o.runtimeDir, runtime); err != nil {
+					t.Fatal(err)
+				}
+				t.Chdir(root)
+				o.BaseDir, o.runtimeDir = "selected", "runtime"
+				o.onPrivateAPI = func(api *privateAPI) {
+					if socket := api.listener.Addr().String(); !strings.HasPrefix(socket, runtime+string(filepath.Separator)) {
+						t.Errorf("private socket lost selected runtime root: %s", socket)
+					}
+				}
 			}
 			st := storetest.OpenAt(t, p.DB())
 			if _, err := st.DB.Exec(`INSERT INTO mail_addresses VALUES ('queue:OLD','tasks','now');
@@ -166,6 +184,8 @@ func TestTasksStartupProvider(t *testing.T) {
 				return
 			}
 			waitAnswer(t, sock, "GET", "/api/plugins", 200, `"state":"running"`)
+			waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
+			t.Chdir(t.TempDir())
 			if err := st.ConfigSet("customer_login", "bob"); err != nil {
 				t.Fatal(err)
 			}
@@ -192,10 +212,11 @@ func TestTasksStartupProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			next, release := holdTasks(t, l)
-			if next.PID == first.PID || next.ID != first.ID || next.Login != first.Login {
-				t.Fatalf("changed installation or login: %+v", next)
+			if next.PID == first.PID || next.ID != first.ID || next.Login != first.Login || next.Base != first.Base || next.Workflows != first.Workflows {
+				t.Fatalf("unexpected replacement: %+v", next)
 			}
 			release()
+			waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
 		})
 	}
 }
