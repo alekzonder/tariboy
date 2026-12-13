@@ -19,7 +19,7 @@ import (
 	"modernc.org/sqlite"
 )
 
-// Sequential for the rehearsal's temporary grant. Only the child registers
+// Sequential because the fixture sets environment variables. Only the child registers
 // a SQLite function. It runs one edit and never returns from its barrier.
 func TestPoolReferenceCrash(t *testing.T) {
 	if phase := os.Getenv("POOL_CRASH_PHASE"); phase != "" {
@@ -28,7 +28,7 @@ func TestPoolReferenceCrash(t *testing.T) {
 	}
 	for _, phase := range []string{"reserved", "precommit", "committed", "released"} {
 		t.Run(phase, func(t *testing.T) {
-			h := switchedPool(t)
+			h := protectedPool(t)
 			h.crashAt(phase)
 			h.open()
 			member := "worker"
@@ -76,7 +76,7 @@ func TestPoolReferenceCrash(t *testing.T) {
 	}
 }
 
-func (h *rehearsal) crashAt(phase string) {
+func (h *privateFixture) crashAt(phase string) {
 	t := h.t
 	t.Helper()
 	h.stop()
@@ -163,13 +163,13 @@ func crashPoolEdit(t *testing.T, phase string) {
 		}
 	}
 	dir := os.Getenv("POOL_WORKDIR")
-	holdRehearsalLockAt(t, dir, filepath.Join(os.Getenv("TARIBOY_RUNTIME_DIR"), "lock.sock"))
+	holdPrivateLockAt(t, dir, filepath.Join(os.Getenv("TARIBOY_RUNTIME_DIR"), "lock.sock"))
 	db := openTestDatabase(t, dir)
 	client := modkit.NewClient(os.Getenv("POOL_CORE"), os.Getenv("POOL_TOKEN"))
 	svc := tasks.NewService(db.writer, "test", nil)
 	verify := func(ctx context.Context) error {
 		if !os.SameFile(expected, db.file) {
-			return errors.New("wrong crash rehearsal file")
+			return errors.New("wrong crash fixture file")
 		}
 		return ctx.Err()
 	}

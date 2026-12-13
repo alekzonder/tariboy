@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )
 
-func (h *rehearsal) poolClient(wrap func(http.Handler) http.Handler) *modkit.Client {
+func (h *privateFixture) poolClient(wrap func(http.Handler) http.Handler) *modkit.Client {
 	api := moduleapi.New(h.apiConfig())
 	h.t.Cleanup(api.StopOperations)
 	var handler http.Handler = api
@@ -32,7 +33,7 @@ func (h *rehearsal) poolClient(wrap func(http.Handler) http.Handler) *modkit.Cli
 	return moduleapitest.Serve(h.t, handler, h.env.Token)
 }
 
-func (h *rehearsal) privateService(client *modkit.Client) *tasks.Service {
+func (h *privateFixture) privateService(client *modkit.Client) *tasks.Service {
 	h.t.Helper()
 	svc := tasks.NewService(h.db.writer, "test", nil)
 	if err := h.db.preparePoolReferences(h.t.Context(), svc, client, h.verifyPair); err != nil {
@@ -44,7 +45,7 @@ func (h *rehearsal) privateService(client *modkit.Client) *tasks.Service {
 // Observe the real authenticated requests. Inject faults at the wire so
 // pagination, version checks and error classification still use the SDK.
 type referenceTrace struct {
-	h           *rehearsal
+	h           *privateFixture
 	beforePatch func(modproto.AgentReferencePatch)
 	afterPatch  func(modproto.AgentReferencePatch)
 	shorten     bool
@@ -63,8 +64,8 @@ func (tr *referenceTrace) wrap(api http.Handler) http.Handler {
 			tr.h.t.Error("private SQL connection held during module request")
 		}
 		switch {
-		case r.Method == http.MethodPost:
-			tr.h.t.Error("admission attempted handover confirmation")
+		case strings.HasPrefix(r.URL.Path, modproto.APIPrefix+"handover/"):
+			tr.h.t.Error("private service attempted a handover request")
 		case r.Method == http.MethodPatch:
 			body, err := io.ReadAll(r.Body)
 			var p modproto.AgentReferencePatch
@@ -100,9 +101,24 @@ func (tr *referenceTrace) wrap(api http.Handler) http.Handler {
 	})
 }
 
+func TestPrivateReplacementCannotReleaseReferences(t *testing.T) {
+	// Sequential because the fixture sets environment variables.
+	h := protectedPool(t)
+	h.stop()
+	h.dir = privateDatabaseDir(t)
+	h.open()
+	trace := &referenceTrace{h: h}
+	svc := tasks.NewService(h.db.writer, "test", nil)
+	if err := h.db.preparePoolReferences(t.Context(), svc, h.poolClient(trace.wrap), h.verifyPair); err == nil {
+		t.Fatal("accepted a different private database")
+	}
+	trace.checkEdits(0)
+	checkSchemaRows(t, h.core.Reader(), "SELECT agent FROM module_agent_references", "worker")
+}
+
 func TestPoolReferenceAdmission(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
-	h := newRehearsal(t)
+	// Sequential because the fixture sets environment variables.
+	h := newPrivateFixture(t)
 	h.populate()
 	trace := &referenceTrace{h: h}
 	client := h.poolClient(trace.wrap)
@@ -116,17 +132,19 @@ func TestPoolReferenceAdmission(t *testing.T) {
 			t.Fatalf("%s: err=%v patches=%d", why, err, len(trace.patches))
 		}
 	}
-	reject("before import", h.verifyPair)
-	h.transfer(4, "ack")
-	reject("unconfirmed", h.verifyPair)
-	h.transfer(4, "")
-	h.reopen()
 	reject("missing pair", nil)
 	reject("wrong pair", func(context.Context) error { return errors.New("wrong pair") })
-	last := handoverTables[len(handoverTables)-1]
-	h.privateExec("UPDATE handover_tables SET confirmed=0 WHERE table_name=?", last)
-	reject("last mark unconfirmed", h.verifyPair)
-	h.privateExec("UPDATE handover_tables SET confirmed=1 WHERE table_name=?", last)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	svc := tasks.NewService(h.db.writer, "test", nil)
+	err := h.db.preparePoolReferences(ctx, svc, client, func(context.Context) error { cancel(); return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("verification cancellation: %v", err)
+	}
+	trace.checkEdits(0)
+	if trace.projections != 0 {
+		t.Fatal("read agents before verifying the installation")
+	}
 	id := schemaRows(t, h.db.reader, "SELECT incarnation FROM pool_member_identities")[0]
 	for _, fault := range []string{
 		"DELETE FROM pool_member_identities",
@@ -142,7 +160,7 @@ func TestPoolReferenceAdmission(t *testing.T) {
 	// A damaged projection of an extra hold must also stop the pass before
 	// the service reserves the missing worker or releases the extra.
 	h.seed("INSERT INTO agents(name,image_ref) VALUES ('unused','bare')")
-	extra := modproto.AgentReference{Name: "unused", Incarnation: schemaRows(t, h.core.Reader(), "SELECT incarnation FROM agent_identities WHERE name='unused'")[0]}
+	extra := modproto.AgentReference{Name: "unused", Incarnation: h.identity("unused")}
 	if _, err := h.poolClient(nil).PatchAgentReferences(t.Context(), modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{extra}}); err != nil {
 		t.Fatal(err)
 	}
@@ -152,31 +170,44 @@ func TestPoolReferenceAdmission(t *testing.T) {
 	}
 	trace.mu.Unlock()
 	reject("missing agent for an extra reference", h.verifyPair)
-	trace.mu.Lock()
-	h.project = nil
-	trace.mu.Unlock()
-	if _, err := h.core.DB.Exec("DELETE FROM module_handover WHERE table_name=?", last); err != nil {
-		t.Fatal(err)
-	}
-	reject("missing final core receipt", h.verifyPair)
 }
 
 func TestPoolReferenceReconcile(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant. A disabled worker
-	// belongs to two queues. The other members span two batches.
-	h := newRehearsal(t)
+	// Sequential because the fixture sets environment variables.
+	// A disabled worker belongs to two queues. Other members span two batches.
+	h := newPrivateFixture(t)
 	h.populate()
-	h.seed(`
-		INSERT INTO task_agent_pools VALUES(2,'TASK','others',1,'then','now');
-		INSERT INTO task_agent_pool_members VALUES(2,'worker',1);
-		WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500)
+	h.seed(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500)
 		INSERT INTO agents(name,image_ref) SELECT 'a'||i,'bare' FROM n;
-		INSERT INTO task_agent_pool_members SELECT 2,name,rowid+2 FROM agents WHERE name LIKE 'a%';
 		INSERT INTO agents(name,image_ref) VALUES ('unused','bare');`)
-	h.transfer(1000, "")
+	h.privateExec(`INSERT INTO task_agent_pools VALUES(2,'TASK','others',1,'then','now');
+		INSERT INTO task_agent_pool_members VALUES(2,'worker',1);`)
 	ctx := t.Context()
 	client := h.poolClient(nil)
-	extra := modproto.AgentReference{Name: "unused", Incarnation: schemaRows(t, h.core.Reader(), "SELECT incarnation FROM agent_identities WHERE name='unused'")[0]}
+	views, err := client.Agents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := h.db.writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for i, view := range views {
+		if !strings.HasPrefix(view.Name, "a") {
+			continue
+		}
+		if _, err := tx.Exec("INSERT INTO task_agent_pool_members VALUES(2,?,?)", view.Name, i+2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec("INSERT INTO pool_member_identities VALUES(?,?)", view.Name, view.Incarnation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	extra := modproto.AgentReference{Name: "unused", Incarnation: h.identity("unused")}
 	seed, err := client.PatchAgentReferences(ctx, modproto.AgentReferencePatch{Version: "0", Hold: []modproto.AgentReference{extra}})
 	if err != nil {
 		t.Fatal(err)
@@ -210,9 +241,8 @@ func TestPoolReferenceReconcile(t *testing.T) {
 }
 
 func TestPoolReferenceEmpty(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
-	h := newRehearsal(t)
-	h.transfer(4, "")
+	// Sequential because the fixture sets environment variables.
+	h := newPrivateFixture(t)
 	trace := &referenceTrace{h: h}
 	h.privateService(h.poolClient(trace.wrap))
 	trace.mu.Lock()
@@ -223,12 +253,11 @@ func TestPoolReferenceEmpty(t *testing.T) {
 }
 
 func TestPoolReferenceDelayedRelease(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	for name, releaseFirst := range map[string]bool{"release first": true, "empty patch first": false} {
 		t.Run(name, func(t *testing.T) {
-			h := newRehearsal(t)
+			h := newPrivateFixture(t)
 			h.populate()
-			h.transfer(4, "")
 			client := h.poolClient(nil)
 			h.privateService(client)
 			set, err := client.AgentReferences(t.Context())
@@ -297,9 +326,8 @@ func TestPoolReferenceDelayedRelease(t *testing.T) {
 }
 
 func TestPoolReferenceConflictLimit(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
-	h := newRehearsal(t)
-	h.transfer(4, "")
+	// Sequential because the fixture sets environment variables.
+	h := newPrivateFixture(t)
 	client := h.poolClient(nil)
 	trace := &referenceTrace{h: h, beforePatch: func(p modproto.AgentReferencePatch) {
 		if _, err := client.PatchAgentReferences(t.Context(), modproto.AgentReferencePatch{Version: p.Version}); err != nil {
@@ -320,10 +348,9 @@ func TestPoolReferenceConflictLimit(t *testing.T) {
 // FIX/devs has a disabled member and an open visit. TASK has no pools.
 func poolEditFixture(t *testing.T) (*tasks.Service, *referenceTrace) {
 	t.Helper()
-	h := newRehearsal(t)
+	h := newPrivateFixture(t)
 	h.populate()
 	h.seed("INSERT INTO agents(name,image_ref) VALUES ('next','bare'),('other','bare')")
-	h.transfer(4, "")
 	tr := &referenceTrace{h: h}
 	svc := h.privateService(h.poolClient(tr.wrap))
 	tr.mu.Lock()
@@ -364,7 +391,7 @@ func (tr *referenceTrace) checkMembers(names ...string) {
 }
 
 func TestPoolReferenceEdit(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	svc, tr := poolEditFixture(t)
 	ctx, actor := t.Context(), tasks.CustomerActor("test")
 	set := func(pool string, rev int64, agents ...string) (tasks.AgentPool, error) {
@@ -409,7 +436,7 @@ func TestPoolReferenceEdit(t *testing.T) {
 }
 
 func TestPoolReferenceReplay(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	svc, tr := poolEditFixture(t)
 	ctx, actor := t.Context(), tasks.CustomerActor("test")
 	signals := 0
@@ -456,7 +483,7 @@ func TestPoolReferenceReplay(t *testing.T) {
 }
 
 func TestPoolReferenceSharedMember(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	svc, tr := poolEditFixture(t)
 	ctx, actor := t.Context(), tasks.CustomerActor("test")
 	if _, err := svc.RebindAgentPool(ctx, actor, "TASK", "devs", []string{"worker"}, 0, ""); err != nil {
@@ -500,7 +527,7 @@ func TestPoolReferenceSharedMember(t *testing.T) {
 }
 
 func TestPoolReferenceCleanupFault(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	for _, fault := range []string{"hold reply", "final check", "local write", "commit", "cleanup read", "release reply"} {
 		t.Run(fault, func(t *testing.T) {
 			svc, tr := poolEditFixture(t)
@@ -589,7 +616,7 @@ func TestPoolReferenceCleanupFault(t *testing.T) {
 }
 
 func TestPoolReferenceCleanupFaultHiddenMember(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
+	// Sequential because the fixture sets environment variables.
 	svc, tr := poolEditFixture(t)
 	ctx, actor := t.Context(), tasks.CustomerActor("test")
 	if _, err := svc.RebindAgentPool(ctx, actor, "TASK", "extra", []string{"other", "worker"}, 0, ""); err != nil {

@@ -2,7 +2,6 @@ package tasksmodule
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 	"time"
 
@@ -11,22 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
-func installTestTriggers(t *testing.T, db *database) {
-	t.Helper()
-	tx, err := db.writer.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := installTriggers(t.Context(), tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestDatabaseTriggerFinalization(t *testing.T) {
+func TestDatabaseTriggerStartup(t *testing.T) {
 	t.Parallel()
 	workdir := privateDatabaseDir(t)
 	db := openTestDatabase(t, workdir)
@@ -36,41 +20,7 @@ func TestDatabaseTriggerFinalization(t *testing.T) {
 		t.Fatalf("core Tasks triggers = %d, want 8", len(want))
 	}
 
-	// The importer owns the transaction. An aborted import must roll
-	// back the rows and all the triggers before the next attempt.
-	load := func() *sql.Tx {
-		tx, err := db.writer.BeginTx(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { tx.Rollback() })
-		if _, err := tx.Exec(`
-			INSERT INTO task_queues(prefix,name,created_at,updated_at) VALUES ('DEV','Development','now','now');
-			INSERT INTO task_workflow_images VALUES ('v1','demo','1','{"definition":{"statuses":[{"id":"review","owner":{"kind":"customer"}}]}}','now');
-			INSERT INTO tasks(id,task_key,queue_prefix,title,author,customer,created_at,updated_at,workflow_digest,workflow_status,workflow_owner_kind)
-			VALUES (1,'DEV-abcd','DEV','Saved','user:u','user:u','now','now','v1','review','pool');
-			INSERT INTO task_status_visits(task_id,sequence,status_id,entered_at,entered_by,owner_pool)
-			VALUES (1,1,'review','now','user:u','reviewers');`); err != nil {
-			t.Fatal(err)
-		}
-		if err := installTriggers(t.Context(), tx); err != nil {
-			t.Fatal(err)
-		}
-		return tx
-	}
-	if err := load().Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	checkSchemaRows(t, db.reader, query)
-	checkSchemaRows(t, db.reader, "SELECT task_key FROM tasks")
-	if err := load().Commit(); err != nil {
-		t.Fatal(err)
-	}
 	checkSchemaRows(t, db.reader, query, want...)
-	// An insert trigger firing before the visit was available would have
-	// replaced the saved pool override with the manifest's customer.
-	checkSchemaRows(t, db.reader, "SELECT workflow_owner_kind FROM tasks", "pool")
-
 	version := schemaRows(t, db.reader, "PRAGMA schema_version")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -78,7 +28,6 @@ func TestDatabaseTriggerFinalization(t *testing.T) {
 	db = openTestDatabase(t, workdir)
 	checkSchemaRows(t, db.reader, "PRAGMA schema_version", version...)
 	checkSchemaRows(t, db.reader, query, want...)
-	checkSchemaRows(t, db.reader, "SELECT workflow_owner_kind FROM tasks", "pool")
 	checkSchemaRows(t, db.reader, "PRAGMA integrity_check", "ok")
 	checkSchemaRows(t, db.reader, "PRAGMA foreign_key_check")
 }
@@ -86,7 +35,6 @@ func TestDatabaseTriggerFinalization(t *testing.T) {
 func TestDatabaseTriggerWrites(t *testing.T) {
 	t.Parallel()
 	db := openTestDatabase(t, privateDatabaseDir(t))
-	installTestTriggers(t, db)
 	exec := func(query string) {
 		t.Helper()
 		if _, err := db.writer.Exec(query); err != nil {
@@ -102,6 +50,10 @@ func TestDatabaseTriggerWrites(t *testing.T) {
 		VALUES (2,'DEV-defg','DEV','Blocked','user:u','user:u','now','now','v1','review');`)
 	const owners = "SELECT workflow_owner_kind FROM tasks ORDER BY id"
 	checkSchemaRows(t, db.reader, owners, "customer", "customer")
+	exec(`INSERT INTO task_status_visits(task_id,sequence,status_id,entered_at,entered_by,owner_pool)
+		VALUES (1,1,'review','now','user:u','reviewers');
+		UPDATE task_workflow_images SET manifest=manifest`)
+	checkSchemaRows(t, db.reader, owners, "pool", "customer")
 	exec(`UPDATE task_workflow_images SET manifest='{"definition":{"statuses":[{"id":"review","owner":{"kind":"pool"}}]}}'`)
 	checkSchemaRows(t, db.reader, owners, "pool", "pool")
 	exec("UPDATE tasks SET workflow_status='other' WHERE id=2")
@@ -133,7 +85,6 @@ func (privateDatabaseAgents) Groups(context.Context) ([]modproto.GroupView, erro
 func TestDatabaseServiceAfterMigration(t *testing.T) {
 	t.Parallel()
 	db := openTestDatabase(t, privateDatabaseDir(t))
-	installTestTriggers(t, db)
 	svc := tasks.NewService(db.writer, "customer", time.Now)
 	svc.SetReader(db.reader)
 	svc.SetAgentSource(privateDatabaseAgents{})

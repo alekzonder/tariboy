@@ -94,10 +94,9 @@ func TestRemoveCheckHookWithoutPreparer(t *testing.T) {
 }
 
 func TestRemoveCheckDuringPoolReferenceRepair(t *testing.T) {
-	// Sequential for the rehearsal's temporary grant.
-	h := newRehearsal(t)
+	// Sequential because the fixture sets environment variables.
+	h := newPrivateFixture(t)
 	h.populate()
-	h.transfer(4, "")
 	blocked, release := make(chan struct{}), make(chan struct{})
 	var attempts atomic.Int32
 	trace := &referenceTrace{h: h, beforePatch: func(modproto.AgentReferencePatch) {

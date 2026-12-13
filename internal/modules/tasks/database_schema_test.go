@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
@@ -53,11 +52,11 @@ func TestDatabaseSchema(t *testing.T) {
 	t.Parallel()
 	core := storetest.Open(t).Reader()
 	db := openTestDatabase(t, privateDatabaseDir(t))
-	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_handover.sql", "0003_pool_identities.sql")
+	checkSchemaRows(t, db.reader, "SELECT name FROM schema_migrations ORDER BY name", "0001_tasks.sql", "0002_triggers.sql", "0003_pool_identities.sql")
 	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_sequence")
-	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE type='trigger'")
+	checkSchemaRows(t, db.reader, "SELECT name FROM sqlite_schema WHERE name GLOB 'handover_*'")
 	names := schemaRows(t, core, taskSchema+"SELECT name FROM objects WHERE type='table'")
-	names = append(names, "handover_tables", "handover_ready", "pool_member_identities")
+	names = append(names, "pool_member_identities")
 	slices.Sort(names)
 	checkSchemaRows(t, db.reader, `SELECT name FROM sqlite_schema WHERE type='table'
 		AND name NOT IN ('sqlite_sequence','schema_migrations') ORDER BY name`,
@@ -92,7 +91,11 @@ func TestDatabaseSchema(t *testing.T) {
 		FROM objects o, pragma_index_xinfo(o.name) x WHERE o.type='index' ORDER BY o.name,x.seqno`
 	checkSchemaRows(t, db.reader, indexes, schemaRows(t, core, indexes)...)
 	checkTaskForeignKeys(t, core, db.reader)
-	for _, table := range schemaRows(t, db.reader, taskSchema+"SELECT name FROM objects WHERE type='table'") {
+	for _, table := range names {
+		if table == "task_legacy_keys_migrated" {
+			checkSchemaRows(t, db.reader, "SELECT id FROM task_legacy_keys_migrated", "1")
+			continue
+		}
 		checkSchemaRows(t, db.reader, "SELECT count(*) FROM "+table, "0")
 	}
 }
@@ -117,24 +120,20 @@ func checkTaskForeignKeys(t *testing.T, core, db *sql.DB) {
 		WHERE child.type='table' AND (parent.rowid IS NULL OR parent.rowid > child.rowid)`)
 }
 
-func TestDatabaseHandoverMigration(t *testing.T) {
+func TestDatabaseSchemaPoolIdentity(t *testing.T) {
 	t.Parallel()
-	dir := privateDatabaseDir(t)
-	const first = "migrations/0001_tasks.sql"
-	body, err := databaseMigrations.ReadFile(first)
-	if err != nil {
+	db := openTestDatabase(t, privateDatabaseDir(t))
+	const valid = "0123456789abcdef0123456789abcdef"
+	const insert = "INSERT INTO pool_member_identities VALUES('a',?)"
+	for _, id := range []any{nil, "", valid[:31], valid + "a", strings.ToUpper(valid), valid + "\x00", valid[:31] + "g", []byte(valid)} {
+		if _, err := db.writer.Exec(insert, id); err == nil {
+			t.Fatalf("accepted invalid identity %q", id)
+		}
+	}
+	if _, err := db.writer.Exec(insert, valid); err != nil {
 		t.Fatal(err)
 	}
-	old, err := openDatabaseWithMigrations(dir, fstest.MapFS{first: {Data: body}})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := db.writer.Exec(insert, valid); err == nil {
+		t.Fatal("accepted duplicate member identity")
 	}
-	_, err = old.writer.Exec("INSERT INTO task_event_cursor VALUES('customer', 42)")
-	if closeErr := old.Close(); closeErr != nil || err != nil {
-		t.Fatalf("seed: %v, close: %v", err, closeErr)
-	}
-	db := openTestDatabase(t, dir)
-	checkSchemaRows(t, db.reader, "SELECT seq FROM task_event_cursor WHERE name='customer'", "42")
-	checkSchemaRows(t, db.reader, "SELECT table_name FROM handover_tables")
-	checkSchemaRows(t, db.reader, "SELECT singleton FROM handover_ready")
 }

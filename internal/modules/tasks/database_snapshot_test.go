@@ -22,7 +22,6 @@ func TestDatabaseSnapshotDuringWrite(t *testing.T) {
 		}
 	}
 	db := openTestDatabase(t, work)
-	installTestTriggers(t, db)
 	// Keep the row and a counter higher than the last surviving ID in WAL.
 	if _, err := db.writer.Exec(`
 		PRAGMA wal_autocheckpoint=0;
