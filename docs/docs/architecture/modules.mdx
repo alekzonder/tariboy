@@ -1252,6 +1252,41 @@ and owner reads. Restore marks the destination through file unpack and
 module import. A forced replacement uses the [foreign key](/docs/architecture/state-model#module-agent-references)
 in the restore transaction and makes no removal hook call.
 
+#### Private Tasks pool recovery
+
+Only the two-database tests run this path. Embedded Tasks still uses
+`tariboyd.db` and the [shared foreign key](#agentremovecheck), including
+with `--modules=off`. A bind after the hook allows removal can still
+make that key reject deletion after shutdown has begun.
+
+The private service holds the SDK workdir lock from before opening
+`tasks.db` through close. The fixture verifies the installation pair
+before import and again before admission. Import records each member’s
+[incarnation](/docs/architecture/state-model#agent-lifetimes) from the
+frozen source projection before the first handover acknowledgement.
+Admission requires all local confirmations and core receipts. It checks
+the current private memberships and saved identities against the full
+agent projection, including disabled agents. A missing or mismatched
+identity blocks work. A sticky or manually selected holder must also
+match the operation’s captured identity inside the assignment transaction.
+
+One cancellable lock serializes pool edits, reconciliation and the
+read-only removal hook. Tasks releases SQL connections before every
+socket call. A rebind first reserves all requested identities in
+conditional batches. Until every hold is confirmed, membership stays
+unchanged. After commit or a confirmed rollback, Tasks checks the
+affected names across every queue and releases only confirmed nonmembers.
+Cleanup failure preserves the command result.
+
+At startup or before the next change after an uncertain operation, Tasks
+reads all references at one version, reserves missing members and releases
+extras. Even matching sets require an empty conditional patch. This
+advances the version so a delayed release cannot undo a new reservation.
+If the old release wins first, Tasks starts a fresh pass, up to three
+attempts in total. Only a confirmed version conflict permits this retry.
+A lost reply invalidates the cached version. A late reply cannot replace
+a newer confirmation.
+
 ### Goal redelivery audit
 
 Embedded Tasks calls `POST agents/{name}/audit/redelivery` once after it

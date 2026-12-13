@@ -315,15 +315,14 @@ Design and test each part against the preceding merge before moving on.
      daemon and restart with #397. It can open the upgraded database but
      loses the replacement guard. Starting the old binary leaves the migration
      count unchanged. Keep a pre-upgrade snapshot for schema rollback.
-   - **PR 7.6.2** must protect pool references across replacement, including
-     when Tasks was offline. Preserve removal restrictions.
    - **PR 7.6.3** must protect the local Goal row, including delayed
      `SyncAll` seeding, delivery in the core transaction, recording delivery
      and replay after a cursor expires. Check all agents, including disabled
      ones, and the applied configuration revision before use. Preserve
      iteration accounting even when skipping a stale Goal change.
-   - **PR 7.6.4** must coordinate restore with running work and module
-     export and import. Test skipped imports and mismatched snapshots.
+   - **PR 7.6.4** must coordinate restore and finalization with the same
+     per-name guard as removal, including running work and module export
+     and import. Test skipped imports and mismatched snapshots.
      An old worker's `FinalizeRunningIteration` can still target a restored
      running row with the same ID. The resulting event can be newer than
      `event_after`. Prove the old worker has joined or guard finalization
@@ -350,17 +349,16 @@ Design and test each part against the preceding merge before moving on.
      count of 97. A fresh #398 database at 96 rejects new agent archives.
      Keep a pre-upgrade snapshot for schema rollback.
 
-   - Follow the [PR 7.6.2b plan](2026-12-13-tasks-module-pr762b-private-pool-references.md) and
-     [design](../specs/2026-12-13-tasks-module-pr762a-pool-references-design.md) to
-     rehearse reservation, release and recovery against two isolated databases.
-     At PR 7.8 freeze shared writes and seed every
-     distinct member before dropping the old constraint, even with no
-     module running. Enable guarded removal and restore before accepting
-     holds. Grant the routes only to the verified process. Reconcile
-     identities and reservations before admitting work. Keep references
-     across disablement and interrupted uninstall until data deletion is
-     confirmed, then retire the transfer and references together before
-     reinstall.
+   - **PR 7.6.2b** rehearses the [private pool protocol](2026-12-13-tasks-module-pr762b-private-pool-references.md)
+     in two isolated databases. Under the SDK lock, verify the pair and
+     import identities before confirming the handover. On admission,
+     reconcile live memberships and references at a confirmed version.
+     Reserve before committing and release only after checking every
+     queue. The tests interrupt a helper before and after commit, delay
+     requests and replies, race removal and purge, and exercise forced
+     replacement. Embedded Tasks retains the shared foreign key and its
+     teardown race. Roll back by stopping the daemon and starting PR
+     7.6.2a (#399) on the unchanged shared database.
 
    - **PR 7.6.3 Goal follow-up.** Use overflow-safe arithmetic for retry
      scheduling and the audit field `pause_s`. On 64-bit hosts, converting
@@ -372,6 +370,16 @@ Design and test each part against the preceding merge before moving on.
      occurs early and that a due retry reports the correct positive pause.
 7. **Boot ordering.** Reserve shipped names even with modules off. Register
    enabled bundled modules before sweeping ownerless data.
+   PR 7.7 must prove the installation pair, frozen source and process
+   provenance through restarts and define who owns the workdir throughout
+   deletion and reinstall. Disablement, a missing package, modules off and
+   the ownerless data sweep preserve references. `OnModuleRemoved` fires
+   before filesystem deletion. Finish an interrupted tombstoned deletion
+   before reinstall. Only after confirmed workdir removal may the host
+   retire the old handover data and release that owner's references in
+   one transaction. Unknown state or failed cleanup authorizes no release.
+   Re-enabling the module must never reimport discarded pools.
+
    At every process start, including restarts and upgrades, verify the
    shipped Tasks executable beside the daemon and the installed manifest
    and executable against that release. A name or stored bundled flag alone
@@ -395,8 +403,18 @@ Design and test each part against the preceding merge before moving on.
    absent, disabled, unavailable and restarting providers.
 8. **Switch ownership.** Activate `cmd/tariboy-module-tasks`, its restricted
    legacy table list, `agent_bins` for `ttasks` and `data.snapshot`.
-   Retire embedded registration and the obsolete pool reference to core
-   agents. Keep a single writer throughout upgrade. Verify clean installation,
+   PR 7.8 freezes legacy writes and retires embedded registration. In
+   one migration, seed the owner version and every distinct legacy member,
+   then rebuild the legacy member table without its agent foreign key.
+   Preserve the pool foreign key, uniqueness, positions and index. Test
+   rollback, first boot without a process and unbinding with stale legacy
+   rows. Replace the shared foreign-key proof only at this switch.
+
+   Wire one reference guard into the API, removal and restore before
+   accepting holds. Grant `agents.references` only to the verified process.
+   Require complete import, identity checks and reconciliation before
+   dispatch. Retry pending repair with a bounded deadline in an existing
+   worker pass. Keep a single writer throughout upgrade. Verify clean installation,
    upgrade, `make build-core` and `--modules=off`. Include self-update,
    Desktop and remote packaging. Run `make check`, `make full-check`, applicable
    packaging gates and disposable-host checks where available. Downgrading
@@ -426,6 +444,7 @@ Expected boundary: **0 / 0 / 0**.
 | PR 7.5.3 (measured) | 0 | 1 | 0 |
 | PR 7.6.1 (measured) | 0 | 1 | 0 |
 | PR 7.6.2a (measured) | 0 | 1 | 0 |
+| PR 7.6.2b (measured) | 0 | 1 | 0 |
 | PR 7 | 0 | 0 | 0 |
 
 The final targets and every SQL reduction are mandatory.
