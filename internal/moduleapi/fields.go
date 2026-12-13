@@ -47,7 +47,7 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 		return
 	}
 	// Check exact keys as struct decoding folds case and merges duplicates.
-	fields := operationFields(raw, "value", "last_delivery_at", "goal_config_revision", "incarnation")
+	fields := modproto.ExactJSONFields(raw, "value", "last_delivery_at", "goal_config_revision", "incarnation")
 	if fields == nil {
 		badProjection(w)
 		return

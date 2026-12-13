@@ -774,6 +774,19 @@ func (s *Store) ModuleAgent(name string) (Agent, error) {
 	return scanAgent(s.read.QueryRow(getAgentSQL, name))
 }
 
+// ModuleAgentTx reads an agent and its lifetime in the caller's transaction.
+// Only a missing agent counts as absent. A missing identity fails the scan.
+func ModuleAgentTx(tx *sql.Tx, name string) (modproto.AgentView, bool, error) {
+	a, err := scanAgent(tx.QueryRow(getAgentSQL, name))
+	if errors.Is(err, ErrNotFound) {
+		return modproto.AgentView{}, false, nil
+	}
+	if err != nil {
+		return modproto.AgentView{}, false, err
+	}
+	return a.ModuleView(), true, nil
+}
+
 // RuntimeSnapshot keeps agent settings and secrets from the same generation
 // even if the agent is replaced between reads.
 func (s *Store) RuntimeSnapshot(ctx context.Context, name string) (Agent, map[string]string, error) {

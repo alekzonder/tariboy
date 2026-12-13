@@ -29,23 +29,15 @@ var referenceQuery = []queryParam{
 }
 
 func (a *API) admitReferences(r *http.Request, id plugins.Identity) error {
-	// Resolve releases its lock before returning. Compare the original
-	// lifetime even if a later registration has reused the token string.
-	current, ok := a.cfg.Tokens.Resolve(token(r))
-	if !ok || current.Lifetime() != id.Lifetime() {
-		return api.UserError{Status: http.StatusUnauthorized, Code: "unauthorized", Msg: "invalid module token"}
+	current, err := a.liveIdentity(r, id)
+	if err != nil {
+		return err
 	}
 	if !current.CanReferenceAgents() {
 		return api.UserError{Status: http.StatusForbidden, Code: "forbidden", Msg: "module may not hold agent references"}
 	}
-	select {
-	case <-a.operationsStopped:
-	case <-a.cfg.DaemonDone:
-	case <-r.Context().Done():
-	default:
-		if a.cfg.References != nil {
-			return nil
-		}
+	if !a.stopping(r) && a.cfg.References != nil {
+		return nil
 	}
 	return api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "agent references are not available"}
 }
@@ -139,7 +131,7 @@ func referencePairs(data []byte) ([]modproto.AgentReference, error) {
 			return nil, modproto.ErrInvalidAgentReference
 		}
 		var pair modproto.AgentReference
-		fields := operationFields(raw, "name", "incarnation")
+		fields := modproto.ExactJSONFields(raw, "name", "incarnation")
 		if len(fields) != 2 || json.Unmarshal(fields["name"], &pair.Name) != nil || json.Unmarshal(fields["incarnation"], &pair.Incarnation) != nil {
 			return nil, modproto.ErrInvalidAgentReference
 		}
@@ -150,7 +142,7 @@ func referencePairs(data []byte) ([]modproto.AgentReference, error) {
 
 func parseReferencePatch(data []byte) (modproto.AgentReferencePatch, error) {
 	var req modproto.AgentReferencePatch
-	fields := operationFields(data, "version", "hold", "release")
+	fields := modproto.ExactJSONFields(data, "version", "hold", "release")
 	if len(fields) != 3 || json.Unmarshal(fields["version"], &req.Version) != nil {
 		return req, modproto.ErrInvalidAgentReference
 	}

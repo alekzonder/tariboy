@@ -30,7 +30,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 		return
 	}
 	var body modproto.MailSendRequest
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
+	if !decodeMailBody(w, r, &body) {
 		return
 	}
 	from := body.From
@@ -49,7 +49,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 		api.WriteErr(w, http.StatusForbidden, "forbidden", err.Error())
 		return
 	}
-	letters, err := a.cfg.Mail.Send(mail.Letter{
+	letters, err := a.sendLetter(r, id, body.IfGoal, mail.Letter{
 		From: from, To: body.To, Subject: body.Subject, Body: body.Text, Kind: body.Kind,
 		Data: body.Data, NeedsReply: !body.Notice, Instant: body.Instant,
 		IdempotencyKey: idempotencyKey(id, body.IdempotencyKey),
