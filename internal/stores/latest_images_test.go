@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 func TestStoreCatalogProductionDependencies(t *testing.T) {
@@ -58,7 +57,8 @@ func TestStoreLatestImagesBatches(t *testing.T) {
 		}
 		return out, nil
 	})
-	catalog := New(storetest.Open(t).DB, t.TempDir(), reader)
+	catalog, db := openCatalogWithReader(t, t.TempDir(), reader)
+	defer db.Close()
 	if _, err := catalog.Add(t.Context(), "team", source, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,8 @@ func TestStoreLatestImagesSourceErrors(t *testing.T) {
 		}
 		return modproto.LatestImagesResponse{Rows: rows}, nil
 	})
-	catalog := New(storetest.Open(t).DB, t.TempDir(), reader)
+	catalog, db := openCatalogWithReader(t, t.TempDir(), reader)
+	defer db.Close()
 	if _, err := catalog.Add(t.Context(), "team", source, ""); err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/storeproto"
-	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 type sourceFixture struct {
@@ -41,7 +39,8 @@ func sourceFile(t *testing.T, path, body string) {
 
 func serveSources(t *testing.T, install string) sourceFixture {
 	t.Helper()
-	root, base, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	catalog := newTestCatalog(t)
+	root, base, bin := t.TempDir(), catalog.BaseDir, t.TempDir()
 	trace := filepath.Join(base, "trace")
 	sourceFile(t, filepath.Join(bin, "npx"), "#!/bin/sh\nset -eu\necho run >> \"$TRACE\"\n"+install)
 	t.Setenv("TRACE", trace)
@@ -65,7 +64,6 @@ func serveSources(t *testing.T, install string) sourceFixture {
 		}
 	}
 	sourceFile(t, demo, image)
-	catalog := stores.New(storetest.Open(t).DB, base, nil)
 	reg, err := catalog.Add(t.Context(), "team", root, "")
 	if err != nil {
 		t.Fatal(err)
