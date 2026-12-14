@@ -147,7 +147,7 @@ func TestTasksStartupStalePoll(t *testing.T) {
 		}
 		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 	}
-	h.tasks = &launch
+	h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
 	m := launch.Source.Manifest
 	id := Identity{Name: m.Name, Protocol: modproto.ProtocolV2}
 	token, err := h.cfg.Tokens.Mint(id)
@@ -221,7 +221,7 @@ func TestTasksStartupAddressDelivery(t *testing.T) {
 		}
 		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 	}
-	h.tasks = &launch
+	h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
 	token, err := h.cfg.Tokens.Mint(Identity{Name: m.Name, Protocol: modproto.ProtocolV2})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestTasksStartupAddressDelivery(t *testing.T) {
 	rp := &runningPlugin{ctx: ctx, state: "running", token: token, cancel: cancel}
 	h.running[m.Name] = rp
 	defer func() { h.mu.Lock(); delete(h.running, m.Name); h.mu.Unlock() }()
-	activation := h.tasksActivation(rp, m, "")
+	activation := h.supervisedActivation(rp, m, "")
 	if err := activation(true); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestTasksStartupInterruptedMarker(t *testing.T) {
 	}
 	record := Record{Name: m.Name, Version: m.Version, ProtocolVersion: m.ProtocolVersion, Exec: m.Exec,
 		SourcePath: filepath.Dir(src.Executable), Enabled: true, Bundled: true, installationID: "fresh"}
-	if err := h.cfg.Store.createTasks(record); err != nil {
+	if err := h.cfg.Store.createSupervised(record); err != nil {
 		t.Fatal(err)
 	}
 	if err := placeVersion(staging, h.versionDir(m.Name, m.Version), m); err != nil {
@@ -340,13 +340,13 @@ func TestTasksStartupInterruptedMarker(t *testing.T) {
 	if err := h.cfg.Store.SetActiveVersion("tasks", record.Version); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopen().verifyTasksLaunch(t.Context(), record); err != nil {
+	if err := reopen().verifySupervisedLaunch(t.Context(), record); err != nil {
 		t.Fatal("interrupted publication did not recover", err)
 	}
 	if err := os.WriteFile(marker, []byte("different"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopen().verifyTasksLaunch(t.Context(), record); err == nil {
+	if err := reopen().verifySupervisedLaunch(t.Context(), record); err == nil {
 		t.Fatal("replaced a conflicting marker")
 	}
 }
@@ -386,7 +386,7 @@ func TestTasksStartupVerifiesAgentProgram(t *testing.T) {
 		if err := os.Symlink(path+".saved", path); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.verifyTasksLaunch(t.Context(), rec); err == nil {
+		if err := h.verifySupervisedLaunch(t.Context(), rec); err == nil {
 			t.Errorf("accepted a symlink as the client at %s", path)
 		}
 		if got := h.AgentPrograms()["ttasks"]; got != "" {
@@ -398,7 +398,7 @@ func TestTasksStartupVerifiesAgentProgram(t *testing.T) {
 		if err := os.Chmod(path, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.verifyTasksLaunch(t.Context(), rec); err == nil {
+		if err := h.verifySupervisedLaunch(t.Context(), rec); err == nil {
 			t.Errorf("accepted non-executable client %s", path)
 		}
 		if err := os.Chmod(path, 0700); err != nil {

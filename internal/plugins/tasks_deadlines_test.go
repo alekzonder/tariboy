@@ -38,10 +38,10 @@ func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 			return nil
 		}
 	})
-	h.tasks = &TasksLaunch{Source: BundledModule{Manifest: m}}
+	h.supervised["tasks"] = &supervisedModule{source: BundledModule{Manifest: m}, tasks: &TasksLaunch{}}
 	for i := range 2 {
 		if i == 1 {
-			h.tasks.Source.Manifest.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
+			h.supervised["tasks"].source.Manifest.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
 		}
 		_, activated, _, err := h.launchManifest(Record{Name: m.Name}, "")
 		if err != nil {

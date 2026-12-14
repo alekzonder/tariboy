@@ -60,7 +60,7 @@ func (h *Host) bundledSource(name string) (BundledModule, bool) {
 // a running process alone. It reports whether the sibling's content is
 // installed: false for a missing binary or a tombstoned name.
 func (h *Host) EnsureBundled(executable string, manifest Manifest) (bool, error) {
-	release, err := h.reserveTasks(manifest.Name)
+	release, err := h.reserveSupervised(manifest.Name)
 	if err != nil {
 		return false, err
 	}
@@ -77,14 +77,15 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 			return false, err
 		}
 	}
-	if h.supervisedTasks(manifest.Name) {
-		if executable != h.tasks.Source.Executable || !sameManifest(manifest, h.tasks.Source.Manifest) {
-			return false, fmt.Errorf("unexpected Tasks source")
+	p := h.supervised[manifest.Name]
+	if p != nil {
+		if executable != p.source.Executable || !sameManifest(manifest, p.source.Manifest) {
+			return false, fmt.Errorf("unexpected %s source", manifest.Name)
 		}
-		if err := h.checkTasksInstall(enable); err != nil {
+		if err := h.checkSupervisedInstall(manifest.Name, enable); err != nil {
 			return false, err
 		}
-		if err := h.verifySibling(ctx); err != nil {
+		if err := h.verifySibling(ctx, p); err != nil {
 			return false, err
 		}
 	}
@@ -106,8 +107,8 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 	}
 	if !enable {
 		unchanged, err := h.bundledUnchanged(executable, manifest)
-		if unchanged && h.supervisedTasks(manifest.Name) {
-			if err := h.repairTasksMarker(); err != nil {
+		if unchanged && p != nil {
+			if err := h.repairSupervisedMarker(p.source); err != nil {
 				return false, err
 			}
 		}
@@ -120,7 +121,7 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 		return false, err
 	}
 	defer os.RemoveAll(staging)
-	opts := installOptions{tasks: h.supervisedTasks(manifest.Name), bundled: true, enable: enable, sourcePath: filepath.Dir(executable)}
+	opts := installOptions{supervised: p, bundled: true, enable: enable, sourcePath: filepath.Dir(executable)}
 	if _, err := h.install(staging, opts); err != nil {
 		return false, err
 	}

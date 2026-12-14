@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -87,7 +86,7 @@ type HostConfig struct {
 	Tokens       *TokenRegistry
 	PluginsDir   string
 	DaemonSocket string
-	// EmbeddedSocketDir holds sockets of embedded modules and supervised Tasks,
+	// EmbeddedSocketDir holds sockets of embedded modules and supervised siblings,
 	// <dir>/<name>.sock. The daemon sets it to <runtime>/modules: the runtime
 	// directory is the socket directory, and the base directory (and with it
 	// <plugins>/<name>/) may be too long for a socket path. The host creates
@@ -149,12 +148,9 @@ type HostConfig struct {
 // plugin, tracks them concurrency-safely, and drains them all (cancel + wait)
 // before the daemon closes the store.
 type Host struct {
-	cfg           HostConfig
-	tasks         *TasksLaunch      // set once before agent or plugin startup
-	tasksChanging atomic.Bool       // one operator or installer at a time
-	tasksExit     <-chan struct{}   // latest supervised child, under mu
-	tasksDigest   [sha256.Size]byte // first verified sibling, under bundledMu
-	mu            sync.Mutex
+	cfg        HostConfig
+	supervised map[string]*supervisedModule // fixed before agent or plugin startup
+	mu         sync.Mutex
 	// rootCtx parents every plugin life and background worker; StopAll cancels
 	// it through rootCancel. stopping refuses Start and new workers once StopAll
 	// has begun, so nothing joins h.wg after its Wait. All three are under mu.
@@ -181,9 +177,8 @@ type Host struct {
 	// moduleMu serialises OnModuleState and the agent program links;
 	// serving holds the life whose running=true call was the last accepted,
 	// by module name, so a late running=false of an older life is dropped.
-	moduleMu  sync.Mutex
-	serving   map[string]*runningPlugin
-	taskCalls *taskCalls // supervised tool calls, under moduleMu
+	moduleMu sync.Mutex
+	serving  map[string]*runningPlugin
 
 	// embeddedMu guards embedded: the modules the daemon serves in its own
 	// process, by name (see AddEmbedded). Taken after moduleMu, never held
@@ -229,7 +224,7 @@ type runningPlugin struct {
 	// the agent programs it linked. Under Host.moduleMu.
 	manifest Manifest
 	links    []string
-	// Tasks removal keeps the announcement until the disable transaction
+	// Supervised removal keeps the announcement until the disable transaction
 	// commits, even when the supervisor finishes first. Under Host.moduleMu.
 	keepAnnounced bool
 	// delivering is set once the address delivery of this run started; it
@@ -269,6 +264,7 @@ func NewHost(cfg HostConfig) *Host {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	h := &Host{
 		cfg:        cfg,
+		supervised: map[string]*supervisedModule{},
 		rootCtx:    rootCtx,
 		rootCancel: rootCancel,
 		running:    map[string]*runningPlugin{},
@@ -299,7 +295,7 @@ func (h *Host) track() (context.Context, bool) {
 }
 
 func (h *Host) SocketPath(name string) string {
-	if h.supervisedTasks(name) && h.cfg.EmbeddedSocketDir != "" {
+	if h.supervised[name] != nil && h.cfg.EmbeddedSocketDir != "" {
 		return h.embeddedSocketPath(name)
 	}
 	return filepath.Join(h.cfg.PluginsDir, name, socketFileName)
@@ -467,11 +463,6 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 	if h.cfg.ModulesOff {
 		return nil, nil
 	}
-	release, err := h.reserveTasks("tasks")
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	h.mu.Lock()
 	if h.stopping {
 		h.mu.Unlock()
@@ -489,23 +480,35 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 	}
 	ready := []Record{}
 	for _, rec := range recs {
-		if h.checkTasksPending(rec.Name) != nil {
-			continue
+		if h.prepareRecord(rec) {
+			ready = append(ready, rec)
 		}
-		if err := h.migrateLegacyPackage(rec); err != nil {
-			h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
-			continue
-		}
-		if err := h.syncDisabledMarker(rec); err != nil {
-			h.cfg.Log.Warn("plugin disabled marker not updated", "plugin", rec.Name, "err", err)
-		}
-		ready = append(ready, rec)
 	}
 	return ready, nil
 }
 
+// Conflicting work on one installation must not prevent startup of another.
+func (h *Host) prepareRecord(rec Record) bool {
+	release, err := h.reserveSupervised(rec.Name)
+	if err != nil {
+		return false
+	}
+	defer release()
+	if h.supervised[rec.Name] != nil && h.checkSupervisedRecord(rec) != nil {
+		return false
+	}
+	if err := h.migrateLegacyPackage(rec); err != nil {
+		h.cfg.Log.Warn("plugin legacy package migration failed", "plugin", rec.Name, "err", err)
+		return false
+	}
+	if err := h.syncDisabledMarker(rec); err != nil {
+		h.cfg.Log.Warn("plugin disabled marker not updated", "plugin", rec.Name, "err", err)
+	}
+	return true
+}
+
 func (h *Host) migrateLegacyPackage(rec Record) error {
-	if h.supervisedTasks(rec.Name) {
+	if h.supervised[rec.Name] != nil {
 		return nil
 	}
 	dest := h.versionDir(rec.Name, rec.Version)
@@ -546,7 +549,7 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 // Start launches and supervises one plugin. Never returns the plugin's own
 // runtime errors (those become health state); it only fails on setup errors.
 func (h *Host) Start(rec Record) error {
-	release, err := h.reserveTasks(rec.Name)
+	release, err := h.reserveSupervised(rec.Name)
 	if err != nil {
 		return err
 	}
@@ -562,8 +565,11 @@ func (h *Host) start(rec Record) error {
 	if h.cfg.ModulesOff {
 		return ErrModulesOff
 	}
-	if h.supervisedTasks(name) {
-		if err := h.checkTasksStart(rec); err != nil {
+	if h.supervised[name] != nil {
+		if !rec.Enabled {
+			return ErrNotFound
+		}
+		if err := h.checkSupervisedRecord(rec); err != nil {
 			return err
 		}
 	}
@@ -582,8 +588,8 @@ func (h *Host) start(rec Record) error {
 		return nil // already running or starting
 	}
 	parent := h.rootCtx
-	if h.supervisedTasks(name) {
-		// StopAll stops Tasks explicitly after the manager drains tools.
+	if h.supervised[name] != nil {
+		// StopAll stops these providers explicitly after the manager drains tools.
 		parent = context.WithoutCancel(parent)
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -610,7 +616,7 @@ func (h *Host) start(rec Record) error {
 	}
 
 	sock := h.SocketPath(name)
-	if h.supervisedTasks(name) && h.cfg.EmbeddedSocketDir != "" {
+	if h.supervised[name] != nil && h.cfg.EmbeddedSocketDir != "" {
 		if _, err := h.embeddedSocket(name); err != nil {
 			return fail(err)
 		}
@@ -654,8 +660,8 @@ func (h *Host) start(rec Record) error {
 	// token — the real key never reaches the plugin process. This isolation is
 	// structural (the key is absent from the child env), not merely by convention.
 	coreSocket := h.cfg.DaemonSocket
-	if h.supervisedTasks(name) {
-		coreSocket = h.tasks.CoreSocket
+	if p := h.supervised[name]; p != nil {
+		coreSocket = p.coreSocket
 	}
 	spec := SpawnSpec{
 		Name:   name,
@@ -670,7 +676,7 @@ func (h *Host) start(rec Record) error {
 	}
 
 	if h.supervisedTasks(name) {
-		task := h.tasks
+		task := h.supervised[name].tasks
 		spec.Env = append(spec.Env,
 			"TARIBOY_TASKS_CUSTOMER_LOGIN="+task.CustomerLogin,
 			"TARIBOY_TASKS_INSTALLATION_ID="+rec.installationID,
@@ -711,10 +717,9 @@ func (h *Host) start(rec Record) error {
 }
 
 func (h *Host) launchManifest(rec Record, packageDir string) (string, Manifest, Identity, error) {
-	if h.supervisedTasks(rec.Name) {
-		m := h.tasks.Source.Manifest
-		m.OperatorDeadlines = TasksOperatorDeadlines()
-		if err := h.declareTasks(); err != nil {
+	if p := h.supervised[rec.Name]; p != nil {
+		m := p.manifest()
+		if err := h.declareSupervised(p.manifest()); err != nil {
 			return "", Manifest{}, Identity{}, err
 		}
 		return filepath.Join(h.versionDir(m.Name, m.Version), m.Exec), m, moduleIdentity(m, true), nil
@@ -749,7 +754,8 @@ func (h *Host) launchManifest(rec Record, packageDir string) (string, Manifest, 
 // protocol 2 module also gets the stop reason and the serving callback.
 func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity Identity, spec SpawnSpec, packageDir string, logw io.Writer) SupervisorConfig {
 	name := spec.Name
-	trusted := h.supervisedTasks(name)
+	p := h.supervised[name]
+	trusted := p != nil
 	cfg := SupervisorConfig{
 		Name: name, Manifest: manifest, Spec: spec,
 		Runner: h.cfg.Runner, Client: NewClient(spec.Socket), LogWriter: logw,
@@ -757,11 +763,11 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
 		MintToken: func() (string, error) {
 			if trusted {
-				if err := h.tasksExited(); err != nil {
+				if err := h.processExited(name); err != nil {
 					return "", err
 				}
-				if err := h.verifyTasksLaunch(rp.ctx, rp.rec); err != nil {
-					return "", fmt.Errorf("tasks launch verification: %w", err)
+				if err := h.verifySupervisedLaunch(rp.ctx, rp.rec); err != nil {
+					return "", fmt.Errorf("%s launch verification: %w", name, err)
 				}
 			}
 			tok, err := h.cfg.Tokens.mint(identity, trusted)
@@ -786,10 +792,10 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 	if trusted {
 		cfg.onSpawn = func(done <-chan struct{}) {
 			h.mu.Lock()
-			h.tasksExit = done
+			p.exit = done
 			h.mu.Unlock()
 		}
-		cfg.OnRunning = h.tasksActivation(rp, manifest, packageDir)
+		cfg.OnRunning = h.supervisedActivation(rp, manifest, packageDir)
 	} else if manifest.IsModule() {
 		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
 	}
@@ -1014,8 +1020,8 @@ func (h *Host) awaitDrain(name string) error {
 	select {
 	case <-prev.done:
 	case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
-		if h.supervisedTasks(name) {
-			return errors.New("previous Tasks process is still draining")
+		if h.supervised[name] != nil {
+			return fmt.Errorf("previous %s process is still draining", name)
 		}
 		h.cfg.Log.Warn("plugin start: previous instance did not drain before deadline; starting anyway", "plugin", name)
 	}
@@ -1048,10 +1054,13 @@ func (h *Host) drainGrace() time.Duration {
 	return hook + defaultStopGrace + drainMargin
 }
 
-// Supervised Tasks drains accepted tools before module.stop.
+// Supervised siblings drain accepted tools before module.stop.
 func (h *Host) drainGraceFor(name string) time.Duration {
-	if h.supervisedTasks(name) {
-		return h.drainGrace() + h.tasks.ToolTimeout
+	if p := h.supervised[name]; p != nil {
+		if p.tasks != nil {
+			return h.drainGrace() + p.tasks.ToolTimeout
+		}
+		return h.drainGrace() + 30*time.Second // gateway.DefaultAgentTimeout
 	}
 	return h.drainGrace()
 }
@@ -1066,7 +1075,7 @@ func (h *Host) drainGraceFor(name string) time.Duration {
 // disabled plugin is not meant to run — so it returns an error rather than
 // silently enabling one.
 func (h *Host) Restart(name string) error {
-	release, err := h.reserveTasks(name)
+	release, err := h.reserveSupervised(name)
 	if err != nil {
 		return err
 	}
@@ -1098,8 +1107,8 @@ func (h *Host) Restart(name string) error {
 		select {
 		case <-rp.done:
 		case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
-			if h.supervisedTasks(name) {
-				return errors.New("previous Tasks process is still draining")
+			if h.supervised[name] != nil {
+				return fmt.Errorf("previous %s process is still draining", name)
 			}
 			h.cfg.Log.Warn("plugin restart: previous instance did not drain before deadline; starting fresh instance anyway",
 				"plugin", name)
@@ -1130,9 +1139,11 @@ func (h *Host) StopAll() {
 		h.stop(n, "")
 	}
 	h.wg.Wait()
-	// A declared Tasks provider can have no serving life to withdraw it.
-	if h.supervisedTasks("tasks") && (h.cfg.StopReason == nil || h.cfg.StopReason() != modproto.StopReasonHandoff) {
-		h.withdraw("tasks")
+	// A declared provider can have no serving life to withdraw it.
+	if len(h.supervised) > 0 && (h.cfg.StopReason == nil || h.cfg.StopReason() != modproto.StopReasonHandoff) {
+		for name := range h.supervised {
+			h.withdraw(name)
+		}
 	}
 }
 
@@ -1147,7 +1158,7 @@ func (h *Host) Install(sourcePath string) (map[string]any, error) {
 // installOptions tell an install apart: an operator install from a path (the
 // zero value) or a bundled install from EnsureBundled.
 type installOptions struct {
-	tasks bool // verified Tasks sibling, selected before supervisors start
+	supervised *supervisedModule // verified sibling, selected before supervisors start
 	// bundled marks a plugin shipped with tariboy: it may use privileged
 	// fields, and a disabled record of it stays disabled.
 	bundled bool
@@ -1173,8 +1184,8 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err := h.refuseEmbedded(m.Name); err != nil {
 		return nil, err
 	}
-	if opts.tasks && (!h.supervisedTasks(m.Name) || !sameManifest(m, h.tasks.Source.Manifest)) {
-		return nil, errors.New("tasks manifest changed during installation")
+	if opts.supervised != nil && (opts.supervised != h.supervised[m.Name] || !sameManifest(m, opts.supervised.source.Manifest)) {
+		return nil, fmt.Errorf("%s manifest changed during installation", m.Name)
 	}
 	if err := h.checkInstall(m, opts); err != nil {
 		return nil, err
@@ -1197,20 +1208,20 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if opts.bundled && !opts.enable && prior.hasRecord {
 		rec.Enabled = prior.record.Enabled
 	}
-	if err := h.placeAndActivate(sourcePath, m, rec, prior, opts.tasks); err != nil {
+	if err := h.placeAndActivate(sourcePath, m, rec, prior, opts.supervised != nil); err != nil {
 		return nil, err
 	}
 	return map[string]any{"name": m.Name, "version": m.Version, "types": m.Types, "installed": true}, nil
 }
 
-func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior *priorInstall, tasks bool) error {
-	if tasks {
-		if err := h.drainTasksInstallation(modproto.StopReasonHandoff); err != nil {
+func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior *priorInstall, supervised bool) error {
+	if supervised {
+		if err := h.drainInstallation(rec.Name, modproto.StopReasonHandoff); err != nil {
 			return err
 		}
 		if !prior.hasRecord {
 			rec.installationID = rand.Text()
-			if err := h.cfg.Store.createTasks(rec); err != nil {
+			if err := h.cfg.Store.createSupervised(rec); err != nil {
 				return err
 			}
 		}
@@ -1219,11 +1230,11 @@ func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior
 	if err := placeVersion(sourcePath, dest, m); err != nil {
 		return err
 	}
-	if tasks && !prior.hasRecord {
+	if supervised && !prior.hasRecord {
 		return writeActiveVersion(h.dir(rec.Name), rec.Version)
 	}
 	var err error
-	if !rec.Enabled || h.cfg.ModulesOff || tasks {
+	if !rec.Enabled || h.cfg.ModulesOff || supervised {
 		err = h.activateStopped(rec, prior)
 	} else {
 		err = h.activateRunning(rec, prior)
@@ -1451,8 +1462,8 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 // OnModuleRemoved once the row is gone. Removing a bundled plugin writes its
 // tombstone, so EnsureBundled does not install it again.
 func (h *Host) RemoveForOperator(name string, force bool) error {
-	if h.supervisedTasks(name) {
-		return h.removeTasks(force)
+	if h.supervised[name] != nil {
+		return h.removeSupervised(name, force)
 	}
 	if err := checkName(name); err != nil {
 		return err

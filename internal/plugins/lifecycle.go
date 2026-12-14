@@ -30,12 +30,12 @@ func (h *Host) ModulesOff() bool { return h.cfg.ModulesOff }
 // written and the process is stopped. The state survives a daemon restart. It
 // returns the plugin's Inspect view.
 func (h *Host) Disable(name string) (map[string]any, error) {
-	release, err := h.reserveTasks(name)
+	release, err := h.reserveSupervised(name)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	if err := h.checkTasksPending(name); err != nil {
+	if err := h.checkRemovalPending(name); err != nil {
 		return nil, err
 	}
 	if err := checkName(name); err != nil {
@@ -66,7 +66,7 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 // is installed again from that source and its tombstone cleared. It returns
 // the plugin's Inspect view.
 func (h *Host) Enable(name string) (map[string]any, error) {
-	release, err := h.reserveTasks(name)
+	release, err := h.reserveSupervised(name)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (h *Host) enable(name string) (map[string]any, error) {
 	if !ok {
 		return h.enableFromBundled(name)
 	}
-	if err := h.checkTasksPending(name); err != nil {
+	if err := h.checkRemovalPending(name); err != nil {
 		return nil, err
 	}
 	if err := h.removeDisabledMarker(name); err != nil {
@@ -117,7 +117,7 @@ func (h *Host) enableFromBundled(name string) (map[string]any, error) {
 	if !installed {
 		return nil, ErrNotFound
 	}
-	if h.supervisedTasks(name) {
+	if h.supervised[name] != nil {
 		return h.enable(name)
 	}
 	return h.Inspect(name)
@@ -198,7 +198,7 @@ func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 // reserved names of bundled modules (operator installs only), capability
 // conflicts and requires.
 func (h *Host) checkInstall(m Manifest, opts installOptions) error {
-	if err := checkPermissions(m, opts.bundled, opts.tasks); err != nil {
+	if err := checkPermissions(m, opts.bundled, opts.supervised != nil); err != nil {
 		return err
 	}
 	if !opts.bundled {
@@ -220,7 +220,7 @@ func (h *Host) checkNameFree(name string) error {
 		return api.UserError{Code: "name_reserved", Status: http.StatusConflict,
 			Msg: fmt.Sprintf("plugin name %s is reserved for a module shipped with tariboy", name)}
 	}
-	if h.isEmbedded(name) || h.supervisedTasks(name) {
+	if h.isEmbedded(name) || h.supervised[name] != nil {
 		return reserved()
 	}
 	if _, ok := h.bundledSource(name); ok {
