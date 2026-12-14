@@ -248,21 +248,21 @@ func TestTasksRemovalEvidence(t *testing.T) {
 
 func TestTasksRemovalWrongOwner(t *testing.T) {
 	t.Parallel()
-	for _, q := range []string{
-		"UPDATE plugins SET bundled=0",
-		"UPDATE plugins SET installation_id=''",
-		"UPDATE plugins SET protocol_version=1",
-		"UPDATE plugin_active_versions SET version='other'",
+	for _, tc := range []struct{ query, want string }{
+		{"UPDATE plugins SET bundled=0", "unverified Tasks installation"},
+		{"UPDATE plugins SET installation_id=''", "unverified Tasks installation"},
+		{"UPDATE plugins SET protocol_version=1", "unverified Tasks installation"},
+		{"UPDATE plugin_active_versions SET version='other'", "inactive Tasks record"},
 	} {
 		h := moduleHost(t, nil)
 		if enabled, err := h.PrepareTasks(t.Context(), testTasksLaunch(t)); err != nil || !enabled {
 			t.Fatal(err)
 		}
-		if _, err := h.cfg.Store.db.Exec(q); err != nil {
+		if _, err := h.cfg.Store.db.Exec(tc.query); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.Remove("tasks"); err == nil {
-			t.Fatalf("removed after %s", q)
+		if err := h.Remove("tasks"); err == nil || err.Error() != tc.want {
+			t.Fatalf("remove after %s = %v, want %q", tc.query, err, tc.want)
 		}
 		if _, err := os.Stat(h.dir("tasks")); err != nil {
 			t.Fatal(err)

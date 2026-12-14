@@ -1021,7 +1021,7 @@ func (h *Host) awaitDrain(name string) error {
 	case <-prev.done:
 	case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
 		if h.supervised[name] != nil {
-			return fmt.Errorf("previous %s process is still draining", name)
+			return fmt.Errorf("previous %s process is still draining", supervisedLabel(name))
 		}
 		h.cfg.Log.Warn("plugin start: previous instance did not drain before deadline; starting anyway", "plugin", name)
 	}
@@ -1108,7 +1108,7 @@ func (h *Host) Restart(name string) error {
 		case <-rp.done:
 		case <-h.cfg.DrainAfter(h.drainGraceFor(name)):
 			if h.supervised[name] != nil {
-				return fmt.Errorf("previous %s process is still draining", name)
+				return fmt.Errorf("previous %s process is still draining", supervisedLabel(name))
 			}
 			h.cfg.Log.Warn("plugin restart: previous instance did not drain before deadline; starting fresh instance anyway",
 				"plugin", name)

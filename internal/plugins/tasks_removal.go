@@ -62,7 +62,7 @@ func (h *Host) processExited(name string) error {
 		select {
 		case <-done:
 		default:
-			return fmt.Errorf("previous %s process has not exited", name)
+			return fmt.Errorf("previous %s process has not exited", supervisedLabel(name))
 		}
 	}
 	return nil
@@ -147,7 +147,7 @@ func (h *Host) lockRemoval(name string) (func(), error) {
 			return nil, err
 		}
 		if !info.IsDir() {
-			return nil, fmt.Errorf("invalid %s directory %s", name, path)
+			return nil, fmt.Errorf("invalid %s directory %s", supervisedLabel(name), path)
 		}
 	}
 	lock, err := os.OpenFile(filepath.Join(h.workdir(name), "module.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)

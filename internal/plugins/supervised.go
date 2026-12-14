@@ -24,6 +24,15 @@ type supervisedModule struct {
 	calls      *moduleCalls      // current life, under Host.moduleMu
 }
 
+// Keep the Tasks display name in operator errors that use it. Other
+// diagnostics and command examples use the lowercase plugin identifier.
+func supervisedLabel(name string) string {
+	if name == "tasks" {
+		return "Tasks"
+	}
+	return name
+}
+
 // PrepareAssessments selects the daemon's pinned provider for owner checks
 // and declares it before agent reattachment, even if an enabled copy is down.
 func (h *Host) PrepareAssessments(ctx context.Context, source BundledModule, coreSocket string) error {
@@ -35,7 +44,7 @@ func (h *Host) prepareSupervised(ctx context.Context, name string, p *supervised
 	src := p.source
 	m := src.Manifest
 	if m.Name != name || !m.IsModule() || m.Exec != BundledModulePrefix+name || h.supervised[name] != nil {
-		return false, fmt.Errorf("invalid %s declaration", name)
+		return false, fmt.Errorf("invalid %s declaration", supervisedLabel(name))
 	}
 	if err := m.Validate(); err != nil {
 		return false, err
@@ -53,7 +62,7 @@ func (h *Host) prepareSupervised(ctx context.Context, name string, p *supervised
 	// previously enabled provider so its required hooks fail closed.
 	if _, statErr := os.Lstat(src.Executable); !os.IsNotExist(statErr) {
 		if _, err := h.ensureBundled(ctx, src.Executable, m, false); err != nil {
-			h.cfg.Log.Warn("sibling not installed", "plugin", name, "err", err)
+			h.cfg.Log.Warn(supervisedLabel(name)+" sibling not installed", "err", err)
 		}
 	}
 	h.rebuildMailKinds()
@@ -120,11 +129,11 @@ func sameManifest(a, b Manifest) bool {
 func (h *Host) verifySibling(ctx context.Context, p *supervisedModule) error {
 	src := p.source
 	if !executable(src.Executable) || filepath.Base(src.Executable) != src.Manifest.Exec {
-		return fmt.Errorf("missing %s sibling executable", src.Manifest.Name)
+		return fmt.Errorf("missing %s sibling executable", supervisedLabel(src.Manifest.Name))
 	}
 	for _, bin := range src.Manifest.AgentBins {
 		if !executable(filepath.Join(filepath.Dir(src.Executable), bin.Exec)) {
-			return fmt.Errorf("invalid %s sibling client", src.Manifest.Name)
+			return fmt.Errorf("invalid %s sibling client", supervisedLabel(src.Manifest.Name))
 		}
 	}
 	sum, err := fileSHA256(src.Executable)
@@ -145,7 +154,7 @@ func (h *Host) verifySibling(ctx context.Context, p *supervisedModule) error {
 		return err
 	}
 	if !sameManifest(m, src.Manifest) {
-		return fmt.Errorf("unexpected %s sibling manifest", src.Manifest.Name)
+		return fmt.Errorf("unexpected %s sibling manifest", supervisedLabel(src.Manifest.Name))
 	}
 	h.bundledMu.Lock()
 	defer h.bundledMu.Unlock()
@@ -161,11 +170,11 @@ func (h *Host) verifySibling(ctx context.Context, p *supervisedModule) error {
 func (h *Host) verifySupervisedOwner(rec Record) error {
 	m := h.supervised[rec.Name].source.Manifest
 	if !rec.Bundled || rec.installationID == "" || rec.ProtocolVersion != m.ProtocolVersion || rec.Exec != m.Exec {
-		return fmt.Errorf("unverified %s installation", m.Name)
+		return fmt.Errorf("unverified %s installation", supervisedLabel(m.Name))
 	}
 	active, ok, err := h.cfg.Store.ActiveVersion(rec.Name)
 	if err != nil || !ok || active != rec.Version {
-		return fmt.Errorf("inactive %s record", m.Name)
+		return fmt.Errorf("inactive %s record", supervisedLabel(m.Name))
 	}
 	return nil
 }
@@ -203,11 +212,11 @@ func (h *Host) verifySupervisedLaunch(ctx context.Context, selected Record) erro
 	}
 	path := filepath.Join(h.dir(m.Name), activeVersionFile)
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("invalid %s version marker", m.Name)
+		return fmt.Errorf("invalid %s version marker", supervisedLabel(m.Name))
 	}
 	marker, err := os.ReadFile(path)
 	if err != nil || strings.TrimSpace(string(marker)) != m.Version {
-		return fmt.Errorf("inactive %s version", m.Name)
+		return fmt.Errorf("inactive %s version", supervisedLabel(m.Name))
 	}
 	if err := h.verifySibling(ctx, p); err != nil {
 		return err
@@ -220,22 +229,22 @@ func (h *Host) verifySupervisedFiles(src BundledModule) error {
 	dir := h.versionDir(m.Name, m.Version)
 	for _, path := range []string{h.dir(m.Name), dir} {
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			return fmt.Errorf("invalid %s directory", m.Name)
+			return fmt.Errorf("invalid %s directory", supervisedLabel(m.Name))
 		}
 	}
 	if _, err := ResolveExec(dir, m.Exec); err != nil {
 		return err
 	}
 	if !executable(filepath.Join(dir, m.Exec)) {
-		return fmt.Errorf("missing %s executable", m.Name)
+		return fmt.Errorf("missing %s executable", supervisedLabel(m.Name))
 	}
 	for _, bin := range m.AgentBins {
 		if !executable(filepath.Join(dir, bin.Exec)) {
-			return fmt.Errorf("invalid installed %s client", m.Name)
+			return fmt.Errorf("invalid installed %s client", supervisedLabel(m.Name))
 		}
 	}
 	if info, err := os.Lstat(filepath.Join(dir, "plugin.json")); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("invalid %s manifest", m.Name)
+		return fmt.Errorf("invalid %s manifest", supervisedLabel(m.Name))
 	}
 	if unchanged, err := h.bundledUnchanged(src.Executable, m); err != nil || !unchanged {
 		return fmt.Errorf("%s installed files differ from sibling", m.Name)
