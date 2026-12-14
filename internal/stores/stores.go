@@ -308,28 +308,42 @@ func withCommit(ctx context.Context, s Store) Store {
 	return s
 }
 
-func (c *Catalog) Remove(ctx context.Context, name string) error {
+// Remove returns the deleted registration without probing the checkout for a commit.
+func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
 	catalogMu.Lock()
 	defer catalogMu.Unlock()
-	store, err := c.get(name)
+	store, err := c.getContext(ctx, name)
 	if err != nil {
-		return err
+		return Store{}, err
 	}
 	kind, _, err := classifySource(store.Source)
 	if err != nil {
-		return err
+		return Store{}, err
 	}
 	if kind == sourceGit {
 		path := c.managedPath(name)
 		if path != store.Path {
-			return fmt.Errorf("%w: managed clone mismatch", ErrUnsafe)
+			return Store{}, fmt.Errorf("%w: managed clone mismatch", ErrUnsafe)
+		}
+		if err := ctx.Err(); err != nil {
+			return Store{}, err
 		}
 		if err := c.removeManaged(name); err != nil {
-			return fmt.Errorf("remove managed Store clone: %w", err)
+			return Store{}, fmt.Errorf("remove managed Store clone: %w", err)
 		}
 	}
-	_, err = c.DB.ExecContext(ctx, `DELETE FROM image_stores WHERE name=?`, name)
-	return err
+	result, err := c.DB.ExecContext(ctx, `DELETE FROM image_stores WHERE name=?`, name)
+	if err != nil {
+		return Store{}, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return Store{}, err
+	}
+	if n != 1 {
+		return Store{}, fmt.Errorf("remove Store %q: deleted %d registrations, want 1", name, n)
+	}
+	return store, nil
 }
 
 // PrepareBuild holds the catalog lock until release is called. Keeping it
