@@ -117,7 +117,7 @@ func (h *Host) rebuildMailKinds() {
 				kinds[k.Kind], owners[k.Kind] = k, rec.Name
 			}
 		}
-		if h.tasksUnavailable(rec.Name) {
+		if h.supervisedUnavailable(rec.Name) {
 			continue
 		}
 		for _, hook := range oneProviderHooks(m) {

@@ -212,13 +212,13 @@ func boolToInt(b bool) int {
 
 // Claim a fresh installation before publishing any files. If the daemon
 // exits during placement, startup can finish installing the selected ID.
-func (s *Store) createTasks(r Record) error {
+func (s *Store) createSupervised(r Record) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := checkNoTasksOwner(tx); err != nil {
+	if err := checkNoSupervisedOwner(tx, r.Name); err != nil {
 		return err
 	}
 	if err := s.upsert(tx, r); err != nil {
@@ -235,11 +235,11 @@ func (s *Store) createTasks(r Record) error {
 
 // Both removal transactions must select the same installed owner, including
 // the active version. A retry may find none of its files.
-const tasksOwner = `name='tasks' AND bundled=1 AND installation_id=? AND version=? AND exec=? AND protocol_version=?
- AND version=(SELECT version FROM plugin_active_versions WHERE name='tasks')`
+const supervisedOwner = `name=? AND bundled=1 AND installation_id=? AND version=? AND exec=? AND protocol_version=?
+ AND version=(SELECT version FROM plugin_active_versions WHERE name=plugins.name)`
 
-func changeTasksOwner(tx *sql.Tx, q string, r Record) error {
-	result, err := tx.Exec(q, r.installationID, r.Version, r.Exec, r.ProtocolVersion)
+func changeSupervisedOwner(tx *sql.Tx, q string, r Record) error {
+	result, err := tx.Exec(q, r.Name, r.installationID, r.Version, r.Exec, r.ProtocolVersion)
 	if err != nil {
 		return err
 	}
@@ -248,54 +248,56 @@ func changeTasksOwner(tx *sql.Tx, q string, r Record) error {
 		return err
 	}
 	if n != 1 {
-		return errors.New("tasks installation changed")
+		return fmt.Errorf("%s installation changed", r.Name)
 	}
 	return nil
 }
 
-func (s *Store) beginTasksRemoval(r Record) error {
+func (s *Store) beginSupervisedRemoval(r Record) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changeTasksOwner(tx, "UPDATE plugins SET enabled=0 WHERE "+tasksOwner, r); err != nil {
+	if err := changeSupervisedOwner(tx, "UPDATE plugins SET enabled=0 WHERE "+supervisedOwner, r); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO plugin_tombstones(name,removed_at) VALUES('tasks',?)
- ON CONFLICT(name) DO NOTHING`, store.FormatTime(s.clock())); err != nil {
+	if _, err := tx.Exec(`INSERT INTO plugin_tombstones(name,removed_at) VALUES(?,?)
+ ON CONFLICT(name) DO NOTHING`, r.Name, store.FormatTime(s.clock())); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Store) finishTasksRemoval(r Record) error {
+func (s *Store) finishSupervisedRemoval(r Record) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changeTasksOwner(tx, `DELETE FROM plugins WHERE enabled=0 AND EXISTS
- (SELECT 1 FROM plugin_tombstones WHERE name='tasks') AND `+tasksOwner, r); err != nil {
+	if err := changeSupervisedOwner(tx, `DELETE FROM plugins WHERE enabled=0 AND EXISTS
+ (SELECT 1 FROM plugin_tombstones WHERE name=plugins.name) AND `+supervisedOwner, r); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM module_agent_references WHERE module='tasks';
+	if r.Name == "tasks" {
+		if _, err := tx.Exec(`DELETE FROM module_agent_references WHERE module='tasks';
  DELETE FROM module_agent_reference_versions WHERE module='tasks'`); err != nil {
-		return err
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
-func checkNoTasksOwner(q interface{ QueryRow(string, ...any) *sql.Row }) error {
+func checkNoSupervisedOwner(q interface{ QueryRow(string, ...any) *sql.Row }, name string) error {
 	var found bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM plugins WHERE name='tasks')
- OR EXISTS(SELECT 1 FROM module_agent_references WHERE module='tasks')
- OR EXISTS(SELECT 1 FROM module_agent_reference_versions WHERE module='tasks')`).Scan(&found)
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM plugins WHERE name=?)
+ OR (?='tasks' AND (EXISTS(SELECT 1 FROM module_agent_references WHERE module='tasks')
+ OR EXISTS(SELECT 1 FROM module_agent_reference_versions WHERE module='tasks')))`, name, name).Scan(&found)
 	if err != nil {
 		return err
 	}
 	if found {
-		return errors.New("tasks ownership evidence remains")
+		return fmt.Errorf("%s ownership evidence remains", name)
 	}
 	return nil
 }

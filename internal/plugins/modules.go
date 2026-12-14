@@ -47,15 +47,13 @@ func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 	if err != nil {
 		h.cfg.Log.Warn("list modules", "err", err)
 		// An unrelated corrupt row must not prevent maintenance of the
-		// known supervised provider. Confirm its own record independently.
-		if !h.supervisedTasks("tasks") {
-			return out, errListModules
+		// supervised providers. Confirm each record independently.
+		recs = nil
+		for name := range h.supervised {
+			if rec, ok, err := h.cfg.Store.Get(name); err == nil && ok {
+				recs = append(recs, rec)
+			}
 		}
-		rec, ok, err := h.cfg.Store.Get("tasks")
-		if err != nil || !ok {
-			return out, errListModules
-		}
-		recs = []Record{rec}
 		errs = append(errs, errListModules)
 	}
 	for _, rec := range recs {
@@ -71,21 +69,21 @@ func (h *Host) ModulesWithError() ([]ModuleInfo, error) {
 			continue
 		}
 		_, running := h.RunningSocket(rec.Name)
-		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled && !h.tasksUnavailable(rec.Name), Running: running, Bundled: rec.Bundled})
+		out = append(out, ModuleInfo{Name: rec.Name, Manifest: m, Enabled: rec.Enabled && !h.supervisedUnavailable(rec.Name), Running: running, Bundled: rec.Bundled})
 	}
 	slices.SortStableFunc(out, func(a, b ModuleInfo) int { return strings.Compare(a.Name, b.Name) })
 	return out, errors.Join(errs...)
 }
 
 func (h *Host) hasModuleDeclaration(rec Record) bool {
-	return !h.isEmbedded(rec.Name) && (rec.ProtocolVersion == modproto.ProtocolV2 || h.supervisedTasks(rec.Name))
+	return !h.isEmbedded(rec.Name) && (rec.ProtocolVersion == modproto.ProtocolV2 || h.supervised[rec.Name] != nil)
 }
 
 // Keep the verified declaration while the process or its installed files
 // are unavailable. Changed plugin.json bytes cannot supply hooks or bins.
 func (h *Host) declaredManifest(rec Record) (Manifest, error) {
-	if h.supervisedTasks(rec.Name) {
-		return h.tasks.Source.Manifest, nil
+	if p := h.supervised[rec.Name]; p != nil {
+		return p.source.Manifest, nil
 	}
 	return LoadManifest(h.packageDir(rec))
 }
@@ -111,7 +109,7 @@ func (h *Host) AgentPrograms() map[string]string {
 		}
 		// A retained link is executable before the supervisor starts.
 		// Apply the same verification as a new launch.
-		if h.supervisedTasks(rec.Name) && h.verifyTasksLaunch(context.Background(), rec) != nil {
+		if h.supervisedTasks(rec.Name) && h.verifySupervisedLaunch(context.Background(), rec) != nil {
 			continue
 		}
 		dir := h.packageDir(rec)

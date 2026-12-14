@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,18 +11,19 @@ import (
 
 // Reject overlapping operations instead of queuing an old request that could
 // apply to a new installation. Never hold a host mutex across the work.
-func (h *Host) reserveTasks(name string) (func(), error) {
-	if !h.supervisedTasks(name) {
+func (h *Host) reserveSupervised(name string) (func(), error) {
+	p := h.supervised[name]
+	if p == nil {
 		return func() {}, nil
 	}
-	if !h.tasksChanging.CompareAndSwap(false, true) {
-		return nil, errors.New("tasks lifecycle change in progress")
+	if !p.changing.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("%s lifecycle change in progress", name)
 	}
-	return func() { h.tasksChanging.Store(false) }, nil
+	return func() { p.changing.Store(false) }, nil
 }
 
-func (h *Host) checkTasksPending(name string) error {
-	if !h.supervisedTasks(name) {
+func (h *Host) checkRemovalPending(name string) error {
+	if h.supervised[name] == nil {
 		return nil
 	}
 	removed, err := h.cfg.Store.HasTombstone(name)
@@ -31,20 +31,22 @@ func (h *Host) checkTasksPending(name string) error {
 		return err
 	}
 	if removed {
-		return errors.New("tasks removal pending; retry plugin rm tasks")
+		return fmt.Errorf("%s removal pending; retry plugin rm %s", name, name)
 	}
 	return nil
 }
 
-func (h *Host) checkTasksStart(rec Record) error {
-	if err := h.checkTasksPending(rec.Name); err != nil {
+// The record can predate our lifecycle reservation. Recheck before writing
+// a marker or starting a supervisor on behalf of this installation.
+func (h *Host) checkSupervisedRecord(rec Record) error {
+	if err := h.checkRemovalPending(rec.Name); err != nil {
 		return err
 	}
 	current, ok, err := h.cfg.Store.Get(rec.Name)
 	if err != nil {
 		return err
 	}
-	if !ok || !current.Enabled || current.installationID != rec.installationID || current.Version != rec.Version {
+	if !ok || current.Enabled != rec.Enabled || current.installationID != rec.installationID || current.Version != rec.Version {
 		return ErrNotFound
 	}
 	return nil
@@ -52,48 +54,48 @@ func (h *Host) checkTasksStart(rec Record) error {
 
 // Process.Stop can return immediately after sending SIGKILL. Retain the
 // wait signal even if the supervisor has finished and revoked the token.
-func (h *Host) tasksExited() error {
+func (h *Host) processExited(name string) error {
 	h.mu.Lock()
-	done := h.tasksExit
+	done := h.supervised[name].exit
 	h.mu.Unlock()
 	if done != nil {
 		select {
 		case <-done:
 		default:
-			return errors.New("previous Tasks process has not exited")
+			return fmt.Errorf("previous %s process has not exited", name)
 		}
 	}
 	return nil
 }
 
-func (h *Host) drainTasksInstallation(reason string) error {
-	h.stopLife("tasks", reason, true)
-	if err := h.awaitDrain("tasks"); err != nil {
+func (h *Host) drainInstallation(name, reason string) error {
+	h.stopLife(name, reason, true)
+	if err := h.awaitDrain(name); err != nil {
 		return err
 	}
-	return h.tasksExited()
+	return h.processExited(name)
 }
 
-func (h *Host) removeTasks(force bool) error {
-	release, err := h.reserveTasks("tasks")
+func (h *Host) removeSupervised(name string, force bool) error {
+	release, err := h.reserveSupervised(name)
 	if err != nil {
 		return err
 	}
 	defer release()
-	rec, ok, err := h.cfg.Store.Get("tasks")
+	rec, ok, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
 	}
 	if ok {
-		if err := h.removeTasksInstallation(rec, force); err != nil {
+		if err := h.removeSupervisedInstallation(rec, force); err != nil {
 			return err
 		}
 	}
-	return h.cleanupTasks()
+	return h.cleanupSupervised(name)
 }
 
-func (h *Host) removeTasksInstallation(rec Record, force bool) error {
-	if err := h.verifyTasksOwner(rec); err != nil {
+func (h *Host) removeSupervisedInstallation(rec Record, force bool) error {
+	if err := h.verifySupervisedOwner(rec); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -103,22 +105,22 @@ func (h *Host) removeTasksInstallation(rec Record, force bool) error {
 	}
 	h.mu.Unlock()
 	if rp != nil && rp.rec.installationID != rec.installationID {
-		return errors.New("tasks installation changed")
+		return fmt.Errorf("%s installation changed", rec.Name)
 	}
 	// A supervisor can start or replace a child at any time. Check it
 	// inside the reservation that also excludes enable and restart.
 	if !force && rp != nil {
 		return ErrRunning
 	}
-	if err := h.drainTasksInstallation(modproto.StopReasonDisable); err != nil {
+	if err := h.drainInstallation(rec.Name, modproto.StopReasonDisable); err != nil {
 		return err
 	}
-	unlock, err := h.lockTasksRemoval()
+	unlock, err := h.lockRemoval(rec.Name)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := h.cfg.Store.beginTasksRemoval(rec); err != nil {
+	if err := h.cfg.Store.beginSupervisedRemoval(rec); err != nil {
 		return err
 	}
 	h.withdraw(rec.Name)
@@ -126,17 +128,17 @@ func (h *Host) removeTasksInstallation(rec Record, force bool) error {
 	if err := os.RemoveAll(h.dir(rec.Name)); err != nil {
 		return err
 	}
-	if err := h.tasksDirectoryGone(); err != nil {
+	if err := h.directoryGone(rec.Name); err != nil {
 		return err
 	}
-	return h.cfg.Store.finishTasksRemoval(rec)
+	return h.cfg.Store.finishSupervisedRemoval(rec)
 }
 
 // An earlier daemon's child need not be in our supervisor registry. Share
 // the SDK's nonblocking flock through deletion, including in modules-off
 // mode. Never recreate a directory on an interrupted removal.
-func (h *Host) lockTasksRemoval() (func(), error) {
-	for _, path := range []string{h.cfg.PluginsDir, h.dir("tasks"), h.workdir("tasks")} {
+func (h *Host) lockRemoval(name string) (func(), error) {
+	for _, path := range []string{h.cfg.PluginsDir, h.dir(name), h.workdir(name)} {
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {
 			return func() {}, nil
@@ -145,83 +147,86 @@ func (h *Host) lockTasksRemoval() (func(), error) {
 			return nil, err
 		}
 		if !info.IsDir() {
-			return nil, fmt.Errorf("invalid Tasks directory %s", path)
+			return nil, fmt.Errorf("invalid %s directory %s", name, path)
 		}
 	}
-	lock, err := os.OpenFile(filepath.Join(h.workdir("tasks"), "module.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	lock, err := os.OpenFile(filepath.Join(h.workdir(name), "module.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
-		return nil, fmt.Errorf("tasks workdir lock: %w", err)
+		return nil, fmt.Errorf("%s workdir lock: %w", name, err)
 	}
 	return func() { _ = lock.Close() }, nil
 }
 
-func (h *Host) tasksDirectoryGone() error {
-	_, err := os.Lstat(h.dir("tasks"))
+func (h *Host) directoryGone(name string) error {
+	_, err := os.Lstat(h.dir(name))
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return errors.New("tasks installation directory still present")
+	return fmt.Errorf("%s installation directory still present", name)
 }
 
 // A tombstone and no remaining installation evidence authorize idempotent
 // core cleanup only. File deletion always requires an installed owner.
-func (h *Host) checkTasksRemoved() error {
-	removed, err := h.cfg.Store.HasTombstone("tasks")
+func (h *Host) checkSupervisedRemoved(name string) error {
+	removed, err := h.cfg.Store.HasTombstone(name)
 	if err != nil {
 		return err
 	}
 	if !removed {
 		return ErrNotFound
 	}
-	if err := h.tasksDirectoryGone(); err != nil {
+	if err := h.directoryGone(name); err != nil {
 		return err
 	}
-	return checkNoTasksOwner(h.cfg.Store.db)
+	return checkNoSupervisedOwner(h.cfg.Store.db, name)
 }
 
-func (h *Host) cleanupTasks() error {
-	if err := h.checkTasksRemoved(); err != nil {
+func (h *Host) cleanupSupervised(name string) error {
+	if err := h.checkSupervisedRemoved(name); err != nil {
 		return err
 	}
-	if h.cfg.OnModuleRemoved != nil {
+	if h.supervisedTasks(name) && h.cfg.OnModuleRemoved != nil {
 		return h.cfg.OnModuleRemoved("tasks")
 	}
 	return nil
 }
 
-func (h *Host) checkTasksInstall(enable bool) error {
-	rec, installed, err := h.cfg.Store.Get("tasks")
+func (h *Host) checkSupervisedInstall(name string, enable bool) error {
+	rec, installed, err := h.cfg.Store.Get(name)
 	if err != nil {
 		return err
 	}
 	if installed {
-		if err := h.checkTasksPending("tasks"); err != nil {
+		if err := h.checkRemovalPending(name); err != nil {
 			return err
 		}
-		return h.verifyTasksOwner(rec)
+		return h.verifySupervisedOwner(rec)
 	}
-	removed, err := h.cfg.Store.HasTombstone("tasks")
+	removed, err := h.cfg.Store.HasTombstone(name)
 	if err != nil {
 		return err
 	}
 	if removed && enable {
-		return h.cleanupTasks()
+		return h.cleanupSupervised(name)
 	}
 	if removed {
 		return ErrNotFound
 	}
-	if err := h.tasksDirectoryGone(); err != nil {
+	if err := h.directoryGone(name); err != nil {
 		return err
 	}
-	if err := checkNoTasksOwner(h.cfg.Store.db); err != nil {
+	if err := checkNoSupervisedOwner(h.cfg.Store.db, name); err != nil {
 		return err
 	}
-	return h.cfg.Store.checkNoTasksRegistrations()
+	if h.supervisedTasks(name) {
+		return h.cfg.Store.checkNoTasksRegistrations()
+	}
+	return nil
 }

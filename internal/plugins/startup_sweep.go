@@ -33,7 +33,7 @@ func (h *Host) SweepOwnerless(owners []string, remove func(module string) error)
 		if recorded[owner] || h.isEmbedded(owner) {
 			continue
 		}
-		if h.supervisedTasks(owner) && h.checkTasksRemoved() != nil {
+		if h.supervisedTasks(owner) && h.checkSupervisedRemoved(owner) != nil {
 			continue
 		}
 		if err := remove(owner); err == nil {

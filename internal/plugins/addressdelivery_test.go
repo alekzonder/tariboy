@@ -452,7 +452,7 @@ func TestStartupDeliveryRetiredLife(t *testing.T) {
 			launch.CallService = func(_ context.Context, _, _ string, _, out any) error {
 				return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 			}
-			h.tasks = &launch
+			h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
 			token, err := h.cfg.Tokens.Mint(Identity{Name: m.Name, Protocol: modproto.ProtocolV2})
 			if err != nil {
 				t.Fatal(err)
@@ -495,7 +495,7 @@ func TestStartupDeliveryRetiredLife(t *testing.T) {
 				box.retire("reply")
 				w.WriteHeader(http.StatusNoContent)
 			})
-			activate := h.tasksActivation(rp, m, "")
+			activate := h.supervisedActivation(rp, m, "")
 			if err := activate(true); err != nil {
 				t.Fatal(err)
 			}
@@ -529,7 +529,7 @@ func waitForCursorDrain(t *testing.T, h *Host, activate func(bool) error, unbloc
 	if !h.moduleMu.TryLock() {
 		t.Fatal("module lock held during cursor write")
 	}
-	ctx := h.taskCalls.ctx
+	ctx := h.supervised["tasks"].calls.ctx
 	h.moduleMu.Unlock()
 	stopped := make(chan error, 1)
 	go func() { stopped <- activate(false) }()
