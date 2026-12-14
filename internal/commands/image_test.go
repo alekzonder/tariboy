@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/imageprovenance"
@@ -412,6 +413,13 @@ func TestImageBuildUpdatesImportedAndRetaggedRefs(t *testing.T) {
 	}
 }
 
+func portableService(c *registry.Ctx) imageportable.Service {
+	return imageportable.Service{
+		StagingRoot: filepath.Join(c.BaseDir, "image-imports"),
+		Artifacts:   imageartifact.Service{Images: imageStore(c), Provenance: imageprovenance.Store{DB: c.Store.DB}},
+	}
+}
+
 func TestImageBuildUpdatesImportedRefAfterRefRemoval(t *testing.T) {
 	t.Parallel()
 	c := localCtx(t)
@@ -420,10 +428,7 @@ func TestImageBuildUpdatesImportedRefAfterRefRemoval(t *testing.T) {
 	if _, err := cmdHandler(t, "image.build")(c, registry.Params{"name": ref.Name, "tag": ref.Tag, "path": src}); err != nil {
 		t.Fatal(err)
 	}
-	portable := imageportable.Service{
-		Provenance: imageprovenance.Store{DB: c.Store.DB}, BaseDir: c.BaseDir,
-		StagingRoot: filepath.Join(c.BaseDir, "image-imports"),
-	}
+	portable := portableService(c)
 	var artifact bytes.Buffer
 	if err := portable.Export(context.Background(), ref.String(), &artifact); err != nil {
 		t.Fatal(err)
@@ -471,10 +476,14 @@ func TestArtifactImportOverBuildHidesStaleProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var artifact bytes.Buffer
-	if err := (imageportable.Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}).Export(context.Background(), ref.String(), &artifact); err != nil {
+	exporter := imageportable.Service{
+		StagingRoot: filepath.Join(origin, "imports"),
+		Artifacts:   imageartifact.Service{Images: originStore},
+	}
+	if err := exporter.Export(context.Background(), ref.String(), &artifact); err != nil {
 		t.Fatal(err)
 	}
-	portable := imageportable.Service{Provenance: imageprovenance.Store{DB: c.Store.DB}, BaseDir: c.BaseDir, StagingRoot: filepath.Join(c.BaseDir, "image-imports")}
+	portable := portableService(c)
 	preview, err := portable.Preview(context.Background(), bytes.NewReader(artifact.Bytes()), int64(artifact.Len()))
 	if err != nil {
 		t.Fatal(err)

@@ -129,7 +129,7 @@ func TestArtifactImportRejectsChangedMemberUnderContentID(t *testing.T) {
 	tampered := rewriteManifest(t, inner, func(fields map[string]any) { fields["role"] = map[string]any{"text": "substituted"} })
 	artifact := exportInner(t, ref, tampered, id)
 	base := t.TempDir()
-	importer := Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}
+	importer := localService(base)
 	if _, err := importer.Preview(context.Background(), bytes.NewReader(artifact), int64(len(artifact))); err == nil || !strings.Contains(err.Error(), "does not match content digest") {
 		t.Fatalf("Preview err = %v, want content digest mismatch", err)
 	}
@@ -141,7 +141,7 @@ func TestArtifactImportAcceptsLegacyExport(t *testing.T) {
 	legacy := rewriteManifest(t, buildInner(t, ref, "portable"), func(fields map[string]any) { fields["id"] = legacyID })
 	artifact := exportInner(t, ref, legacy, legacyID)
 	base := t.TempDir()
-	importer := Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}
+	importer := localService(base)
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(artifact), int64(len(artifact)))
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestArtifactImportAcceptsLegacyExport(t *testing.T) {
 func TestArtifactImportRefusesConflictingImageVersion(t *testing.T) {
 	ref := image.Ref{Name: "demo", Tag: "v1"}
 	base := t.TempDir()
-	importer := Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}
+	importer := localService(base)
 	for i, prompt := range []string{"first", "second"} {
 		inner := buildInner(t, ref, prompt)
 		artifact := exportInner(t, ref, inner, manifestID(t, ref, inner))

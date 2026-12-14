@@ -10,11 +10,19 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
+
+func localService(base string) Service {
+	return Service{
+		StagingRoot: filepath.Join(base, "imports"),
+		Artifacts:   &imageartifact.Service{Images: &image.Store{Dir: filepath.Join(base, "images")}},
+	}
+}
 
 func TestArtifactExportImportRunsWithoutSources(t *testing.T) {
 	origin := t.TempDir()
@@ -31,7 +39,7 @@ func TestArtifactExportImportRunsWithoutSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}
+	service := localService(origin)
 	var archive bytes.Buffer
 	if err := service.Export(context.Background(), ref.String(), &archive); err != nil {
 		t.Fatal(err)
@@ -43,7 +51,7 @@ func TestArtifactExportImportRunsWithoutSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := t.TempDir()
-	importer := Service{BaseDir: target, StagingRoot: filepath.Join(target, "imports")}
+	importer := localService(target)
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +81,7 @@ func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exporter := Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}
+	exporter := localService(origin)
 	var archive bytes.Buffer
 	if err := exporter.Export(context.Background(), ref.String(), &archive); err != nil {
 		t.Fatal(err)
@@ -81,7 +89,7 @@ func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
 
 	t.Run("preview", func(t *testing.T) {
 		target := t.TempDir()
-		importer := Service{BaseDir: target, StagingRoot: filepath.Join(target, "imports")}
+		importer := localService(target)
 		if _, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len())); err == nil || !strings.Contains(err.Error(), "external-widget") {
 			t.Fatalf("Preview error = %v, want unavailable plugin", err)
 		}
@@ -89,17 +97,16 @@ func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
 
 	t.Run("apply", func(t *testing.T) {
 		target := t.TempDir()
-		importer := Service{
-			BaseDir: target, StagingRoot: filepath.Join(target, "imports"),
-			ExternalPlugins: func(string) (plugincaps.ResolvedPlugin, error) {
-				return plugincaps.ResolvedPlugin{Installed: true}, nil
-			},
+		importer := localService(target)
+		provider := importer.Artifacts.(*imageartifact.Service)
+		provider.ExternalPlugins = func(string) (plugincaps.ResolvedPlugin, error) {
+			return plugincaps.ResolvedPlugin{Installed: true}, nil
 		}
 		preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		importer.ExternalPlugins = nil
+		provider.ExternalPlugins = nil
 		if _, err := importer.Apply(context.Background(), preview.ImportID, ""); err == nil || !strings.Contains(err.Error(), "external-widget") {
 			t.Fatalf("Apply error = %v, want unavailable plugin", err)
 		}
@@ -131,7 +138,7 @@ func TestArtifactExportImportRetainsPackagedSkillsWithoutSources(t *testing.T) {
 	if len(manifest.Skills) != 1 {
 		t.Fatalf("skills = %#v", manifest.Skills)
 	}
-	service := Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}
+	service := localService(origin)
 	var archive bytes.Buffer
 	if err := service.Export(context.Background(), ref.String(), &archive); err != nil {
 		t.Fatal(err)
@@ -140,7 +147,7 @@ func TestArtifactExportImportRetainsPackagedSkillsWithoutSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := t.TempDir()
-	importer := Service{BaseDir: target, StagingRoot: filepath.Join(target, "imports")}
+	importer := localService(target)
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +186,7 @@ func TestArtifactImportIsIdempotentByDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}
+	service := localService(base)
 	var buf bytes.Buffer
 	if err := service.Export(context.Background(), ref.String(), &buf); err != nil {
 		t.Fatal(err)
@@ -209,14 +216,14 @@ func TestArtifactImportUpdatesExistingTags(t *testing.T) {
 					t.Fatal(err)
 				}
 				var archive bytes.Buffer
-				if err := (Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}).Export(context.Background(), ref.String(), &archive); err != nil {
+				if err := localService(base).Export(context.Background(), ref.String(), &archive); err != nil {
 					t.Fatal(err)
 				}
 				return archive.Bytes()
 			}
 
 			target := t.TempDir()
-			importer := Service{BaseDir: target, StagingRoot: filepath.Join(target, "imports")}
+			importer := localService(target)
 			apply := func(archive []byte) Result {
 				t.Helper()
 				preview, err := importer.Preview(context.Background(), bytes.NewReader(archive), int64(len(archive)))
@@ -257,14 +264,14 @@ func TestArtifactImportSupportsExplicitRetag(t *testing.T) {
 	if _, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Prompts: []imagefile.PromptEntry{{File: "./p.md"}}}, imagefile.ResolveRoots{}, original, store, time.Now, nil); err != nil {
 		t.Fatal(err)
 	}
-	exporter := Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}
+	exporter := localService(origin)
 	var archive bytes.Buffer
 	if err := exporter.Export(context.Background(), original.String(), &archive); err != nil {
 		t.Fatal(err)
 	}
 
 	targetBase := t.TempDir()
-	importer := Service{BaseDir: targetBase, StagingRoot: filepath.Join(targetBase, "imports")}
+	importer := localService(targetBase)
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +306,7 @@ func TestArtifactImportClearsStaleProvenanceForNewTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var archive bytes.Buffer
-	if err := (Service{BaseDir: origin, StagingRoot: filepath.Join(origin, "imports")}).Export(context.Background(), ref.String(), &archive); err != nil {
+	if err := localService(origin).Export(context.Background(), ref.String(), &archive); err != nil {
 		t.Fatal(err)
 	}
 	target := t.TempDir()
@@ -308,7 +315,8 @@ func TestArtifactImportClearsStaleProvenanceForNewTarget(t *testing.T) {
 	if err := provenance.Upsert(imageprovenance.Record{Ref: ref.String(), Digest: "stale", SourceCWD: "/gone", BuiltAt: time.Now().UTC().Format(time.RFC3339Nano)}); err != nil {
 		t.Fatal(err)
 	}
-	importer := Service{BaseDir: target, StagingRoot: filepath.Join(target, "imports"), Provenance: provenance}
+	importer := localService(target)
+	importer.Artifacts.(*imageartifact.Service).Provenance = provenance
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 	if err != nil {
 		t.Fatal(err)

@@ -22,9 +22,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/auditexport"
 	"github.com/alekzonder/tariboy/internal/events"
+	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/teamportable"
@@ -348,10 +351,12 @@ func (s *Server) serveTeamImportPreview(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) imagePortableService() imageportable.Service {
 	return imageportable.Service{
-		Provenance:      imageprovenance.Store{DB: s.cctx.Store.DB},
-		StagingRoot:     filepath.Join(s.cctx.BaseDir, "image-imports"),
-		BaseDir:         s.cctx.BaseDir,
-		ExternalPlugins: s.externalPlugins,
+		StagingRoot: filepath.Join(s.cctx.BaseDir, "image-imports"),
+		Artifacts: imageartifact.Service{
+			Images:          &image.Store{Dir: paths.Paths{Base: s.cctx.BaseDir}.ImagesDir()},
+			Provenance:      imageprovenance.Store{DB: s.cctx.Store.DB},
+			ExternalPlugins: s.externalPlugins,
+		},
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentskills"
 	"github.com/alekzonder/tariboy/internal/harness"
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/plugincaps"
@@ -693,7 +694,10 @@ func TestPendingImageActivationWaitsForActiveIterationAndSnapshotsNextImage(t *t
 		t.Fatal(err)
 	}
 	originBase := filepath.Dir(m.cfg.ImgStore.Dir)
-	portable := imageportable.Service{BaseDir: originBase, StagingRoot: filepath.Join(originBase, "image-imports")}
+	portable := imageportable.Service{
+		StagingRoot: filepath.Join(originBase, "image-imports"),
+		Artifacts:   imageartifact.Service{Images: m.cfg.ImgStore},
+	}
 	var archive bytes.Buffer
 	if err := portable.Export(context.Background(), "image-b:latest", &archive); err != nil {
 		t.Fatal(err)
@@ -702,7 +706,10 @@ func TestPendingImageActivationWaitsForActiveIterationAndSnapshotsNextImage(t *t
 	targetManager, targetAgents, _, _ := newManager(t, targetRunner)
 	t.Cleanup(targetManager.Shutdown)
 	targetBase := filepath.Dir(targetManager.cfg.ImgStore.Dir)
-	importer := imageportable.Service{BaseDir: targetBase, StagingRoot: filepath.Join(targetBase, "image-imports")}
+	importer := imageportable.Service{
+		StagingRoot: filepath.Join(targetBase, "image-imports"),
+		Artifacts:   imageartifact.Service{Images: targetManager.cfg.ImgStore},
+	}
 	preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 	if err != nil {
 		t.Fatal(err)

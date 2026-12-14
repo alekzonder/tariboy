@@ -26,7 +26,7 @@ func TestTboxPortableImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
-	service := Service{BaseDir: base, StagingRoot: filepath.Join(base, "imports")}
+	service := localService(base)
 	preview, err := service.Preview(context.Background(), bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestTboxTariboyEnvelope(t *testing.T) {
 	path := filepath.Join(tboxCompatDir, "v2-tariboy.tariboy-image.tar.gz")
 	if *updateTboxCompat {
 		var buf bytes.Buffer
-		if err := (Service{BaseDir: base}).Export(context.Background(), "compat-tariboy:latest", &buf); err != nil {
+		if err := localService(base).Export(context.Background(), "compat-tariboy:latest", &buf); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
@@ -96,7 +96,7 @@ func TestTboxTariboyEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := t.TempDir()
-	service := Service{BaseDir: other, StagingRoot: filepath.Join(other, "imports")}
+	service := localService(other)
 	preview, err := service.Preview(context.Background(), bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		t.Fatal(err)
