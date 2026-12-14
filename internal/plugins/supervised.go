@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -301,6 +302,7 @@ type moduleCalls struct {
 	ctx      context.Context
 	life     <-chan struct{}
 	active   int
+	sources  sync.WaitGroup // cancellation watchers and Unix dials, admitted under moduleMu
 	drained  chan struct{}
 	stopping bool
 }
@@ -362,6 +364,7 @@ func (h *Host) drainCalls(name string, c *moduleCalls) {
 	c.stopping = true
 	active := c.active
 	h.moduleMu.Unlock()
+	c.sources.Wait() // activation was cancelled before draining, even for an unreleased pin
 	if active > 0 {
 		// The gateway bounds upload, execution and response writes.
 		<-c.drained
