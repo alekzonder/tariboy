@@ -2,7 +2,6 @@ package agentapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func decode(t *testing.T, body []byte) (bool, map[string]any) {
@@ -501,57 +499,6 @@ func TestScheduleAdd(t *testing.T) {
 	}
 }
 
-func TestImageBuildGatedAndDispatched(t *testing.T) {
-	var got modproto.AgentImageBuildRequest
-	deps := Deps{
-		Agent: "creator", Cwd: "/w",
-		Plugins: []string{"whoami", "loop", "messages", "image-creator"},
-		BuildImage: func(_ context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
-			got = req
-			return modproto.AgentImageBuildResult{Name: "authored", Tag: "latest", Tags: []string{"latest"}, Digest: "deadbeef", Layers: 3}, nil
-		},
-	}
-	s := NewServer(deps)
-
-	// Positive: an image-creator agent can build.
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/tools/image/build",
-		strings.NewReader(`{"agent":"spoof","name":"authored","path":"authored"}`))
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("build status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	// An empty tag reaches the builder, which then publishes the source
-	// image_version plus latest, exactly as the operator CLI does.
-	if got != (modproto.AgentImageBuildRequest{Agent: "creator", Name: "authored", Path: "authored"}) {
-		t.Fatalf("BuildImage called with %+v", got)
-	}
-	if !strings.Contains(rec.Body.String(), "deadbeef") {
-		t.Fatalf("digest not returned: %s", rec.Body.String())
-	}
-
-	// Negative (privilege boundary): a non-creator agent is refused.
-	deps2 := Deps{
-		Agent: "plain", Cwd: "/w",
-		Plugins: []string{"whoami", "loop", "messages"},
-		BuildImage: func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
-			t.Fatal("must not be called")
-			return modproto.AgentImageBuildResult{}, nil
-		},
-	}
-	s2 := NewServer(deps2)
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest("POST", "/tools/image/build",
-		strings.NewReader(`{"name":"evil","path":"x"}`))
-	s2.Handler().ServeHTTP(rec2, req2)
-	if rec2.Code != 404 {
-		t.Fatalf("non-creator build status = %d, want 404 (plugin_disabled)", rec2.Code)
-	}
-	if !strings.Contains(rec2.Body.String(), "plugin_disabled") {
-		t.Fatalf("expected plugin_disabled, got %s", rec2.Body.String())
-	}
-}
-
 func TestRemovedMessageRoutesAreNotRegistered(t *testing.T) {
 	s := NewServer(Deps{Plugins: []string{"messages", "mail"}})
 	for _, route := range []struct {
@@ -600,5 +547,12 @@ func TestContextSetRejectsOversizedBody(t *testing.T) {
 	}
 	if _, err := os.Stat(ctxPath); !os.IsNotExist(err) {
 		t.Fatalf("oversized body wrote CONTEXT.md: %v", err)
+	}
+}
+
+func TestImageBuildRouteBelongsToStores(t *testing.T) {
+	t.Parallel()
+	if CoreRouteTaken("POST", "/tools/image/build") {
+		t.Error("core reserved the Stores build tool")
 	}
 }

@@ -15,20 +15,24 @@ type ExternalResolver func(name string) (ResolvedPlugin, error)
 // agent tools path prefix it owns. The gateway uses it only to answer for a
 // module that is not running.
 var ModuleCapabilityRoutes = map[string]string{
-	"scripts":     "/tools/script/",
-	"tasks":       "/tools/tasks/",
-	"goal":        "/tools/goal/",
-	"assessments": "/tools/assessment/",
+	"scripts":       "/tools/script/",
+	"image-creator": "/tools/image/",
+	"tasks":         "/tools/tasks/",
+	"goal":          "/tools/goal/",
+	"assessments":   "/tools/assessment/",
 }
 
 // ModuleOfCapability names the core module that provides capability, a key
-// of ModuleCapabilityRoutes: the module of the same name, except goal, which
-// the tasks module provides.
+// of ModuleCapabilityRoutes.
 func ModuleOfCapability(capability string) string {
-	if capability == "goal" {
+	switch capability {
+	case "goal":
 		return "tasks"
+	case "image-creator":
+		return "stores"
+	default:
+		return capability
 	}
-	return capability
 }
 
 type Capability struct {

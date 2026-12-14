@@ -11,13 +11,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storesource"
 )
 
 type workflowSourceLease struct {
 	id    string
 	owner <-chan struct{}
 	ctx   context.Context
+	held  *storesource.Source
 }
 
 func (a *API) sourcesAvailable() bool {
@@ -76,9 +77,9 @@ func (a *API) postWorkflowSource(w http.ResponseWriter, r *http.Request, id plug
 
 	ctrl := http.NewResponseController(w)
 	_ = ctrl.SetWriteDeadline(time.Time{})
-	prepared, release, err := a.cfg.Stores.PrepareWorkflowBuildContext(ctx, req.Selector, 10*time.Second)
+	held, err := a.cfg.Stores.OpenWorkflow(ctx, req.Selector)
 	if err == nil {
-		defer release()
+		defer held.Close()
 	}
 	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
 	if !a.sourcesAvailable() {
@@ -98,37 +99,68 @@ func (a *API) postWorkflowSource(w http.ResponseWriter, r *http.Request, id plug
 		return
 	}
 
-	// The catalog lock guarantees that at most one lease is active.
-	lease := workflowSourceLease{id: rand.Text(), owner: owner, ctx: ctx}
+	// A replacement process may open a source before the old stream unwinds.
+	lease := &workflowSourceLease{id: rand.Text(), owner: owner, ctx: ctx, held: held}
 	a.sourceMu.Lock()
+	if !lease.live() {
+		a.sourceMu.Unlock()
+		a.sourceError(w, modproto.ModuleUnavailable("stores"))
+		return
+	}
 	a.source = lease
 	a.sourceMu.Unlock()
 	defer func() {
 		a.sourceMu.Lock()
-		a.source = workflowSourceLease{}
+		if a.source == lease {
+			a.source = nil
+		}
 		a.sourceMu.Unlock()
 	}()
 	w.Header().Set("Content-Type", "application/json")
-	result := modproto.WorkflowSourceResponse{ID: lease.id, Path: prepared.Path}
+	result := modproto.WorkflowSourceResponse{ID: lease.id, Path: held.Path}
 	if err := json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}); err != nil || ctrl.Flush() != nil {
 		return
 	}
 	_ = ctrl.SetWriteDeadline(time.Time{})
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case <-held.Done():
+	}
 	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
 }
 
 func (a *API) sourceError(w http.ResponseWriter, err error) {
+	se, ok := errors.AsType[*modproto.ServiceError](err)
 	switch {
-	case errors.Is(err, stores.ErrCatalogBusy):
-		api.WriteErr(w, http.StatusConflict, "store_busy", err.Error())
-	case errors.Is(err, stores.ErrInvalid), errors.Is(err, stores.ErrUnsafe):
-		api.WriteErr(w, http.StatusBadRequest, "bad_store", err.Error())
-	case errors.Is(err, stores.ErrNotFound):
-		api.WriteErr(w, http.StatusNotFound, "store_not_found", err.Error())
-	default:
-		api.WriteError(w, a.cfg.Log, "open Store workflow source", err)
+	case !ok:
+		err = modproto.ModuleUnavailable("stores")
+	case se.Status == http.StatusInternalServerError:
+		// Preserve the masked error returned to Tasks.
+		err = errors.New(se.Msg)
 	}
+	api.WriteError(w, a.cfg.Log, "open Store workflow source", err)
+}
+
+func (l *workflowSourceLease) live() bool {
+	select {
+	case <-l.owner:
+	case <-l.ctx.Done():
+	default:
+		// Check the local pin even before withdrawal reaches Done.
+		return l.held.Alive()
+	}
+	return false
+}
+
+// currentSource never holds sourceMu over the private Stores request.
+func (a *API) currentSource(key string, owner <-chan struct{}) *workflowSourceLease {
+	a.sourceMu.Lock()
+	defer a.sourceMu.Unlock()
+	l := a.source
+	if l == nil || l.id != key || l.owner != owner || !l.live() || !a.sourcesAvailable() {
+		return nil
+	}
+	return l
 }
 
 func (a *API) checkWorkflowSource(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
@@ -136,16 +168,9 @@ func (a *API) checkWorkflowSource(w http.ResponseWriter, r *http.Request, id plu
 		return
 	}
 	key := r.PathValue("id")
-	a.sourceMu.Lock()
-	l := a.source
-	live := l.id == key && l.owner == id.Lifetime() && l.ctx.Err() == nil && a.sourcesAvailable()
-	select {
-	case <-l.owner:
-		live = false
-	default:
-	}
-	a.sourceMu.Unlock()
-	if !live {
+	owner := id.Lifetime()
+	l := a.currentSource(key, owner)
+	if l == nil || l.held.Check(r.Context()) != nil || a.currentSource(key, owner) != l {
 		api.WriteErr(w, http.StatusNotFound, "not_found", "workflow source not found")
 		return
 	}

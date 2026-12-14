@@ -737,9 +737,8 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	}
 	callbacks := moduleStoreCallbacks{manager: manager, reg: reg, cctx: cctx}
 	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
-		manager, operationRunner, catalog, artifacts, callbacks, log)
+		manager, operationRunner, artifacts, callbacks, log)
 	srv := api.NewServer(reg, cctx)
-	srv.SetExternalPlugins(artifacts.ExternalPlugins)
 	serverRoutes.set(srv)
 	return &managerParts{
 		manager: manager, schedules: schedStore, catalog: catalog,

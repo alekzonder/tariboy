@@ -22,13 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/auditexport"
 	"github.com/alekzonder/tariboy/internal/events"
-	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/imageartifact"
-	"github.com/alekzonder/tariboy/internal/imageportable"
-	"github.com/alekzonder/tariboy/internal/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/paths"
-	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/tidy"
@@ -36,22 +30,21 @@ import (
 )
 
 type Server struct {
-	reg             *registry.Registry
-	cctx            *registry.Ctx
-	http            *http.Server
-	webSrv          *http.Server // loopback web listener (nil until BindWeb)
-	serveMu         sync.Mutex
-	stopping        bool
-	listeners       []net.Listener // every bound listener, closed by Shutdown
-	events          events.Source
-	plugins         http.Handler
-	module          http.Handler
-	support         SupportBundleSource
-	externalPlugins plugincaps.ExternalResolver
-	access          *slog.Logger
-	gateway         atomic.Pointer[gatewayRef]
-	rawLookupOnce   sync.Once
-	rawLookup       *http.ServeMux // every raw route, for RouteTaken
+	reg           *registry.Registry
+	cctx          *registry.Ctx
+	http          *http.Server
+	webSrv        *http.Server // loopback web listener (nil until BindWeb)
+	serveMu       sync.Mutex
+	stopping      bool
+	listeners     []net.Listener // every bound listener, closed by Shutdown
+	events        events.Source
+	plugins       http.Handler
+	module        http.Handler
+	support       SupportBundleSource
+	access        *slog.Logger
+	gateway       atomic.Pointer[gatewayRef]
+	rawLookupOnce sync.Once
+	rawLookup     *http.ServeMux // every raw route, for RouteTaken
 }
 
 func NewServer(reg *registry.Registry, cctx *registry.Ctx) *Server {
@@ -91,10 +84,6 @@ func (s *Server) SetModuleAPI(h http.Handler) { s.module = h }
 // SetAccessLog installs the logger that receives one line per API request
 // (tariboyd.access.log). Without it, requests are not logged one by one.
 func (s *Server) SetAccessLog(l *slog.Logger) { s.access = l }
-
-func (s *Server) SetExternalPlugins(resolver plugincaps.ExternalResolver) {
-	s.externalPlugins = resolver
-}
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -143,9 +132,6 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/operations/{id}/log/download", s.serveOperationLogDownload, s.cctx.Operations != nil},
 		{"GET /api/agents/{name}/terminal", s.serveTerminal, true},
 		{"GET /api/agents/{name}/audit-export", s.serveAuditExport, true},
-		{"GET /api/images/{ref}/export", s.serveImageExport, true},
-		{"POST /api/image-imports", s.serveImageImportPreview, true},
-		{"POST /api/image-imports/{id}/apply", s.serveImageImportApply, true},
 		{"GET /api/groups/{name}/export", s.serveTeamExport, true},
 		{"POST /api/team-imports", s.serveTeamImportPreview, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},
@@ -347,73 +333,6 @@ func (s *Server) serveTeamImportPreview(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	WriteOK(w, plan)
-}
-
-func (s *Server) imagePortableService() imageportable.Service {
-	return imageportable.Service{
-		StagingRoot: filepath.Join(s.cctx.BaseDir, "image-imports"),
-		Artifacts: imageartifact.Service{
-			Images:          &image.Store{Dir: paths.Paths{Base: s.cctx.BaseDir}.ImagesDir()},
-			Provenance:      imageprovenance.Store{DB: s.cctx.Store.DB},
-			ExternalPlugins: s.externalPlugins,
-		},
-	}
-}
-
-func (s *Server) serveImageExport(w http.ResponseWriter, r *http.Request) {
-	ref := r.PathValue("ref")
-	temp, err := os.CreateTemp(s.cctx.BaseDir, ".image-export-*.tar.gz")
-	if err != nil {
-		WriteErr(w, http.StatusInternalServerError, "internal", "cannot stage export")
-		return
-	}
-	name := temp.Name()
-	defer os.Remove(name)
-	if err := s.imagePortableService().Export(r.Context(), ref, temp); err != nil {
-		temp.Close()
-		WriteErr(w, http.StatusNotFound, "image_not_exportable", err.Error())
-		return
-	}
-	if _, err := temp.Seek(0, io.SeekStart); err != nil {
-		temp.Close()
-		WriteErr(w, http.StatusInternalServerError, "internal", "cannot read export")
-		return
-	}
-	defer temp.Close()
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", `attachment; filename="tariboy-image.tar.gz"`)
-	_, _ = io.Copy(w, temp)
-}
-
-func (s *Server) serveImageImportApply(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Ref string `json:"ref"`
-	}
-	defer r.Body.Close()
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		WriteErr(w, http.StatusBadRequest, "bad_json", "request body is not valid JSON")
-		return
-	}
-	result, err := s.imagePortableService().Apply(r.Context(), r.PathValue("id"), body.Ref)
-	if err != nil {
-		WriteErr(w, http.StatusConflict, "image_import_failed", err.Error())
-		return
-	}
-	WriteOK(w, result)
-}
-
-func (s *Server) serveImageImportPreview(w http.ResponseWriter, r *http.Request) {
-	const maxUpload = 64 << 20
-	if r.ContentLength < 0 || r.ContentLength > maxUpload {
-		WriteErr(w, http.StatusRequestEntityTooLarge, "archive_too_large", "image archive size is missing or exceeds 64 MiB")
-		return
-	}
-	preview, err := s.imagePortableService().Preview(r.Context(), http.MaxBytesReader(w, r.Body, maxUpload), r.ContentLength)
-	if err != nil {
-		WriteErr(w, http.StatusBadRequest, "bad_archive", err.Error())
-		return
-	}
-	WriteOK(w, preview)
 }
 
 // rejectUntrustedOrigin answers 403 and returns true for a websocket upgrade

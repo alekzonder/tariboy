@@ -42,29 +42,29 @@ import (
 
 func TestStoresGatewayContract(t *testing.T) {
 	t.Parallel()
-	installed := commands.BuildRegistry()
-	mf, err := plugins.ManifestOf(stores.New("1.2.3", t.TempDir()).FullManifest())
+	mf, err := plugins.StoresManifest("1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registry.New()
-	if err := gateway.New(reg, nil, nil, nil, nil).Activate(mf); err != nil {
+	reg := commands.BuildRegistry()
+	server := api.NewServer(reg, &registry.Ctx{})
+	g := gateway.New(reg, nil, nil, nil, server.RouteTaken)
+	g.AgentRouteTaken = agentapi.CoreRouteTaken
+	if err := g.Activate(mf); err != nil {
 		t.Fatal(err)
 	}
 	paths := []string{"store.add", "store.list", "store.show", "store.refresh", "store.auto", "store.ref", "store.remove"}
-	if len(mf.API.Commands) != len(paths) || len(reg.Groups()) != 1 {
-		t.Fatalf("got %d commands and %d groups", len(mf.API.Commands), len(reg.Groups()))
+	if len(mf.API.Commands) != len(paths) {
+		t.Fatalf("got %d commands", len(mf.API.Commands))
 	}
 	for i, path := range paths {
 		got, ok := reg.Get(path)
-		want, found := installed.Get(path)
-		if !ok || !found || mf.API.Commands[i].Path != path || !reflect.DeepEqual(got.HTTP, want.HTTP) ||
+		want := mf.API.Commands[i]
+		if !ok || got.Module != stores.Name || want.Path != path || got.HTTP == nil ||
+			got.HTTP.Method != want.HTTP.Method || got.HTTP.Path != want.HTTP.Path ||
 			!reflect.DeepEqual(got.ResultSchema, want.ResultSchema) || !reflect.DeepEqual(got.Schemas, want.Schemas) {
 			t.Fatalf("command %d (%s): got %+v, want %+v", i, path, got, want)
 		}
-	}
-	if got, want := reg.Tree()["store"], installed.Tree()["store"]; !reflect.DeepEqual(got, want) {
-		t.Fatalf("gateway help: %#v, want %#v", got, want)
 	}
 	raw := []modproto.Route{
 		{Method: "GET", Path: "/api/images/{ref}/export"},
@@ -77,8 +77,7 @@ func TestStoresGatewayContract(t *testing.T) {
 	}
 }
 
-// The installed operator and tools handlers and the module gateway have
-// separate routers. Both use the same temporary core image store.
+// Operator and tools requests reach the same core through the private socket.
 type parityCore struct {
 	*registry.Ctx
 	manager          *loop.Manager
@@ -135,7 +134,10 @@ func startParityGateway(t *testing.T) (*parityCore, modkit.ServeConfig, runningS
 	pluginsDir := filepath.Join(base, "plugins")
 	host := plugins.NewHost(plugins.HostConfig{Tokens: tokens, PluginsDir: pluginsDir, EmbeddedSocketDir: runtime})
 	t.Cleanup(host.StopAll)
-	mf := stores.New("1.2.3", pluginsDir).FullManifest()
+	mf, err := plugins.StoresManifest("1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
 	env, err := host.AddEmbedded(plugins.Manifest{Name: mf.Name, Version: mf.Version, ProtocolVersion: mf.ProtocolVersion, Permissions: mf.Permissions})
 	if err != nil {
 		t.Fatal(err)
@@ -179,8 +181,10 @@ func writeManifest(t *testing.T, dir, version string) {
 
 // Sequential because the module and Git read the process environment.
 func TestStoresGatewayParity(t *testing.T) {
-	c, cfg, s := startParityGateway(t)
-	installed := api.NewServer(commands.BuildRegistry(), c.Ctx).Handler()
+	c, _, s := startParityGateway(t)
+	server := api.NewServer(commands.BuildRegistry(), c.Ctx)
+	server.SetGateway(s.gateway)
+	installed := server.Handler()
 	for _, path := range []string{"/services/catalog.add", "/services/catalog.read", storeproto.OpenPath, storeproto.ConfirmPath, storeproto.CheckPath} {
 		gatewayRequest(t, s.gateway, "POST", path, "{}", 404)
 		r := httptest.NewRequest("POST", path, nil)
@@ -219,13 +223,13 @@ func TestStoresGatewayParity(t *testing.T) {
 	}
 	compare := func(label, method, path, body string, status int) {
 		t.Helper()
-		want := gatewayRequest(t, installed, method, path, body, status)
-		got := gatewayRequest(t, s.gateway, method, path, body, status)
-		// The two providers manage clones under different data roots.
-		normalized := strings.ReplaceAll(got.Body.String(), cfg.Workdir, c.BaseDir)
-		var reply map[string]any
-		if err := json.Unmarshal([]byte(normalized), &reply); err != nil || !reflect.DeepEqual(reply, gatewayJSON(t, want)) {
-			t.Fatalf("%s: got %s, want %s", label, got.Body, want.Body)
+		got := gatewayRequest(t, installed, method, path, body, status)
+		reply := gatewayJSON(t, got)
+		if status != 200 {
+			if e, ok := modproto.DecodeServiceError(got.Body.Bytes(), status).(*modproto.ServiceError); !ok || e.Code == "" || e.Msg == "" {
+				t.Fatalf("invalid error %d: %s", status, got.Body)
+			}
+			return
 		}
 		if label != "" && !reflect.DeepEqual(reply["result"], golden[label]) {
 			t.Fatalf("%s: got %s, want %#v", label, got.Body, golden[label])
@@ -252,7 +256,7 @@ func TestStoresGatewayParity(t *testing.T) {
 	compare("", "POST", "/api/stores/repo/ref", `{"ref":""}`, 200)
 	compare("", "GET", "/api/stores/repo", "", 200)
 
-	// Fail the same onboarding marker write after each successful deletion.
+	// Report a failed onboarding marker write after a successful deletion.
 	if _, err := c.Store.DB.Exec(`CREATE TRIGGER fail_marker BEFORE INSERT ON daemon_config BEGIN SELECT RAISE(FAIL,'marker unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -271,33 +275,71 @@ func TestAgentGatewayParity(t *testing.T) {
 	writeManifest(t, dir, "1.2.0")
 	const path = "/tools/image/build"
 	enabled := false
-	direct := agentapi.NewServer(agentapi.Deps{Agent: "creator", BuildImage: c.manager.BuildAgentImage, CurrentPlugins: func() []string {
-		if enabled {
-			return []string{"image-creator"}
-		}
-		return nil
-	}}).Handler()
-	tool := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set(modproto.HeaderAgent, "other")
-		if !s.gateway.ServeAgent("creator", "iteration")(w, r, func(capability string) bool { return enabled && capability == "image-creator" }) {
-			t.Fatal("agent route not registered")
-		}
-	})
-	compare := func(body string, status int, calls int32) {
+	tool := agentapi.NewServer(agentapi.Deps{
+		Agent: "creator", ModuleRoute: s.gateway.ServeAgent("creator", "iteration"),
+		CurrentPlugins: func() []string {
+			if enabled {
+				return []string{"image-creator"}
+			}
+			return nil
+		},
+	}).Handler()
+	check := func(body string, status int, code string, calls int32) *httptest.ResponseRecorder {
 		t.Helper()
-		want := gatewayRequest(t, direct, "POST", path, body, status)
-		got := gatewayRequest(t, tool, "POST", path, body, status)
-		if !reflect.DeepEqual(gatewayJSON(t, got), gatewayJSON(t, want)) || c.builds.Load() != calls {
-			t.Fatalf("got %s (%d calls), want %s (%d calls)", got.Body, c.builds.Load(), want.Body, calls)
+		req := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader(body))
+		req.Header.Set(modproto.HeaderAgent, "other")
+		got := httptest.NewRecorder()
+		tool.ServeHTTP(got, req)
+		if got.Code != status || c.builds.Load() != calls {
+			t.Fatalf("got %d %s (%d calls), want %d (%d calls)", got.Code, got.Body, c.builds.Load(), status, calls)
 		}
+		if code != "" {
+			if e, ok := modproto.DecodeServiceError(got.Body.Bytes(), status).(*modproto.ServiceError); !ok || e.Code != code {
+				t.Fatalf("got %s, want %s", got.Body, code)
+			}
+		}
+		return got
 	}
 	const build = `{"agent":"other","name":"demo","path":"src"}`
-	compare(build, 404, 0)
+	check(build, 404, "plugin_disabled", 0)
 	enabled = true
-	compare(`{"name":"demo"}`, 400, 0)
-	compare(`{"name":"Bad Ref","path":"src"}`, 400, 1)
-	compare(build, 200, 2)
-	compare(fmt.Sprintf(`{"name":"demo","path":%q,"tag":"custom"}`, dir), 200, 3)
+	check(`{"name":"demo"}`, 400, "missing_args", 0)
+	check(`{"name":"Bad Ref","path":"src"}`, 400, "build_failed", 1)
+	missing := check(`{"name":"demo","path":"missing/Tariboyfile"}`, 400, "build_failed", 2)
+	if !strings.Contains(missing.Body.String(), "no such file") {
+		t.Fatalf("missing source: %s", missing.Body)
+	}
+	for i, tc := range []struct {
+		body string
+		tags []string
+	}{
+		{build, []string{"1.2.0", "latest"}},
+		{fmt.Sprintf(`{"name":"demo","path":%q,"tag":"custom"}`, dir), []string{"custom"}},
+	} {
+		got := check(tc.body, 200, "", int32(i+3))
+		var result modproto.AgentImageBuildResult
+		if err := modproto.DecodeServiceResult(got.Body.Bytes(), &result); err != nil || result.Digest == "" || !slices.Equal(result.Tags, tc.tags) {
+			t.Fatalf("build = %s, %v", got.Body, err)
+		}
+	}
+	// The gateway admitted the tool, but the callback must check the current agent.
+	agents := agent.NewStore(c.Store)
+	ag, err := agents.Get("creator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag.Plugins = nil
+	if err := agents.Update(ag); err != nil {
+		t.Fatal(err)
+	}
+	check(build, 404, "plugin_disabled", 5)
+	s.gateway.Deactivate(stores.Name)
+	unavailable := check(build, 503, "module_unavailable", 5)
+	if !strings.Contains(unavailable.Body.String(), "module stores") {
+		t.Fatalf("withdrawn tool: %s", unavailable.Body)
+	}
+	enabled = false
+	check(build, 404, "plugin_disabled", 5)
 	var n int
 	if err := c.Store.DB.QueryRow("SELECT count(*) FROM operations").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("operator operations = %d, %v", n, err)
@@ -315,25 +357,25 @@ func TestArchiveGatewayParity(t *testing.T) {
 	}
 
 	const export = "/api/images/demo:latest/export"
-	installed := api.NewServer(registry.New(), c.Ctx).Handler()
-	want := gatewayRequest(t, installed, "GET", export, "", 200)
-	got := gatewayRequest(t, s.gateway, "GET", export, "", 200)
-	for _, key := range []string{"Content-Type", "Content-Disposition"} {
-		if x, y := got.Header().Get(key), want.Header().Get(key); x == "" || x != y {
-			t.Fatalf("%s = %q, want %q", key, x, y)
-		}
+	server := api.NewServer(commands.BuildRegistry(), c.Ctx)
+	server.SetGateway(s.gateway)
+	installed := server.Handler()
+	got := gatewayRequest(t, installed, "GET", export, "", 200)
+	if got.Header().Get("Content-Type") != "application/gzip" ||
+		got.Header().Get("Content-Disposition") != `attachment; filename="tariboy-image.tar.gz"` {
+		t.Fatalf("export headers = %v", got.Header())
 	}
-	if !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {
-		t.Fatal("portable archive differs from installed export")
-	}
-	preview := gatewayRequest(t, s.gateway, "POST", "/api/image-imports", got.Body.String(), 200)
+	preview := gatewayRequest(t, installed, "POST", "/api/image-imports", got.Body.String(), 200)
 	var staged imageportable.Preview
 	if err := modproto.DecodeServiceResult(preview.Body.Bytes(), &staged); err != nil || staged.ImportID == "" || staged.Ref != "demo:latest" || staged.Digest != built.Digest {
 		t.Fatalf("preview = %s, %v", preview.Body, err)
 	}
 	s.stop()
 	next := serveStores(t, s.ctx, filepath.Join(c.BaseDir, "plugins"), cfg)
-	applied := gatewayRequest(t, next.gateway, "POST", "/api/image-imports/"+staged.ImportID+"/apply", `{"ref":"demo:stable"}`, 200)
+	server.SetGateway(next.gateway)
+	path := "/api/image-imports/" + staged.ImportID + "/apply"
+	gatewayRequest(t, installed, "POST", path, `{"ref":"bare:latest"}`, 409)
+	applied := gatewayRequest(t, installed, "POST", path, `{"ref":"demo:stable"}`, 200)
 	var res imageportable.Result
 	if err := modproto.DecodeServiceResult(applied.Body.Bytes(), &res); err != nil || res.Ref != "demo:stable" || res.Digest != built.Digest || res.Reused {
 		t.Fatalf("apply = %s, %v", applied.Body, err)
@@ -341,4 +383,16 @@ func TestArchiveGatewayParity(t *testing.T) {
 	if m, err := c.images.Inspect(image.Ref{Name: "demo", Tag: "stable"}); err != nil || m.Digest != built.Digest {
 		t.Fatalf("published digest = %s, %v", m.Digest, err)
 	}
+	gatewayRequest(t, installed, "POST", path, "", 409)
+	preview = gatewayRequest(t, installed, "POST", "/api/image-imports", got.Body.String(), 200)
+	if err := modproto.DecodeServiceResult(preview.Body.Bytes(), &staged); err != nil {
+		t.Fatal(err)
+	}
+	reused := gatewayRequest(t, installed, "POST", "/api/image-imports/"+staged.ImportID+"/apply", "", 200)
+	if err := modproto.DecodeServiceResult(reused.Body.Bytes(), &res); err != nil || res.Ref != "demo:latest" || res.Digest != built.Digest || !res.Reused {
+		t.Fatalf("reuse = %s, %v", reused.Body, err)
+	}
+	next.gateway.Deactivate(stores.Name)
+	gatewayRequest(t, installed, "GET", export, "", 404)
+	gatewayRequest(t, installed, "POST", "/api/image-imports", "", 404)
 }

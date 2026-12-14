@@ -20,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 )
 
 const flowSource = `schema_version: 1
@@ -63,14 +64,15 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 			return nil
 		})
 	})
-	catalog := stores.New(st.DB, base, nil)
+	f := storefixture.New(t, base, nil)
+	catalog := f.Catalog
 	if _, err := catalog.Add(t.Context(), "team", root, ""); err != nil {
 		t.Fatal(err)
 	}
 	ops := &operations.Store{DB: st.DB, Dir: filepath.Join(base, "operations")}
 	runner := operations.NewRunner(t.Context(), ops, nil, nil)
 	t.Cleanup(runner.Shutdown)
-	cfg := moduleapi.Config{Stores: catalog, Operations: runner, Tokens: plugins.NewTokenRegistry(nil)}
+	cfg := moduleapi.Config{Stores: f.Provider, Operations: runner, Tokens: plugins.NewTokenRegistry(nil)}
 	id := moduleapitest.TasksIdentity()
 	var client *modkit.Client
 	var revoke func()
