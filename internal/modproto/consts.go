@@ -98,6 +98,8 @@ const (
 	PermOperationsWrite = "operations.write"
 	// PermStoresWorkflowsRead allows a bundled module to lease a Store workflow source.
 	PermStoresWorkflowsRead = "stores.workflows.read"
+	// PermStoresCallbacks allows trusted Stores to request builds and report removals.
+	PermStoresCallbacks = "stores.callbacks"
 )
 
 // Agent fields a shipped module may declare in agent_fields and project through
