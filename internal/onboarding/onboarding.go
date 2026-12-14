@@ -202,33 +202,49 @@ func (s *Service) ensureStore(ctx context.Context) (storeproto.Registration, boo
 		s.fail(err)
 		return storeproto.Registration{}, false
 	}
-	key, _, err := s.DB.ConfigGet(ConfigKey)
-	if err != nil {
-		s.fail(err)
-		return storeproto.Registration{}, false
-	}
 	if ok {
+		key, _, err := s.DB.ConfigGet(ConfigKey)
+		if err != nil {
+			s.fail(err)
+			return storeproto.Registration{}, false
+		}
 		if key == "" && !s.recordSetup(StateRegistered) {
 			return storeproto.Registration{}, false
 		}
 		return found, true
 	}
-	if key == StateRemoved {
+	added, registered, err := s.RegisterDefault(ctx)
+	if err != nil {
+		s.fail(err)
 		return storeproto.Registration{}, false
+	}
+	if registered {
+		s.mu.Lock()
+		s.storeErr = ""
+		s.mu.Unlock()
+	}
+	return added, registered
+}
+
+// RegisterDefault attempts one registration after setup found no matching
+// Store. A removal before the call or during it returns false.
+func (s *Service) RegisterDefault(ctx context.Context) (storeproto.Registration, bool, error) {
+	key, _, err := s.DB.ConfigGet(ConfigKey)
+	if err != nil || key == StateRemoved {
+		return storeproto.Registration{}, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return storeproto.Registration{}, false, err
 	}
 	added, err := s.Catalog.Add(ctx, DefaultStoreName, s.source(), "")
 	if err != nil {
 		s.recordSetup(StateFailed)
-		s.fail(withToolHint(err, "git"))
-		return storeproto.Registration{}, false
+		return storeproto.Registration{}, false, withToolHint(err, "git")
 	}
 	if !s.recordSetup(StateRegistered) {
-		return storeproto.Registration{}, false
+		return storeproto.Registration{}, false, nil
 	}
-	s.mu.Lock()
-	s.storeErr = ""
-	s.mu.Unlock()
-	return added, true
+	return added, true, nil
 }
 
 func (s *Service) ensureStarter(ctx context.Context, storeName string) {
