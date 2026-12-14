@@ -301,3 +301,44 @@ func TestInvalidPreflight(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsolicitedBeforeConfirm(t *testing.T) {
+	t.Parallel()
+	for name, message := range map[string]string{
+		"ready": prepared,
+		"log":   `{"event":"log","id":"` + id + `","data":"YQ=="}` + "\n",
+		"eof":   "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			opened := make(chan struct{})
+			h := serve(t, func(_ *testHost, w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != storeproto.OpenPath {
+					io.WriteString(w, ack)
+					return
+				}
+				w.Header().Set("Content-Type", storeproto.StreamContentType)
+				flush(w, preflight)
+				select {
+				case <-opened:
+				case <-r.Context().Done():
+					return
+				}
+				if message != "" {
+					flush(w, message)
+					<-r.Context().Done()
+				}
+			})
+			src, err := New(h).OpenImage(t.Context(), "dev/basic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer src.Close()
+			close(opened)
+			wait(t, src.Done())
+			if path, err := src.Prepare(t.Context(), nil); err == nil || path != "" || h.calls.Load() != 1 {
+				t.Fatalf("unexpected confirm after early %s: path=%q err=%v calls=%d", name, path, err, h.calls.Load())
+			}
+		})
+	}
+}
