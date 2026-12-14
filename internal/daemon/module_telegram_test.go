@@ -29,7 +29,7 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	var agents struct {
 		Agents []any `json:"agents"`
 	}
-	if err := client.TelegramCommand(t.Context(), modproto.TelegramCommand{Command: "agent.ps"}, &agents); err != nil || agents.Agents == nil {
+	if err := client.TelegramCommand(t.Context(), modproto.TelegramCommand{Command: "agent.ps", Params: map[string]any{}}, &agents); err != nil || agents.Agents == nil {
 		t.Fatalf("agent.ps = %+v, %v", agents, err)
 	}
 	var out any
