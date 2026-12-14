@@ -564,6 +564,13 @@ module socket and have a separate contract.
   the report over the socket and prints it as tables.
   `AbsPathArgs` names the path arguments the CLI makes absolute, and
   `ExitCodeFrom` derives the CLI exit code from a result.
+- **Compose reads files on the operator's machine.** Both help surfaces
+  list the same Compose verbs and flags. Only `cmd/tariboy` binds them to
+  `internal/compose`, which resolves paths and environment variables and
+  calls the daemon over the selected socket. Offline validation needs no
+  daemon. The CLI and the server's team import handlers share the YAML
+  types and validation rules in `internal/composefile`. Team imports
+  require the referenced images to be present on the server.
 - **Image registry commands run only in the CLI.** `internal/commands`
   defines `login`, `push` and `pull` once for both `tariboy --help-json` and
   `GET /api/help.json`. Before module and plugin discovery, `cmd/tariboy`

@@ -40,8 +40,10 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	if len(deps) == 0 || !slices.Contains(deps, own) {
 		t.Fatalf("go list -deps lists %d packages and not %s: the check would pass on nothing", len(deps), own)
 	}
-	if slices.Contains(deps, "github.com/alekzonder/tariboy/internal/regclient") {
-		t.Error("cmd/tariboyd links internal/regclient, which belongs in the operator CLI")
+	for _, client := range []string{"regclient", "compose"} {
+		if slices.Contains(deps, "github.com/alekzonder/tariboy/internal/"+client) {
+			t.Errorf("cmd/tariboyd links internal/%s, which belongs in the operator CLI", client)
+		}
 	}
 	for _, pkg := range linkedModules(deps) {
 		t.Errorf("cmd/tariboyd links the module package %s", pkg)
