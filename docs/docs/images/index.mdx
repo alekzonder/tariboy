@@ -395,17 +395,23 @@ selector and `initiator: auto` also gets a build from the commit.
 
 The registration's name and source are persisted in the daemon database
 together with this policy (interval, selected images, and the last cycle time).
-Viewing a Store still reads the current disk inventory and `image_version` values;
-there is no saved image list to become stale. For each valid source, the detail
-inspects `<image_name>:latest` directly and shows that manifest's
-`image_version`. It marks an update only when the source and latest both declare
-versions and those values differ. Missing latest, an unversioned source or
-latest, and a damaged latest artifact remain distinct states. A damaged latest
-does not hide healthy siblings or fall back to another tag. A successful
-**Build** reloads the inventory and reports both the version tag and `latest`
-when the source is versioned. A missing `images/` directory shows an empty
-list. An invalid source reports its own error and disables its Build action
-while valid sibling images remain available.
+Viewing a Store reads the current disk inventory in name order. The daemon
+checks `<image_name>:latest` in batches of up to 512 valid names. An invalid
+name stays in the inventory with `latest_status` set to `missing`, without
+a tag lookup. For a valid name, `GET /api/stores/NAME`
+reports the published `image_version` in `built_version` when available,
+even if the source cannot be parsed. Source errors appear in `error` and
+tag read errors in `latest_error`. The catalog marks an update only when
+the source is valid and both versions are present and differ.
+
+A missing `latest` tag, an unversioned source or image, and a damaged
+`latest` artifact remain distinct states. A damaged image does not hide
+healthy siblings or cause a fallback to another tag. If a whole batch fails,
+the inventory read fails and the automatic cycle skips builds for that Store.
+A successful **Build** reloads the inventory and reports both the version
+tag and `latest` when the source is versioned. A missing `images/` directory
+shows an empty list. An invalid source reports its own error and disables
+its Build action while valid sibling images remain available.
 
 **Refresh** of a managed clone makes it match the remote exactly. It runs
 `git fetch --prune --force --tags origin`, finds the commit of the Store's ref
