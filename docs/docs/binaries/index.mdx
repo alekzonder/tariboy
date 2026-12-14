@@ -1,12 +1,12 @@
 ---
 title: Binaries & commands
-description: Core binaries, the Tasks and Scripts core modules and the Telegram plugin built by make build.
+description: Core binaries, the Tasks, Scripts and Assessments core modules and the Telegram plugin built by make build.
 sidebar:
   label: Overview
   icon: terminal
 ---
 
-`make build` produces eleven binaries.
+`make build` produces twelve binaries.
 
 | Binary | Role |
 | --- | --- |
@@ -14,6 +14,7 @@ sidebar:
 | `tariboy` | The [operator CLI](/docs/binaries/operator-cli) — human/CI client over the socket. |
 | `tariboy-tasks` | The Native Tasks client; installers also provide its `ttasks` alias. |
 | `tariboy-module-tasks` | The [Tasks module](/docs/plugins/built-in/tasks) runs Native Tasks, Goal and workflows. |
+| `tariboy-module-assessments` | The [Assessments module](/architecture/modules#the-assessments-module) stores assessments and computes task and server metrics. |
 | `tariboy-mail` | The [mail client](/docs/reference/mail); installers also provide its `tmail` alias. |
 | `tariboy-scripts` | The agent client of the [`scripts` plugin](/docs/plugins/built-in/scripts); installers also provide its `tscripts` alias. |
 | `tariboy-module-scripts` | The core module [`scripts`](/docs/plugins/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
@@ -26,19 +27,20 @@ All of them carry the same version. A release ships every binary except
 `tariboy-store` in the Desktop package and in the server archives, so the
 Desktop CLI install, a remote host install and `tariboy update` provide
 `tariboy`, `ttasks`, `tmail`, `tbox` and the rest together.
-The ten programs in a release provide eleven managed command links,
-including the aliases `ttasks`, `tmail` and `tscripts`. Both module
+The eleven programs in a release provide eleven managed command links,
+including the aliases `ttasks`, `tmail` and `tscripts`. All three module
 executables sit beside `tariboyd` without managed links. The source targets
 `make install` and `make server-install` also install `tariboy-store`.
-The former copies all eleven programs directly into `~/.local/bin` and
+The former copies all twelve programs directly into `~/.local/bin` and
 adds three aliases. The latter installs a versioned set with twelve links.
 
 `make build-core` builds only `tariboyd`, `tariboy`, `tariboy-shim` and
 `tariboy-mail`. Use an empty output directory to avoid discovering siblings
 from an earlier build. On a fresh installation this set runs agents,
-iterations and mail without Tasks or Scripts. With the full set,
+iterations and mail without Tasks, Scripts or Assessments. With the full set,
 `tariboyd --modules=off` skips all modules and plugins. The CLI still
-has offline Tasks and workflow help. The daemon links no module package.
+has offline help for Tasks, workflows, assessments and metrics. The daemon
+links no module package.
 
 At startup the daemon installs or refreshes the Telegram plugin and every
 `tariboy-module-*` core module from its sibling binaries; see

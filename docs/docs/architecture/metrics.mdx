@@ -1,6 +1,6 @@
 ---
 title: Metrics
-description: Task, agent, image, workflow and server metrics that the daemon computes on request from tasks, workflow visits, AI requests, iterations and assessments.
+description: Task, agent, image, workflow and server metrics computed on demand by the Assessments module.
 sidebar:
   label: Metrics
   icon: chart-bar
@@ -8,9 +8,11 @@ sidebar:
 
 The metrics commands report how long tasks take, how many iterations, tokens
 and US dollars they use, how often they come back for rework, and how the
-assessments score them. The daemon computes every value when it receives a
-request. It stores no aggregate and adds no table. The code is in
-`internal/metrics`. The commands are in `internal/commands/metrics.go`.
+assessments score them. The
+[Assessments module](/architecture/modules#the-assessments-module)
+computes every value on request and stores no aggregate. The commands live
+in `internal/modules/assessments/commands.go` and the calculations in
+`internal/modules/assessments/metrics`.
 
 | Command | Route | Result type |
 | --- | --- | --- |
@@ -19,7 +21,7 @@ request. It stores no aggregate and adds no table. The code is in
 
 Access is the same as for `tariboy usage`. The daemon socket and the loopback
 HTTP listener of the operator serve the commands. The tools socket of an agent
-does not serve them. See [the command reference](/docs/reference/commands#metrics)
+does not serve them. See [the command reference](/reference/commands#metrics)
 for the flags and examples.
 
 ## Units
@@ -38,8 +40,9 @@ for the flags and examples.
 lookup from `metrics.snapshot`. Tasks checks current keys first, then old
 keys from `task_key_aliases`. A valid empty snapshot yields `404 not_found`.
 If the service is unavailable, the command returns `503 module_unavailable`.
-After the Tasks read closes, the core reads lifetime AI usage and the latest
-assessment scores for the returned task's keys.
+Assessments then requests lifetime AI usage and the image-version fallback
+map from the core for the task's current key and aliases. It reads the
+latest scores from its own database last.
 
 | Field | Unit | Definition | Source |
 | --- | --- | --- | --- |
@@ -65,7 +68,7 @@ A task without a workflow has no visits. Its `rework_rounds` and
 An assessment is never changed. A reassessment adds a new record. `quality`
 uses only the latest record of each assessed object, so the scores of a
 replaced record do not count. `tariboy assessment ls` uses the same rule, see
-[assessments](/docs/plugins/built-in/assessments#latest-assessment).
+[assessments](/plugins/built-in/assessments#latest-assessment).
 
 - The object of an iteration assessment is its `iteration_id`.
 - The object of a task assessment, with an empty `iteration_id`, is its
@@ -73,7 +76,7 @@ replaced record do not count. `tariboy assessment ls` uses the same rule, see
 
 An assessment of an iteration and an assessment of its task are two objects.
 The task's `quality` counts both. The rule that selects the latest record is
-in [State model](/docs/architecture/state-model#assessments).
+in [State model](/architecture/state-model#assessments).
 
 ### Questions to the customer
 
@@ -159,21 +162,24 @@ column `NO_TASK_COST_USD`, after `COST_USD`.
 
 ### Report snapshots
 
-The report reads three snapshots in order, closing each transaction before
-the next step.
+Assessments makes three [module API calls](/architecture/modules#module-reads)
+in order, then reads local scores. Each transaction ends before the next
+call. There is no common snapshot across processes.
 
-1. Core snapshot A reads period AI rows and the image-version fallback map.
-2. Tasks snapshot B reads the tasks completed in the period and tasks
-   matching the distinct nonempty period keys, through current or old keys.
-   It returns task metadata, visits, status changes, customer-wait counts
-   and workflow versions in one read-only transaction.
-3. Core snapshot C reads lifetime AI usage and the latest assessment scores
-   for the keys from B. It reuses A's image-version fallback map and skips
-   the queries when B returns no keys.
+1. `AIUsageByIteration` reads period usage and the image-version fallback
+   map from the core (A).
+2. `CallService` invokes `metrics.snapshot` on Tasks (B). It returns tasks
+   completed in the period and tasks matching distinct nonempty period keys
+   or aliases, with visits, status changes, customer-wait counts and workflow
+   versions.
+3. `AIUsageByIteration` reads lifetime usage for the keys and aliases from B
+   (C). Both usage sets use A's fallback map.
+4. Assessments reads the latest scores for those keys in `assessments.db`.
+   If B returns no keys, it skips both C and the score query.
 
 Period usage always comes from A. A task completed between A and B can
-appear in the done-task totals. Lifetime totals and quality use the later
-state visible in C. For both metrics commands, an exact current key
+appear in the done-task totals. An assessment added after C can still affect
+quality. For both metrics commands, an exact current key
 suppresses the same old key for attribution, even when the current key's
 owner is outside the returned task set. Report selection considers both key
 classes.
@@ -182,7 +188,10 @@ If B returns typed `503 module_unavailable`, the server report uses A alone.
 The task aggregates are empty and tagged rows go to workflow `none`.
 `usage_without_task` still counts only rows whose stored `task_id` is null
 or empty. Other service errors, including malformed or oversized responses,
-fail the report. With `--modules=off`, the server report also uses A alone.
+fail the report. If Assessments itself is absent or disabled, including
+with `--modules=off`, both metrics routes return 404. An enabled Assessments
+provider that cannot serve requests returns `503 module_unavailable`.
+The core's `tariboy usage` remains available independently.
 
 ### Tasks with several agents or versions
 

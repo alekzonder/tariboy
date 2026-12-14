@@ -57,8 +57,8 @@ The core uses these `store` helpers.
   defaults use it. SQLite has millisecond precision, so the last six digits of
   a default value are zero.
 
-Tasks and Scripts use `internal/modkit` for the same format. `FormatTime`
-writes it, `ParseStoredTime` reads it and `ParseInputTime` accepts RFC 3339
+Tasks, Scripts and Assessments use `internal/modkit` for the same format.
+`FormatTime` writes it, `ParseStoredTime` reads it and `ParseInputTime` accepts RFC 3339
 offsets. `NormalizeTimeValue` preserves an invalid input and returns `false`.
 Tests check nanosecond precision against the core.
 
@@ -291,7 +291,7 @@ and the state needed to coordinate work.
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
-| `plugins.installation_id` | The random installation ID of the supervised Tasks module (migration `0093`). Other records default to an empty string. |
+| `plugins.installation_id` | A random ID for each supervised installation of Tasks or Assessments (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
 | `mail_address_cursors` | Per module, `delivered_seq` is the highest letter `seq` acknowledged across its addresses. Core initialization seeds no queue addresses or Tasks cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
@@ -450,8 +450,11 @@ that applied them: who tagged an iteration is not recorded.
 
 An assessment is a record of how well an agent did the work of one iteration
 or one task. Another agent, the assessor, writes it. Later reports use
-assessments to compare image versions and workflow versions. Migration
-`0075_assessments.sql` adds three tables:
+assessments to compare image versions and workflow versions. The
+[Assessments module](/architecture/modules#the-assessments-module)
+opens `<base-dir>/plugins/assessments/workdir/assessments.db` under the SDK
+lock. The core database contains no assessment tables. The module owns
+three tables.
 
 - `assessments`: one row for each assessment. The `id` is
   `as-<yyyymmddThhmmssZ>-<seq>`, where `seq` is the row's
@@ -469,20 +472,22 @@ assessments to compare image versions and workflow versions. Migration
   an axis, a `description`, a `quote` and its evidence. The evidence kind is
   `transcript` (an iteration id and a locator in its transcript),
   `task_event` (a task key and a `task_events.sequence`) or `script_run` (a
-  `srun-...` run id). The daemon does not make sure that the evidence still
+  `srun-...` run id). The module does not check that the evidence still
   exists, because retention deletes transcripts, events and runs.
 
-The daemon writes the assessor and the snapshots. The request cannot set them.
+The module records the assessor and snapshots. The request cannot set them.
 The assessor is the agent of the tools socket, and its image fields come from
-the `iterations` row of its current iteration. Without a running iteration,
-the write fails with `409 no_iteration`. The subject snapshots are
+the `iterations` row of its current iteration. If the row is absent, the
+assessor image fields stay empty. Without a current iteration ID the write
+fails with `409 no_iteration`. The subject snapshots are
 `subject_agent`, `image_ref`, `image_version` and `image_digest` from the
 `iterations` row of the subject iteration. For a task that follows a workflow,
 the snapshots also include `workflow_digest` and `workflow_version`, the tag
 of the workflow image.
 
-When adding an assessment, the core first reads the iteration snapshots and
-closes its read transaction. For a task-bearing add, it then calls
+The module first calls `IterationImages` on the core with the assessor's
+iteration ID and any distinct subject iteration ID. The core closes the
+read transaction before replying. For a task key the module then calls
 `assessment.subject`, which reads the canonical key and workflow metadata
 and checks the agent link in one Tasks snapshot. Tasks matches the exact
 trimmed key and checks current keys before aliases. The task can change or
@@ -527,7 +532,7 @@ iteration. The object of a row with an empty `iteration_id` is its
 3. At an equal `rubric_version`, `seq`, highest first.
 
 A `rubric_version` of the form `name/N` has a name and a number. `N` is one
-or more digits at the end, after a `/`, and `name` is not empty. The daemon
+or more digits at the end, after a `/`, and `name` is not empty. The module
 compares the names as strings, then the numbers as numbers. Thus
 `iteration-review/10` is later than `iteration-review/2`, and
 `iteration-review/1` is later than `iteration-review`. A value of another
@@ -548,12 +553,9 @@ takes about 155 ms.
 The axes and the violations reference `assessments(seq)` with
 `ON DELETE CASCADE`. The tables have no foreign key to `iterations`, `tasks`
 or `agents`. An assessment stays after iteration retention deletes its
-iteration and after the operator removes its agents. For this reason the
-three tables are in `agentKeyedExempt`, and the snapshots keep the image and
-the workflow of the subject.
-
-The nightly `VACUUM INTO` backup copies the tables with the rest of the
-database. Retention deletes old assessments, see the next section.
+iteration and after agent removal, even with `--purge`. The snapshots keep
+the image and workflow of the subject. Assessments declares no `agent_data`
+or per-agent export or import hooks. Its history belongs to the installation.
 
 ## Nightly backup and data retention
 
@@ -576,9 +578,11 @@ rotated. **If the backup fails, nothing is deleted.** After the copy, each
 enabled module that declares `data.snapshot` writes its own copy into
 `<base-dir>/backups/db/modules/<module>-<UTC time>/`, with the time of the
 core copy; the newest configured number of these directories is kept per
-module. Tasks writes `tasks.db` in its directory. The two copies can
-represent different instants. A failed or unavailable module snapshot
-logs a warning and leaves the last complete copy in place. The run continues with
+module. Tasks writes `tasks.db` in its directory. Assessments uses
+`VACUUM INTO` to write a fresh
+`<base-dir>/backups/db/modules/assessments-<UTC time>/assessments.db`.
+These copies can represent different instants. A failed or unavailable
+module snapshot logs a warning and leaves the last complete copy in place. The run continues with
 [iteration pruning](#iteration-retention).
 
 The core computes both cutoffs from the same UTC instant. The general
@@ -590,7 +594,12 @@ only mail, and only if `chat_retention_days` is positive.
 With general retention enabled, the core sends the same cutoff to every
 [`maintenance.nightly` provider](/docs/architecture/modules#maintenancenightly)
 before cleaning up its own categories. With `--modules=off` it skips module
-work. Tasks runs two independent transactions in its private database.
+work. The Assessments module deletes records with `created_at` strictly
+before the general cutoff. Axes and violations cascade. The count under
+`assessments` includes only the parent records, including zero on a successful
+run with no deletions. A retention of `0` keeps every assessment.
+
+Tasks runs two independent transactions in its private database.
 
 1. **`tasks`** counts individual tasks deleted in whole trees. Every task must
    be `done` or `cancelled` with a nonempty `completed_at` strictly before
@@ -632,10 +641,6 @@ transaction.
   there. A cursor older than the oldest kept row, or greater than the last
   `seq` the log issued (after a restore of an older `tariboyd.db`), is
   answered `410 cursor_expired`.
-- **Assessments** — `assessments` rows created before the cutoff, with their
-  axes and violations by cascade. The run counts them as `assessments`. The
-  category uses the general retention period and has no separate setting.
-  When retention is `0`, every assessment stays.
 
 Cleanup errors do not stop later providers, core categories or optional
 compaction. The core saves the errors with the reported counts in

@@ -22,8 +22,8 @@ operator runs modules.
 
 | Term | Meaning |
 | --- | --- |
-| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, assessments, Stores, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. A core-only daemon runs without either. |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Stores, backup and maintenance, and the module host itself. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. The core can run independently of all three. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
@@ -50,7 +50,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks gets a
+  start. Most modules use the daemon socket. Tasks and Assessments share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -288,9 +288,9 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks uses `<runtime-dir>/modules/tasks.sock` to keep the socket path short |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks and Assessments use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_PLUGIN_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks uses the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks and Assessments use the private listener |
 | `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
 
@@ -306,8 +306,9 @@ Readiness:
    The name must equal the installed name and the protocol must be `2`.
 2. The core calls `GET /health`. The first `2xx` answer makes the module
    `running`. The core then [activates](#activation) it and links its agent
-   programs. [Tasks](#supervised-tasks-startup) declares routes before
-   launch and answers 503 until its own recovery completes.
+   programs. The core declares [Tasks](#supervised-tasks-startup) and
+   [Assessments](#the-assessments-module) routes before launch. These
+   routes answer 503 until ready.
 3. The core calls `GET /health` every 5 seconds. Three failures in a row
    restart the module.
 
@@ -344,8 +345,9 @@ see [Letters to a module address](#letters-to-a-module-address).
 
 ### Activation
 
-When a module becomes `running`, the core registers its commands and groups in
-the command registry and adds its routes to the gateway. The commands then
+For a module without a pre-launch declaration, the core registers its
+commands and groups and adds its routes to the gateway when it becomes
+`running`. The commands then
 appear in `/api/openapi.json` and `/api/help.json`. The same activation
 makes the module's service declarations available to core callers. Activation
 is refused when the manifest has:
@@ -363,6 +365,44 @@ it is not restarted. Install does not run these checks, so
 `tariboy plugin install` can report success while the module then ends in this
 state. A new version replaces the active one only when the new manifest is
 accepted; when it is refused, the module stops serving.
+
+## The Assessments module
+
+`tariboy-module-assessments` stores assessments and computes metrics.
+Before the first start, the operator prepares an empty data directory.
+There is no import, conversion or automatic reset. The module opens
+[`assessments.db`](/architecture/state-model#assessments) under its
+own workdir lock. A daemon restart, `tariboy plugin restart assessments`
+or disabling and re-enabling the module reopens the same database.
+
+The host declares an installed, enabled provider before agent reattachment.
+On each launch it checks the active installation, manifest and executable
+against [the compiled declaration](/development#the-assessments-module)
+and the sibling beside `tariboyd` before issuing a token. Tasks and
+Assessments have separate processes, tokens, locks and request drains.
+Restarting one leaves the other running.
+
+| Operator command | HTTP route |
+| --- | --- |
+| `assessment.ls` | `GET /api/assessments` |
+| `assessment.show` | `GET /api/assessments/{id}` |
+| `metrics.task` | `GET /api/metrics/tasks/{key}` |
+| `metrics.server` | `GET /api/metrics` |
+
+A missing executable on a fresh installation, removal, disable or
+`--modules=off` leaves all four routes absent (404). An enabled provider
+keeps its routes while starting, down or missing its executable and returns
+`503 module_unavailable`. The [agent tools](/plugins/built-in/assessments)
+also return 503 for reads and authorized writes when no provider is active.
+
+The module requests only `iterations.images`, `ai.usage` and
+`modules.call:tasks` for its [reads](#module-reads). It starts independently
+of Tasks. Without Tasks, agents can still assess an iteration and everyone
+can read assessment history. Only a typed `503 module_unavailable` from the
+Tasks service lets a [server report](/architecture/metrics#report-snapshots)
+return usage with empty task aggregates. A write with a task key and a
+single-task report both require Tasks. The core's Usage commands and Tasks
+work independently of Assessments.
 
 ## The Tasks module
 
@@ -411,7 +451,7 @@ off and while the daemon is down. Every task command is `cli_hidden` and is
 left out of the CLI help and `--help-json`: `tariboy tasks …` runs the `ttasks`
 client in operator mode, which builds its commands from the same code.
 
-The core uses four Tasks service routes with typed contracts.
+Tasks serves four typed routes for the core and the Assessments module.
 
 | Service | Caller and purpose |
 | --- | --- |
@@ -552,8 +592,8 @@ absolute data and workflow image paths to the child. Tasks creates its
 private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
-The core serves its module API on a private Unix socket for Tasks even
-with a custom Unix or TCP-only operator listener. The child uses one
+The core serves its module API on a private Unix socket for Tasks and
+Assessments even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -793,6 +833,10 @@ socket](/docs/architecture#system-context-and-trust-boundaries). Routes the
 core serves itself win. Otherwise, when the path is an agent route of an
 active module, the core checks the route's capability against the agent's
 plugin list and proxies the request with the agent identity headers.
+The host allows every agent to call `GET /tools/assessment/ls` and
+`GET /tools/assessment/show/{id}` on the verified Assessments module. A
+manifest cannot grant this exception. `POST /tools/assessment/add` requires
+`assessments`.
 
 ### Timeouts and errors
 
@@ -800,7 +844,7 @@ plugin list and proxies the request with the agent identity headers.
 | --- | --- |
 | Operator command | The whole answer within 30 seconds |
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
-| Agent route | Response headers within 30 seconds, then the body streams without a limit. The [supervised Tasks module](#supervised-tasks-startup) bounds the whole tool call at 30 seconds |
+| Agent route | Response headers within 30 seconds, then the body streams without a limit. For Tasks and Assessments the gateway bounds the whole tool call at 30 seconds |
 
 The plugin host assigns seven exceptions when declaring Tasks and
 on each verified launch. Each registration gets its own
@@ -819,22 +863,20 @@ timeouts. Disconnecting from a waiting build ends the wait while the
 
 | Condition | Answer |
 | --- | --- |
-| The module is active, but its process is not running: it crashed, failed its health checks, or is being restarted by `plugin restart`, a version switch or a daemon restart, or the declared Tasks provider is still starting | `503 module_unavailable`, `module <name> is unavailable` |
+| A declared module is starting, restarting, unhealthy or down after a crash | `503 module_unavailable`, `module <name> is unavailable` |
 | The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
 | The module is inactive because it was disabled, removed, stopped or refused, has yet to be declared, or is an installed module held off by `--modules=off` | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
-| The agent lacks the route's capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
+| The agent lacks a required capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
-and their path prefixes, `scripts` → `/tools/script/`,
-`tasks` → `/tools/tasks/` and `goal` → `/tools/goal/`; the capability `goal`
-is provided by the module `tasks`. A request under such a
-prefix that no route of an active module matches answers
-`404 plugin_disabled` when the agent lacks the capability. Otherwise, while
-the module that declares the capability is active, it is an unknown route of
-the tools socket, `404 not_found`, `unknown agent route <METHOD> <path>`; while
-no such module is active it is `503 module_unavailable`: `capability scripts
-is provided by module scripts, which is not installed or not running`. An
-agent route of an external module that is not active is an unknown route.
+and their path prefixes, `assessments` → `/tools/assessment/`,
+`scripts` → `/tools/script/`, `tasks` → `/tools/tasks/` and
+`goal` → `/tools/goal/`. Tasks provides `goal`. When no active route
+matches a request under one of these prefixes, the gateway checks the
+required capability first. The two assessment reads need no grant. A missing
+required grant gives `404 plugin_disabled`. An authorized request gets
+`404 not_found` if a provider is active or `503 module_unavailable` if none
+is active. An inactive external module's agent route is an unknown route.
 
 ### Service routes
 
@@ -1178,8 +1220,8 @@ labels.
 
 These three POST routes require a live token issued by the host for a
 trusted bundled module and the exact permission in the table. The core
-rechecks the token after reading the body. Assessments and metrics still
-run in the daemon and use the core's own reader and gateway.
+rechecks the token after reading the body. Assessments uses all three
+through the private socket. It holds no local SQL connection during a call.
 
 - `(*modkit.Client).CallService` sends the provider's JSON object directly
   to `modules/{module}/services/{service}` and unwraps one result envelope.
@@ -1813,9 +1855,10 @@ An empty object is valid. The core rejects the provider's entire result if
 the object is missing or null, a category name is empty, or a count is null
 or negative.
 
-The core records counts as `module:<provider>:<category>`. Only the bundled
-`tasks` module keeps the two names `tasks` and `task_idempotency` without
-a prefix. See [Nightly backup and data retention](/docs/architecture/state-model#nightly-backup-and-data-retention)
+The core records counts as `module:<provider>:<category>`. The bundled modules
+keep three counts without a prefix. Tasks reports `tasks` and
+`task_idempotency`, and Assessments reports `assessments`. See
+[Nightly backup and data retention](/architecture/state-model#nightly-backup-and-data-retention)
 for the deletion rules and run result.
 
 ## Legacy table handover
@@ -1972,8 +2015,8 @@ The enabled state is stored in the database and survives a daemon restart. The
 start with modules on rewrites the marker to match the database.
 
 Stopping a module normally allows up to 15 seconds for the hook and
-process shutdown. Tasks first drains accepted tool requests as described
-[above](#supervised-tasks-startup).
+process shutdown. Tasks and Assessments each drain their own accepted tool
+requests before stopping.
 
 Removing a core module writes a tombstone in `plugin_tombstones`, so the next
 daemon start does not install it again, and an operator install of that name
@@ -1984,6 +2027,13 @@ keep a module's data: `plugin rm` deletes it.
 `plugin disable` keeps the module's AI limits in the core, and the AI proxy
 goes on refusing the requests under them; nothing updates them while the
 module is off, and nobody reacts to the refusals. `plugin rm` drops them.
+
+**Removing Assessments deletes its private database.** Use
+`tariboy plugin disable assessments` to preserve history. While the
+supervisor is active, removal requires `--force`. The host still checks
+the installation, waits for accepted calls and process exit, and requires
+a free SDK lock. If removal is interrupted, fix the reported problem and
+repeat the removal. Re-enabling after removal starts with empty history.
 
 **Removing Tasks deletes its private database.** Use
 `tariboy plugin disable tasks` to preserve tasks, Goal choices, queue
@@ -2022,15 +2072,17 @@ At each start, unless modules are off, the daemon:
    of the real file after symlinks are resolved, so a daemon started through
    the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
    plugin when `tariboy-plugin-telegram` is there, and every regular,
-   executable file named `tariboy-module-*`. For each file it runs
+   executable file named `tariboy-module-*` except the separately selected
+   Tasks and Assessments executables. For each ordinary module it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the provider keys removed from the environment, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
 3. starts every enabled plugin and module that is installed and not running
    yet.
 
-Tasks is selected separately before agent reattachment and follows
-[verified startup](#supervised-tasks-startup). A bundled
+The host selects [Tasks](#supervised-tasks-startup) and
+[Assessments](#the-assessments-module) before agent reattachment and
+excludes both names from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
 `plugin.json`, executable and agent programs, byte for byte, as the files
 beside the daemon. A new version, after an update, is installed and started
@@ -2038,18 +2090,19 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks refuses to launch if the installed files differ from their
-siblings. A name with a tombstone is skipped. A disabled record stays disabled across
-daemon starts, the Telegram plugin included: the new files are installed, and
-nothing starts. A core module whose capability an operator-installed plugin
+starts. Tasks and Assessments each refuse to launch if their installed
+files differ from their siblings. A name with a tombstone is skipped. A disabled
+record stays disabled across daemon starts, including Telegram. The new
+files are installed but nothing starts. A core module whose capability an operator-installed plugin
 already declares is skipped with `capability_conflict` in the daemon log. A
 core module that requires another core module is installed once that one is.
 
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks stays unavailable
-on a mismatch. Use a fresh, isolated installation for a rebuilt Tasks pair.
+start, and the old build normally keeps running. Tasks and Assessments each stay
+unavailable on a mismatch. Test a rebuild of either in a fresh, isolated
+installation.
 To run a new Scripts build on an isolated development daemon (never on the
 live one):
 
@@ -2105,8 +2158,9 @@ error; the flag wins over the variable. With modules off:
 - installed versions and enabled states do not change. `plugin enable` and
   `plugin install` record their change but start nothing;
 - the gateway and module API are mounted with no active module. Tasks,
-  workflow and Scripts operator routes return 404. Authorized module tools
-  return 503. Agents run ordinary iterations with mail and no Goal provider.
+  workflow, Scripts, assessment and metrics operator routes return 404.
+  Authorized module tools return 503. Agents run ordinary iterations with
+  mail and no Goal provider.
   Existing pool holds, registered addresses and AI limits remain in the core.
 - the event log is still written, and a module reads what it missed at its next
   start;
@@ -2117,7 +2171,8 @@ error; the flag wins over the variable. With modules off:
 
 The CLI reads module commands from installed manifests even when the
 daemon is down. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
-discovery. Static Tasks and workflow help stays available. `tariboy tasks …`
+discovery. Static help for Tasks, workflows, assessments and metrics
+stays available. `tariboy tasks …`
 uses the same client as `ttasks` in operator mode.
 
 For a fresh core-only installation, build into an empty directory with
@@ -2204,8 +2259,9 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
 - The Tasks UI shares the Desktop bundle and requires a running Tasks
   provider. Task metrics and task-bearing assessment writes need its
   [service routes](#service-routes). Server metrics can return core results
-  alone. Usage can show keys without titles. Assessments, metrics, Stores,
-  Compose and onboarding remain core features. Telegram uses protocol 1.
+  alone if Tasks is unavailable. The Metrics UI requires Assessments.
+  Usage can show keys without titles. Stores, Compose and onboarding
+  remain core features. Telegram uses protocol 1.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the

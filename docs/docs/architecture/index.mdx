@@ -18,7 +18,9 @@ sidebar:
 - the **core SQLite store** — `tariboyd.db` holds agent configuration,
   iterations, mail, AI accounting, module registrations and references.
   Each module owns its own data. [Tasks](/docs/architecture/modules#the-tasks-module)
-  keeps queues, task trees, Goal and workflow state in `tasks.db`;
+  keeps queues, task trees, Goal and workflow state in `tasks.db`.
+  [Assessments](/architecture/modules#the-assessments-module) stores
+  assessment history in `assessments.db`.
 - the **plugin supervisor** — spawns, health-checks, and restarts plugins and
   modules;
 - the **module gateway, module API and event log** — they route operator and
@@ -70,7 +72,7 @@ flowchart LR
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
-| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks. The module token lasts for one start and grants only the manifest's permissions. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks and Assessments. The module token lasts for one start and grants only the manifest's permissions. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -91,7 +93,7 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
 | Image store and builder | Built plugin/prompt artifacts addressed by ref id, source provenance, runnable import/export, and Store path resolution | Harness/model/runtime policy or editable source snapshots |
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
-| Assessments | Immutable assessments of iterations and tasks with their image and workflow snapshots. Agents write them through `POST /tools/assessment/add` (capability `assessments`). Operators read them through `assessment.ls` and `assessment.show` | Updates, deletes, or a write through the operator API |
+| Assessments module | `assessments.db`, immutable assessments of iterations and tasks, image and workflow snapshots, and on-demand metrics | Task state, AI accounting or writes through the operator API |
 | Tasks module | `tasks.db`, Goal, queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or core agent configuration |
 | Workflow supervisor and recorders | Scheduling checks, watches and queue sources, supervising their process groups, recording exits and recovering unfinished runs | Applying verdicts to task and queue state |
 | Plugin host | Plugin and module process lifecycle, plugin tokens, bundled discovery, leftover-process eviction, module agent program links, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
@@ -133,7 +135,8 @@ and removes its partial file and unique directory after any failed upload.
 The data directory also holds each agent's working/configuration files and
 iteration evidence. The core database holds agents, iterations and mail.
 Tasks stores task records, idempotency keys and notification outboxes in
-`<base-dir>/plugins/tasks/workdir/tasks.db`. The
+`<base-dir>/plugins/tasks/workdir/tasks.db`. Assessments stores its records in
+`<base-dir>/plugins/assessments/workdir/assessments.db`. The
 global agent shell script is the deliberate filesystem-backed exception:
 `<base-dir>/global-agent-shell.sh`; an agent may additionally have
 `<base-dir>/agents/<name>/agent-shell.sh`. Both are owner-only files, written
@@ -166,7 +169,7 @@ sequenceDiagram
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then serve the private module API
-  D->>D: select and declare enabled Tasks before link and registration cleanup
+  D->>D: declare enabled Tasks and Assessments before link and registration cleanup
   D->>M: refresh shims and reconcile live iterations
   D->>P: start enabled plugins and modules unless modules are off
   D->>D: refresh stale prices without blocking clients; run background workers
@@ -206,8 +209,8 @@ a resource always stops before the resources it uses. The order is:
 All listeners bind before the daemon reports itself started, so a busy HTTP
 port fails startup synchronously. A later API listener failure follows the
 same shutdown order. During a controlled stop the private module API remains
-available until the manager has closed the agents' tools sockets and Tasks
-has stopped.
+available until the manager has closed the agents' tools sockets and the
+modules have stopped.
 
 An embedder or an in-process test can pass `Options.Ready`. Before serving
 the AI proxy and calling `Ready`, the daemon waits for the primary API to
@@ -469,7 +472,8 @@ usage error and exit status 2.
 - `--auth-token-file` — required for non-loopback TCP.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
-- `--modules=off` — skip plugin and module discovery and startup, including Tasks.
+- `--modules=off` — skip plugin and module discovery and startup,
+  including Tasks, Scripts and Assessments.
   `TARIBOY_MODULES=off` does the same; the flag wins. See
   [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.
@@ -478,10 +482,11 @@ usage error and exit status 2.
 
 Every operator command of the core is one `registry.Command` in
 `internal/commands`. A module's commands come from its manifest and are
-registered through the gateway. The host declares an installed, enabled
-[Tasks module](/docs/architecture/modules#the-tasks-module) before agent
-reattachment. The CLI parser, the daemon HTTP router,
-`--help-json` and `/api/openapi.json` are all derived from the registry.
+registered through the gateway. The host declares
+[Tasks](/architecture/modules#the-tasks-module) and
+[Assessments](/architecture/modules#the-assessments-module) before
+agent reattachment when installed and enabled. The CLI parser, the daemon
+HTTP router, `--help-json` and `/api/openapi.json` all use the registry.
 [Service routes](/docs/architecture/modules#service-routes) use the
 module socket and have a separate contract.
 
@@ -502,9 +507,10 @@ module socket and have a separate contract.
   HTTP answer for both the operator API and the per-agent capability socket:
   `api.UserError` and errors implementing `PublicError()`, including Tasks
   domain errors and typed service errors, carry their own status, code,
-  message and details. Mail, assessments and metrics also carry their own
-  status and code. Parameter errors are `400` and not-found sentinels are
-  `404`. The gateway passes through a module command's status and code.
+  message and details. Mail errors also carry their own status and code.
+  Parameter errors are `400` and not-found sentinels are `404`. The gateway
+  passes through module errors, including assessment and metrics errors,
+  with their status, code, message and details.
   Any other error is `500 internal` with a fixed text, and its detail goes only
   to the daemon log. Both servers decode JSON bodies with the same size limit
   and a fixed `bad_json` text.
@@ -551,7 +557,8 @@ module socket and have a separate contract.
   descriptions and enums of the `internal/modules/tasks/tasks` types come from
   `jsonschema:"description=..."` tags and `JSONSchemaExtend` methods. These
   methods use the `apischema.Schema` alias to preserve the generator's method
-  signature. No command has a hand-written `ResultSchema`.
+  signature. `internal/modules/assessments` also uses `modkit.WithResult`
+  for its four commands. No command has a hand-written `ResultSchema`.
 - **The spec is a checked contract.** These tests in `internal/commands` keep
   `/api/openapi.json` and the code together:
   - `TestHTTPCommandsDeclareResultSchema` fails for an HTTP command whose
@@ -574,8 +581,8 @@ module socket and have a separate contract.
     result is a component reference or has properties, and validates the
     response against the served spec with
     `github.com/santhosh-tekuri/jsonschema/v6`. A new typed operation needs a
-    call in its table or in its domain's `typedCallSets` entry, or the test
-    fails. The check finds a result that differs
+    call in its table, its domain's `typedCallSets` entry or, for modules,
+    `typedModuleCallSets`. The check finds a result that differs
     from its declared type: an extra field, a missing required field, a wrong
     type, or `null` where the schema does not allow it. Error responses are
     validated against the `default` error envelope.
