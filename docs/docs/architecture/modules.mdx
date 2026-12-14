@@ -171,7 +171,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -269,7 +269,7 @@ Besides validation, every install, operator or bundled, checks:
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | An install requests `audit.redelivery` or `agents.references` outside the host's verified Tasks launch path | `403 permission_denied` at the permission check |
 | An install requests `iterations.images`, `images.latest` or `modules.call:<module>` without a trusted bundled identity | `403 permission_denied` |
-| An install requests `images.portable` without a trusted bundled identity named `stores` | `403 permission_denied` |
+| An install requests `images.portable` or `stores.callbacks` without a trusted bundled identity named `stores` | `403 permission_denied` |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
@@ -913,8 +913,9 @@ on the owning side of the boundary.
 
 ## Module API
 
-The core serves the module API under `/api/module/v1/`. The three
-[runnable image transfers](#runnable-image-transfers) require the private
+The core serves the module API under `/api/module/v1/`. The
+[runnable image transfers](#runnable-image-transfers) and
+[Stores callbacks](#stores-build-and-removal-callbacks) require the private
 Unix socket. Other routes also accept calls on the daemon's operator
 listeners. A request carries the module token as `Authorization: Bearer
 <token>` or `X-Plugin-Token: <token>`. Answers use the operator API envelope
@@ -963,6 +964,9 @@ the process ends.
 | `POST images/export` | `images.portable` | JSON `{ref}` | [Binary frame](#runnable-image-transfers) |
 | `POST images/validate` | `images.portable` | Binary frame | `{valid: true}` |
 | `POST images/apply` | `images.portable` | Binary frame with `target` | `{ref, digest, reused}` |
+| `POST images/agent-build` | `stores.callbacks` | `{agent, name, tag, path}` | `{name, tag, tags, digest, layers}` |
+| `POST images/auto-build` | `stores.callbacks` | `{selector}` | `{completed: true}` |
+| `POST stores/removed` | `stores.callbacks` | `{name, source}` | `{completed: true}` |
 | `POST ai/usage/by-iteration` | `ai.usage` | `{since, until}` or `{task_keys}`, optional `include_fallback_versions` | `{rows}` and, when requested, `fallback_versions` |
 | `POST iterations/focus` | `iteration.focus` | `{agent, iteration, key, labels: {task_id, epic_id}, clear: {key, labels}}` | `{leases, set: {key, labels}}` |
 | `POST stores/workflow-source` | `stores.workflows.read` | `{selector}` | `{id, path}`, then the response stays open |
@@ -1349,8 +1353,11 @@ order in the `plugins` array of names. Use `[]` for an image with no plugins.
 request and 30 seconds to write a binary export. After a complete upload
 it clears the socket deadlines during validation and the wait for the
 target lock, then allows four seconds for the JSON reply. The SDK sets a
-separate 30-second deadline for the whole call, including the export
+separate 30-second deadline for the HTTP exchange, including the export
 stream through EOF or close. Earlier caller cancellation still applies.
+For uploads, the SDK waits for any local `Read` in progress before
+returning the reader to the caller. A blocked read can outlast the
+deadline. Use a staged file or a reader you can cancel independently.
 
 The core rechecks the token after upload. Disconnect, token revocation
 and shutdown cancel the request. The provider checks cancellation again
@@ -1368,6 +1375,77 @@ The SDK makes one attempt and follows no redirects. A lost, truncated
 or malformed reply after sending apply leaves the outcome unknown
 (`modkit.ErrImageInstallUnknown`). Check the target before deciding
 whether to try again.
+
+### Stores build and removal callbacks
+
+Only the trusted bundled module named `stores` with `stores.callbacks`
+can call these three POSTs on the private Unix socket. The core checks
+the identity and permission before and after reading the body. A wrong
+module or missing grant gives `403 forbidden`. Operator listeners return
+`404 not_found`. No shipped module has this permission. The Store catalog,
+automatic build scheduler and `POST /tools/image/build` still run in
+`tariboyd`.
+
+Send one UTF-8 JSON object with `Content-Type: application/json`, no
+compression and no query parameters. All fields in these three
+[requests](#routes) are required strings. The body limit is 1 MiB
+(`413 too_large`). Malformed JSON gives `400 bad_json`. Missing, null,
+duplicate or unexpected fields give `400 bad_request`.
+
+The three methods on `*modkit.Client` wait for HTTP 200 with `ok: true`
+and a complete `result`.
+
+- **`BuildAgentImage`** calls `POST images/agent-build`. Send the calling
+  agent's name in `agent` and the target image name in `name`. The agent
+  name must match `^[a-z0-9][a-z0-9_-]*$`. Under the image name lock the core
+  checks that the agent exists (`404 agent_not_found`) and still has
+  `image-creator` (`404 plugin_disabled`). The synchronous tool builder
+  resolves relative `path` values from `agents/<agent>/workdir` regardless
+  of the agent's configured CWD. It accepts absolute paths, resolves
+  `extends` and checks plugins. A blank name or path gives `400 missing_args`.
+  Invalid image refs give `400 build_failed` with the builder's diagnostic.
+  Send `"tag":""` to publish `latest` and, when present, `image_version`.
+  A nonempty tag publishes only that tag. The result gives the requested
+  `name`, a nonempty array of published `tags`, the first entry as `tag`,
+  a nonempty `digest` and a nonnegative integer `layers`, including zero.
+  The build creates no entry in the operator's operation history.
+- **`BuildAutoImage`** calls `POST images/auto-build` with just a
+  `selector` in the form `STORE/NAME`.
+  Both names must match `^[a-z0-9._-]+$` excluding `.` and `..`. Release
+  the catalog lock before calling so the builder can acquire it for source
+  preparation. The core runs one [automatic build](/images#automatic-refresh-and-build)
+  through `image.build` with `initiator: auto` and `wait: true`. It returns
+  `{"completed":true}` only after success. A failure returns the build
+  error, for example `409 store_not_git`. Disconnecting ends the wait.
+  Once the operation starts, the daemon runs it independently of the caller.
+- **`StoreRemoved`** calls `POST stores/removed` after a successful deletion.
+  Send the valid Store `name` and nonblank `source` exactly as registered.
+  The callback never deletes a Store. The core records
+  `onboarding.default_store` as `removed`
+  when the name is `tariboy` or the source matches the configured or built-in
+  default, even under an alias. This prevents registration on restart. Both a
+  successful update and an unrelated Store give `{"completed":true}`.
+  The current `store.remove` command reads and deletes the registration
+  under one catalog lock and passes the deleted row directly to the same
+  onboarding service. A failed deletion leaves the marker alone. A failed
+  marker write returns `500 internal` after deletion.
+
+The server allows four seconds to read the body and four seconds to
+write the reply. It clears the socket deadlines during the call. Both
+builds use the caller's context without a fixed SDK timeout. `StoreRemoved`
+allows 30 seconds or the caller's earlier deadline. Disconnection or
+token revocation cancels the request. A missing provider or shutdown
+gives `503 unavailable`, except that an accepted agent tool can drain
+during shutdown under its original token. Cancellation cannot undo
+a committed write.
+
+The SDK makes one attempt and follows no redirects. It accepts up to
+64 MiB for success and 64 KiB for errors. A complete HTTP 4xx or 5xx
+error envelope preserves the status, code, message and optional details
+in `*modproto.ServiceError`. A lost or invalid reply or cancellation
+after dispatch leaves the outcome unknown (`modkit.ErrStoreCallbackUnknown`).
+Check the image, operation history or onboarding state before taking
+further action. Never replay an unconfirmed request automatically.
 
 ### Agent references
 
@@ -1750,6 +1828,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `images.portable` | Exporting, validating and installing [runnable images](#runnable-image-transfers) on the private socket. Trusted Stores only |
 | `modules.call:<module>` | Calling explicitly shared services of the named module. Trusted bundled modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
+| `stores.callbacks` | Requesting [agent and automatic builds or reporting a removed Store](#stores-build-and-removal-callbacks) on the private socket. Trusted Stores only |
 | `stores.workflows.read` | Opening and confirming [Store workflow sources](#store-workflow-sources). Bundled modules only |
 | `operations.write` | Opening, logging and finishing [workflow build operations](#workflow-build-operations) for the current token lifetime. Bundled modules only |
 
@@ -2385,7 +2464,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`, `agents.references`,
   `mail.send_as`, `mail.read`, `audit.redelivery`,
   `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`,
-  `iteration.focus`, `operations.write` or
+  `iteration.focus`, `operations.write`, `stores.callbacks` or
   `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or
