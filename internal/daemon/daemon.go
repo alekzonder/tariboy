@@ -152,7 +152,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	pl := buildPlugins(proc, c)
 	mg := buildManager(ctx, o, proc, c, tk, px, pl)
-	// The callback API must outlive Tasks and use its own listener regardless
+	// The callback API must outlive the modules and use its own listener regardless
 	// of the operator address. Each listener can report one failure.
 	failures := make(chan error, 3)
 	callbacks := pl.modules.api.PrivateHandler()
@@ -188,6 +188,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 	if err := prepareAssessments(ctx, proc, pl.host, coreSocket); err != nil {
 		return fmt.Errorf("prepare Assessments provider: %w", err)
+	}
+	if err := prepareStores(ctx, proc, pl.host, coreSocket, mg.cctx.Onboarding); err != nil {
+		return fmt.Errorf("prepare Stores provider: %w", err)
 	}
 	registrations := tk.launch.Attempted
 	if !enabled {

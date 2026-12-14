@@ -23,6 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 )
 
 func storeCallbackClient(t *testing.T, loseReply bool) (*image.Store, *managerParts, *modkit.Client) {
@@ -229,7 +230,9 @@ func registerAutoSource(t *testing.T, mg *managerParts) {
 	}
 	// The automatic path must export HEAD and ignore the worktree.
 	callbackImageSource(t, source, "image_version: 2.0.0\n")
-	if _, err := mg.catalog.Add(t.Context(), "team", dir, ""); err != nil {
+	f := storefixture.New(t, mg.cctx.BaseDir, nil)
+	mg.cctx.StoreSources = f.Provider
+	if _, err := f.Catalog.Add(t.Context(), "team", dir, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -268,7 +271,9 @@ func TestStoreCallbackAutoBuildFailure(t *testing.T) {
 	_, mg, client := storeCallbackClient(t, false)
 	dir := t.TempDir()
 	callbackImageSource(t, filepath.Join(dir, "images", "demo"), "")
-	if _, err := mg.catalog.Add(t.Context(), "plain", dir, ""); err != nil {
+	f := storefixture.New(t, mg.cctx.BaseDir, nil)
+	mg.cctx.StoreSources = f.Provider
+	if _, err := f.Catalog.Add(t.Context(), "plain", dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	err := client.BuildAutoImage(t.Context(), "plain/demo")
@@ -323,16 +328,17 @@ func TestStoreCallbackStoreRemoved(t *testing.T) {
 	ctx := t.Context()
 	source := t.TempDir()
 	mg.cctx.Onboarding.Source = source
-	if _, err := mg.catalog.Add(ctx, "alias", source, ""); err != nil {
+	catalog := storefixture.New(t, mg.cctx.BaseDir, nil).Catalog
+	if _, err := catalog.Add(ctx, "alias", source, ""); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := mg.catalog.Remove(ctx, "alias")
+	removed, err := catalog.Remove(ctx, "alias")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A replacement registration with this name belongs to a later add.
 	replacement := t.TempDir()
-	if _, err := mg.catalog.Add(ctx, "alias", replacement, ""); err != nil {
+	if _, err := catalog.Add(ctx, "alias", replacement, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.StoreRemoved(ctx, modproto.StoreRemovedRequest{Name: "other", Source: t.TempDir()}); err != nil {
@@ -347,7 +353,7 @@ func TestStoreCallbackStoreRemoved(t *testing.T) {
 	if got, _, err := mg.cctx.Store.ConfigGet(onboarding.ConfigKey); err != nil || got != onboarding.StateRemoved {
 		t.Fatalf("alias removal: %q, %v", got, err)
 	}
-	if list, err := mg.catalog.Registrations(ctx); err != nil || len(list) != 1 || list[0].Source != replacement {
+	if list, err := catalog.Registrations(ctx); err != nil || len(list) != 1 || list[0].Source != replacement {
 		t.Fatalf("replacement registration = %+v, %v", list, err)
 	}
 }

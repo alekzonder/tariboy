@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	storedb "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/storeproto"
@@ -43,7 +44,13 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	images := &image.Store{Dir: filepath.Join(base, "images")}
-	f := &fixture{db: db, source: source, catalog: stores.New(db.DB, base, images)}
+	workdir := t.TempDir()
+	catalogDB, err := catalogdb.OpenDB(workdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { catalogDB.Close() })
+	f := &fixture{db: db, source: source, catalog: stores.New(catalogDB, workdir, images)}
 	f.svc = &Service{
 		DB: db, Catalog: f.catalog, Images: images, Source: source,
 		Build: func(_ context.Context, selector string) error {

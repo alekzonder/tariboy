@@ -23,7 +23,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # Compile the current source without modifying workspace artifacts. The
 # bundled modules sit beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-shim tariboy-plugin-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 
@@ -38,6 +38,7 @@ ln -s "$(command -v python3)" "$RUNTIME/prerequisites/python3"
 HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 PATH="$RUNTIME/prerequisites:/usr/bin:/bin" "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level error &
 DPID=$!
 wait_for_tasks "$BIN/tariboy" "$SOCK"
+wait_for_stores "$BIN/tariboy" "$SOCK"
 TASKS_CLIENT="$BASE/plugins/tasks/$(ttasks --version)/tariboy-tasks"
 for _ in $(seq 1 200); do
   [ "$(readlink "$RUNTIME/bin/ttasks" 2>/dev/null)" = "$TASKS_CLIENT" ] && break
