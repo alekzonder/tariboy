@@ -88,7 +88,11 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		StartedAt: time.Now(),
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
-	reg := commands.BuildRegistry()
+	reg := commands.BuildRegistryWithTransfers(commands.RegistryHandlers{
+		Push:  registryPush,
+		Pull:  registryPull,
+		Login: registryLogin,
+	})
 	// Keep workflow, assessment and metrics help and CLI behavior available before first install.
 	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	if err := registerTasksModule(reg); err != nil {
