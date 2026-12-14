@@ -398,6 +398,9 @@ func TestEveryRouteHasPermission(t *testing.T) {
 		"POST modules/{module}/services/{service}": "modules.call:{module}",
 		"POST iterations/images":                   "iterations.images",
 		"POST images/latest":                       "images.latest",
+		"POST images/export":                       "images.portable",
+		"POST images/validate":                     "images.portable",
+		"POST images/apply":                        "images.portable",
 		"POST ai/usage/by-iteration":               "ai.usage",
 		"POST iterations/focus":                    modproto.PermIterationFocus,
 		"POST runtime/environment":                 "runtime.environment",
@@ -425,5 +428,43 @@ func TestEveryRouteHasPermission(t *testing.T) {
 		if (rt.permission == "" && !noPermissionOK) || rt.handler == nil || rt.result == nil {
 			t.Errorf("route %s %s is incomplete", rt.method, rt.path)
 		}
+	}
+}
+
+func TestModuleOpenAPIImageTransfer(t *testing.T) {
+	t.Parallel()
+	paths := OpenAPI()["paths"].(map[string]any)
+	for _, action := range []string{"export", "validate", "apply"} {
+		path, ok := paths[modproto.APIPrefix+"images/"+action].(map[string]any)
+		if !ok {
+			t.Errorf("missing images/%s", action)
+			continue
+		}
+		post := path["post"].(map[string]any)
+		if len(path) != 1 || post["x-permission"] != "images.portable" {
+			t.Errorf("bad images/%s operation: %v", action, post)
+		}
+		check := func(body any, binary bool) {
+			t.Helper()
+			media := "application/json"
+			if binary {
+				media = "application/octet-stream"
+			}
+			content := body.(map[string]any)["content"].(map[string]any)
+			entry, ok := content[media].(map[string]any)
+			if !ok || len(content) != 1 {
+				t.Fatalf("images/%s: expected only %s, got %v", action, media, content)
+			}
+			if binary {
+				schema := entry["schema"].(map[string]any)
+				if schema["type"] != "string" || schema["format"] != "binary" {
+					t.Errorf("images/%s: unexpected schema %v", action, schema)
+				}
+			}
+		}
+		check(post["requestBody"], action != "export")
+		responses := post["responses"].(map[string]any)
+		check(responses["200"], action == "export")
+		check(responses["default"], false)
 	}
 }

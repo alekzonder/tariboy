@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/operations"
@@ -85,6 +86,8 @@ type Config struct {
 	Reader *sql.DB
 	// LatestImages reads published tags directly from the core image store.
 	LatestImages LatestImageReader
+	// ImageArtifacts transfers runnable images exclusively on the callback socket.
+	ImageArtifacts imageportable.Artifacts
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
@@ -201,6 +204,15 @@ var routes = []route{
 	{method: http.MethodPost, path: "images/latest", permission: modproto.PermImagesLatest, trustedRead: true,
 		summary: "Read latest tag statuses and versions for 1 to 512 distinct image names in request order", operation: "images.latest",
 		handler: (*API).postLatestImages, request: modproto.LatestImagesRequest{}, result: modproto.LatestImagesResponse{}},
+	{method: http.MethodPost, path: "images/export", permission: modproto.PermImagesPortable,
+		summary: "Export a runnable image with its metadata on the private socket", operation: "images.export",
+		handler: (*API).postImageExport, request: modproto.ImageExportRequest{}, result: imageTransferFrame{}},
+	{method: http.MethodPost, path: "images/validate", permission: modproto.PermImagesPortable,
+		summary: "Validate a runnable image on the private socket", operation: "images.validate",
+		handler: (*API).postImageValidate, request: imageTransferFrame{}, result: modproto.ImageValidationResult{}},
+	{method: http.MethodPost, path: "images/apply", permission: modproto.PermImagesPortable,
+		summary: "Install a runnable image at its requested target on the private socket", operation: "images.apply",
+		handler: (*API).postImageApply, request: imageTransferFrame{}, result: modproto.ImageInstallResult{}},
 	{method: http.MethodPost, path: "ai/usage/by-iteration", permission: modproto.PermAIUsage, trustedRead: true,
 		summary: "Read AI usage by iteration for a period or task keys", operation: "ai.usage.by_iteration",
 		handler: (*API).postAIUsageByIteration, request: modproto.AIUsageByIterationRequest{}, result: modproto.AIUsageByIterationResponse{}},
@@ -298,6 +310,15 @@ var routes = []route{
 		handler: (*API).postHandoverDone, result: modproto.HandoverResponse{}},
 }
 
+type privateListenerKey struct{}
+
+// PrivateHandler marks only requests from the private callback listener.
+func (a *API) PrivateHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), privateListenerKey{}, true)))
+	})
+}
+
 // ServeHTTP routes a request below modproto.APIPrefix.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, pattern := a.mux.Handler(r); pattern == "" {
@@ -310,6 +331,9 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // guard authenticates the call and checks the route permission, then runs the
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
+	if rt.permission == modproto.PermImagesPortable {
+		return a.guardImageTransfer(rt)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if rt.trustedRead || boundedUpload(rt.permission) {
 			// Even an early refusal can drain part of the body in net/http.
