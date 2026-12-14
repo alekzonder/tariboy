@@ -5,11 +5,13 @@ import (
 	"github.com/alekzonder/tariboy/internal/registry"
 )
 
-// RegistryHandlers supplies the CLI implementation of the image registry commands.
+// RegistryHandlers supplies local CLI handlers for image transfers and Compose.
+// Omitted handlers reserve the commands for help only.
 type RegistryHandlers struct {
-	Push  registry.HandlerFunc
-	Pull  registry.HandlerFunc
-	Login registry.HandlerFunc
+	Push    registry.HandlerFunc
+	Pull    registry.HandlerFunc
+	Login   registry.HandlerFunc
+	Compose func(verb string) registry.HandlerFunc
 }
 
 func registryCLIOnly(*registry.Ctx, registry.Request) (any, error) {

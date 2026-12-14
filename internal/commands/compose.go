@@ -1,10 +1,8 @@
 package commands
 
 import (
-	"os"
-
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/compose"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/composecmd"
 	"github.com/alekzonder/tariboy/internal/registry"
 )
 
@@ -47,11 +45,11 @@ func composeMembers() []registry.Arg {
 // names the verb that reads it.
 func composeFlags() []registry.Arg {
 	return []registry.Arg{
-		{Name: "file", Flag: "file", Short: "f", Type: registry.String, Help: "compose file (default: " + compose.DefaultFile + ", else " + compose.LegacyFile + ", in the current directory)"},
+		{Name: "file", Flag: "file", Short: "f", Type: registry.String, Help: "compose file (default: " + composecmd.DefaultFile + ", else " + composecmd.LegacyFile + ", in the current directory)"},
 		{Name: "no_start", Flag: "no-start", Type: registry.Bool, Help: "up: do not start the daemon (also TARIBOY_NO_AUTOSTART)"},
 		{Name: "dry_run", Flag: "dry-run", Type: registry.Bool, Help: "up, unpack: print the plan by phase; build nothing and change nothing"},
 		{Name: "volumes", Flag: "volumes", Short: "v", Type: registry.Bool, Help: "down: also delete agent data and group shared dirs"},
-		{Name: "tail", Flag: "tail", Type: registry.Int, Default: compose.DefaultTail, Help: "logs: events per agent"},
+		{Name: "tail", Flag: "tail", Type: registry.Int, Default: composecmd.DefaultTail, Help: "logs: events per agent"},
 		{Name: "output", Flag: "output", Short: "o", Type: registry.String, Help: "pack: archive file to create (required)"},
 		{Name: "no_build", Flag: "no-build", Type: registry.Bool, Help: "pack: take the images and workflows already built"},
 		{Name: "archive", Flag: "archive", Type: registry.String, Help: "unpack: archive file; validate: check this compose archive instead of a file"},
@@ -60,53 +58,19 @@ func composeFlags() []registry.Arg {
 	}
 }
 
-func composeCommands() []registry.Command {
-	out := make([]registry.Command, 0, len(compose.Verbs))
-	for _, verb := range compose.Verbs {
+func composeCommands(local func(string) registry.HandlerFunc) []registry.Command {
+	out := make([]registry.Command, 0, len(composecmd.Verbs))
+	for _, verb := range composecmd.Verbs {
 		spec := composeVerbs[verb]
 		out = append(out, registry.Command{
 			Path: "compose." + verb, Summary: spec.summary,
 			Args:  append(append([]registry.Arg{}, spec.args...), composeFlags()...),
-			Local: composeLocal(verb),
+			Local: local(verb),
 		})
 	}
 	return out
 }
 
-func composeLocal(verb string) registry.HandlerFunc {
-	return func(c *registry.Ctx, p registry.Request) (any, error) {
-		opts := compose.Options{
-			Verb:    verb,
-			File:    p.String("file"),
-			Output:  p.String("output"),
-			Archive: p.String("archive"),
-			Yes:     p.Bool("yes"),
-			NoBuild: p.Bool("no_build"),
-			Daemon:  p.Bool("daemon"),
-			Volumes: p.Bool("volumes"),
-			NoStart: p.Bool("no_start"),
-			DryRun:  p.Bool("dry_run"),
-			Tail:    p.IntOr("tail", compose.DefaultTail),
-			Stdin:   os.Stdin,
-		}
-		for _, name := range []string{"member", "members", "prompt", "path"} {
-			opts.Args = append(opts.Args, positionals(p.Params, name)...)
-		}
-		if code := compose.Run(p.Ctx, client.New(c.Socket), opts, c.Out, c.ErrOut); code != 0 {
-			return nil, registry.ExitCode(code)
-		}
-		return nil, nil
-	}
-}
-
-// positionals reads a positional argument as it was given, without the comma
-// splitting of Params.Strings.
-func positionals(p registry.Params, name string) []string {
-	switch v := p[name].(type) {
-	case string:
-		return []string{v}
-	case []string:
-		return v
-	}
-	return nil
+func composeCLIOnly(*registry.Ctx, registry.Request) (any, error) {
+	return nil, api.UserError{Code: "cli_only", Msg: "compose commands run only in the tariboy CLI"}
 }

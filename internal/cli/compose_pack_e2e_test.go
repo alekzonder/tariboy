@@ -116,7 +116,8 @@ func isolateEnv(t *testing.T) {
 func runCompose(t *testing.T, sock string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := cli.Run(context.Background(), commands.BuildRegistry(), append([]string{"compose"}, args...),
+	reg := commands.BuildRegistryWithTransfers(commands.RegistryHandlers{Compose: compose.Local})
+	code := cli.Run(t.Context(), reg, append([]string{"compose"}, args...),
 		client.New(sock), &registry.Ctx{Socket: sock}, &out, &errOut)
 	return code, out.String(), errOut.String()
 }

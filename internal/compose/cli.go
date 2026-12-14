@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/composecmd"
 	"github.com/alekzonder/tariboy/internal/daemonctl"
+	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 // ensureDaemonUp is the auto-start seam (overridden in tests). It brings the
@@ -50,7 +52,7 @@ func loadComposeFile(path string) (File, string, error) {
 }
 
 // DefaultTail is how many events `compose logs` asks for per member.
-const DefaultTail = 200
+const DefaultTail = composecmd.DefaultTail
 
 // Options are the parsed arguments of one `tariboy compose VERB` call.
 type Options struct {
@@ -73,8 +75,47 @@ type Options struct {
 	Stdin io.Reader
 }
 
-// Verbs lists every compose verb in the order its usage names them.
-var Verbs = []string{"up", "down", "start", "stop", "restart", "kill", "exec", "ps", "status", "logs", "build", "rm", "validate", "pack", "unpack", "archive", "import"}
+// Verbs lists every compose verb in usage order.
+var Verbs = composecmd.Verbs
+
+// Local binds one Compose verb to the CLI's socket and streams.
+func Local(verb string) registry.HandlerFunc {
+	return func(c *registry.Ctx, p registry.Request) (any, error) {
+		opts := Options{
+			Verb:    verb,
+			File:    p.String("file"),
+			Output:  p.String("output"),
+			Archive: p.String("archive"),
+			Yes:     p.Bool("yes"),
+			NoBuild: p.Bool("no_build"),
+			Daemon:  p.Bool("daemon"),
+			Volumes: p.Bool("volumes"),
+			NoStart: p.Bool("no_start"),
+			DryRun:  p.Bool("dry_run"),
+			Tail:    p.IntOr("tail", DefaultTail),
+			Stdin:   os.Stdin,
+		}
+		for _, name := range []string{"member", "members", "prompt", "path"} {
+			opts.Args = append(opts.Args, positionals(p.Params, name)...)
+		}
+		if code := Run(p.Ctx, client.New(c.Socket), opts, c.Out, c.ErrOut); code != 0 {
+			return nil, registry.ExitCode(code)
+		}
+		return nil, nil
+	}
+}
+
+// positionals reads a positional argument as it was given, without the comma
+// splitting of Params.Strings.
+func positionals(p registry.Params, name string) []string {
+	switch v := p[name].(type) {
+	case string:
+		return []string{v}
+	case []string:
+		return v
+	}
+	return nil
+}
 
 // VerbFirst moves the verb in front of the flags that precede it, so
 // `compose -f FILE up` resolves like `compose up -f FILE`. args follow

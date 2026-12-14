@@ -13,17 +13,25 @@ import (
 	"github.com/alekzonder/tariboy/internal/toolcheck"
 )
 
-// BuildRegistry reserves the CLI-only registry commands in daemon help.
+// BuildRegistry reserves CLI-only commands in daemon help.
 func BuildRegistry() *registry.Registry {
-	return BuildRegistryWithTransfers(RegistryHandlers{
-		Push:  registryCLIOnly,
-		Pull:  registryCLIOnly,
-		Login: registryCLIOnly,
-	})
+	return BuildRegistryWithTransfers(RegistryHandlers{})
 }
 
-// BuildRegistryWithTransfers lets the operator CLI provide the registry client.
+// BuildRegistryWithTransfers lets the operator CLI provide the registry and Compose clients.
 func BuildRegistryWithTransfers(handlers RegistryHandlers) *registry.Registry {
+	if handlers.Push == nil {
+		handlers.Push = registryCLIOnly
+	}
+	if handlers.Pull == nil {
+		handlers.Pull = registryCLIOnly
+	}
+	if handlers.Login == nil {
+		handlers.Login = registryCLIOnly
+	}
+	if handlers.Compose == nil {
+		handlers.Compose = func(string) registry.HandlerFunc { return composeCLIOnly }
+	}
 	r := registry.New()
 	mustRegister(r, versionCommand())
 	mustRegister(r, daemonStatus())
@@ -32,7 +40,7 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *registry.Registry {
 	mustRegister(r, daemonRestart())
 	mustRegister(r, daemonLogs())
 	mustRegister(r, update())
-	for _, command := range composeCommands() {
+	for _, command := range composeCommands(handlers.Compose) {
 		mustRegister(r, command)
 	}
 	mustRegister(r, daemonConfigGet())
