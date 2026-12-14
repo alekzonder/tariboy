@@ -246,3 +246,27 @@ func TestStoresAgentDeadlineScope(t *testing.T) {
 		})
 	}
 }
+
+// An empty POST fits in the HTTP transport's write buffer. WroteRequest
+// runs before its final flush, which a non-reading pipe blocks completely.
+func TestStoresAgentStalledModuleUpload(t *testing.T) {
+	t.Parallel()
+	client, module := net.Pipe()
+	defer module.Close()
+	defer client.Close()
+	released := false
+	backend := NewDrainingSocketBackend(nil, func(string) (string, context.Context, func(), bool) {
+		return "stores.sock", t.Context(), func() { released = true }, true
+	}).(*socketBackend)
+	backend.transport("stores.sock").DialContext = func(context.Context, string, string) (net.Conn, error) { return client, nil }
+	gw := New(registry.New(), backend, nil, nil, nil)
+	gw.AgentTimeout = buildTimeout
+	ctx, cancel := context.WithTimeout(t.Context(), 5*buildTimeout)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, "POST", buildPath, nil)
+	rr := httptest.NewRecorder()
+	gw.serveAgentRoute(rr, req, moduleAgentRoute{Module: "stores", Route: modproto.AgentRoute{Method: "POST", Path: buildPath}}, "creator", "")
+	if ctx.Err() != nil || !released || rr.Code != 503 {
+		t.Fatalf("stalled flush: caller %v, released %t, status %d", ctx.Err(), released, rr.Code)
+	}
+}

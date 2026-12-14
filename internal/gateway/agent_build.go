@@ -64,10 +64,16 @@ func (g *Gateway) serveStoreBuild(w http.ResponseWriter, r *http.Request, life c
 		return
 	}
 	_ = ctrl.SetReadDeadline(time.Time{})
-	// The upload includes writing to the module. Stop its timer only when
-	// the transport has sent the body. Bound the reply from its first byte.
+	// Hand the remaining upload budget to the socket. WroteRequest can
+	// fire before the final buffered flush. Only writes need this deadline.
 	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteRequest:         func(httptrace.WroteRequestInfo) { upload.Stop() },
+		GotConn: func(info httptrace.GotConnInfo) {
+			if err := info.Conn.SetWriteDeadline(deadline); err != nil {
+				cancel()
+				return
+			}
+			upload.Stop()
+		},
 		GotFirstResponseByte: func() { responding <- struct{}{} },
 	}))
 	r.Body = io.NopCloser(bytes.NewReader(body))
