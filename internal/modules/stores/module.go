@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
@@ -24,6 +25,8 @@ const (
 
 type buildCore interface {
 	stores.LatestReader
+	imageportable.Artifacts
+	BuildAgentImage(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error)
 	BuildAutoImage(context.Context, string) error
 	StoreRemoved(context.Context, modproto.StoreRemovedRequest) error
 }
@@ -41,8 +44,9 @@ type Module struct {
 type state struct {
 	ctx context.Context
 	*sourceServer
-	calls sync.WaitGroup
-	core  buildCore
+	calls   sync.WaitGroup
+	core    buildCore
+	archive http.Handler
 	// Setup must not observe a removed Store until the core has been notified.
 	// Take this gate before the catalog lock, never while holding it.
 	setupGate chan struct{}
@@ -51,13 +55,19 @@ type state struct {
 // New declares the commands, services and routes without touching the workdir.
 func New(version, pluginsDir string) *Module {
 	m := &Module{pluginsDir: pluginsDir, ready: make(chan struct{})}
+	tool := modproto.AgentRoute{Method: http.MethodPost, Path: "/tools/image/build", Capability: "image-creator"}
 	m.Module = &modkit.Module{
 		Name: Name, Version: version,
 		Manifest: func() modproto.Manifest {
 			return modproto.Manifest{
 				Exec: Exec, Description: "Store catalog, build sources and automatic builds",
-				Permissions: []string{modproto.PermImagesLatest, modproto.PermStoresCallbacks},
-				API:         modproto.API{Groups: []modproto.Group{{Path: "store", Summary: "Register and inspect image Stores"}}},
+				Permissions:  []string{modproto.PermImagesLatest, modproto.PermStoresCallbacks, modproto.PermImagesPortable},
+				Capabilities: []string{tool.Capability},
+				API: modproto.API{
+					Groups:      []modproto.Group{{Path: "store", Summary: "Register and inspect image Stores"}},
+					RawRoutes:   archiveRoutes(),
+					AgentRoutes: []modproto.AgentRoute{tool},
+				},
 			}
 		},
 		Commands: m.commands(),
@@ -65,8 +75,12 @@ func New(version, pluginsDir string) *Module {
 			modkit.ServiceOf(storeproto.CatalogReadService, "List Store names and sources for onboarding", m.read),
 			modkit.ServiceOf(storeproto.CatalogAddService, "Register a Store for onboarding", m.add),
 		},
-		Hooks:  map[string]modkit.HookFunc{modproto.HookDataSnapshot: m.snapshot},
-		Routes: registerSourceRoutes(m.source),
+		Hooks: map[string]modkit.HookFunc{modproto.HookDataSnapshot: m.snapshot},
+		Routes: func(mux *http.ServeMux) {
+			registerSourceRoutes(m.source)(mux)
+			registerArchiveRoutes(mux, m.archive)
+			mux.HandleFunc(tool.Method+" "+tool.Path, m.buildImage)
+		},
 	}
 	return m
 }
@@ -97,6 +111,7 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	catalog := stores.New(db, env.Workdir, core)
 	s := &state{
 		ctx: ctx, core: core, setupGate: make(chan struct{}, 1),
+		archive:      newArchiveHandler(env.Workdir, core),
 		sourceServer: &sourceServer{catalog: catalog, pluginsDir: m.pluginsDir},
 	}
 	m.mu.Lock()
@@ -184,6 +199,16 @@ func (m *Module) snapshot(ctx context.Context, body json.RawMessage) (any, error
 	}
 	defer done()
 	return modkit.SnapshotDB(ctx, s.catalog.DB, dir, catalogdb.DatabaseName)
+}
+
+func (m *Module) archive(w http.ResponseWriter, r *http.Request) {
+	s, ctx, done := m.begin(r.Context())
+	if s == nil {
+		modkit.WriteError(w, unavailable)
+		return
+	}
+	defer done()
+	s.archive.ServeHTTP(w, r.WithContext(ctx))
 }
 
 func (m *Module) source(w http.ResponseWriter, r *http.Request) {

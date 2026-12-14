@@ -44,7 +44,7 @@ func newArchiveHandler(workdir string, artifacts imageportable.Artifacts) http.H
 	}
 }
 
-func (h *archiveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func interruptOnCancel(w http.ResponseWriter, r *http.Request) func() {
 	// Canceling the module context alone does not interrupt an HTTP read
 	// or write. Finish the deadline changes before returning the connection.
 	interrupted := make(chan struct{})
@@ -56,12 +56,15 @@ func (h *archiveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = r.Body.Close()
 		}
 	})
-	defer func() {
+	return func() {
 		if !stop() {
 			<-interrupted
 		}
-	}()
+	}
+}
 
+func (h *archiveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer interruptOnCancel(w, r)()
 	switch {
 	case r.PathValue("ref") != "":
 		h.export(w, r)
