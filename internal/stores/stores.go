@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -757,7 +758,7 @@ func isGitCheckout(ctx context.Context, dir string) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree")
+	cmd := catalogCommand(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree")
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -769,6 +770,16 @@ func isGitCheckout(ctx context.Context, dir string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// Cancel Git and installer helpers along with their parent. Bound the wait
+// for output pipes even if a helper leaves the process group.
+func catalogCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	return cmd
 }
 
 func run(ctx context.Context, dir, name string, args ...string) error {
@@ -792,7 +803,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 func runTo(ctx context.Context, dir string, out io.Writer, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := catalogCommand(ctx, name, args...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

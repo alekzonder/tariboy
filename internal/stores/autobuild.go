@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -118,7 +117,7 @@ func output(ctx context.Context, dir, name string, args ...string) (string, erro
 func exportCommit(ctx context.Context, storeRoot, commit, dest string) error {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", commit)
+	cmd := catalogCommand(ctx, "git", "archive", "--format=tar", commit)
 	cmd.Dir = storeRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -129,6 +128,9 @@ func exportCommit(ctx context.Context, storeRoot, commit, dest string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// WaitDelay cannot interrupt our own reads before Wait.
+	stop := context.AfterFunc(ctx, func() { stdout.Close() })
+	defer stop()
 	extractErr := extractTar(stdout, dest)
 	if extractErr != nil {
 		// Drain so git can exit before Wait.
