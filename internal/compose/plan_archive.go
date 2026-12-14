@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/core/image"
 )
 
 // archiveSkip is the reason the stores phase of compose unpack gives: an

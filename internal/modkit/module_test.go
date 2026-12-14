@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 

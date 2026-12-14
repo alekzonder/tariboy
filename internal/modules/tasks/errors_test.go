@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 )

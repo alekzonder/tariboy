@@ -1,0 +1,38 @@
+package daemon
+
+import (
+	"context"
+
+	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/storeproto"
+)
+
+// moduleSetupCatalog adapts the private Stores services to onboarding.Catalog.
+type moduleSetupCatalog struct {
+	gateway *gateway.Gateway
+}
+
+func (c moduleSetupCatalog) List(ctx context.Context) ([]storeproto.Registration, error) {
+	return setupRegistrations(c.gateway.ReadStoreSetup(ctx))
+}
+
+func (c moduleSetupCatalog) Registrations(ctx context.Context) ([]storeproto.Registration, error) {
+	var out storeproto.CatalogReadResult
+	err := c.gateway.CallService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{}, &out)
+	return setupRegistrations(out, err)
+}
+
+func setupRegistrations(out storeproto.CatalogReadResult, err error) ([]storeproto.Registration, error) {
+	if err != nil {
+		return nil, err
+	}
+	regs := make([]storeproto.Registration, len(out.Registrations))
+	for i, r := range out.Registrations {
+		regs[i] = storeproto.Registration{Name: r.Name, Source: r.Source}
+	}
+	return regs, nil
+}
+
+func (c moduleSetupCatalog) Add(ctx context.Context, name, source, ref string) (storeproto.Registration, error) {
+	return c.gateway.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Name: name, Source: source, Ref: ref})
+}

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestParamsMatchRegistryParams(t *testing.T) {

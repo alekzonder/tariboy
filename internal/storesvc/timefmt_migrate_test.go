@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
 // legacyStoreSchema is the Store-service schema before 0002: the 0001 tables

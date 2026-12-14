@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 

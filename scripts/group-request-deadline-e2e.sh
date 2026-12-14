@@ -9,7 +9,7 @@
 #
 # This is the wall-clock leg (scheduler ticks once a second); the reply-cancels
 # leg and the arming are covered deterministically by the unit + integration
-# tests (internal/schedule, internal/loop, internal/mail).
+# tests (internal/core/schedule, internal/core/loop, internal/core/mail).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

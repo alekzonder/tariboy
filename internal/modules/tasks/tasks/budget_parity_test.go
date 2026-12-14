@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/ailimits"
-	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/core/ailimits"
+	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 )
 
 // budgetVerdict is what a check of one key decides: the key of the task

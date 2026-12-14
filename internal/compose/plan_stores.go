@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/core/client"
 )
 
 // storesPhase registers each Store of the file, sets the ref of a git Store

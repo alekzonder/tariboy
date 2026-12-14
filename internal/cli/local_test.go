@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // TestRunJSONAsFlagValueIsNotEaten pins that --json is the global flag only in

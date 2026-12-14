@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/core/mail"
 )
 
 // enqueueQuestion queues the question notification of asker's mention of

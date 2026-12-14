@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 var updateTasksManifest = flag.Bool("update-tasks-manifest", false, "refresh the daemon's trusted Tasks declaration")

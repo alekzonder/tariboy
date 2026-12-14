@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 

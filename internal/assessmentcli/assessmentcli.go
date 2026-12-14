@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/core/client"
 )
 
 // Caller is the daemon transport.

@@ -14,7 +14,7 @@ import (
 const downloadRoute = "/api/agents/{name}/script-runs/{id}/download"
 
 // agentNameRE is agent.ValidName's pattern; the module may not import
-// internal/agent.
+// internal/core/agent.
 var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // serveDownload streams the whole log of one run as an attachment, with the

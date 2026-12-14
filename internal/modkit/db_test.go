@@ -8,7 +8,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
 func TestFormatTimeEqualsStoreFormatTime(t *testing.T) {

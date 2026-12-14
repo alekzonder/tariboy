@@ -136,13 +136,13 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "internal/modkit":        true,
 		modulePath + "internal/taskproto":     true,
 		modulePath + "internal/modules/foo":   true,
-		modulePath + "internal/store":         false,
-		modulePath + "internal/plugins":       false,
-		modulePath + "internal/api":           false,
-		modulePath + "internal/loop":          false,
-		modulePath + "internal/daemon":        false,
-		modulePath + "internal/commands":      false,
-		modulePath + "internal/registry":      false,
+		modulePath + "internal/core/store":    false,
+		modulePath + "internal/core/plugins":  false,
+		modulePath + "internal/core/api":      false,
+		modulePath + "internal/core/loop":     false,
+		modulePath + "internal/core/daemon":   false,
+		modulePath + "internal/core/commands": false,
+		modulePath + "internal/core/registry": false,
 		"modernc.org/sqlite":                  true,
 		"github.com/coder/websocket":          true,
 		modulePath + "internal/tasks":         false,
@@ -159,7 +159,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	src := "package x\n\nimport _ \"" + modulePath + "internal/store\"\n"
+	src := "package x\n\nimport _ \"" + modulePath + "internal/core/store\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/tasks", modulePath + "internal/tasks/x", false},
 		{"modules/tasks", modulePath + "internal/taskcli", false},
 		{"modules/tasks", modulePath + "internal/workflowimage", false},
-		{"modules/tasks", modulePath + "internal/store", false},
+		{"modules/tasks", modulePath + "internal/core/store", false},
 		{"modules/tasks/tasks", "github.com/invopop/jsonschema", false},
 		{"modules/tasks", modulePath + "internal/modkit", true},
 		{"modules/scripts", modulePath + "internal/tasks", false},
@@ -255,8 +255,8 @@ func TestImportGuardStoresBoundary(t *testing.T) {
 			"internal/imageportable":      own,
 			"internal/imageportable/sub":  false,
 			"internal/imageportablex":     false,
-			"internal/imageartifact":      false,
-			"internal/store":              false,
+			"internal/core/imageartifact": false,
+			"internal/core/store":         false,
 			"internal/modules/stores":     own,
 			"internal/modules/stores/sub": own,
 			"internal/modules/storesx":    true,

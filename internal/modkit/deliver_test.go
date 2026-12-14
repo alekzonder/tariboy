@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi"
-	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 func TestModuleServesDeliver(t *testing.T) {

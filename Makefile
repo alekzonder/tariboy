@@ -128,12 +128,12 @@ uninstall:
 test:
 	@test_tmp=$$(cd "$${TMPDIR:-/tmp}" && pwd -P) || exit $$?; \
 	packages=$$($(GO) list ./...) || exit $$?; \
-	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/plugins$$/d'); \
+	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/core\/plugins$$/d'); \
 	tags=; if command -v tmux >/dev/null 2>&1; then tags=-tags=tmux; fi; \
 	TMPDIR="$$test_tmp" $(GO) test $$tags $$packages && \
 	TMPDIR="$$test_tmp" $(GO) test ./internal/cli && \
-	TMPDIR=/tmp $(GO) test ./internal/plugins -skip '^($(LONG_SOCKET_TESTS))$$' && \
-	TMPDIR=. $(GO) test ./internal/plugins -run '^($(LONG_SOCKET_TESTS))$$'
+	TMPDIR=/tmp $(GO) test ./internal/core/plugins -skip '^($(LONG_SOCKET_TESTS))$$' && \
+	TMPDIR=. $(GO) test ./internal/core/plugins -run '^($(LONG_SOCKET_TESTS))$$'
 
 smoke-contract-test:
 	./scripts/tariboy-smoke-contract-test.sh

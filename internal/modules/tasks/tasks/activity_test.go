@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
 func TestTaskActivitySummarizesEventsInWindow(t *testing.T) {

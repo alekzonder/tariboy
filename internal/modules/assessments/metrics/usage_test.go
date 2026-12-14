@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
-	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 

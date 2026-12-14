@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/composecmd"
-	"github.com/alekzonder/tariboy/internal/daemonctl"
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/composecmd"
+	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // ensureDaemonUp is the auto-start seam (overridden in tests). It brings the

@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	catalog "github.com/alekzonder/tariboy/internal/stores"
-	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 

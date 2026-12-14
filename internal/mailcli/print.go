@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/core/mail"
 )
 
 // printResult prints a result as JSON with --json, otherwise as compact text.

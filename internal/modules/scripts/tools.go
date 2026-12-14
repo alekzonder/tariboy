@@ -11,7 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
-// The eight agent tool routes of internal/agentapi, served for the agent the
+// The eight agent tool routes of internal/core/agentapi, served for the agent the
 // gateway names in X-Tariboy-Agent. The gateway checks the capability; the
 // module takes the agent only from that header, never from the body or the
 // query. The views and the body handling are those of agentapi.

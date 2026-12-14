@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/core/api"
 )
 
 func TestWriteErrorCarriesDetails(t *testing.T) {

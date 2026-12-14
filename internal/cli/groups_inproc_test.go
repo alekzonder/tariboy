@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/core/client"
 )
 
 func mustCall(t *testing.T, c *client.Client, method, route string, body any) map[string]any {

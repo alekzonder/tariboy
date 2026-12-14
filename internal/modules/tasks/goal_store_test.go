@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	basestore "github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
-	basestore "github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 var goalNow = time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)

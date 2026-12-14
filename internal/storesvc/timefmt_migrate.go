@@ -3,7 +3,7 @@ package storesvc
 import (
 	"database/sql"
 
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
 // timeColumns lists every column of the Store-service database that holds a

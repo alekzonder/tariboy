@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/schedule"
+	"github.com/alekzonder/tariboy/internal/core/schedule"
 )
 
 // scalarSetting is one agent setting that the create request carries and one

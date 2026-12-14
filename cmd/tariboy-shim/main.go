@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
-	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
