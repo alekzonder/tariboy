@@ -18,10 +18,20 @@ func (c *Client) BuildAgentImage(ctx context.Context, req modproto.AgentImageBui
 	if err := c.storeCallback(ctx, "images/agent-build", req, &result); err != nil {
 		return modproto.AgentImageBuildResult{}, err
 	}
-	if result.Name != req.Name || req.Tag != "" && (result.Tag != req.Tag || len(result.Tags) != 1) {
+	if result.Name != req.Name || !agentBuildTagsMatch(req.Tag, result.Tags) {
 		return modproto.AgentImageBuildResult{}, fmt.Errorf("%w: unexpected image or tag", ErrStoreCallbackUnknown)
 	}
 	return result, nil
+}
+
+// A default build publishes latest, preceded only by the declared version
+// when present. The wire decoder already checks that Tag equals Tags[0].
+func agentBuildTagsMatch(requested string, tags []string) bool {
+	if requested != "" {
+		return len(tags) == 1 && tags[0] == requested
+	}
+	return len(tags) == 1 && tags[0] == "latest" ||
+		len(tags) == 2 && tags[0] != "latest" && tags[1] == "latest"
 }
 
 // BuildAutoImage waits for one build. Canceling the wait leaves a started

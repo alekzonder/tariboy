@@ -70,6 +70,20 @@ func Layers(dir string) ([]string, error) {
 	return out, nil
 }
 
+// StagingError identifies a failure to prepare the private assembly directory
+// or write its contents. Its paths belong in the daemon log.
+type StagingError struct{ Err error }
+
+func (e *StagingError) Error() string { return e.Err.Error() }
+func (e *StagingError) Unwrap() error { return e.Err }
+
+func stagingError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &StagingError{Err: err}
+}
+
 // Assemble builds an extends chain into one plain schema-v2 source under a new
 // owner-only directory in root. Layers are copied into it in order, each over
 // the previous one; after each copy install, when set, restores that layer's
@@ -81,11 +95,11 @@ func Assemble(dir, root string, roots ResolveRoots, install func(dir string) err
 		return "", nil, err
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", nil, err
+		return "", nil, stagingError(err)
 	}
 	build, err := os.MkdirTemp(root, "extends-")
 	if err != nil {
-		return "", nil, err
+		return "", nil, stagingError(err)
 	}
 	cleanup := func() { os.RemoveAll(build) }
 	merged := V2{SchemaVersion: 2}
@@ -113,11 +127,11 @@ func Assemble(dir, root string, roots ResolveRoots, install func(dir string) err
 	body, err := yaml.Marshal(merged)
 	if err != nil {
 		cleanup()
-		return "", nil, err
+		return "", nil, stagingError(err)
 	}
 	if err := os.WriteFile(filepath.Join(build, DefaultFilename), body, 0o600); err != nil {
 		cleanup()
-		return "", nil, err
+		return "", nil, stagingError(err)
 	}
 	return build, cleanup, nil
 }
@@ -127,7 +141,7 @@ func Assemble(dir, root string, roots ResolveRoots, install func(dir string) err
 func assembleLayer(k int, layer, build string, src *V2, install func(string) error) error {
 	// ROLE.md is never inherited: only the last layer's own file may remain.
 	if err := os.Remove(filepath.Join(build, rolefile.FileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return stagingError(err)
 	}
 	if err := copyTree(layer, build); err != nil {
 		return err
@@ -140,7 +154,7 @@ func assembleLayer(k int, layer, build string, src *V2, install func(string) err
 			}
 		}
 		if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return stagingError(err)
 		}
 	}
 	for i, skill := range src.Skills {
@@ -159,6 +173,11 @@ func assembleLayer(k int, layer, build string, src *V2, install func(string) err
 			}
 			kept := filepath.Join(ExtendsPromptDir, strconv.Itoa(k), rel)
 			if err := copyFile(filepath.Join(build, rel), filepath.Join(build, kept)); err != nil {
+				// The declared path identifies the prompt. Drop the temporary
+				// source path from read errors and preserve staging write errors.
+				if read, ok := err.(*os.PathError); ok {
+					err = read.Err
+				}
 				return fmt.Errorf("prompt %q: %w", prompt.File, err)
 			}
 			src.Prompts[i].File = "./" + filepath.ToSlash(kept)
@@ -172,7 +191,7 @@ func assembleLayer(k int, layer, build string, src *V2, install func(string) err
 // "non-regular file <rel>" error.
 func copyTree(from, to string) error {
 	if err := os.MkdirAll(to, 0o700); err != nil {
-		return err
+		return stagingError(err)
 	}
 	return safefs.WalkRegular(from, safefs.WalkOptions{Dirs: true}, func(rel string, d fs.DirEntry, _ fs.FileInfo) error {
 		if rel == ExtendsPromptDir && d.IsDir() {
@@ -180,7 +199,7 @@ func copyTree(from, to string) error {
 		}
 		target := filepath.Join(to, filepath.FromSlash(rel))
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o700)
+			return stagingError(os.MkdirAll(target, 0o700))
 		}
 		return copyFile(filepath.Join(from, filepath.FromSlash(rel)), target)
 	})
@@ -192,20 +211,20 @@ func copyFile(from, to string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", from)
+		return errors.New("not a regular file")
 	}
 	data, err := os.ReadFile(from)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return err
+		return stagingError(err)
 	}
 	// Remove first so a later layer replaces the file and its mode.
 	if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return stagingError(err)
 	}
-	return os.WriteFile(to, data, info.Mode().Perm()|0o600)
+	return stagingError(os.WriteFile(to, data, info.Mode().Perm()|0o600))
 }
 
 func uniquePlugins(plugins []V2Plugin) []V2Plugin {
