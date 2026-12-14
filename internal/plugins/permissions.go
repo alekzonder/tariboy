@@ -54,6 +54,11 @@ func (id Identity) CanReferenceAgents() bool {
 	return id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermAgentsReferences)
 }
 
+// CanTransferImages checks the Stores identity and its grant at dispatch.
+func (id Identity) CanTransferImages() bool {
+	return id.Name == "stores" && id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermImagesPortable)
+}
+
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, runtime.environment, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write
@@ -67,7 +72,7 @@ func (id Identity) CanReferenceAgents() bool {
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
 // Ordinary disk installs are never eligible for audit.redelivery, agents.references,
-// iterations.images, images.latest or modules.call:<module>.
+// iterations.images, images.latest, images.portable or modules.call:<module>.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
@@ -77,7 +82,11 @@ func requiresTrustedModule(permission string) bool {
 		permission == modproto.PermImagesLatest || strings.HasPrefix(permission, modproto.PermModulesCallPrefix)
 }
 
-func checkPermissions(m Manifest, bundled, trusted bool) error {
+func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
+	if m.HasPermission(modproto.PermImagesPortable) && !(m.Name == "stores" && bundled && trusted && m.IsModule()) {
+		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Stores", m.Name, modproto.PermImagesPortable)}
+	}
 	for _, p := range m.Permissions {
 		if !(bundled && trusted) && requiresTrustedModule(p) {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
@@ -87,6 +96,13 @@ func checkPermissions(m Manifest, bundled, trusted bool) error {
 	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, trusted) {
 		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Tasks", m.Name, modproto.PermAuditRedelivery)}
+	}
+	return nil
+}
+
+func checkPermissions(m Manifest, bundled, trusted bool) error {
+	if err := checkTrustedPermissions(m, bundled, trusted); err != nil {
+		return err
 	}
 	for _, sender := range m.Mail.Senders {
 		if slices.Contains(CoreMailSenders, sender) {

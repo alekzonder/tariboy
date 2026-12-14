@@ -35,3 +35,28 @@ func TestModuleCallPermissions(t *testing.T) {
 		t.Errorf("existing ai.usage grant refused: %v", err)
 	}
 }
+
+func TestImageTransferPermissions(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"stores", "tasks", "stores-alt"} {
+		m := Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: []string{"images.portable"}}
+		for _, tc := range []struct{ bundled, trusted bool }{
+			{false, false}, {false, true}, {true, false}, {true, true},
+		} {
+			err := checkPermissions(m, tc.bundled, tc.trusted)
+			if tc.bundled && tc.trusted {
+				err = checkEmbeddedManifest(m)
+			}
+			if name == "stores" && tc.trusted && tc.bundled {
+				if err != nil {
+					t.Errorf("trusted Stores: %v", err)
+				}
+				continue
+			}
+			var denied api.UserError
+			if !errors.As(err, &denied) || denied.Status != 403 || denied.Code != "permission_denied" || !strings.Contains(denied.Msg, "images.portable") {
+				t.Errorf("name=%s, bundled=%t trusted=%t: want permission_denied, got %v", name, tc.bundled, tc.trusted, err)
+			}
+		}
+	}
+}

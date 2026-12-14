@@ -12,6 +12,9 @@ import (
 
 var wildcard = regexp.MustCompile(`\{([^}]+)\}`)
 
+// imageTransferFrame marks the binary side of an image transfer in the route table.
+type imageTransferFrame struct{}
+
 // OpenAPI describes the module API as an OpenAPI 3 document built from the
 // route table. Each operation carries its permission in x-permission.
 func OpenAPI() map[string]any {
@@ -19,29 +22,21 @@ func OpenAPI() map[string]any {
 	components := map[string]any{}
 	for _, rt := range routes {
 		path := modproto.APIPrefix + rt.path
-		result, schemas := routeSchemas(rt.resultType())
-		merge(components, schemas)
-		if rt.list {
-			result = map[string]any{"type": "array", "items": result}
-		}
 		op := map[string]any{
 			"summary":      rt.summary,
 			"operationId":  rt.operation,
 			"x-permission": rt.permission,
 			"security":     []any{map[string]any{"bearerAuth": []any{}}},
 			"responses": map[string]any{
-				"200":     response("Success", resultEnvelope(result)),
-				"default": response("Typed error", errorEnvelope()),
+				"200":     map[string]any{"description": "Success", "content": resultContent(rt, components)},
+				"default": map[string]any{"description": "Typed error", "content": jsonContent(errorEnvelope())},
 			},
 		}
 		if params := append(pathParams(rt.path), queryParams(rt.query)...); len(params) > 0 {
 			op["parameters"] = params
 		}
 		if rt.request != nil {
-			body, schemas := routeSchemas(reflect.TypeOf(rt.request))
-			merge(components, schemas)
-			op["requestBody"] = map[string]any{"required": true,
-				"content": map[string]any{"application/json": map[string]any{"schema": body}}}
+			op["requestBody"] = map[string]any{"required": true, "content": requestContent(rt, components)}
 		}
 		entry, _ := paths[path].(map[string]any)
 		if entry == nil {
@@ -100,9 +95,33 @@ func queryParams(query []queryParam) []any {
 	return params
 }
 
-func response(description string, schema map[string]any) map[string]any {
-	return map[string]any{"description": description,
-		"content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+func jsonContent(schema map[string]any) map[string]any {
+	return map[string]any{"application/json": map[string]any{"schema": schema}}
+}
+
+func imageContent() map[string]any {
+	return map[string]any{imageMediaType: map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
+}
+
+func requestContent(rt route, components map[string]any) map[string]any {
+	if _, ok := rt.request.(imageTransferFrame); ok {
+		return imageContent()
+	}
+	body, schemas := routeSchemas(reflect.TypeOf(rt.request))
+	merge(components, schemas)
+	return jsonContent(body)
+}
+
+func resultContent(rt route, components map[string]any) map[string]any {
+	if _, ok := rt.result.(imageTransferFrame); ok {
+		return imageContent()
+	}
+	result, schemas := routeSchemas(rt.resultType())
+	merge(components, schemas)
+	if rt.list {
+		result = map[string]any{"type": "array", "items": result}
+	}
+	return jsonContent(resultEnvelope(result))
 }
 
 func resultEnvelope(result map[string]any) map[string]any {
