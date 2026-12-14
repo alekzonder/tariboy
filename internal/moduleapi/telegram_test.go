@@ -39,7 +39,9 @@ func TestTelegramCommand(t *testing.T) {
 		`{"command":"agent.rm","params":{"name":"one"}}`,
 		`{"command":"agent.run","params":{"name":"one","image":"basic:latest","env":{"x":"y"}}}`,
 		`{"command":"tasks.update","params":{"key":"K-1","revision":1,"title":"edit"}}`,
-		`{"command":"agent.ps","path":"/api/agents"}`,
+		`{"command":"agent.ps","params":{},"path":"/api/agents"}`,
+		`{"command":"agent.ps"}`,
+		`{"command":"agent.ps","params":null}`,
 	} {
 		check(private, tok, body, 400)
 	}

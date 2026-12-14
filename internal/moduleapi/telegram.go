@@ -47,7 +47,7 @@ func badTelegramCommand(w http.ResponseWriter) {
 
 func validTelegramCommand(cmd modproto.TelegramCommand) bool {
 	args, ok := telegramArgs[cmd.Command]
-	if !ok {
+	if !ok || cmd.Params == nil {
 		return false
 	}
 	for k, v := range cmd.Params {
