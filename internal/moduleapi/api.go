@@ -83,6 +83,8 @@ type Config struct {
 	AI AI
 	// Reader supplies the core's read-only pool for iteration snapshots.
 	Reader *sql.DB
+	// LatestImages reads published tags directly from the core image store.
+	LatestImages LatestImageReader
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
@@ -196,6 +198,9 @@ var routes = []route{
 	{method: http.MethodPost, path: "iterations/images", permission: modproto.PermIterationsImages, trustedRead: true,
 		summary: "Read image snapshots of one or two iterations", operation: "iterations.images",
 		handler: (*API).postIterationImages, request: modproto.IterationImagesRequest{}, result: modproto.IterationImagesResponse{}},
+	{method: http.MethodPost, path: "images/latest", permission: modproto.PermImagesLatest, trustedRead: true,
+		summary: "Read latest tag statuses and versions for 1 to 512 distinct image names in request order", operation: "images.latest",
+		handler: (*API).postLatestImages, request: modproto.LatestImagesRequest{}, result: modproto.LatestImagesResponse{}},
 	{method: http.MethodPost, path: "ai/usage/by-iteration", permission: modproto.PermAIUsage, trustedRead: true,
 		summary: "Read AI usage by iteration for a period or task keys", operation: "ai.usage.by_iteration",
 		handler: (*API).postAIUsageByIteration, request: modproto.AIUsageByIterationRequest{}, result: modproto.AIUsageByIterationResponse{}},

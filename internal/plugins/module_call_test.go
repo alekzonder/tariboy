@@ -17,7 +17,7 @@ func TestModuleCallPermissions(t *testing.T) {
 			t.Errorf("accepted grant to %q", target)
 		}
 	}
-	for _, grant := range []string{"modules.call:tasks", "modules.call:tasks-v2_aux", "iterations.images"} {
+	for _, grant := range []string{"modules.call:tasks", "modules.call:tasks-v2_aux", "iterations.images", "images.latest"} {
 		m.Permissions = []string{grant}
 		if err := checkEmbeddedManifest(m); err != nil {
 			t.Errorf("trusted module denied %s: %v", grant, err)

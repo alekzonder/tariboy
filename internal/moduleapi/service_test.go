@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	moduleCallPath = modproto.APIPrefix + "modules/tasks/services/metrics.snapshot"
-	imagesPath     = modproto.APIPrefix + "iterations/images"
-	usagePath      = modproto.APIPrefix + "ai/usage/by-iteration"
+	moduleCallPath   = modproto.APIPrefix + "modules/tasks/services/metrics.snapshot"
+	imagesPath       = modproto.APIPrefix + "iterations/images"
+	latestImagesPath = modproto.APIPrefix + "images/latest"
+	usagePath        = modproto.APIPrefix + "ai/usage/by-iteration"
 )
 
 func readToken(t *testing.T, reg *plugins.TokenRegistry, grants ...string) string {
@@ -43,10 +44,12 @@ func (b revokingBody) Read(buf []byte) (int, error) {
 	return b.Reader.Read(buf)
 }
 
-func TestModuleCallAndIterationProjectionGuard(t *testing.T) {
+func TestModuleCallAndProjectionGuard(t *testing.T) {
 	t.Parallel()
 	reg := plugins.NewTokenRegistry(nil)
+	images := &latestImageReader{}
 	a := New(Config{Tokens: reg, Log: quiet(), Reader: storetest.Open(t).Reader(),
+		LatestImages: images,
 		CallModuleService: func(context.Context, string, string, string, any, any) error {
 			t.Error("unexpected service dispatch")
 			return nil
@@ -60,6 +63,7 @@ func TestModuleCallAndIterationProjectionGuard(t *testing.T) {
 	}{
 		{moduleCallPath, "modules.call:tasks", "{}", 16 << 20},
 		{imagesPath, "iterations.images", `{"ids":["one"]}`, 1 << 20},
+		{latestImagesPath, "images.latest", `{"names":["one"]}`, 1 << 20},
 		{usagePath, "ai.usage", `{"task_keys":["X"]}`, 16 << 20},
 	} {
 		t.Run(tc.grant, func(t *testing.T) {
@@ -102,6 +106,9 @@ func TestModuleCallAndIterationProjectionGuard(t *testing.T) {
 				t.Errorf("revoked while reading: got %d %s, want 401", rr.Code, rr.Body)
 			}
 		})
+	}
+	if images.calls != 0 {
+		t.Errorf("unexpected image reads: %d", images.calls)
 	}
 }
 
