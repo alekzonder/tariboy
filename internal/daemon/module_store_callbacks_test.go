@@ -125,8 +125,48 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 	if err != nil || man.Digest != got.Digest || man.ImageVersion != "4.5.6" || images.Exists(image.Ref{Name: got.Name, Tag: "latest"}) {
 		t.Fatalf("explicit image = %+v, %v", man, err)
 	}
+	// A refused version remains a public diagnostic despite being checked at publication.
+	if err := os.WriteFile(filepath.Join(creator.Cwd, "ROLE.md"), []byte("Changed role"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.BuildAgentImage(ctx, modproto.AgentImageBuildRequest{Agent: "creator", Name: "explicit", Tag: "stable", Path: creator.Cwd})
+	checkStoreCallbackError(t, err, 400, "build_failed", "already exists with digest")
 	if _, n, err := mg.cctx.Operations.Store().List(1, 1); err != nil || n != 0 {
 		t.Fatalf("agent builds created %d operations, %v", n, err)
+	}
+}
+
+func TestStoreCallbackAgentImageBuildKeepsPublicationErrorsPrivate(t *testing.T) {
+	t.Parallel()
+	images, mg, client := storeCallbackClient(t, false)
+	ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Plugins: []string{"image-creator"}}
+	if err := agent.NewStore(mg.cctx.Store).Create(ag); err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	callbackImageSource(t, src, "image_version: 1.2.3\n")
+	if err := images.MigrateOnce(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, tag string }{
+		{"archive", ""}, {"first", "1.2.3"}, {"second", "latest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Block the archive directory with a file or a tag pointer with a directory.
+			dir := filepath.Join(images.Dir, tc.name)
+			if tc.tag == "" {
+				if err := os.WriteFile(dir, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.MkdirAll(filepath.Join(dir, "tags", tc.tag), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			_, err := client.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: tc.name, Path: src})
+			checkStoreCallbackError(t, err, 500, "internal", "internal error")
+			if strings.Contains(err.Error(), images.Dir) {
+				t.Fatalf("exposed publication path: %v", err)
+			}
+		})
 	}
 }
 
