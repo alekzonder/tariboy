@@ -1,6 +1,7 @@
 package apischema_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -46,4 +47,31 @@ func TestResultSchemasPanicsOnInvalidType(t *testing.T) {
 		}
 	}()
 	apischema.ResultSchemas(reflect.TypeFor[int]())
+}
+
+func TestNullableObject(t *testing.T) {
+	t.Parallel()
+	type wire struct {
+		Avg   float64 `json:"avg"`
+		Count int64   `json:"count"`
+	}
+	got, err := json.Marshal(apischema.NullableObject[wire]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(got, &schema); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"type": "object", "nullable": true, "additionalProperties": false,
+		"required": []any{"avg", "count"},
+		"properties": map[string]any{
+			"avg":   map[string]any{"type": "number"},
+			"count": map[string]any{"type": "integer"},
+		},
+	}
+	if !reflect.DeepEqual(schema, want) {
+		t.Fatalf("schema = %s, want %+v", got, want)
+	}
 }
