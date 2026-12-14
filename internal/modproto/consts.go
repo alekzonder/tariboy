@@ -100,6 +100,8 @@ const (
 	PermStoresWorkflowsRead = "stores.workflows.read"
 	// PermStoresCallbacks allows trusted Stores to request builds and report removals.
 	PermStoresCallbacks = "stores.callbacks"
+	// PermComposeCallbacks lets bundled Compose provision teams and run first-time setup.
+	PermComposeCallbacks = "compose.callbacks"
 )
 
 // Agent fields a shipped module may declare in agent_fields and project through

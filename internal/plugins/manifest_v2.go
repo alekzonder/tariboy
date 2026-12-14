@@ -32,6 +32,7 @@ var (
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
 		modproto.PermRuntimeEnvironment, modproto.PermAuditRedelivery, modproto.PermAgentsReferences,
 		modproto.PermIterationsImages, modproto.PermImagesLatest, modproto.PermImagesPortable, modproto.PermStoresCallbacks,
+		modproto.PermComposeCallbacks,
 	}
 	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	knownHooks       = []string{

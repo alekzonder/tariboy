@@ -64,7 +64,7 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, artifacts *imageartifact.Service, callbacks moduleapi.StoreCallbacks, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, artifacts *imageartifact.Service, callbacks *moduleCallbacks, log *slog.Logger) *moduleapi.API {
 	cfg := moduleapi.Config{
 		Tokens:            pl.tokens,
 		Mail:              c.mail,
@@ -83,10 +83,14 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Focus:          focus,
 		Operations:     runner,
 		Stores:         storesource.New(pl.host),
-		StoreCallbacks: callbacks,
 		DaemonDone:     ctx.Done(),
 		HasActiveTools: pl.host.HasActiveTools,
 		Log:            log,
+	}
+	if callbacks != nil {
+		cfg.StoreCallbacks = callbacks
+		cfg.TeamCallbacks = moduleTeamCallbacks{cctx: callbacks.cctx}
+		cfg.SetupCallbacks = &moduleSetupCallbacks{cctx: callbacks.cctx}
 	}
 	if artifacts != nil {
 		cfg.LatestImages = artifacts.Images

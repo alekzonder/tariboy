@@ -38,17 +38,22 @@ func TestModuleCallPermissions(t *testing.T) {
 
 func TestImageTransferPermissions(t *testing.T) {
 	t.Parallel()
-	checkStoresGrant(t, "images.portable")
+	checkPrivateGrant(t, "stores", "images.portable")
 }
 
 func TestStoreCallbackPermissions(t *testing.T) {
 	t.Parallel()
-	checkStoresGrant(t, "stores.callbacks")
+	checkPrivateGrant(t, "stores", "stores.callbacks")
 }
 
-func checkStoresGrant(t *testing.T, grant string) {
+func TestComposeCallbackPermissions(t *testing.T) {
+	t.Parallel()
+	checkPrivateGrant(t, "compose", "compose.callbacks")
+}
+
+func checkPrivateGrant(t *testing.T, owner, grant string) {
 	t.Helper()
-	for _, name := range []string{"stores", "tasks", "stores-alt"} {
+	for _, name := range []string{owner, "tasks", owner + "-alt"} {
 		m := Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: []string{grant}}
 		for _, tc := range []struct{ bundled, trusted bool }{
 			{false, false}, {false, true}, {true, false}, {true, true},
@@ -57,9 +62,9 @@ func checkStoresGrant(t *testing.T, grant string) {
 			if tc.bundled && tc.trusted {
 				err = checkEmbeddedManifest(m)
 			}
-			if name == "stores" && tc.trusted && tc.bundled {
+			if name == owner && tc.trusted && tc.bundled {
 				if err != nil {
-					t.Errorf("trusted Stores: %v", err)
+					t.Errorf("trusted %s: %v", owner, err)
 				}
 				continue
 			}

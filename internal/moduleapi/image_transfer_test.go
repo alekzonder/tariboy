@@ -102,13 +102,18 @@ func (p *testArtifacts) InstallImageArtifact(ctx context.Context, meta modproto.
 
 func storesToken(t *testing.T, reg *plugins.TokenRegistry, perms ...string) string {
 	t.Helper()
+	return callbackToken(t, reg, "stores", perms...)
+}
+
+func callbackToken(t *testing.T, reg *plugins.TokenRegistry, name string, perms ...string) string {
+	t.Helper()
 	host := plugins.NewHost(plugins.HostConfig{Tokens: reg, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
 	t.Cleanup(host.StopAll)
-	env, err := host.AddEmbedded(plugins.Manifest{Name: "stores", Version: "1", ProtocolVersion: 2, Permissions: perms})
+	env, err := host.AddEmbedded(plugins.Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: perms})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { host.StopEmbedded("stores") })
+	t.Cleanup(func() { host.StopEmbedded(name) })
 	return env.Token
 }
 

@@ -48,6 +48,17 @@ func (c *Client) StoreRemoved(ctx context.Context, req modproto.StoreRemovedRequ
 }
 
 func (c *Client) storeCallback(ctx context.Context, path string, in, out any) error {
+	return c.callback(ctx, path, in, out, ErrStoreCallbackUnknown)
+}
+
+// ErrComposeCallbackUnknown means a write may already have taken effect.
+var ErrComposeCallbackUnknown = errors.New("compose callback outcome unknown")
+
+func (c *Client) composeCall(ctx context.Context, path string, in, out any) error {
+	return c.callback(ctx, path, in, out, ErrComposeCallbackUnknown)
+}
+
+func (c *Client) callback(ctx context.Context, path string, in, out any, unknown error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -66,5 +77,5 @@ func (c *Client) storeCallback(ctx context.Context, path string, in, out any) er
 	if errors.As(err, &transport) {
 		err = transport.err
 	}
-	return fmt.Errorf("%w: %w", ErrStoreCallbackUnknown, err)
+	return fmt.Errorf("%w: %w", unknown, err)
 }

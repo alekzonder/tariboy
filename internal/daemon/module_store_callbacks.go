@@ -11,25 +11,25 @@ import (
 	"github.com/alekzonder/tariboy/internal/storeproto"
 )
 
-type moduleStoreCallbacks struct {
+type moduleCallbacks struct {
 	manager *loop.Manager
 	reg     *registry.Registry
 	cctx    *registry.Ctx
 }
 
-func (c moduleStoreCallbacks) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+func (c moduleCallbacks) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
 	result, err := c.manager.BuildAgentImage(ctx, req)
 	return result, storeCallbackError(err)
 }
 
-func (c moduleStoreCallbacks) BuildAutoImage(ctx context.Context, selector string) error {
+func (c moduleCallbacks) BuildAutoImage(ctx context.Context, selector string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return storeCallbackError(callImageBuild(ctx, c.reg, c.cctx, selector, "auto"))
 }
 
-func (c moduleStoreCallbacks) StoreRemoved(ctx context.Context, req modproto.StoreRemovedRequest) error {
+func (c moduleCallbacks) StoreRemoved(ctx context.Context, req modproto.StoreRemovedRequest) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
