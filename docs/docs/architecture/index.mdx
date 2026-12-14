@@ -323,10 +323,20 @@ background routine that registers the default Store `tariboy` and then builds
 `tariboyd --onboarding=off` skips the routine at start. Every test daemon sets
 it off.
 
-The daemon config key `onboarding.default_store` holds `registered`, `failed`
-or `removed`. `store.remove` of the default Store writes `removed`. Error texts
-and the starter image state stay in daemon memory, so after a restart the
-routine tries a failed step again.
+The Store catalog and onboarding share `storeproto.Registration`. The catalog
+and Compose validate Store names with `imagecontract.ValidName`. Setup uses
+the catalog's `List` and `Add` methods. For `onboarding.status`, use
+`Registrations` to read only `name` and `source` from `image_stores`. This
+lookup skips Git, filesystem scans and the catalog lock, so it can return
+during a clone or build.
+
+Onboarding matches the default Store by name (`tariboy`) or source.
+The daemon config key
+`onboarding.default_store` holds `registered`, `failed` or `removed`.
+`store.remove` records `removed` even if the default source had another
+name, preventing automatic registration on restart. Error messages and the
+starter image state stay in daemon memory, so the routine retries a failed
+step after a restart.
 
 Two commands read and drive it:
 
@@ -524,6 +534,13 @@ module socket and have a separate contract.
   the report over the socket and prints it as tables.
   `AbsPathArgs` names the path arguments the CLI makes absolute, and
   `ExitCodeFrom` derives the CLI exit code from a result.
+- **Image registry commands run only in the CLI.** `internal/commands`
+  defines `login`, `push` and `pull` once for both `tariboy --help-json` and
+  `GET /api/help.json`. Before module and plugin discovery, `cmd/tariboy`
+  passes the handlers that use `internal/regclient` to
+  `BuildRegistryWithTransfers`. The daemon's `BuildRegistry` reserves all
+  three names without linking the client. The commands have no daemon HTTP
+  routes and their daemon handlers return `cli_only`.
 - **Results are typed Go structs.** A handler returns a named struct, never
   `map[string]any`, and the command declares it with
   `registry.WithResult[T](registry.Command{...})`. The helper derives the JSON
