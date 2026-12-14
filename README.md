@@ -28,9 +28,9 @@ Package plugins, Agent Skills, and an ordered prompt template into a reusable
 image. Build from a directory containing `Tariboyfile.yaml`, inspect exactly
 what the agent will receive, and export runnable images to another host.
 
-The daemon registers the `tariboy` Store and builds `tariboy/basic` by itself,
-or you build a role-specific image. Harness, model, and effort are configured
-on the agent.
+In a full installation the daemon uses Stores to set up `tariboy/basic`.
+You can also build a role-specific image. Configure the harness, model and
+effort on the agent.
 
 [Explore images →](https://alekzonder.github.io/tariboy/images)
 
@@ -116,12 +116,14 @@ version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
 The core runs agents, iterations, mail and the AI proxy. The full build
-adds three supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
+adds four supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
 runs Native Tasks, Goal and workflows with its own database.
 `tariboy-module-scripts` runs agent scripts. `tariboy-module-assessments`
-stores assessments and computes metrics on request. `make build-core`
-builds the four core programs. `tariboyd --modules=off` skips all plugins
-and modules. See
+stores assessments and computes metrics on request. `tariboy-module-stores`
+manages image and workflow sources, automatic builds, runnable image transfers
+and the `image-creator` tool. `make build-core` builds the four core programs.
+The core can build from a directory and run published images on its own.
+`tariboyd --modules=off` skips all plugins and modules. See
 [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).
 
 For native Desktop packages, follow the
@@ -165,7 +167,7 @@ HTTP listeners bind loopback; remote access uses system OpenSSH forwarding and
 the user's host verification. Pause prevents new autonomous iterations;
 Kill stops current work. Quitting the app leaves daemons running.
 
-Before the first start with the separate Tasks and Assessments processes,
+Before the first start with the separate Tasks, Assessments and Stores processes,
 prepare an empty data directory on each host. Tariboy does not clear or
 convert an existing installation. Restarts reuse this installation's data.
 

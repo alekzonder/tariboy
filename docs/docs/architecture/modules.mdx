@@ -22,8 +22,8 @@ operator runs modules.
 
 | Term | Meaning |
 | --- | --- |
-| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, images, groups, Stores, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. The core can run independently of all three. |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, published images, groups, backup and maintenance, and the module host itself. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. The core can run independently of all four. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
@@ -50,7 +50,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks and Assessments share a
+  start. Most modules use the daemon socket. Tasks, Assessments and Stores share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -257,7 +257,7 @@ A command is the serializable part of a registry command:
 | `summary`, `help` | One-line and long description. `summary` is required. |
 | `args` | `name`, `type` (`string`, `bool`, `int`, `integer_list`, `secret_file`, `json_object`), and optional `flag`, `short`, `default`, `required`, `repeatable`, `rest`, `help`, `schema`. |
 | `http` | Required: `method` and a `path` under `/api/`, with `{name}` wildcards. Optional `max_body_bytes` limits the JSON body; `0` or absent keeps the default of 1 MiB, and a negative value is rejected. |
-| `result_schema` | Required: an OpenAPI schema with `$ref` to a component. |
+| `result_schema` | Required. Use a component `$ref`, or `type: array` with a component `$ref` in `items`, as in `store.list`. |
 | `schemas` | The component schemas the result reaches, by name. |
 | `cli_hidden` | Hides the command from the CLI. |
 
@@ -293,9 +293,10 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks and Assessments use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments and Stores use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_PLUGIN_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks and Assessments use the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments and Stores use the private listener |
+| `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
 
@@ -311,8 +312,8 @@ Readiness:
    The name must equal the installed name and the protocol must be `2`.
 2. The core calls `GET /health`. The first `2xx` answer makes the module
    `running`. The core then [activates](#activation) it and links its agent
-   programs. The core declares [Tasks](#supervised-tasks-startup) and
-   [Assessments](#the-assessments-module) routes before launch. These
+   programs. The core declares [Tasks](#supervised-tasks-startup),
+   [Assessments](#the-assessments-module) and [Stores](#the-stores-module) routes before launch. These
    routes answer 503 until ready.
 3. The core calls `GET /health` every 5 seconds. Three failures in a row
    restart the module.
@@ -585,7 +586,7 @@ tasks or rewrite their history.
 Tasks validates and publishes workflow images, manages tags and queue
 bindings and handles archives. It declares [`stores.workflows.read`](#store-workflow-sources)
 for Store selectors and [`operations.write`](#workflow-build-operations)
-for builds. The core owns the Store catalog and the operation runner.
+for builds. Stores owns the catalog. The core owns the operation runner.
 Tasks also declares [`runtime.environment`](#workflow-environments) for
 workflow scripts and required secret checks.
 
@@ -597,8 +598,8 @@ absolute data and workflow image paths to the child. Tasks creates its
 private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
-The core serves its module API on a private Unix socket for Tasks and
-Assessments even with a custom Unix or TCP-only operator listener. Tasks uses one
+The core serves its module API on a private Unix socket for Tasks,
+Assessments and Stores even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -861,7 +862,8 @@ boolean without a schema. The exception applies only when the bound value
 is true. Both `true` and `"true"` qualify. A missing or false value keeps
 the ordinary limit.
 
-Stream routes always keep the header limit. A copied manifest, module name,
+The verified [Stores provider](#the-stores-module) also has exceptions for
+its commands, archive transfers and synchronous agent build. A copied manifest, module name,
 header or URL cannot grant an exception. Clients can impose their own
 timeouts. Disconnecting from a waiting build ends the wait while the
 [operation](#workflow-build-operations) continues.
@@ -876,8 +878,10 @@ timeouts. Disconnecting from a waiting build ends the wait while the
 For agent routes, the core keeps a table of the capabilities of core modules
 and their path prefixes, `assessments` → `/tools/assessment/`,
 `scripts` → `/tools/script/`, `tasks` → `/tools/tasks/` and
-`goal` → `/tools/goal/`. Tasks provides `goal`. When no active route
-matches a request under one of these prefixes, the gateway checks the
+`goal` → `/tools/goal/`. Stores provides `image-creator` → `/tools/image/`.
+Tasks provides `goal`. The host reserves `image-creator` and its build route
+for Stores. When no active route matches a request under one of these
+prefixes, the gateway checks the
 required capability first. The two assessment reads need no grant. A missing
 required grant gives `404 plugin_disabled`. An authorized request gets
 `404 not_found` if a provider is active or `503 module_unavailable` if none
@@ -915,15 +919,22 @@ Callers release any SQL transaction or writer connection before the socket
 call. The service exchanges typed data and keeps SQL and table identifiers
 on the owning side of the boundary.
 
-## Private Stores runtime
+## The Stores module
 
-**Installed systems still use `tariboyd`** for the Store catalog, automatic
-scheduler, seven Store commands, image archives and agent build tool.
-This release ships no Stores process. Only isolated tests connect the
-gateway and onboarding client to the module. [Store image builds](/architecture#store-image-builds)
-and [first-run setup](/architecture#first-run-setup) use the catalog in
-process, and Tasks keeps its existing
-[workflow source calls](#store-workflow-sources) to the core.
+`tariboy-module-stores` runs the host's only Store catalog and automatic
+build scheduler. The gateway routes the seven Store commands, runnable
+image transfers and agent build tool to this process. The core keeps
+[image publication](/architecture#store-image-builds), operations and
+[first-run setup](/architecture#first-run-setup). Tasks uses the core's
+[workflow source API](#store-workflow-sources).
+
+Prepare an empty installation for the first start. There is no conversion.
+The host checks the installed executable and manifest against the sibling
+beside `tariboyd` and the [compiled declaration](/development#the-stores-module)
+before each launch. The operator routes return 404 on a fresh core-only
+installation, with `--modules=off` or after disable or removal. An enabled installation
+keeps its routes even if the executable goes missing. The gateway responds
+with `503 module_unavailable` until the provider recovers.
 
 The module in `internal/modules/stores` runs one catalog under the SDK's
 `module.lock` in `<base-dir>/plugins/stores/workdir/`. On first start in
@@ -1048,7 +1059,7 @@ If Stores is unavailable outside that wait, status reports `failed` with
 the catalog error and still returns starter image, harness and agent data.
 
 The core owns the starter image build and the `onboarding.default_store`
-marker. With either catalog, once the core records an explicit
+marker. Once the core records an explicit
 [removal](#stores-build-and-removal-callbacks), even under an alias,
 a late success or failure cannot overwrite `removed`. Restarting the
 daemon leaves the Store unregistered.
@@ -1533,8 +1544,7 @@ An `error` row leaves the other rows usable. An unavailable reader gives
 `500 internal`. The SDK rejects an incomplete reply, a name out of order or
 fields inconsistent with the status. A failed call returns no partial rows.
 
-The Store catalog still runs in `tariboyd` and calls the same image reader
-in process. No shipped module holds `images.latest`.
+Stores uses `images.latest` for inventory and automatic builds.
 
 ### Runnable image transfers
 
@@ -1542,9 +1552,8 @@ The three image transfer routes require a live token for the trusted
 bundled module named `stores` with `images.portable`. The private listener
 returns `403 forbidden` for a different module or a missing grant.
 The operator listeners return `404 not_found` for all three routes.
-No shipped module has this grant. [Operator imports and exports](/images#import-and-export)
-still run inside `tariboyd` with the same archive format and 64 MiB upload
-limit.
+[Operator imports and exports](/images#import-and-export) reach Stores through
+the gateway with a 64 MiB upload limit.
 
 The packaging service owns the outer archive, staged files and preview
 IDs. The socket carries only the inner runnable image and its metadata.
@@ -1622,9 +1631,7 @@ Only the trusted bundled module named `stores` with `stores.callbacks`
 can call these three POSTs on the private Unix socket. The core checks
 the identity and permission before and after reading the body. A wrong
 module or missing grant gives `403 forbidden`. Operator listeners return
-`404 not_found`. No shipped module has this permission. The Store catalog,
-automatic build scheduler and `POST /tools/image/build` still run in
-`tariboyd`.
+`404 not_found`.
 
 Send one UTF-8 JSON object with `Content-Type: application/json`, no
 compression and no query parameters. All fields in these three
@@ -1665,10 +1672,9 @@ and a complete `result`.
   when the name is `tariboy` or the source matches the configured or built-in
   default, even under an alias. This prevents registration on restart. Both a
   successful update and an unrelated Store give `{"completed":true}`.
-  The current `store.remove` command reads and deletes the registration
-  under one catalog lock and passes the deleted row directly to the same
-  onboarding service. A failed deletion leaves the marker alone. A failed
-  marker write returns `500 internal` after deletion.
+  `store.remove` reads and deletes the registration under one catalog lock,
+  then reports the deleted row through this callback. A failed deletion
+  leaves the marker alone. A failed marker write returns `500 internal` after deletion.
 
 The server allows four seconds to read the body and four seconds to
 write the reply. It clears the socket deadlines during the call. Both
@@ -1905,30 +1911,31 @@ context. A failed follow leaves the publication available for a later retry.
 ### Store workflow sources
 
 For a `store/workflow` selector, Tasks opens a source over the private
-module API socket. The core locks the Store catalog, checks the registered
-Store, the directories and the regular `Workflowfile.yaml`, then flushes a random ID
-and the absolute directory path. The open response holds the lock against
-refresh and removal. Direct edits to the files remain possible. Tasks
+module API socket. The core opens a [source stream](#private-store-source-stream)
+on Stores, which checks the registration, directories and regular
+`Workflowfile.yaml`. The core gives Tasks a separate random ID and the
+absolute path. Stores holds the catalog lock against refresh and removal
+until the stream closes. Direct edits remain possible. Tasks
 handles a local `--path` itself. The CLI makes the path absolute before
 sending it. Direct HTTP validation and build requests resolve relative
 local paths against the daemon's working directory.
 
-After 10 seconds waiting for the lock, the core returns `409 store_busy`
+After 10 seconds waiting for the lock, Stores returns `409 store_busy`
 without acquiring the source. Only this complete response lets the SDK
 retry until cancellation. Each attempt allows 30 seconds through the first
 envelope. An open source has no idle timeout.
 
-Tasks checks the ID after reading the source, before returning validation
-results or publishing captured bytes, file modes and role metadata. The
-check takes neither the catalog lock nor a database connection. Only the
-token that opened the source can confirm the ID while the opening request
-and API are live. A stale or foreign ID returns `404 not_found`. A failed or
-lost confirmation prevents all publication, including a role update on a
-repeat build.
+Tasks checks the ID after capture, before returning validation results or
+publishing a workflow. The core confirms the source with Stores outside its lock, then
+rechecks the ID and the original Tasks process. The ID expires if either
+process or the open request ends. A replacement cannot confirm or release
+another process's source. A stale or foreign ID returns `404 not_found`.
+A failed or lost confirmation prevents publication, including a role update
+on a repeat build.
 
 Tasks keeps the response open through publication, queue notification and
 tag lookup, then closes it even on error. On source disconnect, token
-revocation or shutdown, the core invalidates the ID before unlocking the catalog.
+revocation or shutdown, the core invalidates the ID and closes the stream to release the catalog.
 Daemon cancellation and API listener failure also cancel pending lock
 waits before HTTP shutdown.
 
@@ -2450,7 +2457,7 @@ The enabled state is stored in the database and survives a daemon restart. The
 start with modules on rewrites the marker to match the database.
 
 Stopping a module normally allows up to 15 seconds for the hook and
-process shutdown. Tasks and Assessments each drain their own accepted tool
+process shutdown. Tasks, Assessments and Stores each drain their own accepted tool
 requests before stopping.
 
 Removing a core module writes a tombstone in `plugin_tombstones`, so the next
@@ -2462,6 +2469,14 @@ keep a module's data: `plugin rm` deletes it.
 `plugin disable` keeps the module's AI limits in the core, and the AI proxy
 goes on refusing the requests under them; nothing updates them while the
 module is off, and nobody reacts to the refusals. `plugin rm` drops them.
+
+**Removing Stores deletes the catalog, managed clones and import previews.**
+Use `tariboy plugin disable stores` to preserve the workdir and
+`tariboy plugin enable stores` to reopen it. To delete the workdir, disable
+Stores first, then run `tariboy plugin rm stores`. While the supervisor is
+active, removal requires `--force`. Enabling after removal creates an empty
+catalog. External local directories and published images survive either
+action. Core directory builds still work.
 
 **Removing Assessments deletes its private database.** Use
 `tariboy plugin disable assessments` to preserve history. While the
@@ -2508,16 +2523,16 @@ At each start, unless modules are off, the daemon:
    the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
    plugin when `tariboy-plugin-telegram` is there, and every regular,
    executable file named `tariboy-module-*` except the separately selected
-   Tasks and Assessments executables. For each ordinary module it runs
+   Tasks, Assessments and Stores executables. For each ordinary module it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the provider keys removed from the environment, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
 3. starts every enabled plugin and module that is installed and not running
    yet.
 
-The host selects [Tasks](#supervised-tasks-startup) and
-[Assessments](#the-assessments-module) before agent reattachment and
-excludes both names from ordinary discovery. A bundled
+The host selects [Tasks](#supervised-tasks-startup),
+[Assessments](#the-assessments-module) and [Stores](#the-stores-module) before
+agent reattachment and excludes their names and files from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
 `plugin.json`, executable and agent programs, byte for byte, as the files
 beside the daemon. A new version, after an update, is installed and started
@@ -2525,7 +2540,7 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks and Assessments each refuse to launch if their installed
+starts. Tasks, Assessments and Stores each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
 files are installed but nothing starts. A core module whose capability an operator-installed plugin
@@ -2535,8 +2550,8 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks and Assessments each stay
-unavailable on a mismatch. Test a rebuild of either in a fresh, isolated
+start, and the old build normally keeps running. Tasks, Assessments and Stores
+stay unavailable on a mismatch. Test a rebuild in a fresh, isolated
 installation.
 To run a new Scripts build on an isolated development daemon (never on the
 live one):
@@ -2593,7 +2608,8 @@ error; the flag wins over the variable. With modules off:
 - installed versions and enabled states do not change. `plugin enable` and
   `plugin install` record their change but start nothing;
 - the gateway and module API are mounted with no active module. Tasks,
-  workflow, Scripts, assessment and metrics operator routes return 404.
+  workflow, Scripts, assessment, metrics, Store and image transfer routes
+  return 404. Image builds with `--path` and published images remain available.
   Authorized module tools return 503. Agents run ordinary iterations with
   mail and no Goal provider.
   Existing pool holds, registered addresses and AI limits remain in the core.
@@ -2606,7 +2622,7 @@ error; the flag wins over the variable. With modules off:
 
 The CLI reads module commands from installed manifests even when the
 daemon is down. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
-discovery. Static help for Tasks, workflows, assessments and metrics
+discovery. Static help for Tasks, workflows, assessments, metrics and Stores
 stays available. `tariboy tasks …`
 uses the same client as `ttasks` in operator mode.
 
@@ -2695,8 +2711,8 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   provider. Task metrics and task-bearing assessment writes need its
   [service routes](#service-routes). Server metrics can return core results
   alone if Tasks is unavailable. The Metrics UI requires Assessments.
-  Usage can show keys without titles. Stores, Compose and onboarding
-  remain core features. Telegram uses protocol 1.
+  Usage can show keys without titles. Compose and onboarding use Stores
+  for catalog operations. Telegram uses protocol 1.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the

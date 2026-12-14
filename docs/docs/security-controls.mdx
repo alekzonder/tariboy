@@ -198,10 +198,10 @@ Local data defaults to `~/.tariboy`; runtime files default to
 `~/.local/lib/tariboy`; managed symlinks live in `~/.local/bin`. The local
 Desktop installer preflights all eleven command paths before changing any of
 them and refuses regular files, directories, or symlinks not owned by the
-verified Tariboy app bundle. The bundle has eleven programs. The daemon
-finds `tariboy-module-tasks`, `tariboy-module-scripts` and
-`tariboy-module-assessments` beside `tariboyd`. None of the three gets a
-managed link. `ttasks`, `tmail` and `tscripts` are managed aliases for
+verified Tariboy app bundle. The bundle has twelve programs. The daemon
+finds `tariboy-module-tasks`, `tariboy-module-scripts`,
+`tariboy-module-assessments` and `tariboy-module-stores` beside `tariboyd`.
+None gets a managed link. `ttasks`, `tmail` and `tscripts` are managed aliases for
 `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`.
 
 The Desktop package carries no server binaries. An SSH server downloads the
@@ -216,8 +216,8 @@ the installer copy from the archive. Desktop sends the base URL to the remote
 shell only when it starts with `https://` and contains only letters, digits,
 and `._~:/-`. Plain HTTP is accepted only for `127.0.0.1`, for a local test
 mirror. Under its lock, the installer also verifies every required program
-and its checksum, including both Tasks files and `tariboy-module-assessments`,
-before selecting a release.
+and its checksum, including both Tasks files, `tariboy-module-assessments`
+and `tariboy-module-stores`, before selecting a release.
 Only [explicit rollback](/docs/remote-hosts#install-and-update-behavior)
 can restore a layout that predates a program.
 
@@ -238,18 +238,18 @@ The global `<base-dir>/global-agent-shell.sh` and per-agent
 written only after `bash -n` validation; a rejected value cannot replace the
 last valid script.
 
-User Stores clone Git sources on the selected daemon host into its own
-`<base-dir>/stores/<name>/`, or use an explicitly registered local directory.
+The Stores module clones Git sources on the selected host into
+`<base-dir>/plugins/stores/workdir/stores/<name>/` or uses a registered local directory.
 Store names and image selectors are validated; image selection rejects path
 traversal and symlink escapes. Git uses the server account's existing SSH and
 credential helpers without weakening host verification. Credential-bearing
-URLs are rejected and subprocess output is not returned as error text.
-Refresh uses fast-forward-only pull and never resets or stashes user changes.
+URLs are rejected. [Refresh](/images#stores-on-a-server) replaces the managed
+checkout and discards local edits there. Local Git sources use fast-forward-only pull.
 Removing a Store preserves local source directories and built images.
 Building a Store with `skills-lock.json` invokes npm's skills installer on
 that host before freezing sources. For an image with `extends`, the installer
 also runs once per layer with a lock, inside an owner-only temporary assembly
-directory under the base directory that is removed after the build. Register and build sources you trust to
+directory under the module workdir that is removed after the build. Register and build sources you trust to
 install their declared skills. Store source contents remain outside the
 support-bundle allowlist.
 
@@ -275,19 +275,19 @@ limit what it gets from the core and what reaches it.
   `TARIBOY_PLUGIN_TOKEN`. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
   `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
-- **Module sockets.** The gateway reaches Tasks and Assessments at
-  `<runtime-dir>/modules/tasks.sock` and `<runtime-dir>/modules/assessments.sock`
+- **Module sockets.** The gateway reaches Tasks, Assessments and Stores at
+  `<runtime-dir>/modules/<name>.sock`
   (mode `0600`, directory `0700`).
   This keeps the path short even with a long base directory. For
   `GET /api/tasks/ws` the core accepts the query token and checks the
   `Origin` before forwarding the request with the credential stripping
   and identity checks below.
-- **Private module API.** For calls from Tasks and Assessments, the daemon
+- **Private module API.** For calls from Tasks, Assessments and Stores, the daemon
   creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
   `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  Only the verified Tasks and Assessments processes receive this address. Other
+  Only the verified Tasks, Assessments and Stores processes receive this address. Other
   modules and plugins keep their existing configuration. The daemon
   removes its own socket and directory on shutdown or failed startup.
   A new start leaves directories from crashed processes alone.
@@ -324,20 +324,20 @@ limit what it gets from the core and what reaches it.
   token counts and costs across agents.
   `images.latest` grants read-only access to the status, version and read
   errors of up to 512 named images per request. It grants no access to
-  archive contents or publication. No shipped module requests it.
+  archive contents or publication. Stores uses it for tag comparisons.
 - **[Runnable image transfers](/architecture/modules#runnable-image-transfers).**
   `images.portable` allows reading runnable archives, including prompts
   and skills, and publishing images under a target name. Only a trusted
   bundled module named `stores` may request it. A disk install gets
   `403 permission_denied` even with that name. The private socket checks
   the host-issued identity and grant on every call. Other listeners
-  return 404. No shipped module has this permission.
+  return 404.
   The core checks the exact compressed bytes and required plugins on
   both validation and apply. It accepts no staging path or preview ID.
 - **[Stores callbacks](/architecture/modules#stores-build-and-removal-callbacks).**
   Only a trusted bundled `stores` process can hold `stores.callbacks`.
-  A disk install requesting it gets `403 permission_denied`. No shipped
-  module holds it. The private socket checks the live identity and grant
+  A disk install requesting it gets `403 permission_denied`. The private
+  socket checks the live identity and grant
   before reading the request and again before dispatch. Operator listeners
   return 404. The core trusts Stores to report the calling agent and the
   exact registration it removed. It checks the agent's current
@@ -373,8 +373,8 @@ limit what it gets from the core and what reaches it.
   out of build metadata, log lines and failure messages that operators read.
   The source route accepts only a registered Store workflow selector. The
   random source ID contains no token and only the opening token can confirm
-  it while the connection stays open. Tasks confirms the read before
-  publication. Neither the host's gateway timeout exceptions nor executable
+  it while the connection and both original processes remain live.
+  Tasks confirms the read before publication. Neither the host's gateway timeout exceptions nor executable
   CLI functions can be obtained by copying the Tasks manifest.
 - **[`runtime.environment`](/docs/architecture/modules#workflow-environments).**
   Tasks can request daemon variables or a named agent's working
@@ -671,7 +671,7 @@ runtime lifecycle.
 
 ## Default Store at first start
 
-Each daemon, local or remote over SSH, clones
+On a full installation the daemon asks Stores to clone
 `https://github.com/alekzonder/tariboy-store.git` with `git` at its first start.
 It then builds `tariboy/basic` from that clone. The build can run `npx` when
 the image carries `skills-lock.json`. The source URL is fixed in the daemon,
