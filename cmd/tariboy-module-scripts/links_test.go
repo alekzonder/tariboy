@@ -50,7 +50,7 @@ func daemonPackage(pkg string) bool {
 	}
 	root, _, _ := strings.Cut(path, "/")
 	switch root {
-	case "core", "daemon", "loop", "commands", "store", "plugins":
+	case "commands", "core", "daemon", "loop", "plugins", "store":
 		return true
 	}
 	return false
