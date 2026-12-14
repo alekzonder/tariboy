@@ -6,13 +6,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/alekzonder/tariboy/internal/composecmd"
 )
 
-// DefaultFile is the compose file a verb reads when -f is not given.
-const DefaultFile = "Tariboycompose.yaml"
-
-// LegacyFile is the earlier default name, read when DefaultFile is absent.
-const LegacyFile = "tariboy-compose.yaml"
+const (
+	DefaultFile = composecmd.DefaultFile
+	LegacyFile  = composecmd.LegacyFile
+)
 
 // FindFile returns the compose file of dir: DefaultFile, else LegacyFile. A
 // directory with both, or with neither, is an error that names both.

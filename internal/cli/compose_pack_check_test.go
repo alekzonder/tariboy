@@ -294,8 +294,21 @@ func TestComposeUnpackAcceptsTeamV1Archive(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, sock, c := startDaemon(t)
-	code, out, errOut := runCompose(t, sock, "unpack", archive, "--yes")
-	if code != 0 {
+	// Exercise confirmation through the CLI's actual stdin.
+	answer := filepath.Join(dir, "answer")
+	if err := os.WriteFile(answer, []byte("yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	original := os.Stdin
+	os.Stdin = stdin
+	defer func() { os.Stdin = original }()
+	code, out, errOut := runCompose(t, sock, "unpack", archive)
+	if code != 0 || !strings.Contains(errOut, "Apply this import?") {
 		t.Fatalf("unpack team archive: exit %d\n%s\n%s", code, out, errOut)
 	}
 	if _, err := c.Call("GET", "/api/groups/legacy", map[string]string{}); err != nil {
