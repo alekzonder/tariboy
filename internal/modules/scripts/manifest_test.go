@@ -11,11 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 // scriptCommandPaths are the nine operator commands the module takes over.

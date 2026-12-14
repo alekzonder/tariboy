@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 )
 
 // The core registry owns agent lifetimes and holds.

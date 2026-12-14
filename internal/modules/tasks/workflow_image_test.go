@@ -10,16 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/operations"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/moduleapi"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
-	"github.com/alekzonder/tariboy/internal/operations"
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 )
 

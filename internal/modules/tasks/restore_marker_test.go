@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/backup"
+	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/backup"
 	"github.com/alekzonder/tariboy/internal/modproto"
 )
 

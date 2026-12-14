@@ -18,7 +18,7 @@ import (
 )
 
 // fakeControl is a port of the fakeScriptControl of the daemon's command
-// tests (internal/commands/scripts_test.go), on the module's types.
+// tests (internal/core/commands/scripts_test.go), on the module's types.
 type fakeControl struct {
 	definitions map[string]Definition
 	runs        map[string][]Run
@@ -178,7 +178,7 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite the golden files u
 
 // responsesGolden holds the answers of the nine commands. The daemon served
 // them until the module took scripts over; the file started as the script
-// entries of the daemon's internal/commands/testdata/workflows_responses.golden.json.
+// entries of the daemon's internal/core/commands/testdata/workflows_responses.golden.json.
 const responsesGolden = "testdata/commands_responses.golden.json"
 
 // checkGolden compares got, a JSON value per label, with the golden file
@@ -343,7 +343,7 @@ func TestCommandsAnswerUnavailableWhenTheCoreIsUnreachable(t *testing.T) {
 }
 
 // TestCommandErrorsMapAsTheDaemon ports the script cases of the daemon's
-// error mapping (internal/api/errors.go, TestDomainErrorStatusParity).
+// error mapping (internal/core/api/errors.go, TestDomainErrorStatusParity).
 func TestCommandErrorsMapAsTheDaemon(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
 var orphanStart = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)

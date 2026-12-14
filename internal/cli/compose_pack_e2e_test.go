@@ -15,10 +15,10 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/compose"
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 const packWorkflowFile = `schema_version: 1

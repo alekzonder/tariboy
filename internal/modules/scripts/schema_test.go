@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
 
 // Documented differences from the daemon tables, per table: columns the

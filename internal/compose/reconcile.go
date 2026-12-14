@@ -266,7 +266,7 @@ func (r *Runner) Exec(f File, args []string) error {
 // Logs prints each selected member's recent events (scoped to the file, or the
 // named member/group subset), one line per event. This maps onto the same
 // GET /api/agents/{name}/logs route the top-level `logs` command uses (see
-// internal/commands/logs.go): its handler returns {"events": [...],"count":N}
+// internal/core/commands/logs.go): its handler returns {"events": [...],"count":N}
 // with each event shaped {kind,data,at} — NOT a "lines" envelope. `tail` is
 // sent as a query hint for forward-compat; the current handler ignores it and
 // always returns its own fixed-size window, so this cannot be used to page

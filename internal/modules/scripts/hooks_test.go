@@ -162,7 +162,7 @@ func copyDir(t *testing.T, from, to string) {
 
 // legacyArchiveTables are the script rows of an old archive of the agent bot,
 // with the daemon's column set (quiet_exit included) as the core reads them
-// from meta.json: the rows of internal/backup's seedBus.
+// from meta.json: the rows of internal/core/backup's seedBus.
 func legacyArchiveTables(t *testing.T) map[string][]map[string]any {
 	t.Helper()
 	tables := map[string][]map[string]any{
@@ -188,7 +188,7 @@ func legacyArchiveTables(t *testing.T) map[string][]map[string]any {
 }
 
 // TestImportLegacyRowsUnderANewName ports assertRemappedBus of
-// internal/backup (TestRestore... under a new name): the ids, the references,
+// internal/core/backup (TestRestore... under a new name): the ids, the references,
 // the log path, the outbox key and payload follow the new name.
 func TestImportLegacyRowsUnderANewName(t *testing.T) {
 	t.Parallel()
@@ -211,7 +211,7 @@ func TestImportLegacyRowsUnderANewName(t *testing.T) {
 	}
 }
 
-// assertRemappedScripts is the script part of internal/backup's
+// assertRemappedScripts is the script part of internal/core/backup's
 // assertRemappedBus.
 func assertRemappedScripts(t *testing.T, st *Store, newName, agentDir string) {
 	t.Helper()

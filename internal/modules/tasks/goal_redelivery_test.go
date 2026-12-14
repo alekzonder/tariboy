@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/groups"
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/core/agent"
+	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
+	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	basestore "github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	basestore "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 )
 
 // seedIteration appends an iteration of worker that ended at ended ("" while

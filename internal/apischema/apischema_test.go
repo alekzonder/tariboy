@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/apischema"
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 type sampleInner struct {

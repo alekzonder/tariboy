@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/ailimits"
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/ailimits"
+	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 const recoveryFinish = `INSERT INTO module_events(type,agent,ts,data) VALUES

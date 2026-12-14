@@ -12,16 +12,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/groups"
+	"github.com/alekzonder/tariboy/internal/core/agent"
+	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
 

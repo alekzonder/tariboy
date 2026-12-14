@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/internal/composecmd"
+	"github.com/alekzonder/tariboy/internal/core/composecmd"
 )
 
 const (

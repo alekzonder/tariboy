@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/commands"
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestRegistryCommandsHelpMatchesDaemon(t *testing.T) {

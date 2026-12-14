@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/daemon"
-	"github.com/alekzonder/tariboy/internal/paths"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/daemon"
+	"github.com/alekzonder/tariboy/internal/core/paths"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 

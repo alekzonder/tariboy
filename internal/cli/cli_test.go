@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 

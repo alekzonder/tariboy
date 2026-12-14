@@ -357,11 +357,11 @@ The final targets and every SQL reduction are mandatory.
 
 | Stage | Scope | Planning rule |
 | --- | --- | --- |
-| 3 | Assessments and metrics as a module; module-to-module calls through `modules.call:<name>` | New design and plan after stage 2 |
+| 3 | Assessments and metrics as a module; module-to-module calls through `modules.call:<name>` | [Completed with PR 3.2](2026-12-13-assessments-module-pr32-switch.md) |
 | 4 | Stores, image-creator and runnable image transfers. Registry commands stay in the CLI. | [Completed with PR 4.11](2026-12-14-stores-module-pr411-switch.md) |
 | 5 | Compose and onboarding | [Completed with PR 5.3](2026-12-14-compose-module-pr53-switch.md) |
-| 6 | Telegram on the module API instead of the operator socket | New design and plan |
-| 7 | Core code under `internal/core`, including the location of shared contract packages | New design and plan |
+| 6 | Telegram on the module API instead of the operator socket | [Completed in #426](2026-12-14-telegram-module.md) |
+| 7 | Core code under `internal/core`, including the location of shared contract packages | [Completed with the core package move](2026-12-14-core-package.md) |
 
 The module frontend is a separate parallel track and is not part of this
 backend roadmap. The stage-2 UI remains in the common bundle and shows the

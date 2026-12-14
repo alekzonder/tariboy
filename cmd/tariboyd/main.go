@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/alekzonder/tariboy/internal/daemon"
+	"github.com/alekzonder/tariboy/internal/core/daemon"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 

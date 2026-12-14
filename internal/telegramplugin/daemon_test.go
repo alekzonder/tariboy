@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 )
 
 func TestDaemonClientUsesPrivateModuleAPI(t *testing.T) {

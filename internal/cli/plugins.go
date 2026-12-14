@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func LoadPluginCommands(reg *registry.Registry, call Caller, stdin io.Reader) error {

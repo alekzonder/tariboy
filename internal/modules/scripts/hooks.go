@@ -179,7 +179,7 @@ type importPlan struct {
 }
 
 // planImport rewrites the rows for the new agent name the way the daemon's
-// backup restore did (internal/backup/restore.go): the agent column, the ids
+// backup restore did (internal/core/backup/restore.go): the agent column, the ids
 // the archive owns by ids (see buildIDMaps), the references to them, and the
 // outbox key and payload. The log path of a run is never taken from the
 // archive: it is recomputed under the agent directory, and the run's files

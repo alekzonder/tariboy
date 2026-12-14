@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
-	"github.com/alekzonder/tariboy/internal/store"
 )
 
 var cleanupNow = time.Date(2026, 9, 24, 3, 0, 0, 11, time.UTC)

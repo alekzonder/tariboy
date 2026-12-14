@@ -5,8 +5,8 @@ import (
 	"embed"
 	"net/url"
 
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/migrate"
-	"github.com/alekzonder/tariboy/internal/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -14,10 +14,10 @@ import (
 var migrationsFS embed.FS
 
 // DB is the store-local catalog/token database. Separate from the daemon store
-// (internal/store): it must NOT link the daemon's daemon-specific migrations.
+// (internal/core/store): it must NOT link the daemon's daemon-specific migrations.
 type DB struct{ sql *sql.DB }
 
-// Open mirrors internal/store.Open's DSN/pragmas (WAL, busy_timeout, single
+// Open mirrors internal/core/store.Open's DSN/pragmas (WAL, busy_timeout, single
 // writer) but embeds this package's own migrations.
 func Open(path string) (*DB, error) {
 	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"

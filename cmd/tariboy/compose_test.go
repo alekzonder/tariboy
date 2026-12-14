@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/core/commands"
 )
 
 // Sequential because isolate changes the environment.

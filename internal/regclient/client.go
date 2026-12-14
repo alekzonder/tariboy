@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/core/image"
 )
 
 // Transport timeouts and the download cap; vars so tests can shrink them.

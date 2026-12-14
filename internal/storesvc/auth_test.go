@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/core/image"
 )
 
 func authServer(t *testing.T, anonPull bool) (*Server, *httptest.Server) {

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/client"
+	"github.com/alekzonder/tariboy/internal/core/client"
 )
 
 // pollCaller answers an advance with first and each request_get from polls, in

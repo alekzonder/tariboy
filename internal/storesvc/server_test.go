@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/core/image"
 )
 
 // newTestServer builds a store for the functional (non-auth) tests. Auth itself

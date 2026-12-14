@@ -164,7 +164,7 @@ func (a AgentSpec) IntervalSeconds() (int, bool, error) {
 }
 
 // validPolicy reports whether an on_timeout/on_error value is allowed (empty =
-// unset). Mirrors the daemon's allowed set in internal/commands/loop.go.
+// unset). Mirrors the daemon's allowed set in internal/core/commands/loop.go.
 func validPolicy(v string) bool { return v == "" || v == "restart" || v == "stop" }
 
 // HarnessSpec is a per-agent harness config (spec §5.1). It is applied as a

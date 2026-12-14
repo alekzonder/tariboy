@@ -11,8 +11,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
-	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 // DecorateMetricsCLI adds local table rendering to the module's operator commands.

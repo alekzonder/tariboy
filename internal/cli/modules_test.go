@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/commands"
+	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 // moduleManifest is a protocol 2 manifest with one command, name.ls, in the

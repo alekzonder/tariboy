@@ -288,7 +288,7 @@ func (m *Module) self() (string, error) {
 	return filepath.EvalSymlinks(exe)
 }
 
-// Error mapping, as internal/api/errors.go maps the script sentinels today.
+// Error mapping, as internal/core/api/errors.go maps the script sentinels today.
 var sentinels = []struct {
 	err    error
 	status int

@@ -9,7 +9,7 @@ import (
 
 // liveAgent is the part of a GET /api/agents row (agent.ps) the reconciler
 // reads. The daemon serves the row as a JSON object; a contract test in
-// internal/commands pins that every field below is present in it.
+// internal/core/commands pins that every field below is present in it.
 type liveAgent struct {
 	Name                     string            `json:"name"`
 	State                    string            `json:"state"`

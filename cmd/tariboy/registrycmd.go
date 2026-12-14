@@ -5,11 +5,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/core/paths"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/regclient"
-	"github.com/alekzonder/tariboy/internal/registry"
 )
 
 func imagesDirFor(c *registry.Ctx) string {

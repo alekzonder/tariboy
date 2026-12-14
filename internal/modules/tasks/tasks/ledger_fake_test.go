@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/ailimits"
+	"github.com/alekzonder/tariboy/internal/core/ailimits"
+	basestore "github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	basestore "github.com/alekzonder/tariboy/internal/store"
 )
 
 // sumLedger is the Ledger of the in-package tests: it answers AIUsageSum

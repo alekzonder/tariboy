@@ -21,7 +21,7 @@ func TestStoreCatalogProductionDependencies(t *testing.T) {
 	}
 	for dep := range strings.FieldsSeq(string(out)) {
 		switch dep {
-		case "github.com/alekzonder/tariboy/internal/image", "github.com/alekzonder/tariboy/internal/store":
+		case "github.com/alekzonder/tariboy/internal/core/image", "github.com/alekzonder/tariboy/internal/core/store":
 			t.Errorf("Store catalog depends on %s", dep)
 		}
 	}

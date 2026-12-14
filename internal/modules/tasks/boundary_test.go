@@ -298,8 +298,8 @@ func familyImportEntries(t *testing.T, root string) []string {
 func reachablePackages(t *testing.T, root string) []string {
 	t.Helper()
 	out := productionDeps(t, root, "cmd/tariboyd")
-	if !slices.Contains(out, "internal/daemon") {
-		t.Fatalf("go list -deps ./cmd/tariboyd found %d repository packages but missed internal/daemon", len(out))
+	if !slices.Contains(out, "internal/core/daemon") {
+		t.Fatalf("go list -deps ./cmd/tariboyd found %d repository packages but missed internal/core/daemon", len(out))
 	}
 	return out
 }
@@ -334,8 +334,8 @@ func forbiddenContractDependency(dep string) bool {
 
 func coreDependency(dep string) bool {
 	for _, dir := range []string{
-		"internal/daemon", "internal/commands", "internal/registry", "internal/store",
-		"internal/cli", "internal/client", "internal/gateway", "internal/paths",
+		"internal/core/daemon", "internal/core/commands", "internal/core/registry", "internal/core/store",
+		"internal/cli", "internal/core/client", "internal/core/gateway", "internal/core/paths",
 	} {
 		if dep == dir || strings.HasPrefix(dep, dir+"/") {
 			return true
@@ -358,7 +358,7 @@ func TestTasksFamilyProductionDependencies(t *testing.T) {
 
 func TestContractDependencies(t *testing.T) {
 	t.Parallel()
-	for _, dep := range []string{"internal/modules/tasks", "internal/modules/tasks/tasks", "internal/modules/tasks/tasks/sub", "internal/store"} {
+	for _, dep := range []string{"internal/modules/tasks", "internal/modules/tasks/tasks", "internal/modules/tasks/tasks/sub", "internal/core/store"} {
 		if !forbiddenContractDependency(dep) {
 			t.Errorf("guard missed synthetic dependency %s", dep)
 		}
@@ -675,8 +675,8 @@ func TestBoundaryScansCoreMigrationsForPrivateTables(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for dir, ddl := range map[string]string{
-		tasksDir:         "CREATE TABLE \"tasks\"(a); CREATE TABLE task_queues(b); CREATE TABLE task_events(c); CREATE TABLE private_state(id);",
-		"internal/store": "CREATE TABLE metadata(id REFERENCES private_state(id));",
+		tasksDir:              "CREATE TABLE \"tasks\"(a); CREATE TABLE task_queues(b); CREATE TABLE task_events(c); CREATE TABLE private_state(id);",
+		"internal/core/store": "CREATE TABLE metadata(id REFERENCES private_state(id));",
 	} {
 		pkg := filepath.Join(root, dir)
 		if err := os.MkdirAll(filepath.Join(pkg, "migrations"), 0700); err != nil {
@@ -689,7 +689,7 @@ func TestBoundaryScansCoreMigrationsForPrivateTables(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"internal/store/migrations/0001_init.sql : private_state"}
+	want := []string{"internal/core/store/migrations/0001_init.sql : private_state"}
 	if got := sqlEntries(t, root); !slices.Equal(got, want) {
 		t.Errorf("SQL crossings = %v, want %v", got, want)
 	}

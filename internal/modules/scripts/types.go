@@ -1,7 +1,7 @@
 package scripts
 
 // The result types of the operator commands. They moved here from
-// internal/commands with their names, fields and JSON tags unchanged: the
+// internal/core/commands with their names, fields and JSON tags unchanged: the
 // names are the OpenAPI component names, and the committed snapshot and the
 // generated UI types depend on them.
 

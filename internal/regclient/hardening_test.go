@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/core/image"
 )
 
 // shrinkResponseHeaderTimeout lowers the transport's header timeout for one test.

@@ -9,7 +9,7 @@ import (
 )
 
 // The nine operator commands keep the paths, routes, arguments, summaries and
-// result types of the daemon's internal/commands/scripts.go; the manifest
+// result types of the daemon's internal/core/commands/scripts.go; the manifest
 // test compares them with the daemon registry and the OpenAPI snapshot.
 
 var agentNameArg = modproto.Arg{Name: "name", Type: modproto.ArgString, Required: true, Help: "agent name"}
