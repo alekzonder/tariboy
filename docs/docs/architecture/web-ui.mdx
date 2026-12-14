@@ -1077,7 +1077,7 @@ stay in `lib/daemons.ts` and `lib/desktop.ts`.
 `ui/src/lib/api-types.generated.ts` holds the TypeScript types of every
 response that `/api/openapi.json` describes. `npm run api-types` in `ui/`
 generates it from the committed snapshot
-`internal/commands/testdata/openapi.json`, and the `ui-api-types` step of
+`internal/core/commands/testdata/openapi.json`, and the `ui-api-types` step of
 `make frontend-check` fails when the file is out of date. Do not edit it; see
 [Go control plane and plugins](/docs/development#go-control-plane-and-plugins)
 for the workflow after an API change.

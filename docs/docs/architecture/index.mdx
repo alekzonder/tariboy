@@ -9,7 +9,7 @@ sidebar:
 ## The daemon (`tariboyd`)
 
 `tariboyd` is the long-running process at the center of the system
-(`cmd/tariboyd`, `internal/daemon`). It owns:
+(`cmd/tariboyd`, `internal/core/daemon`). It owns:
 
 - the **agent lifecycle** — create, start/stop the loop, run iterations, reap,
   and remove in one of three modes (see
@@ -94,15 +94,15 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
 | Stores module | Source catalog, Git, automatic builds, skill installation, image transfers and `image-creator` | Image publication or local source directories |
 | Image store and builder | Built plugin/prompt artifacts addressed by ref id, source snapshots and provenance | Harness/model/runtime policy or editable sources |
-| Image artifact service (`internal/imageartifact`) | A consistent export of one published image, runnable archive validation and installation under the target name lock | Portable archive wrapper or preview lifetime |
+| Image artifact service (`internal/core/imageartifact`) | A consistent export of one published image, runnable archive validation and installation under the target name lock | Portable archive wrapper or preview lifetime |
 | Portable image service (`internal/imageportable`) | [Import and export](/images#import-and-export) wrapper, preview IDs and staged files | Published image paths, image locks or provenance |
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
 | Assessments module | `assessments.db`, immutable assessments of iterations and tasks, image and workflow snapshots, and on-demand metrics | Task state, AI accounting or writes through the operator API |
 | Tasks module | `tasks.db`, Goal, queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or core agent configuration |
 | Workflow supervisor and recorders | Scheduling checks, watches and queue sources, supervising their process groups, recording exits and recovering unfinished runs | Applying verdicts to task and queue state |
 | Plugin host | Plugin and module process lifecycle, plugin tokens, bundled discovery, leftover-process eviction, module agent program links, and delivery of each plugin's inbox to its `/deliver` | Provider credentials in plugin environments |
-| Module gateway (`internal/gateway`) | Activating a module's commands and routes, forwarding operator and agent requests with identity headers, and `503 module_unavailable` while a module is down | What a module's command does |
-| Module API and event log (`internal/moduleapi`, `internal/modevents`) | The routes a module calls, their permissions, the one-time legacy table handover, and the durable `module_events` log | A module's own database |
+| Module gateway (`internal/core/gateway`) | Activating a module's commands and routes, forwarding operator and agent requests with identity headers, and `503 module_unavailable` while a module is down | What a module's command does |
+| Module API and event log (`internal/core/moduleapi`, `internal/core/modevents`) | The routes a module calls, their permissions, the one-time legacy table handover, and the durable `module_events` log | A module's own database |
 | AI proxy and pricing catalog | Provider routing, scoped tokens, budgets, immutable request costs, daily model-price refresh, usage, and transcripts | Durable provider keys or proxy leases in SQLite |
 | API and event hub | Command registry, REST responses, and resumable event hints | State changes outside their owning services |
 
@@ -113,7 +113,7 @@ delivery hint.
 
 ## Directories
 
-Path resolution lives in `internal/paths`:
+Path resolution lives in `internal/core/paths`:
 
 - **Data dir** — `$TARIBOY_BASE_DIR`, else `~/.tariboy`. Holds the DB,
   agent working dirs, built images, and side-by-side external plugin
@@ -189,7 +189,7 @@ sequenceDiagram
   D->>S: flush and close durable state
 ```
 
-`daemon.Run` (`internal/daemon`) is a short sequence of phases, each in its own
+`daemon.Run` (`internal/core/daemon`) is a short sequence of phases, each in its own
 function with a typed result: process setup (logger, `PATH`, paths, the socket
 guard and PID file), store and telemetry, Tasks configuration, AI proxy, plugins, loop
 manager, runtime start, background workers, and serving. Each phase pushes the
@@ -260,7 +260,7 @@ run is interrupted individually. See
 
 ### Background operations
 
-An image build and a workflow build are operations (`internal/operations`).
+An image build and a workflow build are operations (`internal/core/operations`).
 `POST /api/images/build` and `POST /api/workflow-images/build` check their
 arguments in the request. An argument error answers at once with its error
 code. Otherwise the daemon records the operation and answers at once with
@@ -520,7 +520,7 @@ usage error and exit status 2.
 ## Command registry
 
 Every operator command of the core is one `registry.Command` in
-`internal/commands`. A module's commands come from its manifest and are
+`internal/core/commands`. A module's commands come from its manifest and are
 registered through the gateway. The host declares
 [Tasks](/architecture/modules#the-tasks-module),
 [Assessments](/architecture/modules#the-assessments-module) and
@@ -539,11 +539,11 @@ module socket and have a separate contract.
   `Schema` keeps the shape it was sent in, and undeclared keys pass through.
 - **Handlers read typed values.** A handler receives `registry.Request` with
   the transport context and the bound `Params`, and reads them through the
-  accessors in `internal/registry/params.go` (`String`, `Trimmed`, `Int`,
+  accessors in `internal/core/registry/params.go` (`String`, `Trimmed`, `Int`,
   `Bool`, `Strings`, `Has`, `Decode` and the optional forms). A guard test
   keeps raw map assertions and local coercion helpers out of
-  `internal/commands`.
-- **Errors map once.** `internal/api/errors.go` maps a domain error to its
+  `internal/core/commands`.
+- **Errors map once.** `internal/core/api/errors.go` maps a domain error to its
   HTTP answer for both the operator API and the per-agent capability socket:
   `api.UserError` and errors implementing `PublicError()`, including Tasks
   domain errors and typed service errors, carry their own status, code,
@@ -571,7 +571,7 @@ module socket and have a separate contract.
   daemon. The CLI and the server's team import handlers share the YAML
   types and validation rules in `internal/composefile`. Team imports
   require the referenced images to be present on the server.
-- **Image registry commands run only in the CLI.** `internal/commands`
+- **Image registry commands run only in the CLI.** `internal/core/commands`
   defines `login`, `push` and `pull` once for both `tariboy --help-json` and
   `GET /api/help.json`. Before module and plugin discovery, `cmd/tariboy`
   passes the handlers that use `internal/regclient` to
@@ -603,7 +603,7 @@ module socket and have a separate contract.
     method that describes the open shape.
 
   Two different schemas under one component name in one command also panic at
-  registration. Every command in `internal/commands` uses this form. The
+  registration. Every command in `internal/core/commands` uses this form. The
   result types of a domain are in its `*_types.go` file, for example
   `agents_types.go`. The task commands of `internal/modules/tasks` name their
   result types in its `taskResultTypes` table and declare them with
@@ -613,7 +613,7 @@ module socket and have a separate contract.
   methods use the `apischema.Schema` alias to preserve the generator's method
   signature. `internal/modules/assessments` also uses `modkit.WithResult`
   for its four commands. No command has a hand-written `ResultSchema`.
-- **The spec is a checked contract.** These tests in `internal/commands` keep
+- **The spec is a checked contract.** These tests in `internal/core/commands` keep
   `/api/openapi.json` and the code together:
   - `TestHTTPCommandsDeclareResultSchema` fails for an HTTP command whose
     `ResultSchema` is not a component reference or an array of one. There is
@@ -626,10 +626,10 @@ module socket and have a separate contract.
     one component name with different schemas. Give result types a domain
     prefix, such as `StoreView`, not a generic name such as `Item`.
   - `TestOpenAPISnapshot` compares the served spec with the committed
-    snapshot `internal/commands/testdata/openapi.json`. The snapshot pins
+    snapshot `internal/core/commands/testdata/openapi.json`. The snapshot pins
     `info.version` to `snapshot`, so a release does not change it. A contract
     change is a change with an updated snapshot. Rewrite it with
-    `go test ./internal/commands -run TestOpenAPISnapshot -update-openapi`
+    `go test ./internal/core/commands -run TestOpenAPISnapshot -update-openapi`
     and commit it with the code.
   - `TestTypedResponsesMatchOpenAPI` sends a request to every operation whose
     result is a component reference or has properties, and validates the

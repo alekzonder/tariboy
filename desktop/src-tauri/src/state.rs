@@ -235,7 +235,7 @@ impl AppState {
 ///     re-probes afterwards.
 ///  2. A re-probe of the control socket. `ensure_up` can hand back a child that
 ///     is ALREADY dead: it probes Down, spawns, and the Go single-instance guard
-///     (internal/daemon/daemon.go) makes the new process exit at once because
+///     (internal/core/daemon/daemon.go) makes the new process exit at once because
 ///     another daemon took the socket in between — yet `wait_ready` then gets an
 ///     immediate Ok from that other daemon. The watcher would fire on a corpse
 ///     while a healthy daemon answers. So we ask the socket instead of trusting

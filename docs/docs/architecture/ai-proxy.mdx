@@ -7,7 +7,7 @@ sidebar:
 ---
 
 Every LLM call an agent or plugin makes is routed
-through the daemon's **in-process AI proxy** (`internal/aiproxy`). The proxy:
+through the daemon's **in-process AI proxy** (`internal/core/aiproxy`). The proxy:
 
 - **routes** to the configured provider and model;
 - enforces **cost budgets** (`tariboy budget …`) and records usage and cost

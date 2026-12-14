@@ -66,6 +66,22 @@ A module never reads `tariboyd.db`. The core never reads a module database.
 There are no transactions across the two: the core writes an event in the
 same transaction as the change it describes, and the module applies it later.
 
+### Go package boundary
+
+The daemon implementation lives in `internal/core`. The six shipped module
+executables use the module protocol and cannot link any core package.
+Within the repository, `cmd/tariboyd` and the packages in `internal/core`
+can depend only on core and the following shared packages under `internal/`.
+
+- `apischema`, `modproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
+- `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
+- `migrate`, `recurrence`, `refstore`, `safefs`, `tidy` and `version`
+
+Each entry permits just that package. Subpackages need their own entry.
+The [dependency tests](/development#modules) check direct and indirect
+production imports. Tests can use both sides through helpers such as
+`internal/testutil/moduleapitest`.
+
 ### The Go SDK
 
 The repository has an internal Go package, `internal/modkit`, that the core
@@ -96,7 +112,7 @@ uses the SDK's time, SQLite and cleanup helpers.
 The manifest is `plugin.json` in the version directory of the module,
 `<base-dir>/plugins/<name>/<version>/plugin.json`, as for every plugin. The
 wire types are in `internal/modproto`; the validation is in
-`internal/plugins/manifest.go` and `manifest_v2.go`.
+`internal/core/plugins/manifest.go` and `manifest_v2.go`.
 
 ### Example: the scripts module
 
@@ -1110,7 +1126,7 @@ It waits for the scheduler and admitted handlers to finish before closing
 
 ## Private Store source stream
 
-The core client in `internal/storesource` can hold a source on the Stores
+The core client in `internal/core/storesource` can hold a source on the Stores
 module's Unix socket. The module registers three private POSTs through
 `modkit.Module.Routes`. They have no manifest
 entries, gateway services, operator routes or module API permissions.
@@ -2070,14 +2086,14 @@ to finish before the private database closes.
 
 ### The module API contract
 
-The route table in `internal/moduleapi/api.go` builds both the router and an
+The route table in `internal/core/moduleapi/api.go` builds both the router and an
 OpenAPI 3 document of the module API, with each operation's permission in
 `x-permission`. The document is committed as
-`internal/moduleapi/testdata/openapi.json`, and `TestModuleOpenAPISnapshot`
+`internal/core/moduleapi/testdata/openapi.json`, and `TestModuleOpenAPISnapshot`
 fails when it differs from the code. After a change to a route, regenerate it:
 
 ```bash
-go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi
+go test ./internal/core/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi
 ```
 
 The daemon does not serve this document. The hooks are calls of the core to

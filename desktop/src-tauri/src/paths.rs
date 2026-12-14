@@ -1,4 +1,4 @@
-//! Mirror of internal/paths.Resolve. The app, the Go daemon and the `tariboy`
+//! Mirror of internal/core/paths.Resolve. The app, the Go daemon and the `tariboy`
 //! CLI must agree on the base data dir and the runtime dir (control socket,
 //! pidfile, log) or the app would probe one socket while the daemon binds
 //! another — and then start a SECOND daemon on a shared base dir, which
@@ -153,7 +153,7 @@ mod tests {
         move |k: &str| m.get(k).cloned()
     }
 
-    // Mirrors internal/paths/paths_test.go:TestResolveExplicitBase.
+    // Mirrors internal/core/paths/paths_test.go:TestResolveExplicitBase.
     #[test]
     fn explicit_base_dir_wins() {
         let p = resolve(&env(&[("TARIBOY_BASE_DIR", "/tmp/sa"), ("HOME", "/home/u")])).unwrap();

@@ -16,7 +16,7 @@ export function serializeEnv(rows: EnvRow[]): string {
 
 // commaFieldError guards the env/plugins wire format. The daemon parses both the
 // `K=V,K=V` env string and the comma-list of plugins by splitting on ',' with no
-// escaping (parseKV / parseList in internal/commands/agents.go, shared with the
+// escaping (parseKV / parseList in internal/core/commands/agents.go, shared with the
 // CLI --env/--plugins flags). A comma inside an env key/value or a plugin name
 // would therefore be mis-split into extra bogus pairs. The format simply cannot
 // represent it, so the create forms reject such input up front with a clear

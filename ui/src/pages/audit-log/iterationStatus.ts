@@ -1,7 +1,7 @@
 type StatusVariant = "default" | "secondary" | "destructive";
 
 // Map a backend iteration status to a badge variant. Backend Status is one of
-// running|done|no_i_am_done|harness_error|timeout|killed (internal/agent/
+// running|done|no_i_am_done|harness_error|timeout|killed (internal/core/agent/
 // agent.go): a completed-clean run reads as 'default', the failure states stand
 // out as 'destructive', and in-flight/incomplete ('running', 'no_i_am_done')
 // stay neutral 'secondary'.

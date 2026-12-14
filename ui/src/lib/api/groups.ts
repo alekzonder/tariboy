@@ -41,7 +41,7 @@ export function groupsApi(t: Transport) {
       (await t.raw("GET", `${groupPath(name)}/export`)).blob(),
     uploadTeamArchive: async (archive: Blob) => {
       const response = await t.raw("POST", "/api/team-imports", archive);
-      // Not in /api/openapi.json: served by internal/api/server.go POST /api/team-imports.
+      // Not in /api/openapi.json: served by internal/core/api/server.go POST /api/team-imports.
       const envelope = (await response.json()) as { result: TeamImportPlan };
       return {
         ...envelope.result,

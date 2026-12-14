@@ -41,7 +41,7 @@ occurrences missed while it was off.
 
 Every time in the database uses one text format: UTC with exactly nine
 fractional digits, for example `2026-10-19T06:33:58.123000000Z`. This is
-`store.TimeLayout` in `internal/store/timefmt.go`. All values have the same
+`store.TimeLayout` in `internal/core/store/timefmt.go`. All values have the same
 width and the same zone, so SQLite sorts the text in time order. Queries
 compare time columns directly (`ts >= ?`), and the indexes on those columns
 serve range filters such as the Usage `since` and `until` bounds.
@@ -66,7 +66,7 @@ Migration `0067_canonical_timestamps.sql` rewrites every registered time
 column to this format and changes the old millisecond SQL defaults. A value
 that is not a time stays as it is, and the migration logs its table and
 column. The registry of time columns is `timeColumns` in
-`internal/store/timefmt.go`; a test fails when a new time column is missing
+`internal/core/store/timefmt.go`; a test fails when a new time column is missing
 from it. Backup restore also converts old-format values in those columns, so
 an old backup does not bring old formats back. The Store service database
 has the same format and its own migration.
@@ -201,7 +201,7 @@ does not retry the import. Once the module works, an explicit
 ## Agent-owned tables
 
 The tables whose rows belong to one agent are listed once, in
-`store.AgentTables` in `internal/store/agent_tables.go`. Each row gives the
+`store.AgentTables` in `internal/core/store/agent_tables.go`. Each row gives the
 table's scoping condition, the removal step that deletes it, and its place in
 an agent backup. `KeepOnRemove` marks the agent history: `iterations` and
 `ai_requests`. Agent backup and restore use the rows with a backup position.
@@ -277,7 +277,7 @@ or held off by `--modules=off`. Remove the agent from every pool first.
 A new table with an `agent`, `agent_name` or `produced_by_agent` column, or a
 foreign key to a registry table without `ON DELETE CASCADE`, needs a registry
 row or an exemption with a reason in `agentKeyedExempt`. Otherwise the schema
-test in `internal/store` fails.
+test in `internal/core/store` fails.
 
 ## Modules
 

@@ -21,7 +21,7 @@ export function filesApi(t: Transport) {
         `/api/files/raw?name=${encodeURIComponent(file.name)}`,
         file,
       );
-      // PUT /api/files/raw is served by internal/api/server.go; its result is
+      // PUT /api/files/raw is served by internal/core/api/server.go; its result is
       // the FileUploadResult of PUT /api/files.
       return readResult<FileUploadResult>(response);
     },

@@ -14,7 +14,7 @@ import type { ConfigDraft } from "./useConfigDraft";
 const field = (key: string) => fieldOfKey(key) as ConfigField;
 
 // Operator-selectable harnesses. This is intentionally a SUBSET of the backend
-// allowlist (internal/harness.Get() = claude | codex | opencode | cursor | stub): 'stub'
+// allowlist (internal/core/harness.Get() = claude | codex | opencode | cursor | stub): 'stub'
 // is a test-only harness that the compose validator rejects, so it is omitted
 // here to keep operators from picking a value that can't be applied. An agent
 // already on 'stub' still shows it as its current value.

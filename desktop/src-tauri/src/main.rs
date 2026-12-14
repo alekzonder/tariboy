@@ -35,7 +35,7 @@ use tauri_plugin_dialog::DialogExt;
 /// broken binary does not look like a hang.
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a stop waits after SIGTERM before SIGKILL. Matches
-/// internal/daemonctl.StopTimeout: a module's 5s module.stop hook, its 5s
+/// internal/core/daemonctl.StopTimeout: a module's 5s module.stop hook, its 5s
 /// SIGTERM grace and a 5s margin.
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);

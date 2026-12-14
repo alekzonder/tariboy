@@ -2,7 +2,7 @@ export type { AuditLogEvent } from "@/lib/api-types.generated";
 
 // ---- Iteration transcript (AI proxy calls) ----
 // /api/openapi.json describes a transcript call only as an object; these types
-// are the UI's reading of internal/commands transcript projection.
+// are the UI's reading of internal/core/commands transcript projection.
 export interface Block {
   type: "text" | "thinking" | "tool_use" | "tool_result";
   text?: string;
