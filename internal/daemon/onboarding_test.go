@@ -25,7 +25,7 @@ var storesBinary = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return dir, testutil.BuildStoresBinary(tasksBuildDir, dir)
+	return dir, testutil.BuildStoresAndCompose(tasksBuildDir, dir)
 })
 
 func installStoresBinary(t *testing.T, dir string) {
@@ -41,9 +41,10 @@ func installStoresBinary(t *testing.T, dir string) {
 }
 
 // Sequential because the daemon and the local installer use the process PATH.
-func TestStartWorkersRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
+func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 	bin, base, source := t.TempDir(), testutil.ShortDir(t), t.TempDir()
 	installStoresBinary(t, bin)
+	installComposeBinary(t, bin)
 	storetest.Seed(t, paths.New(base).DB())
 	callbackImageSource(t, filepath.Join(source, "images", "basic"), "image_version: 1.0.0\n")
 	if err := os.WriteFile(filepath.Join(source, "skills-lock.json"), []byte(`{"skills":{}}`), 0600); err != nil {
@@ -88,6 +89,7 @@ func TestStartWorkersRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 func TestStoreProviderLifecycle(t *testing.T) {
 	bin, base, source := t.TempDir(), newModuleBase(t), t.TempDir()
 	installStoresBinary(t, bin)
+	installComposeBinary(t, bin)
 	opts := Options{Onboarding: "off", onboardingSource: source}
 	d := startTasksAtReady(t, base, bin, opts)
 	sock := d.p.Socket()
@@ -153,7 +155,9 @@ func TestStoreProviderLifecycle(t *testing.T) {
 func TestStoresMissingAllowsDirectoryBuild(t *testing.T) {
 	source := t.TempDir()
 	callbackImageSource(t, source, "image_version: 1.2.3\n")
-	d := startTasksAtReady(t, newModuleBase(t), t.TempDir(), Options{Onboarding: "on", onboardingSource: source})
+	bin := t.TempDir()
+	installComposeBinary(t, bin)
+	d := startTasksAtReady(t, newModuleBase(t), bin, Options{Onboarding: "on", onboardingSource: source})
 	sock := d.p.Socket()
 	waitAnswer(t, sock, "GET", "/api/stores", 404, "not_found")
 	status := waitAnswer(t, sock, "GET", "/api/onboarding", 200, "module stores is unavailable")

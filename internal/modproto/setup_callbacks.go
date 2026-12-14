@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+// Both sides match the built-in source even when a test host uses a local copy.
+const (
+	DefaultStoreName   = "tariboy"
+	DefaultStoreSource = "https://github.com/alekzonder/tariboy-store.git"
+	StarterImage       = "basic"
+)
+
 type SetupClaimRequest struct{}
 
 // Claimed is true for at most one caller over the daemon's lifetime.
