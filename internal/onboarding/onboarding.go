@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/image"
 	storedb "github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/toolcheck"
 )
 
@@ -67,11 +67,18 @@ type Status struct {
 	Harnesses    []toolcheck.Harness
 }
 
+// Catalog supplies Store setup and a lightweight registration read for status.
+type Catalog interface {
+	List(ctx context.Context) ([]storeproto.Registration, error)
+	Add(ctx context.Context, name, source, ref string) (storeproto.Registration, error)
+	Registrations(ctx context.Context) ([]storeproto.Registration, error)
+}
+
 // Service runs the first-run routine and reports its state. Errors stay in
 // memory; only the registration outcome is persisted under ConfigKey.
 type Service struct {
 	DB      *storedb.Store
-	Catalog *stores.Catalog
+	Catalog Catalog
 	Images  *image.Store
 	// Build builds a Store image selector through the operator build path.
 	Build func(ctx context.Context, selector string) error
@@ -152,16 +159,16 @@ func (s *Service) run(ctx context.Context) {
 	}
 }
 
-func (s *Service) ensureStore(ctx context.Context) (stores.Store, bool) {
+func (s *Service) ensureStore(ctx context.Context) (storeproto.Registration, bool) {
 	found, ok, err := s.findDefault(ctx, s.Catalog.List)
 	if err != nil {
 		s.fail(err)
-		return stores.Store{}, false
+		return storeproto.Registration{}, false
 	}
 	key, _, err := s.DB.ConfigGet(ConfigKey)
 	if err != nil {
 		s.fail(err)
-		return stores.Store{}, false
+		return storeproto.Registration{}, false
 	}
 	if ok {
 		if key == "" {
@@ -170,13 +177,13 @@ func (s *Service) ensureStore(ctx context.Context) (stores.Store, bool) {
 		return found, true
 	}
 	if key == StateRemoved {
-		return stores.Store{}, false
+		return storeproto.Registration{}, false
 	}
 	added, err := s.Catalog.Add(ctx, DefaultStoreName, s.source(), "")
 	if err != nil {
 		s.setKey(StateFailed)
 		s.fail(withToolHint(err, "git"))
-		return stores.Store{}, false
+		return storeproto.Registration{}, false
 	}
 	s.setKey(StateRegistered)
 	s.mu.Lock()
@@ -197,16 +204,16 @@ func (s *Service) ensureStarter(ctx context.Context, storeName string) {
 	s.setStarter(Starter{State: StateReady, Ref: StarterImage + ":latest"})
 }
 
-// Status reads the current state. It is cheap: config, the Store list, the
-// image list and the harness cache.
+// Status reads the current state using Store registrations, the daemon
+// config, the image list and the harness cache.
 func (s *Service) Status(ctx context.Context, refresh bool) Status {
-	store, found, err := s.findDefault(ctx, s.registeredStores)
+	store, found, err := s.findDefault(ctx, s.Catalog.Registrations)
 	st := Status{DefaultStore: s.storeStatus(store, found, err), Harnesses: s.harnessList(refresh)}
 	st.StarterImage = s.starterStatus(found)
 	return st
 }
 
-func (s *Service) storeStatus(store stores.Store, found bool, listErr error) DefaultStore {
+func (s *Service) storeStatus(store storeproto.Registration, found bool, listErr error) DefaultStore {
 	if found {
 		return DefaultStore{State: StateRegistered, Name: store.Name, Source: store.Source}
 	}
@@ -290,37 +297,17 @@ func (s *Service) harnessList(refresh bool) []toolcheck.Harness {
 	return append([]toolcheck.Harness(nil), s.harnesses...)
 }
 
-func (s *Service) findDefault(ctx context.Context, list func(context.Context) ([]stores.Store, error)) (stores.Store, bool, error) {
+func (s *Service) findDefault(ctx context.Context, list func(context.Context) ([]storeproto.Registration, error)) (storeproto.Registration, bool, error) {
 	all, err := list(ctx)
 	if err != nil {
-		return stores.Store{}, false, err
+		return storeproto.Registration{}, false, err
 	}
 	for _, store := range all {
 		if IsDefault(store, s.source()) {
 			return store, true, nil
 		}
 	}
-	return stores.Store{}, false, nil
-}
-
-// registeredStores reads the Store registrations without the catalog lock,
-// which a clone or a build holds for minutes. Status needs only name and
-// source.
-func (s *Service) registeredStores(ctx context.Context) ([]stores.Store, error) {
-	rows, err := s.DB.DB.QueryContext(ctx, `SELECT name, source FROM image_stores`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []stores.Store
-	for rows.Next() {
-		var st stores.Store
-		if err := rows.Scan(&st.Name, &st.Source); err != nil {
-			return nil, err
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
+	return storeproto.Registration{}, false, nil
 }
 
 // DefaultSource is the source the service registers the default Store from.
@@ -363,13 +350,13 @@ func (s *Service) warn(msg string, err error) {
 
 // IsDefault reports the default Store: the name tariboy or the default source,
 // the same rule the UI applies.
-func IsDefault(store stores.Store, source string) bool {
+func IsDefault(store storeproto.Registration, source string) bool {
 	return store.Name == DefaultStoreName || store.Source == source || store.Source == DefaultStoreSource
 }
 
 // MarkRemoved records that the user removed the default Store, so the daemon
 // never registers it again by itself. Other Stores leave the key unchanged.
-func MarkRemoved(db *storedb.Store, removed stores.Store, source string) error {
+func MarkRemoved(db *storedb.Store, removed storeproto.Registration, source string) error {
 	if !IsDefault(removed, source) {
 		return nil
 	}
