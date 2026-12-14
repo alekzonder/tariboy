@@ -39,9 +39,13 @@ type heldSource struct {
 // plugins directory. The private routes have no manifest entries.
 func SourceRoutes(catalog *stores.Catalog, pluginsDir string) func(*http.ServeMux) {
 	s := &sourceServer{catalog: catalog, pluginsDir: pluginsDir}
+	return registerSourceRoutes(s.handle)
+}
+
+func registerSourceRoutes(handler http.HandlerFunc) func(*http.ServeMux) {
 	return func(mux *http.ServeMux) {
 		for _, path := range []string{storeproto.OpenPath, storeproto.ConfirmPath, storeproto.CheckPath} {
-			mux.HandleFunc("POST "+path, s.handle)
+			mux.HandleFunc("POST "+path, handler)
 		}
 	}
 }
