@@ -125,6 +125,9 @@ func TestManifestV2Rejects(t *testing.T) {
 		"agent bin escaping exec":  func(m *Manifest) { m.AgentBins[0].Exec = "../sh" },
 		"agent data keep":          func(m *Manifest) { m.AgentData[0].OnRemove = "keep" },
 		"unknown protocol":         func(m *Manifest) { m.ProtocolVersion = 3 },
+		"command array no item ref": func(m *Manifest) {
+			m.API.Commands[0].ResultSchema = map[string]any{"type": "array", "items": map[string]any{"type": "object"}}
+		},
 	}
 	for name, mutate := range cases {
 		m := specModule(t)

@@ -307,7 +307,12 @@ func (m Manifest) validateV2Command(c modproto.Command, seen map[string]bool) er
 	if c.HTTP.MaxBodyBytes < 0 {
 		return fmt.Errorf("module %s command %q has negative max_body_bytes %d", m.Name, c.Path, c.HTTP.MaxBodyBytes)
 	}
-	if ref, _ := c.ResultSchema["$ref"].(string); ref == "" {
+	// Commands return either a named result or a list of named results.
+	result := c.ResultSchema
+	if result["type"] == "array" {
+		result, _ = result["items"].(map[string]any)
+	}
+	if ref, _ := result["$ref"].(string); ref == "" {
 		return fmt.Errorf("module %s command %q needs a result_schema with $ref", m.Name, c.Path)
 	}
 	for _, arg := range c.Args {

@@ -56,7 +56,7 @@ fixture="$SCAN_TEST_DIR/server"
 mkdir "$fixture"
 (
   cd "$fixture"
-  expected="tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-shim tariboy-plugin-telegram tbox"
+  expected="tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-shim tariboy-plugin-telegram tbox"
   for name in $expected; do
     echo "$name" >"$name"
     chmod 0755 "$name"
@@ -80,7 +80,7 @@ mkdir "$fixture"
   }
   archive tariboy-tasks
   reject_archive "duplicate members"
-  for module in tariboy-module-tasks tariboy-module-assessments; do
+  for module in tariboy-module-tasks tariboy-module-assessments tariboy-module-stores; do
     chmod 0644 "$module"
     archive
     reject_archive "non-executable $module"
@@ -91,7 +91,7 @@ mkdir "$fixture"
   reject_archive "a different installer"
   cp "$ROOT/desktop/src-tauri/src/remote-install.sh" .
   chmod 0755 remote-install.sh
-  for module in tariboy-module-tasks tariboy-module-assessments; do
+  for module in tariboy-module-tasks tariboy-module-assessments tariboy-module-stores; do
     shasum -a 256 $expected | sed "/ $module\$/d" >SHA256SUMS
     archive
     reject_archive "a missing checksum for $module"

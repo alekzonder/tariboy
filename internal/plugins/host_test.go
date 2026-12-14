@@ -281,6 +281,7 @@ func TestHostScrubsRealProviderKeys(t *testing.T) {
 	// Sequential: t.Setenv.
 	t.Setenv("ANTHROPIC_API_KEY", "real-anthropic-secret")
 	t.Setenv("OPENAI_API_KEY", "real-openai-secret")
+	t.Setenv("TARIBOY_STORES_PLUGINS_DIR", "/inherited")
 
 	h, _, ps := newHost(t, nil)
 	rec := sampleRecord("echo")
@@ -308,6 +309,9 @@ func TestHostScrubsRealProviderKeys(t *testing.T) {
 	}
 	if hasEnvKey(env, "OPENAI_API_KEY") {
 		t.Fatalf("real OPENAI_API_KEY leaked into plugin env: %v", env)
+	}
+	if hasEnvKey(env, "TARIBOY_STORES_PLUGINS_DIR") {
+		t.Fatal("ordinary plugin inherited a Stores launch setting")
 	}
 	// A benign inherited var must survive the scrub.
 	if !hasEnvKey(env, "PATH") {

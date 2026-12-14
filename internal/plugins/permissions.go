@@ -3,6 +3,7 @@ package plugins
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -83,8 +84,14 @@ func requiresTrustedModule(permission string) bool {
 }
 
 func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
+	trustedStores := m.Name == "stores" && bundled && trusted && m.IsModule()
+	if !trustedStores {
+		if err := checkImageCreator(m); err != nil {
+			return err
+		}
+	}
 	for _, p := range m.Permissions {
-		if (p == modproto.PermImagesPortable || p == modproto.PermStoresCallbacks) && !(m.Name == "stores" && bundled && trusted && m.IsModule()) {
+		if (p == modproto.PermImagesPortable || p == modproto.PermStoresCallbacks) && !trustedStores {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Stores", m.Name, p)}
 		}
@@ -98,6 +105,30 @@ func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
 			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Tasks", m.Name, modproto.PermAuditRedelivery)}
 	}
 	return nil
+}
+
+// Keep the former core capability and build route reserved even when
+// the operator disables or removes Stores.
+func checkImageCreator(m Manifest) error {
+	if slices.Contains(m.Capabilities, "image-creator") {
+		return permissionDenied(m.Name, "capability image-creator")
+	}
+	for _, route := range m.API.AgentRoutes {
+		if route.Method == http.MethodPost && matchesImageBuild(route.Path) {
+			return permissionDenied(m.Name, "POST /tools/image/build")
+		}
+	}
+	return nil
+}
+
+// Use the gateway's routing semantics for wildcards as well as literal paths.
+func matchesImageBuild(path string) bool {
+	mux := http.NewServeMux()
+	// Invalid patterns are rejected by the gateway. ServeMux panics on registration.
+	defer func() { _ = recover() }()
+	mux.Handle(path, http.NotFoundHandler())
+	_, pattern := mux.Handler(&http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/tools/image/build"}})
+	return pattern != ""
 }
 
 func checkPermissions(m Manifest, bundled, trusted bool) error {

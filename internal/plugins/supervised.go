@@ -18,6 +18,7 @@ import (
 type supervisedModule struct {
 	source     BundledModule
 	coreSocket string
+	pluginsDir string // populated only for the selected Stores provider
 	tasks      *TasksLaunch
 	changing   atomic.Bool       // one operator or installer at a time
 	exit       <-chan struct{}   // latest child, under Host.mu
@@ -39,6 +40,16 @@ func supervisedLabel(name string) string {
 func (h *Host) PrepareAssessments(ctx context.Context, source BundledModule, coreSocket string) error {
 	_, err := h.prepareSupervised(ctx, "assessments", &supervisedModule{source: source, coreSocket: coreSocket})
 	return err
+}
+
+// PrepareStores declares the selected Stores provider and reports whether
+// onboarding should wait for its catalog at startup.
+func (h *Host) PrepareStores(ctx context.Context, source BundledModule, coreSocket string) (bool, error) {
+	dir, err := filepath.Abs(h.cfg.PluginsDir)
+	if err != nil {
+		return false, err
+	}
+	return h.prepareSupervised(ctx, "stores", &supervisedModule{source: source, coreSocket: coreSocket, pluginsDir: dir})
 }
 
 func (h *Host) prepareSupervised(ctx context.Context, name string, p *supervisedModule) (bool, error) {
