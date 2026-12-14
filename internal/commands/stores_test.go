@@ -2,7 +2,6 @@ package commands
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 func TestStoreCommandsRegisteredWithRoutes(t *testing.T) {
@@ -28,7 +26,7 @@ func TestStoreCommandsRegisteredWithRoutes(t *testing.T) {
 		"store.ref":     {Method: http.MethodPost, Path: "/api/stores/{name}/ref"},
 		"store.remove":  {Method: http.MethodDelete, Path: "/api/stores/{name}"},
 	}
-	reg := BuildRegistry()
+	reg := defaultRegistry(t)
 	for path, route := range want {
 		command, ok := reg.Get(path)
 		if !ok {
@@ -45,11 +43,11 @@ func TestStoreCommandsRegisteredWithRoutes(t *testing.T) {
 
 func TestStoreCommandLifecycleReturnsHTTPShapes(t *testing.T) {
 	t.Parallel()
-	c := localCtx(t)
+	c := startStores(t, localCtx(t), nil, nil)
 	source := t.TempDir()
 	writeImageV2(t, filepath.Join(source, "images", "reviewer"), "3.4.5")
 
-	added, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source})
+	added, err := c.call(t, "store.add", registry.Params{"name": "team", "source": source})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +55,7 @@ func TestStoreCommandLifecycleReturnsHTTPShapes(t *testing.T) {
 	if got := jsonObject(t, added); !reflect.DeepEqual(got, wantStore) {
 		t.Fatalf("add = %#v, want %#v", got, wantStore)
 	}
-	listed, err := cmdHandler(t, "store.list")(c, registry.Params{})
+	listed, err := c.call(t, "store.list", registry.Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +64,7 @@ func TestStoreCommandLifecycleReturnsHTTPShapes(t *testing.T) {
 	if !reflect.DeepEqual(stores, []map[string]any{wantStore}) {
 		t.Fatalf("list = %#v", stores)
 	}
-	shown, err := cmdHandler(t, "store.show")(c, registry.Params{"name": "team"})
+	shown, err := c.call(t, "store.show", registry.Params{"name": "team"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +73,10 @@ func TestStoreCommandLifecycleReturnsHTTPShapes(t *testing.T) {
 	if len(images) != 1 || images[0].(map[string]any)["version"] != "3.4.5" {
 		t.Fatalf("show = %#v", detail)
 	}
-	if _, err := cmdHandler(t, "store.refresh")(c, registry.Params{"name": "team"}); err != nil {
+	if _, err := c.call(t, "store.refresh", registry.Params{"name": "team"}); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := cmdHandler(t, "store.remove")(c, registry.Params{"name": "team"})
+	removed, err := c.call(t, "store.remove", registry.Params{"name": "team"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +125,7 @@ func TestImageBuildStoreSelectorInstallsLocksAndDefaultsIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, source)
 
 	tools := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "npx.log")
@@ -182,9 +178,7 @@ func TestImageBuildStoreSelectorUpdatesExistingVersionTag(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, source)
 	oldSource := t.TempDir()
 	if err := os.WriteFile(filepath.Join(oldSource, "prompt.md"), []byte("old image"), 0o600); err != nil {
 		t.Fatal(err)
@@ -240,9 +234,7 @@ func TestImageBuildStoreSelectorRejectsTraversalAndExplicitPath(t *testing.T) {
 	c := localCtx(t)
 	source := t.TempDir()
 	writeImageV2(t, filepath.Join(source, "images", "reviewer"), "1.0.0")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, source)
 	for _, selector := range []string{"../reviewer", "team/../reviewer", "team/reviewer/extra", "/team/reviewer", "team//reviewer"} {
 		if _, err := cmdHandler(t, "image.build")(c, registry.Params{"source": selector}); err == nil {
 			t.Fatalf("unsafe selector %q accepted", selector)
@@ -261,9 +253,7 @@ func TestImageBuildStoreSelectorRejectsLinkedImagesDirectory(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(source, "images")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, source)
 	if _, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/reviewer"}); err == nil {
 		t.Fatal("selector followed a linked images directory")
 	}
@@ -291,14 +281,15 @@ func TestImageBuildPathCompatibility(t *testing.T) {
 
 func TestStoreAutoCommandPersistsPolicy(t *testing.T) {
 	t.Parallel()
-	c := localCtx(t)
+	c := startStores(t, localCtx(t), nil, nil)
 	source := t.TempDir()
 	writeImageV2(t, filepath.Join(source, "images", "reviewer"), "3.4.5")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
+	writeImageV2(t, filepath.Join(source, "images", "writer"), "1.0.0")
+	if _, err := c.call(t, "store.add", registry.Params{"name": "team", "source": source}); err != nil {
 		t.Fatal(err)
 	}
 
-	command, ok := testRegistry().Get("store.auto")
+	command, ok := c.reg.Get("store.auto")
 	if !ok {
 		t.Fatal("missing store.auto")
 	}
@@ -306,15 +297,15 @@ func TestStoreAutoCommandPersistsPolicy(t *testing.T) {
 		t.Fatalf("store.auto route = %#v", command.HTTP)
 	}
 
-	set, err := cmdHandler(t, "store.auto")(c, registry.Params{"name": "team", "interval": 45, "image": []string{"reviewer"}})
+	set, err := c.call(t, "store.auto", registry.Params{"name": "team", "interval": 45, "image": []string{"reviewer", "writer"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantAuto := map[string]any{"interval_minutes": float64(45), "images": []any{"reviewer"}, "results": []any{}}
+	wantAuto := map[string]any{"interval_minutes": float64(45), "images": []any{"reviewer", "writer"}, "results": []any{}}
 	if got := jsonObject(t, set)["auto"]; !reflect.DeepEqual(got, wantAuto) {
 		t.Fatalf("store.auto = %#v, want %#v", got, wantAuto)
 	}
-	shown, err := cmdHandler(t, "store.show")(c, registry.Params{"name": "team"})
+	shown, err := c.call(t, "store.show", registry.Params{"name": "team"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +313,7 @@ func TestStoreAutoCommandPersistsPolicy(t *testing.T) {
 		t.Fatalf("store.show auto = %#v, want %#v", got, wantAuto)
 	}
 
-	if _, err := cmdHandler(t, "store.auto")(c, registry.Params{"name": "team", "interval": 10, "image": []string{"ghost"}}); err == nil {
+	if _, err := c.call(t, "store.auto", registry.Params{"name": "team", "interval": 10, "image": []string{"ghost"}}); err == nil {
 		t.Fatal("unknown image was accepted")
 	} else if userErr, ok := err.(api.UserError); !ok || userErr.Status != http.StatusBadRequest {
 		t.Fatalf("unknown image error = %#v", err)
@@ -333,14 +324,14 @@ func TestStoreRefSetsCommitAndReportsErrorCodes(t *testing.T) {
 	t.Parallel()
 	c, dirs := storesFixture(t)
 	commits := gitStoreFixture(t, c)
-	set, err := cmdHandler(t, "store.ref")(c, registry.Params{"name": "repo", "ref": "v1"})
+	set, err := c.call(t, "store.ref", registry.Params{"name": "repo", "ref": "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := jsonObject(t, set); got["ref"] != "v1" || got["commit"] != commits.v1 {
 		t.Fatalf("store.ref v1 = %#v, want commit %s", got, commits.v1)
 	}
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": dirs.store}); err != nil {
+	if _, err := c.call(t, "store.add", registry.Params{"name": "team", "source": dirs.store}); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -352,20 +343,20 @@ func TestStoreRefSetsCommitAndReportsErrorCodes(t *testing.T) {
 		{"team", "main", "bad_store", http.StatusBadRequest},
 		{"ghost", "main", "store_not_found", http.StatusNotFound},
 	} {
-		_, err := cmdHandler(t, "store.ref")(c, registry.Params{"name": test.name, "ref": test.ref})
+		_, err := c.call(t, "store.ref", registry.Params{"name": test.name, "ref": test.ref})
 		userErr, ok := err.(api.UserError)
 		if !ok || userErr.Code != test.code || userErr.Status != test.status {
 			t.Fatalf("store.ref %s %q = %#v, want %s", test.name, test.ref, err, test.code)
 		}
 	}
-	shown, err := cmdHandler(t, "store.show")(c, registry.Params{"name": "repo"})
+	shown, err := c.call(t, "store.show", registry.Params{"name": "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := jsonObject(t, shown); got["ref"] != "v1" || got["commit"] != commits.v1 {
 		t.Fatalf("store.show after failed store.ref = %#v", got)
 	}
-	_, err = cmdHandler(t, "store.add")(c, registry.Params{"name": "other", "source": dirs.store, "ref": "v1"})
+	_, err = c.call(t, "store.add", registry.Params{"name": "other", "source": dirs.store, "ref": "v1"})
 	if userErr, ok := err.(api.UserError); !ok || userErr.Code != "bad_store" {
 		t.Fatalf("store.add local with ref = %#v, want bad_store", err)
 	}
@@ -373,10 +364,13 @@ func TestStoreRefSetsCommitAndReportsErrorCodes(t *testing.T) {
 
 func TestStoreErrorReportsRefreshFailureAsConflict(t *testing.T) {
 	t.Parallel()
-	err := storeError(fmt.Errorf("%w team: git failed: exit status 1: error: Your local changes", stores.ErrRefresh))
-	userErr, ok := err.(api.UserError)
-	if !ok || userErr.Code != "store_refresh_failed" || userErr.Status != http.StatusConflict || !strings.Contains(userErr.Msg, "Your local changes") {
-		t.Fatalf("storeError() = %#v", err)
+	c, _ := storesFixture(t)
+	gitStoreFixture(t, c)
+	gitIn(t, filepath.Join(c.workdir, "stores", "repo"), "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	_, err := c.call(t, "store.refresh", registry.Params{"name": "repo"})
+	ue := userError(t, err, "store_refresh_failed", http.StatusConflict)
+	if !strings.Contains(ue.Msg, "missing.git") {
+		t.Fatalf("missing Git diagnostic: %v", err)
 	}
 }
 
@@ -402,9 +396,7 @@ func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
 	write("images/child/instructions.md", "child instructions")
 	write("images/child/skills-lock.json", "child")
 	write("images/plain/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, source)
 	tools := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "npx.log")
 	script := "#!/bin/sh\nlock=$(cat skills-lock.json)\nprintf '%s\\n' \"$lock\" >>\"$NPX_LOG\"\nif test \"$lock\" != root; then mkdir -p .agents/skills/demo && printf -- '---\\nname: demo\\ndescription: %s\\n---\\nbody\\n' \"$lock\" >.agents/skills/demo/SKILL.md; fi\n"
@@ -446,7 +438,25 @@ func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
 			t.Fatalf("assembly wrote into the Store tree %s: %v", dir, err)
 		}
 	}
-	if entries, _ := os.ReadDir(filepath.Join(c.BaseDir, "image-build")); len(entries) != 0 {
-		t.Fatalf("build directories survived: %v", entries)
+	checkStoreBuildDirEmpty(t, c)
+}
+
+func TestStoreCommandsRequireModule(t *testing.T) {
+	t.Parallel()
+	reg := testRegistry()
+	if _, ok := reg.Group("store"); ok {
+		t.Error("core still declares the store group")
 	}
+	for _, name := range []string{"add", "list", "show", "refresh", "ref", "auto", "remove"} {
+		if _, ok := reg.Get("store." + name); ok {
+			t.Errorf("core still declares store.%s", name)
+		}
+	}
+}
+
+func TestImageBuildStoreUnavailable(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/reviewer"})
+	userError(t, err, "module_unavailable", http.StatusServiceUnavailable)
 }

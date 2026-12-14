@@ -117,9 +117,7 @@ func newAutoBuildFixture(t *testing.T) autoBuildFixture {
 	gitIn(t, f.store, "init", "-q", "-b", "main")
 	gitIn(t, f.store, "add", "-A")
 	gitIn(t, f.store, "commit", "-q", "-m", "store")
-	if _, err := cmdHandler(t, "store.add")(f.c, registry.Params{"name": "team", "source": f.store}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, f.c, f.store)
 	return f
 }
 
@@ -217,7 +215,7 @@ func TestAutoBuildUsesOnlyCommitContent(t *testing.T) {
 	if auto.SourceDigest != reference.SourceDigest {
 		t.Fatalf("automatic build source %s, clean archive build source %s", auto.SourceDigest, reference.SourceDigest)
 	}
-	checkImageBuildDirEmpty(t, f.c)
+	checkStoreBuildDirEmpty(t, f.c)
 }
 
 func TestAutoBuildExtendsCleansUpAfterLockMismatch(t *testing.T) {
@@ -231,7 +229,7 @@ func TestAutoBuildExtendsCleansUpAfterLockMismatch(t *testing.T) {
 	writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("changed upstream")})
 	_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/child", "initiator": "auto"})
 	userErrorCode(t, err, "skills_lock_mismatch", "Store team image child: skills-lock.json images/reviewer/skills-lock.json")
-	checkImageBuildDirEmpty(t, f.c)
+	checkStoreBuildDirEmpty(t, f.c)
 }
 
 func TestImageBuildStoreRejectsInvalidTagBeforeInstall(t *testing.T) {
@@ -300,9 +298,7 @@ func TestAutoBuildRefusesStoreWithoutOwnGit(t *testing.T) {
 				source = filepath.Join(parent, "store")
 			}
 			writeImageV2(t, filepath.Join(source, "images", "reviewer"), "1.0.0")
-			if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": source}); err != nil {
-				t.Fatal(err)
-			}
+			registerStore(t, c, source)
 			_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/reviewer", "initiator": "auto"})
 			userErrorCode(t, err, "store_not_git", "Store team image reviewer: Store root "+source+" is not the root of a Git repository")
 			if imageStore(c).Exists(image.Ref{Name: "reviewer", Tag: "latest"}) {
@@ -460,6 +456,7 @@ func assertAutoBuildPrefix(t *testing.T, err error, prefix string) {
 func TestImageBuildStoreEarlyFailure(t *testing.T) {
 	t.Parallel()
 	c := localCtx(t)
+	startStores(t, c, nil, nil)
 	_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "absent/child", "initiator": "auto"})
 	userErrorCode(t, err, "store_not_found", "absent")
 	assertAutoBuildPrefix(t, err, "Store absent image child: ")
@@ -485,9 +482,7 @@ func TestImageBuildStoreInheritedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := filepath.Join(link, "repo")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": registered}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, registered)
 	writeFiles(t, root, map[string]string{
 		"skills/cli-text/SKILL.md":      skillBody("edited"),
 		"skills/cli-text/guide.md":      "edited guide",
@@ -535,7 +530,7 @@ func TestImageBuildStoreInheritedSource(t *testing.T) {
 			if got := shown.(ImageProvenance).SourceCWD; !got.Valid || got.Value != want {
 				t.Fatalf("source_cwd = %+v, want %s", got, want)
 			}
-			checkImageBuildDirEmpty(t, c)
+			checkStoreBuildDirEmpty(t, c)
 		})
 	}
 }
@@ -551,15 +546,13 @@ func TestImageBuildStoreAssemblyFailure(t *testing.T) {
 	gitIn(t, root, "init", "-q")
 	gitIn(t, root, "add", "-A")
 	gitIn(t, root, "commit", "-qm", "missing prompt")
-	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": root}); err != nil {
-		t.Fatal(err)
-	}
+	registerStore(t, c, root)
 	for _, initiator := range []string{"cli", "auto"} {
 		_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/child", "initiator": initiator})
 		userErrorCode(t, err, "bad_imagefile", "./missing.md")
 		if initiator == "auto" {
 			assertAutoBuildPrefix(t, err, "Store team image child: ")
 		}
-		checkImageBuildDirEmpty(t, c)
+		checkStoreBuildDirEmpty(t, c)
 	}
 }

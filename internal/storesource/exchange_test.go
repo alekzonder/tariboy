@@ -23,7 +23,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	storesmodule "github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
-	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/storesource"
@@ -45,7 +44,7 @@ type pin struct {
 	cancel    context.CancelFunc
 }
 
-func (l *launch) PinStoreSource(ctx context.Context) (plugins.StoreSourcePin, bool) {
+func (l *launch) PinStoreSource(ctx context.Context) (storesource.Pin, bool) {
 	if l.life.Err() != nil {
 		return nil, false
 	}

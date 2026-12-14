@@ -23,7 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/plugincaps"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
@@ -204,7 +204,7 @@ func preflightImageBuild(c *registry.Ctx, params imageBuildParams, log *operatio
 	return imageBuildPlan{sourceCWD: sourceCWD, extends: parsed.Extends, refs: refs, defaultTags: defaultTags}, nil
 }
 
-func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildParams, held *stores.ImageSource, log *operations.Log) (ImageBuildResult, error) {
+func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildParams, held *storesource.Source, log *operations.Log) (ImageBuildResult, error) {
 	plan, err := preflightImageBuild(c, params, log)
 	if err != nil {
 		return ImageBuildResult{}, err
@@ -213,10 +213,10 @@ func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildPar
 	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
 	if held != nil {
 		out := log.Writer("")
-		buildDir, err = held.Prepare(ctx, pluginsDir, out)
+		buildDir, err = held.Prepare(ctx, out)
 		out.Close()
 		if err != nil {
-			return ImageBuildResult{}, storeError(err)
+			return ImageBuildResult{}, storeSourceError(err)
 		}
 	} else if len(plan.extends) > 0 {
 		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
@@ -235,15 +235,27 @@ func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildPar
 		// Record the working copy for a temporary automatic export.
 		source.sourceCWD = held.SourcePath
 	}
-	return publishImage(c, params, source, log)
+	source.held = held
+	if err := source.check(ctx); err != nil {
+		return ImageBuildResult{}, err
+	}
+	return publishImage(ctx, c, params, source, log)
 }
 
 // imageBuildSource is the frozen source an image is built from.
 type imageBuildSource struct {
 	imageBuildPlan
+	held      *storesource.Source
 	snapshots *imagesnapshot.Store
 	frozen    imagesnapshot.FrozenSource
 	parsed    *imagefile.V2
+}
+
+func (s imageBuildSource) check(ctx context.Context) error {
+	if s.held != nil && s.held.Check(ctx) != nil {
+		return errStoresUnavailable
+	}
+	return nil
 }
 
 // captureImageBuild freezes the prepared directory. Keep the assembly and
@@ -288,7 +300,7 @@ func versionConflict(err error) (api.UserError, bool) {
 // publishImage builds the image from source, moves every requested tag onto
 // it and records its provenance in one transaction. A failure restores the
 // previous images.
-func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSource, log *operations.Log) (ImageBuildResult, error) {
+func publishImage(ctx context.Context, c *registry.Ctx, params imageBuildParams, source imageBuildSource, log *operations.Log) (ImageBuildResult, error) {
 	refs := source.refs
 	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
 	resolver := imagePluginResolver(c, pluginsDir)
@@ -299,6 +311,9 @@ func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSou
 	// already migrated the store.
 	log.Printf("wait for the lock of image %s", refs[0].Name)
 	err := image.WithRefLock(refs[0].Name, func() error {
+		if err := source.check(ctx); err != nil {
+			return err
+		}
 		log.Printf("build layers of %s", refs[0])
 		store := imageStore(c)
 		publication, err := store.BeginPublication(refs)
@@ -308,6 +323,9 @@ func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSou
 		restore := func(code string, cause error) error {
 			if restoreErr := publication.Restore(); restoreErr != nil {
 				return api.UserError{Code: code, Msg: fmt.Sprintf("%v; restore images: %v", cause, restoreErr)}
+			}
+			if ue, ok := errors.AsType[api.UserError](cause); ok {
+				return ue
 			}
 			return api.UserError{Code: code, Msg: cause.Error()}
 		}
@@ -330,6 +348,11 @@ func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSou
 				return restore("build_failed", err)
 			}
 		}
+		// Verify the source again after the last tag moves, before taking
+		// the SQLite writer. Inside the transaction only check the local pin.
+		if err := source.check(ctx); err != nil {
+			return restore("build_failed", err)
+		}
 		log.Printf("record the provenance")
 		results := make([]ImageBuilt, 0, len(refs))
 		tx, err := c.Store.DB.BeginTx(context.Background(), nil)
@@ -346,6 +369,9 @@ func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSou
 				return restore("provenance_failed", err)
 			}
 			results = append(results, ImageBuilt{Name: man.Name, Tag: ref.Tag, Digest: man.Digest, Layers: len(man.Layers)})
+		}
+		if source.held != nil && !source.held.Alive() {
+			return restore("build_failed", errStoresUnavailable)
 		}
 		if err := tx.Commit(); err != nil {
 			return restore("provenance_failed", err)

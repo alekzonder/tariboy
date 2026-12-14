@@ -151,7 +151,7 @@ func TestStoreBuildsCarryRole(t *testing.T) {
 	writeRole(t, imageDir, "# Store image role\n")
 	workflowDir := writeWorkflowSource(t, filepath.Join(source, "workflows", "demo"), "1.0.0")
 	writeRole(t, workflowDir, "# Store workflow role\n")
-	if _, err := cmdHandler(t, "store.add")(c.Ctx, registry.Params{"name": "team", "source": source}); err != nil {
+	if _, err := c.stores.call(t, "store.add", registry.Params{"name": "team", "source": source}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cmdHandler(t, "image.build")(c.Ctx, registry.Params{"source": "team/reviewer"}); err != nil {

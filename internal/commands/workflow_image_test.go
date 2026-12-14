@@ -63,6 +63,7 @@ func writeWorkflowSource(t *testing.T, dir, version string) string {
 // workflowFixture serves core and module commands against the same state.
 type workflowFixture struct {
 	*registry.Ctx
+	stores  *storeModule
 	service *tasks.Service
 	server  *api.Server
 	call    func(string, registry.Params) (any, error)
@@ -84,13 +85,11 @@ func workflowCtx(t *testing.T) *workflowFixture {
 	svc.SetAgentSource(storetest.AgentSource(c.Store.Reader()))
 	images := svc.OpenWorkflowImages(t.Context(), filepath.Join(c.BaseDir, "workflows"))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: images, BaseDir: c.BaseDir, Log: c.Log})
-	client := moduleapitest.NewClient(t, moduleapi.Config{Stores: storeCatalog(c), Operations: c.Operations}, moduleapitest.TasksIdentity())
+	stores := startStores(t, c, m, nil)
+	client := moduleapitest.NewClient(t, moduleapi.Config{Stores: c.StoreSources, Operations: c.Operations}, moduleapitest.TasksIdentity())
 	m.BindWorkflowImages(t.Context(), client)
 	t.Cleanup(m.StopWorkflowImages)
-	reg := BuildRegistry()
-	server := api.NewServer(reg, c)
-	server.SetGateway(tasksModuleGateway(t, reg, tasksModuleManifest(t, m.FullManifest()), m.Handler()))
-	return &workflowFixture{c, svc, server, taskCaller(t, server)}
+	return &workflowFixture{c, stores, svc, stores.server, taskCaller(t, stores.server)}
 }
 
 // The workflow goldens compare the build payload, without the operation envelope.
@@ -263,7 +262,7 @@ func TestWorkflowBuildFromStoreSelector(t *testing.T) {
 	c := workflowCtx(t)
 	root := t.TempDir()
 	writeWorkflowSource(t, filepath.Join(root, "workflows", "demo"), "2.0.0")
-	if _, err := cmdHandler(t, "store.add")(c.Ctx, registry.Params{"name": "team", "source": root}); err != nil {
+	if _, err := c.stores.call(t, "store.add", registry.Params{"name": "team", "source": root}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.result(t, "workflow.build", registry.Params{"source": "team/demo"})
