@@ -12,11 +12,12 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/alekzonder/tariboy/internal/migrate"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // timeLayout is the stored time format of the daemon (store.TimeLayout): UTC
 // with nine fractional digits, so text order is time order. A test pins it.
-const timeLayout = "2006-01-02T15:04:05.000000000Z"
+const timeLayout = modproto.TimeLayout
 
 // FormatTime returns t in the stored time format, converted to UTC. It equals
 // store.FormatTime; the module cannot import the store.
