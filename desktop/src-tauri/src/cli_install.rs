@@ -313,6 +313,7 @@ mod tests {
             "tariboy-module-scripts",
             "tariboy-module-tasks",
             "tariboy-module-assessments",
+            "tariboy-module-stores",
         ] {
             assert!(source_dir.join(module).is_file());
             assert!(std::fs::symlink_metadata(link_dir.join(module)).is_err());

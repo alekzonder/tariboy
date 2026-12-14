@@ -35,13 +35,12 @@ import (
 // BuildEnv), applied here so plugin isolation is STRUCTURAL, not by-convention.
 var providerKeyEnv = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
 
-// scrubProviderKeys returns env with every providerKeyEnv assignment removed,
-// leaving all other inherited vars (PATH, etc.) intact. It never mutates the
-// caller's slice.
+// scrubProviderKeys removes upstream keys and the host-only Stores launch
+// setting from inherited environments, including manifest inspection.
 func scrubProviderKeys(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		drop := false
+		drop := strings.HasPrefix(kv, "TARIBOY_STORES_PLUGINS_DIR=")
 		for _, k := range providerKeyEnv {
 			if strings.HasPrefix(kv, k+"=") {
 				drop = true
@@ -675,6 +674,9 @@ func (h *Host) start(rec Record) error {
 			"TARIBOY_DAEMON_SOCKET="+coreSocket),
 	}
 
+	if p := h.supervised[name]; p != nil && p.pluginsDir != "" {
+		spec.Env = append(spec.Env, "TARIBOY_STORES_PLUGINS_DIR="+p.pluginsDir)
+	}
 	if h.supervisedTasks(name) {
 		task := h.supervised[name].tasks
 		spec.Env = append(spec.Env,

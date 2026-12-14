@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -163,7 +163,7 @@ test ! -e "$root/.stage-reuse"
 assert_old_links
 mv "$root/candidate" "$tmp/staged"
 for mode in stage reuse activate; do
-  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments; do
+  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments tariboy-module-stores; do
     for damage in checksum both missing empty corrupt symlink permissions; do
       # New staging files get executable permissions before publication.
       if test "$mode" = stage && test "$damage" = permissions; then continue; fi
@@ -175,14 +175,21 @@ done
 # An earlier copy failure must reach make even if subsequent copies would work.
 cat >"$tools/install" <<'SH'
 #!/bin/sh
-case "$3" in */tariboy-module-tasks) exit 1 ;; esac
+if test "${3##*/}" = "$FAIL_INSTALL"; then exit 1; fi
 exec /usr/bin/install "$@"
 SH
 chmod 0755 "$tools/install"
-if install_ordinary >/dev/null 2>&1; then
-  echo "plain install ignored a missing module" >&2
-  exit 1
-fi
+for name in tariboy-module-tasks tariboy-module-stores; do
+  if FAIL_INSTALL="$name" install_ordinary >/dev/null 2>&1; then
+    echo "plain install ignored a failed copy of $name" >&2
+    exit 1
+  fi
+  if FAIL_INSTALL="$name" install_server >/dev/null 2>&1; then
+    echo "server install ignored a failed copy of $name" >&2
+    exit 1
+  fi
+  assert_old_links
+done
 rm "$tools/install"
 test ! -L "$prefix/bin/ttasks"
 
@@ -194,7 +201,7 @@ test "$(readlink "$prefix/bin/ttasks")" = tariboy-tasks
 test -f "$prefix/bin/tbox" && test ! -L "$prefix/bin/tbox"
 test "$("$prefix/bin/tbox" --version)" = "$version"
 test ! -e "$tmp/foreign-ttasks/tariboy-tasks"
-# Plain installs put all twelve executable files beside each other.
+# Plain installs put all executable files beside each other.
 for name in "${binaries[@]}"; do
   test -f "$prefix/bin/$name"
   test -x "$prefix/bin/$name"
@@ -226,19 +233,21 @@ for name in ttasks tmail tscripts; do
   test ! -e "$root/$version/$name"
   test ! -L "$root/$version/$name"
 done
-for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments; do
+for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores; do
   test ! -e "$home/.local/bin/$name"
   test ! -L "$home/.local/bin/$name"
 done
 
-# Only explicit rollback can restore a release predating Assessments.
+# Only explicit rollback can restore a release predating Stores or Assessments.
 old_release="$home/.local/lib/tariboy/old"
-rm "$old_release/tariboy-module-assessments"
 printf 'old\n' >"$old_release/VERSION"
-(cd "$old_release" && sha256sum tariboy* tbox >SHA256SUMS)
-HOME="$home" sh "$installer" old .stage-before-assessments rollback "$version"
-assert_old_links
-HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
+for module in stores assessments; do
+  rm "$old_release/tariboy-module-$module"
+  (cd "$old_release" && sha256sum tariboy* tbox >SHA256SUMS)
+  HOME="$home" sh "$installer" old ".stage-before-$module" rollback "$version"
+  assert_old_links
+  HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
+done
 
 # A pre-Tasks release also has no Tasks, mail, scripts or tbox payloads.
 # Reactivation removes their aliases and selecting the new release restores them.

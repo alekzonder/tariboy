@@ -1,17 +1,23 @@
 package plugins
 
 import (
+	"io"
 	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/modules/stores"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
 func TestSupervisedStoresOperatorDeadlines(t *testing.T) {
 	t.Parallel()
-	m, err := ManifestOf(stores.New("1.0.0", t.TempDir()).FullManifest())
+	m, err := StoresManifest("1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,5 +100,107 @@ func TestStoresAgentActivation(t *testing.T) {
 			}
 			nextRelease()
 		})
+	}
+}
+
+type storesRunner struct {
+	t   *testing.T
+	dir string
+}
+
+func (r storesRunner) Start(spec SpawnSpec, log io.Writer) (ProcHandle, error) {
+	if !hasEnv(spec.Env, "TARIBOY_STORES_PLUGINS_DIR="+r.dir) {
+		r.t.Errorf("Stores did not receive installed plugins directory %s", r.dir)
+	}
+	return NewExecRunner().Start(spec, log)
+}
+
+func TestSupervisedStoresSibling(t *testing.T) {
+	t.Parallel()
+	m, err := StoresManifest(version.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, m.Exec)
+	build := exec.Command("go", "build", "-o", path, "../../cmd/tariboy-module-stores")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Stores: %v\n%s", err, out)
+	}
+	for _, arg := range []string{"version", "--version"} {
+		cmd := exec.Command(path, arg)
+		cmd.Dir, cmd.Env = dir, []string{}
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != version.Version {
+			t.Fatalf("%s: %s, %v", arg, out, err)
+		}
+	}
+	src := BundledModule{Manifest: m, Executable: path}
+	for _, field := range []string{"version", "description"} {
+		bad := src
+		if field == "version" {
+			bad.Manifest.Version = "0.0.0-other"
+		} else {
+			bad.Manifest.Description = "different"
+		}
+		h := moduleHost(t, nil)
+		if enabled, err := h.PrepareStores(t.Context(), bad, ""); err != nil || enabled {
+			t.Fatalf("%s mismatch: enabled = %v, %v", field, enabled, err)
+		}
+	}
+	h := moduleHost(t, func(c *HostConfig) { c.Runner = storesRunner{t, c.PluginsDir} })
+	if enabled, err := h.PrepareStores(t.Context(), src, filepath.Join(dir, "core.sock")); err != nil || !enabled {
+		t.Fatalf("Stores enabled = %v, %v", enabled, err)
+	}
+	if _, err := h.PrepareStores(t.Context(), src, ""); err == nil {
+		t.Fatal("duplicate Stores preparation accepted")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("inspection touched sibling directory: %v, %v", entries, err)
+	}
+	checkInstalledStores(t, h, m)
+}
+
+func checkInstalledStores(t *testing.T, h *Host, m Manifest) {
+	t.Helper()
+	installed, err := LoadManifest(h.versionDir(m.Name, m.Version))
+	if err != nil || !sameManifest(m, installed) || installed.OperatorDeadlines != nil {
+		t.Fatalf("unexpected installed Stores declaration: %v", err)
+	}
+	if !maps.Equal(h.serving[m.Name].manifest.OperatorDeadlines, StoresOperatorDeadlines()) {
+		t.Fatal("missing Stores deadlines")
+	}
+	if err := h.StartAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id := waitSupervised(t, h, m.Name)
+	if !slices.Equal(id.Permissions, m.Permissions) || !id.CanUseStoresAPI(modproto.PermStoresCallbacks) || !id.CanUseStoresAPI(modproto.PermImagesPortable) {
+		t.Fatalf("unexpected grants: %v", id.Permissions)
+	}
+	if _, err := h.Disable(m.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Enable(m.Name); err != nil {
+		t.Fatal(err)
+	}
+	if waitSupervised(t, h, m.Name).Lifetime() == id.Lifetime() {
+		t.Fatal("re-enabled Stores inherited old identity")
+	}
+}
+
+func TestStoresImageCreatorOwnership(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"stores", "other"} {
+		m := Manifest{Name: name, ProtocolVersion: modproto.ProtocolV2, Capabilities: []string{"image-creator"}}
+		wantPermissionDenied(t, CheckPermissions(m, false), "image-creator")
+		wantPermissionDenied(t, CheckPermissions(m, true), "image-creator")
+		m.Capabilities = []string{"other"}
+		for _, path := range []string{"/tools/image/build", "/tools/image/{verb}"} {
+			m.API.AgentRoutes = []modproto.AgentRoute{{Method: "POST", Path: path, Capability: "other"}}
+			wantPermissionDenied(t, CheckPermissions(m, true), "/tools/image/build")
+		}
+		m.API.AgentRoutes[0].Path = "/tools/image/show"
+		if err := CheckPermissions(m, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

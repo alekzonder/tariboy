@@ -1,6 +1,20 @@
 package plugins
 
-import "github.com/alekzonder/tariboy/internal/modproto"
+import (
+	_ "embed"
+
+	"github.com/alekzonder/tariboy/internal/modproto"
+)
+
+//go:embed stores-manifest.json
+var storesManifest []byte
+
+// StoresManifest supplies the host declaration independently of the installed sibling.
+func StoresManifest(version string) (Manifest, error) {
+	m, err := ParseManifest(storesManifest)
+	m.Version = version
+	return m, err
+}
 
 // StoresOperatorDeadlines returns fresh host rules for verified Stores.
 func StoresOperatorDeadlines() map[string]modproto.OperatorDeadline {
