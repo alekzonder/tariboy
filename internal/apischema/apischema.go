@@ -26,6 +26,16 @@ func TrueSchema() *Schema {
 	return jsonschema.TrueSchema
 }
 
+// NullableObject describes an inline wire struct whose JSON value may also
+// be null. Inline nested objects keep their own nullable declarations.
+func NullableObject[T any]() *Schema {
+	r := jsonschema.Reflector{Anonymous: true, DoNotReference: true}
+	s := r.ReflectFromType(reflect.TypeFor[T]())
+	s.Version = ""
+	s.Extras = map[string]any{"nullable": true}
+	return s
+}
+
 // ResultSchemas reflects the named struct t. It returns a reference to the
 // struct's component schema and the component schemas of the struct and every
 // named type it reaches. Field rules follow encoding/json: the json tag names a
