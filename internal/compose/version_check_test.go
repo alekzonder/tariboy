@@ -86,24 +86,6 @@ func TestFileWithoutTariboyKeySkipsTheVersionRead(t *testing.T) {
 	}
 }
 
-// TestTeamImportRefusesSourceSections pins that a team import still rejects
-// stores, workflows and a Store image, and tells the user to apply the file
-// with compose up.
-func TestTeamImportRefusesSourceSections(t *testing.T) {
-	for _, tc := range []struct {
-		f    File
-		want string
-	}{
-		{File{Version: 2, Stores: map[string]StoreSpec{"team": {Path: "./s"}}}, "section stores is not applied by team import; apply the file with compose up"},
-		{File{Version: 2, Workflows: map[string]WorkflowSpec{"w": {SourceSpec{Path: "./w"}}}}, "section workflows is not applied by team import; apply the file with compose up"},
-		{File{Version: 2, Images: map[string]ImageSpec{"i": {SourceSpec: SourceSpec{Store: "team"}}}}, `image "i" from a Store is not applied by team import; apply the file with compose up`},
-	} {
-		if err := tc.f.UnappliedSections(); err == nil || err.Error() != tc.want {
-			t.Errorf("UnappliedSections = %v; want %q", err, tc.want)
-		}
-	}
-}
-
 // TestUpAndBuildApplySourceSections pins that up and build no longer refuse
 // a file with stores and workflows.
 func TestUpAndBuildApplySourceSections(t *testing.T) {

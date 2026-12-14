@@ -4,37 +4,17 @@ package image
 import (
 	"errors"
 	"fmt"
-	"strings"
 
-	"github.com/alekzonder/tariboy/internal/imagecontract"
-	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/refstore"
+	"github.com/alekzonder/tariboy/internal/imageref"
 )
 
 // ErrReserved marks the refs the daemon seeds itself; public authoring cannot
 // replace or remove them.
 var ErrReserved = errors.New("image ref is daemon-managed")
 
-type Ref struct {
-	Name string
-	Tag  string
-}
+type Ref = imageref.Ref
 
-func ParseRef(s string) (Ref, error) {
-	name, tag := s, "latest"
-	if i := strings.LastIndex(s, ":"); i >= 0 {
-		name, tag = s[:i], s[i+1:]
-	}
-	if !imagecontract.ValidName(name) || refstore.CheckName(name) != nil {
-		return Ref{}, fmt.Errorf("invalid image name %q (allowed: a-z 0-9 . _ -)", name)
-	}
-	if (!imagecontract.ValidName(tag) && imagefile.ValidateImageVersion(tag) != nil) || refstore.CheckName(tag) != nil {
-		return Ref{}, fmt.Errorf("invalid image tag %q (allowed: a-z 0-9 . _ -, or a SemVer version)", tag)
-	}
-	return Ref{Name: name, Tag: tag}, nil
-}
-
-func (r Ref) String() string { return r.Name + ":" + r.Tag }
+func ParseRef(s string) (Ref, error) { return imageref.ParseRef(s) }
 
 // IsReserved reports refs owned by daemon startup rather than public image
 // authoring. Every other ref is ordinary and can be rebuilt at any time; basic

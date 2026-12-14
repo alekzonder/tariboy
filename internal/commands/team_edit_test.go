@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/compose"
+	compose "github.com/alekzonder/tariboy/internal/composefile"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 )
 

@@ -5,9 +5,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/schedule"
+	"github.com/alekzonder/tariboy/internal/imageref"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/recurrence"
 )
 
 type AgentSpec struct {
@@ -89,7 +89,7 @@ type GoalSpec struct {
 	DeliveryCooldown    string `yaml:"delivery_cooldown"`
 }
 
-func (a AgentSpec) goalWaitCustomerTimeoutSeconds() (int, bool, error) {
+func (a AgentSpec) GoalWaitCustomerTimeoutSeconds() (int, bool, error) {
 	if a.Goal == nil || a.Goal.WaitCustomerTimeout == "" {
 		return 0, false, nil
 	}
@@ -103,7 +103,7 @@ func (a AgentSpec) goalWaitCustomerTimeoutSeconds() (int, bool, error) {
 	return int(d / time.Second), true, nil
 }
 
-func (a AgentSpec) goalDeliveryCooldownSeconds() (int, bool, error) {
+func (a AgentSpec) GoalDeliveryCooldownSeconds() (int, bool, error) {
 	if a.Goal == nil || a.Goal.DeliveryCooldown == "" {
 		return 0, false, nil
 	}
@@ -139,23 +139,23 @@ func (a AgentSpec) TimeoutSeconds() (int, error) {
 	return parseDurationSeconds("timeout", a.Timeout)
 }
 
-// effectiveTimeout returns the timeout duration string to converge: loop.timeout
+// EffectiveTimeout returns the timeout duration string to converge: loop.timeout
 // when the block sets it, else the flat Timeout field (back-compat).
-func (a AgentSpec) effectiveTimeout() string {
+func (a AgentSpec) EffectiveTimeout() string {
 	if a.Loop != nil && a.Loop.Timeout != "" {
 		return a.Loop.Timeout
 	}
 	return a.Timeout
 }
 
-// effectiveTimeoutSeconds parses effectiveTimeout to whole seconds.
-func (a AgentSpec) effectiveTimeoutSeconds() (int, error) {
-	return parseDurationSeconds("timeout", a.effectiveTimeout())
+// EffectiveTimeoutSeconds parses EffectiveTimeout to whole seconds.
+func (a AgentSpec) EffectiveTimeoutSeconds() (int, error) {
+	return parseDurationSeconds("timeout", a.EffectiveTimeout())
 }
 
-// intervalSeconds returns (seconds, set, err). set is false when no loop
+// IntervalSeconds returns (seconds, set, err). set is false when no loop
 // interval is configured, so the reconciler knows to leave the daemon alone.
-func (a AgentSpec) intervalSeconds() (int, bool, error) {
+func (a AgentSpec) IntervalSeconds() (int, bool, error) {
 	if a.Loop == nil || a.Loop.Interval == "" {
 		return 0, false, nil
 	}
@@ -199,10 +199,10 @@ func (f File) agentProblems(name string, a AgentSpec) []error {
 	if err := f.validateAgent(name, a); err != nil {
 		out = append(out, err)
 	}
-	if f.Version != 2 || a.Image == "" || !agent.ValidName(name) {
+	if f.Version != 2 || a.Image == "" || !modproto.ValidAgentName(name) {
 		return out
 	}
-	if ref, err := image.ParseRef(a.Image); err != nil {
+	if ref, err := imageref.ParseRef(a.Image); err != nil {
 		out = append(out, fmt.Errorf("agent %q image: %w", name, err))
 	} else if _, ok := f.Images[ref.Name]; !ok {
 		out = append(out, fmt.Errorf("agent %q references undeclared image %q", name, ref.Name))
@@ -211,14 +211,14 @@ func (f File) agentProblems(name string, a AgentSpec) []error {
 }
 
 func (f File) validateAgent(name string, a AgentSpec) error {
-	if !agent.ValidName(name) {
+	if !modproto.ValidAgentName(name) {
 		return fmt.Errorf("invalid agent name %q", name)
 	}
 	if a.Image == "" {
 		return fmt.Errorf("agent %q has no image", name)
 	}
 	if a.Group != "" {
-		if !agent.ValidName(a.Group) {
+		if !modproto.ValidAgentName(a.Group) {
 			return fmt.Errorf("agent %q references invalid group name %q", name, a.Group)
 		}
 		if _, ok := f.Groups[a.Group]; !ok {
@@ -235,13 +235,13 @@ func (f File) validateAgent(name string, a AgentSpec) error {
 			return fmt.Errorf("agent %q %w", name, err)
 		}
 	}
-	if _, err := a.effectiveTimeoutSeconds(); err != nil {
+	if _, err := a.EffectiveTimeoutSeconds(); err != nil {
 		return fmt.Errorf("agent %q %w", name, err)
 	}
-	if _, _, err := a.goalWaitCustomerTimeoutSeconds(); err != nil {
+	if _, _, err := a.GoalWaitCustomerTimeoutSeconds(); err != nil {
 		return fmt.Errorf("agent %q %w", name, err)
 	}
-	if _, _, err := a.goalDeliveryCooldownSeconds(); err != nil {
+	if _, _, err := a.GoalDeliveryCooldownSeconds(); err != nil {
 		return fmt.Errorf("agent %q %w", name, err)
 	}
 	if err := validateAgentSettings(a); err != nil {
@@ -268,7 +268,7 @@ func validateAgentSettings(a AgentSpec) error {
 		return err
 	}
 	for _, sender := range a.MailInstantSenders {
-		if !agent.ValidName(sender) {
+		if !modproto.ValidAgentName(sender) {
 			return fmt.Errorf("mail_instant_senders: invalid agent name %q", sender)
 		}
 	}
@@ -282,14 +282,14 @@ func validateAgentSettings(a AgentSpec) error {
 			return fmt.Errorf("key %q is declared in env and secrets", key)
 		}
 	}
-	if _, _, err := a.hardTimeoutSeconds(); err != nil {
+	if _, _, err := a.HardTimeoutSeconds(); err != nil {
 		return err
 	}
-	if _, _, err := a.aiStallTimeoutSeconds(); err != nil {
+	if _, _, err := a.AIStallTimeoutSeconds(); err != nil {
 		return err
 	}
 	if a.Loop != nil && a.Loop.Schedule != nil && *a.Loop.Schedule != "" {
-		if _, err := schedule.NormalizeRRule(*a.Loop.Schedule, time.Now(), time.Local); err != nil {
+		if _, err := recurrence.NormalizeRRule(*a.Loop.Schedule, time.Now(), time.Local); err != nil {
 			return fmt.Errorf("loop schedule: %w", err)
 		}
 	}
@@ -309,9 +309,9 @@ func validateAgentLimits(a AgentSpec) error {
 	return nil
 }
 
-// hardTimeoutSeconds returns loop.hard_timeout in whole seconds; set is
+// HardTimeoutSeconds returns loop.hard_timeout in whole seconds; set is
 // false when the file omits it.
-func (a AgentSpec) hardTimeoutSeconds() (int, bool, error) {
+func (a AgentSpec) HardTimeoutSeconds() (int, bool, error) {
 	if a.Loop == nil || a.Loop.HardTimeout == "" {
 		return 0, false, nil
 	}
@@ -319,9 +319,9 @@ func (a AgentSpec) hardTimeoutSeconds() (int, bool, error) {
 	return s, true, err
 }
 
-// aiStallTimeoutSeconds returns loop.ai_stall_timeout, a whole number of
+// AIStallTimeoutSeconds returns loop.ai_stall_timeout, a whole number of
 // seconds of at least 1; set is false when the file omits it.
-func (a AgentSpec) aiStallTimeoutSeconds() (int, bool, error) {
+func (a AgentSpec) AIStallTimeoutSeconds() (int, bool, error) {
 	if a.Loop == nil || a.Loop.AIStallTimeout == "" {
 		return 0, false, nil
 	}
@@ -334,7 +334,7 @@ func (a AgentSpec) aiStallTimeoutSeconds() (int, bool, error) {
 
 // validateAgentLoop checks the loop block of an agent that has one.
 func validateAgentLoop(name string, a AgentSpec) error {
-	if _, _, err := a.intervalSeconds(); err != nil {
+	if _, _, err := a.IntervalSeconds(); err != nil {
 		return fmt.Errorf("agent %q loop %w", name, err)
 	}
 	if !validPolicy(a.Loop.OnTimeout) {

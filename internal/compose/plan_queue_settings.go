@@ -150,7 +150,7 @@ func (p *planner) planTriggers(prefix string, want TaskQueueSpec, live *liveStat
 	id := "queue:" + prefix
 	_, exists := live.queues[prefix]
 	for _, t := range want.Triggers {
-		t = t.normalized()
+		t = t.Normalized()
 		if hasTrigger(live.queueSettings[prefix].triggers, t) {
 			p.status(id, false, "task queue %-10s trigger %s ok", prefix, t)
 			continue
@@ -177,7 +177,7 @@ func hasTrigger(live []taskproto.QueueWorkflowTrigger, t TriggerSpec) bool {
 
 func declaresTrigger(want []TriggerSpec, l taskproto.QueueWorkflowTrigger) bool {
 	for _, t := range want {
-		if hasTrigger([]taskproto.QueueWorkflowTrigger{l}, t.normalized()) {
+		if hasTrigger([]taskproto.QueueWorkflowTrigger{l}, t.Normalized()) {
 			return true
 		}
 	}

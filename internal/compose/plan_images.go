@@ -49,7 +49,7 @@ func (imagesPhase) plan(p *planner, f File, live *liveState) error {
 // builds; the build is unchanged when NAME:TAG keeps its digest.
 func (r *Runner) buildImage(name string, spec ImageSpec) func([]json.RawMessage) (json.RawMessage, bool, error) {
 	return func([]json.RawMessage) (json.RawMessage, bool, error) {
-		tag := spec.tagOrLatest()
+		tag := spec.TagOrLatest()
 		ref := name + ":" + tag
 		ctx := r.absPath(spec.BuildPath())
 		if spec.Version != "" {
@@ -89,8 +89,8 @@ func (r *Runner) buildImage(name string, spec ImageSpec) func([]json.RawMessage)
 // the build builds nothing, so the tag does not move.
 func (r *Runner) buildStoreImage(name string, s SourceSpec) func([]json.RawMessage) (json.RawMessage, bool, error) {
 	return func([]json.RawMessage) (json.RawMessage, bool, error) {
-		selector, ref := s.Store+"/"+s.sourceName(name), name+":"+s.tagOrLatest()
-		source, err := r.storeEntryVersion("image", s.Store, s.sourceName(name))
+		selector, ref := s.Store+"/"+s.SourceName(name), name+":"+s.TagOrLatest()
+		source, err := r.storeEntryVersion("image", s.Store, s.SourceName(name))
 		if err != nil {
 			return nil, false, fmt.Errorf("image %s: %w", name, err)
 		}
@@ -106,7 +106,7 @@ func (r *Runner) buildStoreImage(name string, s SourceSpec) func([]json.RawMessa
 			return nil, false, nil
 		}
 		r.logf("building image %s from %s", ref, selector)
-		raw, err := r.call.Call("POST", "/api/images/build", map[string]any{"name": name, "tag": s.tagOrLatest(), "source": selector, "wait": true, "initiator": "compose"})
+		raw, err := r.call.Call("POST", "/api/images/build", map[string]any{"name": name, "tag": s.TagOrLatest(), "source": selector, "wait": true, "initiator": "compose"})
 		if err != nil {
 			return nil, false, fmt.Errorf("build image %s: %w", name, err)
 		}

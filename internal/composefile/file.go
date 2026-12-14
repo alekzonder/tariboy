@@ -1,13 +1,12 @@
-// Package compose is the client-side declarative reconciler for
-// tariboy-compose.yaml (spec §5): parse+validate, diff desired-vs-actual,
-// and converge by driving the existing daemon command surface. It adds no new
-// daemon capability.
+// Package compose defines the shared Compose YAML format. Its package
+// name is part of the type names in strict YAML diagnostics.
 package compose
 
 import (
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -52,21 +51,19 @@ func Parse(b []byte) (File, error) {
 	return f, nil
 }
 
-// Validate enforces the schema rules (spec §5.1) and returns the first of
-// problems: version, name charset (the shared path-traversal guard),
-// lead-is-a-member, references between entries, sources, and budget mode.
+// Validate returns the first schema or reference error reported by Problems.
 func (f File) Validate() error {
-	if p := f.problems(); len(p) != 0 {
+	if p := f.Problems(); len(p) != 0 {
 		return p[0]
 	}
 	return nil
 }
 
-// problems returns every schema and reference error of the file, section by
+// Problems returns every schema and reference error of the file, section by
 // section (version, tariboy, stores, workflows, images, groups, agents,
 // task_queues) and by entry name within a section. An unsupported version is
 // the only problem reported, since the other rules depend on it.
-func (f File) problems() []error {
+func (f File) Problems() []error {
 	if f.Version != 1 && f.Version != 2 {
 		return []error{fmt.Errorf("unsupported compose version %d (want 1 or 2)", f.Version)}
 	}
@@ -89,7 +86,8 @@ func (f File) problems() []error {
 	return out
 }
 
-func normalizeAgentNames(in []string) []string {
+// NormalizeAgentNames trims, deduplicates and sorts nonempty agent names.
+func NormalizeAgentNames(in []string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(in))
 	for _, name := range in {
@@ -103,6 +101,30 @@ func normalizeAgentNames(in []string) []string {
 		seen[name] = struct{}{}
 		out = append(out, name)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	return slices.Sorted(maps.Keys(m))
+}
+
+// UnappliedSections refuses a file with sections that team import does not
+// apply (stores, workflows, images from a Store), so such a file is never
+// imported in part; compose up applies them.
+func (f File) UnappliedSections() error {
+	for _, s := range []struct {
+		name string
+		n    int
+	}{{"stores", len(f.Stores)}, {"workflows", len(f.Workflows)}} {
+		if s.n != 0 {
+			return fmt.Errorf("section %s is not applied by team import; apply the file with compose up", s.name)
+		}
+	}
+	for _, name := range sortedKeys(f.Images) {
+		if f.Images[name].Store != "" {
+			return fmt.Errorf("image %q from a Store is not applied by team import; apply the file with compose up", name)
+		}
+	}
+	return nil
 }

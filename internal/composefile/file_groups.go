@@ -3,7 +3,7 @@ package compose
 import (
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 type GroupSpec struct {
@@ -32,7 +32,7 @@ func (b BudgetSpec) NormalizedMode() (string, error) {
 }
 
 func (f File) validateGroup(name string, g GroupSpec) error {
-	if !agent.ValidName(name) {
+	if !modproto.ValidAgentName(name) {
 		return fmt.Errorf("invalid group name %q", name)
 	}
 	if g.Lead != "" {
