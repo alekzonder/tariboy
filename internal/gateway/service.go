@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 )
 
 // DefaultServiceTimeout bounds a service call through the end of the body.
@@ -23,15 +24,29 @@ const DefaultServiceTimeout = 30 * time.Second
 
 // CallService invokes a service declared by an active module and decodes its result.
 func (g *Gateway) CallService(ctx context.Context, module, name string, in, out any) error {
-	return g.callService(ctx, "core", module, name, in, out)
+	return g.callService(ctx, "core", module, name, in, out, false)
 }
 
 // CallModuleService invokes a shared service for a module authenticated by the host.
 func (g *Gateway) CallModuleService(ctx context.Context, caller, module, name string, in, out any) error {
-	return g.callService(ctx, "module:"+caller, module, name, in, out)
+	return g.callService(ctx, "module:"+caller, module, name, in, out, false)
 }
 
-func (g *Gateway) callService(ctx context.Context, caller, module, name string, in, out any) error {
+// ReadStoreSetup resolves the catalog for initial setup under the worker's deadline.
+func (g *Gateway) ReadStoreSetup(ctx context.Context) (storeproto.CatalogReadResult, error) {
+	var out storeproto.CatalogReadResult
+	err := g.callService(ctx, "core", "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &out, true)
+	return out, err
+}
+
+// AddStoreSetup registers a Store under the setup worker's deadline.
+func (g *Gateway) AddStoreSetup(ctx context.Context, req storeproto.CatalogAddRequest) (storeproto.Registration, error) {
+	var out storeproto.Registration
+	err := g.callService(ctx, "core", "stores", storeproto.CatalogAddService, req, &out, true)
+	return out, err
+}
+
+func (g *Gateway) callService(ctx context.Context, caller, module, name string, in, out any, workerDeadline bool) error {
 	if !g.hasService(caller, module, name) {
 		return modproto.ModuleUnavailable(module)
 	}
@@ -42,8 +57,11 @@ func (g *Gateway) callService(ctx context.Context, caller, module, name string, 
 	if len(body) > modproto.MaxServiceRequestBody {
 		return fmt.Errorf("service request exceeds %d bytes", modproto.MaxServiceRequestBody)
 	}
-	ctx, cancel := context.WithTimeout(ctx, g.ServiceTimeout)
-	defer cancel()
+	if !workerDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, g.ServiceTimeout)
+		defer cancel()
+	}
 	var responseStarted atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotFirstResponseByte: func() { responseStarted.Store(true) },

@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/agent"
@@ -26,7 +25,7 @@ func onboardingStatus() registry.Command {
 				return nil, errNoOnboarding
 			}
 			refresh, _ := p.OptBool("refresh")
-			return onboardingResult(c, c.Onboarding.Status(context.Background(), refresh))
+			return onboardingResult(c, c.Onboarding.Status(p.Ctx, refresh))
 		},
 	})
 }
@@ -40,7 +39,7 @@ func onboardingRetry() registry.Command {
 			if c.Onboarding == nil {
 				return nil, errNoOnboarding
 			}
-			return onboardingResult(c, c.Onboarding.Retry())
+			return onboardingResult(c, c.Onboarding.Retry(p.Ctx))
 		},
 	})
 }

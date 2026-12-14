@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -17,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -460,4 +462,100 @@ func TestCallModuleService(t *testing.T) {
 	if attempts != 2 || out.Value != "one: hello" {
 		t.Fatalf("private service = %#v in %d total attempts", out, attempts)
 	}
+}
+
+func setupGateway(t *testing.T, backend Backend) *Gateway {
+	t.Helper()
+	g := serviceGateway(t, backend)
+	m := serviceModule("stores")
+	m.Services[0].Name = storeproto.CatalogReadService
+	m.Services = append(m.Services, m.Services[0])
+	m.Services[1].Name = storeproto.CatalogAddService
+	must(t, g.Activate(serviceManifest(t, m)))
+	g.ServiceTimeout = 5 * time.Millisecond
+	return g
+}
+
+func TestStoreSetupDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := setupGateway(t, serviceBackendFunc(func(_ string, r *http.Request) (*http.Response, error) {
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-time.After(10 * time.Millisecond):
+			}
+			body := `{"ok":true,"result":{"name":"tariboy"}}`
+			if r.URL.Path == "/services/catalog.read" {
+				in, err := io.ReadAll(r.Body)
+				must(t, err)
+				if string(in) != `{"setup":true}` {
+					t.Errorf("setup read = %s", in)
+				}
+				body = `{"ok":true,"result":{"registrations":[{"name":"tariboy","source":"test"}]}}`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		read, err := g.ReadStoreSetup(ctx)
+		must(t, err)
+		added, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Name: "tariboy"})
+		must(t, err)
+		if len(read.Registrations) != 1 || read.Registrations[0].Name != "tariboy" || added.Name != "tariboy" {
+			t.Fatal(read, added)
+		}
+		requireServiceUnavailable(t, g.CallService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{}, nil), "stores")
+		requireServiceUnavailable(t, g.CallService(ctx, "one", testService, nil, nil), "one")
+		for _, name := range []string{storeproto.CatalogReadService, storeproto.CatalogAddService} {
+			requireServiceUnavailable(t, g.CallModuleService(ctx, "tasks", "stores", name, nil, nil), "stores")
+		}
+		cancel()
+		if _, err := g.ReadStoreSetup(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("cancel read: %v", err)
+		}
+		if _, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{}); !errors.Is(err, context.Canceled) {
+			t.Errorf("cancel add: %v", err)
+		}
+	})
+}
+
+func TestStoreSetupTransport(t *testing.T) {
+	attempts := 0
+	var reply *http.Response
+	g := setupGateway(t, serviceBackendFunc(func(_ string, r *http.Request) (*http.Response, error) {
+		attempts++
+		if r.GetBody != nil {
+			t.Error("replayable mutation")
+		}
+		if reply == nil {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return reply, nil
+	}))
+	ctx := t.Context()
+	_, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Source: strings.Repeat("x", modproto.MaxServiceRequestBody)})
+	if err == nil || attempts != 0 {
+		t.Fatalf("oversized request = %v, attempts %d", err, attempts)
+	}
+	_, err = g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{})
+	requireServiceUnavailable(t, err, "stores")
+	if attempts != 1 {
+		t.Errorf("lost add acknowledgement: %d attempts", attempts)
+	}
+	for _, size := range []int64{-1, modproto.MaxServiceResponseBody + 1} {
+		reply = &http.Response{StatusCode: 200, ContentLength: size, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":{}} {}`))}
+		_, err := g.ReadStoreSetup(ctx)
+		if err == nil || modproto.IsModuleUnavailable(err) || (size > 0 && !strings.Contains(err.Error(), "exceeds")) {
+			t.Errorf("body size %d: %v", size, err)
+		}
+	}
+	reply = &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error":{"code":"store_exists","message":"duplicate"}}`))}
+	_, err = g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{})
+	var se *modproto.ServiceError
+	if !errors.As(err, &se) || se.Code != "store_exists" || se.Msg != "duplicate" || se.Status != 409 {
+		t.Fatalf("duplicate: %v", err)
+	}
+	g.Deactivate("stores")
+	_, err = g.ReadStoreSetup(ctx)
+	requireServiceUnavailable(t, err, "stores")
 }

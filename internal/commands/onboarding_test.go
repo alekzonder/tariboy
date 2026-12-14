@@ -221,3 +221,20 @@ func TestStoreRemoveReportsFailedMarkerWrite(t *testing.T) {
 		t.Fatalf("registrations = %#v, %v", list, err)
 	}
 }
+
+func TestOnboardingCommandReadsUseRequestContext(t *testing.T) {
+	t.Parallel()
+	c, _ := onboardingCtx(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, cmd := range []registry.Command{onboardingStatus(), onboardingRetry()} {
+		out, err := registry.Call(c, ctx, cmd, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := out.(OnboardingStatus)
+		if !strings.Contains(st.DefaultStore.Error, context.Canceled.Error()) || len(st.Harnesses) != 4 || st.StarterImage.State == "" {
+			t.Errorf("%s on cancellation = %+v", cmd.Path, st)
+		}
+	}
+}

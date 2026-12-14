@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	storedb "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/toolcheck"
@@ -86,11 +87,15 @@ type Service struct {
 	Source string
 	// Off skips the routine at start. An explicit Retry still runs it.
 	Off bool
-	Log *slog.Logger
+	// CatalogStartupWait is nonzero only when the host expects a verified
+	// Stores provider to start. Only automatic setup waits for readiness.
+	CatalogStartupWait time.Duration
+	Log                *slog.Logger
 
 	mu        sync.Mutex
 	base      context.Context
 	running   bool
+	starting  bool
 	closed    bool
 	retries   sync.WaitGroup
 	storeErr  string
@@ -104,9 +109,14 @@ type Service struct {
 func (s *Service) Start(ctx context.Context) {
 	s.mu.Lock()
 	s.base = ctx
+	auto := !s.Off && !s.running
+	if auto {
+		s.running = true
+		s.starting = s.CatalogStartupWait > 0
+	}
 	s.mu.Unlock()
-	if !s.Off {
-		s.Run(ctx)
+	if auto {
+		s.run(ctx)
 	}
 	<-ctx.Done()
 	// Retry checks closed under mu, so no Add runs after this point.
@@ -124,7 +134,7 @@ func (s *Service) started() bool {
 
 // Retry starts the routine in the background unless it already runs, and
 // returns the current status.
-func (s *Service) Retry() Status {
+func (s *Service) Retry(ctx context.Context) Status {
 	s.mu.Lock()
 	base := s.base
 	if base != nil && !s.closed && !s.running {
@@ -132,7 +142,7 @@ func (s *Service) Retry() Status {
 		s.retries.Go(func() { s.run(base) })
 	}
 	s.mu.Unlock()
-	return s.Status(context.Background(), false)
+	return s.Status(ctx, false)
 }
 
 // Run registers the default Store and builds the starter image when they are
@@ -151,11 +161,38 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) run(ctx context.Context) {
 	defer func() {
 		s.mu.Lock()
-		s.running = false
+		s.running, s.starting = false, false
 		s.mu.Unlock()
 	}()
+	if s.starting {
+		if err := s.waitForCatalog(ctx); err != nil {
+			s.fail(err)
+			return
+		}
+		s.mu.Lock()
+		s.starting = false
+		s.mu.Unlock()
+	}
 	if store, ok := s.ensureStore(ctx); ok {
 		s.ensureStarter(ctx, store.Name)
+	}
+}
+
+// Probe only the side-effect-free read. Once it succeeds the setup calls
+// run exactly once with the worker's own context.
+func (s *Service) waitForCatalog(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, s.CatalogStartupWait)
+	defer cancel()
+	for {
+		_, err := s.Catalog.Registrations(ctx)
+		if !modproto.IsModuleUnavailable(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
@@ -171,8 +208,8 @@ func (s *Service) ensureStore(ctx context.Context) (storeproto.Registration, boo
 		return storeproto.Registration{}, false
 	}
 	if ok {
-		if key == "" {
-			s.setKey(StateRegistered)
+		if key == "" && !s.recordSetup(StateRegistered) {
+			return storeproto.Registration{}, false
 		}
 		return found, true
 	}
@@ -181,11 +218,13 @@ func (s *Service) ensureStore(ctx context.Context) (storeproto.Registration, boo
 	}
 	added, err := s.Catalog.Add(ctx, DefaultStoreName, s.source(), "")
 	if err != nil {
-		s.setKey(StateFailed)
+		s.recordSetup(StateFailed)
 		s.fail(withToolHint(err, "git"))
 		return storeproto.Registration{}, false
 	}
-	s.setKey(StateRegistered)
+	if !s.recordSetup(StateRegistered) {
+		return storeproto.Registration{}, false
+	}
 	s.mu.Lock()
 	s.storeErr = ""
 	s.mu.Unlock()
@@ -219,6 +258,12 @@ func (s *Service) storeStatus(store storeproto.Registration, found bool, listErr
 	}
 	out := DefaultStore{State: StatePending, Name: DefaultStoreName, Source: s.source()}
 	if listErr != nil {
+		s.mu.Lock()
+		starting := s.starting
+		s.mu.Unlock()
+		if starting && modproto.IsModuleUnavailable(listErr) {
+			return out
+		}
 		out.State, out.Error = StateFailed, listErr.Error()
 		return out
 	}
@@ -336,10 +381,18 @@ func (s *Service) setStarter(st Starter) {
 	}
 }
 
-func (s *Service) setKey(value string) {
-	if err := s.DB.ConfigSet(ConfigKey, value); err != nil {
+// recordSetup returns false if removal superseded this result. Serialize
+// just the conditional write with MarkRemoved, never the catalog calls.
+func (s *Service) recordSetup(value string) bool {
+	result, err := s.DB.DB.Exec(`INSERT INTO daemon_config(key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+		WHERE daemon_config.value != ?`, ConfigKey, value, StateRemoved)
+	if err != nil {
 		s.warn("record default Store state", err)
+		return true // Recording the setup outcome is best effort.
 	}
+	n, err := result.RowsAffected()
+	return err != nil || n != 0
 }
 
 func (s *Service) warn(msg string, err error) {
