@@ -31,13 +31,14 @@ func New(host Host) *Provider { return &Provider{host: host} }
 type Source struct {
 	Name, Path, SourcePath, Commit, LockDigest string
 
-	kind             string
-	id               storeproto.SourceID
-	pin              plugins.StoreSourcePin
-	reader           *bufio.Reader
-	body             io.ReadCloser
-	once             sync.Once
-	preparing, ready atomic.Bool
+	kind                  string
+	id                    storeproto.SourceID
+	pin                   plugins.StoreSourcePin
+	reader                *bufio.Reader
+	body                  io.ReadCloser
+	once                  sync.Once
+	preflightEnded, ready atomic.Bool
+	readerFree            chan struct{}
 }
 
 func (p *Provider) OpenImage(ctx context.Context, selector string) (*Source, error) {
@@ -119,7 +120,20 @@ func (s *Source) first(ctx context.Context, selector string) error {
 		return errors.New("unexpected Store image preflight")
 	}
 	s.Name, s.SourcePath, s.Commit, s.LockDigest = e.Name, e.SourcePath, e.Commit, e.LockDigest
+	s.readerFree = make(chan struct{})
+	go s.watchPreflight()
 	return s.live(ctx)
+}
+
+// While the caller validates refs, any data or EOF invalidates preflight.
+// Once Prepare starts, logs may arrive before the confirm reply. Leave the
+// first byte in the same reader and hand it back to Prepare.
+func (s *Source) watchPreflight() {
+	defer close(s.readerFree)
+	_, err := s.reader.Peek(1)
+	if s.preflightEnded.CompareAndSwap(false, true) || err != nil {
+		s.Close()
+	}
 }
 
 func (s *Source) read(ctx context.Context) (storeproto.SourceEvent, error) {
@@ -149,7 +163,7 @@ func (s *Source) Prepare(ctx context.Context, out io.Writer) (string, error) {
 }
 
 func (s *Source) prepare(ctx context.Context, out io.Writer) (string, error) {
-	if s.kind == storeproto.KindWorkflow || !s.preparing.CompareAndSwap(false, true) {
+	if s.kind == storeproto.KindWorkflow || !s.preflightEnded.CompareAndSwap(false, true) {
 		return "", errors.New("unexpected Store preparation")
 	}
 	if err := s.control(ctx, storeproto.ConfirmPath); err != nil {
@@ -161,6 +175,7 @@ func (s *Source) prepare(ctx context.Context, out io.Writer) (string, error) {
 	// Cancel an outstanding stream read if this shorter wait ends early.
 	stop := context.AfterFunc(ctx, func() { s.Close() })
 	defer stop()
+	<-s.readerFree
 	for {
 		e, err := s.read(ctx)
 		if err != nil {

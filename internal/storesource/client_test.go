@@ -113,6 +113,7 @@ func TestImageConversation(t *testing.T) {
 	for _, kind := range []string{"image", "auto"} {
 		t.Run(kind, func(t *testing.T) {
 			confirm, partial, released := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			logStarted := make(chan struct{})
 			commit, lock := "", ""
 			first := preflight
 			if kind == "auto" {
@@ -141,7 +142,9 @@ func TestImageConversation(t *testing.T) {
 					case <-r.Context().Done():
 						return
 					}
-					flush(w, string(logLine))
+					flush(w, string(logLine[:10]))
+					close(logStarted)
+					flush(w, string(logLine[10:]))
 					select {
 					case <-partial:
 					case <-r.Context().Done():
@@ -158,6 +161,12 @@ func TestImageConversation(t *testing.T) {
 				switch r.URL.Path {
 				case storeproto.ConfirmPath:
 					close(confirm)
+					// The installer can start writing before the acknowledgement.
+					select {
+					case <-logStarted:
+					case <-r.Context().Done():
+						return
+					}
 				case storeproto.CheckPath:
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
