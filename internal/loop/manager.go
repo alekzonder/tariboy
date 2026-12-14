@@ -1954,12 +1954,11 @@ func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBu
 		return zero, agentapi.PluginDisabled("image-creator")
 	}
 	workdir := agentdir.New(m.cfg.AgentsDir, ag.Name).Workdir()
-	result, err := m.buildImageForAgentLocked(ctx, workdir, req)
-	if err != nil && ctx.Err() == nil {
-		// The agent can see diagnostics about its own Tariboyfile and paths.
-		return zero, api.UserError{Code: "build_failed", Msg: err.Error()}
-	}
-	return result, err
+	return m.buildImageForAgentLocked(ctx, workdir, req)
+}
+
+func agentImageSourceError(err error) error {
+	return api.UserError{Code: "build_failed", Msg: err.Error()}
 }
 
 func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
@@ -1969,11 +1968,11 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	}
 	abs, err := filepath.EvalSymlinks(filepath.Clean(abs))
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, err
+		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
 	}
 	parsed, err := imagefile.ParseV2(abs)
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, err
+		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
 	}
 	// An empty tag publishes the declared image_version and latest, exactly as
 	// the operator CLI does.
@@ -1983,7 +1982,7 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	}
 	refs, _, err := image.BuildRefs(req.Name, requested, parsed.ImageVersion)
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, err
+		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
 	}
 	imgStore := m.cfg.ImgStore
 	baseDir := filepath.Dir(imgStore.Dir)
@@ -1992,11 +1991,11 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	if len(parsed.Extends) > 0 {
 		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
 		if err != nil {
-			return modproto.AgentImageBuildResult{}, err
+			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
 		}
 		defer cleanup()
 		if parsed, err = imagefile.ParseV2(assembled); err != nil {
-			return modproto.AgentImageBuildResult{}, err
+			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -2004,6 +2003,13 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	}
 	man, err := image.BuildV2(parsed, imagefile.ResolveRoots{Plugins: pluginsDir}, refs[0], imgStore, time.Now, m.imagePluginResolver())
 	if err != nil {
+		// Version conflicts are public even though the store checks them during
+		// publication. Other publication errors can contain private storage paths.
+		var source *image.BuildSourceError
+		var conflict *image.VersionConflictError
+		if errors.As(err, &source) || errors.As(err, &conflict) {
+			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+		}
 		return modproto.AgentImageBuildResult{}, err
 	}
 	tags := make([]string, 0, len(refs))

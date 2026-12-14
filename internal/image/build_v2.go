@@ -194,6 +194,13 @@ func ValidateV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver plugin
 	return validated.Template, nil
 }
 
+// BuildSourceError identifies a diagnostic about the supplied image source.
+// Callers can report it without disclosing errors from writing the archive or tags.
+type BuildSourceError struct{ Err error }
+
+func (e *BuildSourceError) Error() string { return e.Err.Error() }
+func (e *BuildSourceError) Unwrap() error { return e.Err }
+
 // BuildV2 is the one schema-v2 build mechanism. Operators, agents, Store
 // sources and team imports all publish through it. It stores the archive under
 // its content digest; a rebuild of an image_version that exists with other
@@ -221,7 +228,7 @@ func BuildV2Archive(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, st
 func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver plugincaps.ExternalResolver, archiveOut *[]byte, opts PublishOptions) (Manifest, []string, error) {
 	prepared, err := prepareV2(src, roots, resolver)
 	if err != nil {
-		return Manifest{}, nil, err
+		return Manifest{}, nil, &BuildSourceError{Err: err}
 	}
 	manifest := Manifest{SchemaVersion: 2, ImageVersion: src.ImageVersion, Name: ref.Name, Tag: ref.Tag, BuiltAt: storetime.FormatTime(clock()), Plugins: prepared.plugins, Skills: manifestSkills(prepared.skills), PromptTemplateSHA256: prepared.template.SHA256}
 	if manifest.Plugins == nil {
@@ -231,7 +238,7 @@ func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *St
 		manifest.Skills = []agentskills.Metadata{}
 	}
 	if manifest.Role, err = rolefile.Read(src.Dir); err != nil {
-		return Manifest{}, nil, err
+		return Manifest{}, nil, &BuildSourceError{Err: err}
 	}
 	digest, replaced, err := store.writeV2Archive(ref, manifest, prepared.template, prepared.layers, prepared.skills, archiveOut, opts)
 	if err != nil {
