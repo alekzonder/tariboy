@@ -220,11 +220,11 @@ func TestRetryRunsOneRoutineAtATime(t *testing.T) {
 	done := make(chan struct{})
 	go func() { f.svc.Start(ctx); close(done) }()
 	waitFor(t, func() bool { return f.svc.started() })
-	if st := f.svc.Retry(); st.DefaultStore.State == "failed" {
+	if st := f.svc.Retry(t.Context()); st.DefaultStore.State == "failed" {
 		t.Fatalf("retry status = %#v, want a running state", st)
 	}
 	<-started
-	if st := f.svc.Retry(); st.StarterImage.State != "building" {
+	if st := f.svc.Retry(t.Context()); st.StarterImage.State != "building" {
 		t.Fatalf("second retry status = %#v, want building", st)
 	}
 	close(release)
@@ -359,5 +359,48 @@ func waitFor(t *testing.T, ok func() bool) {
 			t.Fatal("condition not reached")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+type delayedAdd struct {
+	Catalog
+	f    *fixture
+	name string
+	lost bool
+}
+
+func (d delayedAdd) Add(ctx context.Context, _, source, ref string) (storeproto.Registration, error) {
+	reg, err := d.Catalog.Add(ctx, d.name, source, ref)
+	if err != nil {
+		return reg, err
+	}
+	removed, err := d.f.catalog.Remove(ctx, reg.Name)
+	if err != nil {
+		return reg, err
+	}
+	if err := MarkRemoved(d.f.db, removed, source); err != nil {
+		return reg, err
+	}
+	if d.lost {
+		return storeproto.Registration{}, errors.New("lost acknowledgement")
+	}
+	return reg, nil
+}
+
+func TestOnboardingRemovalBeforeAddReply(t *testing.T) {
+	for _, name := range []string{DefaultStoreName, "alias"} {
+		for _, lost := range []bool{false, true} {
+			f := newFixture(t)
+			f.svc.Catalog = delayedAdd{f.catalog, f, name, lost}
+			f.svc.Run(t.Context())
+			if got := f.key(t); got != StateRemoved {
+				t.Errorf("name=%s lost=%v marker=%q", name, lost, got)
+			}
+			restarted := &Service{DB: f.db, Catalog: f.catalog, Images: f.svc.Images, Source: f.source, Build: f.svc.Build}
+			restarted.Run(t.Context())
+			if got := restarted.Status(t.Context(), false); got.DefaultStore.State != StateRemoved || f.builds.Load() != 0 {
+				t.Errorf("name=%s lost=%v restarted=%+v builds=%d", name, lost, got, f.builds.Load())
+			}
+		}
 	}
 }
