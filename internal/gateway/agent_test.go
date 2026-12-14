@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/plugins"
 )
 
 func hasOnly(caps ...string) func(string) bool {
@@ -221,4 +223,78 @@ func TestActivateRejectsCoreAgentRoute(t *testing.T) {
 		t.Fatalf("agent routes = %+v", got)
 	}
 	must(t, hs.gw.Activate(testManifest("mod")))
+}
+
+func TestAssessmentAbsent(t *testing.T) {
+	t.Parallel()
+	hs := newHarness(t)
+	for _, tc := range []struct {
+		method, path string
+		granted      bool
+		want         int
+	}{
+		{"GET", "/tools/assessment/ls", false, 503},
+		{"GET", "/tools/assessment/show/as-1", false, 503},
+		{"GET", "/tools/assessment/show/", false, 404},
+		{"GET", "/tools/assessment/show/as-1/extra", false, 404},
+		{"GET", "/tools/assessment/ls/extra", false, 404},
+		{"HEAD", "/tools/assessment/ls", false, 404},
+		{"POST", "/tools/assessment/add", false, 404},
+		{"POST", "/tools/assessment/add", true, 503},
+	} {
+		has := func(c string) bool { return tc.granted && c == "assessments" }
+		rr, ok := serveAgent(hs, "bob", "", has, httptest.NewRequest(tc.method, tc.path, nil))
+		code := "plugin_disabled"
+		if tc.want == 503 {
+			code = modproto.CodeModuleUnavailable
+		}
+		if !ok || rr.Code != tc.want || errorCode(t, rr.Body.Bytes()) != code {
+			t.Errorf("%s %s granted=%v: served=%v %d %s, want %d %s", tc.method, tc.path, tc.granted, ok, rr.Code, rr.Body, tc.want, code)
+		}
+	}
+}
+
+func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
+	t.Parallel()
+	m, err := plugins.AssessmentsManifest("1.0.0")
+	must(t, err)
+	raw, err := json.Marshal(m)
+	must(t, err)
+	copied, err := plugins.ParseManifest(raw)
+	must(t, err)
+	hs := newHarness(t)
+	check := func(method, path, code string, status int, caps ...string) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/tools/assessment/"+path, nil)
+		r.Header.Set(modproto.HeaderAgent, "forged")
+		r.Header.Set(modproto.HeaderIteration, "forged")
+		rr, ok := serveAgent(hs, "judge", "it-judge", hasOnly(caps...), r)
+		if !ok || rr.Code != status || errorCode(t, rr.Body.Bytes()) != code {
+			t.Errorf("%s %s: served=%v %d %s, want %d %s", method, path, ok, rr.Code, rr.Body, status, code)
+		}
+	}
+	for _, name := range []string{"other", "assessments"} {
+		copied.Name = name
+		mod := hs.activate(t, copied)
+		check("GET", "ls", "plugin_disabled", 404)
+		check("GET", "show/as-1", "plugin_disabled", 404)
+		if len(mod.Calls()) != 0 {
+			t.Fatal("copied declaration granted access")
+		}
+		hs.gw.Deactivate(name)
+	}
+	mod := hs.activate(t, m)
+	check("GET", "ls?history=1", "", 200)
+	check("GET", "show/as-1", "", 200)
+	check("HEAD", "ls", "plugin_disabled", 404)
+	check("POST", "add", "plugin_disabled", 404)
+	check("POST", "add", "", 200, "assessments")
+	check("GET", "unknown", "not_found", 404, "assessments")
+	check("GET", "show/as-1/extra", "plugin_disabled", 404)
+	calls := mod.Calls()
+	if len(calls) != 3 || calls[2].Header.Get(modproto.HeaderAgent) != "judge" || calls[2].Header.Get(modproto.HeaderIteration) != "it-judge" {
+		t.Fatalf("forwarded calls = %+v", calls)
+	}
+	delete(hs.modules, m.Name)
+	check("GET", "ls", modproto.CodeModuleUnavailable, 503)
 }

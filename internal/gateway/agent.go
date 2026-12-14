@@ -24,7 +24,8 @@ type agentTable struct {
 	mux     *http.ServeMux
 	targets map[string]moduleAgentRoute // by mux pattern
 	// capabilities are the capabilities the active modules declare.
-	capabilities map[string]bool
+	capabilities      map[string]bool
+	pinnedAssessments bool
 }
 
 // rebuildAgent swaps in a table of the agent routes of the active modules.
@@ -33,10 +34,14 @@ func (g *Gateway) rebuildAgent() {
 	t := &agentTable{targets: map[string]moduleAgentRoute{}, capabilities: map[string]bool{}}
 	var patterns []string
 	for _, name := range g.activeNames() {
-		for _, c := range g.active[name].manifest.Capabilities {
+		m := g.active[name].manifest
+		if m.PinnedAssessments() {
+			t.pinnedAssessments = true
+		}
+		for _, c := range m.Capabilities {
 			t.capabilities[c] = true
 		}
-		for _, rt := range g.active[name].manifest.API.AgentRoutes {
+		for _, rt := range m.API.AgentRoutes {
 			p := rt.Method + " " + rt.Path
 			patterns = append(patterns, p)
 			t.targets[p] = moduleAgentRoute{Module: name, Route: rt}
@@ -66,7 +71,12 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 		if t != nil && t.mux != nil {
 			if _, pattern := t.mux.Handler(r); pattern != "" {
 				if target, ok := t.targets[pattern]; ok {
-					g.serveAgentRoute(w, r, target, agent, iteration, has)
+					read := t.pinnedAssessments && target.Module == "assessments" && assessmentRead(r)
+					if !read && !has(target.Route.Capability) {
+						agentapi.WritePluginDisabled(w, target.Route.Capability)
+						return true
+					}
+					g.serveAgentRoute(w, r, target, agent, iteration)
 					return true
 				}
 			}
@@ -81,11 +91,21 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 	}
 }
 
+// Every agent may read assessments, even without the write capability.
+// Check the method explicitly because ServeMux matches HEAD to GET.
+func assessmentRead(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	id, show := strings.CutPrefix(r.URL.Path, "/tools/assessment/show/")
+	return r.URL.Path == "/tools/assessment/ls" || (show && id != "" && !strings.Contains(id, "/"))
+}
+
 // serveCapabilityPrefix answers a request under the path prefix of a module
 // capability that no active route matched.
 func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, t *agentTable, capability string, has func(string) bool) {
 	switch {
-	case !has(capability):
+	case !assessmentRead(r) && !has(capability):
 		agentapi.WritePluginDisabled(w, capability)
 	case t != nil && t.capabilities[capability]:
 		agentapi.WriteUnknownRoute(w, r)
@@ -98,11 +118,7 @@ func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t moduleAgentRoute, agent, iteration string, has func(string) bool) {
-	if !has(t.Route.Capability) {
-		agentapi.WritePluginDisabled(w, t.Route.Capability)
-		return
-	}
+func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t moduleAgentRoute, agent, iteration string) {
 	name := t.Module
 	var transport http.RoundTripper = backendTransport{backend: g.backend, module: name, timeout: g.AgentTimeout}
 	if b, ok := g.backend.(*socketBackend); ok && b.agentSocket != nil {

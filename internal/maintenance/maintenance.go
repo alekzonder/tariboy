@@ -359,8 +359,6 @@ func (s *Service) cleanup(cutoffAt, msgCutoffAt time.Time, deleted map[string]in
 	}
 	step("events", simple(`DELETE FROM events WHERE ts < ?`))
 	step("module_events", simple(`DELETE FROM module_events WHERE ts < ?`))
-	// Axes and violations go with their assessment by ON DELETE CASCADE.
-	step("assessments", simple(`DELETE FROM assessments WHERE created_at < ?`))
 	return errors.Join(errs...)
 }
 

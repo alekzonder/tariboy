@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/backup"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/maintenance"
@@ -81,7 +80,6 @@ type Ctx struct {
 	// PATH only while it is linked.
 	AgentPrograms func(name string) bool
 	Mail          *mail.Mail
-	Assessments   *assessment.Service // read side of the assessment store; nil outside the daemon
 	Plugins       PluginControl
 	// AgentReferences supplies only the destination marker for restore.
 	AgentReferences *store.AgentReferences

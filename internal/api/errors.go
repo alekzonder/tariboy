@@ -7,9 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/mail"
-	"github.com/alekzonder/tariboy/internal/metrics"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/schedule"
 )
@@ -51,14 +49,6 @@ func ErrorResponse(err error) (status int, code, msg string, data map[string]any
 	var me *mail.Error
 	if errors.As(err, &me) {
 		return statusOr400(me.Status), me.Code, me.Error(), nil, true
-	}
-	var ae *assessment.Error
-	if errors.As(err, &ae) {
-		return statusOr400(ae.Status), ae.Code, ae.Msg, nil, true
-	}
-	var xe *metrics.Error
-	if errors.As(err, &xe) {
-		return statusOr400(xe.Status), xe.Code, xe.Msg, nil, true
 	}
 	var pe *registry.ParamError
 	if errors.As(err, &pe) {

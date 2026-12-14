@@ -1,49 +1,38 @@
 package loop
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentapi"
-	"github.com/alekzonder/tariboy/internal/assessment"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/agentdir"
 )
 
 type fixedIteration string
 
 func (f fixedIteration) currentIterationID(string) string { return string(f) }
 
-// TestAssessmentDepsWriteAsTheSocketAgent checks that an assessment written
-// through the tools socket has this agent as the assessor and its current
-// iteration as the assessor's image snapshot.
-func TestAssessmentDepsWriteAsTheSocketAgent(t *testing.T) {
-	st := storetest.Open(t)
-	for _, it := range [][]string{{"it-dev", "dev", "developer:latest"}, {"it-judge", "judge", "judge:latest"}} {
-		if _, err := st.DB.Exec(`INSERT INTO iterations(id, agent, trigger, status, started_at, image_ref)
-			VALUES (?, ?, 'manual', 'running', '2026-11-02T07:00:00.000000000Z', ?)`, it[0], it[1], it[2]); err != nil {
-			t.Fatal(err)
+func TestAssessmentToolsForwardSocketIdentity(t *testing.T) {
+	t.Parallel()
+	cfg := ManagerConfig{ModuleRoutes: func(name, iteration string) func(http.ResponseWriter, *http.Request, func(string) bool) bool {
+		if name != "judge" || iteration != "it-judge" {
+			t.Fatalf("socket identity = %q %q", name, iteration)
 		}
-	}
-	f := toolsFacade{agent: "judge", cfg: &ManagerConfig{Assessments: assessment.New(st.DB, nil)}, iterations: fixedIteration("it-judge")}
-	var d agentapi.Deps
-	f.assessmentDeps(&d)
-	res, err := d.AssessmentAction("add", map[string]any{
-		"rubric_version": "r", "iteration_id": "it-dev", "summary": "s",
-		"axes": []any{
-			map[string]any{"axis": "image_process", "verdict": "not_applicable"},
-			map[string]any{"axis": "role", "verdict": "not_applicable"},
-			map[string]any{"axis": "task_fit", "verdict": "not_applicable"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := res.(assessment.AssessmentShowResult).Assessment
-	if a.AssessorAgent != "judge" || a.AssessorImageRef != "judge:latest" || a.SubjectAgent != "dev" {
-		t.Fatalf("record = %+v", a.AssessmentRecord)
-	}
-	unwired := toolsFacade{agent: "judge", cfg: &ManagerConfig{}, iterations: fixedIteration("it-judge")}
-	unwired.assessmentDeps(&d)
-	if _, err := d.AssessmentAction("ls", map[string]any{}); err == nil {
-		t.Fatal("ls without a service succeeded")
+		return func(w http.ResponseWriter, _ *http.Request, _ func(string) bool) bool {
+			w.WriteHeader(http.StatusAccepted)
+			return true
+		}
+	}}
+	f := toolsFacade{agent: "judge", cfg: &cfg, iterations: fixedIteration("it-judge")}
+	h := agentapi.NewServer(f.deps(agent.Agent{Name: "judge"}, agentdir.Layout{})).Handler()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/tools/assessment/add", nil)
+	r.Header.Set("X-Tariboy-Agent", "forged")
+	r.Header.Set("X-Tariboy-Iteration", "forged")
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("module route = %d %s", w.Code, w.Body)
 	}
 }

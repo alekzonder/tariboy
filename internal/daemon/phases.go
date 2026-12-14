@@ -19,7 +19,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/audit"
 	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/events"
@@ -229,7 +228,6 @@ type coreParts struct {
 	rec               Recorder
 	customerLogin     string
 	customerPrincipal string
-	assessments       *assessment.Service
 	// limits are the AI spending limits modules register; the module API
 	// writes them and the AI proxy checks them on the same instance.
 	limits *ailimits.Store
@@ -295,7 +293,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 
 	return &coreParts{
 		st: st, metrics: metrics, agents: as, groups: gs, mail: mailbox, hub: hub, audit: auditReg,
-		rec: rec, customerLogin: customerLogin, customerPrincipal: principal, assessments: assessment.New(st.DB, time.Now),
+		rec: rec, customerLogin: customerLogin, customerPrincipal: principal,
 		limits: ailimits.New(st), events: modevents.New(st), removals: store.NewAgentReferences(st),
 	}, nil
 }
@@ -336,14 +334,26 @@ func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
 	if err != nil {
 		return nil, err
 	}
+	return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
+		Source:        proc.sibling(m),
+		CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
+	}}, nil
+}
+
+func (proc *process) sibling(m plugins.Manifest) plugins.BundledModule {
 	var executable string
 	if proc.exeDir != "" {
 		executable = filepath.Join(proc.exeDir, m.Exec)
 	}
-	return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
-		Source:        plugins.BundledModule{Executable: executable, Manifest: m},
-		CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
-	}}, nil
+	return plugins.BundledModule{Executable: executable, Manifest: m}
+}
+
+func prepareAssessments(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
+	m, err := plugins.AssessmentsManifest(version.Version)
+	if err != nil {
+		return err
+	}
+	return host.PrepareAssessments(ctx, proc.sibling(m), coreSocket)
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -522,7 +532,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 	pl.host = plugins.NewHost(plugins.HostConfig{
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.pluginRunner,
 		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
-		// Tasks and embedded module sockets live in the runtime directory, the
+		// Supervised and embedded module sockets live in the runtime directory, the
 		// socket directory: the base directory may be too long for one.
 		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modules"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
@@ -619,7 +629,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	manager := loop.NewManager(loop.ManagerConfig{
 		AgentsDir: p.AgentsDir(), RuntimeDir: p.RuntimeDir(),
 		ShimBin:  firstNonEmpty(os.Getenv("TARIBOY_SHIM_BIN"), filepath.Join(firstNonEmpty(proc.exeDir, "."), "tariboy-shim")),
-		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail, Assessments: c.assessments,
+		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail,
 		Schedules: schedStore, Emit: c.hub.Emit, Proxy: px.proxy,
 		ModuleRoutes: pl.modules.gateway.ServeAgent,
 		Groups:       groupProv,
@@ -698,7 +708,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		AgentPrograms: pl.bins.active,
 		Modules:       modData,
 		Groups:        groupProv,
-		Assessments:   c.assessments,
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
@@ -710,7 +719,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,
 	}
-	c.assessments.SetSubjects(cctx.TaskServices)
 	cctx.Onboarding = &onboarding.Service{
 		DB: st, Catalog: stores.New(st, p.Base), Images: &image.Store{Dir: p.ImagesDir()},
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
@@ -753,7 +761,7 @@ func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *plug
 	if err := mg.manager.StartAll(ctx); err != nil {
 		log.Error("reattach failed", "err", err)
 	}
-	// The supervised provider serves accepted tool calls until the manager
+	// Supervised providers serve accepted tool calls until the manager
 	// drains its sockets. Other supervisors still follow parent cancellation.
 	stack.push("plugins", pl.host.StopAll)
 	stack.push("manager", mg.manager.Shutdown)
@@ -805,9 +813,10 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	if _, err := os.Stat(telegram); err == nil {
 		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
 	}
-	// Tasks was verified and declared before reattaching agents.
-	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log, plugins.BundledModulePrefix+"tasks") {
-		if src.Manifest.Name != "tasks" {
+	// Only the pinned declarations may supply Tasks and Assessments.
+	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
+		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments") {
+		if src.Manifest.Name != "tasks" && src.Manifest.Name != "assessments" {
 			sources = append(sources, src)
 		}
 	}
