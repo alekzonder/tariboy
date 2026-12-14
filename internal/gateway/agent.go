@@ -120,9 +120,21 @@ func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, 
 
 func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t moduleAgentRoute, agent, iteration string) {
 	name := t.Module
-	var transport http.RoundTripper = backendTransport{backend: g.backend, module: name, timeout: g.AgentTimeout}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", moduleHost, moduleHost
+			setAgentIdentity(pr.Out.Header, agent, iteration)
+		},
+		Transport:     backendTransport{backend: g.backend, module: name, timeout: g.AgentTimeout},
+		FlushInterval: -1,
+		ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			g.log.Warn("module agent route failed", "module", name, "route", r.Method+" "+r.URL.Path, "err", err)
+			api.WriteError(w, g.log, name, unavailable(name))
+		},
+	}
 	if b, ok := g.backend.(*socketBackend); ok && b.agentSocket != nil {
-		sock, release, admitted := b.agentSocket(name)
+		sock, life, release, admitted := b.agentSocket(name)
 		if !admitted {
 			api.WriteError(w, g.log, name, unavailable(name))
 			return
@@ -131,7 +143,11 @@ func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t modu
 			// Reserve the socket through the final response byte. A context
 			// alone cannot unblock a stalled upload from the tools socket.
 			defer release()
-			transport = b.transport(sock)
+			proxy.Transport = b.transport(sock)
+			if name == "stores" && r.Method == http.MethodPost && t.Route.Path == "/tools/image/build" {
+				g.serveStoreBuild(w, r, life, proxy)
+				return
+			}
 			deadline := time.Now().Add(g.AgentTimeout)
 			ctrl := http.NewResponseController(w)
 			_ = ctrl.SetReadDeadline(deadline)
@@ -140,19 +156,6 @@ func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t modu
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
-	}
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", moduleHost, moduleHost
-			setAgentIdentity(pr.Out.Header, agent, iteration)
-		},
-		Transport:     transport,
-		FlushInterval: -1,
-		ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			g.log.Warn("module agent route failed", "module", name, "route", r.Method+" "+r.URL.Path, "err", err)
-			api.WriteError(w, g.log, name, unavailable(name))
-		},
 	}
 	proxy.ServeHTTP(w, r)
 }

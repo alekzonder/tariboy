@@ -12,7 +12,7 @@ import (
 // module.
 type socketBackend struct {
 	socketOf    func(module string) (string, bool)
-	agentSocket func(module string) (string, func(), bool)
+	agentSocket func(module string) (string, context.Context, func(), bool)
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport // by socket path
@@ -30,7 +30,7 @@ func NewSocketBackend(socketOf func(module string) (string, bool)) Backend {
 
 // NewDrainingSocketBackend reserves an agent request on the selected life
 // before reading its body. The gateway sets the caller header itself.
-func NewDrainingSocketBackend(socketOf func(string) (string, bool), agentSocket func(string) (string, func(), bool)) Backend {
+func NewDrainingSocketBackend(socketOf func(string) (string, bool), agentSocket func(string) (string, context.Context, func(), bool)) Backend {
 	return &socketBackend{socketOf: socketOf, agentSocket: agentSocket, transports: map[string]*http.Transport{}}
 }
 

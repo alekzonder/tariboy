@@ -99,6 +99,8 @@ func (p *supervisedModule) manifest() Manifest {
 	m.OperatorDeadlines = nil
 	if p.tasks != nil {
 		m.OperatorDeadlines = TasksOperatorDeadlines()
+	} else if m.Name == "stores" {
+		m.OperatorDeadlines = StoresOperatorDeadlines()
 	}
 	return m
 }
@@ -258,9 +260,11 @@ func (h *Host) verifySupervisedFiles(src BundledModule) error {
 func (h *Host) supervisedActivation(rp *runningPlugin, m Manifest, dir string) func(bool) error {
 	var calls *moduleCalls
 	var cancel context.CancelFunc
+	var stopParent func() bool
 	var done chan struct{}
 	return func(running bool) error {
 		if !running {
+			stopParent()
 			cancel()
 			if done != nil {
 				<-done
@@ -274,19 +278,19 @@ func (h *Host) supervisedActivation(rp *runningPlugin, m Manifest, dir string) f
 		p := h.supervised[m.Name]
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(rp.ctx)
+		// The supervisor stays up through manager shutdown. Notify the
+		// admitted calls now so they can start their bounded drain.
+		h.mu.Lock()
+		stopParent = context.AfterFunc(h.rootCtx, cancel)
+		h.mu.Unlock()
 		calls = &moduleCalls{ctx: ctx, rp: rp, life: h.servingLifetime(m.Name), drained: make(chan struct{})}
 		h.moduleMu.Lock()
 		p.calls = calls
 		h.moduleMu.Unlock()
 		if p.tasks != nil {
-			h.mu.Lock()
-			parent := h.rootCtx
-			h.mu.Unlock()
-			stop := context.AfterFunc(parent, cancel)
 			done = make(chan struct{})
 			go func() {
 				defer close(done)
-				defer stop()
 				h.pollTasks(ctx, rp)
 			}()
 		}
@@ -323,20 +327,20 @@ func (h *Host) currentCallsLocked(name string) *moduleCalls {
 	return c
 }
 
-// AgentSocket reserves the current supervised socket until release. A nil
+// AgentSocket reserves the current socket and returns its activation context. A nil
 // release leaves the gateway's usual socket resolution in place.
-func (h *Host) AgentSocket(name string) (string, func(), bool) {
+func (h *Host) AgentSocket(name string) (string, context.Context, func(), bool) {
 	if h.supervised[name] == nil {
-		return "", nil, true // ordinary resolution by the gateway
+		return "", nil, nil, true // ordinary resolution by the gateway
 	}
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	c := h.currentCallsLocked(name)
-	if c == nil {
-		return "", nil, false
+	if c == nil || (name == "stores" && c.ctx.Err() != nil) {
+		return "", nil, nil, false
 	}
 	c.active++
-	return h.SocketPath(name), func() {
+	return h.SocketPath(name), c.ctx, func() {
 		h.moduleMu.Lock()
 		defer h.moduleMu.Unlock()
 		c.active--

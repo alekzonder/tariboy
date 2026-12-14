@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -144,8 +145,8 @@ func TestTasksStartupToolDrain(t *testing.T) {
 				_, _ = io.WriteString(w, "complete")
 			}))
 			released := make(chan struct{})
-			gw := New(registry.New(), NewDrainingSocketBackend(nil, func(name string) (string, func(), bool) {
-				return module, func() { close(released) }, name == "mod"
+			gw := New(registry.New(), NewDrainingSocketBackend(nil, func(name string) (string, context.Context, func(), bool) {
+				return module, t.Context(), func() { close(released) }, name == "mod"
 			}), nil, nil, nil)
 			if mode == "upload" {
 				gw.AgentTimeout = 350 * time.Millisecond

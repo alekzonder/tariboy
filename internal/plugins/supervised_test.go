@@ -73,7 +73,7 @@ func prepareSiblings(t *testing.T, h *Host, launch TasksLaunch, src BundledModul
 func waitSupervised(t *testing.T, h *Host, name string) Identity {
 	t.Helper()
 	if !testutil.WaitFor(10*time.Second, func() bool {
-		socket, release, ok := h.AgentSocket(name)
+		socket, _, release, ok := h.AgentSocket(name)
 		if release == nil {
 			return false
 		}
@@ -111,7 +111,7 @@ func TestSupervisedSiblingDrain(t *testing.T) {
 	if err := h.RemoveForOperator("assessments", false); err != ErrRunning {
 		t.Fatalf("running removal = %v", err)
 	}
-	_, release, ok := h.AgentSocket("assessments")
+	_, _, release, ok := h.AgentSocket("assessments")
 	if !ok || release == nil {
 		t.Fatal("no tools reservation")
 	}
