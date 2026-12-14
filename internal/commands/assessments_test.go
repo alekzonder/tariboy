@@ -1,18 +1,147 @@
 package commands
 
 import (
+	"context"
+	"database/sql"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/assessment"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/modules/assessments"
+	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
+	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
-// assessmentFixture stores two iterations and one assessment of it-dev by
-// judge, and returns its id.
-func assessmentFixture(t *testing.T) (*registry.Ctx, string) {
+func assessmentsManifest(t *testing.T) plugins.Manifest {
+	t.Helper()
+	m, err := plugins.ManifestOf(assessments.Manifest(version.Version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+type assessmentServiceCall func(ctx context.Context, caller, module, name string, in, out any) error
+
+// assessmentReads supplies the three private API reads to the in-process
+// module. Its own database lives in a separate temporary workdir.
+type assessmentReads struct {
+	modkit.Core
+	reader *sql.DB
+	call   assessmentServiceCall
+}
+
+func (c assessmentReads) IterationImages(ctx context.Context, req modproto.IterationImagesRequest) (modproto.IterationImagesResponse, error) {
+	tx, err := c.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return modproto.IterationImagesResponse{}, err
+	}
+	defer tx.Rollback()
+	return store.IterationImages(ctx, tx, req)
+}
+
+func (c assessmentReads) AIUsageByIteration(ctx context.Context, req modproto.AIUsageByIterationRequest) (modproto.AIUsageByIterationResponse, error) {
+	tx, err := c.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return modproto.AIUsageByIterationResponse{}, err
+	}
+	defer tx.Rollback()
+	return store.AIUsageByIteration(ctx, tx, req)
+}
+
+func (c assessmentReads) CallService(ctx context.Context, module, name string, in, out any) error {
+	if c.call == nil {
+		return modproto.ModuleUnavailable(module)
+	}
+	return c.call(ctx, assessments.Name, module, name, in, out)
+}
+
+type assessmentServer struct {
+	http.Handler
+	gw *gateway.Gateway
+}
+
+func newAssessmentServer(t *testing.T, st *store.Store, call assessmentServiceCall) assessmentServer {
+	t.Helper()
+	m := assessments.New(version.Version)
+	env := modkit.Env{Workdir: t.TempDir(), Core: assessmentReads{reader: st.Reader(), call: call}}
+	done := make(chan error, 1)
+	go func() { done <- m.Start(t.Context(), env) }()
+	select {
+	case err := <-done:
+		t.Fatalf("assessments stopped before readiness: %v", err)
+	case <-m.Ready():
+	}
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	reg := BuildRegistry()
+	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
+		return m.Handler(), name == assessments.Name
+	})
+	log := slog.New(slog.DiscardHandler)
+	gw := gateway.New(reg, backend, func() string { return "user:customer" }, log, nil)
+	if err := gw.Activate(assessmentsManifest(t)); err != nil {
+		t.Fatal(err)
+	}
+	server := api.NewServer(reg, &registry.Ctx{Log: log})
+	server.SetGateway(gw)
+	return assessmentServer{server.Handler(), gw}
+}
+
+func (s assessmentServer) add(t *testing.T) string {
+	t.Helper()
+	const body = `{"iteration_id":"it-dev","rubric_version":"rubric-1","summary":"ok",
+		"axes":[{"axis":"image_process","verdict":"scored","score":5},{"axis":"role","verdict":"not_applicable"},{"axis":"task_fit","verdict":"scored","score":0,"note":"n"}],
+		"violations":[{"axis":"task_fit","description":"d","quote":"q","evidence":{"kind":"script_run","run_id":"srun-1"}}]}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/tools/assessment/add", strings.NewReader(body))
+	s.gw.ServeAgent("judge", "it-judge")(rec, req, func(capability string) bool { return capability == assessments.Name })
+	var res assessment.AssessmentShowResult
+	if err := modproto.DecodeServiceResult(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res.Assessment.ID == "" {
+		t.Fatalf("add = %d %s, %v", rec.Code, rec.Body, err)
+	}
+	return res.Assessment.ID
+}
+
+func assessmentGet[T any](t *testing.T, h http.Handler, path string) T {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	var result T
+	if err := modproto.DecodeServiceResult(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 {
+		t.Fatalf("%s = %d %s, %v", path, rec.Code, rec.Body, err)
+	}
+	return result
+}
+
+func assessmentError(t *testing.T, h http.Handler, path string, status int, code string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	_, err := decodeTaskAnswer(t, path, rec)
+	if got, name, _, _, ok := api.ErrorResponse(err); !ok || got != status || name != code {
+		t.Fatalf("%s = %d %s, want %d %s", path, rec.Code, rec.Body, status, code)
+	}
+}
+
+func assessmentFixture(t *testing.T) (assessmentServer, string) {
 	t.Helper()
 	s := storetest.Open(t)
 	for _, it := range [][]string{{"it-dev", "dev", "developer:latest"}, {"it-judge", "judge", "judge:latest"}} {
@@ -21,29 +150,15 @@ func assessmentFixture(t *testing.T) (*registry.Ctx, string) {
 			t.Fatal(err)
 		}
 	}
-	svc := assessment.New(s.DB, steppingClock())
-	five, zero := 5, 0
-	res, err := svc.Add("judge", "it-judge", assessment.AssessmentInput{
-		RubricVersion: "rubric-1", IterationID: "it-dev", Summary: "ok",
-		Axes: []assessment.AssessmentAxis{
-			{Axis: assessment.AxisImageProcess, Verdict: assessment.VerdictScored, Score: &five},
-			{Axis: assessment.AxisRole, Verdict: assessment.VerdictNotApplicable},
-			{Axis: assessment.AxisTaskFit, Verdict: assessment.VerdictScored, Score: &zero, Note: "n"},
-		},
-		Violations: []assessment.AssessmentViolation{{Axis: assessment.AxisTaskFit, Description: "d", Quote: "q",
-			Evidence: assessment.AssessmentEvidence{Kind: assessment.EvidenceScriptRun, RunID: "srun-1"}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &registry.Ctx{Store: s, Assessments: svc}, res.Assessment.ID
+	server := newAssessmentServer(t, s, nil)
+	return server, server.add(t)
 }
 
-func init() { typedCallSets["assessments"] = assessmentTypedCalls }
+func init() { typedModuleCallSets["assessments"] = assessmentTypedCalls }
 
-func assessmentTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
-	c, id := assessmentFixture(t)
-	return c, []typedCall{
+func assessmentTypedCalls(t *testing.T) (http.Handler, []typedCall) {
+	server, id := assessmentFixture(t)
+	return server, []typedCall{
 		{"GET", "/api/assessments", "/api/assessments", nil},
 		{"GET", "/api/assessments", "/api/assessments?iteration=it-dev&agent=dev&assessor=judge&image=developer:latest&image_version=1.0.0&limit=5", nil},
 		{"GET", "/api/assessments", "/api/assessments?history=true", nil},
@@ -53,33 +168,20 @@ func assessmentTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 
 func TestAssessmentCommandsReadOnly(t *testing.T) {
 	t.Parallel()
-	c, id := assessmentFixture(t)
-	list, err := h(t, "assessment.ls")(c, registry.Params{"task": "", "agent": "dev"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := list.(assessment.AssessmentList).Assessments; len(got) != 1 || got[0].ID != id || got[0].ViolationCount != 1 {
+	server, id := assessmentFixture(t)
+	list := assessmentGet[assessment.AssessmentList](t, server, "/api/assessments?task=&agent=dev")
+	if got := list.Assessments; len(got) != 1 || got[0].ID != id || got[0].ViolationCount != 1 {
 		t.Fatalf("ls = %+v", got)
 	}
-	shown, err := h(t, "assessment.show")(c, registry.Params{"id": id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a := shown.(assessment.AssessmentShowResult).Assessment; a.ID != id || len(a.Violations) != 1 || len(a.Axes) != 3 {
+	shown := assessmentGet[assessment.AssessmentShowResult](t, server, "/api/assessments/"+id)
+	if a := shown.Assessment; a.ID != id || len(a.Violations) != 1 || len(a.Axes) != 3 {
 		t.Fatalf("show = %+v", a)
 	}
-	_, err = h(t, "assessment.show")(c, registry.Params{"id": "as-none"})
-	var status int
-	if e, ok := err.(*assessment.Error); ok {
-		status = e.Status
-	}
-	if status != http.StatusNotFound {
-		t.Fatalf("show unknown: %v", err)
-	}
+	assessmentError(t, server, "/api/assessments/as-none", 404, "not_found")
 	// The operator API cannot write an assessment: every assessment command
 	// is a GET, and none other than ls and show exists.
 	n := 0
-	for _, cmd := range BuildRegistry().Commands() {
+	for _, cmd := range defaultRegistry(t).Commands() {
 		if !strings.HasPrefix(cmd.Path, "assessment.") {
 			continue
 		}
@@ -98,37 +200,23 @@ func TestAssessmentCommandsReadOnly(t *testing.T) {
 
 func TestAssessmentLsHistory(t *testing.T) {
 	t.Parallel()
-	c, first := assessmentFixture(t)
-	five := 5
-	again, err := c.Assessments.Add("judge", "it-judge", assessment.AssessmentInput{
-		RubricVersion: "rubric-1", IterationID: "it-dev", Summary: "again",
-		Axes: []assessment.AssessmentAxis{
-			{Axis: assessment.AxisImageProcess, Verdict: assessment.VerdictScored, Score: &five},
-			{Axis: assessment.AxisRole, Verdict: assessment.VerdictNotApplicable},
-			{Axis: assessment.AxisTaskFit, Verdict: assessment.VerdictNotApplicable},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, first := assessmentFixture(t)
+	again := server.add(t)
 	for _, tc := range []struct {
-		params registry.Params
-		want   []string
+		query string
+		want  []string
 	}{
-		{registry.Params{}, []string{again.Assessment.ID}},
-		{registry.Params{"history": false}, []string{again.Assessment.ID}},
-		{registry.Params{"history": true}, []string{again.Assessment.ID, first}},
+		{"", []string{again}},
+		{"?history=false", []string{again}},
+		{"?history=true", []string{again, first}},
 	} {
-		list, err := h(t, "assessment.ls")(c, tc.params)
-		if err != nil {
-			t.Fatal(err)
-		}
+		list := assessmentGet[assessment.AssessmentList](t, server, "/api/assessments"+tc.query)
 		var got []string
-		for _, a := range list.(assessment.AssessmentList).Assessments {
+		for _, a := range list.Assessments {
 			got = append(got, a.ID)
 		}
-		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
-			t.Errorf("ls %v = %v; want %v", tc.params, got, tc.want)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("ls %v = %v; want %v", tc.query, got, tc.want)
 		}
 	}
 }

@@ -143,17 +143,11 @@ func BuildRegistry() *registry.Registry {
 	for _, cmd := range mailCommands() {
 		mustRegister(r, cmd)
 	}
-	for _, cmd := range assessmentCommands() {
-		mustRegister(r, cmd)
-	}
 	mustRegister(r, scheduleLs())
 	mustRegister(r, logsCommand())
 	mustRegister(r, transcriptCommand())
 	mustRegister(r, usageCommand())
 	mustRegister(r, agentUsage())
-	for _, cmd := range metricsCommands() {
-		mustRegister(r, cmd)
-	}
 	mustRegister(r, harnessModels())
 	mustRegister(r, harnessCodexApprovalGet())
 	mustRegister(r, harnessCodexApprovalSet())
@@ -223,7 +217,6 @@ func BuildRegistry() *registry.Registry {
 	mustGroup(r, "secret", "Manage agent secrets")
 	mustGroup(r, "schedule", "Manage agent schedules")
 	mustGroup(r, "budget", "Manage token budgets")
-	mustGroup(r, "metrics", "Task, agent, image, workflow and server metrics")
 	mustGroup(r, "plugin", "Install and manage external plugins")
 	mustGroup(r, "agent.image", "Select an agent image")
 	mustGroup(r, "group", "Manage agent groups")
@@ -238,7 +231,6 @@ func BuildRegistry() *registry.Registry {
 	mustGroup(r, "fs", "Browse the daemon filesystem root ($HOME-jailed)")
 	mustGroup(r, "files", "Upload files to the server")
 	mustGroup(r, "mail", "Read and send mail as the customer or another principal")
-	mustGroup(r, "assessment", "Read assessments of iterations and tasks")
 	mustGroup(r, "agent.mail", "Manage an agent's mailbox")
 	mustGroup(r, "harness", "Inspect the harnesses installed on the daemon host")
 	mustGroup(r, "onboarding", "Inspect or retry the first-run setup of the daemon")

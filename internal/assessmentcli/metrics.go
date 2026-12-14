@@ -1,6 +1,7 @@
-package commands
+package assessmentcli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,82 +10,23 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 
-	"github.com/alekzonder/tariboy/internal/client"
-	"github.com/alekzonder/tariboy/internal/metrics"
+	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/store"
 )
 
-// The metrics commands read tasks, workflow visits, AI requests, iterations
-// and assessments and compute the metrics on request; see
-// internal/metrics. Like usage, they serve the operator only.
-
-func metricsCommands() []registry.Command {
-	return []registry.Command{
-		registry.WithResult[metrics.TaskMetrics](registry.Command{
-			Path:    "metrics.task",
-			Summary: "Metrics of one task: lead time, status time, usage, rework, questions, quality, agents and versions",
-			Args:    []registry.Arg{{Name: "key", Type: registry.String, Required: true, Help: "task key, current or old"}},
-			HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/metrics/tasks/{key}"},
-			Local:   metricsTaskLocal,
-			Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
-				return metrics.New(c.Store.Reader(), c.TaskServices, time.Now).Task(p.Ctx, p.Trimmed("key"))
-			},
-		}),
-		registry.WithResult[metrics.MetricsReport](registry.Command{
-			Path:    "metrics.server",
-			Summary: "Server metrics over a period, in total and by agent, image version and workflow version",
-			Args: []registry.Arg{
-				{Name: "agent", Flag: "agent", Short: "a", Type: registry.String, Help: "only this agent's iterations and tasks"},
-				{Name: "image", Flag: "image", Short: "i", Type: registry.String, Help: "only iterations and tasks on image NAME[:VERSION]"},
-				{Name: "workflow", Flag: "workflow", Short: "w", Type: registry.String, Help: "only iterations and tasks under workflow NAME[:VERSION]; none for no workflow"},
-				{Name: "since", Flag: "since", Short: "s", Type: registry.String, Help: "RFC 3339 time (inclusive lower bound; default 30 days before until)"},
-				{Name: "until", Flag: "until", Short: "u", Type: registry.String, Help: "RFC 3339 time (exclusive upper bound; default now)"},
-			},
-			HTTP:  &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/metrics"},
-			Local: metricsServerLocal,
-			Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
-				f, err := metricsFilter(p.Params)
-				if err != nil {
-					return nil, err
-				}
-				return metrics.New(c.Store.Reader(), c.TaskServices, time.Now).Report(p.Ctx, f)
-			},
-		}),
+// DecorateMetricsCLI adds local table rendering to the module's operator commands.
+func DecorateMetricsCLI(cmd *registry.Command) {
+	switch cmd.Path {
+	case "metrics.task":
+		cmd.Local = metricsTaskLocal
+	case "metrics.server":
+		cmd.Local = metricsServerLocal
 	}
-}
-
-func metricsFilter(p registry.Params) (metrics.Filter, error) {
-	var f metrics.Filter
-	since, until, err := usageWindow(p)
-	if err != nil {
-		return f, err
-	}
-	if since != "" {
-		f.Since, _ = store.ParseTime(since)
-	}
-	if until != "" {
-		f.Until, _ = store.ParseTime(until)
-	}
-	f.Agent = p.Trimmed("agent")
-	if f.Image, f.ImageVersion, err = metrics.ParseNameVersion(p.Trimmed("image")); err != nil {
-		return f, err
-	}
-	f.Workflow, f.WorkflowVersion, err = metrics.ParseNameVersion(p.Trimmed("workflow"))
-	return f, err
 }
 
 func metricsTaskLocal(c *registry.Ctx, p registry.Request) (any, error) {
-	m, err := operationCall[metrics.TaskMetrics](client.New(c.Socket), http.MethodGet, "/api/metrics/tasks/"+url.PathEscape(p.Trimmed("key")), nil)
-	if err != nil {
-		return nil, err
-	}
-	if c.JSON {
-		return nil, printJSON(c.Out, m)
-	}
-	return nil, printTaskMetrics(c.Out, m)
+	return nil, metricsGet(c, "/api/metrics/tasks/"+url.PathEscape(p.Trimmed("key")), nil, printTaskMetrics)
 }
 
 func metricsServerLocal(c *registry.Ctx, p registry.Request) (any, error) {
@@ -94,14 +36,27 @@ func metricsServerLocal(c *registry.Ctx, p registry.Request) (any, error) {
 			query[name] = v
 		}
 	}
-	r, err := operationCall[metrics.MetricsReport](client.New(c.Socket), http.MethodGet, "/api/metrics", query)
+	return nil, metricsGet(c, "/api/metrics", query, printReport)
+}
+
+func metricsGet[T any](c *registry.Ctx, route string, query map[string]string, printTable func(io.Writer, T) error) error {
+	raw, err := newCaller(c.Socket).Call(http.MethodGet, route, query)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	var result T
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
 	}
 	if c.JSON {
-		return nil, printJSON(c.Out, r)
+		data, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(c.Out, string(data))
+		return nil
 	}
-	return nil, printReport(c.Out, r)
+	return printTable(c.Out, result)
 }
 
 // formatDuration prints whole seconds as hours and minutes, "-" for null.
