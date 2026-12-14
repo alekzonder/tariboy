@@ -141,7 +141,8 @@ keys, `known_hosts`, and organization authentication. Tariboy never adds
 
 ## Install and update behavior
 
-Prepare an empty installation for the first start with Tasks, Assessments and Stores.
+Prepare an empty data directory before the first start with the separate
+Tasks, Assessments, Stores and Compose processes.
 Preserve that installation for restarts. The installer manages programs
 and links. It does not convert an older data directory.
 
@@ -184,12 +185,12 @@ fails, the step **Download release** fails with the URL in the message.
 Desktop removes the staging directory, and the active release on the host
 does not change. Desktop does not fall back to an upload.
 
-The archive holds twelve programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
+The archive holds thirteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
 `tariboy-module-tasks`, `tariboy-mail`, `tariboy-scripts`,
 `tariboy-module-scripts`, `tariboy-module-assessments`, `tariboy-module-stores`,
-`tariboy-shim`, `tariboy-plugin-telegram` and
+`tariboy-module-compose`, `tariboy-shim`, `tariboy-plugin-telegram` and
 the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
-and a copy of the installer. All four module executables live beside the
+and a copy of the installer. All five module executables live beside the
 daemon and have no link in `~/.local/bin`. The eight other programs and
 the `ttasks`, `tmail` and `tscripts` aliases account for eleven links.
 
