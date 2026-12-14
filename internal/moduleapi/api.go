@@ -88,6 +88,7 @@ type Config struct {
 	LatestImages LatestImageReader
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
 	ImageArtifacts imageportable.Artifacts
+	StoreCallbacks StoreCallbacks
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
@@ -213,6 +214,15 @@ var routes = []route{
 	{method: http.MethodPost, path: "images/apply", permission: modproto.PermImagesPortable,
 		summary: "Install a runnable image at its requested target on the private socket", operation: "images.apply",
 		handler: (*API).postImageApply, request: imageTransferFrame{}, result: modproto.ImageInstallResult{}},
+	{method: http.MethodPost, path: "images/agent-build", permission: modproto.PermStoresCallbacks,
+		summary: "Build an image for an agent on the private socket", operation: "images.agentBuild",
+		handler: (*API).postAgentImageBuild, request: modproto.AgentImageBuildRequest{}, result: modproto.AgentImageBuildResult{}},
+	{method: http.MethodPost, path: "images/auto-build", permission: modproto.PermStoresCallbacks,
+		summary: "Run one automatic Store image build on the private socket", operation: "images.autoBuild",
+		handler: (*API).postAutoImageBuild, request: modproto.AutoImageBuildRequest{}, result: modproto.StoreCallbackResult{}},
+	{method: http.MethodPost, path: "stores/removed", permission: modproto.PermStoresCallbacks,
+		summary: "Report a removed Store registration on the private socket", operation: "stores.removed",
+		handler: (*API).postStoreRemoved, request: modproto.StoreRemovedRequest{}, result: modproto.StoreCallbackResult{}},
 	{method: http.MethodPost, path: "ai/usage/by-iteration", permission: modproto.PermAIUsage, trustedRead: true,
 		summary: "Read AI usage by iteration for a period or task keys", operation: "ai.usage.by_iteration",
 		handler: (*API).postAIUsageByIteration, request: modproto.AIUsageByIterationRequest{}, result: modproto.AIUsageByIterationResponse{}},
@@ -331,8 +341,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // guard authenticates the call and checks the route permission, then runs the
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
-	if rt.permission == modproto.PermImagesPortable {
-		return a.guardImageTransfer(rt)
+	if rt.permission == modproto.PermImagesPortable || rt.permission == modproto.PermStoresCallbacks {
+		return a.guardStores(rt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if rt.trustedRead || boundedUpload(rt.permission) {

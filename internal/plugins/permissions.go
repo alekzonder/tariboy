@@ -54,9 +54,9 @@ func (id Identity) CanReferenceAgents() bool {
 	return id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermAgentsReferences)
 }
 
-// CanTransferImages checks the Stores identity and its grant at dispatch.
-func (id Identity) CanTransferImages() bool {
-	return id.Name == "stores" && id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermImagesPortable)
+// CanUseStoresAPI checks the private route's identity and grant at dispatch.
+func (id Identity) CanUseStoresAPI(permission string) bool {
+	return id.Name == "stores" && id.TrustedModule() && slices.Contains(id.Permissions, permission)
 }
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
@@ -72,7 +72,7 @@ func (id Identity) CanTransferImages() bool {
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
 // Ordinary disk installs are never eligible for audit.redelivery, agents.references,
-// iterations.images, images.latest, images.portable or modules.call:<module>.
+// iterations.images, images.latest, images.portable, stores.callbacks or modules.call:<module>.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
@@ -83,11 +83,11 @@ func requiresTrustedModule(permission string) bool {
 }
 
 func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
-	if m.HasPermission(modproto.PermImagesPortable) && !(m.Name == "stores" && bundled && trusted && m.IsModule()) {
-		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Stores", m.Name, modproto.PermImagesPortable)}
-	}
 	for _, p := range m.Permissions {
+		if (p == modproto.PermImagesPortable || p == modproto.PermStoresCallbacks) && !(m.Name == "stores" && bundled && trusted && m.IsModule()) {
+			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Stores", m.Name, p)}
+		}
 		if !(bundled && trusted) && requiresTrustedModule(p) {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted modules", m.Name, p)}
