@@ -24,7 +24,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/events"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/coder/websocket"
 )
@@ -132,8 +131,6 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/operations/{id}/log/download", s.serveOperationLogDownload, s.cctx.Operations != nil},
 		{"GET /api/agents/{name}/terminal", s.serveTerminal, true},
 		{"GET /api/agents/{name}/audit-export", s.serveAuditExport, true},
-		{"GET /api/groups/{name}/export", s.serveTeamExport, true},
-		{"POST /api/team-imports", s.serveTeamImportPreview, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},
 		{"/api/module/v1/", func(w http.ResponseWriter, r *http.Request) { s.module.ServeHTTP(w, r) }, s.module != nil},
 		{"POST /api/plugin/mail", func(w http.ResponseWriter, r *http.Request) { s.plugins.ServeHTTP(w, r) }, s.plugins != nil},
@@ -254,85 +251,6 @@ func safeAttachmentPart(value string) string {
 		return "audit"
 	}
 	return out.String()
-}
-
-func (s *Server) teamPortableService() teamportable.Service {
-	return teamportable.Service{StagingRoot: filepath.Join(s.cctx.BaseDir, "team-imports")}
-}
-
-func (s *Server) serveTeamExport(w http.ResponseWriter, r *http.Request) {
-	command, ok := s.reg.Get("team.compose")
-	if !ok {
-		WriteErr(w, http.StatusNotImplemented, "unavailable", "team export unavailable")
-		return
-	}
-	value, err := registry.Call(s.cctx, r.Context(), command, map[string]any{"name": r.PathValue("name")})
-	if err != nil {
-		WriteErr(w, http.StatusBadRequest, "team_export_failed", err.Error())
-		return
-	}
-	// The command result is a typed struct; read its yaml field through its
-	// JSON encoding, which the api package can decode without the type.
-	var result struct {
-		YAML string `json:"yaml"`
-	}
-	encoded, err := json.Marshal(value)
-	if err == nil {
-		err = json.Unmarshal(encoded, &result)
-	}
-	if err != nil {
-		WriteErr(w, http.StatusInternalServerError, "internal", "cannot read team compose")
-		return
-	}
-	yamlText := result.YAML
-	temp, err := os.CreateTemp(s.cctx.BaseDir, ".team-export-*.tar.gz")
-	if err != nil {
-		WriteErr(w, http.StatusInternalServerError, "internal", "cannot stage export")
-		return
-	}
-	name := temp.Name()
-	defer os.Remove(name)
-	if err := s.teamPortableService().Export(r.Context(), r.PathValue("name"), []byte(yamlText), temp); err != nil {
-		temp.Close()
-		WriteErr(w, http.StatusConflict, "team_not_exportable", err.Error())
-		return
-	}
-	if _, err := temp.Seek(0, io.SeekStart); err != nil {
-		temp.Close()
-		WriteErr(w, http.StatusInternalServerError, "internal", "cannot read export")
-		return
-	}
-	defer temp.Close()
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", `attachment; filename="tariboy-team.tar.gz"`)
-	_, _ = io.Copy(w, temp)
-}
-
-func (s *Server) serveTeamImportPreview(w http.ResponseWriter, r *http.Request) {
-	const maxUpload = 256 << 20
-	if r.ContentLength < 0 || r.ContentLength > maxUpload {
-		WriteErr(w, http.StatusRequestEntityTooLarge, "archive_too_large", "team archive size is missing or exceeds 256 MiB")
-		return
-	}
-	defer r.Body.Close()
-	preview, err := s.teamPortableService().Preview(r.Context(), http.MaxBytesReader(w, r.Body, maxUpload), r.ContentLength)
-	if err != nil {
-		WriteErr(w, http.StatusBadRequest, "bad_archive", err.Error())
-		return
-	}
-	planner, ok := s.reg.Get("team.import.archive.plan")
-	if !ok {
-		tidy.RemoveAll(nil, preview.StagedDir)
-		WriteErr(w, http.StatusInternalServerError, "internal", "team import planner unavailable")
-		return
-	}
-	plan, err := registry.Call(s.cctx, r.Context(), planner, map[string]any{"id": preview.ImportID})
-	if err != nil {
-		tidy.RemoveAll(nil, preview.StagedDir)
-		WriteErr(w, http.StatusBadRequest, "bad_compose", err.Error())
-		return
-	}
-	WriteOK(w, plan)
 }
 
 // rejectUntrustedOrigin answers 403 and returns true for a websocket upgrade
