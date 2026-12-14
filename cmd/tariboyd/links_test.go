@@ -11,9 +11,10 @@ import (
 // linkedModules returns the packages of deps below internal/modules that the
 // daemon may not link.
 func linkedModules(deps []string) []string {
+	const modules = "github.com/alekzonder/tariboy/internal/modules"
 	var bad []string
 	for _, pkg := range deps {
-		if !strings.Contains(pkg, "/internal/modules/") && !strings.HasSuffix(pkg, "/internal/modules") {
+		if pkg != modules && !strings.HasPrefix(pkg, modules+"/") {
 			continue
 		}
 		bad = append(bad, pkg)
@@ -21,17 +22,15 @@ func linkedModules(deps []string) []string {
 	return bad
 }
 
-// TestDaemonDoesNotLinkModules keeps the daemon core-only: no package below
-// internal/modules may be among the dependencies of the daemon executable.
-// A module reaches the daemon as a separate
-// process, never as linked code.
+// TestDaemonDoesNotLinkModules checks the production dependency graph of
+// the daemon and all core packages, including those outside the executable.
 func TestDaemonDoesNotLinkModules(t *testing.T) {
 	t.Parallel()
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("the go tool is not in PATH; cannot list the daemon dependencies")
 	}
-	out, err := exec.Command(goTool, "list", "-deps", ".").Output()
+	out, err := exec.Command(goTool, "list", "-deps", ".", "github.com/alekzonder/tariboy/internal/core/...").Output()
 	if err != nil {
 		t.Fatalf("go list -deps: %v", err)
 	}
@@ -39,6 +38,14 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	own := "github.com/alekzonder/tariboy/cmd/tariboyd"
 	if len(deps) == 0 || !slices.Contains(deps, own) {
 		t.Fatalf("go list -deps lists %d packages and not %s: the check would pass on nothing", len(deps), own)
+	}
+	if !slices.Contains(deps, "github.com/alekzonder/tariboy/internal/core/daemon") {
+		t.Error("go list -deps missed internal/core/daemon")
+	}
+	for _, dep := range deps {
+		if !allowedCoreDependency(dep) {
+			t.Errorf("daemon or core links unexpected repository package %s", dep)
+		}
 	}
 	for _, client := range []string{"regclient", "compose"} {
 		if slices.Contains(deps, "github.com/alekzonder/tariboy/internal/"+client) {
@@ -69,6 +76,7 @@ func TestLinkedModulesRejectsAllModulePackages(t *testing.T) {
 		repo + "internal/modules/scripts",
 		repo + "internal/modules",
 		repo + "internal/modkit",
+		"example.org/internal/modules/tasks",
 	}
 	want := []string{
 		repo + "internal/modules/tasks",
@@ -83,5 +91,41 @@ func TestLinkedModulesRejectsAllModulePackages(t *testing.T) {
 	}
 	if got := linkedModules(deps); !reflect.DeepEqual(got, want) {
 		t.Fatalf("linkedModules = %q, want %q", got, want)
+	}
+}
+
+func allowedCoreDependency(pkg string) bool {
+	const repo = "github.com/alekzonder/tariboy"
+	if pkg == repo {
+		return false
+	}
+	path, local := strings.CutPrefix(pkg, repo+"/")
+	if !local || path == "cmd/tariboyd" || path == "internal/core" || strings.HasPrefix(path, "internal/core/") {
+		return true
+	}
+	switch path {
+	case "internal/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
+		"internal/migrate", "internal/modproto", "internal/portablearchive", "internal/recurrence",
+		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
+		"internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
+		"internal/version", "internal/workflowproto/workflowfile":
+		return true
+	}
+	return false
+}
+
+func TestAllowedCoreDependency(t *testing.T) {
+	t.Parallel()
+	const repo = "github.com/alekzonder/tariboy"
+	for _, path := range []string{"", "/internal/corex", "/internal/version/sub", "/internal/modproto2",
+		"/internal/workflowproto/workflowarchive", "/cmd/tariboyd/sub", "/other"} {
+		if allowedCoreDependency(repo + path) {
+			t.Errorf("unexpectedly allowed %s", repo+path)
+		}
+	}
+	for _, path := range []string{"/internal/core", "/internal/core/sub", "/internal/version", "-other/internal/client"} {
+		if !allowedCoreDependency(repo + path) {
+			t.Errorf("unexpectedly rejected %s", repo+path)
+		}
 	}
 }

@@ -35,7 +35,7 @@ func TestComposeContractDependencies(t *testing.T) {
 		}
 		root, _, _ := strings.Cut(path, "/")
 		switch root {
-		case "daemon", "daemonctl", "commands", "store", "stores", "client", "cli", "compose", "agent", "image", "schedule", "modules":
+		case "core", "daemon", "daemonctl", "commands", "store", "stores", "client", "cli", "compose", "agent", "image", "schedule", "modules":
 			t.Errorf("Compose contracts depend on %s", dep)
 		}
 	}
