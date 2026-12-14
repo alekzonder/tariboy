@@ -212,6 +212,9 @@ func TestPreviewCreatesDurableOperationThatSurvivesServiceRestart(t *testing.T) 
 	if got.Status != "running" || len(got.Steps) != 1 || got.Steps[0].Status != "failed" || !got.Steps[0].SourceReady {
 		t.Fatalf("operation after restart = %+v", got)
 	}
+	if _, err := time.Parse("2006-01-02T15:04:05.000000000Z", got.Updated); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestOperationPersistsImportResolutionsForRetry(t *testing.T) {
@@ -239,14 +242,23 @@ func TestStaleRunningOperationBecomesRetryableAfterRestart(t *testing.T) {
 
 func TestFreshLeasePreventsActiveImportRecovery(t *testing.T) {
 	service := Service{StagingRoot: filepath.Join(t.TempDir(), "imports")}
-	operation := Operation{ImportID: "import-1", Team: "team", Status: "running", Updated: "2026-08-02T00:00:00Z"}
+	operation := Operation{ImportID: "import-1", Team: "team", Status: "running"}
 	if err := service.SaveOperation(operation); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.TouchLease(operation.ImportID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := service.RecoverOperation(operation.ImportID, time.Now(), 5*time.Minute)
+	// Advance only the lease past the operation's stale threshold.
+	now := time.Now().Add(6 * time.Minute)
+	lease, err := service.leasePath(operation.ImportID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(lease, now, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.RecoverOperation(operation.ImportID, now, 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
