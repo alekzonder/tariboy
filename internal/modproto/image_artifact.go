@@ -35,7 +35,7 @@ type ImageInstallResult struct {
 func (r *ImageExportRequest) UnmarshalJSON(data []byte) error {
 	type request ImageExportRequest
 	var v request
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "ref") != nil || strings.TrimSpace(v.Ref) == "" {
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "ref") != nil || strings.TrimSpace(v.Ref) == "" {
 		return errors.New("invalid image export request")
 	}
 	*r = ImageExportRequest(v)
@@ -55,7 +55,7 @@ func (r *ImageValidationResult) UnmarshalJSON(data []byte) error {
 func (r *ImageInstallResult) UnmarshalJSON(data []byte) error {
 	type result ImageInstallResult
 	var v result
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "ref", "digest", "reused") != nil ||
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "ref", "digest", "reused") != nil ||
 		strings.TrimSpace(v.Ref) == "" || strings.TrimSpace(v.Digest) == "" {
 		return errors.New("invalid image install result")
 	}
