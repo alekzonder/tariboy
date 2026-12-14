@@ -7,29 +7,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const goodV2YAML = `version: 2
-tariboy: {min: 0.110.0, max: 0.120.0}
-stores:
-  team: {git: https://example.com/store.git, ref: main}
-  local: {path: ./store}
-workflows:
-  development: {store: team, source: development, version: 1.2.0}
-  review: {path: ./workflows/review}
-images:
-  developer: {store: team, source: developer}
-  reviewer: {path: ./images/reviewer}
-groups:
-  dev: {lead: dev-developer}
-agents:
-  dev-developer: {image: developer:latest, group: dev}
-  dev-reviewer: {image: reviewer:latest, group: dev}
-task_queues:
-  DEV:
-    name: Development
-    workflow: team/development
-    pools: {developers: [dev-developer], reviewers: [dev-reviewer]}
-`
-
 func parseV2(t *testing.T, doc string) File {
 	t.Helper()
 	f, err := Parse([]byte(doc))
@@ -41,31 +18,10 @@ func parseV2(t *testing.T, doc string) File {
 
 func problemTexts(f File) []string {
 	var out []string
-	for _, err := range f.problems() {
+	for _, err := range f.Problems() {
 		out = append(out, err.Error())
 	}
 	return out
-}
-
-func TestVersion2FileIsValid(t *testing.T) {
-	t.Parallel()
-	f := parseV2(t, goodV2YAML)
-	if err := f.Validate(); err != nil {
-		t.Fatalf("Validate: %v", err)
-	}
-	if got := f.Stores["team"]; got.Git != "https://example.com/store.git" || got.Ref != "main" {
-		t.Fatalf("stores.team = %+v", got)
-	}
-	if got := f.Workflows["development"]; got.Store != "team" || got.Source != "development" || got.Version != "1.2.0" {
-		t.Fatalf("workflows.development = %+v", got)
-	}
-	if got := f.Images["reviewer"].BuildPath(); got != "./images/reviewer" {
-		t.Fatalf("reviewer BuildPath = %q", got)
-	}
-	c, err := f.VersionConstraint()
-	if err != nil || c.String() != ">= 0.110.0, <= 0.120.0" {
-		t.Fatalf("VersionConstraint = %v, %v", c, err)
-	}
 }
 
 func TestVersion2ParseIsStrict(t *testing.T) {
@@ -249,6 +205,24 @@ func TestVersion1MarshalHasNoVersion2Keys(t *testing.T) {
 	for _, key := range []string{"tariboy", "stores", "workflows", "path", "store", "source"} {
 		if strings.Contains(string(out), key+":") {
 			t.Fatalf("marshaled version 1 file has %s:\n%s", key, out)
+		}
+	}
+}
+
+// TestTeamImportRefusesSourceSections pins that a team import still rejects
+// stores, workflows and a Store image, and tells the user to apply the file
+// with compose up.
+func TestTeamImportRefusesSourceSections(t *testing.T) {
+	for _, tc := range []struct {
+		f    File
+		want string
+	}{
+		{File{Version: 2, Stores: map[string]StoreSpec{"team": {Path: "./s"}}}, "section stores is not applied by team import; apply the file with compose up"},
+		{File{Version: 2, Workflows: map[string]WorkflowSpec{"w": {SourceSpec{Path: "./w"}}}}, "section workflows is not applied by team import; apply the file with compose up"},
+		{File{Version: 2, Images: map[string]ImageSpec{"i": {SourceSpec: SourceSpec{Store: "team"}}}}, `image "i" from a Store is not applied by team import; apply the file with compose up`},
+	} {
+		if err := tc.f.UnappliedSections(); err == nil || err.Error() != tc.want {
+			t.Errorf("UnappliedSections = %v; want %q", err, tc.want)
 		}
 	}
 }

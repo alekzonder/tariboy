@@ -325,8 +325,8 @@ func loopChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) {
 	if cur != nil {
 		live = *cur
 	}
-	if a.effectiveTimeout() != "" {
-		secs, err := a.effectiveTimeoutSeconds()
+	if a.EffectiveTimeout() != "" {
+		secs, err := a.EffectiveTimeoutSeconds()
 		if err != nil {
 			return nil, fmt.Errorf("agent %s %w", name, err)
 		}
@@ -335,7 +335,7 @@ func loopChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) {
 	if a.Loop == nil {
 		return out, nil
 	}
-	if secs, set, err := a.intervalSeconds(); err != nil {
+	if secs, set, err := a.IntervalSeconds(); err != nil {
 		return nil, fmt.Errorf("agent %s loop %w", name, err)
 	} else if set {
 		loopInt("interval", "interval", "s", live.IntervalS, secs)
@@ -367,7 +367,7 @@ func goalChanges(name string, a AgentSpec, cur liveAgent) ([]change, error) {
 			fail: "set goal enabled " + name, call: Call{"POST", "/api/agents/" + name + "/goal-enabled", map[string]any{"enabled": *want}},
 			fields: []Field{{Name: "goal.enabled", From: fmt.Sprint(cur.GoalEnabled), To: fmt.Sprint(*want)}}})
 	}
-	seconds, set, err := a.goalWaitCustomerTimeoutSeconds()
+	seconds, set, err := a.GoalWaitCustomerTimeoutSeconds()
 	if err != nil {
 		return nil, fmt.Errorf("agent %s goal: %w", name, err)
 	}
@@ -377,7 +377,7 @@ func goalChanges(name string, a AgentSpec, cur liveAgent) ([]change, error) {
 			fail:  "set goal wait customer timeout " + name, call: Call{"POST", "/api/agents/" + name + "/goal-wait-customer-timeout", map[string]any{"seconds": seconds}},
 			fields: []Field{{Name: "goal.wait_customer_timeout", From: fmt.Sprintf("%ds", cur.GoalWaitCustomerTimeoutS), To: fmt.Sprintf("%ds", seconds)}}})
 	}
-	seconds, set, err = a.goalDeliveryCooldownSeconds()
+	seconds, set, err = a.GoalDeliveryCooldownSeconds()
 	if err != nil {
 		return nil, fmt.Errorf("agent %s goal: %w", name, err)
 	}
@@ -398,7 +398,7 @@ func (r *Runner) createBody(name string, a AgentSpec) (map[string]any, error) {
 	if h := a.Harness; h != nil && h.Type != "" {
 		body["harness"] = h.Type
 	}
-	settings, err := a.scalarSettings(liveAgentView{})
+	settings, err := scalarSettings(a, liveAgentView{})
 	if err != nil {
 		return nil, fmt.Errorf("agent %s %w", name, err)
 	}
@@ -423,12 +423,12 @@ func (r *Runner) createBody(name string, a AgentSpec) (map[string]any, error) {
 	if a.Goal.Enabled != nil {
 		body["goal_enabled"] = *a.Goal.Enabled
 	}
-	if seconds, set, err := a.goalWaitCustomerTimeoutSeconds(); err != nil {
+	if seconds, set, err := a.GoalWaitCustomerTimeoutSeconds(); err != nil {
 		return nil, fmt.Errorf("agent %s goal: %w", name, err)
 	} else if set {
 		body["goal_wait_customer_timeout_s"] = seconds
 	}
-	if seconds, set, err := a.goalDeliveryCooldownSeconds(); err != nil {
+	if seconds, set, err := a.GoalDeliveryCooldownSeconds(); err != nil {
 		return nil, fmt.Errorf("agent %s goal: %w", name, err)
 	} else if set {
 		body["goal_delivery_cooldown_s"] = seconds

@@ -170,7 +170,7 @@ func (p *packed) readFile() []error {
 	if p.file, err = Parse(b); err != nil {
 		return []error{err}
 	}
-	return p.file.problems()
+	return p.file.Problems()
 }
 
 // memberFile opens a member the metadata names and checks the member limit.
@@ -308,7 +308,7 @@ func packImageRefs(f File) []string {
 func packWorkflowRefs(f File) []string {
 	seen := map[string]bool{}
 	for _, name := range sortedKeys(f.Workflows) {
-		seen[name+":"+f.Workflows[name].tagOrLatest()] = true
+		seen[name+":"+f.Workflows[name].TagOrLatest()] = true
 	}
 	for _, prefix := range sortedKeys(f.TaskQueues) {
 		ref, declared, err := queueWorkflowRef(f.TaskQueues[prefix], f.Workflows)

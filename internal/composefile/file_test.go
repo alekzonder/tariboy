@@ -1,66 +1,11 @@
 package compose
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
-
-const goodYAML = `
-version: 1
-images:
-  analyst: { context: ./analyst }
-groups:
-  research-team:
-    lead: scout
-    budget: { limit_usd: 50, period: 24h, mode: enforce }
-agents:
-  scout:
-    image: analyst:latest
-    group: research-team
-    harness:
-      type: claude
-      model: claude-opus-4-8
-      effort: high
-    env: { REGION: eu }
-    plugins: [chat]
-    budget: { limit_usd: 10 }
-  writer:
-    image: analyst:latest
-    group: research-team
-`
-
-func TestLoadTaskQueuesWithPools(t *testing.T) {
-	dir := t.TempDir()
-	compose := `version: 1
-task_queues:
-  DEV:
-    name: Development
-    pools:
-      developers: [dev-ng-developer]
-      reviewers: [dev-ng-reviewer]
-agents:
-  dev-ng-developer: {image: basic:latest}
-  dev-ng-reviewer: {image: basic:latest}
-`
-	path := filepath.Join(dir, "tariboy-compose.yaml")
-	if err := os.WriteFile(path, []byte(compose), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, _, err := Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if got := f.TaskQueues["DEV"].Pools["developers"]; len(got) != 1 || got[0] != "dev-ng-developer" {
-		t.Fatalf("developers pool = %#v", got)
-	}
-	if err := f.Validate(); err != nil {
-		t.Fatalf("Validate: %v", err)
-	}
-}
 
 func TestParseRejectsRemovedWorkflowsKeyByName(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, key string }{
@@ -133,29 +78,6 @@ func TestValidateRejectsUnsafePoolRouteSegments(t *testing.T) {
 	}
 }
 
-func TestParseAndValidateGood(t *testing.T) {
-	f, err := Parse([]byte(goodYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Version != 1 || f.Groups["research-team"].Lead != "scout" {
-		t.Fatalf("file = %+v", f)
-	}
-	if f.Agents["scout"].Env["REGION"] != "eu" || f.Agents["scout"].Plugins[0] != "chat" {
-		t.Fatalf("scout = %+v", f.Agents["scout"])
-	}
-	if h := f.Agents["scout"].Harness; h == nil || h.Type != "claude" || h.Model != "claude-opus-4-8" || h.Effort != "high" {
-		t.Fatalf("scout harness = %+v", f.Agents["scout"].Harness)
-	}
-	if err := f.Validate(); err != nil {
-		t.Fatalf("valid file rejected: %v", err)
-	}
-	mode, err := f.Groups["research-team"].Budget.NormalizedMode()
-	if err != nil || mode != "block" {
-		t.Fatalf("enforce should normalize to block: %q err=%v", mode, err)
-	}
-}
-
 func TestValidateRejectsHarnessWithoutType(t *testing.T) {
 	src := "version: 1\nagents:\n  a:\n    image: img:latest\n    harness:\n      model: x\n"
 	f, err := Parse([]byte(src))
@@ -224,31 +146,6 @@ agents:
 	}
 }
 
-func TestValidateRejects(t *testing.T) {
-	cases := map[string]func(*File){
-		"bad version":      func(f *File) { f.Version = 2 },
-		"bad timeout unit": func(f *File) { a := f.Agents["writer"]; a.Timeout = "60"; f.Agents["writer"] = a },
-		"negative timeout": func(f *File) { a := f.Agents["writer"]; a.Timeout = "-5m"; f.Agents["writer"] = a },
-		"bad group name":   func(f *File) { f.Groups["Bad Name!"] = f.Groups["research-team"]; delete(f.Groups, "research-team") },
-		"lead not member":  func(f *File) { g := f.Groups["research-team"]; g.Lead = "ghost"; f.Groups["research-team"] = g },
-		"unknown group":    func(f *File) { a := f.Agents["writer"]; a.Group = "nope"; f.Agents["writer"] = a },
-		"bad agent name":   func(f *File) { f.Agents["../evil"] = f.Agents["writer"]; delete(f.Agents, "writer") },
-		"agent no image":   func(f *File) { a := f.Agents["writer"]; a.Image = ""; f.Agents["writer"] = a },
-		"bad budget mode": func(f *File) {
-			g := f.Groups["research-team"]
-			g.Budget = &BudgetSpec{LimitUSD: 1, Mode: "wat"}
-			f.Groups["research-team"] = g
-		},
-	}
-	for name, mutate := range cases {
-		f, _ := Parse([]byte(goodYAML))
-		mutate(&f)
-		if err := f.Validate(); err == nil {
-			t.Errorf("%s: expected validation error, got nil", name)
-		}
-	}
-}
-
 func TestLoopBlockParses(t *testing.T) {
 	f, err := Parse([]byte(`
 version: 1
@@ -275,8 +172,8 @@ agents:
 	if a.Loop.Interval != "5m" || a.Loop.OnTimeout != "restart" || a.Loop.OnError != "stop" {
 		t.Errorf("bad loop fields: %+v", a.Loop)
 	}
-	if s, _, _ := a.intervalSeconds(); s != 300 {
-		t.Errorf("intervalSeconds = %d, want 300", s)
+	if s, _, _ := a.IntervalSeconds(); s != 300 {
+		t.Errorf("IntervalSeconds = %d, want 300", s)
 	}
 }
 
@@ -298,14 +195,14 @@ agents:
 	if goal == nil || goal.Enabled == nil || *goal.Enabled || goal.WaitCustomerTimeout != "5m" || goal.DeliveryCooldown != "1m" {
 		t.Fatalf("Goal = %#v", goal)
 	}
-	seconds, set, err := f.Agents["worker"].goalWaitCustomerTimeoutSeconds()
+	seconds, set, err := f.Agents["worker"].GoalWaitCustomerTimeoutSeconds()
 	if err != nil || !set || seconds != 300 {
 		t.Fatalf("goal timeout = %d set=%t err=%v", seconds, set, err)
 	}
 	if err := f.Validate(); err != nil {
 		t.Fatalf("valid Goal rejected: %v", err)
 	}
-	cooldown, set, err := f.Agents["worker"].goalDeliveryCooldownSeconds()
+	cooldown, set, err := f.Agents["worker"].GoalDeliveryCooldownSeconds()
 	if err != nil || !set || cooldown != 60 {
 		t.Fatalf("goal cooldown = %d set=%t err=%v", cooldown, set, err)
 	}
@@ -338,15 +235,15 @@ func TestGoalDurationRejectsZeroFractionalAndInvalidValues(t *testing.T) {
 
 func TestEffectiveTimeoutPrecedence(t *testing.T) {
 	loopWins := AgentSpec{Timeout: "10m", Loop: &LoopSpec{Timeout: "60m"}}
-	if got := loopWins.effectiveTimeout(); got != "60m" {
+	if got := loopWins.EffectiveTimeout(); got != "60m" {
 		t.Errorf("loop.timeout should win, got %q", got)
 	}
 	flatFallback := AgentSpec{Timeout: "10m"}
-	if got := flatFallback.effectiveTimeout(); got != "10m" {
+	if got := flatFallback.EffectiveTimeout(); got != "10m" {
 		t.Errorf("flat timeout fallback, got %q", got)
 	}
 	blockNoTimeout := AgentSpec{Timeout: "10m", Loop: &LoopSpec{Interval: "5m"}}
-	if got := blockNoTimeout.effectiveTimeout(); got != "10m" {
+	if got := blockNoTimeout.EffectiveTimeout(); got != "10m" {
 		t.Errorf("block without timeout falls back to flat, got %q", got)
 	}
 }

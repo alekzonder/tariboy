@@ -29,7 +29,7 @@ type scalarSetting struct {
 // scalarSettings lists the scalar settings the file sets, with the live
 // values of v. An empty model or effort is not a setting: the daemon reads an
 // empty value as a read, so compose cannot clear one.
-func (a AgentSpec) scalarSettings(v liveAgentView) ([]scalarSetting, error) {
+func scalarSettings(a AgentSpec, v liveAgentView) ([]scalarSetting, error) {
 	var out []scalarSetting
 	if h := a.Harness; h != nil {
 		if h.Model != "" {
@@ -39,12 +39,12 @@ func (a AgentSpec) scalarSettings(v liveAgentView) ([]scalarSetting, error) {
 			out = append(out, scalarSetting{field: "effort", route: "/effort", key: "value", create: "effort", want: h.Effort, have: v.Effort})
 		}
 	}
-	if s, set, err := a.hardTimeoutSeconds(); err != nil {
+	if s, set, err := a.HardTimeoutSeconds(); err != nil {
 		return nil, err
 	} else if set {
 		out = append(out, scalarSetting{field: "hard_timeout", route: "/loop/hard-timeout", key: "value", create: "hard_timeout_s", unit: "s", want: s, have: v.HardTimeoutS})
 	}
-	if s, set, err := a.aiStallTimeoutSeconds(); err != nil {
+	if s, set, err := a.AIStallTimeoutSeconds(); err != nil {
 		return nil, err
 	} else if set {
 		out = append(out, scalarSetting{field: "ai_stall_timeout", route: "/loop/ai-stall-timeout", key: "value", create: "ai_stall_timeout_s", unit: "s", want: s, have: v.AIStallTimeoutS})
@@ -93,7 +93,7 @@ func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) 
 	live := liveAgent{}
 	if cur != nil {
 		live = *cur
-		settings, err := a.scalarSettings(live.View)
+		settings, err := scalarSettings(a, live.View)
 		if err != nil {
 			return nil, fmt.Errorf("agent %s %w", name, err)
 		}

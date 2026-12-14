@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
+	"github.com/alekzonder/tariboy/internal/imageref"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -80,7 +80,7 @@ func ParseWorkflowRef(s string) (WorkflowRef, error) {
 	if i := strings.Index(rest, ":"); i >= 0 {
 		ref.Name, ref.Tag = rest[:i], rest[i+1:]
 		// A tag names a directory of the image store, so "." and ".." are refused.
-		if parsed, err := image.ParseRef("x:" + ref.Tag); err != nil || parsed.Tag != ref.Tag || ref.Tag == "." || ref.Tag == ".." {
+		if parsed, err := imageref.ParseRef("x:" + ref.Tag); err != nil || parsed.Tag != ref.Tag || ref.Tag == "." || ref.Tag == ".." {
 			return WorkflowRef{}, fmt.Errorf("invalid tag %q", ref.Tag)
 		}
 	}
@@ -98,16 +98,6 @@ func (q TaskQueueSpec) WorkflowRef() (ref WorkflowRef, declared bool, err error)
 	}
 	ref, err = ParseWorkflowRef(q.Workflow)
 	return ref, err == nil, err
-}
-
-// queueWorkflowRef returns the workflow of a queue; in version 2 a bare NAME
-// takes the tag of its workflows entry, so the queue follows that tag.
-func queueWorkflowRef(q TaskQueueSpec, entries map[string]WorkflowSpec) (WorkflowRef, bool, error) {
-	ref, declared, err := q.WorkflowRef()
-	if entry, ok := entries[ref.Name]; ok && ref.Store == "" && ref.Tag == "" {
-		ref.Tag = entry.Tag
-	}
-	return ref, declared, err
 }
 
 // Selector is the Store selector "STORE/NAME" the build step sends.
@@ -162,7 +152,7 @@ func (f File) validateTaskQueue(prefix string, queue TaskQueueSpec) error {
 		if !poolRouteSegmentRE.MatchString(pool) {
 			return fmt.Errorf("task queue %q has unsafe pool route name %q", prefix, pool)
 		}
-		for _, name := range normalizeAgentNames(queue.Pools[pool]) {
+		for _, name := range NormalizeAgentNames(queue.Pools[pool]) {
 			if _, exists := f.Agents[name]; !exists {
 				return fmt.Errorf("task queue %q pool %q references undeclared agent %q", prefix, pool, name)
 			}
@@ -227,16 +217,16 @@ func validateQueueTriggers(triggers []TriggerSpec) error {
 		if t.Action != "" && t.Action != "create_task" {
 			return fmt.Errorf("trigger action %q: want create_task", t.Action)
 		}
-		if seen[t.normalized()] {
+		if seen[t.Normalized()] {
 			return fmt.Errorf("trigger %s is declared twice", t)
 		}
-		seen[t.normalized()] = true
+		seen[t.Normalized()] = true
 	}
 	return nil
 }
 
-// normalized fills the default action, the form the daemon stores.
-func (t TriggerSpec) normalized() TriggerSpec {
+// Normalized fills the default action, the form the daemon stores.
+func (t TriggerSpec) Normalized() TriggerSpec {
 	if t.Action == "" {
 		t.Action = "create_task"
 	}
@@ -246,7 +236,7 @@ func (t TriggerSpec) normalized() TriggerSpec {
 // String is the trigger as status prints it: pattern, action and the
 // correlation key when set.
 func (t TriggerSpec) String() string {
-	t = t.normalized()
+	t = t.Normalized()
 	s := t.Pattern + " " + t.Action
 	if t.CorrelationKey != "" {
 		s += " correlation_key=" + t.CorrelationKey

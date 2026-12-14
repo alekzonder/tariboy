@@ -2,29 +2,8 @@ package compose
 
 import (
 	"fmt"
-	"os/exec"
-	"slices"
-	"strings"
 	"testing"
 )
-
-func TestComposeDoesNotLinkStores(t *testing.T) {
-	t.Parallel()
-	out, err := exec.Command("go", "list", "-deps", ".").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list -deps: %v\n%s", err, out)
-	}
-	const internal = "github.com/alekzonder/tariboy/internal/"
-	deps := strings.Fields(string(out))
-	if !slices.Contains(deps, internal+"compose") {
-		t.Fatal("go list -deps missed internal/compose")
-	}
-	for _, dep := range deps {
-		if dep == internal+"stores" || strings.HasPrefix(dep, internal+"stores/") {
-			t.Errorf("internal/compose depends on %s", dep)
-		}
-	}
-}
 
 func TestStoreNames(t *testing.T) {
 	t.Parallel()

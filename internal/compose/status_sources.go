@@ -22,7 +22,7 @@ func (p *planner) sourceStatus(kind, name string, s SourceSpec, live liveSources
 	built, found, readErr := live.builtVersion(kind, name)
 	want := s.Version
 	if kind == "workflow" {
-		want = s.workflowVersion()
+		want = s.WorkflowVersion()
 	}
 	switch {
 	case readErr != nil:
@@ -52,7 +52,7 @@ func (r *Runner) sourceVersion(kind, name string, s SourceSpec, live liveSources
 		if !ok {
 			return "", fmt.Errorf("store %s cannot be read", s.Store)
 		}
-		return d.entryVersion(kind, s.sourceName(name))
+		return d.entryVersion(kind, s.SourceName(name))
 	}
 	path := r.absPath(s.Path)
 	if kind == "workflow" {

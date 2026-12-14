@@ -121,7 +121,7 @@ func (r *Runner) buildWorkflowEntry(name string, s SourceSpec) func([]json.RawMe
 		if err := workflowNameConflict(name, source.Name); err != nil {
 			return nil, false, err
 		}
-		if err := sourceVersionConflict("workflow", name, s.workflowVersion(), source.Version); err != nil {
+		if err := sourceVersionConflict("workflow", name, s.WorkflowVersion(), source.Version); err != nil {
 			return nil, false, err
 		}
 		r.logf("building workflow %s", name)
@@ -136,10 +136,10 @@ func (r *Runner) buildWorkflowEntry(name string, s SourceSpec) func([]json.RawMe
 		if err := workflowNameConflict(name, built.Name); err != nil {
 			return nil, false, err
 		}
-		if err := sourceVersionConflict("workflow", name, s.workflowVersion(), built.Version); err != nil {
+		if err := sourceVersionConflict("workflow", name, s.WorkflowVersion(), built.Version); err != nil {
 			return nil, false, err
 		}
-		ref := name + ":" + s.tagOrLatest()
+		ref := name + ":" + s.TagOrLatest()
 		if _, found, err := r.inspectWorkflowImage(ref); err != nil {
 			return nil, false, fmt.Errorf("workflow %s: read %s: %w", name, ref, err)
 		} else if !found {
@@ -163,7 +163,7 @@ func (r *Runner) readWorkflowSource(name string, s SourceSpec, body map[string]a
 		}
 		return builtWorkflow{Name: wf.Name, Version: wf.WorkflowVersion}, nil
 	}
-	selector := s.Store + "/" + s.sourceName(name)
+	selector := s.Store + "/" + s.SourceName(name)
 	body["source"] = selector
 	raw, err := r.call.Call("POST", "/api/workflow-images/validate", map[string]any{"source": selector})
 	if err != nil {
@@ -210,11 +210,11 @@ func (r *Runner) storeEntryVersion(kind, store, source string) (string, error) {
 func (r *Runner) sourceFields(name string, s SourceSpec) []Field {
 	var out []Field
 	if s.Store != "" {
-		out = append(out, Field{Name: "source", To: s.Store + "/" + s.sourceName(name)})
+		out = append(out, Field{Name: "source", To: s.Store + "/" + s.SourceName(name)})
 	} else {
 		out = append(out, Field{Name: "path", To: s.Path})
 	}
-	out = append(out, Field{Name: "tag", To: s.tagOrLatest()})
+	out = append(out, Field{Name: "tag", To: s.TagOrLatest()})
 	switch {
 	case s.Version != "" && s.Store != "":
 		out = append(out, Field{Name: "version", To: s.Version + " (checked at apply time)"})

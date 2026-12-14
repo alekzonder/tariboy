@@ -3,7 +3,7 @@ package compose
 import (
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // ImageSpec is an images entry. Context is the version 1 build directory;
@@ -27,7 +27,7 @@ func (f File) imageProblems() []error {
 	for _, name := range sortedKeys(f.Images) {
 		s := f.Images[name]
 		switch {
-		case !agent.ValidName(name):
+		case !modproto.ValidAgentName(name):
 			out = append(out, fmt.Errorf("invalid image name %q", name))
 		case f.Version == 1:
 			if s.SourceSpec.declared() {

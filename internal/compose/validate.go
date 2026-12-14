@@ -46,11 +46,11 @@ func validateFile(call Caller, file string, daemon bool) []error {
 		}
 		return []error{err}
 	}
-	problems := f.problems()
+	problems := f.Problems()
 	if f.Version != 1 && f.Version != 2 {
 		return problems
 	}
-	problems = append(problems, f.pathProblems(dir)...)
+	problems = append(problems, pathProblems(f, dir)...)
 	c, err := f.VersionConstraint()
 	if err != nil || c.IsZero() {
 		return problems // a bad range is already one of problems
@@ -79,7 +79,7 @@ func validateFile(call Caller, file string, daemon bool) []error {
 
 // pathProblems reports each local path of stores, workflows and images that
 // does not exist. A relative path is resolved from the file's directory dir.
-func (f File) pathProblems(dir string) []error {
+func pathProblems(f File, dir string) []error {
 	var out []error
 	check := func(kind, name, path string) {
 		if path == "" {

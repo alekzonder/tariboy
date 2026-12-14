@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
+	"github.com/alekzonder/tariboy/internal/imageref"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
@@ -34,25 +34,25 @@ func (s SourceSpec) declared() bool {
 	return s.Path != "" || s.Store != "" || s.Source != "" || s.Tag != "" || s.Version != ""
 }
 
-// tagOrLatest is the tag the entry publishes.
-func (s SourceSpec) tagOrLatest() string {
+// TagOrLatest is the tag the entry publishes.
+func (s SourceSpec) TagOrLatest() string {
 	if s.Tag == "" {
 		return "latest"
 	}
 	return s.Tag
 }
 
-// workflowVersion is the version a workflow source must give: version, or a
+// WorkflowVersion is the version a workflow source must give: version, or a
 // version tag, since a workflow build publishes only latest and its version.
-func (s SourceSpec) workflowVersion() string {
+func (s SourceSpec) WorkflowVersion() string {
 	if s.Version == "" && s.Tag != "latest" {
 		return s.Tag
 	}
 	return s.Version
 }
 
-// sourceName is the name of the entry in its Store: source, or the entry name.
-func (s SourceSpec) sourceName(entry string) string {
+// SourceName is the name of the entry in its Store: source, or the entry name.
+func (s SourceSpec) SourceName(entry string) string {
 	if s.Source == "" {
 		return entry
 	}
@@ -133,7 +133,7 @@ func tagProblem(kind, name, tag string) error {
 		}
 		return nil
 	}
-	if ref, err := image.ParseRef("x:" + tag); err != nil || ref.Tag != tag || tag == "." || tag == ".." {
+	if ref, err := imageref.ParseRef("x:" + tag); err != nil || ref.Tag != tag || tag == "." || tag == ".." {
 		return fmt.Errorf("%s %q invalid tag %q", kind, name, tag)
 	}
 	return nil

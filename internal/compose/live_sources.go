@@ -79,7 +79,7 @@ func (r *Runner) readSources(f File) (liveSources, error) {
 		live.details[name] = d
 	}
 	for _, name := range sortedKeys(f.Images) {
-		img, found, err := r.inspectImage(name + ":" + f.Images[name].tagOrLatest())
+		img, found, err := r.inspectImage(name + ":" + f.Images[name].TagOrLatest())
 		switch {
 		case err != nil:
 			live.imageErr[name] = err
@@ -88,7 +88,7 @@ func (r *Runner) readSources(f File) (liveSources, error) {
 		}
 	}
 	for _, name := range sortedKeys(f.Workflows) {
-		img, found, err := r.inspectWorkflowImage(name + ":" + f.Workflows[name].tagOrLatest())
+		img, found, err := r.inspectWorkflowImage(name + ":" + f.Workflows[name].TagOrLatest())
 		switch {
 		case err != nil:
 			live.workflowErr[name] = err
