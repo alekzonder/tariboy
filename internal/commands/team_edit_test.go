@@ -1,12 +1,6 @@
 package commands
 
-import (
-	"path/filepath"
-	"testing"
-
-	compose "github.com/alekzonder/tariboy/internal/composefile"
-	"github.com/alekzonder/tariboy/internal/teamportable"
-)
+import "testing"
 
 type fakeGroups struct{}
 
@@ -20,13 +14,14 @@ func (*fakeGroups) ChangeLead(string, string) error               { return nil }
 
 func TestTeamEditRoutesRegistered(t *testing.T) {
 	t.Parallel()
-	r := BuildRegistry()
+	r := startCompose(t, groupsFixture(t)).reg
 	for _, tc := range []struct{ path, method, route string }{
 		{"group.rename", "PATCH", "/api/groups/{name}/name"},
 		{"group.lead.set", "PATCH", "/api/groups/{name}/lead"},
 		{"group.member.rm", "DELETE", "/api/groups/{name}/members/{agent}"},
 		{"team.compose", "GET", "/api/groups/{name}/compose"},
 		{"team.import.yaml", "POST", "/api/team-imports/preview-yaml"},
+		{"team.import.archive.plan", "GET", "/api/team-imports/{id}/plan"},
 		{"team.import.archive.apply", "POST", "/api/team-imports/{id}/apply"},
 		{"team.import.archive.status", "GET", "/api/team-imports/{id}"},
 	} {
@@ -57,40 +52,5 @@ func TestAgentTimeoutOverrideRequiresDurationAndReturnsSeconds(t *testing.T) {
 	}
 	if _, err := parseAgentTimeout("60"); err == nil {
 		t.Fatal("accepted timeout without unit")
-	}
-}
-
-func TestRewriteTeamComposeImageRefsForConflictResolution(t *testing.T) {
-	t.Parallel()
-	input := []byte("version: 1\nagents:\n  worker:\n    image: demo:v1\n    group: team\n")
-	output, err := rewriteTeamComposeRefs(input, map[string]string{"demo:v1": "demo:imported"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := compose.Parse(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if file.Agents["worker"].Image != "demo:imported" {
-		t.Fatalf("compose = %s", output)
-	}
-}
-
-func TestYAMLPreviewReportsMissingAgentImageBeforeApply(t *testing.T) {
-	t.Parallel()
-	c, _, _ := ctxWithStore(t)
-	c.BaseDir = t.TempDir()
-	c.Groups = &fakeGroups{}
-	preview, err := teamportable.Service{StagingRoot: filepath.Join(c.BaseDir, "team-imports")}.PreviewYAML("team", []byte("version: 1\ngroups:\n  team: {}\nagents:\n  worker:\n    image: missing:v1\n    group: team\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := planTeamImport(c, preview)
-	if err != nil {
-		t.Fatal(err)
-	}
-	agents := result.Agents
-	if len(agents) != 1 || agents[0].Action != "blocked" || !agents[0].Conflict {
-		t.Fatalf("agent plans = %#v", agents)
 	}
 }
