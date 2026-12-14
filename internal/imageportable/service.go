@@ -10,28 +10,31 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sync"
 
-	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/imageprovenance"
-	"github.com/alekzonder/tariboy/internal/paths"
-	"github.com/alekzonder/tariboy/internal/plugincaps"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/portablearchive"
 	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
-// Service moves runnable image archives. Provenance is optional; when its DB is
-// set, importing a new target ref clears any stale local provenance row.
+// Artifacts owns the runnable format, compatibility checks and publication.
+// The caller closes the export stream and owns both import readers.
+type Artifacts interface {
+	OpenImageArtifact(context.Context, string) (modproto.ImageArtifact, io.ReadCloser, error)
+	ValidateImageArtifact(context.Context, modproto.ImageArtifact, io.Reader) error
+	InstallImageArtifact(context.Context, modproto.ImageArtifact, string, io.Reader) (modproto.ImageInstallResult, error)
+}
+
+// Service owns portable envelopes and staged imports under StagingRoot.
 type Service struct {
-	Provenance      imageprovenance.Store
-	StagingRoot     string
-	BaseDir         string
-	ExternalPlugins plugincaps.ExternalResolver
+	StagingRoot string
+	Artifacts   Artifacts
 }
 
 type metadata struct {
@@ -40,67 +43,106 @@ type metadata struct {
 	ProducerVersion string   `json:"producer_version"`
 	Plugins         []string `json:"plugins"`
 }
+
 type Preview struct {
 	ImportID string `json:"import_id"`
 	Ref      string `json:"ref"`
 	Digest   string `json:"digest"`
 }
-type Result struct {
-	Ref    string `json:"ref"`
-	Digest string `json:"digest"`
-	Reused bool   `json:"reused"`
+
+type Result = modproto.ImageInstallResult
+
+type stagedPreview struct {
+	ImportID string                 `json:"import_id"`
+	Artifact modproto.ImageArtifact `json:"artifact"`
 }
 
-func (s Service) imageStore() *image.Store {
-	return &image.Store{Dir: paths.Paths{Base: s.BaseDir}.ImagesDir()}
+const imageFile = "image.tar.gz"
+
+func (s Service) prepare(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.StagingRoot == "" {
+		return errors.New("image portable: staging root unavailable")
+	}
+	if s.Artifacts == nil {
+		return errors.New("image portable: artifacts unavailable")
+	}
+	return os.MkdirAll(s.StagingRoot, 0o700)
 }
 
 func (s Service) Export(ctx context.Context, refText string, w io.Writer) error {
+	if err := s.prepare(ctx); err != nil {
+		return err
+	}
+	temp, err := os.MkdirTemp(s.StagingRoot, ".export-")
+	if err != nil {
+		return err
+	}
+	defer tidy.RemoveAll(nil, temp)
+
+	artifact, body, err := s.Artifacts.OpenImageArtifact(ctx, refText)
+	if err != nil {
+		if body != nil {
+			body.Close()
+		}
+		return err
+	}
+	if body == nil {
+		return errors.New("image portable: missing artifact stream")
+	}
+	writeErr := writeArtifact(filepath.Join(temp, imageFile), artifact, body)
+	closeErr := body.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	ref, err := image.ParseRef(refText)
+	meta, err := json.Marshal(metadata{
+		Ref: artifact.Ref, Digest: artifact.Digest,
+		ProducerVersion: version.Version, Plugins: artifact.Plugins,
+	})
 	if err != nil {
 		return err
 	}
-	store := s.imageStore()
-	manifest, err := store.Inspect(ref)
+	file := portablearchive.File{Path: imageFile, Size: artifact.Size, SHA256: artifact.SHA256}
+	return portablearchive.Write(w, temp, portablearchive.Manifest{
+		Format: "tariboy-portable", Version: 1, Kind: "image-artifact",
+		Files: []portablearchive.File{file}, Metadata: meta,
+	}, []string{imageFile})
+}
+
+// Verify the whole stream before writing the first byte of the envelope.
+func writeArtifact(path string, artifact modproto.ImageArtifact, body io.Reader) error {
+	if artifact.Size <= 0 || artifact.Size > portablearchive.DefaultLimits().MaxCompressedBytes {
+		return errors.New("image portable: invalid archive size")
+	}
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	body, err := store.ArchiveBytes(ref)
-	if err != nil {
-		return err
+	sum := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(body, artifact.Size+1))
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
 	}
-	temp, err := os.MkdirTemp("", "tariboy-image-artifact-")
-	if err != nil {
-		return err
+	if closeErr != nil {
+		return closeErr
 	}
-	defer os.RemoveAll(temp)
-	if err := os.WriteFile(filepath.Join(temp, "image.tar.gz"), body, 0o600); err != nil {
-		return err
+	if n != artifact.Size || hex.EncodeToString(sum.Sum(nil)) != artifact.SHA256 {
+		return errors.New("image portable: artifact stream mismatch")
 	}
-	sum := sha256.Sum256(body)
-	file := portablearchive.File{Path: "image.tar.gz", Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}
-	pluginNames := make([]string, 0, len(manifest.Plugins))
-	for _, plugin := range manifest.Plugins {
-		pluginNames = append(pluginNames, plugin.Name)
-	}
-	meta, err := json.Marshal(metadata{Ref: ref.String(), Digest: manifest.Digest, ProducerVersion: version.Version, Plugins: pluginNames})
-	if err != nil {
-		return err
-	}
-	return portablearchive.Write(w, temp, portablearchive.Manifest{Format: "tariboy-portable", Version: 1, Kind: "image-artifact", Files: []portablearchive.File{file}, Metadata: meta}, []string{"image.tar.gz"})
+	return nil
 }
 
 func (s Service) Preview(ctx context.Context, r io.Reader, compressedSize int64) (Preview, error) {
-	if err := ctx.Err(); err != nil {
-		return Preview{}, err
-	}
-	if s.StagingRoot == "" {
-		return Preview{}, errors.New("image portable: staging root unavailable")
-	}
-	if err := os.MkdirAll(s.StagingRoot, 0o700); err != nil {
+	if err := s.prepare(ctx); err != nil {
 		return Preview{}, err
 	}
 	var random [16]byte
@@ -119,160 +161,85 @@ func (s Service) Preview(ctx context.Context, r io.Reader, compressedSize int64)
 			tidy.RemoveAll(nil, dest)
 		}
 	}()
-	if manifest.Kind != "image-artifact" || len(manifest.Files) != 1 || manifest.Files[0].Path != "image.tar.gz" {
-		return Preview{}, errors.New("image portable: archive is not a runnable image artifact")
-	}
-	var meta metadata
-	if err := safefs.DecodeStrictJSON(bytes.NewReader(manifest.Metadata), &meta); errors.Is(err, safefs.ErrTrailingData) {
-		return Preview{}, errors.New("image portable: invalid metadata")
-	} else if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Plugins == nil {
-		return Preview{}, errors.New("image portable: incomplete metadata")
-	}
-	ref, err := image.ParseRef(meta.Ref)
-	if err != nil || image.IsReserved(ref) {
-		return Preview{}, errors.New("image portable: invalid image ref")
-	}
-	body, err := os.ReadFile(filepath.Join(dest, "image.tar.gz"))
+	artifact, err := decodeArtifact(manifest)
 	if err != nil {
 		return Preview{}, err
 	}
-	inner, err := image.ValidatePortableArchiveContract(body, ref, s.ExternalPlugins)
+	body, err := os.Open(filepath.Join(dest, imageFile))
 	if err != nil {
-		return Preview{}, fmt.Errorf("image portable: invalid runnable artifact: %w", err)
+		return Preview{}, err
 	}
-	// Transport integrity is checked while staging; this compares the ref
-	// identity the producer recorded with the one the artifact resolves to.
-	if inner.Digest != meta.Digest {
-		return Preview{}, errors.New("image portable: image digest mismatch")
+	defer body.Close()
+	if err := s.Artifacts.ValidateImageArtifact(ctx, artifact, body); err != nil {
+		return Preview{}, err
 	}
-	if len(inner.Plugins) != len(meta.Plugins) {
-		return Preview{}, errors.New("image portable: plugin metadata mismatch")
+	data, err := json.Marshal(stagedPreview{ImportID: id, Artifact: artifact})
+	if err != nil {
+		return Preview{}, err
 	}
-	for i, plugin := range inner.Plugins {
-		if plugin.Name != meta.Plugins[i] {
-			return Preview{}, errors.New("image portable: plugin metadata mismatch")
-		}
-	}
-	preview := Preview{ImportID: id, Ref: meta.Ref, Digest: meta.Digest}
-	data, _ := json.Marshal(preview)
 	if err := os.WriteFile(filepath.Join(dest, ".preview.json"), data, 0o600); err != nil {
 		return Preview{}, err
 	}
 	remove = false
-	return preview, nil
+	return Preview{ImportID: id, Ref: artifact.Ref, Digest: artifact.Digest}, nil
 }
 
-// Apply installs a staged import. Migration walks every image name, and
-// MigrateOnce takes the store lock for it once; the install then takes only
-// the lock of the target name, the one name it writes. The source name is
-// never read from the store: a renamed import retags the staged archive bytes.
+func decodeArtifact(manifest portablearchive.Manifest) (modproto.ImageArtifact, error) {
+	if manifest.Kind != "image-artifact" || len(manifest.Files) != 1 || manifest.Files[0].Path != imageFile {
+		return modproto.ImageArtifact{}, errors.New("image portable: archive is not a runnable image artifact")
+	}
+	var meta metadata
+	if err := safefs.DecodeStrictJSON(bytes.NewReader(manifest.Metadata), &meta); errors.Is(err, safefs.ErrTrailingData) {
+		return modproto.ImageArtifact{}, errors.New("image portable: invalid metadata")
+	} else if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Plugins == nil {
+		return modproto.ImageArtifact{}, errors.New("image portable: incomplete metadata")
+	}
+	file := manifest.Files[0]
+	return modproto.ImageArtifact{Ref: meta.Ref, Digest: meta.Digest, Plugins: meta.Plugins, Size: file.Size, SHA256: file.SHA256}, nil
+}
+
+var (
+	importIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	// The server constructs a Service per request. Claim a preview across
+	// instances before reading it, independently of the destination name.
+	applying sync.Map
+)
+
 func (s Service) Apply(ctx context.Context, importID, refOverride string) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	// Read without a lock only to choose the name to lock; apply reads and
-	// validates the preview again under it.
-	preview, err := s.readPreview(importID)
-	if err != nil {
-		return Result{}, err
-	}
-	if err := s.imageStore().MigrateOnce(); err != nil {
-		return Result{}, err
-	}
-	targetName := preview.Ref
-	if refOverride != "" {
-		targetName = refOverride
-	}
-	if target, err := image.ParseRef(targetName); err == nil {
-		targetName = target.Name
-	}
-	var result Result
-	err = image.WithRefLock(targetName, func() error {
-		var err error
-		result, err = s.apply(ctx, importID, refOverride)
-		return err
-	})
-	return result, err
-}
-
-// readPreview reads and checks the preview recorded for a staged import.
-func (s Service) readPreview(importID string) (Preview, error) {
-	if importID == "" || filepath.Base(importID) != importID || s.BaseDir == "" {
-		return Preview{}, errors.New("image portable: invalid apply request")
-	}
-	data, err := os.ReadFile(filepath.Join(s.StagingRoot, importID, ".preview.json"))
-	if err != nil {
-		return Preview{}, errors.New("image portable: import preview not found")
-	}
-	var preview Preview
-	if json.Unmarshal(data, &preview) != nil || preview.ImportID != importID {
-		return Preview{}, errors.New("image portable: invalid import preview")
-	}
-	return preview, nil
-}
-
-func (s Service) apply(ctx context.Context, importID, refOverride string) (Result, error) {
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	preview, err := s.readPreview(importID)
-	if err != nil {
-		return Result{}, err
+	if s.StagingRoot == "" || s.Artifacts == nil || !importIDPattern.MatchString(importID) {
+		return Result{}, errors.New("image portable: invalid apply request")
 	}
 	stage := filepath.Join(s.StagingRoot, importID)
-	targetText := preview.Ref
-	if refOverride != "" {
-		targetText = refOverride
+	if _, busy := applying.LoadOrStore(stage, struct{}{}); busy {
+		return Result{}, errors.New("image portable: import already in progress")
 	}
-	target, err := image.ParseRef(targetText)
-	if err != nil || image.IsReserved(target) {
-		return Result{}, errors.New("image portable: invalid target ref")
+	defer applying.Delete(stage)
+
+	root, err := os.OpenRoot(s.StagingRoot)
+	if err != nil {
+		return Result{}, errors.New("image portable: import preview not found")
 	}
-	body, err := os.ReadFile(filepath.Join(stage, "image.tar.gz"))
+	defer root.Close()
+	data, err := root.ReadFile(filepath.Join(importID, ".preview.json"))
+	if err != nil {
+		return Result{}, errors.New("image portable: import preview not found")
+	}
+	var preview stagedPreview
+	if safefs.DecodeStrictJSON(bytes.NewReader(data), &preview) != nil || preview.ImportID != importID {
+		return Result{}, errors.New("image portable: invalid import preview")
+	}
+	body, err := root.Open(filepath.Join(importID, imageFile))
 	if err != nil {
 		return Result{}, err
 	}
-	source, err := image.ParseRef(preview.Ref)
-	if err != nil {
-		return Result{}, errors.New("image portable: invalid source ref")
-	}
-	candidate, err := image.ValidatePortableArchiveContract(body, source, s.ExternalPlugins)
-	if err != nil {
-		return Result{}, fmt.Errorf("image portable: incompatible runnable artifact: %w", err)
-	}
-	candidateArchive := body
-	if target.Name != source.Name {
-		candidateArchive, candidate, err = image.RetagArchiveBytes(source, target, body)
-		if err != nil {
-			return Result{}, err
-		}
-	}
-	store := s.imageStore()
-	targetExists := store.Exists(target)
-	previousDigest := ""
-	if targetExists {
-		manifest, err := store.Inspect(target)
-		if err != nil {
-			return Result{}, err
-		}
-		previousDigest = manifest.Digest
-		if target.String() == preview.Ref && manifest.Digest == preview.Digest {
-			tidy.RemoveAll(nil, stage)
-			return Result{Ref: target.String(), Digest: manifest.Digest, Reused: true}, nil
-		}
-	}
-	if !targetExists && s.Provenance.DB != nil {
-		if err := s.Provenance.Delete(target.String()); err != nil {
-			return Result{}, err
-		}
-	}
-	published, err := store.InstallArchive(target, candidateArchive)
+	defer body.Close()
+	result, err := s.Artifacts.InstallImageArtifact(ctx, preview.Artifact, refOverride, body)
 	if err != nil {
 		return Result{}, err
-	}
-	if published.Digest != candidate.Digest {
-		return Result{}, errors.New("image portable: installed digest mismatch")
 	}
 	tidy.RemoveAll(nil, stage)
-	return Result{Ref: target.String(), Digest: published.Digest, Reused: targetExists && previousDigest == published.Digest}, nil
+	return result, nil
 }
