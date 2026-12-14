@@ -12,8 +12,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-func TestModuleAPIReadsLatestImageFromDaemon(t *testing.T) {
-	t.Parallel()
+func moduleImageAPI(t *testing.T) (*image.Store, *managerParts, *pluginParts) {
+	t.Helper()
 	o := phaseOptions(t)
 	o.Modules, o.runtimeDir = "off", testutil.ShortDir(t)
 	proc, c, _ := phaseCore(t, o)
@@ -31,6 +31,12 @@ func TestModuleAPIReadsLatestImageFromDaemon(t *testing.T) {
 	mg := buildManager(t.Context(), o, proc, c, tk, px, pl)
 	t.Cleanup(mg.cctx.Operations.Shutdown)
 	t.Cleanup(pl.modules.api.StopOperations)
+	return tk.images, mg, pl
+}
+
+func TestModuleAPIReadsLatestImageFromDaemon(t *testing.T) {
+	t.Parallel()
+	images, _, pl := moduleImageAPI(t)
 	env, err := pl.host.AddEmbedded(plugins.Manifest{
 		Name: "reader", Version: "1", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermImagesLatest},
@@ -43,7 +49,7 @@ func TestModuleAPIReadsLatestImageFromDaemon(t *testing.T) {
 
 	src := &imagefile.V2{SchemaVersion: 2, Dir: t.TempDir(), ImageVersion: "1.2.3"}
 	ref := image.Ref{Name: "published", Tag: "latest"}
-	if _, err := image.BuildV2(src, imagefile.ResolveRoots{}, ref, tk.images, time.Now, nil); err != nil {
+	if _, err := image.BuildV2(src, imagefile.ResolveRoots{}, ref, images, time.Now, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := client.LatestImages(t.Context(), modproto.LatestImagesRequest{Names: []string{ref.Name}})

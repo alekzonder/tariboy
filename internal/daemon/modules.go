@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/loop"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modevents"
@@ -63,7 +64,7 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, images moduleapi.LatestImageReader, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, artifacts *imageartifact.Service, log *slog.Logger) *moduleapi.API {
 	cfg := moduleapi.Config{
 		Tokens:            pl.tokens,
 		Mail:              c.mail,
@@ -82,10 +83,13 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Focus:          focus,
 		Operations:     runner,
 		Stores:         catalog,
-		LatestImages:   images,
 		DaemonDone:     ctx.Done(),
 		HasActiveTools: pl.host.HasActiveTools,
 		Log:            log,
+	}
+	if artifacts != nil {
+		cfg.LatestImages = artifacts.Images
+		cfg.ImageArtifacts = artifacts
 	}
 	if c.removals != nil {
 		cfg.Removing = c.removals.Removing
