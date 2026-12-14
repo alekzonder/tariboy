@@ -630,10 +630,10 @@ modules](/docs/architecture/modules). The core modules live under
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
   `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
-  and commit the result in the same pull request. For operation writes
-  and Store workflow sources, check that only this snapshot grows. The
-  operator and Tasks service snapshots, command reference and generated UI
-  types stay unchanged.
+  and commit the result in the same pull request. For operation writes,
+  Store workflow sources and [runnable image transfers](/architecture/modules#runnable-image-transfers),
+  check that only this snapshot grows. The operator and Tasks service
+  snapshots, command reference and generated UI types stay unchanged.
 - **Module operation leases.** Use `(*modkit.Client).OpenOperation` on the
   configured core socket with the module's lifetime context. Defer `lease.Close()`
   immediately, including on paths that can panic. Monitor `lease.Done()`
