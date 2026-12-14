@@ -9,7 +9,7 @@ export type {
   ManifestRole,
 } from "@/lib/api-types.generated";
 
-// Not in /api/openapi.json: served by internal/api/server.go POST /api/image-imports.
+// Stores serves POST /api/image-imports as a raw route outside /api/openapi.json.
 export interface ImageArchiveUpload {
   import_id: string;
   ref: string;

@@ -358,8 +358,8 @@ The final targets and every SQL reduction are mandatory.
 | Stage | Scope | Planning rule |
 | --- | --- | --- |
 | 3 | Assessments and metrics as a module; module-to-module calls through `modules.call:<name>` | New design and plan after stage 2 |
-| 4 | Stores, registry, image-creator and image export/import | New design and plan |
-| 5 | Compose and onboarding | New design and plan |
+| 4 | Stores, image-creator and runnable image transfers. Registry commands stay in the CLI. | [Completed with PR 4.11](2026-12-14-stores-module-pr411-switch.md) |
+| 5 | Compose and onboarding | Next stage requires a new design and plan using the installed Stores catalog and core image publisher. |
 | 6 | Telegram on the module API instead of the operator socket | New design and plan |
 | 7 | Core code under `internal/core`, including the location of shared contract packages | New design and plan |
 

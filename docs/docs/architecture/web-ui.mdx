@@ -865,8 +865,8 @@ version, one status sentence, and one button: **Built**, **Update available
 read the built image** with **Details** and **Build**, or **The Store entry is
 invalid** with **Details** and no button. The Store's workflows follow under
 **Workflows**. The **Automatic builds** disclosure is below the tables.
-`/library/sources/:name` shows one card. The daemon registers the default Store
-`tariboy` by itself, so the page reads its name and source from
+`/library/sources/:name` shows one card. The daemon uses Stores to register
+`tariboy` automatically. The page reads its name and source from
 `GET /api/onboarding`. **Add tariboy Store** registers it with the same add
 request and opens its card. The offer is shown only when no Store has that name or source, for
 example after you removed it (`default_store.state` is `removed`). It is hidden
@@ -1111,11 +1111,11 @@ Test data is a complete response, not a partial literal; the factories in
 These types stay hand-written. Each response type among them has a comment
 that says why the spec does not cover it:
 
-- Responses that `internal/api/server.go` serves outside the command
-  registry: the agent event stream (`AgentEvent`), the tasks WebSocket frame
+- Responses outside the command registry include the agent event stream
+  (`AgentEvent`), the tasks WebSocket frame
   (`TaskEventHint`), the mail WebSocket frame (`MailHint`), the operations
-  WebSocket frame (`OperationHint`), and the image, team, and workflow image
-  archive imports.
+  WebSocket frame (`OperationHint`), and team archive imports. Stores and
+  Tasks serve image and workflow image imports respectively as raw routes.
 - The transcript calls of `audit.ts`, which the spec describes only as
   objects.
 - Request bodies and filters, such as `CreateAgentSpec` and `TaskFilters`, and

@@ -386,7 +386,9 @@ the selected daemon. They return 404 without a provider, including with
 `--modules=off`, and 503 while an enabled provider is unavailable. `STORE/NAME` selects a
 workflow source in a registered Store; `--path` selects a `Workflowfile.yaml` or
 its directory. A manifest file under any other name is refused. The two are
-mutually exclusive.
+mutually exclusive. A Store selector also needs the
+[Stores module](/architecture/modules#store-workflow-sources). Tasks can still
+validate and build from `--path` and run published workflows without Stores.
 
 ```bash
 tariboy workflow validate --path DIR

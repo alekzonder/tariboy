@@ -57,7 +57,7 @@ The core uses these `store` helpers.
   defaults use it. SQLite has millisecond precision, so the last six digits of
   a default value are zero.
 
-Tasks, Scripts and Assessments use `internal/modkit` for the same format.
+Tasks, Scripts, Assessments and Stores use `internal/modkit` for the same format.
 `FormatTime` writes it, `ParseStoredTime` reads it and `ParseInputTime` accepts RFC 3339
 offsets. `NormalizeTimeValue` preserves an invalid input and returns `false`.
 Tests check nanosecond precision against the core.
@@ -291,7 +291,7 @@ and the state needed to coordinate work.
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
-| `plugins.installation_id` | A random ID for each supervised installation of Tasks or Assessments (migration `0093`). Other records default to an empty string. |
+| `plugins.installation_id` | A random ID for each supervised installation of Tasks, Assessments or Stores (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
 | `mail_address_cursors` | Per module, `delivered_seq` is the highest letter `seq` acknowledged across its addresses. Core initialization seeds no queue addresses or Tasks cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
@@ -578,7 +578,9 @@ rotated. **If the backup fails, nothing is deleted.** After the copy, each
 enabled module that declares `data.snapshot` writes its own copy into
 `<base-dir>/backups/db/modules/<module>-<UTC time>/`, with the time of the
 core copy; the newest configured number of these directories is kept per
-module. Tasks writes `tasks.db` in its directory. Assessments uses
+module. Tasks writes `tasks.db` in its directory. Stores writes only
+`stores.db`, excluding managed clones, local sources and staged files.
+Assessments uses
 `VACUUM INTO` to write a fresh
 `<base-dir>/backups/db/modules/assessments-<UTC time>/assessments.db`.
 These copies can represent different instants. A failed or unavailable
@@ -934,19 +936,20 @@ live processes. See [Restarts and upgrades](/docs/task-workflows#restarts-and-up
 
 ## Image assignment state
 
-User Store registrations belong to each daemon's SQLite database and persist
-their unique name and source. The `image_stores` row also holds the automatic
-build policy (`auto_interval_minutes`, `auto_images`, `auto_last_run_at`) and,
-since migration `0078`, `auto_results`: a JSON array with the last automatic
+Only [Stores](/architecture/modules#the-stores-module) opens
+`<base-dir>/plugins/stores/workdir/stores.db`. The core database has no
+`image_stores` table. Each `image_stores` row in the module database holds
+the unique name and source, automatic build policy (`auto_interval_minutes`,
+`auto_images`, `auto_last_run_at`) and `auto_results`, a JSON array with the last automatic
 build attempt of each selected image (`image`, `selector`, `at`,
 `image_version`, `error`). A cycle replaces the entry of the image it built,
-and `store auto` drops the entries of deselected images. Since migration
-`0080`, the row also holds `ref`: the branch, tag or commit of a Git Store
+and `store auto` drops the entries of deselected images. The `ref`
+column selects the branch, tag or commit of a Git Store
 (`''` is the default branch of the remote). The checked-out commit is read
 from the clone, not stored. Git clones live under
-`<base-dir>/stores/<name>/`; local absolute sources stay in place. Image names,
-versions, and diagnostics are read from `images/` on disk for every view, never
-stored as a second inventory. Store refresh and build preparation are
+`<base-dir>/plugins/stores/workdir/stores/<name>/`. Local absolute sources
+stay in place. Stores reads names, versions and diagnostics from `images/`
+on disk for every view. Store refresh and build preparation are
 serialized so a pull cannot race source freezing. Store builds then use the
 ordinary image snapshot and publication path below.
 

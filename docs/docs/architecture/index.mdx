@@ -20,7 +20,8 @@ sidebar:
   Each module owns its own data. [Tasks](/docs/architecture/modules#the-tasks-module)
   keeps queues, task trees, Goal and workflow state in `tasks.db`.
   [Assessments](/architecture/modules#the-assessments-module) stores
-  assessment history in `assessments.db`.
+  assessment history in `assessments.db`. [Stores](/architecture/modules#the-stores-module)
+  keeps the source catalog and automatic build results in `stores.db`.
 - the **plugin supervisor** — spawns, health-checks, and restarts plugins and
   modules;
 - the **module gateway, module API and event log** — they route operator and
@@ -72,7 +73,7 @@ flowchart LR
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
-| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks and Assessments. The module token lasts for one start and grants only the manifest's permissions. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks, Assessments and Stores. The module token lasts for one start and grants only the manifest's permissions. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -91,7 +92,7 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Store and migrations | `tariboyd.db`, configuration, agent and message records, and durable outboxes | UI state or a second in-memory source of truth |
 | Agent store and loop manager | Agent configuration, per-agent engines, iteration adoption, shim refresh, and orphan-session reaping | Harness business logic |
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
-| Store catalog (`internal/stores`) | Store registrations, managed clones, Git exports, skill installation and assembly for Store builds | Image publication or local source directories |
+| Stores module | Source catalog, Git, automatic builds, skill installation, image transfers and `image-creator` | Image publication or local source directories |
 | Image store and builder | Built plugin/prompt artifacts addressed by ref id, source snapshots and provenance | Harness/model/runtime policy or editable sources |
 | Image artifact service (`internal/imageartifact`) | A consistent export of one published image, runnable archive validation and installation under the target name lock | Portable archive wrapper or preview lifetime |
 | Portable image service (`internal/imageportable`) | [Import and export](/images#import-and-export) wrapper, preview IDs and staged files | Published image paths, image locks or provenance |
@@ -139,8 +140,9 @@ The data directory also holds each agent's working/configuration files and
 iteration evidence. The core database holds agents, iterations and mail.
 Tasks stores task records, idempotency keys and notification outboxes in
 `<base-dir>/plugins/tasks/workdir/tasks.db`. Assessments stores its records in
-`<base-dir>/plugins/assessments/workdir/assessments.db`. The
-global agent shell script is the deliberate filesystem-backed exception:
+`<base-dir>/plugins/assessments/workdir/assessments.db`. Stores owns
+`<base-dir>/plugins/stores/workdir/stores.db`. The global agent shell script lives
+on disk at
 `<base-dir>/global-agent-shell.sh`; an agent may additionally have
 `<base-dir>/agents/<name>/agent-shell.sh`. Both are owner-only files, written
 atomically after Bash validation, rather than SQLite configuration.
@@ -172,7 +174,7 @@ sequenceDiagram
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then serve the private module API
-  D->>D: declare enabled Tasks and Assessments before link and registration cleanup
+  D->>D: declare enabled Tasks, Assessments and Stores before link and registration cleanup
   D->>M: refresh shims and reconcile live iterations
   D->>P: start enabled plugins and modules unless modules are off
   D->>D: refresh stale prices without blocking clients; run background workers
@@ -295,7 +297,8 @@ usage write from racing a closed database.
 
 ### Store image builds
 
-The Store catalog and the image builder run in `tariboyd`. For a
+The core image builder opens a [source stream](/architecture/modules#private-store-source-stream)
+on the supervised Stores process. For a
 [`STORE/IMAGE` build](/images#automatic-refresh-and-build), the catalog takes
 the same lock used for refresh and workflow sources. It opens the working
 copy for a manual build or exports `HEAD` for an automatic build. The core
@@ -303,9 +306,11 @@ checks the image name and tags before the catalog installs skills and
 assembles any `extends` layers.
 
 The core freezes the prepared source once, recalculates default tags from
-the snapshot and takes the image name lock for publication. A direct
-`--path` build uses the same capture and publication steps without opening
-the catalog. Git, installation and assembly run outside the image name lock.
+the snapshot and takes the image name lock for publication. It rechecks
+the source under that lock. Losing the source before commit aborts publication
+and restores previous tags. A committed result survives a later disconnect.
+A direct `--path` build uses the same capture and publication steps without
+opening the catalog. Git, installation and assembly run outside the image name lock.
 
 The catalog keeps the source and its lock through publication because an
 assembled layer can still refer to files in the export. On success, failure
@@ -348,10 +353,11 @@ it off.
 
 The Store catalog and onboarding share `storeproto.Registration`. The catalog
 and Compose validate Store names with `imagecontract.ValidName`. Setup uses
-the catalog's `List` and `Add` methods. For `onboarding.status`, use
-`Registrations` to read only `name` and `source` from `image_stores`. This
-lookup skips Git, filesystem scans and the catalog lock, so it can return
-during a clone or build.
+the gateway to call [catalog.read and catalog.add](/architecture/modules#setup-services).
+Only the background worker waits for an expected provider at startup.
+`onboarding.status` reads names and sources without Git, filesystem scans or
+the catalog lock. It reports `pending` during that wait and `failed` if the
+catalog is unavailable, preserving the other status fields.
 
 Onboarding matches the default Store by name (`tariboy`) or source.
 The daemon config key
@@ -506,7 +512,7 @@ usage error and exit status 2.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
 - `--modules=off` — skip plugin and module discovery and startup,
-  including Tasks, Scripts and Assessments.
+  including Tasks, Scripts, Assessments and Stores.
   `TARIBOY_MODULES=off` does the same; the flag wins. See
   [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.
@@ -516,8 +522,9 @@ usage error and exit status 2.
 Every operator command of the core is one `registry.Command` in
 `internal/commands`. A module's commands come from its manifest and are
 registered through the gateway. The host declares
-[Tasks](/architecture/modules#the-tasks-module) and
-[Assessments](/architecture/modules#the-assessments-module) before
+[Tasks](/architecture/modules#the-tasks-module),
+[Assessments](/architecture/modules#the-assessments-module) and
+[Stores](/architecture/modules#the-stores-module) before
 agent reattachment when installed and enabled. The CLI parser, the daemon
 HTTP router, `--help-json` and `/api/openapi.json` all use the registry.
 [Service routes](/docs/architecture/modules#service-routes) use the

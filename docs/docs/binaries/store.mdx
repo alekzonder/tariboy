@@ -23,6 +23,9 @@ idle timeouts.
 - `--anon-pull`,
 - `--allow-insecure`.
 
+The registry runs independently of the [Stores module](/architecture/modules#the-stores-module),
+which manages build sources on agent hosts. They have separate data directories.
+
 ## Registry clients
 
 `tariboy login` saves credentials on the machine where you run the CLI.

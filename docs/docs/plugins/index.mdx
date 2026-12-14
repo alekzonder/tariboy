@@ -13,7 +13,7 @@ execution, and prompt behavior are not the same.
 <CardGroup cols={2}>
   <Card title="Built-in plugins" href="/docs/plugins/built-in" icon="package-check">
     Core capabilities such as context and messages, instruction-only plugins
-    such as workdir, and capabilities provided by Tasks, Scripts and Assessments.
+    such as workdir, and capabilities provided by Tasks, Scripts, Assessments and Stores.
   </Card>
   <Card title="External plugins" href="#external-plugins" icon="unplug">
     Bundles that the daemon installs and supervises as subprocesses, modules
@@ -32,6 +32,7 @@ manifest, such as Telegram, stays a plugin. **Core modules** ship with Tariboy
 beside `tariboyd`. The daemon installs and supervises them by default.
 `scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
 and workflows. `assessments` stores assessments and computes metrics.
+`stores` manages build sources, image transfers and `image-creator`.
 Every other module is an **external module**.
 See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
 and for operating modules.

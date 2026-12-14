@@ -33,7 +33,7 @@ bundle rather than restarting the agent or killing its surviving tmux session.
 
 ## Plugins and modules
 
-Plugins and modules, including Tasks, Scripts, Assessments and Telegram,
+Plugins and modules, including Tasks, Scripts, Assessments, Stores and Telegram,
 run as separate processes. If one stops working, follow these steps.
 
 1. Run `tariboy plugin ls`. The state `running` confirms process health. The state `error`
@@ -61,6 +61,19 @@ running.
 
 Support bundles do not include plugin logs or module data under
 `<base-dir>/plugins/`.
+
+## Stores
+
+- If `tariboy store list` returns 404, check for `--modules=off`, a core-only
+  installation or a disabled or removed module. `tariboy plugin enable stores`
+  reopens a disabled catalog. After removal it creates an empty one.
+- For `503 module_unavailable`, check `tariboy plugin logs stores` and
+  `tariboyd.log`. Verify that `tariboy-module-stores` beside the real `tariboyd`
+  is executable and matches the release. Preserve the installation and
+  workdir. After fixing the cause, use `tariboy plugin restart stores` and
+  confirm `tariboy store list` succeeds before `tariboy onboarding retry`.
+- After a lost reply, check the catalog or destination image before retrying
+  a change. Builds from directories and existing images remain available.
 
 ## Tasks
 
