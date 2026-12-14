@@ -43,7 +43,7 @@ func (r *AgentImageBuildRequest) UnmarshalJSON(data []byte) error {
 	type request AgentImageBuildRequest
 	var v request
 	// The handler reports the tool's missing_args error for an empty name or path.
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "agent", "name", "tag", "path") != nil ||
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "agent", "name", "tag", "path") != nil ||
 		strings.TrimSpace(v.Agent) == "" {
 		return errors.New("invalid agent image build request")
 	}
@@ -54,7 +54,7 @@ func (r *AgentImageBuildRequest) UnmarshalJSON(data []byte) error {
 func (r *AgentImageBuildResult) UnmarshalJSON(data []byte) error {
 	type result AgentImageBuildResult
 	var v result
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "name", "tag", "tags", "digest", "layers") != nil ||
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "name", "tag", "tags", "digest", "layers") != nil ||
 		strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Digest) == "" || v.Layers < 0 ||
 		len(v.Tags) == 0 || v.Tag != v.Tags[0] {
 		return errors.New("invalid agent image build result")
@@ -71,7 +71,7 @@ func (r *AgentImageBuildResult) UnmarshalJSON(data []byte) error {
 func (r *AutoImageBuildRequest) UnmarshalJSON(data []byte) error {
 	type request AutoImageBuildRequest
 	var v request
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "selector") != nil || strings.TrimSpace(v.Selector) == "" {
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "selector") != nil || strings.TrimSpace(v.Selector) == "" {
 		return errors.New("invalid automatic image build request")
 	}
 	*r = AutoImageBuildRequest(v)
@@ -81,7 +81,7 @@ func (r *AutoImageBuildRequest) UnmarshalJSON(data []byte) error {
 func (r *StoreRemovedRequest) UnmarshalJSON(data []byte) error {
 	type request StoreRemovedRequest
 	var v request
-	if !validImageJSON(data) || decodeProjectionFields(data, &v, "name", "source") != nil ||
+	if !ValidUnicodeJSON(data) || decodeProjectionFields(data, &v, "name", "source") != nil ||
 		strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Source) == "" {
 		return errors.New("invalid store removal request")
 	}

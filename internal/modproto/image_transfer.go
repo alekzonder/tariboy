@@ -76,7 +76,7 @@ func ReadImageTransferHeader(r io.Reader, contentLength int64, apply bool) (Imag
 	if _, err := io.ReadFull(r, raw); err != nil {
 		return ImageArtifact{}, "", err
 	}
-	if !validImageJSON(raw) {
+	if !ValidUnicodeJSON(raw) {
 		return ImageArtifact{}, "", errors.New("invalid image transfer JSON")
 	}
 	fields := ExactJSONFields(raw, "artifact", "target")
@@ -94,9 +94,9 @@ func ReadImageTransferHeader(r io.Reader, contentLength int64, apply bool) (Imag
 	return a, target, nil
 }
 
-// encoding/json silently replaces invalid UTF-8 and unpaired surrogate
-// escapes. Check both before decoding so image identifiers stay intact.
-func validImageJSON(data []byte) bool {
+// ValidUnicodeJSON checks JSON syntax and rejects invalid UTF-8 and unpaired
+// surrogate escapes that encoding/json would silently replace.
+func ValidUnicodeJSON(data []byte) bool {
 	if !utf8.Valid(data) || !json.Valid(data) {
 		return false
 	}

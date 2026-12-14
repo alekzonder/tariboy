@@ -18,6 +18,7 @@ var allowedInternal = map[string]bool{
 	"internal/modproto":    true,
 	"internal/modkit":      true,
 	"internal/scriptproto": true,
+	"internal/storeproto":  true,
 	"internal/taskproto":   true,
 	"internal/apischema":   true,
 	"internal/migrate":     true,
@@ -75,11 +76,16 @@ func moduleDir(file string) string {
 	return dir
 }
 
-// Only Tasks itself may import Tasks packages from module or SDK code.
+// Tasks and Stores keep their implementations private to their own modules.
 func importAllowedIn(dir, path string) bool {
-	const tasks = modulePath + "internal/modules/tasks"
-	if path == tasks || strings.HasPrefix(path, tasks+"/") {
-		return dir == "tasks"
+	if path == modulePath+"internal/stores" {
+		return dir == "stores"
+	}
+	for _, name := range []string{"tasks", "stores"} {
+		root := modulePath + "internal/modules/" + name
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return dir == name
+		}
 	}
 	return importAllowed(path)
 }
@@ -214,6 +220,36 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		}
 		if bad := checkImports(t, root, "."); (len(bad) == 0) != c.want {
 			t.Errorf("%s imports %s: allowed = %v, want %v", c.dir, c.path, len(bad) == 0, c.want)
+		}
+	}
+}
+
+func TestImportGuardStoresBoundary(t *testing.T) {
+	t.Parallel()
+	for _, file := range []string{
+		"internal/modules/stores/sources.go",
+		"internal/modules/stores/sub/x.go",
+		"internal/modules/storesx/x.go",
+		"internal/modules/scripts/internal/modules/stores/x.go",
+		"internal/modules/tasks/module.go",
+		"internal/modkit/module.go",
+	} {
+		own := strings.HasPrefix(file, "internal/modules/stores/")
+		for path, want := range map[string]bool{
+			"internal/storeproto":         true,
+			"internal/storeproto/sub":     false,
+			"internal/storeprotox":        false,
+			"internal/stores":             own,
+			"internal/stores/sub":         false,
+			"internal/storesx":            false,
+			"internal/store":              false,
+			"internal/modules/stores":     own,
+			"internal/modules/stores/sub": own,
+			"internal/modules/storesx":    true,
+		} {
+			if got := importAllowedIn(moduleDir(file), modulePath+path); got != want {
+				t.Errorf("%s imports %s: allowed = %v, want %v", file, path, got, want)
+			}
 		}
 	}
 }
