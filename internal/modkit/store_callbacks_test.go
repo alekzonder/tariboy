@@ -157,20 +157,30 @@ func TestStoreCallbackUnknown(t *testing.T) {
 	}
 }
 
-func TestStoreCallbackInvalidBuildResult(t *testing.T) {
+func TestStoreCallbackBuildResult(t *testing.T) {
 	t.Parallel()
-	for name, body := range map[string]string{
-		"missing layers": strings.Replace(agentBuilt, `,"layers":0`, "", 1),
-		"wrong name":     strings.Replace(agentBuilt, "demo", "other", 1),
-		"wrong tag":      agentBuilt,
+	single := strings.Replace(agentBuilt, `,"latest"`, "", 1)
+	for _, tc := range []struct {
+		name, tag, body string
+		valid           bool
+	}{
+		{"missing layers", "", strings.Replace(agentBuilt, `,"layers":0`, "", 1), false},
+		{"wrong name", "", strings.Replace(agentBuilt, "demo", "other", 1), false},
+		{"wrong single tag", "stable", single, false},
+		{"extra tag", "1.0.0", agentBuilt, false},
+		{"matching single tag", "1.0.0", single, true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			c := readClient(t, "images/agent-build", callbackReply(200, body))
-			req := modproto.AgentImageBuildRequest{Agent: "alice", Name: "demo", Path: "./src"}
-			if name == "wrong tag" {
-				req.Tag = "stable"
-			}
+		t.Run(tc.name, func(t *testing.T) {
+			c := readClient(t, "images/agent-build", callbackReply(200, tc.body))
+			req := modproto.AgentImageBuildRequest{Agent: "alice", Name: "demo", Tag: tc.tag, Path: "./src"}
 			got, err := c.BuildAgentImage(t.Context(), req)
+			if tc.valid {
+				want := modproto.AgentImageBuildResult{Name: req.Name, Tag: req.Tag, Tags: []string{req.Tag}, Digest: "abc"}
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("got %+v, %v, want %+v", got, err, want)
+				}
+				return
+			}
 			checkUnknownCallback(t, err)
 			if !reflect.DeepEqual(got, modproto.AgentImageBuildResult{}) {
 				t.Fatalf("returned partial result %+v", got)

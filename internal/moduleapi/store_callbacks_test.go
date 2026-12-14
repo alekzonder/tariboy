@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,9 @@ func TestStoreCallbackGuard(t *testing.T) {
 	wrong := readToken(t, reg, "images.latest")
 	id, _ := reg.Resolve(wrong)
 	id.Permissions[0] = "stores.callbacks" // test dispatch independently of manifest admission
+	if resolved, ok := reg.Resolve(wrong); !ok || resolved.Name == "stores" || !slices.Contains(resolved.Permissions, modproto.PermStoresCallbacks) {
+		t.Fatal("expected a different module with the stores.callbacks grant")
+	}
 	p := &storeCallbackRecorder{}
 	a := New(Config{Tokens: reg, StoreCallbacks: p})
 	h := a.PrivateHandler()
