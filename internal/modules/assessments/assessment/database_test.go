@@ -10,6 +10,9 @@ import (
 	"slices"
 	"testing"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/store"
 )
@@ -44,6 +47,18 @@ func TestPrivateAssessmentDB(t *testing.T) {
 		indexes != "idx_assessment_violations_assessment,idx_assessments_assessor,idx_assessments_created,idx_assessments_image,idx_assessments_iteration_created,idx_assessments_subject,idx_assessments_task_iteration_created" {
 		t.Fatalf("indexes = %s, %v", indexes, err)
 	}
+	for name, want := range map[string]string{
+		"idx_assessments_iteration_created":      "iteration_id,created_at",
+		"idx_assessments_task_iteration_created": "task_key,iteration_id,created_at",
+	} {
+		var got string
+		if err := db.QueryRow(`SELECT group_concat(name, ',' ORDER BY seqno) FROM pragma_index_info(?)`, name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("index %s has columns %q, want %q", name, got, want)
+		}
+	}
 	svc := New(db, imagesFunc(func(context.Context, modproto.IterationImagesRequest) (modproto.IterationImagesResponse, error) {
 		return modproto.IterationImagesResponse{Rows: []modproto.IterationImage{{ID: "it-dev", Agent: "dev"}}}, nil
 	}), nil, nil)
@@ -59,6 +74,20 @@ func TestPrivateAssessmentDB(t *testing.T) {
 	got, err := New(db, nil, nil, nil).Get(added.Assessment.ID)
 	if err != nil || !reflect.DeepEqual(got, added) {
 		t.Fatalf("reopened assessment = %+v, %v", got, err)
+	}
+	for _, tc := range []struct {
+		query string
+		code  int
+	}{
+		{`UPDATE assessment_axes SET axis = 'other' WHERE axis = 'role'`, sqlite3.SQLITE_CONSTRAINT_CHECK},
+		{`UPDATE assessment_axes SET axis = 'image_process' WHERE axis = 'task_fit'`, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
+		{`UPDATE assessment_violations SET evidence_kind = 'mail'`, sqlite3.SQLITE_CONSTRAINT_CHECK},
+	} {
+		_, err := db.Exec(tc.query)
+		var se *sqlite.Error
+		if !errors.As(err, &se) || se.Code() != tc.code {
+			t.Errorf("%s: got %v, want SQLite constraint code %d", tc.query, err, tc.code)
+		}
 	}
 	if _, err := db.Exec("DELETE FROM assessments"); err != nil {
 		t.Fatal(err)
