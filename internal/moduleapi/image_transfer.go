@@ -27,6 +27,9 @@ func (a *API) guardPrivate(rt route) http.HandlerFunc {
 	timeout, what, bad := imageTransferTimeout, "image transfer", badImageTransfer
 	owner := "Stores"
 	switch rt.permission {
+	case modproto.PermTelegramCallbacks:
+		owner = "Telegram"
+		timeout, what, bad = operationIOTimeout, "Telegram command", badTelegramCommand
 	case modproto.PermStoresCallbacks:
 		timeout, what, bad = operationIOTimeout, "Store callback", badStoreCallback
 	case modproto.PermComposeCallbacks:
@@ -73,6 +76,9 @@ func (a *API) guardPrivate(rt route) http.HandlerFunc {
 }
 
 func (a *API) callbackAvailable(r *http.Request, id plugins.Identity, rt route) bool {
+	if rt.permission == modproto.PermTelegramCallbacks {
+		return a.cfg.TelegramCommand != nil && !a.stopping(r)
+	}
 	if rt.permission == modproto.PermComposeCallbacks {
 		if strings.HasPrefix(rt.path, "compose/team/") {
 			return a.cfg.TeamCallbacks != nil && !a.stopping(r)

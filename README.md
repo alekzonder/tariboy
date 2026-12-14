@@ -116,13 +116,15 @@ version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
 The core runs agents, iterations, mail and the AI proxy. The full build
-adds five supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
+adds six supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
 runs Native Tasks, Goal and workflows with its own database.
 `tariboy-module-scripts` runs agent scripts. `tariboy-module-assessments`
 stores assessments and computes metrics on request. `tariboy-module-stores`
 manages image and workflow sources, automatic builds, runnable image transfers
 and the `image-creator` tool. `tariboy-module-compose` handles team imports,
-exports and first-run setup. `make build-core` builds the four core programs.
+exports and first-run setup. `tariboy-plugin-telegram` bridges Telegram
+forum topics and agent mail through the private module API.
+`make build-core` builds the four core programs.
 The core can build from a directory and run published images on its own.
 `tariboyd --modules=off` skips all plugins and modules. See
 [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).

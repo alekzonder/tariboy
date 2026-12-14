@@ -27,13 +27,13 @@ A **module** is a plugin whose `plugin.json` declares
 `protocol_version: 2`. It uses the same plugin host, install directory,
 `tariboy plugin …` commands and state as a protocol 1 plugin, and it can also
 add operator commands and routes, agent tool routes and agent programs, keep
-its own database, and call the daemon's module API. A plugin with a protocol 1
-manifest, such as Telegram, stays a plugin. **Core modules** ship with Tariboy
+its own database, and call the daemon's module API. **Core modules** ship with Tariboy
 beside `tariboyd`. The daemon installs and supervises them by default.
 `scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
 and workflows. `assessments` stores assessments and computes metrics.
 `stores` manages build sources, image transfers and `image-creator`.
-Every other module is an **external module**.
+`compose` manages team imports and setup. `telegram` connects forum topics
+and agent mail. Every other module is an **external module**.
 See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
 and for operating modules.
 
@@ -219,7 +219,9 @@ before forwarding an action to the supervised plugin.
 ## Bundled Telegram plugin
 
 `tariboy-plugin-telegram` is installed and enabled automatically beside each
-packaged daemon. The operator must first create a Telegram supergroup, enable
+packaged daemon. The program uses protocol 2 and keeps its plugin commands,
+settings and mail address. It uses the [private module API](/docs/architecture/modules#telegram-commands)
+for commands and mail. The operator must first create a Telegram supergroup, enable
 topics, add the bot, and give the bot permission to manage topics. Bots cannot
 create a group, enable forum mode, or grant administrator rights, and Tariboy
 never changes user or bot permissions.

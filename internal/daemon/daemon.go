@@ -22,6 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/userpath"
+	"github.com/alekzonder/tariboy/internal/version"
 )
 
 type Options struct {
@@ -194,6 +195,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 	if err := prepareCompose(ctx, proc, pl.host, coreSocket); err != nil {
 		return fmt.Errorf("prepare Compose provider: %w", err)
+	}
+	if err := pl.host.PrepareTelegram(ctx, proc.sibling(plugins.TelegramManifest(version.Version)), coreSocket); err != nil {
+		return fmt.Errorf("prepare Telegram provider: %w", err)
 	}
 	registrations := tk.launch.Attempted
 	if !enabled {

@@ -92,6 +92,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		cfg.StoreCallbacks = callbacks
 		cfg.TeamCallbacks = commands.TeamCallbacks{Ctx: callbacks.cctx}
 		cfg.SetupCallbacks = &moduleSetupCallbacks{host: callbacks.setup}
+		cfg.TelegramCommand = callbacks.telegramCommand(mods.gateway)
 	}
 	if artifacts != nil {
 		cfg.LatestImages = artifacts.Images

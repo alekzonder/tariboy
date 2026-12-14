@@ -94,10 +94,11 @@ type Config struct {
 	// LatestImages reads published tags directly from the core image store.
 	LatestImages LatestImageReader
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
-	ImageArtifacts ImageArtifacts
-	StoreCallbacks StoreCallbacks
-	TeamCallbacks  TeamCallbacks
-	SetupCallbacks SetupCallbacks
+	ImageArtifacts  ImageArtifacts
+	StoreCallbacks  StoreCallbacks
+	TeamCallbacks   TeamCallbacks
+	SetupCallbacks  SetupCallbacks
+	TelegramCommand func(http.ResponseWriter, *http.Request, modproto.TelegramCommand)
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
@@ -205,6 +206,9 @@ const servicePermission = modproto.PermModulesCallPrefix + "{module}"
 
 // routes is the route table of module API version 1.
 var routes = slices.Concat([]route{
+	{method: http.MethodPost, path: "telegram/command", permission: modproto.PermTelegramCallbacks,
+		summary: "Run an agent or task command supported by Telegram", operation: "telegram.command",
+		handler: (*API).telegramCommand, request: modproto.TelegramCommand{}, result: json.RawMessage{}},
 	{method: http.MethodPost, path: "modules/{module}/services/{service}", permission: servicePermission, trustedRead: true,
 		summary: "Call a shared module service using its request and result objects", operation: "modules.call",
 		handler: (*API).postModuleCall, request: json.RawMessage{}, result: json.RawMessage{}},
@@ -351,7 +355,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	switch rt.permission {
-	case modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks:
+	case modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks, modproto.PermTelegramCallbacks:
 		return a.guardPrivate(rt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {

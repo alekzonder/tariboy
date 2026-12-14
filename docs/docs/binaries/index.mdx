@@ -1,6 +1,6 @@
 ---
 title: Binaries & commands
-description: Core binaries, the Tasks, Scripts, Assessments, Stores and Compose modules and the Telegram plugin built by make build.
+description: Core binaries, the Tasks, Scripts, Assessments, Stores, Compose and Telegram modules built by make build.
 sidebar:
   label: Overview
   icon: terminal
@@ -22,7 +22,7 @@ sidebar:
 | `tariboy-module-scripts` | The core module [`scripts`](/docs/plugins/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
 | `tariboy-shim` | Runs [one harness iteration under a watchdog](/docs/architecture/shim). |
 | `tariboy-store` | A standalone [image registry](/docs/binaries/store) server. |
-| `tariboy-plugin-telegram` | The bundled Telegram mail and operator-surface plugin. |
+| `tariboy-plugin-telegram` | The Telegram module for agent mail and forum commands. |
 | `tbox` | A standalone [image runner](/docs/binaries/tbox): builds an image and starts an ordinary Claude Code, Codex or OpenCode session with it, with no daemon. |
 
 All of them carry the same version. A release ships every binary except
@@ -30,8 +30,9 @@ All of them carry the same version. A release ships every binary except
 Desktop CLI install, a remote host install and `tariboy update` provide
 `tariboy`, `ttasks`, `tmail`, `tbox` and the rest together.
 The thirteen programs in a release provide eleven managed command links,
-including the aliases `ttasks`, `tmail` and `tscripts`. All five module
-executables sit beside `tariboyd` without managed links. The source targets
+including the aliases `ttasks`, `tmail` and `tscripts`. The five `tariboy-module-*`
+executables sit beside `tariboyd` without managed links. The Telegram module keeps
+its `tariboy-plugin-telegram` link. The source targets
 `make install` and `make server-install` also install `tariboy-store`.
 The former copies all fourteen programs directly into `~/.local/bin` and
 adds three aliases. The latter installs a versioned set with twelve links.

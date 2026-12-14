@@ -18,6 +18,11 @@ func BuildStoresAndCompose(cwd, dir string) error {
 	return buildModuleBinaries(cwd, dir, "tariboy-module-stores", "tariboy-module-compose")
 }
 
+// BuildTelegram builds the bundled Telegram program for an isolated daemon.
+func BuildTelegram(cwd, dir string) error {
+	return buildModuleBinaries(cwd, dir, "tariboy-plugin-telegram")
+}
+
 // cwd is a directory inside the module, captured before tests change it.
 // Propagate the race detector to the child when the test uses it.
 func buildModuleBinaries(cwd, dir string, names ...string) error {
