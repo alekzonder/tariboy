@@ -4,17 +4,9 @@ import (
 	"context"
 	"net"
 	"time"
-)
 
-// StoreSourcePin binds the open stream and its control calls to one Stores
-// activation. Use Context for the requests, DialContext for their transport,
-// and check Alive again before accepting a reply. Release ends the pin.
-type StoreSourcePin interface {
-	Context() context.Context
-	DialContext(context.Context, string, string) (net.Conn, error)
-	Alive() bool
-	Release()
-}
+	"github.com/alekzonder/tariboy/internal/storesource"
+)
 
 type storeSourcePin struct {
 	host   *Host
@@ -27,7 +19,7 @@ type storeSourcePin struct {
 
 // PinStoreSource admits only supervised Stores. The supervisor outlives
 // parent cancellation to drain tools, but sources must stop immediately.
-func (h *Host) PinStoreSource(ctx context.Context) (StoreSourcePin, bool) {
+func (h *Host) PinStoreSource(ctx context.Context) (storesource.Pin, bool) {
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	provider := h.supervised["stores"]

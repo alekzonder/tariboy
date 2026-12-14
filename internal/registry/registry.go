@@ -26,6 +26,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/retention"
 	"github.com/alekzonder/tariboy/internal/shim"
 	"github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 )
 
@@ -100,6 +101,8 @@ type Ctx struct {
 	// Operations runs image and workflow builds in the background; nil
 	// outside the daemon.
 	Operations *operations.Runner
+	// StoreSources pins a build to the selected Stores process.
+	StoreSources *storesource.Provider
 	// Onboarding is the first-run routine and its status; nil outside the
 	// daemon.
 	Onboarding *onboarding.Service

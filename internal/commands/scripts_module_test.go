@@ -54,7 +54,7 @@ func scriptsManifest(t *testing.T) plugins.Manifest {
 func defaultRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := BuildRegistry()
-	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t)} {
+	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t), storesManifest(t)} {
 		cmds, groups, err := gateway.RegistryCommands(m)
 		if err != nil {
 			t.Fatal(err)

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"flag"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,13 +15,13 @@ var updateStoresGolden = flag.Bool("update-stores-golden", false, "rewrite testd
 
 // storesFixture returns the images fixture with
 // reviewer:1.2.0 built, so the Store image reviewer 3.4.5 reports an update.
-func storesFixture(t *testing.T) (*registry.Ctx, imagesFixtureDirs) {
+func storesFixture(t *testing.T) (*storeModule, imagesFixtureDirs) {
 	t.Helper()
 	c, dirs := imagesFixture(t)
 	if _, err := h(t, "image.build")(c, registry.Params{"name": "reviewer", "path": dirs.versioned}); err != nil {
 		t.Fatal(err)
 	}
-	return c, dirs
+	return startStores(t, c, nil, nil), dirs
 }
 
 // gitStoreCommits are the commits of the Git Store gitStoreFixture places.
@@ -30,7 +31,7 @@ type gitStoreCommits struct{ v1, main string }
 // place. The clone's origin is a local bare repository, so a fetch needs no
 // network and no Git configuration. Commit v1 carries tag v1; main is one
 // commit later.
-func gitStoreFixture(t *testing.T, c *registry.Ctx) gitStoreCommits {
+func gitStoreFixture(t *testing.T, c *storeModule) gitStoreCommits {
 	t.Helper()
 	git := func(args ...string) string {
 		t.Helper()
@@ -50,8 +51,8 @@ func gitStoreFixture(t *testing.T, c *registry.Ctx) gitStoreCommits {
 	git("-C", seed, "tag", "v1")
 	commits.main = commit("main")
 	git("clone", "-q", "--bare", seed, remote)
-	git("clone", "-q", remote, filepath.Join(c.BaseDir, "stores", "repo"))
-	if _, err := c.Store.DB.Exec(`INSERT INTO image_stores(name,source) VALUES('repo','https://store.example/repo.git')`); err != nil {
+	git("clone", "-q", remote, filepath.Join(c.workdir, "stores", "repo"))
+	if _, err := c.catalog(t).DB.Exec(`INSERT INTO image_stores(name,source) VALUES('repo','https://store.example/repo.git')`); err != nil {
 		t.Fatal(err)
 	}
 	return commits
@@ -80,10 +81,10 @@ func TestStoresResponsesMatchGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorder := newGoldenRecorder(t, nil, resolvedRoot, "$ROOT", dirs.root, "$ROOT")
+	recorder := newGoldenRecorder(t, nil, c.workdir, "$ROOT/base", resolvedRoot, "$ROOT", dirs.root, "$ROOT")
 	run := func(calls []call) {
 		for _, call := range calls {
-			value, err := h(t, call.path)(c, call.params)
+			value, err := c.call(t, call.path, call.params)
 			if err != nil {
 				t.Fatalf("%s: %v", call.label, err)
 			}
@@ -102,15 +103,15 @@ func TestStoresResponsesMatchGolden(t *testing.T) {
 	recorder.check("stores_responses.golden.json", *updateStoresGolden)
 }
 
-func init() { typedCallSets["stores"] = storesTypedCalls }
+func init() { typedModuleCallSets["stores"] = storesTypedCalls }
 
 // storesTypedCalls drives every typed stores operation over HTTP, including
 // a Git Store set to a tag, a Store image and workflow with an error, and an
 // automatic build policy that is set and then disabled.
-func storesTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func storesTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	c, dirs := storesFixture(t)
 	gitStoreFixture(t, c)
-	return c, []typedCall{
+	return c.server.Handler(), []typedCall{
 		{"POST", "/api/stores/{name}/ref", "/api/stores/repo/ref", map[string]any{"ref": "v1"}},
 		{"GET", "/api/stores", "/api/stores", nil},
 		{"POST", "/api/stores", "/api/stores", map[string]any{"name": "team", "source": dirs.store}},

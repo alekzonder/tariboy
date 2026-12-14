@@ -44,14 +44,6 @@ func onboardingRetry() registry.Command {
 	})
 }
 
-// onboardingSource is the default Store source this daemon registers.
-func onboardingSource(c *registry.Ctx) string {
-	if c.Onboarding == nil {
-		return onboarding.DefaultStoreSource
-	}
-	return c.Onboarding.DefaultSource()
-}
-
 func onboardingResult(c *registry.Ctx, st onboarding.Status) (OnboardingStatus, error) {
 	agents, err := agent.NewStore(c.Store).List()
 	if err != nil {

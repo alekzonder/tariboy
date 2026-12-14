@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/registry"
 )
@@ -19,14 +21,19 @@ const autoBuildInitiator = "auto"
 // buildStoreImage keeps the selected source and its catalog lock through
 // publication. Inherited prompt paths can still point into a HEAD export.
 func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildParams, automatic bool, log *operations.Log) (ImageBuildResult, error) {
+	if c.StoreSources == nil {
+		return ImageBuildResult{}, errStoresUnavailable
+	}
+	open := c.StoreSources.OpenImage
 	if automatic {
+		open = c.StoreSources.OpenAuto
 		log.Printf("export the HEAD commit of Store image %s", params.selector)
 	} else {
 		log.Printf("prepare Store image %s", params.selector)
 	}
-	held, err := storeCatalog(c).OpenImageSource(ctx, params.selector, automatic)
+	held, err := open(ctx, params.selector)
 	if err != nil {
-		return ImageBuildResult{}, storeError(err)
+		return ImageBuildResult{}, storeSourceError(err)
 	}
 	defer held.Close()
 	params.path = held.Path
@@ -38,6 +45,21 @@ func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildPara
 		log.Printf("commit %s, lock digest %s", params.gitCommit, params.lockDigest)
 	}
 	return buildImageSource(ctx, c, params, held, log)
+}
+
+var errStoresUnavailable = api.UserError{Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable, Msg: "module stores is unavailable"}
+
+// Retain the catalog's public diagnostics. A missing reply or a broken stream
+// cannot establish a usable source. Keep transport details out of the operation.
+func storeSourceError(err error) error {
+	se, ok := errors.AsType[*modproto.ServiceError](err)
+	if !ok || modproto.IsModuleUnavailable(err) {
+		return errStoresUnavailable
+	}
+	if se.Status >= 500 {
+		return errors.New("internal error")
+	}
+	return api.UserError{Status: se.Status, Code: se.Code, Msg: se.Msg, Data: se.Data}
 }
 
 // autoBuildError starts the message of an automatic build failure with the

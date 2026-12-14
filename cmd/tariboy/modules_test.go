@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
+	"github.com/alekzonder/tariboy/internal/modules/stores"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -206,5 +207,55 @@ func TestWorkflowBuildCLI(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Sequential because isolate changes the environment.
+func TestStoresModuleCommandsOffline(t *testing.T) {
+	isolate(t)
+	for _, state := range []string{"before installation", "installed", "off"} {
+		switch state {
+		case "installed":
+			installModuleManifest(t, stores.New(version.Version, t.TempDir()).FullManifest())
+		case "off":
+			t.Setenv("TARIBOY_MODULES", "off")
+		}
+		out, stderr, code := runCLI(t, "store", "--help")
+		for _, verb := range []string{"add", "auto", "list", "ref", "refresh", "remove", "show"} {
+			if code != 0 || stderr != "" || !strings.Contains(out, "  "+verb+" ") {
+				t.Fatalf("%s: exit %d %q %q", state, code, out, stderr)
+			}
+		}
+	}
+}
+
+// Sequential because isolate changes the environment.
+func TestStoreCLISelectionAndRefReset(t *testing.T) {
+	runtime := isolate(t)
+	ln, err := net.Listen("unix", filepath.Join(runtime, "tariboyd.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		raw, _ := json.Marshal(body)
+		want := map[string]string{
+			"POST /api/stores/team/auto": `{"image":["one","two"],"interval":45}`,
+			"POST /api/stores/team/ref":  `{"ref":""}`,
+		}
+		if key := r.Method + " " + r.URL.Path; string(raw) != want[key] {
+			t.Errorf("%s: %s, want %s", key, raw, want[key])
+		}
+		fmt.Fprint(w, `{"ok":true,"result":{}}`)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	for _, args := range [][]string{{"store", "auto", "team", "--interval", "45", "--image", "one", "--image", "two"}, {"store", "ref", "team", ""}} {
+		if _, stderr, code := runCLI(t, args...); code != 0 || stderr != "" {
+			t.Fatalf("%q: exit %d %q", args, code, stderr)
+		}
 	}
 }

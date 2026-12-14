@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -42,7 +41,7 @@ type testPin struct {
 	ctx context.Context
 }
 
-func (h *testHost) PinStoreSource(ctx context.Context) (plugins.StoreSourcePin, bool) {
+func (h *testHost) PinStoreSource(ctx context.Context) (Pin, bool) {
 	h.pins.Add(1)
 	if h.stale.Load() {
 		return nil, false

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
@@ -39,7 +40,7 @@ func storeSourceHost(t *testing.T) (*Host, *runningPlugin, func(bool) error) {
 	return h, rp, h.supervisedActivation(rp, m, "")
 }
 
-func pinStoreSource(t *testing.T, h *Host, ctx context.Context) StoreSourcePin {
+func pinStoreSource(t *testing.T, h *Host, ctx context.Context) storesource.Pin {
 	t.Helper()
 	p, ok := h.PinStoreSource(ctx)
 	if !ok || !p.Alive() {
@@ -56,7 +57,7 @@ func noStoreSource(t *testing.T, h *Host, ctx context.Context) {
 	}
 }
 
-func checkStoreSourceEnded(t *testing.T, pin StoreSourcePin) {
+func checkStoreSourceEnded(t *testing.T, pin storesource.Pin) {
 	t.Helper()
 	if pin.Alive() {
 		t.Fatal("stale pin still live")
