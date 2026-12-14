@@ -94,7 +94,7 @@ func runImageBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams
 	if params.selector != "" {
 		log.Printf("prepare Store image %s", params.selector)
 		catalog := storeCatalog(c)
-		prepared, release, err := catalog.PrepareBuild(params.selector)
+		prepared, release, err := catalog.PrepareBuild(ctx, params.selector)
 		if err != nil {
 			return ImageBuildResult{}, storeError(err)
 		}

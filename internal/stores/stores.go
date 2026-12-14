@@ -28,11 +28,12 @@ import (
 )
 
 var (
-	ErrInvalid  = errors.New("invalid Store")
-	ErrExists   = errors.New("Store already exists")
-	ErrNotFound = errors.New("Store not found")
-	ErrUnsafe   = errors.New("unsafe Store path")
-	ErrRefresh  = errors.New("Store refresh failed")
+	ErrInvalid     = errors.New("invalid Store")
+	ErrExists      = errors.New("Store already exists")
+	ErrNotFound    = errors.New("Store not found")
+	ErrUnsafe      = errors.New("unsafe Store path")
+	ErrRefresh     = errors.New("Store refresh failed")
+	ErrCatalogBusy = errors.New("Store catalog is busy")
 	// ErrBadRef marks a malformed ref string; it also matches ErrInvalid.
 	ErrBadRef = fmt.Errorf("%w ref", ErrInvalid)
 	// ErrRefNotFound marks a ref that is no branch, tag or commit of the Store.
@@ -90,6 +91,30 @@ type catalogLock chan struct{}
 
 func (m catalogLock) Lock()   { m <- struct{}{} }
 func (m catalogLock) Unlock() { <-m }
+
+// LockContext limits only the wait for the lock. A zero wait has no timeout.
+// Once acquired, the caller must unlock even if ctx is canceled.
+func (m catalogLock) LockContext(ctx context.Context, wait time.Duration) error {
+	var timeout <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timeout:
+		return ErrCatalogBusy
+	case m <- struct{}{}:
+	}
+	// Cancellation and acquisition may have been ready at the same time.
+	if err := ctx.Err(); err != nil {
+		m.Unlock()
+		return err
+	}
+	return nil
+}
 
 const commandTimeout = 2 * time.Minute
 
@@ -349,9 +374,11 @@ func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
 // PrepareBuild holds the catalog lock until release is called. Keeping it
 // through lock restoration and image source freezing prevents Refresh from
 // changing the selected tree.
-func (c *Catalog) PrepareBuild(selector string) (prepared PreparedBuild, release func(), err error) {
-	catalogMu.Lock()
-	release = catalogMu.Unlock
+func (c *Catalog) PrepareBuild(ctx context.Context, selector string) (PreparedBuild, func(), error) {
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return PreparedBuild{}, nil, err
+	}
+	release := catalogMu.Unlock
 	fail := func(cause error) (PreparedBuild, func(), error) {
 		release()
 		return PreparedBuild{}, nil, cause
@@ -360,7 +387,7 @@ func (c *Catalog) PrepareBuild(selector string) (prepared PreparedBuild, release
 	if len(parts) != 2 || validName(parts[0]) != nil || validName(parts[1]) != nil {
 		return fail(fmt.Errorf("%w selector %q (want store/image)", ErrInvalid, selector))
 	}
-	store, err := c.get(parts[0])
+	store, err := c.getContext(ctx, parts[0])
 	if err != nil {
 		return fail(err)
 	}

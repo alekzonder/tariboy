@@ -485,3 +485,72 @@ func TestStoreNames(t *testing.T) {
 		}
 	}
 }
+
+// Sequential because all catalogs share one lock.
+func TestPrepareBuildCatalogLock(t *testing.T) {
+	c, db := openCatalog(t, t.TempDir())
+	defer db.Close()
+	root := t.TempDir()
+	writeImage(t, root, "a", "")
+	writeWorkflow(t, root, "flow", "")
+	if _, err := c.Add(t.Context(), "team", root, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mode := range []string{"manual", "automatic"} {
+		t.Run(mode, func(t *testing.T) {
+			_, release, err := c.PrepareWorkflowBuildContext(t.Context(), "team/flow", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				var unlock func()
+				var err error
+				if mode == "manual" {
+					_, unlock, err = c.PrepareBuild(ctx, "team/a")
+				} else {
+					_, unlock, err = c.PrepareAutoBuild(ctx, "team/a")
+				}
+				if unlock != nil {
+					unlock()
+					err = errors.New("unexpected release")
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				release()
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("waiting for catalog: %v", err)
+				}
+			case <-time.After(time.Second):
+				release()
+				t.Fatalf("canceled build waited for holder to release: %v", <-done)
+			}
+		})
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, unlock, err := c.PrepareBuild(ctx, "team/a"); !errors.Is(err, context.Canceled) || unlock != nil {
+		t.Fatalf("pre-canceled build = %v, release %t", err, unlock != nil)
+	}
+
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if _, unlock, err := c.PrepareBuild(ctx, "team"); !errors.Is(err, ErrInvalid) || unlock != nil {
+		t.Fatalf("invalid selector = %v, release %t", err, unlock != nil)
+	}
+	_, release, err := c.PrepareBuild(ctx, "team/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	stop()
+	if _, unlock, err := c.PrepareWorkflowBuildContext(t.Context(), "team/flow", time.Millisecond); err != ErrCatalogBusy || unlock != nil {
+		t.Fatalf("workflow after canceling holder = %v, release %t", err, unlock != nil)
+	}
+}

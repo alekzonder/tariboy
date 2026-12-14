@@ -36,7 +36,7 @@ type AutoExport struct {
 // copy is not changed. The catalog lock is held until release, which also
 // removes the export.
 func (c *Catalog) PrepareAutoBuild(ctx context.Context, selector string) (AutoExport, func(), error) {
-	prepared, unlock, err := c.PrepareBuild(selector)
+	prepared, unlock, err := c.PrepareBuild(ctx, selector)
 	if err != nil {
 		return AutoExport{}, nil, err
 	}
