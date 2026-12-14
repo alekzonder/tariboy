@@ -23,7 +23,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # Compile the current source without modifying workspace artifacts. The
 # bundled modules sit beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-shim tariboy-plugin-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 

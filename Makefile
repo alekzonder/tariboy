@@ -2,7 +2,7 @@ GO      ?= go
 BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
-BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-shim tariboy-store tariboy-plugin-telegram tbox
+BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-shim tariboy-store tariboy-plugin-telegram tbox
 MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-store:tariboy-store tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox
 # Payload files `install` copies that have no managed link (the module
 # executables the daemon discovers beside itself). `uninstall` removes them too.
@@ -63,6 +63,7 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scripts ./cmd/tariboy-module-scripts
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-assessments ./cmd/tariboy-module-assessments
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-stores ./cmd/tariboy-module-stores
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-compose ./cmd/tariboy-module-compose
 	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
 
 # The core-only build: the daemon and the executables it needs without a

@@ -219,7 +219,7 @@ make_store_image() {
   printf 'image_version: %s\n' "$2" >>"$1/Tariboyfile.yaml"
 }
 
-[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] && [ -x "$BIN/tariboy-module-stores" ] || fail "build the binaries first: make build"
+[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] && [ -x "$BIN/tariboy-module-stores" ] && [ -x "$BIN/tariboy-module-compose" ] || fail "build the binaries first: make build"
 
 step "prepare the Stores and the project, start an isolated daemon (base=$BASE, no HTTP listener)"
 mkdir -p "$PROJECT"

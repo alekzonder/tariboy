@@ -42,8 +42,14 @@ func (h *Host) PrepareAssessments(ctx context.Context, source BundledModule, cor
 	return err
 }
 
+// PrepareCompose declares the shipped team and onboarding routes before launch.
+func (h *Host) PrepareCompose(ctx context.Context, source BundledModule, coreSocket string) error {
+	_, err := h.prepareSupervised(ctx, "compose", &supervisedModule{source: source, coreSocket: coreSocket})
+	return err
+}
+
 // PrepareStores declares the selected Stores provider and reports whether
-// onboarding should wait for its catalog at startup.
+// the catalog is enabled at startup.
 func (h *Host) PrepareStores(ctx context.Context, source BundledModule, coreSocket string) (bool, error) {
 	dir, err := filepath.Abs(h.cfg.PluginsDir)
 	if err != nil {
@@ -112,6 +118,8 @@ func (p *supervisedModule) manifest() Manifest {
 		m.OperatorDeadlines = TasksOperatorDeadlines()
 	} else if m.Name == "stores" {
 		m.OperatorDeadlines = StoresOperatorDeadlines()
+	} else if m.Name == "compose" {
+		m.OperatorDeadlines = ComposeOperatorDeadlines()
 	}
 	return m
 }
