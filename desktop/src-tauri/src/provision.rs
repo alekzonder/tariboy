@@ -1456,6 +1456,7 @@ mod tests {
             "tariboy-module-tasks",
             "tariboy-module-assessments",
             "tariboy-module-stores",
+            "tariboy-module-compose",
         ] {
             assert!(root.join("new").join(module).is_file());
             assert!(fs::symlink_metadata(bin.join(module)).is_err());

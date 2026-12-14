@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -163,7 +163,7 @@ test ! -e "$root/.stage-reuse"
 assert_old_links
 mv "$root/candidate" "$tmp/staged"
 for mode in stage reuse activate; do
-  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments tariboy-module-stores; do
+  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose; do
     for damage in checksum both missing empty corrupt symlink permissions; do
       # New staging files get executable permissions before publication.
       if test "$mode" = stage && test "$damage" = permissions; then continue; fi
@@ -179,7 +179,7 @@ if test "${3##*/}" = "$FAIL_INSTALL"; then exit 1; fi
 exec /usr/bin/install "$@"
 SH
 chmod 0755 "$tools/install"
-for name in tariboy-module-tasks tariboy-module-stores; do
+for name in tariboy-module-tasks tariboy-module-stores tariboy-module-compose; do
   if FAIL_INSTALL="$name" install_ordinary >/dev/null 2>&1; then
     echo "plain install ignored a failed copy of $name" >&2
     exit 1
@@ -233,15 +233,15 @@ for name in ttasks tmail tscripts; do
   test ! -e "$root/$version/$name"
   test ! -L "$root/$version/$name"
 done
-for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores; do
+for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose; do
   test ! -e "$home/.local/bin/$name"
   test ! -L "$home/.local/bin/$name"
 done
 
-# Only explicit rollback can restore a release predating Stores or Assessments.
+# Only explicit rollback can restore a release predating Compose, Stores or Assessments.
 old_release="$home/.local/lib/tariboy/old"
 printf 'old\n' >"$old_release/VERSION"
-for module in stores assessments; do
+for module in compose stores assessments; do
   rm "$old_release/tariboy-module-$module"
   (cd "$old_release" && sha256sum tariboy* tbox >SHA256SUMS)
   HOME="$home" sh "$installer" old ".stage-before-$module" rollback "$version"
