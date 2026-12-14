@@ -96,6 +96,8 @@ type Config struct {
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
 	ImageArtifacts ImageArtifacts
 	StoreCallbacks StoreCallbacks
+	TeamCallbacks  TeamCallbacks
+	SetupCallbacks SetupCallbacks
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
@@ -202,7 +204,7 @@ var aiUsageQuery = []queryParam{
 const servicePermission = modproto.PermModulesCallPrefix + "{module}"
 
 // routes is the route table of module API version 1.
-var routes = []route{
+var routes = slices.Concat([]route{
 	{method: http.MethodPost, path: "modules/{module}/services/{service}", permission: servicePermission, trustedRead: true,
 		summary: "Call a shared module service using its request and result objects", operation: "modules.call",
 		handler: (*API).postModuleCall, request: json.RawMessage{}, result: json.RawMessage{}},
@@ -325,7 +327,7 @@ var routes = []route{
 	{method: http.MethodPost, path: "handover/{table}/done",
 		summary: "Mark a legacy table as taken over", operation: "handover.done",
 		handler: (*API).postHandoverDone, result: modproto.HandoverResponse{}},
-}
+}, teamRoutes, setupRoutes)
 
 type privateListenerKey struct{}
 
@@ -348,8 +350,9 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // guard authenticates the call and checks the route permission, then runs the
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
-	if rt.permission == modproto.PermImagesPortable || rt.permission == modproto.PermStoresCallbacks {
-		return a.guardStores(rt)
+	switch rt.permission {
+	case modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks:
+		return a.guardPrivate(rt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if rt.trustedRead || boundedUpload(rt.permission) {

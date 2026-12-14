@@ -57,6 +57,25 @@ func NewClient(t testing.TB, cfg moduleapi.Config, id plugins.Identity) *modkit.
 	return client
 }
 
+// NewComposeClient serves the private callback API for the trusted Compose module.
+func NewComposeClient(t testing.TB, cfg moduleapi.Config) *modkit.Client {
+	t.Helper()
+	if cfg.Tokens == nil {
+		cfg.Tokens = plugins.NewTokenRegistry(nil)
+	}
+	host := plugins.NewHost(plugins.HostConfig{Tokens: cfg.Tokens, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	t.Cleanup(host.StopAll)
+	env, err := host.AddEmbedded(plugins.Manifest{Name: "compose", Version: "1", ProtocolVersion: 2,
+		Permissions: []string{modproto.PermComposeCallbacks, modproto.PermAgentsRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.StopEmbedded("compose") })
+	api := moduleapi.New(cfg)
+	t.Cleanup(api.StopOperations)
+	return Serve(t, api.PrivateHandler(), env.Token)
+}
+
 // Serve lets a test intercept requests and responses around the core.
 func Serve(t testing.TB, handler http.Handler, token string) *modkit.Client {
 	t.Helper()

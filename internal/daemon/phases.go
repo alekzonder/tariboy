@@ -750,7 +750,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			return callImageBuild(ctx, reg, cctx, selector, "onboarding")
 		},
 	}
-	callbacks := moduleStoreCallbacks{manager: manager, reg: reg, cctx: cctx}
+	callbacks := &moduleCallbacks{manager: manager, reg: reg, cctx: cctx}
 	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
 		manager, operationRunner, artifacts, callbacks, log)
 	srv := api.NewServer(reg, cctx)

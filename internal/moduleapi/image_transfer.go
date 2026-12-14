@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -22,10 +23,15 @@ func badImageTransfer(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid image transfer")
 }
 
-func (a *API) guardStores(rt route) http.HandlerFunc {
+func (a *API) guardPrivate(rt route) http.HandlerFunc {
 	timeout, what, bad := imageTransferTimeout, "image transfer", badImageTransfer
-	if rt.permission == modproto.PermStoresCallbacks {
+	owner := "Stores"
+	switch rt.permission {
+	case modproto.PermStoresCallbacks:
 		timeout, what, bad = operationIOTimeout, "Store callback", badStoreCallback
+	case modproto.PermComposeCallbacks:
+		owner = "Compose"
+		timeout, what, bad = operationIOTimeout, "Compose callback", badComposeCallback
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Even an early refusal can cause net/http to drain a request body.
@@ -41,21 +47,21 @@ func (a *API) guardStores(rt route) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if !id.CanUseStoresAPI(rt.permission) {
-			api.WriteErr(w, http.StatusForbidden, "forbidden", what+" requires trusted Stores")
+		if id.Name != strings.ToLower(owner) || !id.TrustedModule() {
+			api.WriteErr(w, http.StatusForbidden, "forbidden", what+" requires trusted "+owner)
 			return
 		}
-		if !a.storesAvailable(r, id, rt) {
+		if !a.callbackAvailable(r, id, rt) {
 			unavailable(w, what)
 			return
 		}
-		if !validStoresMedia(r, rt) {
+		if !validCallbackMedia(r, rt) {
 			bad(w)
 			return
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		life := &storesContext{ctx, cancel, id.Lifetime(), a.operationsStopped, a.cfg.DaemonDone}
+		life := &callbackContext{ctx, cancel, id.Lifetime(), a.operationsStopped, a.cfg.DaemonDone}
 		// A tool accepted by the gateway drains under its own request and
 		// token lifetime, even when shutdown starts while it is building.
 		if _, tool := rt.request.(modproto.AgentImageBuildRequest); tool && a.cfg.HasActiveTools != nil && a.cfg.HasActiveTools(id) {
@@ -66,7 +72,13 @@ func (a *API) guardStores(rt route) http.HandlerFunc {
 	}
 }
 
-func (a *API) storesAvailable(r *http.Request, id plugins.Identity, rt route) bool {
+func (a *API) callbackAvailable(r *http.Request, id plugins.Identity, rt route) bool {
+	if rt.permission == modproto.PermComposeCallbacks {
+		if strings.HasPrefix(rt.path, "compose/team/") {
+			return a.cfg.TeamCallbacks != nil && !a.stopping(r)
+		}
+		return a.cfg.SetupCallbacks != nil && !a.stopping(r)
+	}
 	if rt.permission == modproto.PermImagesPortable {
 		return a.cfg.ImageArtifacts != nil && !a.stopping(r)
 	}
@@ -76,7 +88,7 @@ func (a *API) storesAvailable(r *http.Request, id plugins.Identity, rt route) bo
 	return a.cfg.StoreCallbacks != nil && !a.stopping(r)
 }
 
-func validStoresMedia(r *http.Request, rt route) bool {
+func validCallbackMedia(r *http.Request, rt route) bool {
 	media := "application/json"
 	if _, binary := rt.request.(imageTransferFrame); binary {
 		media = imageMediaType
@@ -88,13 +100,13 @@ func validStoresMedia(r *http.Request, rt route) bool {
 
 // Wake waits on Done and check the same signals synchronously in Err. A
 // provider can acquire the image lock before the watcher is scheduled.
-type storesContext struct {
+type callbackContext struct {
 	context.Context
 	cancel                     context.CancelFunc
 	token, stopped, daemonDone <-chan struct{}
 }
 
-func (c *storesContext) watch() {
+func (c *callbackContext) watch() {
 	select {
 	case <-c.Done():
 		return
@@ -105,7 +117,7 @@ func (c *storesContext) watch() {
 	c.cancel()
 }
 
-func (c *storesContext) Err() error {
+func (c *callbackContext) Err() error {
 	select {
 	case <-c.token:
 	case <-c.stopped:
