@@ -130,10 +130,11 @@ func TestRunNeverReaddsARemovedStore(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.svc.Run(ctx)
-	if err := f.catalog.Remove(ctx, DefaultStoreName); err != nil {
+	removed, err := f.catalog.Remove(ctx, DefaultStoreName)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := MarkRemoved(f.db, storeproto.Registration{Name: DefaultStoreName}, f.source); err != nil {
+	if err := MarkRemoved(f.db, removed, f.source); err != nil {
 		t.Fatal(err)
 	}
 	f.svc.Run(ctx)

@@ -122,8 +122,8 @@ func TestCatalogPersistsAndRereadsLocalInventory(t *testing.T) {
 		t.Fatalf("live inventory = %#v, %v", detail.Images, err)
 	}
 
-	if err := catalog.Remove(context.Background(), "team"); err != nil {
-		t.Fatal(err)
+	if removed, err := catalog.Remove(context.Background(), "team"); err != nil || removed != got {
+		t.Fatalf("Remove() = %#v, %v, want %#v", removed, err, got)
 	}
 	if _, err := os.Stat(filepath.Join(source, "images", "alpha", "Tariboyfile.yaml")); err != nil {
 		t.Fatalf("Remove deleted local source: %v", err)
@@ -309,8 +309,16 @@ func TestCatalogClonesRefreshesAndSafelyRemovesGitStore(t *testing.T) {
 		t.Fatalf("refresh kept untracked file: %v", err)
 	}
 
-	if err := catalog.Remove(ctx, "team"); err != nil {
-		t.Fatal(err)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if removed, err := catalog.Remove(canceled, "team"); !errors.Is(err, context.Canceled) || removed != (Store{}) {
+		t.Fatalf("canceled Remove = %#v, %v", removed, err)
+	}
+	if _, err := os.Stat(filepath.Join(managed, "README.md")); err != nil {
+		t.Fatalf("canceled Remove damaged clone: %v", err)
+	}
+	if removed, err := catalog.Remove(ctx, "team"); err != nil || removed.Name != "team" || removed.Source != remoteURL || removed.Path != managed {
+		t.Fatalf("Remove() = %#v, %v", removed, err)
 	}
 	if _, err := os.Lstat(managed); !os.IsNotExist(err) {
 		t.Fatalf("managed clone survived Remove: %v", err)
@@ -386,8 +394,8 @@ func TestCatalogRemoveRefusesLinkedManagedParentAndKeepsRegistration(t *testing.
 	if err := os.Symlink(outside, filepath.Join(base, "stores")); err != nil {
 		t.Fatal(err)
 	}
-	if err := catalog.Remove(context.Background(), "team"); err == nil {
-		t.Fatal("Remove followed a linked managed Stores parent")
+	if removed, err := catalog.Remove(context.Background(), "team"); !errors.Is(err, ErrUnsafe) || removed != (Store{}) {
+		t.Fatalf("Remove with linked managed Stores parent = %#v, %v", removed, err)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("Remove deleted outside data: %v", err)
