@@ -914,16 +914,71 @@ Callers release any SQL transaction or writer connection before the socket
 call. The service exchanges typed data and keeps SQL and table identifiers
 on the owning side of the boundary.
 
-## Private Store source stream
+## Private Stores runtime
 
-The installed Store catalog still runs in `tariboyd`. This release ships
-no Stores process. [Store image builds](/architecture#store-image-builds)
-use the catalog in process, and Tasks keeps its existing
+The installed catalog and automatic scheduler still run in `tariboyd`.
+This release ships no Stores process. [Store image builds](/architecture#store-image-builds)
+and [first-run setup](/architecture#first-run-setup) use the catalog in
+process, and Tasks keeps its existing
 [workflow source calls](#store-workflow-sources) to the core.
 
+The module in `internal/modules/stores` runs one catalog under the SDK's
+`module.lock` in `<base-dir>/plugins/stores/workdir/`. On first start in
+an empty workdir it creates `image_stores` in `stores.db`. Restarts reopen the same
+database with registrations, Git refs, automatic build policies, last
+cycle times and per-image results intact. The module manages Git clones in
+`stores/<name>/` and temporary build files in `image-build/` under the
+workdir. Operator-supplied local directories stay in place. The module
+takes an absolute plugins directory for prompt assembly.
+
+The [`data.snapshot` hook](#datasnapshot) writes only `stores.db` into an
+empty directory. It leaves existing files untouched and excludes Git
+clones, local sources and temporary files.
+
+`GET /health` can succeed before the database opens. Until the catalog
+is ready and once shutdown begins, new service calls, source requests
+and snapshots return `503 module_unavailable`.
+
+### Setup services
+
+Only the core can call these two [services](#service-routes) on the module
+socket. Stores declares no operator or agent routes.
+
+- `POST /services/catalog.read` returns `registrations`, an array of
+  `{name, source}` pairs. For `onboarding.status`, `{"setup":false}` skips
+  Git, filesystem scans and the catalog lock, even during a build.
+  `{"setup":true}` waits for the lock and runs `List` with Git lookups.
+  Results stay in name order so setup can select the first match by
+  name or source.
+- `POST /services/catalog.add` requires `name`, `source` and `ref` strings.
+  Use `"ref":""` for the default branch or a local directory. It returns
+  `{name, source, path, ref, commit}`. A lost reply leaves the result
+  unknown. Read the catalog before trying again.
+
+The core owns the default Store removal marker and the starter image build.
+
+### Automatic builds and shutdown
+
+The module requests only `images.latest` and `stores.callbacks`. Every
+minute the scheduler records each due Store's attempt time before
+refreshing it. It compares selected source versions with the core's
+[latest tags](#latest-image-tags) and requests a build only when both
+versions exist and differ. It releases the catalog lock before calling
+[`BuildAutoImage`](#stores-build-and-removal-callbacks) so the core can
+open a [source stream](#private-store-source-stream). The core owns the
+operation and publication. Stores records each result independently.
+After a lost reply the scheduler waits for the next due cycle to check
+versions again.
+
+On shutdown Stores cancels lock waits, open sources and the scheduler.
+It waits for the scheduler and admitted handlers to finish before closing
+`stores.db` and releasing the SDK lock.
+
+## Private Store source stream
+
 The core client in `internal/storesource` can hold a source on the Stores
-module's Unix socket. `SourceRoutes` in `internal/modules/stores` registers
-three private POSTs through `modkit.Module.Routes`. They have no manifest
+module's Unix socket. The module registers three private POSTs through
+`modkit.Module.Routes`. They have no manifest
 entries, gateway services, operator routes or module API permissions.
 Each request uses a fresh HTTP/1 connection, exactly one
 `X-Tariboy-Caller: core` header and one `application/json` object.
@@ -941,8 +996,10 @@ Supply every field exactly once, with no nulls or extra fields.
 2. For either image kind, read `preflight` and check the target name and
    tags before allowing skill installation. The message gives the source
    `name`, the absolute directory `path` to inspect and the working copy's
-   absolute `source_path` for provenance. For `auto`, `commit` is the exported
-   Git commit and `lock_digest` is the [digest of the skills lock files](/images#automatic-refresh-and-build).
+   absolute `source_path` for provenance. For `auto`, `commit` identifies the
+   exported Git commit with 40 or 64 lowercase hexadecimal digits.
+   The [skills lock digest](/images#automatic-refresh-and-build) in
+   `lock_digest` is `sha256:` followed by 64 lowercase hexadecimal digits.
    Both fields are empty strings for `image`. If validation fails, close
    the stream here.
 3. Call `Prepare` once. It sends `POST /sources/confirm` with `{"id":"…"}`.
@@ -951,8 +1008,9 @@ Supply every field exactly once, with no nulls or extra fields.
    standard base64 `data`. Forward the decoded bytes to the operation log
    in order as they arrive, including partial lines. Only `ready` gives
    the absolute `path` to capture. It can differ from the preflight path.
-   A preparation failure ends the stream with an `error` message carrying
-   `status`, `code` and `message`.
+   A preparation failure ends the stream with an `error` event carrying
+   an integer `status` from 400 to 599 and nonblank UTF-8 strings
+   `code` and `message`.
 4. After reading the files and before publication, send
    `POST /sources/check` with the same `{"id":"…"}`. Checks can repeat while
    the source is ready. Both control calls require a complete HTTP 200
