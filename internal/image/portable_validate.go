@@ -20,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentskills"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/portablearchive"
 	"github.com/alekzonder/tariboy/internal/rolefile"
 	"github.com/alekzonder/tariboy/internal/safefs"
@@ -28,7 +29,7 @@ import (
 
 var portablePluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-const MaxPortableImageCompressed = int64(64 << 20)
+const MaxPortableImageCompressed = modproto.MaxImageArtifactBytes
 
 // portableImageLimits bounds the members of a runnable image archive. The
 // allowed member types and modes are portablearchive.MemberRules rows for

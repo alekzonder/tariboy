@@ -86,6 +86,8 @@ const (
 	PermIterationsImages = "iterations.images"
 	// PermImagesLatest allows a trusted module to read published latest tag versions.
 	PermImagesLatest = "images.latest"
+	// PermImagesPortable allows the trusted Stores module to transfer runnable images.
+	PermImagesPortable = "images.portable"
 	// PermModulesCallPrefix must be followed by the exact target module name.
 	PermModulesCallPrefix = "modules.call:"
 	// PermIterationFocus allows setting and taking back the AI lease labels
