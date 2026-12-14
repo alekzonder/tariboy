@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1957,22 +1958,28 @@ func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBu
 	return m.buildImageForAgentLocked(ctx, workdir, req)
 }
 
-func agentImageSourceError(err error) error {
-	return api.UserError{Code: "build_failed", Msg: err.Error()}
-}
-
 func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+	var assemblyDir string
+	sourceError := func(err error) error {
+		msg := err.Error()
+		if assemblyDir != "" {
+			// A missing inherited skill or prompt belongs to the source.
+			// Report its relative path without the private assembly directory.
+			msg = strings.ReplaceAll(msg, assemblyDir, ".")
+		}
+		return api.UserError{Code: "build_failed", Msg: msg}
+	}
 	abs := req.Path
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(workdir, abs)
 	}
 	abs, err := filepath.EvalSymlinks(filepath.Clean(abs))
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+		return modproto.AgentImageBuildResult{}, sourceError(err)
 	}
 	parsed, err := imagefile.ParseV2(abs)
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+		return modproto.AgentImageBuildResult{}, sourceError(err)
 	}
 	// An empty tag publishes the declared image_version and latest, exactly as
 	// the operator CLI does.
@@ -1982,7 +1989,7 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	}
 	refs, _, err := image.BuildRefs(req.Name, requested, parsed.ImageVersion)
 	if err != nil {
-		return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+		return modproto.AgentImageBuildResult{}, sourceError(err)
 	}
 	imgStore := m.cfg.ImgStore
 	baseDir := filepath.Dir(imgStore.Dir)
@@ -1991,11 +1998,18 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	if len(parsed.Extends) > 0 {
 		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
 		if err != nil {
-			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+			if _, ok := errors.AsType[*imagefile.StagingError](err); ok {
+				return modproto.AgentImageBuildResult{}, err
+			}
+			return modproto.AgentImageBuildResult{}, sourceError(err)
 		}
 		defer cleanup()
+		assemblyDir = assembled
 		if parsed, err = imagefile.ParseV2(assembled); err != nil {
-			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+			if _, ok := errors.AsType[*os.PathError](err); ok {
+				return modproto.AgentImageBuildResult{}, err
+			}
+			return modproto.AgentImageBuildResult{}, sourceError(err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -2008,7 +2022,7 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 		var source *image.BuildSourceError
 		var conflict *image.VersionConflictError
 		if errors.As(err, &source) || errors.As(err, &conflict) {
-			return modproto.AgentImageBuildResult{}, agentImageSourceError(err)
+			return modproto.AgentImageBuildResult{}, sourceError(err)
 		}
 		return modproto.AgentImageBuildResult{}, err
 	}

@@ -170,6 +170,42 @@ func TestStoreCallbackAgentImageBuildKeepsPublicationErrorsPrivate(t *testing.T)
 	}
 }
 
+func TestStoreCallbackAgentImageBuildInheritance(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, parent     string
+		status           int
+		code, diagnostic string
+	}{
+		{"staging", "", 500, "internal", "internal error"},
+		{"malformed", "image_version: invalid\n", 400, "build_failed", "image_version"},
+		{"missing skill", "skills: [{dir: ./missing}]\n", 400, "build_failed", "./missing"},
+		{"missing prompt", "prompts: [{file: ./missing.md}]\n", 400, "build_failed", "./missing.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, mg, client := storeCallbackClient(t, false)
+			ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Plugins: []string{"image-creator"}}
+			if err := agent.NewStore(mg.cctx.Store).Create(ag); err != nil {
+				t.Fatal(err)
+			}
+			src := t.TempDir()
+			child := filepath.Join(src, "child")
+			callbackImageSource(t, child, "extends: [../parent]\n")
+			callbackImageSource(t, filepath.Join(src, "parent"), tc.parent)
+			if tc.name == "staging" {
+				if err := os.WriteFile(filepath.Join(mg.cctx.BaseDir, "image-build"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := client.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: "inherited", Path: child})
+			checkStoreCallbackError(t, err, tc.status, tc.code, tc.diagnostic)
+			if strings.Contains(err.Error(), mg.cctx.BaseDir) || strings.Contains(err.Error(), "extends-") {
+				t.Fatalf("exposed staging path: %v", err)
+			}
+		})
+	}
+}
+
 func registerAutoSource(t *testing.T, mg *managerParts) {
 	t.Helper()
 	dir := t.TempDir()

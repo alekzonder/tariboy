@@ -162,20 +162,26 @@ func TestStoreCallbackBuildResult(t *testing.T) {
 	single := strings.Replace(agentBuilt, `,"latest"`, "", 1)
 	for _, tc := range []struct {
 		name, tag, body string
-		valid           bool
+		wantTags        []string
 	}{
-		{"missing layers", "", strings.Replace(agentBuilt, `,"layers":0`, "", 1), false},
-		{"wrong name", "", strings.Replace(agentBuilt, "demo", "other", 1), false},
-		{"wrong single tag", "stable", single, false},
-		{"extra tag", "1.0.0", agentBuilt, false},
-		{"matching single tag", "1.0.0", single, true},
+		{"missing layers", "", strings.Replace(agentBuilt, `,"layers":0`, "", 1), nil},
+		{"wrong name", "", strings.Replace(agentBuilt, "demo", "other", 1), nil},
+		{"wrong single tag", "stable", single, nil},
+		{"extra tag", "1.0.0", agentBuilt, nil},
+		{"matching single tag", "1.0.0", single, []string{"1.0.0"}},
+		{"unversioned default", "", strings.ReplaceAll(single, "1.0.0", "latest"), []string{"latest"}},
+		{"versioned default", "", agentBuilt, []string{"1.0.0", "latest"}},
+		{"missing latest", "", single, nil},
+		{"wrong second tag", "", strings.Replace(agentBuilt, "latest", "stable", 1), nil},
+		{"duplicate latest", "", strings.ReplaceAll(agentBuilt, "1.0.0", "latest"), nil},
+		{"extra default tag", "", strings.Replace(agentBuilt, `"latest"`, `"latest","stable"`, 1), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := readClient(t, "images/agent-build", callbackReply(200, tc.body))
 			req := modproto.AgentImageBuildRequest{Agent: "alice", Name: "demo", Tag: tc.tag, Path: "./src"}
 			got, err := c.BuildAgentImage(t.Context(), req)
-			if tc.valid {
-				want := modproto.AgentImageBuildResult{Name: req.Name, Tag: req.Tag, Tags: []string{req.Tag}, Digest: "abc"}
+			if tc.wantTags != nil {
+				want := modproto.AgentImageBuildResult{Name: req.Name, Tag: tc.wantTags[0], Tags: tc.wantTags, Digest: "abc"}
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("got %+v, %v, want %+v", got, err, want)
 				}
