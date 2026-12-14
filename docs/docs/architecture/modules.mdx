@@ -85,7 +85,8 @@ from the repository to `internal/modproto`, `internal/modkit`,
 `internal/version` and other packages under `internal/modules/`. The guard
 keeps the implementations under `internal/modules/tasks` and
 `internal/modules/stores` private to their respective modules. Among modules
-and the SDK, only Stores can import the catalog in `internal/stores`.
+and the SDK, only Stores can import the catalog in `internal/stores`
+and the archive service in `internal/imageportable`.
 The task service in `internal/modules/tasks/tasks`
 uses the SDK's time, SQLite and cleanup helpers.
 
@@ -916,8 +917,10 @@ on the owning side of the boundary.
 
 ## Private Stores runtime
 
-The installed catalog and automatic scheduler still run in `tariboyd`.
-This release ships no Stores process. [Store image builds](/architecture#store-image-builds)
+**Installed systems still use `tariboyd`** for the Store catalog, automatic
+scheduler, seven Store commands, image archives and agent build tool.
+This release ships no Stores process. Tests exercise the module handlers
+through a separate gateway. [Store image builds](/architecture#store-image-builds)
 and [first-run setup](/architecture#first-run-setup) use the catalog in
 process, and Tasks keeps its existing
 [workflow source calls](#store-workflow-sources) to the core.
@@ -935,14 +938,76 @@ The [`data.snapshot` hook](#datasnapshot) writes only `stores.db` into an
 empty directory. It leaves existing files untouched and excludes Git
 clones, local sources and temporary files.
 
+The manifest requests only `images.latest` for [tag reads](#latest-image-tags),
+`stores.callbacks` for [builds and removal](#stores-build-and-removal-callbacks)
+and `images.portable` for [runnable image transfers](#runnable-image-transfers).
+
 `GET /health` can succeed before the database opens. Until the catalog
-is ready and once shutdown begins, new service calls, source requests
-and snapshots return `503 module_unavailable`.
+is ready and once shutdown begins, new commands, archive and agent
+requests, service calls, source requests and snapshots return
+`503 module_unavailable`.
+
+### Store commands
+
+The module declares the same `store` group and result schemas as the
+[installed commands](/images#stores-on-a-server).
+
+| Operator command | HTTP route | Result |
+| --- | --- | --- |
+| `store.add` | `POST /api/stores` | `StoreView` |
+| `store.list` | `GET /api/stores` | `[]StoreView` |
+| `store.show` | `GET /api/stores/{name}` | `StoreDetail` |
+| `store.refresh` | `POST /api/stores/{name}/refresh` | `StoreDetail` |
+| `store.auto` | `POST /api/stores/{name}/auto` | `StoreDetail` |
+| `store.ref` | `POST /api/stores/{name}/ref` | `StoreDetail` |
+| `store.remove` | `DELETE /api/stores/{name}` | `StoreRemoveResult` |
+
+`StoreView` contains `name`, `source`, `path`, `ref` and `commit`.
+`StoreDetail` adds `images`, `workflows` and an `auto` object with
+`interval_minutes`, `images` and `results`. Empty collections encode as
+`[]`. Each image reports its source `version` alongside the published
+`built_version`, `latest_status` and `update_needed`. Source diagnostics
+appear in `error` and tag read failures in `latest_error`.
+
+Repeated `--image` flags on `store.auto` supply a list. The required
+`ref` argument of `store.ref` accepts `""` to follow the default branch.
+
+After deleting a registration, Stores releases the catalog lock and calls
+`StoreRemoved` once with the deleted row's name and source. A confirmed
+removal returns `{"removed":true}`. A callback failure reaches the operator
+even though the deletion has committed. Stores never repeats the deletion
+or callback after a lost reply.
+
+### Image archives and agent builds
+
+The module owns the portable archive wrapper and stages previews in
+`image-imports/` under its workdir. Three [raw routes](#raw-routes-and-agent-routes)
+use ordinary HTTP bodies.
+
+- `GET /api/images/{ref}/export` returns the `application/gzip` attachment
+  `tariboy-image.tar.gz`.
+- `POST /api/image-imports` requires a known `Content-Length` up to 64 MiB
+  and returns `import_id`, `ref` and `digest` after validation.
+- `POST /api/image-imports/{id}/apply` keeps the exported ref for an empty
+  body or accepts a new target such as `{"ref":"copy:stable"}`. A successful
+  apply consumes the preview, including when it reuses an existing image.
+
+The core owns published artifacts and image name locks. It checks the
+runnable image and installed plugins at preview and again under the
+target name lock at apply. Stores never retries an unconfirmed install.
+
+`POST /tools/image/build` requires the `image-creator` capability. Stores
+takes the agent name from the [gateway](#identity-headers), checks that
+the request supplies `name` and `path`, and passes them and the optional
+`tag` to `BuildAgentImage`. The core rechecks the agent's capability,
+resolves relative paths from the agent's workdir and publishes the image.
+The tool returns the build result synchronously. The build leaves no
+entry in the operator's operation history.
 
 ### Setup services
 
 Only the core can call these two [services](#service-routes) on the module
-socket. Stores declares no operator or agent routes.
+socket.
 
 - `POST /services/catalog.read` returns `registrations`, an array of
   `{name, source}` pairs. For `onboarding.status`, `{"setup":false}` skips
@@ -959,8 +1024,7 @@ The core owns the default Store removal marker and the starter image build.
 
 ### Automatic builds and shutdown
 
-The module requests only `images.latest` and `stores.callbacks`. Every
-minute the scheduler records each due Store's attempt time before
+Every minute the scheduler records each due Store's attempt time before
 refreshing it. It compares selected source versions with the core's
 [latest tags](#latest-image-tags) and requests a build only when both
 versions exist and differ. It releases the catalog lock before calling
