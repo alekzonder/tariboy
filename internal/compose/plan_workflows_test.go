@@ -38,8 +38,8 @@ func TestUpBuildsVersion2WorkflowsFromAStoreAndAPath(t *testing.T) {
 	fc := teamCaller(nil, map[string]string{"development": "1.2.0"})
 	var out strings.Builder
 	f := workflowsFile(map[string]WorkflowSpec{
-		"development": {SourceSpec{Store: "team", Version: "1.2.0"}},
-		"review":      {SourceSpec{Path: "./review"}},
+		"development": {SourceSpec: SourceSpec{Store: "team", Version: "1.2.0"}},
+		"review":      {SourceSpec: SourceSpec{Path: "./review"}},
 	})
 	if err := NewRunner(fc, dir, &out).Up(f); err != nil {
 		t.Fatalf("up: %v\n%s", err, out.String())
@@ -82,8 +82,8 @@ func TestUpFailsAWorkflowVersionConflictWithoutABuild(t *testing.T) {
 	fc := teamCaller(nil, map[string]string{"development": "1.3.0"})
 	var out strings.Builder
 	f := workflowsFile(map[string]WorkflowSpec{
-		"development": {SourceSpec{Store: "team", Version: "1.2.0"}},
-		"review":      {SourceSpec{Path: "./review", Version: "0.1.0"}},
+		"development": {SourceSpec: SourceSpec{Store: "team", Version: "1.2.0"}},
+		"review":      {SourceSpec: SourceSpec{Path: "./review", Version: "0.1.0"}},
 	})
 	if err := NewRunner(fc, dir, &out).Up(f); err == nil {
 		t.Fatal("up succeeded")
@@ -108,8 +108,8 @@ func TestUpFailsAWorkflowWhoseNameDiffersFromItsEntry(t *testing.T) {
 	fc := teamCaller(nil, map[string]string{"dev-flow": "1.0.0"})
 	var out strings.Builder
 	f := workflowsFile(map[string]WorkflowSpec{
-		"development": {SourceSpec{Store: "team", Source: "dev-flow"}},
-		"review":      {SourceSpec{Path: "./review"}},
+		"development": {SourceSpec: SourceSpec{Store: "team", Source: "dev-flow"}},
+		"review":      {SourceSpec: SourceSpec{Path: "./review"}},
 	})
 	if err := NewRunner(fc, dir, &out).Up(f); err == nil {
 		t.Fatal("up succeeded")
@@ -134,7 +134,7 @@ func TestUpFailsAWorkflowWhoseVersionTagTheSourceDoesNotGive(t *testing.T) {
 	writeWorkflowSource(t, filepath.Join(dir, "review"), "review", "0.4.0")
 	fc := teamCaller(nil, nil)
 	var out strings.Builder
-	f := workflowsFile(map[string]WorkflowSpec{"review": {SourceSpec{Path: "./review", Tag: "0.3.0"}}})
+	f := workflowsFile(map[string]WorkflowSpec{"review": {SourceSpec: SourceSpec{Path: "./review", Tag: "0.3.0"}}})
 	if err := NewRunner(fc, dir, &out).Up(f); err == nil {
 		t.Fatal("up succeeded")
 	}
@@ -176,7 +176,7 @@ func TestUpBindsAVersion2QueueByTagOrPinnedDigest(t *testing.T) {
 	} {
 		fc := teamCaller(nil, map[string]string{"development": "1.2.0"})
 		var out strings.Builder
-		f := queueWorkflowFile(tc.workflow, WorkflowSpec{SourceSpec{Store: "team", Tag: tc.tag}})
+		f := queueWorkflowFile(tc.workflow, WorkflowSpec{SourceSpec: SourceSpec{Store: "team", Tag: tc.tag}})
 		upNoBuild(t, NewRunner(fc, "", &out), f)
 		got := fc.bound["DEV"]
 		if got.Digest != "wf-development-1.2.0" || got.Tag != tc.wantTag {
@@ -196,7 +196,7 @@ func TestStatusResolvesAVersion2QueueThroughTheEntryTag(t *testing.T) {
 	fc.queues["DEV"] = taskproto.Queue{Prefix: "DEV", Name: "Development", Revision: 1}
 	fc.bound["DEV"] = taskproto.QueueWorkflow{Queue: "DEV", Name: "development", Version: "1.2.0", Digest: "wf-development-1.2.0", Tag: "1.2.0"}
 	var out strings.Builder
-	f := queueWorkflowFile("development", WorkflowSpec{SourceSpec{Store: "team", Tag: "1.2.0"}})
+	f := queueWorkflowFile("development", WorkflowSpec{SourceSpec: SourceSpec{Store: "team", Tag: "1.2.0"}})
 	if err := NewRunner(fc, "", &out).Status(f); err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestUpSkipsTheBindingOfAFailedVersion2Workflow(t *testing.T) {
 	fc := teamCaller(nil, map[string]string{"development": "1.2.0"})
 	fc.buildErr["team/development"] = errors.New("invalid workflow")
 	var out strings.Builder
-	f := queueWorkflowFile("development", WorkflowSpec{SourceSpec{Store: "team"}})
+	f := queueWorkflowFile("development", WorkflowSpec{SourceSpec: SourceSpec{Store: "team"}})
 	r := NewRunner(fc, "", &out)
 	r.skipBuild = true
 	if err := r.Up(f); err == nil {
