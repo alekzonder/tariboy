@@ -89,7 +89,6 @@ var catalogMu = make(catalogLock, 1)
 
 type catalogLock chan struct{}
 
-func (m catalogLock) Lock()   { m <- struct{}{} }
 func (m catalogLock) Unlock() { <-m }
 
 // LockContext limits only the wait for the lock. A zero wait has no timeout.
@@ -130,7 +129,9 @@ func New(db *sql.DB, baseDir string, reader LatestReader) *Catalog {
 // Add registers a Store. A non-empty ref checks a Git Store's managed clone out
 // at that branch, tag or commit; a local Store takes no ref.
 func (c *Catalog) Add(ctx context.Context, name, source, ref string) (Store, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Store{}, err
+	}
 	defer catalogMu.Unlock()
 	if err := validName(name); err != nil {
 		return Store{}, err
@@ -175,7 +176,9 @@ func (c *Catalog) Add(ctx context.Context, name, source, ref string) (Store, err
 }
 
 func (c *Catalog) List(ctx context.Context) ([]Store, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return nil, err
+	}
 	defer catalogMu.Unlock()
 	if c.DB == nil {
 		return nil, errDatabaseUnavailable
@@ -203,13 +206,17 @@ func (c *Catalog) List(ctx context.Context) ([]Store, error) {
 }
 
 func (c *Catalog) Detail(ctx context.Context, name string) (Detail, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Detail{}, err
+	}
 	defer catalogMu.Unlock()
 	return c.detail(ctx, name)
 }
 
 func (c *Catalog) Refresh(ctx context.Context, name string) (Detail, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Detail{}, err
+	}
 	defer catalogMu.Unlock()
 	store, err := c.get(name)
 	if err != nil {
@@ -239,7 +246,9 @@ func (c *Catalog) Refresh(ctx context.Context, name string) (Detail, error) {
 // branch) and stores ref for later refreshes. A failure before the checkout
 // leaves the tree and the stored ref unchanged.
 func (c *Catalog) SetRef(ctx context.Context, name, ref string) (Detail, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Detail{}, err
+	}
 	defer catalogMu.Unlock()
 	if err := validRef(ref); err != nil {
 		return Detail{}, err
@@ -335,7 +344,9 @@ func withCommit(ctx context.Context, s Store) Store {
 
 // Remove returns the deleted registration without probing the checkout for a commit.
 func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Store{}, err
+	}
 	defer catalogMu.Unlock()
 	store, err := c.getContext(ctx, name)
 	if err != nil {
