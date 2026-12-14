@@ -67,6 +67,7 @@ for _ in $(seq 1 100); do
 done
 [ -S "$SOCK" ] || { echo "FAIL: socket never appeared"; exit 1; }
 wait_for_tasks "$BIN/tariboy" "$SOCK"
+wait_for_stores "$BIN/tariboy" "$SOCK"
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 
@@ -110,7 +111,8 @@ sa image build --name demo --tag latest --path "$TEST_IMAGE_SOURCE" | matches "d
   || { echo "FAIL: demo image build"; exit 1; }
 
 echo "--- run agent with the stub harness"
-sa agent run basic-example:latest --name smoke --harness stub --interactive false | matches "name: smoke" \
+sa agent run basic-example:latest --name smoke --harness stub --interactive false \
+  --env "STUB_IMAGE_BUILD=authored:stable|$TEST_IMAGE_SOURCE,STUB_IMAGE_BUILD_OUT=$RUNTIME/agent-build.json" | matches "name: smoke" \
   || { echo "FAIL: agent run"; exit 1; }
 
 echo "--- agent ps shows the agent"
@@ -126,6 +128,16 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 [ "$DONE" = 1 ] || { echo "FAIL: iteration never reached done"; sa --json iteration ls smoke; exit 1; }
+
+echo "--- the agent image-creator tool published its image through Stores"
+python3 -I - "$RUNTIME/agent-build.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    result = json.load(f)["result"]
+if result["name"] != "authored" or result["tags"] != ["stable"] or not result["digest"]:
+    sys.exit("FAIL: unexpected agent image build result")
+PYTHON
+sa image ls | matches "authored" || { echo "FAIL: missing agent-built image"; exit 1; }
 
 echo "--- iteration ls / inspect"
 ITER_ID="$(sa --json iteration ls smoke | grep -o 'smoke-[0-9]*-[0-9]*' | head -n1)"

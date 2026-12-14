@@ -118,6 +118,7 @@ start_daemon() {
     "$BIN/tariboyd" --base-dir "$base" --http-addr "" --log-level warn >>"$log" 2>&1 &
   printf -v "$pid_var" '%s' "$!"
   wait_for_tasks "$BIN/tariboy" "$sock"
+  wait_for_stores "$BIN/tariboy" "$sock"
 }
 
 # capture CMD... runs a command that may fail, keeps OUT, ERR and CODE, and
@@ -218,7 +219,7 @@ make_store_image() {
   printf 'image_version: %s\n' "$2" >>"$1/Tariboyfile.yaml"
 }
 
-[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] || fail "build the binaries first: make build"
+[ -x "$BIN/tariboyd" ] && [ -x "$BIN/tariboy" ] && [ -x "$BIN/tariboy-tasks" ] && [ -x "$BIN/tariboy-module-tasks" ] && [ -x "$BIN/tariboy-module-stores" ] || fail "build the binaries first: make build"
 
 step "prepare the Stores and the project, start an isolated daemon (base=$BASE, no HTTP listener)"
 mkdir -p "$PROJECT"

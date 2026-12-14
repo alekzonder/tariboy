@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-// Check the inputs too. A temporary Tasks table, a data read or a foreign key
+// Check the inputs too. A temporary module table, a data read or a foreign key
 // that is removed by a later migration would not show up in the final schema.
-func TestCoreWithoutTasksSchema(t *testing.T) {
+func TestCoreWithoutTasksOrStoresSchema(t *testing.T) {
 	t.Parallel()
 	entries, err := migrationsFS.ReadDir("migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const table = `(tasks|tasks?_\w+|installation|goal_owners|goal_owner_epoch|pool_member_identities|trigger_delivery)\b`
+	const table = `(image_stores|tasks|tasks?_\w+|installation|goal_owners|goal_owner_epoch|pool_member_identities|trigger_delivery)\b`
 	private := regexp.MustCompile(`(?i)\b(table|references|from|join|into|update|on|to)\s+(if (not )?exists\s+)?(main\.)?["'\x60\[]?` + table)
 	comments := regexp.MustCompile(`--[^\n]*`)
 	names := make([]string, len(entries))
@@ -26,7 +26,7 @@ func TestCoreWithoutTasksSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		if match := private.Find(comments.ReplaceAll(sql, nil)); match != nil {
-			t.Errorf("%s uses Tasks SQL: %s", entry.Name(), match)
+			t.Errorf("%s uses private module SQL: %s", entry.Name(), match)
 		}
 	}
 	path := filepath.Join(t.TempDir(), "core.db")
@@ -55,13 +55,13 @@ func verifyCoreSchema(t *testing.T, s *Store, names []string, attempt int) {
 	var addresses, cursors int
 	err := s.Reader().QueryRow(`SELECT
 		(SELECT coalesce(group_concat(name), '') FROM sqlite_schema WHERE
-			tbl_name GLOB 'task_*' OR tbl_name IN ('tasks','installation','goal_owners','goal_owner_epoch','pool_member_identities','trigger_delivery')),
+			tbl_name GLOB 'task_*' OR tbl_name IN ('image_stores','tasks','installation','goal_owners','goal_owner_epoch','pool_member_identities','trigger_delivery')),
 		(SELECT count(*) FROM mail_addresses WHERE address LIKE 'queue:%' OR module='tasks'),
 		(SELECT count(*) FROM mail_address_cursors WHERE module='tasks')`).Scan(&tables, &addresses, &cursors)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tables != "" || addresses != 0 || cursors != 0 {
-		t.Errorf("open %d: core contains Tasks objects %q, %d addresses and %d cursors", attempt, tables, addresses, cursors)
+		t.Errorf("open %d: core contains private module objects %q, %d addresses and %d cursors", attempt, tables, addresses, cursors)
 	}
 }

@@ -18,6 +18,7 @@ const commands = [
   "./cmd/tariboy-tasks",
   "./cmd/tariboy-module-tasks",
   "./cmd/tariboy-module-assessments",
+  "./cmd/tariboy-module-stores",
 ];
 const build = spawnSync("go", ["build", "-trimpath", "-o", testRoot, ...commands], {
   cwd: repoDir,
@@ -116,7 +117,11 @@ while (!deadline.aborted) {
       await daemonExit;
       throw new Error(`refusing daemon at ${baseURL}: it does not own the isolated test state`);
     }
-    if ((await read("/api/tasks?limit=1", deadline))?.ok) break;
+    if (
+      (await read("/api/tasks?limit=1", deadline))?.ok &&
+      (await read("/api/stores", deadline))?.ok
+    )
+      break;
   }
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
@@ -124,7 +129,7 @@ while (!deadline.aborted) {
 if (deadline.aborted) {
   shutdown();
   await daemonExit;
-  throw new Error(`isolated Tasks E2E daemon did not serve Tasks at ${baseURL}`);
+  throw new Error(`isolated Tasks E2E daemon did not serve Tasks and Stores at ${baseURL}`);
 }
 console.log(`isolated Tasks E2E daemon ready at ${baseURL}`);
 await daemonExit;

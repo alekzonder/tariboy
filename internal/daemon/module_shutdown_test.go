@@ -99,21 +99,29 @@ func TestStopAPIServersEndsModuleLongPoll(t *testing.T) {
 	}
 }
 
-func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (paths.Paths, *modkit.Client, string, func() error) {
+func linkTasksBinaries(t *testing.T, src, dst string) {
+	t.Helper()
+	for _, name := range []string{"tariboy-module-tasks", "tariboy-tasks"} {
+		if err := os.Link(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func startOperationDaemon(t *testing.T, ctx context.Context, opts Options, withStores bool) (paths.Paths, *modkit.Client, string, func() error) {
 	t.Helper()
 	p := paths.Paths{Base: testutil.ShortDir(t), Runtime: testutil.ShortDir(t)}
 	storetest.Seed(t, p.DB())
 	manifest := strings.Replace(fakeModuleManifest, `"capabilities":`, `"permissions": ["operations.write","stores.workflows.read"], "capabilities":`, 1)
 	mod, exeDir := writeBundledFakeModule(t, manifest)
+	if withStores {
+		installStoresBinary(t, exeDir)
+	}
 	withTasks := opts.exeDir != ""
 	var restorePath func()
 	if withTasks {
 		restorePath = isolateTasksDaemon(t, p.Base, p.Runtime)
-		for _, bin := range []string{"tariboy-module-tasks", "tariboy-tasks"} {
-			if err := os.Link(filepath.Join(opts.exeDir, bin), filepath.Join(exeDir, bin)); err != nil {
-				t.Fatal(err)
-			}
-		}
+		linkTasksBinaries(t, opts.exeDir, exeDir)
 	}
 	opts.BaseDir, opts.runtimeDir, opts.exeDir = p.Base, p.Runtime, exeDir
 	opts.Listen, opts.LogLevel = "unix", "error"
@@ -131,6 +139,9 @@ func startOperationDaemon(t *testing.T, ctx context.Context, opts Options) (path
 	})
 	t.Cleanup(func() { wait() })
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
+	if withStores {
+		waitAnswer(t, p.Socket(), "GET", "/api/stores", 200, "[]")
+	}
 	if withTasks {
 		waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 200, "TASK")
 	}
@@ -165,7 +176,7 @@ func finishModuleBuild(t *testing.T, lease *modkit.OperationLease) modproto.Oper
 
 func TestModuleOperationDaemon(t *testing.T) {
 	t.Parallel()
-	p, client, _, _ := startOperationDaemon(t, t.Context(), Options{})
+	p, client, _, _ := startOperationDaemon(t, t.Context(), Options{}, false)
 	lease := openModuleBuild(t, client)
 	started := lease.Started.Operation
 	path := fmt.Sprintf("/api/operations/%d", started.ID)
@@ -213,7 +224,7 @@ func TestModuleOperationShutdown(t *testing.T) {
 				wantErr = errors.New("web listener broke")
 				opts = failWebListener(t, ctx, fail, wantErr)
 			}
-			p, client, _, wait := startOperationDaemon(t, ctx, opts)
+			p, client, _, wait := startOperationDaemon(t, ctx, opts, false)
 			finished := finishModuleBuild(t, openModuleBuild(t, client))
 			lease := openModuleBuild(t, client)
 			if wantErr != nil {
@@ -267,13 +278,13 @@ func failWebListener(t *testing.T, ctx context.Context, fail <-chan struct{}, wa
 	return opts
 }
 
-// Sequential because an open source holds the process-wide Store lock.
 func TestModuleWorkflowSource(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	fail := make(chan struct{})
 	wantErr := errors.New("web listener broke")
-	p, _, token, wait := startOperationDaemon(t, ctx, failWebListener(t, ctx, fail, wantErr))
+	p, _, token, wait := startOperationDaemon(t, ctx, failWebListener(t, ctx, fail, wantErr), true)
 	root := t.TempDir()
 	dir := filepath.Join(root, "workflows", "demo")
 	if err := os.MkdirAll(dir, 0700); err != nil {

@@ -9,9 +9,18 @@ import (
 )
 
 // BuildTasksBinaries builds a matching Tasks module and client into dir.
+func BuildTasksBinaries(cwd, dir string) error {
+	return buildModuleBinaries(cwd, dir, "tariboy-module-tasks", "tariboy-tasks")
+}
+
+// BuildStoresBinary builds the Stores sibling for a full installation.
+func BuildStoresBinary(cwd, dir string) error {
+	return buildModuleBinaries(cwd, dir, "tariboy-module-stores")
+}
+
 // cwd is a directory inside the module, captured before tests change it.
 // Propagate the race detector to the child when the test uses it.
-func BuildTasksBinaries(cwd, dir string) error {
+func buildModuleBinaries(cwd, dir string, names ...string) error {
 	args := []string{"build", "-o", dir + string(filepath.Separator)}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -20,13 +29,14 @@ func BuildTasksBinaries(cwd, dir string) error {
 			}
 		}
 	}
-	cmd := exec.Command("go", append(args,
-		"github.com/alekzonder/tariboy/cmd/tariboy-module-tasks",
-		"github.com/alekzonder/tariboy/cmd/tariboy-tasks")...)
+	for _, name := range names {
+		args = append(args, "github.com/alekzonder/tariboy/cmd/"+name)
+	}
+	cmd := exec.Command("go", args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "HOME="+RealHome())
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build Tasks binaries: %w\n%s", err, out)
+		return fmt.Errorf("build %v: %w\n%s", names, err, out)
 	}
 	return nil
 }

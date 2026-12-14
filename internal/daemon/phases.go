@@ -42,7 +42,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/retention"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
@@ -358,6 +358,22 @@ func prepareAssessments(ctx context.Context, proc *process, host *plugins.Host, 
 	return host.PrepareAssessments(ctx, proc.sibling(m), coreSocket)
 }
 
+func prepareStores(ctx context.Context, proc *process, host *plugins.Host, coreSocket string, setup *onboarding.Service) error {
+	m, err := plugins.StoresManifest(version.Version)
+	if err != nil {
+		return err
+	}
+	expected, err := host.PrepareStores(ctx, proc.sibling(m), coreSocket)
+	if err != nil {
+		return err
+	}
+	if expected {
+		// Only the background worker waits. Ready does not depend on Stores.
+		setup.CatalogStartupWait = 10 * time.Second
+	}
+	return nil
+}
+
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
 type proxyParts struct {
 	proxy    *aiproxy.Proxy
@@ -563,7 +579,6 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 type managerParts struct {
 	manager   *loop.Manager
 	schedules *schedule.Store
-	catalog   *stores.Catalog
 	maint     *maintenance.Service
 	reg       *registry.Registry
 	cctx      *registry.Ctx
@@ -667,7 +682,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 		},
 	})
-	catalog := stores.New(st.DB, p.Base, tk.images)
 	artifacts := &imageartifact.Service{
 		Images:          tk.images,
 		Provenance:      imageprovenance.Store{DB: st.DB},
@@ -725,9 +739,10 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		// The prompt preview asks the module of the hook for a dry run.
 		PrepareIteration: pl.host.PrepareIteration,
 		Operations:       operationRunner,
+		StoreSources:     storesource.New(pl.host),
 	}
 	cctx.Onboarding = &onboarding.Service{
-		DB: st, Catalog: catalog, Images: tk.images,
+		DB: st, Catalog: moduleSetupCatalog{gateway: pl.modules.gateway}, Images: tk.images,
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
 		// The starter image is built by the operator build path, so it shows in
 		// Settings → Operations like `tariboy image build tariboy/basic`.
@@ -741,7 +756,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	srv := api.NewServer(reg, cctx)
 	serverRoutes.set(srv)
 	return &managerParts{
-		manager: manager, schedules: schedStore, catalog: catalog,
+		manager: manager, schedules: schedStore,
 		maint: maint, reg: reg, cctx: cctx, srv: srv,
 	}
 }
@@ -823,10 +838,10 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	if _, err := os.Stat(telegram); err == nil {
 		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
 	}
-	// Only the pinned declarations may supply Tasks and Assessments.
+	// Only the pinned declarations may supply Tasks, Assessments and Stores.
 	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
-		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments") {
-		if src.Manifest.Name != "tasks" && src.Manifest.Name != "assessments" {
+		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments", plugins.BundledModulePrefix+"stores") {
+		if src.Manifest.Name != "tasks" && src.Manifest.Name != "assessments" && src.Manifest.Name != "stores" {
 			sources = append(sources, src)
 		}
 	}
@@ -906,15 +921,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, p
 		}
 	})
 	wg.Go(func() { mg.maint.Loop(gctx, time.After) })
-	// Store automatic builds refresh due Stores and rebuild their selected
-	// outdated images through the same registry command the API and CLI use, so
-	// an automatic build is identical to an operator build (image_version plus
-	// latest).
-	wg.Go(func() {
-		mg.catalog.RunAuto(gctx, func(ctx context.Context, selector string) error {
-			return callImageBuild(ctx, mg.reg, mg.cctx, selector, "auto")
-		}, log)
-	})
 	// The first-run routine registers the default Store and builds basic in
 	// the background, so a slow network never delays readiness.
 	wg.Go(func() { mg.cctx.Onboarding.Start(gctx) })

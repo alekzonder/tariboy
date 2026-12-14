@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 
-# The daemon socket can answer before the Tasks child accepts requests.
+# The daemon socket can answer before a module accepts requests.
 # Bound each CLI call as well as the whole wait, including on macOS.
 wait_for_tasks() {
-  python3 -I - "$1" "$2" <<'PY'
+  wait_for_module_read "$1" "$2" Tasks tasks list --limit 1 --json
+}
+
+wait_for_stores() {
+  wait_for_module_read "$1" "$2" Stores store list --json
+}
+
+wait_for_module_read() {
+  python3 -I - "$@" <<'PY'
 import subprocess, sys, time
 
-cli, socket = sys.argv[1:]
-command = [cli, "--socket", socket, "tasks", "list", "--limit", "1", "--json"]
+cli, socket, module, *args = sys.argv[1:]
+command = [cli, "--socket", socket, *args]
 deadline = time.monotonic() + 20
-error = "Tasks read timed out"
+error = f"{module} read timed out"
 while time.monotonic() < deadline:
     try:
         result = subprocess.run(command, timeout=min(2, deadline - time.monotonic()),
@@ -18,8 +26,8 @@ while time.monotonic() < deadline:
             sys.exit(0)
         error = result.stderr.decode(errors="replace").strip()
     except subprocess.TimeoutExpired:
-        error = "Tasks read timed out"
+        error = f"{module} read timed out"
     time.sleep(0.1)
-sys.exit(f"Tasks did not become ready on {socket}: {error}")
+sys.exit(f"{module} did not become ready on {socket}: {error}")
 PY
 }

@@ -75,9 +75,19 @@ func registerWorkflowStore(t *testing.T, sock string) {
 	workflowRequest(t, sock, "POST", "/api/stores", fmt.Sprintf(`{"name":"team","source":%q}`, filepath.Dir(filepath.Dir(dir))))
 }
 
-func workflowDaemon(t *testing.T) *moduleDaemon {
+func workflowDaemon(t *testing.T, withStores bool) *moduleDaemon {
 	t.Helper()
-	d := startTasksDaemon(t, newModuleBase(t), Options{runtimeDir: testutil.ShortDir(t)})
+	bins := tasksModuleBinaries(t)
+	if withStores {
+		bins = t.TempDir()
+		installStoresBinary(t, bins)
+		linkTasksBinaries(t, tasksModuleBinaries(t), bins)
+	}
+	d := startTasksAtReady(t, newModuleBase(t), bins, Options{runtimeDir: testutil.ShortDir(t)})
+	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
+	if withStores {
+		waitAnswer(t, d.p.Socket(), "GET", "/api/stores", 200, "[]")
+	}
 	sock := d.p.Socket()
 	dir := workflowSourceDir(t, "1.0.0")
 	op := workflowBuildReply(t, sock, fmt.Sprintf(`{"path":%q}`, dir))
@@ -109,7 +119,7 @@ func workflowExportBytes(t *testing.T, sock string) []byte {
 }
 
 func TestWorkflowImageGateway(t *testing.T) {
-	source := workflowDaemon(t)
+	source := workflowDaemon(t, true)
 	src := source.p.Socket()
 	registerWorkflowStore(t, src)
 	op := workflowBuildReply(t, src, `{"source":"team/flow","wait":true,"initiator":"compose"}`)
@@ -126,7 +136,7 @@ func TestWorkflowImageGateway(t *testing.T) {
 	}
 	checkBinding(src)
 	source.stop()
-	dst := workflowDaemon(t).p.Socket()
+	dst := workflowDaemon(t, false).p.Socket()
 	for _, want := range []string{`"created":true`, `"created":false`} {
 		reply := workflowRequest(t, dst, "POST", "/api/workflow-image-imports", string(raw))
 		if !strings.Contains(reply, want) || !strings.Contains(reply, op.WorkflowResult.Digest) {
@@ -149,11 +159,11 @@ func TestWorkflowImageGateway(t *testing.T) {
 	}
 }
 
-// Sequential because the open source holds the process-wide Store lock.
+// Sequential because the Tasks fixture changes the daemon environment.
 func TestWorkflowBuildShutdownWithStoreLocked(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	p, client, _, wait := startOperationDaemon(t, ctx, Options{exeDir: tasksModuleBinaries(t)})
+	p, client, _, wait := startOperationDaemon(t, ctx, Options{exeDir: tasksModuleBinaries(t)}, true)
 	registerWorkflowStore(t, p.Socket())
 	source, err := client.OpenWorkflowSource(t.Context(), "team/flow")
 	if err != nil {
