@@ -21,8 +21,10 @@ import (
 	"unicode"
 
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	storedb "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 )
 
 var (
@@ -39,16 +41,8 @@ var (
 	errDatabaseUnavailable = errors.New("Store database is unavailable")
 )
 
-// Store is a registered Store. Ref is the branch, tag or commit its managed
-// clone is checked out at ("" is the default branch); Commit is the checked-out
-// commit, "" for a local Store that is no Git checkout.
-type Store struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
-	Path   string `json:"path"`
-	Ref    string `json:"ref"`
-	Commit string `json:"commit"`
-}
+// Store is a registered Store.
+type Store = storeproto.Registration
 
 type StoreImage struct {
 	Name         string `json:"name"`
@@ -639,13 +633,8 @@ func classifySource(source string) (sourceKind, string, error) {
 	return sourceGit, source, nil
 }
 
-// ValidName reports whether name is a legal Store or Store workflow name, by
-// the rule every Store selector applies.
-func ValidName(name string) bool { return validName(name) == nil }
-
 func validName(name string) error {
-	ref, err := image.ParseRef(name + ":latest")
-	if err != nil || ref.Name != name || name == "." || name == ".." {
+	if !imagecontract.ValidName(name) {
 		return fmt.Errorf("%w name %q", ErrInvalid, name)
 	}
 	return nil

@@ -4,9 +4,9 @@ package image
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/refstore"
 )
@@ -14,8 +14,6 @@ import (
 // ErrReserved marks the refs the daemon seeds itself; public authoring cannot
 // replace or remove them.
 var ErrReserved = errors.New("image ref is daemon-managed")
-
-var refPart = regexp.MustCompile(`^[a-z0-9._-]+$`)
 
 type Ref struct {
 	Name string
@@ -27,11 +25,10 @@ func ParseRef(s string) (Ref, error) {
 	if i := strings.LastIndex(s, ":"); i >= 0 {
 		name, tag = s[:i], s[i+1:]
 	}
-	// "." and ".." match refPart but name a directory, not an image.
-	if !refPart.MatchString(name) || refstore.CheckName(name) != nil {
+	if !imagecontract.ValidName(name) || refstore.CheckName(name) != nil {
 		return Ref{}, fmt.Errorf("invalid image name %q (allowed: a-z 0-9 . _ -)", name)
 	}
-	if (!refPart.MatchString(tag) && imagefile.ValidateImageVersion(tag) != nil) || refstore.CheckName(tag) != nil {
+	if (!imagecontract.ValidName(tag) && imagefile.ValidateImageVersion(tag) != nil) || refstore.CheckName(tag) != nil {
 		return Ref{}, fmt.Errorf("invalid image tag %q (allowed: a-z 0-9 . _ -, or a SemVer version)", tag)
 	}
 	return Ref{Name: name, Tag: tag}, nil
