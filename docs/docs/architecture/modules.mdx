@@ -919,8 +919,8 @@ on the owning side of the boundary.
 
 **Installed systems still use `tariboyd`** for the Store catalog, automatic
 scheduler, seven Store commands, image archives and agent build tool.
-This release ships no Stores process. Tests exercise the module handlers
-through a separate gateway. [Store image builds](/architecture#store-image-builds)
+This release ships no Stores process. Only isolated tests connect the
+gateway and onboarding client to the module. [Store image builds](/architecture#store-image-builds)
 and [first-run setup](/architecture#first-run-setup) use the catalog in
 process, and Tasks keeps its existing
 [workflow source calls](#store-workflow-sources) to the core.
@@ -950,7 +950,10 @@ requests, service calls, source requests and snapshots return
 ### Store commands
 
 The module declares the same `store` group and result schemas as the
-[installed commands](/images#stores-on-a-server).
+[installed commands](/images#stores-on-a-server). For a verified Stores
+process the host assigns the caller's deadline to all seven commands
+and all three [archive routes](#image-archives-and-agent-builds). The
+rules match the exact method and path template and stay out of the manifest.
 
 | Operator command | HTTP route | Result |
 | --- | --- | --- |
@@ -1004,6 +1007,18 @@ resolves relative paths from the agent's workdir and publishes the image.
 The tool returns the build result synchronously. The build leaves no
 entry in the operator's operation history.
 
+Only builds the host admits for a supervised Stores process get separate
+deadlines. The gateway allows 30 seconds to receive and forward the
+complete JSON request (up to 1 MiB). The build can then run as long as
+the caller waits. From the first response byte the gateway has another
+30 seconds to deliver the reply, including errors.
+
+The gateway keeps the same process reserved through the last byte.
+On shutdown or withdrawal the host refuses new calls and keeps callbacks
+available to accepted builds for up to 30 seconds. Earlier cancellation
+or transfer deadlines still apply. The gateway cancels stalled calls
+before releasing the reservation. A replacement inherits no calls.
+
 ### Setup services
 
 Only the core can call these two [services](#service-routes) on the module
@@ -1020,7 +1035,23 @@ socket.
   `{name, source, path, ref, commit}`. A lost reply leaves the result
   unknown. Read the catalog before trying again.
 
-The core owns the default Store removal marker and the starter image build.
+The background worker uses its own deadline for the setup read and add,
+so Git can take longer than 30 seconds. Both calls keep the usual body
+limits and make one attempt. Status and the immediate `onboarding.retry`
+reply use the lightweight read with the ordinary 30-second limit.
+Closing the request cancels that read and leaves accepted setup running.
+
+Only automatic setup can poll the lightweight read for a bounded time
+when the host expects a verified provider to start. Status reports
+`pending` during that wait. An absent or disabled provider skips the wait.
+If Stores is unavailable outside that wait, status reports `failed` with
+the catalog error and still returns starter image, harness and agent data.
+
+The core owns the starter image build and the `onboarding.default_store`
+marker. With either catalog, once the core records an explicit
+[removal](#stores-build-and-removal-callbacks), even under an alias,
+a late success or failure cannot overwrite `removed`. Restarting the
+daemon leaves the Store unregistered.
 
 ### Automatic builds and shutdown
 
