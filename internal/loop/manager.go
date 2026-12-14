@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -1032,7 +1033,7 @@ func orDefault(v, def int) int {
 func (m *Manager) newToolsAPIServer(ag agent.Agent, l agentdir.Layout) *agentapi.Server {
 	return agentapi.NewServer(toolsFacade{
 		agent: ag.Name, cfg: &m.cfg, iterations: m, status: m, goals: m, loop: m, groups: m,
-		pluginResolver: m.imagePluginResolver,
+		buildImage: m.BuildAgentImage,
 	}.deps(ag, l))
 }
 
@@ -1927,80 +1928,96 @@ func (m *Manager) toolsLoopControl(name, action string) (agent.Agent, error) {
 	return m.cfg.Store.Get(name)
 }
 
-// buildImageForAgent authors + builds a new image from a Tariboyfile. Relative
-// paths resolve against the managed workdir; absolute paths are used as given.
-// It calls image.BuildV2 against the daemon's shared image store through the
-// one publication mechanism the operator CLI uses, so an existing ref — latest
-// included — is moved onto the new content instead of being refused.
-func buildImageForAgent(imgStore *image.Store, workdir, name, tag, path string, externalPlugins ...plugincaps.ExternalResolver) (map[string]any, error) {
-	// Migration walks every image name; MigrateOnce takes the store lock for
-	// it once, before the build takes only the lock of the name it publishes.
-	if err := imgStore.MigrateOnce(); err != nil {
-		return nil, err
+// BuildAgentImage is the synchronous builder shared by the agent tool and Stores.
+// Recheck the agent under the image lock, which also excludes image activation.
+func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+	var zero modproto.AgentImageBuildResult
+	if err := ctx.Err(); err != nil {
+		return zero, err
 	}
-	var result map[string]any
-	err := image.WithRefLock(name, func() error {
-		var err error
-		result, err = buildImageForAgentLocked(imgStore, workdir, name, tag, path, externalPlugins...)
-		return err
-	})
+	// Migration takes the store lock, so it must run before the name lock.
+	if err := m.cfg.ImgStore.MigrateOnce(); err != nil {
+		return zero, err
+	}
+	defer image.LockRef(req.Name)()
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	ag, err := m.cfg.Store.Get(req.Agent)
+	if errors.Is(err, agent.ErrNotFound) {
+		return zero, api.UserError{Status: http.StatusNotFound, Code: modproto.CodeAgentNotFound, Msg: "agent not found"}
+	}
+	if err != nil {
+		return zero, err
+	}
+	if !slices.Contains(ag.Plugins, "image-creator") {
+		return zero, agentapi.PluginDisabled("image-creator")
+	}
+	workdir := agentdir.New(m.cfg.AgentsDir, ag.Name).Workdir()
+	result, err := m.buildImageForAgentLocked(ctx, workdir, req)
+	if err != nil && ctx.Err() == nil {
+		// The agent can see diagnostics about its own Tariboyfile and paths.
+		return zero, api.UserError{Code: "build_failed", Msg: err.Error()}
+	}
 	return result, err
 }
 
-func buildImageForAgentLocked(imgStore *image.Store, workdir, name, tag, path string, externalPlugins ...plugincaps.ExternalResolver) (map[string]any, error) {
-	abs := path
+func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+	abs := req.Path
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(workdir, abs)
 	}
 	abs, err := filepath.EvalSymlinks(filepath.Clean(abs))
 	if err != nil {
-		return nil, err
+		return modproto.AgentImageBuildResult{}, err
 	}
 	parsed, err := imagefile.ParseV2(abs)
 	if err != nil {
-		return nil, err
+		return modproto.AgentImageBuildResult{}, err
 	}
 	// An empty tag publishes the declared image_version and latest, exactly as
 	// the operator CLI does.
 	var requested []string
-	if tag != "" {
-		requested = []string{tag}
+	if req.Tag != "" {
+		requested = []string{req.Tag}
 	}
-	refs, _, err := image.BuildRefs(name, requested, parsed.ImageVersion)
+	refs, _, err := image.BuildRefs(req.Name, requested, parsed.ImageVersion)
 	if err != nil {
-		return nil, err
+		return modproto.AgentImageBuildResult{}, err
 	}
+	imgStore := m.cfg.ImgStore
 	baseDir := filepath.Dir(imgStore.Dir)
 	layout := paths.Paths{Base: baseDir}
 	pluginsDir := layout.PluginsDir()
 	if len(parsed.Extends) > 0 {
 		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
 		if err != nil {
-			return nil, err
+			return modproto.AgentImageBuildResult{}, err
 		}
 		defer cleanup()
 		if parsed, err = imagefile.ParseV2(assembled); err != nil {
-			return nil, err
+			return modproto.AgentImageBuildResult{}, err
 		}
 	}
-	resolver := plugins.ResolveInstalledMetadata(pluginsDir)
-	if len(externalPlugins) > 0 && externalPlugins[0] != nil {
-		resolver = externalPlugins[0]
+	if err := ctx.Err(); err != nil {
+		return modproto.AgentImageBuildResult{}, err
 	}
-	man, err := image.BuildV2(parsed, imagefile.ResolveRoots{Plugins: pluginsDir}, refs[0], imgStore, time.Now, resolver)
+	man, err := image.BuildV2(parsed, imagefile.ResolveRoots{Plugins: pluginsDir}, refs[0], imgStore, time.Now, m.imagePluginResolver())
 	if err != nil {
-		return nil, err
+		return modproto.AgentImageBuildResult{}, err
 	}
 	tags := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		if ref != refs[0] {
 			if err := imgStore.SetTag(ref, man.Digest); err != nil {
-				return nil, err
+				return modproto.AgentImageBuildResult{}, err
 			}
 		}
 		tags = append(tags, ref.Tag)
 	}
-	return map[string]any{"name": man.Name, "tag": refs[0].Tag, "tags": tags, "digest": man.Digest, "layers": len(man.Layers)}, nil
+	return modproto.AgentImageBuildResult{
+		Name: man.Name, Tag: refs[0].Tag, Tags: tags, Digest: man.Digest, Layers: len(man.Layers),
+	}, nil
 }
 
 func cwdOf(ag agent.Agent, l agentdir.Layout) string {

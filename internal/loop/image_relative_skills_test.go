@@ -7,15 +7,16 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func TestAgentImageV2AcceptsSkillSourcesOutsideWorkdir(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
-	work := filepath.Join(base, "work")
+	m, l := newAgentImageBuilder(t)
+	work := l.Workdir()
 	source := filepath.Join(work, "images", "reviewer")
 	inside := filepath.Join(work, "skills", "review")
-	outside := filepath.Join(base, "outside", "review")
+	outside := filepath.Join(l.Root, "outside", "review")
 	for _, dir := range []string{source, inside, outside} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -39,12 +40,11 @@ func TestAgentImageV2AcceptsSkillSourcesOutsideWorkdir(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			store := &image.Store{Dir: filepath.Join(t.TempDir(), "images")}
-			_, err := buildImageForAgent(store, work, "reviewer", "v1", source)
+			_, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: tc.name, Tag: "v1", Path: source})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !store.Exists(image.Ref{Name: "reviewer", Tag: "v1"}) {
+			if !m.cfg.ImgStore.Exists(image.Ref{Name: tc.name, Tag: "v1"}) {
 				t.Fatal("image was not published")
 			}
 		})

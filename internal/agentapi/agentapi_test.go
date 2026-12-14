@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func decode(t *testing.T, body []byte) (bool, map[string]any) {
@@ -500,13 +502,13 @@ func TestScheduleAdd(t *testing.T) {
 }
 
 func TestImageBuildGatedAndDispatched(t *testing.T) {
-	var gotTag, gotPath string
+	var got modproto.AgentImageBuildRequest
 	deps := Deps{
 		Agent: "creator", Cwd: "/w",
 		Plugins: []string{"whoami", "loop", "messages", "image-creator"},
-		BuildImage: func(name, tag, path string) (map[string]any, error) {
-			gotTag, gotPath = name+":"+tag, path
-			return map[string]any{"name": "authored", "tag": "latest", "digest": "deadbeef", "layers": 3}, nil
+		BuildImage: func(_ context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+			got = req
+			return modproto.AgentImageBuildResult{Name: "authored", Tag: "latest", Tags: []string{"latest"}, Digest: "deadbeef", Layers: 3}, nil
 		},
 	}
 	s := NewServer(deps)
@@ -514,15 +516,15 @@ func TestImageBuildGatedAndDispatched(t *testing.T) {
 	// Positive: an image-creator agent can build.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/tools/image/build",
-		strings.NewReader(`{"name":"authored","path":"authored"}`))
+		strings.NewReader(`{"agent":"spoof","name":"authored","path":"authored"}`))
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("build status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	// An empty tag reaches the builder, which then publishes the source
 	// image_version plus latest, exactly as the operator CLI does.
-	if gotTag != "authored:" || gotPath != "authored" {
-		t.Fatalf("BuildImage called with (%q,%q)", gotTag, gotPath)
+	if got != (modproto.AgentImageBuildRequest{Agent: "creator", Name: "authored", Path: "authored"}) {
+		t.Fatalf("BuildImage called with %+v", got)
 	}
 	if !strings.Contains(rec.Body.String(), "deadbeef") {
 		t.Fatalf("digest not returned: %s", rec.Body.String())
@@ -531,8 +533,11 @@ func TestImageBuildGatedAndDispatched(t *testing.T) {
 	// Negative (privilege boundary): a non-creator agent is refused.
 	deps2 := Deps{
 		Agent: "plain", Cwd: "/w",
-		Plugins:    []string{"whoami", "loop", "messages"},
-		BuildImage: func(name, tag, path string) (map[string]any, error) { t.Fatal("must not be called"); return nil, nil },
+		Plugins: []string{"whoami", "loop", "messages"},
+		BuildImage: func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+			t.Fatal("must not be called")
+			return modproto.AgentImageBuildResult{}, nil
+		},
 	}
 	s2 := NewServer(deps2)
 	rec2 := httptest.NewRecorder()

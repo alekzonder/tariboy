@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -53,7 +54,7 @@ type Deps struct {
 	// Image authoring surface (OPTIONAL image-creator capability: gated). Nil
 	// yields unavailable. BuildImage authors + builds a new image from a
 	// Tariboyfile at the given path and calls image.Build.
-	BuildImage func(name, tag, path string) (map[string]any, error)
+	BuildImage func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error)
 
 	// Group coordination surface. These callbacks are daemon-wired so an agent
 	// can coordinate only within its own group through the per-agent tools socket.
@@ -241,8 +242,14 @@ func (s *Server) gated(plugin string, h http.HandlerFunc) http.HandlerFunc {
 // WritePluginDisabled answers a call to a route whose plugin (capability) the
 // agent does not have. A module route is answered the same way.
 func WritePluginDisabled(w http.ResponseWriter, plugin string) {
-	api.WriteErr(w, http.StatusNotFound, "plugin_disabled",
-		"command not available: plugin '"+plugin+"' not enabled for this agent")
+	err := PluginDisabled(plugin)
+	api.WriteErr(w, err.Status, err.Code, err.Msg)
+}
+
+// PluginDisabled also reports a capability revoked while a tool call waited.
+func PluginDisabled(plugin string) api.UserError {
+	return api.UserError{Status: http.StatusNotFound, Code: "plugin_disabled",
+		Msg: "command not available: plugin '" + plugin + "' not enabled for this agent"}
 }
 
 // fail answers err through the shared error mapper, so a domain error gets the
@@ -413,7 +420,9 @@ func (s *Server) imageBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	// An empty tag is passed through: the builder then publishes the source
 	// image_version plus latest, exactly as the operator CLI does.
-	res, err := s.d.BuildImage(body.Name, body.Tag, body.Path)
+	res, err := s.d.BuildImage(r.Context(), modproto.AgentImageBuildRequest{
+		Agent: s.d.Agent, Name: body.Name, Tag: body.Tag, Path: body.Path,
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
