@@ -220,14 +220,13 @@ func TestHeldSourceDisconnect(t *testing.T) {
 		t.Fatalf("abandoned source ran installer: %v", err)
 	}
 	f.control(t, storeproto.ConfirmPath, s.id, true)
-	for {
+	var logs bytes.Buffer
+	for !bytes.Contains(logs.Bytes(), []byte("started")) {
 		e := s.next(t)
 		if e.Event != "log" {
 			t.Fatalf("expected log, got %+v", e)
 		}
-		if string(e.Data) == "started" {
-			break
-		}
+		logs.Write(e.Data)
 	}
 	f.control(t, storeproto.ConfirmPath, s.id, false)
 	f.control(t, storeproto.CheckPath, s.id, false)
