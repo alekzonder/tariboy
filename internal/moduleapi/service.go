@@ -60,6 +60,10 @@ func (a *API) serveRead(w http.ResponseWriter, r *http.Request, id plugins.Ident
 	_ = ctrl.SetWriteDeadline(time.Time{})
 	result, err := read()
 	_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
+	a.writeServiceResult(w, result, err)
+}
+
+func (a *API) writeServiceResult(w http.ResponseWriter, result any, err error) {
 	if err != nil {
 		a.writeReadError(w, err)
 		return

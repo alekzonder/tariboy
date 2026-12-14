@@ -22,11 +22,15 @@ func badImageTransfer(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid image transfer")
 }
 
-func (a *API) guardImageTransfer(rt route) http.HandlerFunc {
+func (a *API) guardStores(rt route) http.HandlerFunc {
+	timeout, what, bad := imageTransferTimeout, "image transfer", badImageTransfer
+	if rt.permission == modproto.PermStoresCallbacks {
+		timeout, what, bad = operationIOTimeout, "Store callback", badStoreCallback
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Even an early refusal can cause net/http to drain a request body.
 		ctrl := http.NewResponseController(w)
-		deadline := time.Now().Add(imageTransferTimeout)
+		deadline := time.Now().Add(timeout)
 		_ = ctrl.SetReadDeadline(deadline)
 		_ = ctrl.SetWriteDeadline(deadline)
 		if r.Context().Value(privateListenerKey{}) != true {
@@ -37,40 +41,60 @@ func (a *API) guardImageTransfer(rt route) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if !id.CanTransferImages() {
-			api.WriteErr(w, http.StatusForbidden, "forbidden", "image transfer requires trusted Stores")
+		if !id.CanUseStoresAPI(rt.permission) {
+			api.WriteErr(w, http.StatusForbidden, "forbidden", what+" requires trusted Stores")
 			return
 		}
-		if a.cfg.ImageArtifacts == nil || a.stopping(r) {
-			unavailable(w, "image transfer")
+		if !a.storesAvailable(r, id, rt) {
+			unavailable(w, what)
 			return
 		}
-		media := "application/json"
-		if _, binary := rt.request.(imageTransferFrame); binary {
-			media = imageMediaType
-		}
-		encoding := r.Header.Values("Content-Encoding")
-		if len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != media || len(encoding) > 1 || len(encoding) == 1 && encoding[0] != "identity" {
-			badImageTransfer(w)
+		if !validStoresMedia(r, rt) {
+			bad(w)
 			return
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		life := &imageTransferContext{ctx, cancel, id.Lifetime(), a.operationsStopped, a.cfg.DaemonDone}
+		life := &storesContext{ctx, cancel, id.Lifetime(), a.operationsStopped, a.cfg.DaemonDone}
+		// A tool accepted by the gateway drains under its own request and
+		// token lifetime, even when shutdown starts while it is building.
+		if _, tool := rt.request.(modproto.AgentImageBuildRequest); tool && a.cfg.HasActiveTools != nil && a.cfg.HasActiveTools(id) {
+			life.stopped, life.daemonDone = nil, nil
+		}
 		go life.watch()
 		rt.handler(a, w, r.WithContext(life), id)
 	}
 }
 
+func (a *API) storesAvailable(r *http.Request, id plugins.Identity, rt route) bool {
+	if rt.permission == modproto.PermImagesPortable {
+		return a.cfg.ImageArtifacts != nil && !a.stopping(r)
+	}
+	if _, tool := rt.request.(modproto.AgentImageBuildRequest); tool {
+		return a.cfg.StoreCallbacks != nil && a.toolCallbackAllowed(r, id)
+	}
+	return a.cfg.StoreCallbacks != nil && !a.stopping(r)
+}
+
+func validStoresMedia(r *http.Request, rt route) bool {
+	media := "application/json"
+	if _, binary := rt.request.(imageTransferFrame); binary {
+		media = imageMediaType
+	}
+	encoding := r.Header.Values("Content-Encoding")
+	return len(r.Header.Values("Content-Type")) == 1 && r.Header.Get("Content-Type") == media &&
+		(len(encoding) == 0 || len(encoding) == 1 && encoding[0] == "identity")
+}
+
 // Wake waits on Done and check the same signals synchronously in Err. A
 // provider can acquire the image lock before the watcher is scheduled.
-type imageTransferContext struct {
+type storesContext struct {
 	context.Context
 	cancel                     context.CancelFunc
 	token, stopped, daemonDone <-chan struct{}
 }
 
-func (c *imageTransferContext) watch() {
+func (c *storesContext) watch() {
 	select {
 	case <-c.Done():
 		return
@@ -81,7 +105,7 @@ func (c *imageTransferContext) watch() {
 	c.cancel()
 }
 
-func (c *imageTransferContext) Err() error {
+func (c *storesContext) Err() error {
 	select {
 	case <-c.token:
 	case <-c.stopped:

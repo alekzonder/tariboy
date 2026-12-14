@@ -38,8 +38,18 @@ func TestModuleCallPermissions(t *testing.T) {
 
 func TestImageTransferPermissions(t *testing.T) {
 	t.Parallel()
+	checkStoresGrant(t, "images.portable")
+}
+
+func TestStoreCallbackPermissions(t *testing.T) {
+	t.Parallel()
+	checkStoresGrant(t, "stores.callbacks")
+}
+
+func checkStoresGrant(t *testing.T, grant string) {
+	t.Helper()
 	for _, name := range []string{"stores", "tasks", "stores-alt"} {
-		m := Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: []string{"images.portable"}}
+		m := Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: []string{grant}}
 		for _, tc := range []struct{ bundled, trusted bool }{
 			{false, false}, {false, true}, {true, false}, {true, true},
 		} {
@@ -54,7 +64,7 @@ func TestImageTransferPermissions(t *testing.T) {
 				continue
 			}
 			var denied api.UserError
-			if !errors.As(err, &denied) || denied.Status != 403 || denied.Code != "permission_denied" || !strings.Contains(denied.Msg, "images.portable") {
+			if !errors.As(err, &denied) || denied.Status != 403 || denied.Code != "permission_denied" || !strings.Contains(denied.Msg, grant) {
 				t.Errorf("name=%s, bundled=%t trusted=%t: want permission_denied, got %v", name, tc.bundled, tc.trusted, err)
 			}
 		}
