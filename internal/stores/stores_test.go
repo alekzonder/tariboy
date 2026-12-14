@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -459,5 +460,20 @@ func TestRestoreLockExplainsMissingNpx(t *testing.T) {
 	err := RestoreLock(context.Background(), dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "requires npx") || !strings.Contains(err.Error(), "install Node.js") {
 		t.Fatalf("RestoreLock() = %v, want npx install hint", err)
+	}
+}
+
+func TestStoreNames(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"team-2.a_b", ".local", "...", "_", "-"} {
+		if err := validName(name); err != nil {
+			t.Errorf("validName(%q) = %v", name, err)
+		}
+	}
+	for _, name := range []string{"", ".", "..", "Bad", "a b", "a/b", "a\\b", "a:tag", "1.2.3+meta", "a\x00b"} {
+		err := validName(name)
+		if !errors.Is(err, ErrInvalid) || err.Error() != fmt.Sprintf("invalid Store name %q", name) {
+			t.Errorf("validName(%q) = %v", name, err)
+		}
 	}
 }

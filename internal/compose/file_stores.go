@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
@@ -69,7 +69,7 @@ func (f File) storeProblems() []error {
 	var out []error
 	for _, name := range sortedKeys(f.Stores) {
 		s := f.Stores[name]
-		if !stores.ValidName(name) {
+		if !imagecontract.ValidName(name) {
 			out = append(out, fmt.Errorf("invalid store name %q", name))
 			continue
 		}

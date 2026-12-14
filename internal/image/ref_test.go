@@ -33,3 +33,21 @@ func TestParseRefRejectsDotPathComponents(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRefSimpleNamesAndVersionTags(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"foo..bar", "...", "_", "-", ".a", "1.2.3"} {
+		if ref, err := ParseRef(name + ":" + name); err != nil || ref != (Ref{Name: name, Tag: name}) {
+			t.Errorf("name and tag %q = %+v, %v", name, ref, err)
+		}
+	}
+	const version = "1.2.3-RC.1+build.7"
+	if ref, err := ParseRef("a:" + version); err != nil || ref.Tag != version {
+		t.Errorf("version tag = %+v, %v", ref, err)
+	}
+	for _, bad := range []string{version, "a:1.2.3+", "a:1.2.3+bad_meta", "a:b:c", "a\\b", "a:x/y"} {
+		if _, err := ParseRef(bad); err == nil {
+			t.Errorf("ParseRef(%q) accepted", bad)
+		}
+	}
+}

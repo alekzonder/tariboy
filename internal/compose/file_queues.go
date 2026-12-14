@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/image"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 )
@@ -72,7 +72,7 @@ func ParseWorkflowRef(s string) (WorkflowRef, error) {
 	}
 	if i := strings.Index(rest, "/"); i >= 0 {
 		ref.Store, rest = rest[:i], rest[i+1:]
-		if !stores.ValidName(ref.Store) {
+		if !imagecontract.ValidName(ref.Store) {
 			return WorkflowRef{}, fmt.Errorf("invalid Store name %q", ref.Store)
 		}
 	}
