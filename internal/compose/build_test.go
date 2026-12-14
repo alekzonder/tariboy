@@ -14,7 +14,7 @@ import (
 func TestBuildAppliesOnlyStoresWorkflowsAndImages(t *testing.T) {
 	fc := teamCaller(map[string]string{"developer": "1.0.0"}, map[string]string{"development": "1.0.0"})
 	f := File{Version: 2, Stores: map[string]StoreSpec{"team": {Git: teamGit}},
-		Workflows:  map[string]WorkflowSpec{"development": {SourceSpec{Store: "team"}}},
+		Workflows:  map[string]WorkflowSpec{"development": {SourceSpec: SourceSpec{Store: "team"}}},
 		Images:     map[string]ImageSpec{"developer": {SourceSpec: SourceSpec{Store: "team"}}},
 		Agents:     map[string]AgentSpec{"dev": {Image: "developer:latest"}},
 		TaskQueues: map[string]TaskQueueSpec{"DEV": {Name: "Development", Workflow: "development", Pools: map[string][]string{"developers": {"dev"}}}},

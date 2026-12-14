@@ -12,7 +12,7 @@ func sourcesStatusFile() File {
 	return File{Version: 2,
 		Stores: map[string]StoreSpec{"team": {Git: teamGit, Ref: "v2"}, "gone": {Git: "https://example.com/gone.git"},
 			"moved": {Git: "https://example.com/new.git"}, "local": {Path: "./store"}},
-		Workflows: map[string]WorkflowSpec{"development": {SourceSpec{Store: "team"}}, "review": {SourceSpec{Path: "./review"}}},
+		Workflows: map[string]WorkflowSpec{"development": {SourceSpec: SourceSpec{Store: "team"}}, "review": {SourceSpec: SourceSpec{Path: "./review"}}},
 		Images: map[string]ImageSpec{
 			"developer": {SourceSpec: SourceSpec{Store: "team"}},
 			"reviewer":  {SourceSpec: SourceSpec{Path: "./reviewer"}},
@@ -85,7 +85,7 @@ func TestDryRunPrintsStoreAndSourceActionsWithGETsOnly(t *testing.T) {
 	fc.registered["team"].ref = "main"
 	f := File{Version: 2,
 		Stores:    map[string]StoreSpec{"team": {Git: teamGit, Ref: "v2"}, "new": {Git: "https://example.com/new.git"}},
-		Workflows: map[string]WorkflowSpec{"review": {SourceSpec{Path: "./review"}}},
+		Workflows: map[string]WorkflowSpec{"review": {SourceSpec: SourceSpec{Path: "./review"}}},
 		Images:    map[string]ImageSpec{"developer": {SourceSpec: SourceSpec{Store: "team", Version: "1.2.0"}}},
 	}
 	var out strings.Builder

@@ -126,7 +126,7 @@ func TestUpSkipsTheBuildsOfAFailedStore(t *testing.T) {
 	fc := teamCaller(map[string]string{"developer": "1.0.0"}, map[string]string{"development": "1.0.0"})
 	fc.remote[teamGit].err = errors.New("could not resolve host")
 	f := File{Version: 2, Stores: map[string]StoreSpec{"team": {Git: teamGit}},
-		Workflows: map[string]WorkflowSpec{"development": {SourceSpec{Store: "team"}}, "review": {SourceSpec{Path: "./review"}}},
+		Workflows: map[string]WorkflowSpec{"development": {SourceSpec: SourceSpec{Store: "team"}}, "review": {SourceSpec: SourceSpec{Path: "./review"}}},
 		Images:    map[string]ImageSpec{"developer": {SourceSpec: SourceSpec{Store: "team"}}, "reviewer": {SourceSpec: SourceSpec{Path: "./reviewer"}}},
 		Agents:    map[string]AgentSpec{"dev": {Image: "developer:latest"}, "rev": {Image: "reviewer:latest"}},
 	}
