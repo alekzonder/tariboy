@@ -51,6 +51,9 @@ func moduleCall(t *testing.T, h http.Handler, method, path, body string, want in
 
 func checkUnavailable(t *testing.T, h http.Handler) {
 	t.Helper()
+	for _, name := range []string{"add", "list", "show", "refresh", "auto", "ref", "remove"} {
+		moduleCall(t, h, "POST", "/commands/store."+name, "{}", 503)
+	}
 	moduleCall(t, h, "POST", readPath, `{"setup":false}`, 503)
 	moduleCall(t, h, "POST", addPath, `{"name":"a","source":"/missing","ref":""}`, 503)
 	moduleCall(t, h, "POST", snapshotPath, fmt.Sprintf(`{"dir":%q}`, t.TempDir()), 503)
@@ -66,9 +69,11 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 	mf := m.FullManifest()
 	if mf.Name != "stores" || mf.Version != "1.2.3" || mf.Exec != "tariboy-module-stores" || mf.ProtocolVersion != 2 ||
 		!slices.Equal(mf.Permissions, []string{"images.latest", "stores.callbacks"}) ||
-		!slices.Equal(mf.Hooks, []string{"data.snapshot"}) || len(mf.API.Commands)+len(mf.API.RawRoutes)+len(mf.API.AgentRoutes) != 0 {
+		!slices.Equal(mf.Hooks, []string{"data.snapshot"}) || len(mf.API.RawRoutes)+len(mf.API.AgentRoutes) != 0 ||
+		!slices.Equal(mf.API.Groups, []modproto.Group{{Path: "store", Summary: "Register and inspect image Stores"}}) {
 		t.Fatalf("manifest: %+v", mf)
 	}
+	checkCommandManifest(t, mf.API.Commands)
 	if got := mf.API.ServiceRoutes; len(got) != 2 || got[0].Name != "catalog.add" || got[1].Name != "catalog.read" || got[0].ModuleCallable || got[1].ModuleCallable {
 		t.Fatalf("services: %+v", got)
 	}
@@ -104,12 +109,21 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 
 type autoCore struct {
 	modkit.Core
-	calls  chan string
-	finish chan struct{}
+	calls   chan string
+	finish  chan struct{}
+	removed func(context.Context, modproto.StoreRemovedRequest) error
 }
 
 func (c *autoCore) LatestImages(_ context.Context, req modproto.LatestImagesRequest) (modproto.LatestImagesResponse, error) {
-	return modproto.LatestImagesResponse{Rows: []modproto.LatestImage{{Name: req.Names[0], Status: "built", Version: "1.0.0"}}}, nil
+	var result modproto.LatestImagesResponse
+	for _, name := range req.Names {
+		result.Rows = append(result.Rows, modproto.LatestImage{Name: name, Status: "built", Version: "1.0.0"})
+	}
+	return result, nil
+}
+
+func (c *autoCore) StoreRemoved(ctx context.Context, req modproto.StoreRemovedRequest) error {
+	return c.removed(ctx, req)
 }
 
 func (c *autoCore) BuildAutoImage(ctx context.Context, selector string) error {

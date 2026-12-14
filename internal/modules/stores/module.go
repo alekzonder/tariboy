@@ -25,6 +25,7 @@ const (
 type buildCore interface {
 	stores.LatestReader
 	BuildAutoImage(context.Context, string) error
+	StoreRemoved(context.Context, modproto.StoreRemovedRequest) error
 }
 
 // Module publishes a single catalog for one SDK process lifetime.
@@ -41,9 +42,13 @@ type state struct {
 	ctx context.Context
 	*sourceServer
 	calls sync.WaitGroup
+	core  buildCore
+	// Setup must not observe a removed Store until the core has been notified.
+	// Take this gate before the catalog lock, never while holding it.
+	setupGate chan struct{}
 }
 
-// New declares the private services and routes without touching the workdir.
+// New declares the commands, services and routes without touching the workdir.
 func New(version, pluginsDir string) *Module {
 	m := &Module{pluginsDir: pluginsDir, ready: make(chan struct{})}
 	m.Module = &modkit.Module{
@@ -52,8 +57,10 @@ func New(version, pluginsDir string) *Module {
 			return modproto.Manifest{
 				Exec: Exec, Description: "Store catalog, build sources and automatic builds",
 				Permissions: []string{modproto.PermImagesLatest, modproto.PermStoresCallbacks},
+				API:         modproto.API{Groups: []modproto.Group{{Path: "store", Summary: "Register and inspect image Stores"}}},
 			}
 		},
+		Commands: m.commands(),
 		Services: []modkit.Service{
 			modkit.ServiceOf(storeproto.CatalogReadService, "List Store names and sources for onboarding", m.read),
 			modkit.ServiceOf(storeproto.CatalogAddService, "Register a Store for onboarding", m.add),
@@ -75,7 +82,7 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	}
 	core, ok := env.Core.(buildCore)
 	if !ok {
-		return errors.New("stores require core image reads and automatic builds")
+		return errors.New("stores require core image reads and Store callbacks")
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -88,7 +95,10 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 		return err
 	}
 	catalog := stores.New(db, env.Workdir, core)
-	s := &state{ctx: ctx, sourceServer: &sourceServer{catalog: catalog, pluginsDir: m.pluginsDir}}
+	s := &state{
+		ctx: ctx, core: core, setupGate: make(chan struct{}, 1),
+		sourceServer: &sourceServer{catalog: catalog, pluginsDir: m.pluginsDir},
+	}
 	m.mu.Lock()
 	if ctx.Err() != nil {
 		m.mu.Unlock()
@@ -128,12 +138,29 @@ func (m *Module) begin(parent context.Context) (*state, context.Context, func())
 	}
 }
 
+func (s *state) lockSetup(ctx context.Context) error {
+	select {
+	case s.setupGate <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *state) unlockSetup() { <-s.setupGate }
+
 func (m *Module) read(ctx context.Context, req storeproto.CatalogReadRequest) (storeproto.CatalogReadResult, error) {
 	s, ctx, done := m.begin(ctx)
 	if s == nil {
 		return storeproto.CatalogReadResult{}, unavailable
 	}
 	defer done()
+	if req.Setup {
+		if err := s.lockSetup(ctx); err != nil {
+			return storeproto.CatalogReadResult{}, sourceError(err)
+		}
+		defer s.unlockSetup()
+	}
 	return catalogRead(ctx, s.catalog, req)
 }
 
