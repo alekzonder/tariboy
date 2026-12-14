@@ -14,14 +14,16 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	storedb "github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 type fixture struct {
-	svc    *Service
-	db     *storedb.Store
-	source string
-	builds atomic.Int32
+	svc     *Service
+	db      *storedb.Store
+	catalog *stores.Catalog
+	source  string
+	builds  atomic.Int32
 }
 
 // newFixture returns a service whose default Store is a local directory, so
@@ -40,10 +42,10 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(filepath.Join(source, "images", "basic"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{db: db, source: source}
+	f := &fixture{db: db, source: source, catalog: stores.New(db, base)}
 	images := &image.Store{Dir: filepath.Join(base, "images")}
 	f.svc = &Service{
-		DB: db, Catalog: stores.New(db, base), Images: images, Source: source,
+		DB: db, Catalog: f.catalog, Images: images, Source: source,
 		Build: func(_ context.Context, selector string) error {
 			f.builds.Add(1)
 			if selector != DefaultStoreName+"/"+StarterImage && !strings.HasSuffix(selector, "/"+StarterImage) {
@@ -128,10 +130,10 @@ func TestRunNeverReaddsARemovedStore(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.svc.Run(ctx)
-	if err := f.svc.Catalog.Remove(ctx, DefaultStoreName); err != nil {
+	if err := f.catalog.Remove(ctx, DefaultStoreName); err != nil {
 		t.Fatal(err)
 	}
-	if err := MarkRemoved(f.db, stores.Store{Name: DefaultStoreName}, f.source); err != nil {
+	if err := MarkRemoved(f.db, storeproto.Registration{Name: DefaultStoreName}, f.source); err != nil {
 		t.Fatal(err)
 	}
 	f.svc.Run(ctx)
@@ -145,13 +147,13 @@ func TestRunNeverReaddsARemovedStore(t *testing.T) {
 
 func TestMarkRemovedIgnoresOtherStores(t *testing.T) {
 	f := newFixture(t)
-	if err := MarkRemoved(f.db, stores.Store{Name: "other", Source: "/x"}, f.source); err != nil {
+	if err := MarkRemoved(f.db, storeproto.Registration{Name: "other", Source: "/x"}, f.source); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.key(t); got != "" {
 		t.Fatalf("key = %q, want absent", got)
 	}
-	if err := MarkRemoved(f.db, stores.Store{Name: "fork", Source: f.source}, f.source); err != nil {
+	if err := MarkRemoved(f.db, storeproto.Registration{Name: "fork", Source: f.source}, f.source); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.key(t); got != "removed" {
@@ -276,6 +278,50 @@ func TestHarnessesAreCachedUntilRefresh(t *testing.T) {
 	}
 }
 
+type statusCatalog struct {
+	*stores.Catalog
+	registrations []storeproto.Registration
+	err           error
+	listed        bool
+}
+
+func (c *statusCatalog) Registrations(context.Context) ([]storeproto.Registration, error) {
+	return c.registrations, c.err
+}
+
+func (c *statusCatalog) List(ctx context.Context) ([]storeproto.Registration, error) {
+	c.listed = true
+	return c.Catalog.List(ctx)
+}
+
+func TestStatusReadsOnlyRegistrations(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	catalog := &statusCatalog{
+		Catalog:       f.catalog,
+		registrations: []storeproto.Registration{{Name: "mine", Source: f.source}},
+	}
+	f.svc.Catalog = catalog
+	want := DefaultStore{State: StateRegistered, Name: "mine", Source: f.source}
+	if got := f.svc.Status(t.Context(), false).DefaultStore; got != want {
+		t.Fatalf("default Store = %#v, want %#v", got, want)
+	}
+
+	catalog.err = errors.New("registration read failed")
+	want = DefaultStore{State: StateFailed, Name: DefaultStoreName, Source: f.source, Error: catalog.err.Error()}
+	if got := f.svc.Status(t.Context(), false).DefaultStore; got != want {
+		t.Fatalf("default Store = %#v, want %#v", got, want)
+	}
+	if catalog.listed {
+		t.Fatal("Status called List")
+	}
+
+	f.svc.Run(t.Context())
+	if !catalog.listed {
+		t.Fatal("setup skipped List")
+	}
+}
+
 // A clone or a build holds the catalog lock for minutes; the status the UI
 // polls must not wait for it.
 func TestStatusDoesNotWaitForTheCatalogLock(t *testing.T) {
@@ -287,7 +333,7 @@ func TestStatusDoesNotWaitForTheCatalogLock(t *testing.T) {
 	if _, err := f.svc.Catalog.Add(ctx, DefaultStoreName, f.source, ""); err != nil {
 		t.Fatal(err)
 	}
-	_, release, err := f.svc.Catalog.PrepareBuild(DefaultStoreName + "/" + StarterImage)
+	_, release, err := f.catalog.PrepareBuild(DefaultStoreName + "/" + StarterImage)
 	if err != nil {
 		t.Fatal(err)
 	}
