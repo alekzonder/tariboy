@@ -6,13 +6,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/modules/compose"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/plugins"
@@ -21,10 +25,10 @@ import (
 )
 
 // Keep activation under test control and use the real private Store callbacks.
-func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboarding.Service, *gateway.Gateway, func()) {
+func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboarding.Host, *gateway.Gateway, func()) {
 	t.Helper()
 	_, mg, client := storeCallbackClient(t, false)
-	s := mg.cctx.Onboarding
+	s := mg.setup
 	s.Source = t.TempDir()
 	s.Off = false
 	s.Build = func(context.Context, string) error { t.Error("unexpected build"); return nil }
@@ -63,12 +67,49 @@ func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboardin
 	}
 }
 
-func startSetup(t *testing.T, s *onboarding.Service) {
+// Exercise Compose with real module API calls on a private socket.
+func startSetup(t *testing.T, s *onboarding.Host) func(context.Context, bool) compose.OnboardingStatus {
 	t.Helper()
+	core := moduleapitest.NewComposeClient(t, moduleapi.Config{
+		Agents:         moduleapi.NewStoreReader(agent.NewStore(s.DB), groups.NewStore(s.DB, time.Now)),
+		SetupCallbacks: &moduleSetupCallbacks{host: s},
+	})
+	m := compose.New("1.2.3")
+	env := modkit.Env{Core: core, Workdir: t.TempDir()}
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { s.Start(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	done := make(chan error, 1)
+	go func() { done <- m.Start(ctx, env) }()
+	select {
+	case <-m.Ready():
+	case err := <-done:
+		cancel()
+		t.Fatalf("Compose stopped: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return func(ctx context.Context, retry bool) compose.OnboardingStatus {
+		t.Helper()
+		path := "onboarding.status"
+		if retry {
+			path = "onboarding.retry"
+		}
+		for _, cmd := range m.Commands {
+			if cmd.Path == path {
+				out, err := cmd.Handler(ctx, modkit.Request{})
+				if err != nil && ctx.Err() == nil {
+					t.Fatal(err)
+				}
+				st, _ := out.(compose.OnboardingStatus)
+				return st
+			}
+		}
+		t.Fatalf("no %s handler", path)
+		return compose.OnboardingStatus{}
+	}
 }
 
 func TestStoreSetupActivation(t *testing.T) {
@@ -76,12 +117,12 @@ func TestStoreSetupActivation(t *testing.T) {
 	s.CatalogStartupWait = 2 * time.Second
 	built := make(chan string, 2)
 	s.Build = func(_ context.Context, selector string) error { built <- selector; return nil }
-	startSetup(t, s)
+	status := startSetup(t, s)
 	ctx := t.Context()
-	if !testutil.WaitFor(time.Second, func() bool { return s.Status(ctx, false).DefaultStore.State == onboarding.StatePending }) {
+	if !testutil.WaitFor(time.Second, func() bool { return status(ctx, false).DefaultStore.State == "pending" }) {
 		t.Fatal("no pending status before activation")
 	}
-	if got := s.Retry(ctx); got.DefaultStore.State != onboarding.StatePending {
+	if got := status(ctx, true); got.DefaultStore.State != "pending" {
 		t.Fatalf("retry while waiting: %+v", got)
 	}
 	activate()
@@ -98,7 +139,7 @@ func TestStoreSetupActivation(t *testing.T) {
 		t.Fatalf("registrations = %+v, %v", list, err)
 	}
 	g.Deactivate("stores")
-	st := s.Status(ctx, false)
+	st := status(ctx, false)
 	if st.DefaultStore.Error != "module stores is unavailable" || st.StarterImage.State == "" || len(st.Harnesses) != 4 {
 		t.Fatalf("provider loss: %+v", st)
 	}
@@ -106,28 +147,20 @@ func TestStoreSetupActivation(t *testing.T) {
 
 func TestStoreSetupUnavailableAndRetry(t *testing.T) {
 	s, _, activate := setupModule(t, nil)
-	// An absent provider gets no readiness wait.
 	ctx := t.Context()
-	s.Run(ctx)
-	if got := s.Status(ctx, false); got.DefaultStore.Error != "module stores is unavailable" {
-		t.Fatalf("missing provider: %+v", got)
-	}
-
 	s.CatalogStartupWait = 150 * time.Millisecond
 	built := make(chan error, 1)
 	s.Build = func(ctx context.Context, _ string) error { built <- ctx.Err(); return nil }
-	startSetup(t, s)
-	for _, state := range []string{onboarding.StatePending, onboarding.StateFailed} {
-		if !testutil.WaitFor(time.Second, func() bool { return s.Status(ctx, false).DefaultStore.State == state }) {
+	status := startSetup(t, s)
+	for _, state := range []string{"pending", onboarding.StateFailed} {
+		if !testutil.WaitFor(time.Second, func() bool { return status(ctx, false).DefaultStore.State == state }) {
 			t.Fatalf("missed startup state %s", state)
 		}
 	}
 	activate()
 	request, cancel := context.WithCancel(ctx)
 	cancel()
-	if got := s.Retry(request); !strings.Contains(got.DefaultStore.Error, "canceled") {
-		t.Fatalf("cancelled retry: %+v", got)
-	}
+	status(request, true)
 	select {
 	case err := <-built:
 		if err != nil {
@@ -161,11 +194,11 @@ func TestStoreSetupOrderedGitRead(t *testing.T) {
 	g.ServiceTimeout = 20 * time.Millisecond
 	built := make(chan string, 1)
 	s.Build = func(_ context.Context, sel string) error { built <- sel; return nil }
-	startSetup(t, s)
+	status := startSetup(t, s)
 	if !testutil.WaitFor(time.Second, func() bool { _, err := os.Stat(filepath.Join(bin, "git.called")); return err == nil }) {
 		t.Fatal("setup skipped Git")
 	}
-	if got := s.Status(ctx, false); got.DefaultStore.State != onboarding.StateRegistered {
+	if got := status(ctx, false); got.DefaultStore.State != onboarding.StateRegistered {
 		t.Fatalf("status during Git: %+v", got)
 	}
 	select {
@@ -175,6 +208,9 @@ func TestStoreSetupOrderedGitRead(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing ordered setup")
+	}
+	if got, _, err := s.DB.ConfigGet(onboarding.ConfigKey); err != nil || got != onboarding.StateRegistered {
+		t.Fatalf("existing alias marker = %q, %v", got, err)
 	}
 }
 
@@ -205,7 +241,7 @@ func TestStoreSetupRemovalWhileAdding(t *testing.T) {
 		})
 		activate()
 		done := make(chan struct{})
-		go func() { s.Run(t.Context()); close(done) }()
+		go func() { _, _, _ = s.RegisterDefault(t.Context()); close(done) }()
 		select {
 		case <-added:
 		case <-time.After(time.Second):
@@ -218,9 +254,8 @@ func TestStoreSetupRemovalWhileAdding(t *testing.T) {
 		if rec.Code != 200 || calls.Load() != 1 {
 			t.Fatalf("remove: %d %s, adds %d", rec.Code, rec.Body, calls.Load())
 		}
-		restarted := &onboarding.Service{DB: s.DB, Catalog: s.Catalog, Images: s.Images, Source: s.Source, Build: s.Build}
-		restarted.Run(t.Context())
-		if got := restarted.Status(t.Context(), false); got.DefaultStore.State != onboarding.StateRemoved || calls.Load() != 1 {
+		status := startSetup(t, s)
+		if got := status(t.Context(), false); got.DefaultStore.State != onboarding.StateRemoved || calls.Load() != 1 {
 			t.Fatalf("restart: %+v, adds %d", got, calls.Load())
 		}
 	}

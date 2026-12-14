@@ -12,6 +12,7 @@ import (
 )
 
 type moduleCallbacks struct {
+	setup   *onboarding.Host
 	manager *loop.Manager
 	reg     *registry.Registry
 	cctx    *registry.Ctx
@@ -36,7 +37,7 @@ func (c moduleCallbacks) StoreRemoved(ctx context.Context, req modproto.StoreRem
 	// The catalog has already removed this registration. A later one may
 	// have reused the same name.
 	removed := storeproto.Registration{Name: req.Name, Source: req.Source}
-	return onboarding.MarkRemoved(c.cctx.Store, removed, c.cctx.Onboarding.DefaultSource())
+	return onboarding.MarkRemoved(c.cctx.Store, removed, c.setup.DefaultSource())
 }
 
 // Route public build diagnostics through the module API's bounded error writer.

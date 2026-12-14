@@ -15,7 +15,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/moduleapi"
 	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/onboarding"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 )
@@ -36,18 +35,18 @@ func (c setupCatalogStub) Add(ctx context.Context, name, source, ref string) (st
 	return c.add(ctx, name, source, ref)
 }
 
-func setupClient(t *testing.T, s *onboarding.Service) *modkit.Client {
+func setupClient(t *testing.T, s *onboarding.Host) *modkit.Client {
 	t.Helper()
 	s.DB = storetest.Open(t)
 	s.Images = &image.Store{Dir: t.TempDir()}
-	c := &moduleSetupCallbacks{cctx: &registry.Ctx{Store: s.DB, Onboarding: s}}
+	c := &moduleSetupCallbacks{host: s}
 	return moduleapitest.NewComposeClient(t, moduleapi.Config{SetupCallbacks: c})
 }
 
 func TestModuleSetupClaim(t *testing.T) {
 	t.Parallel()
 	for _, off := range []bool{false, true} {
-		s := &onboarding.Service{Off: off, CatalogStartupWait: 7 * time.Second}
+		s := &onboarding.Host{Off: off, CatalogStartupWait: 7 * time.Second}
 		client := setupClient(t, s)
 		for i := range 2 {
 			got, err := client.SetupClaim(t.Context())
@@ -60,7 +59,7 @@ func TestModuleSetupClaim(t *testing.T) {
 
 func TestModuleSetupFacts(t *testing.T) {
 	t.Parallel()
-	s := &onboarding.Service{}
+	s := &onboarding.Host{}
 	client := setupClient(t, s)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "prompt.md"), []byte("hello"), 0600); err != nil {
@@ -87,7 +86,7 @@ func TestModuleSetupTools(t *testing.T) {
 	// Sequential because this changes the daemon PATH.
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	client := setupClient(t, &onboarding.Service{})
+	client := setupClient(t, &onboarding.Host{})
 	for _, found := range []bool{false, true} {
 		got, err := client.SetupTools(t.Context())
 		if err != nil || len(got.Tools) != 2 || got.Tools[0].Name != "git" || got.Tools[1].Name != "npx" || got.Tools[0].Found != found || got.Tools[0].Install == "" {
@@ -111,7 +110,7 @@ func TestModuleSetupRegistrationAndRemoval(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
 	var adds atomic.Int32
-	s := &onboarding.Service{Off: true, Source: t.TempDir()}
+	s := &onboarding.Host{Off: true, Source: t.TempDir()}
 	s.Catalog = setupCatalogStub{
 		add: func(ctx context.Context, name, source, ref string) (storeproto.Registration, error) {
 			if name != "tariboy" || source != s.Source || ref != "" {
@@ -170,7 +169,7 @@ func TestModuleSetupRegistrationAndRemoval(t *testing.T) {
 
 func TestModuleSetupExplicitRetry(t *testing.T) {
 	t.Parallel()
-	s := &onboarding.Service{Off: true, Source: t.TempDir()}
+	s := &onboarding.Host{Off: true, Source: t.TempDir()}
 	s.Catalog = setupCatalogStub{add: func(_ context.Context, name, source, ref string) (storeproto.Registration, error) {
 		return storeproto.Registration{Name: name, Source: source}, nil
 	}}

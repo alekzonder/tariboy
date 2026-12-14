@@ -40,7 +40,8 @@ func storesManifest(t *testing.T) plugins.Manifest {
 // storesCore implements the two core calls made by these command tests.
 type storesCore struct {
 	*modkit.Client
-	c *registry.Ctx
+	c      *registry.Ctx
+	source string
 }
 
 func (s storesCore) LatestImages(ctx context.Context, req modproto.LatestImagesRequest) (modproto.LatestImagesResponse, error) {
@@ -48,11 +49,7 @@ func (s storesCore) LatestImages(ctx context.Context, req modproto.LatestImagesR
 }
 
 func (s storesCore) StoreRemoved(_ context.Context, req modproto.StoreRemovedRequest) error {
-	source := onboarding.DefaultStoreSource
-	if s.c.Onboarding != nil {
-		source = s.c.Onboarding.DefaultSource()
-	}
-	return onboarding.MarkRemoved(s.c.Store, storeproto.Registration{Name: req.Name, Source: req.Source}, source)
+	return onboarding.MarkRemoved(s.c.Store, storeproto.Registration{Name: req.Name, Source: req.Source}, s.source)
 }
 
 type storeModule struct {
@@ -67,6 +64,11 @@ type storeModule struct {
 // Compose tests also need Tasks served by the same operator gateway.
 func startStores(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler) *storeModule {
 	t.Helper()
+	return startStoresWithSource(t, c, tasks, wrap, onboarding.DefaultStoreSource)
+}
+
+func startStoresWithSource(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler, source string) *storeModule {
+	t.Helper()
 	pluginsDir := filepath.Join(c.BaseDir, "plugins")
 	dir := filepath.Join(pluginsDir, "stores", "workdir")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -74,7 +76,7 @@ func startStores(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Module, wrap 
 	}
 	m := storesmodule.New(version.Version, pluginsDir)
 	done := make(chan error, 1)
-	go func() { done <- m.Start(t.Context(), modkit.Env{Workdir: dir, Core: storesCore{c: c}}) }()
+	go func() { done <- m.Start(t.Context(), modkit.Env{Workdir: dir, Core: storesCore{c: c, source: source}}) }()
 	select {
 	case err := <-done:
 		t.Fatalf("Stores stopped before readiness: %v", err)

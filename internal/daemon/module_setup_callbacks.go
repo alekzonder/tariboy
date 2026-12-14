@@ -7,12 +7,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/onboarding"
-	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/toolcheck"
 )
 
 type moduleSetupCallbacks struct {
-	cctx    *registry.Ctx
+	host    *onboarding.Host
 	claimed atomic.Bool
 }
 
@@ -20,7 +19,7 @@ func (c *moduleSetupCallbacks) SetupClaim(ctx context.Context) (modproto.SetupCl
 	if err := ctx.Err(); err != nil {
 		return modproto.SetupClaimResult{}, err
 	}
-	s := c.cctx.Onboarding
+	s := c.host
 	return modproto.SetupClaimResult{
 		Source:             s.DefaultSource(),
 		Automatic:          !s.Off,
@@ -30,7 +29,7 @@ func (c *moduleSetupCallbacks) SetupClaim(ctx context.Context) (modproto.SetupCl
 }
 
 func (c *moduleSetupCallbacks) SetupFacts(ctx context.Context) (modproto.SetupFactsResult, error) {
-	s := c.cctx.Onboarding
+	s := c.host
 	marker, _, err := s.DB.ConfigGet(onboarding.ConfigKey)
 	if err != nil {
 		return modproto.SetupFactsResult{}, err
@@ -61,10 +60,9 @@ func (c *moduleSetupCallbacks) SetupTools(ctx context.Context) (modproto.SetupTo
 }
 
 func (c *moduleSetupCallbacks) SetupCatalog(ctx context.Context, req modproto.SetupCatalogRequest) (modproto.SetupCatalogResult, error) {
-	catalog := c.cctx.Onboarding.Catalog
-	read := catalog.Registrations
+	read := c.host.Catalog.Registrations
 	if req.Setup {
-		read = catalog.List
+		read = c.host.SetupRegistrations
 	}
 	rows, err := read(ctx)
 	if err != nil {
@@ -78,7 +76,7 @@ func (c *moduleSetupCallbacks) SetupCatalog(ctx context.Context, req modproto.Se
 }
 
 func (c *moduleSetupCallbacks) SetupRegister(ctx context.Context) (modproto.SetupRegisterResult, error) {
-	added, ok, err := c.cctx.Onboarding.RegisterDefault(ctx)
+	added, ok, err := c.host.RegisterDefault(ctx)
 	if err != nil {
 		return modproto.SetupRegisterResult{}, err
 	}
@@ -93,6 +91,6 @@ func (c *moduleSetupCallbacks) SetupBuild(ctx context.Context, req modproto.Setu
 		return modproto.SetupBuildResult{}, err
 	}
 	// Build uses callImageBuild with the host's fixed onboarding initiator.
-	err := c.cctx.Onboarding.Build(ctx, req.Store+"/"+onboarding.StarterImage)
+	err := c.host.Build(ctx, req.Store+"/"+onboarding.StarterImage)
 	return modproto.SetupBuildResult{Completed: err == nil}, storeCallbackError(err)
 }

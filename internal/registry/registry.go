@@ -21,7 +21,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/maintenance"
 	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/retention"
 	"github.com/alekzonder/tariboy/internal/shim"
@@ -103,9 +102,6 @@ type Ctx struct {
 	Operations *operations.Runner
 	// StoreSources pins a build to the selected Stores process.
 	StoreSources *storesource.Provider
-	// Onboarding is the first-run routine and its status; nil outside the
-	// daemon.
-	Onboarding *onboarding.Service
 	// Out and ErrOut are the CLI's output streams, and JSON reports the global
 	// --json flag. The CLI sets them for a Local handler, which prints its own
 	// output.

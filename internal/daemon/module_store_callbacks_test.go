@@ -327,7 +327,7 @@ func TestStoreCallbackStoreRemoved(t *testing.T) {
 	_, mg, client := storeCallbackClient(t, false)
 	ctx := t.Context()
 	source := t.TempDir()
-	mg.cctx.Onboarding.Source = source
+	mg.setup.Source = source
 	catalog := storefixture.New(t, mg.cctx.BaseDir, nil).Catalog
 	if _, err := catalog.Add(ctx, "alias", source, ""); err != nil {
 		t.Fatal(err)
