@@ -1451,7 +1451,11 @@ mod tests {
                 root.join("new").join(name)
             );
         }
-        for module in ["tariboy-module-scripts", "tariboy-module-tasks"] {
+        for module in [
+            "tariboy-module-scripts",
+            "tariboy-module-tasks",
+            "tariboy-module-assessments",
+        ] {
             assert!(root.join("new").join(module).is_file());
             assert!(fs::symlink_metadata(bin.join(module)).is_err());
         }

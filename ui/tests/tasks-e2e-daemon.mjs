@@ -13,7 +13,12 @@ const daemonBin = path.join(testRoot, process.platform === "win32" ? "tariboyd.e
 mkdirSync(baseDir);
 mkdirSync(runtimeDir);
 
-const commands = ["./cmd/tariboyd", "./cmd/tariboy-tasks", "./cmd/tariboy-module-tasks"];
+const commands = [
+  "./cmd/tariboyd",
+  "./cmd/tariboy-tasks",
+  "./cmd/tariboy-module-tasks",
+  "./cmd/tariboy-module-assessments",
+];
 const build = spawnSync("go", ["build", "-trimpath", "-o", testRoot, ...commands], {
   cwd: repoDir,
   stdio: "inherit",

@@ -309,7 +309,11 @@ mod tests {
             );
         }
         assert_eq!(std::fs::read_dir(&link_dir).unwrap().count(), 11);
-        for module in ["tariboy-module-scripts", "tariboy-module-tasks"] {
+        for module in [
+            "tariboy-module-scripts",
+            "tariboy-module-tasks",
+            "tariboy-module-assessments",
+        ] {
             assert!(source_dir.join(module).is_file());
             assert!(std::fs::symlink_metadata(link_dir.join(module)).is_err());
         }

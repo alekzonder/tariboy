@@ -21,9 +21,9 @@ trap '"$BIN/tariboy" --socket "$SOCK" agent kill worker >/dev/null 2>&1 || true;
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Compile the current source without modifying workspace artifacts. The
-# bundled Tasks and Scripts modules sit beside the daemon, as in an installation.
+# bundled modules sit beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-shim tariboy-plugin-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 
