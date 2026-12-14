@@ -46,6 +46,9 @@ func composeRoute[Req, Res any](path, operation, summary string, call func(conte
 			_ = ctrl.SetWriteDeadline(time.Time{})
 			result, err := call(r.Context(), &a.cfg, req)
 			_ = ctrl.SetWriteDeadline(time.Now().Add(operationIOTimeout))
+			if status, code, msg, data, ok := api.ErrorResponse(err); ok {
+				err = &modproto.ServiceError{Status: status, Code: code, Msg: msg, Data: data}
+			}
 			a.writeServiceResult(w, result, err)
 		},
 	}

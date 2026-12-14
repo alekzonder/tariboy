@@ -293,7 +293,7 @@ func TestComposeUnpackAcceptsTeamV1Archive(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, sock, c := startDaemon(t)
+	sock, c := startIsolatedDaemon(t)
 	// Exercise confirmation through the CLI's actual stdin.
 	answer := filepath.Join(dir, "answer")
 	if err := os.WriteFile(answer, []byte("yes\n"), 0o600); err != nil {

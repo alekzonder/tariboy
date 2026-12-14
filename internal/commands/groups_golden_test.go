@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"flag"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/agent"
-	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -80,10 +78,11 @@ func importID(t *testing.T, value any) string {
 func TestGroupsResponsesMatchGolden(t *testing.T) {
 	t.Parallel()
 	c := groupsFixture(t)
+	srv := startCompose(t, c)
 	recorder := newGoldenRecorder(t, groupsGoldenVolatile, c.BaseDir, "$BASE")
 	call := func(label, path string, params registry.Params) any {
 		t.Helper()
-		value, err := h(t, path)(c, params)
+		value, err := srv.call(t, path, params)
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
@@ -112,7 +111,7 @@ func TestGroupsResponsesMatchGolden(t *testing.T) {
 	}
 	ids := map[string]string{}
 	for i, preview := range previews {
-		value, err := h(t, "team.import.yaml")(c, registry.Params{"yaml": preview.yaml})
+		value, err := srv.call(t, "team.import.yaml", registry.Params{"yaml": preview.yaml})
 		if err != nil {
 			t.Fatalf("%s: %v", preview.label, err)
 		}
@@ -134,16 +133,16 @@ func TestGroupsResponsesMatchGolden(t *testing.T) {
 func TestTeamExportArchivesTypedComposeYAML(t *testing.T) {
 	t.Parallel()
 	c := groupsFixture(t)
-	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := startCompose(t, c)
 	if _, err := h(t, "group.assign")(c, registry.Params{"name": "core", "agent": "lead1"}); err != nil {
 		t.Fatal(err)
 	}
-	rendered, err := h(t, "team.compose")(c, registry.Params{"name": "core"})
+	rendered, err := srv.call(t, "team.compose", registry.Params{"name": "core"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	api.NewServer(BuildRegistry(), c).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/groups/core/export", nil))
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/groups/core/export", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("export status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -165,25 +164,29 @@ func TestTeamExportArchivesTypedComposeYAML(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The archive is compose-only: export drops the images section.
-		if !strings.Contains(rendered.(TeamCompose).YAML, "cwd: /srv/lead1") || !strings.Contains(string(data), "cwd: /srv/lead1") {
+		if !strings.Contains(rendered.(map[string]any)["yaml"].(string), "cwd: /srv/lead1") || !strings.Contains(string(data), "cwd: /srv/lead1") {
 			t.Fatalf("archived compose = %q, rendered %#v", data, rendered)
 		}
 		return
 	}
 }
 
-func init() { typedCallSets["groups"] = groupsTypedCalls }
+func init() { typedModuleCallSets["groups-compose"] = groupsTypedCalls }
 
 // groupsTypedCalls serves the groups fixture with one staged team import
 // whose agent image is resolved through refs at apply time.
-func groupsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func groupsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	c := groupsFixture(t)
-	staged, err := h(t, "team.import.yaml")(c, registry.Params{"yaml": "version: 1\ngroups:\n  fresh: {lead: newbie}\nagents:\n  newbie:\n    image: ghost:1\n    group: fresh\n"})
+	srv := startCompose(t, c)
+	staged, err := srv.call(t, "team.import.yaml", registry.Params{"yaml": "version: 1\ngroups:\n  fresh: {lead: newbie}\nagents:\n  newbie:\n    image: ghost:1\n    group: fresh\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := importID(t, staged)
-	return c, []typedCall{
+	return srv, []typedCall{
+		{"GET", "/api/onboarding", "/api/onboarding?refresh=true", nil},
+		{"POST", "/api/onboarding/retry", "/api/onboarding/retry", map[string]any{}},
+		{"GET", "/api/team-imports/{id}/plan", "/api/team-imports/" + id + "/plan", nil},
 		{"POST", "/api/groups", "/api/groups", map[string]any{"name": "core"}},
 		{"POST", "/api/groups/{name}/assign", "/api/groups/core/assign", map[string]any{"agent": "lead1"}},
 		{"POST", "/api/groups/{name}/assign", "/api/groups/core/assign", map[string]any{"agent": "dev1"}},

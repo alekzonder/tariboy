@@ -291,7 +291,7 @@ and the state needed to coordinate work.
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
-| `plugins.installation_id` | A random ID for each supervised installation of Tasks, Assessments or Stores (migration `0093`). Other records default to an empty string. |
+| `plugins.installation_id` | A random ID for each supervised installation of Tasks, Assessments, Stores or Compose (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
 | `mail_address_cursors` | Per module, `delivered_seq` is the highest letter `seq` acknowledged across its addresses. Core initialization seeds no queue addresses or Tasks cursor. |
 | `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `plugin rm` and the start-up sweep of modules that are gone delete a module's rows, and `plugin disable` keeps them. The tasks module keeps one row for each task with a budget. |
@@ -933,6 +933,16 @@ with the finish time, exit information and sanitized result.
 
 The Tasks snapshot contains the rows. It does not copy recorder files or
 live processes. See [Restarts and upgrades](/docs/task-workflows#restarts-and-upgrades).
+
+## Team imports
+
+[Compose](/architecture/modules#the-compose-module) holds the SDK workdir
+lock and stages each import in
+`<base-dir>/plugins/compose/workdir/team-imports/<id>/`. The operation
+file records progress, edited YAML, resolved image references and the
+update decision. A running import renews a lease once a minute. A status
+read marks it interrupted if both the lease and progress are older than
+five minutes. Group membership and agents remain in the core database.
 
 ## Image assignment state
 

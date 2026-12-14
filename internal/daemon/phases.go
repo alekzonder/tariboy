@@ -358,7 +358,7 @@ func prepareAssessments(ctx context.Context, proc *process, host *plugins.Host, 
 	return host.PrepareAssessments(ctx, proc.sibling(m), coreSocket)
 }
 
-func prepareStores(ctx context.Context, proc *process, host *plugins.Host, coreSocket string, setup *onboarding.Service) error {
+func prepareStores(ctx context.Context, proc *process, host *plugins.Host, coreSocket string, setup *onboarding.Host) error {
 	m, err := plugins.StoresManifest(version.Version)
 	if err != nil {
 		return err
@@ -372,6 +372,14 @@ func prepareStores(ctx context.Context, proc *process, host *plugins.Host, coreS
 		setup.CatalogStartupWait = 10 * time.Second
 	}
 	return nil
+}
+
+func prepareCompose(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
+	m, err := plugins.ComposeManifest(version.Version)
+	if err != nil {
+		return err
+	}
+	return host.PrepareCompose(ctx, proc.sibling(m), coreSocket)
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -577,6 +585,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 // managerParts are the loop manager, the stores it drives, and the registry
 // context the API and the Store auto-builder dispatch commands through.
 type managerParts struct {
+	setup     *onboarding.Host
 	manager   *loop.Manager
 	schedules *schedule.Store
 	maint     *maintenance.Service
@@ -741,7 +750,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Operations:       operationRunner,
 		StoreSources:     storesource.New(pl.host),
 	}
-	cctx.Onboarding = &onboarding.Service{
+	setup := &onboarding.Host{
 		DB: st, Catalog: moduleSetupCatalog{gateway: pl.modules.gateway}, Images: tk.images,
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
 		// The starter image is built by the operator build path, so it shows in
@@ -750,14 +759,14 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			return callImageBuild(ctx, reg, cctx, selector, "onboarding")
 		},
 	}
-	callbacks := &moduleCallbacks{manager: manager, reg: reg, cctx: cctx}
+	callbacks := &moduleCallbacks{setup: setup, manager: manager, reg: reg, cctx: cctx}
 	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
 		manager, operationRunner, artifacts, callbacks, log)
 	srv := api.NewServer(reg, cctx)
 	serverRoutes.set(srv)
 	return &managerParts{
 		manager: manager, schedules: schedStore,
-		maint: maint, reg: reg, cctx: cctx, srv: srv,
+		maint: maint, reg: reg, cctx: cctx, srv: srv, setup: setup,
 	}
 }
 
@@ -921,9 +930,6 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, p
 		}
 	})
 	wg.Go(func() { mg.maint.Loop(gctx, time.After) })
-	// The first-run routine registers the default Store and builds basic in
-	// the background, so a slow network never delays readiness.
-	wg.Go(func() { mg.cctx.Onboarding.Start(gctx) })
 }
 
 // taskRegistrationsWait bounds how long serve holds the AI proxy and the

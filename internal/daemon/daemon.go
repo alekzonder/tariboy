@@ -189,8 +189,11 @@ func Run(ctx context.Context, o Options) error {
 	if err := prepareAssessments(ctx, proc, pl.host, coreSocket); err != nil {
 		return fmt.Errorf("prepare Assessments provider: %w", err)
 	}
-	if err := prepareStores(ctx, proc, pl.host, coreSocket, mg.cctx.Onboarding); err != nil {
+	if err := prepareStores(ctx, proc, pl.host, coreSocket, mg.setup); err != nil {
 		return fmt.Errorf("prepare Stores provider: %w", err)
+	}
+	if err := prepareCompose(ctx, proc, pl.host, coreSocket); err != nil {
+		return fmt.Errorf("prepare Compose provider: %w", err)
 	}
 	registrations := tk.launch.Attempted
 	if !enabled {
