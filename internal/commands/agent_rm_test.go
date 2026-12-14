@@ -11,8 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/assessment"
 	"github.com/alekzonder/tariboy/internal/loop"
+	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
 	"github.com/alekzonder/tariboy/internal/registry"
 	"github.com/alekzonder/tariboy/internal/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -37,7 +37,6 @@ func rmFixture(t *testing.T) (*registry.Ctx, *agent.Store) {
 	})
 	t.Cleanup(m.Shutdown)
 	c.Control = m
-	c.Assessments = assessment.New(c.Store.DB, steppingClock())
 	return c, as
 }
 
@@ -197,17 +196,8 @@ func TestAgentRmDefaultKeepsHistoryReadable(t *testing.T) {
 	if _, err := as.MutateIterationTags("dev", agent.TagOpAdd, []string{"it-dev"}, []string{"good"}); err != nil {
 		t.Fatal(err)
 	}
-	five := 5
-	if _, err := c.Assessments.Add("judge", "it-judge", assessment.AssessmentInput{
-		RubricVersion: "rubric-1", IterationID: "it-dev", Summary: "ok",
-		Axes: []assessment.AssessmentAxis{
-			{Axis: assessment.AxisImageProcess, Verdict: assessment.VerdictScored, Score: &five},
-			{Axis: assessment.AxisRole, Verdict: assessment.VerdictNotApplicable},
-			{Axis: assessment.AxisTaskFit, Verdict: assessment.VerdictNotApplicable},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	server := newAssessmentServer(t, c.Store, nil)
+	id := server.add(t)
 
 	if _, err := cmdHandler(t, "agent.rm")(c, registry.Params{"name": "dev", "force": true}); err != nil {
 		t.Fatalf("agent rm: %v", err)
@@ -225,11 +215,8 @@ func TestAgentRmDefaultKeepsHistoryReadable(t *testing.T) {
 	if len(its) != 1 || its[0].ID != "it-dev" || len(its[0].Tags) != 1 || its[0].Tags[0] != "good" {
 		t.Fatalf("iteration ls after rm = %+v, want it-dev tagged good", its)
 	}
-	listed, err := cmdHandler(t, "assessment.ls")(c, registry.Params{"agent": "dev"})
-	if err != nil {
-		t.Fatalf("assessment ls after rm: %v", err)
-	}
-	if got := listed.(assessment.AssessmentList).Assessments; len(got) != 1 {
+	listed := assessmentGet[assessment.AssessmentList](t, server, "/api/assessments?agent=dev")
+	if got := listed.Assessments; len(got) != 1 || got[0].ID != id {
 		t.Fatalf("assessment ls after rm = %+v, want one", got)
 	}
 	l := agentdir.New(agentsDir(c), "dev")

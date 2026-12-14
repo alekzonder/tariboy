@@ -27,7 +27,7 @@ import (
 
 // The API of a default installation is the core registry plus the commands
 // of the core modules. Tests that describe that API (the OpenAPI snapshot,
-// the typed responses) add the scripts and tasks modules' manifest commands
+// the typed responses) add the modules' manifest commands
 // to BuildRegistry; the module itself is served in-process where a test calls
 // its routes.
 
@@ -54,7 +54,7 @@ func scriptsManifest(t *testing.T) plugins.Manifest {
 func defaultRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := BuildRegistry()
-	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t)} {
+	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t)} {
 		cmds, groups, err := gateway.RegistryCommands(m)
 		if err != nil {
 			t.Fatal(err)

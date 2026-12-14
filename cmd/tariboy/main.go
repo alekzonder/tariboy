@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/mailcli"
+	"github.com/alekzonder/tariboy/internal/modules/assessments"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -88,14 +89,17 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
 	}
 	reg := commands.BuildRegistry()
-	// Keep workflow help and CLI behavior available before first install.
+	// Keep workflow, assessment and metrics help and CLI behavior available before first install.
 	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	if err := registerTasksModule(reg); err != nil {
 		fmt.Fprintln(errOut, "tariboy: warning:", err)
 	}
+	if err := registerAssessmentsModule(reg); err != nil {
+		fmt.Fprintln(errOut, "tariboy: warning:", err)
+	}
 	// Discover other modules from disk so help works with the daemon down.
 	if os.Getenv("TARIBOY_MODULES") != "off" {
-		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name); err != nil {
+		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name, assessments.Name); err != nil {
 			fmt.Fprintln(errOut, "tariboy: warning:", err)
 		}
 	}
@@ -118,6 +122,14 @@ func registerTasksModule(reg *registry.Registry) error {
 		return err
 	}
 	return cli.RegisterModule(reg, m, commands.DecorateWorkflowCLI)
+}
+
+func registerAssessmentsModule(reg *registry.Registry) error {
+	m, err := plugins.ManifestOf(assessments.Manifest(version.Version))
+	if err != nil {
+		return err
+	}
+	return cli.RegisterModule(reg, m, assessmentcli.DecorateMetricsCLI)
 }
 
 // tasksArgs reports whether argv's first word is tasks and returns argv
