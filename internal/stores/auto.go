@@ -47,7 +47,9 @@ func (c *Catalog) now() time.Time {
 // SetAuto replaces a Store's automatic build policy. Enabling or changing it
 // restarts the interval from now, so a policy change never fires immediately.
 func (c *Catalog) SetAuto(ctx context.Context, name string, intervalMinutes int, images []string) (Detail, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return Detail{}, err
+	}
 	defer catalogMu.Unlock()
 	if intervalMinutes < 0 {
 		return Detail{}, fmt.Errorf("%w interval %d (want whole minutes, 0 disables)", ErrInvalid, intervalMinutes)
@@ -108,6 +110,9 @@ func (c *Catalog) RunAutoCycle(ctx context.Context, now time.Time, build Builder
 		return
 	}
 	for _, policy := range due {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := c.markAutoRun(ctx, policy.name, now); err != nil {
 			log.Warn("Store automatic build schedule", "store", policy.name, "err", err)
 			continue
@@ -122,6 +127,9 @@ func (c *Catalog) RunAutoCycle(ctx context.Context, now time.Time, build Builder
 			selected[image] = true
 		}
 		for _, image := range detail.Images {
+			if ctx.Err() != nil {
+				return
+			}
 			if !selected[image.Name] || !image.UpdateNeeded {
 				continue
 			}
@@ -160,7 +168,9 @@ type autoPolicy struct {
 }
 
 func (c *Catalog) autoDue(ctx context.Context, now time.Time) ([]autoPolicy, error) {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return nil, err
+	}
 	defer catalogMu.Unlock()
 	if c.DB == nil {
 		return nil, errDatabaseUnavailable
@@ -187,7 +197,9 @@ func (c *Catalog) autoDue(ctx context.Context, now time.Time) ([]autoPolicy, err
 }
 
 func (c *Catalog) markAutoRun(ctx context.Context, name string, now time.Time) error {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return err
+	}
 	defer catalogMu.Unlock()
 	if c.DB == nil {
 		return errDatabaseUnavailable
@@ -198,7 +210,9 @@ func (c *Catalog) markAutoRun(ctx context.Context, name string, now time.Time) e
 
 // recordAutoResult replaces the stored result of result.Image.
 func (c *Catalog) recordAutoResult(ctx context.Context, name string, result AutoResult) error {
-	catalogMu.Lock()
+	if err := catalogMu.LockContext(ctx, 0); err != nil {
+		return err
+	}
 	defer catalogMu.Unlock()
 	auto, err := c.readAuto(name)
 	if err != nil {
