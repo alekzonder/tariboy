@@ -160,7 +160,7 @@ func TestImageSourcePlain(t *testing.T) {
 	}
 	var out bytes.Buffer
 	build, err := s.Prepare(t.Context(), "", &out)
-	if err != nil || build != dir || !strings.Contains(out.String(), "root\npartial") || !strings.HasSuffix(out.String(), "image\npartial") {
+	if err != nil || build != dir || !strings.Contains(out.String(), "root\npartial\n") || !strings.HasSuffix(out.String(), "image\npartial\n") {
 		t.Fatalf("prepare = %q, %v, output %q", build, err, &out)
 	}
 	s.Close()
