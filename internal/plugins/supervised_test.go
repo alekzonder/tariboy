@@ -15,33 +15,34 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
+func supervisedFixture(t *testing.T, core string, m Manifest, check string) BundledModule {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(core), m.Exec)
+	script := "#!/bin/sh\nif [ \"$1\" = manifest ]; then echo '" + string(raw) + "'; exit; fi\n" +
+		"[ \"$TARIBOY_DAEMON_SOCKET\" = '" + core + "' ] || exit 1\n" +
+		check + " || exit 1\nexec env TARIBOY_FAKE_PLUGIN=module '" + exe + "'\n"
+	if err := testutil.WriteExecutable(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return BundledModule{Manifest: m, Executable: path}
+}
+
 // These siblings print different declarations and run the test module on
 // real sockets. A wrong private socket or Tasks environment fails the start.
 func supervisedFixtures(t *testing.T) (TasksLaunch, BundledModule) {
 	t.Helper()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "private.sock")
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write := func(m Manifest, check string) BundledModule {
-		t.Helper()
-		raw, err := json.Marshal(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(dir, m.Exec)
-		script := "#!/bin/sh\nif [ \"$1\" = manifest ]; then echo '" + string(raw) + "'; exit; fi\n" +
-			"[ \"$TARIBOY_DAEMON_SOCKET\" = '" + core + "' ] || exit 1\n" +
-			check + " || exit 1\nexec env TARIBOY_FAKE_PLUGIN=module '" + exe + "'\n"
-		if err := testutil.WriteExecutable(path, []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
-		return BundledModule{Manifest: m, Executable: path}
-	}
 	launch := TasksLaunch{CoreSocket: core, CustomerLogin: "alice", Attempted: make(chan struct{})}
-	launch.Source = write(Manifest{Name: "tasks", Version: "1.0.0", ProtocolVersion: 2, Exec: "tariboy-module-tasks",
+	launch.Source = supervisedFixture(t, core, Manifest{Name: "tasks", Version: "1.0.0", ProtocolVersion: 2, Exec: "tariboy-module-tasks",
 		Permissions: []string{modproto.PermAgentsReferences}}, `[ "$TARIBOY_TASKS_CUSTOMER_LOGIN" = alice ]`)
 	launch.CallService = func(_ context.Context, module, service string, _, out any) error {
 		if module != "tasks" || service != "startup.status" {
@@ -49,7 +50,7 @@ func supervisedFixtures(t *testing.T) (TasksLaunch, BundledModule) {
 		}
 		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 	}
-	return launch, write(Manifest{Name: "assessments", Version: "2.0.0", ProtocolVersion: 2, Exec: "tariboy-module-assessments",
+	return launch, supervisedFixture(t, core, Manifest{Name: "assessments", Version: "2.0.0", ProtocolVersion: 2, Exec: "tariboy-module-assessments",
 		Permissions: []string{modproto.PermIterationsImages, modproto.PermAIUsage, "modules.call:tasks"},
 		Hooks:       []string{modproto.HookMaintenanceNightly}}, `[ -z "$TARIBOY_TASKS_INSTALLATION_ID" ]`)
 }

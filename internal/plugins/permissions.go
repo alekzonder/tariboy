@@ -73,7 +73,8 @@ func (id Identity) CanUseStoresAPI(permission string) bool {
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
 // Ordinary disk installs are never eligible for audit.redelivery, agents.references,
-// iterations.images, images.latest, images.portable, stores.callbacks, compose.callbacks or modules.call:<module>.
+// iterations.images, images.latest, images.portable, stores.callbacks, compose.callbacks,
+// telegram.callbacks or modules.call:<module>.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
@@ -84,14 +85,18 @@ func requiresTrustedModule(permission string) bool {
 }
 
 func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
-	trustedStores := m.Name == "stores" && bundled && trusted && m.IsModule()
+	trustedModule := bundled && trusted && m.IsModule()
+	trustedStores := m.Name == "stores" && trustedModule
 	if !trustedStores {
 		if err := checkImageCreator(m); err != nil {
 			return err
 		}
 	}
 	for _, p := range m.Permissions {
-		if p == modproto.PermComposeCallbacks && !(m.Name == "compose" && bundled && trusted && m.IsModule()) {
+		if p == modproto.PermTelegramCallbacks && !(m.Name == "telegram" && trustedModule) {
+			return permissionDenied(m.Name, "permission "+p)
+		}
+		if p == modproto.PermComposeCallbacks && !(m.Name == "compose" && trustedModule) {
 			return permissionDenied(m.Name, "permission "+p)
 		}
 		if (p == modproto.PermImagesPortable || p == modproto.PermStoresCallbacks) && !trustedStores {

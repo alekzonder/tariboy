@@ -48,6 +48,12 @@ func (h *Host) PrepareCompose(ctx context.Context, source BundledModule, coreSoc
 	return err
 }
 
+// PrepareTelegram selects the bundled Telegram provider for private callbacks.
+func (h *Host) PrepareTelegram(ctx context.Context, source BundledModule, coreSocket string) error {
+	_, err := h.prepareSupervised(ctx, "telegram", &supervisedModule{source: source, coreSocket: coreSocket})
+	return err
+}
+
 // PrepareStores declares the selected Stores provider and reports whether
 // the catalog is enabled at startup.
 func (h *Host) PrepareStores(ctx context.Context, source BundledModule, coreSocket string) (bool, error) {
@@ -61,7 +67,12 @@ func (h *Host) PrepareStores(ctx context.Context, source BundledModule, coreSock
 func (h *Host) prepareSupervised(ctx context.Context, name string, p *supervisedModule) (bool, error) {
 	src := p.source
 	m := src.Manifest
-	if m.Name != name || !m.IsModule() || m.Exec != BundledModulePrefix+name || h.supervised[name] != nil {
+	exec := BundledModulePrefix + name
+	if name == "telegram" {
+		// Telegram retains its installed filename from protocol 1.
+		exec = "tariboy-plugin-telegram"
+	}
+	if m.Name != name || !m.IsModule() || m.Exec != exec || h.supervised[name] != nil {
 		return false, fmt.Errorf("invalid %s declaration", supervisedLabel(name))
 	}
 	if err := m.Validate(); err != nil {
