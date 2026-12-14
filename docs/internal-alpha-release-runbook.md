@@ -86,9 +86,10 @@ dist/releases/0.116.0/
 downloads the archive of its platform when the desktop app installs or
 updates it, and a Linux host also downloads it with `tariboy update`. The app
 itself carries no server binaries, so a release without these archives cannot
-install Tariboy on a server. Each archive holds the same ten programs as
+install Tariboy on a server. Each archive holds the same eleven programs as
 the Desktop bundle, including `tbox`, `tariboy-module-scripts`,
-`tariboy-scripts`, `tariboy-module-tasks` and `tariboy-tasks`, plus
+`tariboy-scripts`, `tariboy-module-tasks`, `tariboy-tasks` and
+`tariboy-module-assessments`, plus
 `VERSION`, `SHA256SUMS` and the fixed `remote-install.sh`. The artifact
 gate extracts each one, checks those entries, their architecture, `VERSION`,
 internal checksums, and that the installer matches the repository copy. It
@@ -144,15 +145,17 @@ assets to `SHA256SUMS` without dropping the DMG entries.
 
 Run `scripts/remote-provision-smoke.sh` and `scripts/product-alpha-e2e.sh`
 only on an authorized disposable Linux host with GNU coreutils `timeout`
-and an empty, isolated installation. Both check the installed module and
-client, then retry `ttasks list --limit 1 --json` with a deadline. Daemon
-status can succeed before Tasks accepts reads. Product alpha selects a free
-loopback port on the remote host and uses it for the daemon and tunnel.
+and an empty, isolated installation. Both check the three module executables
+and the Tasks client, then retry `ttasks list --limit 1 --json` with a
+deadline. Daemon status can succeed before Tasks accepts reads. Product
+alpha selects a free loopback port on the remote host and uses it for the
+daemon and tunnel.
 
 Expect eleven managed links including `ttasks`, `tmail` and `tscripts`.
-Neither module executable gets a link. Verify a missing Tasks file or
-digest blocks activation. Only explicit rollback to a different release
-can restore an earlier layout, after checking the expected active version.
+None of the three module executables gets a link. Verify that a missing
+`tariboy-module-assessments`, Tasks file or required digest blocks activation.
+Only explicit rollback to a different release can restore an earlier layout,
+after checking the expected active version.
 
 ## Two-person review
 

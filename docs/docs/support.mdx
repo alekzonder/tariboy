@@ -33,8 +33,8 @@ bundle rather than restarting the agent or killing its surviving tmux session.
 
 ## Plugins and modules
 
-Plugins and modules, including Tasks, Scripts and Telegram, run as separate
-processes. If one stops working, follow these steps.
+Plugins and modules, including Tasks, Scripts, Assessments and Telegram,
+run as separate processes. If one stops working, follow these steps.
 
 1. Run `tariboy plugin ls`. The state `running` confirms process health. The state `error`
    with a detail `activation: …` means the daemon refused the module's
@@ -90,6 +90,26 @@ removal was interrupted, resolve the reported problem and repeat the
 [removal command](/docs/architecture/modules#install-enable-disable-and-remove).
 Re-enabling after removal starts with empty Tasks data. Keep logs,
 databases and secret values out of support requests.
+
+## Assessments and metrics
+
+From an operator shell run `tariboy plugin inspect assessments` and
+`tariboy assessment ls --limit 1`. The list can succeed even when Tasks
+is down. Check `tariboy plugin logs assessments` and `tariboyd.log` if it fails.
+
+| Symptom | What to check |
+| --- | --- |
+| The list returns 404 | Check for `--modules=off`, a disabled or removed module, or a fresh installation without `tariboy-module-assessments` beside the real `tariboyd`. |
+| The list returns `503 module_unavailable` | An enabled provider can be starting, restarting or unable to launch. Check the executable, installed version and permissions. |
+| The list works but `metrics task` or an assessment with a task key returns 503 | Check [Tasks](#tasks). During a Tasks outage `metrics server` can still show usage with empty task totals. |
+| Agent writes return `404 plugin_disabled` | The agent needs the `assessments` capability to write. Every agent can read. |
+
+`tariboy plugin restart assessments` restarts just that process.
+`tariboy plugin disable assessments` keeps its database for
+`tariboy plugin enable assessments`. **Removing the module deletes its
+database.** Preserve `plugins/assessments/workdir/assessments.db` and
+its [nightly snapshot](/architecture/state-model#nightly-backup-and-data-retention).
+Neither an agent archive nor the core backup contains this history.
 
 ## Desktop updates
 

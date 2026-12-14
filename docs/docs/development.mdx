@@ -402,7 +402,7 @@ prints the 30 most complex functions and the average, and it never fails.
 `tbox/`. Only `fmt-check` and `tbox-fmt-check` are part of `backend-check`;
 run `make fmt` yourself when either reports drift.
 
-`make build` produces all eleven binaries, the core modules included. It is not
+`make build` produces all twelve binaries, the core modules included. It is not
 part of `check`, which writes nothing into `bin/`, and it is the first build
 step of `full-check`. `make build-core` builds only the core: `tariboyd`,
 `tariboy`, `tariboy-shim` and `tariboy-mail`; see [Modules](#modules).
@@ -417,20 +417,21 @@ cross-compiles one archive for each server platform into
 `dist/server-archives/<version>/`:
 `tariboy_<version>_linux-x86_64.tar.gz`,
 `tariboy_<version>_linux-aarch64.tar.gz` and
-`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the ten
+`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the eleven
 binaries of the Desktop set (`DESKTOP_BINARIES`: every binary of `make build`
 except `tariboy-store`, including `tbox`, `tariboy-module-scripts`,
-`tariboy-scripts`, `tariboy-module-tasks` and `tariboy-tasks`),
+`tariboy-scripts`, `tariboy-module-tasks`, `tariboy-tasks` and
+`tariboy-module-assessments`),
 `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
-`make install` copies all eleven programs directly to `$HOME/.local/bin`
+`make install` copies all twelve programs directly to `$HOME/.local/bin`
 and creates the three aliases below. It stops on the first copy error
 and leaves files already copied in place. Unit tests need no installation.
 
-The Tasks mode E2E inside `backend-check` builds its nine required programs,
-including both module pairs, in temporary directories. It checks that
-`bin/ttasks` in the runtime selects the versioned Tasks client. The Tasks,
+The Tasks mode E2E inside `backend-check` builds ten programs in temporary
+directories, including all three modules and the Tasks and Scripts clients.
+It checks that runtime `bin/ttasks` selects the versioned Tasks client. The Tasks,
 workflow and Compose suites wait with a deadline for a successful Tasks
 read before using the module, including after a workflow restart and on
 Compose's second daemon. Workflow assertions read the isolated
@@ -440,14 +441,13 @@ quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
 `schedule --quiet-exit`, and that the runtime `bin/tscripts` link points to
 the `scripts` module's own program.
 
-`make server-install` builds all eleven programs, including `tariboy-store`,
+`make server-install` builds all twelve programs, including `tariboy-store`,
 stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
 twelve `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
 aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias. The daemon finds both module executables beside `tariboyd`.
-Neither module executable gets a managed link. The installer does not
-start or restart the daemon.
+no alias. The daemon finds all three module executables beside `tariboyd`.
+None gets a managed link. The installer does not start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
@@ -605,7 +605,7 @@ modules](/docs/architecture/modules). The core modules live under
   `core_bin=$(mktemp -d)` then `make BINDIR="$core_bin" build-core`.
   A build leaves unrelated files in place. Test a full bundle with
   `--modules=off` separately. In both cases agents, mail and iterations run
-  without Tasks or Scripts.
+  without Tasks, Scripts or Assessments.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
   non-test Go files in `internal/modules` and `internal/modkit`. Allowed
   repository imports are `internal/modproto`, `internal/modkit`,
@@ -622,9 +622,10 @@ modules](/docs/architecture/modules). The core modules live under
   daemon.
 - **Rebuilt module, same version.** An installed version directory never
   changes. A different Scripts build can log `already exists with different bytes`
-  and continue with the installed copy. Tasks verifies both installed programs
-  against their siblings on every launch and refuses to start on a mismatch.
-  Use an empty, isolated installation to test a rebuilt pair. See
+  and continue with the installed copy. For Tasks and Assessments the host
+  compares the installed files with the programs beside the daemon on
+  every launch and refuses to start the module on a mismatch. Test a
+  rebuild of either module in an empty, isolated installation. See
   [Core modules at daemon start](/docs/architecture/modules#core-modules-at-daemon-start).
 - **Module API snapshot.** `internal/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
@@ -660,6 +661,32 @@ modules](/docs/architecture/modules). The core modules live under
   `go test ./cmd/tariboy -run TestCommandsDocMatchesHelpJSON -update`. Typed
   calls of a core module's commands go into `typedModuleCallSets`.
 
+#### The assessments module
+
+`cmd/tariboy-module-assessments` starts the
+[Assessments module](/architecture/modules#the-assessments-module).
+`internal/modules/assessments/commands.go` declares the four operator GETs
+with `modkit.WithResult`. The `assessment` subpackage owns the private
+SQLite schema and latest-record selection. The `metrics` subpackage uses
+the same selection for quality. Keep core, Tasks and Assessments test
+databases separate and release SQL connections before any remote call.
+
+The host embeds `internal/plugins/assessments-manifest.json` and fills in
+the version at runtime. After a declaration change, regenerate the file,
+inspect the diff and verify it against the handlers.
+
+```bash
+go test ./internal/modules/assessments -run TestAssessmentsManifestHostContract -update-assessments-manifest
+go test ./internal/modules/assessments/...
+go test ./internal/{commands,daemon,gateway,plugins} ./cmd/tariboy -run 'Assessment|Metrics|OpenAPI|ModuleCommands'
+```
+
+`cmd/tariboy` registers the module statically with `cli.RegisterModule`
+and skips its installed manifest during discovery. This keeps help available
+before installation. The two `assessment` reads are `cli_hidden` because
+`internal/assessmentcli` handles agent and operator mode directly. The same
+package supplies `DecorateMetricsCLI` for local table and JSON output.
+
 #### The tasks module
 
 The 58 task commands, five workflow image commands, two raw workflow
@@ -689,7 +716,7 @@ are defined in
   `ttasks` handles help and version locally. A nonempty `TARIBOY_TOOLS_SOCKET`
   selects the agent socket even if it is unreachable. `tariboy tasks`
   resolves paths before help and always uses the operator socket for calls.
-- **SDK.** Tasks and Scripts share the time and SQLite helpers in
+- **SDK.** Tasks, Scripts and Assessments share the time and SQLite helpers in
   `internal/modkit/db.go`. Use `IsUniqueViolation` for wrapped UNIQUE and
   PRIMARY KEY errors and `WarnCleanup` for unexpected cleanup errors.
 - **Runtime.** `cmd/tariboy-module-tasks` uses `tasksmodule.NewProcess`.
@@ -1653,9 +1680,9 @@ or `Cargo.toml` changes on `main`, weekly, and on manual dispatch. If the cache
 is missing or evicted, the release still succeeds and compiles every
 dependency.
 
-The tray action **Install/Update CLI** checks the ten Desktop programs
+The tray action **Install/Update CLI** checks the eleven Desktop programs
 and atomically switches eleven links under `~/.local/bin`. These include
-`ttasks`, `tscripts` and `tmail`. Neither module executable gets a link.
+`ttasks`, `tscripts` and `tmail`. None of the three module executables gets a link.
 It then restarts the bundled daemon even when the
 links already target the same app path. Its filesystem and lifecycle work must
 stay off the UI thread. Changes to

@@ -116,11 +116,12 @@ version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
 The core runs agents, iterations, mail and the AI proxy. The full build
-adds two supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
+adds three supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
 runs Native Tasks, Goal and workflows with its own database.
-`tariboy-module-scripts` runs agent scripts. `make build-core` builds the
-four core programs. `tariboyd --modules=off` skips plugins and modules,
-including Tasks and Scripts. See
+`tariboy-module-scripts` runs agent scripts. `tariboy-module-assessments`
+stores assessments and computes metrics on request. `make build-core`
+builds the four core programs. `tariboyd --modules=off` skips all plugins
+and modules. See
 [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).
 
 For native Desktop packages, follow the
@@ -164,9 +165,9 @@ HTTP listeners bind loopback; remote access uses system OpenSSH forwarding and
 the user's host verification. Pause prevents new autonomous iterations;
 Kill stops current work. Quitting the app leaves daemons running.
 
-For the first start with the separate Tasks process, provide an empty data
-directory on each host. Tariboy does not clear or convert an existing
-installation. Restarts reuse this installation's data.
+Before the first start with the separate Tasks and Assessments processes,
+prepare an empty data directory on each host. Tariboy does not clear or
+convert an existing installation. Restarts reuse this installation's data.
 
 Read [Security & controls](https://alekzonder.github.io/tariboy/security-controls) before onboarding
 others, and use the [Support guide](https://alekzonder.github.io/tariboy/support) for diagnostics.
