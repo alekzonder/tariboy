@@ -155,7 +155,7 @@ func Run(ctx context.Context, o Options) error {
 	// The callback API must outlive Tasks and use its own listener regardless
 	// of the operator address. Each listener can report one failure.
 	failures := make(chan error, 3)
-	var callbacks http.Handler = pl.modules.api
+	callbacks := pl.modules.api.PrivateHandler()
 	if o.wrapCoreAPI != nil {
 		callbacks = o.wrapCoreAPI(callbacks)
 	}

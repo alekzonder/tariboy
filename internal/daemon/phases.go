@@ -25,6 +25,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/harness"
 	"github.com/alekzonder/tariboy/internal/image"
+	"github.com/alekzonder/tariboy/internal/imageartifact"
+	"github.com/alekzonder/tariboy/internal/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/logrotate"
 	"github.com/alekzonder/tariboy/internal/loop"
 	"github.com/alekzonder/tariboy/internal/mail"
@@ -666,8 +668,13 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		},
 	})
 	catalog := stores.New(st.DB, p.Base, tk.images)
+	artifacts := &imageartifact.Service{
+		Images:          tk.images,
+		Provenance:      imageprovenance.Store{DB: st.DB},
+		ExternalPlugins: plugins.ResolveInstalled(p.PluginsDir()),
+	}
 	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
-		manager, operationRunner, catalog, tk.images, log)
+		manager, operationRunner, catalog, artifacts, log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.
@@ -731,6 +738,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		},
 	}
 	srv := api.NewServer(reg, cctx)
+	srv.SetExternalPlugins(artifacts.ExternalPlugins)
 	serverRoutes.set(srv)
 	return &managerParts{
 		manager: manager, schedules: schedStore, catalog: catalog,
@@ -998,7 +1006,6 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 	srv.SetGateway(pl.modules.gateway)
 	srv.SetModuleAPI(pl.modules.api)
 	srv.SetAccessLog(slog.New(slog.NewJSONHandler(accessLog, nil)))
-	srv.SetExternalPlugins(plugins.ResolveInstalled(p.PluginsDir()))
 	srv.SetSupportBundleSource(supportbundle.Collector{
 		Store: c.st, Control: mg.manager, BaseDir: p.Base, LogFile: p.LogFile(),
 		Version: version.Version, Now: time.Now, Environ: os.Environ,
