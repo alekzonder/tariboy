@@ -58,7 +58,7 @@ func TestAssessmentsManifestHostContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	const path = "../../plugins/assessments-manifest.json"
+	const path = "../../core/plugins/assessments-manifest.json"
 	if *updateManifest {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)

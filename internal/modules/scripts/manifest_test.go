@@ -189,7 +189,7 @@ func TestManifestOpenAPIEqualsTheSnapshot(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &served); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../commands/testdata/openapi.json")
+	raw, err := os.ReadFile("../../core/commands/testdata/openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}

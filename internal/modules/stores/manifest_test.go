@@ -20,7 +20,7 @@ func TestStoresManifestHostContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	const path = "../../plugins/stores-manifest.json"
+	const path = "../../core/plugins/stores-manifest.json"
 	if *updateManifest {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)

@@ -213,7 +213,7 @@ func TestStoresGatewayParity(t *testing.T) {
 	if _, err := c.manager.BuildAgentImage(s.ctx, modproto.AgentImageBuildRequest{Agent: "creator", Name: "reviewer", Path: filepath.Join(root, "versioned")}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile("../../commands/testdata/stores_responses.golden.json")
+	data, err := os.ReadFile("../../core/commands/testdata/stores_responses.golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}
