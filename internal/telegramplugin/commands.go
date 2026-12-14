@@ -3,8 +3,6 @@ package telegramplugin
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,7 +62,7 @@ func (s *Server) runCommand(ctx context.Context, command string, args []string, 
 		if agent != "" {
 			break
 		}
-		return s.callText(ctx, http.MethodGet, "/api/agents", nil)
+		return s.callText(ctx, "agent.ps", nil)
 	case "agent":
 		if agent != "" {
 			break
@@ -90,12 +88,12 @@ func (s *Server) agentCommand(ctx context.Context, args []string, raw string) (s
 		if len(args) != 3 {
 			break
 		}
-		return s.callText(ctx, http.MethodPost, "/api/agents", map[string]any{"name": args[1], "image": args[2]})
+		return s.callText(ctx, "agent.run", map[string]any{"name": args[1], "image": args[2]})
 	case "show":
 		if len(args) != 2 {
 			break
 		}
-		return s.callText(ctx, http.MethodGet, "/api/agents/"+url.PathEscape(args[1]), nil)
+		return s.callText(ctx, "agent.inspect", map[string]any{"name": args[1]})
 	case "set":
 		parts := strings.SplitN(raw, " ", 5)
 		if len(parts) != 5 {
@@ -116,7 +114,7 @@ func (s *Server) lifecycleCommand(ctx context.Context, command string, args []st
 	if target == "" || agent != "" && len(args) != 0 {
 		return invalidCommandReply, nil
 	}
-	return s.callText(ctx, http.MethodPost, "/api/agents/"+url.PathEscape(target)+"/"+command, map[string]any{"name": target})
+	return s.callText(ctx, "agent."+command, map[string]any{"name": target})
 }
 
 // listTasksCommand runs /tasks. An agent topic lists its own agent's tasks; the
@@ -128,20 +126,22 @@ func (s *Server) listTasksCommand(ctx context.Context, args []string, agent stri
 	} else if len(args) > 0 {
 		return invalidCommandReply, nil
 	}
-	path := "/api/tasks"
+	var params map[string]any
 	if target != "" {
-		path += "?scope_agent=" + url.QueryEscape(target)
+		params = map[string]any{"scope_agent": target}
 	}
-	return s.callText(ctx, http.MethodGet, path, nil)
+	return s.callText(ctx, "tasks.list", params)
 }
 
 func (s *Server) setAgent(ctx context.Context, agent, field, value string) (string, error) {
-	routeField, bodyKey, bodyValue := field, "value", any(value)
+	command, bodyKey, bodyValue := "agent."+field, "value", any(value)
 	switch field {
-	case "alias", "harness", "model", "effort", "cwd":
+	case "alias":
+		command = "agent.alias.set"
+	case "harness", "model", "effort", "cwd":
 	case "image":
 		bodyKey = "image"
-		routeField = "reprovision"
+		command = "agent.reprovision"
 	case "interactive":
 		parsed, err := strconv.ParseBool(value)
 		if err != nil {
@@ -154,17 +154,17 @@ func (s *Server) setAgent(ctx context.Context, agent, field, value string) (stri
 			return "", fmt.Errorf("%s must be a non-negative integer", field)
 		}
 		bodyValue = n
-		routeField = "loop/" + field
+		command = "loop." + field
 	case "on-timeout", "on-error":
 		if value != "restart" && value != "stop" {
 			return "", fmt.Errorf("%s must be restart or stop", field)
 		}
-		routeField = "loop/" + field
+		command = "loop." + field
 	default:
 		return "", fmt.Errorf("field is not editable from Telegram")
 	}
 	body := map[string]any{"name": agent, bodyKey: bodyValue}
-	return s.callText(ctx, http.MethodPost, "/api/agents/"+url.PathEscape(agent)+"/"+routeField, body)
+	return s.callText(ctx, command, body)
 }
 
 func (s *Server) taskCommand(ctx context.Context, args []string, raw, agent string, updateID int64) (string, error) {
@@ -177,7 +177,7 @@ func (s *Server) taskCommand(ctx context.Context, args []string, raw, agent stri
 		if len(args) != 2 {
 			break
 		}
-		return s.callText(ctx, http.MethodGet, "/api/tasks/"+url.PathEscape(key), nil)
+		return s.callText(ctx, "tasks.get", map[string]any{"key": key})
 	case "create":
 		parts := strings.SplitN(raw, " ", 4)
 		if len(parts) != 4 {
@@ -187,7 +187,7 @@ func (s *Server) taskCommand(ctx context.Context, args []string, raw, agent stri
 		if agent != "" {
 			body["assignee"] = agent
 		}
-		return s.callText(ctx, http.MethodPost, "/api/tasks", body)
+		return s.callText(ctx, "tasks.create", body)
 	case "assign":
 		target := agent
 		if target == "" && len(args) == 3 {
@@ -207,8 +207,9 @@ func (s *Server) taskCommand(ctx context.Context, args []string, raw, agent stri
 		if len(parts) != 4 {
 			break
 		}
-		return s.callText(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(key)+"/comments", map[string]any{
-			"body": parts[3], "idempotency_key": "telegram:" + strconv.FormatInt(updateID, 10),
+		return s.callText(ctx, "tasks.comments.add", map[string]any{
+			"key": key, "body": parts[3],
+			"idempotency_key": "telegram:" + strconv.FormatInt(updateID, 10),
 		})
 	}
 	return invalidCommandReply, nil
@@ -218,16 +219,17 @@ func (s *Server) updateTask(ctx context.Context, key string, change map[string]a
 	var task struct {
 		Revision int64 `json:"revision"`
 	}
-	if err := s.daemon.Call(ctx, http.MethodGet, "/api/tasks/"+url.PathEscape(key), nil, &task); err != nil {
+	if err := s.daemon.Call(ctx, "tasks.get", map[string]any{"key": key}, &task); err != nil {
 		return "", err
 	}
+	change["key"] = key
 	change["revision"] = task.Revision
-	return s.callText(ctx, http.MethodPatch, "/api/tasks/"+url.PathEscape(key), change)
+	return s.callText(ctx, "tasks.update", change)
 }
 
-func (s *Server) callText(ctx context.Context, method, path string, body any) (string, error) {
+func (s *Server) callText(ctx context.Context, command string, params map[string]any) (string, error) {
 	var result any
-	if err := s.daemon.Call(ctx, method, path, body, &result); err != nil {
+	if err := s.daemon.Call(ctx, command, params, &result); err != nil {
 		return "", err
 	}
 	if result == nil {

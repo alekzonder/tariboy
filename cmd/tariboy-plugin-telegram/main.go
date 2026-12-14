@@ -2,24 +2,29 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/telegramplugin"
+	"github.com/alekzonder/tariboy/internal/telegramproto"
 	"github.com/alekzonder/tariboy/internal/version"
 )
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println(version.Version)
-		return
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--version", "version":
+			fmt.Println(version.Version)
+			return
+		case "manifest":
+			fmt.Print(string(telegramproto.ManifestJSON(version.Version)))
+			return
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -30,43 +35,39 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	socket := os.Getenv("TARIBOY_PLUGIN_SOCKET")
-	workdir := os.Getenv("TARIBOY_PLUGIN_WORKDIR")
-	daemonSocket := os.Getenv("TARIBOY_DAEMON_SOCKET")
-	if socket == "" || workdir == "" || daemonSocket == "" {
-		return errors.New("plugin socket, workdir, and daemon socket are required")
+	if os.Getenv("TARIBOY_DAEMON_SOCKET") == "" || os.Getenv("TARIBOY_PLUGIN_TOKEN") == "" {
+		return errors.New("module API socket and token are required")
 	}
-	state, err := telegramplugin.OpenState(workdir)
-	if err != nil {
-		return err
-	}
-	daemon := telegramplugin.NewDaemonClient(daemonSocket, os.Getenv("TARIBOY_PLUGIN_TOKEN"))
-	server := telegramplugin.NewServer(state, telegramplugin.NewBotClient(os.Getenv("TARIBOY_TELEGRAM_API_BASE")), daemon)
-	_ = os.Remove(socket)
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	if err := os.Chmod(socket, 0o600); err != nil {
-		return err
-	}
-	handshake := plugins.Handshake{
-		Name: "telegram", Version: version.Version, ProtocolVersion: plugins.ProtocolVersion,
-		Types: []string{"mail-source", "mail-sink"}, Socket: socket,
-	}
-	if err := json.NewEncoder(os.Stdout).Encode(handshake); err != nil {
-		return err
-	}
-	httpServer := &http.Server{Handler: server}
-	go server.Run(ctx)
-	go func() {
-		<-ctx.Done()
-		_ = httpServer.Shutdown(context.Background())
-	}()
-	err = httpServer.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
+	// The SDK starts serving before it calls start under the workdir lock.
+	// Hold inbound requests until the state has been loaded under that lock.
+	ready := make(chan struct{})
+	var server *telegramplugin.Server
+	serve := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-ready:
+			if server == nil {
+				http.Error(w, "telegram unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			server.ServeHTTP(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	module := &modkit.Module{Name: "telegram", Version: version.Version, Routes: func(mux *http.ServeMux) {
+		mux.Handle("GET /routes", serve)
+		mux.Handle("POST /action", serve)
+		mux.Handle("POST /deliver", serve)
+	}}
+	return modkit.Run(ctx, module, func(ctx context.Context, env modkit.Env) error {
+		state, err := telegramplugin.OpenState(env.Workdir)
+		if err != nil {
+			close(ready)
+			return err
+		}
+		daemon := telegramplugin.NewDaemonClient(env.Core.(*modkit.Client))
+		server = telegramplugin.NewServer(state, telegramplugin.NewBotClient(os.Getenv("TARIBOY_TELEGRAM_API_BASE")), daemon)
+		close(ready)
+		server.Run(ctx)
 		return nil
-	}
-	return err
+	})
 }

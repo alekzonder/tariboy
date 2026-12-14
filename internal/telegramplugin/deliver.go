@@ -7,13 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Letter mail.Letter `json:"letter"`
-	}
+	var body modproto.DeliverRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_delivery"})
 		return

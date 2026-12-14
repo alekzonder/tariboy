@@ -3,17 +3,20 @@ package telegramplugin
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
 func (s *Server) Run(ctx context.Context) {
-	go s.reconcileLoop(ctx)
+	// Finish topic writes before the SDK releases the workdir lock.
+	var wg sync.WaitGroup
+	wg.Go(func() { s.reconcileLoop(ctx) })
+	defer wg.Wait()
 	backoff := time.Second
 	for ctx.Err() == nil {
 		state := s.state.Snapshot()
@@ -50,7 +53,12 @@ func (s *Server) Run(ctx context.Context) {
 }
 
 func (s *Server) reconcileLoop(ctx context.Context) {
-	tidy.Log(nil, "telegram topic reconcile failed", s.ReconcileTopics(ctx))
+	reconcile := func() {
+		if err := s.ReconcileTopics(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("telegram topic reconcile failed", "err", err)
+		}
+	}
+	reconcile()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -58,7 +66,7 @@ func (s *Server) reconcileLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			tidy.Log(nil, "telegram topic reconcile failed", s.ReconcileTopics(ctx))
+			reconcile()
 		}
 	}
 }

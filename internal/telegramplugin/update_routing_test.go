@@ -195,7 +195,7 @@ func TestProcessUpdateAgentTopicCommands(t *testing.T) {
 		if err := server.ProcessUpdate(context.Background(), Update{UpdateID: 1, Message: routedMessage(9, "/stop")}); err != nil {
 			t.Fatal(err)
 		}
-		if len(daemon.calls) != 1 || daemon.calls[0].path != "/api/agents/worker/stop" || len(daemon.published) != 0 {
+		if len(daemon.calls) != 1 || daemon.calls[0].command != "agent.stop" || daemon.calls[0].params["name"] != "worker" || len(daemon.published) != 0 {
 			t.Fatalf("calls=%#v published=%#v", daemon.calls, daemon.published)
 		}
 		want := []recordedSend{{chatID: -100123, threadID: 9, text: "OK"}}

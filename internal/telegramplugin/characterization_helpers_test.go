@@ -88,12 +88,12 @@ func (d *scriptedDaemon) ListAgents(ctx context.Context) ([]AgentInfo, error) {
 	return d.fakeDaemon.ListAgents(ctx)
 }
 
-func (d *scriptedDaemon) Call(ctx context.Context, method, path string, body, result any) error {
+func (d *scriptedDaemon) Call(ctx context.Context, command string, params map[string]any, result any) error {
 	if d.callErr != nil {
-		d.calls = append(d.calls, daemonCall{method: method, path: path, body: body})
+		d.calls = append(d.calls, daemonCall{command: command, params: params})
 		return d.callErr
 	}
-	return d.fakeDaemon.Call(ctx, method, path, body, result)
+	return d.fakeDaemon.Call(ctx, command, params, result)
 }
 
 // configuredState is a store with a token, an allowlist and a bound chat with

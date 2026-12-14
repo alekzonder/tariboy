@@ -4,16 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/mail"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/plugins"
 	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // roundTripDirectory knows agent worker with an inbox cap of 1, the customer
@@ -30,31 +32,33 @@ func (d roundTripDirectory) PluginReceivesMail(name string) (bool, error) {
 func (roundTripDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // TestTelegramInboundSendsLetterAndOutboundDelivers: a topic message reaches
-// the agent as a request from plugin:telegram through the real plugin API, the
+// the agent as a request from plugin:telegram through the real module API, the
 // agent's reply goes back to plugin:telegram, and its delivery lands in the
 // agent's topic. With the inbox at its cap the next topic message is told so
 // in the topic and polling moves on.
 func TestTelegramInboundSendsLetterAndOutboundDelivers(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	m := mail.New(st, nil, roundTripDirectory{})
 	tokens := plugins.NewTokenRegistry(nil)
-	token, err := tokens.Mint(plugins.Identity{Name: "telegram", Send: true})
+	host := plugins.NewHost(plugins.HostConfig{Tokens: tokens, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	t.Cleanup(host.StopAll)
+	env, err := host.AddEmbedded(plugins.TelegramManifest("1.0.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket := filepath.Join(t.TempDir(), "daemon.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.Handle("/api/plugin/", plugins.NewAPI(tokens, m, nil, nil, nil))
-	mux.HandleFunc("/api/agents", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"agents": []any{map[string]any{"name": "worker"}}}})
+	t.Cleanup(func() { host.StopEmbedded("telegram") })
+	api := moduleapi.New(moduleapi.Config{
+		Tokens: tokens, Mail: m, KindOwner: host.MailKindOwner,
+		TelegramCommand: func(w http.ResponseWriter, _ *http.Request, cmd modproto.TelegramCommand) {
+			if cmd.Command != "agent.ps" {
+				t.Errorf("unexpected command %s", cmd.Command)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"agents": []AgentInfo{{Name: "worker"}}}})
+		},
 	})
-	daemonServer := &http.Server{Handler: mux}
-	go daemonServer.Serve(listener)
-	t.Cleanup(func() { daemonServer.Shutdown(context.Background()) })
+	t.Cleanup(api.StopOperations)
+	core := moduleapitest.Serve(t, api.PrivateHandler(), env.Token)
 
 	var sent []map[string]any
 	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +81,7 @@ func TestTelegramInboundSendsLetterAndOutboundDelivers(t *testing.T) {
 	if err := state.SetAgentTopic("worker", "worker", 9); err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(state, NewBotClient(bot.URL), NewDaemonClient(socket, token))
+	server := NewServer(state, NewBotClient(bot.URL), NewDaemonClient(core))
 	topicMessage := func(id int64, text string) {
 		t.Helper()
 		message := TelegramMessage{From: &TelegramUser{ID: 11}, Chat: TelegramChat{ID: -100123, Type: "supergroup"},
@@ -87,6 +91,11 @@ func TestTelegramInboundSendsLetterAndOutboundDelivers(t *testing.T) {
 		}
 	}
 
+	topicMessage(1, "deploy please")
+	// Replay the update after a lost offset write. The inbox is already full.
+	if err := state.SetOffset(1); err != nil {
+		t.Fatal(err)
+	}
 	topicMessage(1, "deploy please")
 	inbox, _, err := m.List(mail.BoxInbox, "agent:worker", 10, "")
 	if err != nil || len(inbox) != 1 {
