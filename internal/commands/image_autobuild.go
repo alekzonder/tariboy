@@ -9,7 +9,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/registry"
-	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 // autoBuildInitiator marks the image.build calls of the Store automatic build
@@ -27,7 +26,7 @@ func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildPara
 	}
 	held, err := storeCatalog(c).OpenImageSource(ctx, params.selector, automatic)
 	if err != nil {
-		return ImageBuildResult{}, storeImageSourceError(err)
+		return ImageBuildResult{}, storeError(err)
 	}
 	defer held.Close()
 	params.path = held.Path
@@ -39,13 +38,6 @@ func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildPara
 		log.Printf("commit %s, lock digest %s", params.gitCommit, params.lockDigest)
 	}
 	return buildImageSource(ctx, c, params, held, log)
-}
-
-func storeImageSourceError(err error) error {
-	if _, ok := errors.AsType[*stores.ImagefileError](err); ok {
-		return api.UserError{Code: "bad_imagefile", Msg: err.Error()}
-	}
-	return storeError(err)
 }
 
 // autoBuildError starts the message of an automatic build failure with the

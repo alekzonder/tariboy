@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/api"
@@ -18,26 +17,11 @@ func storeCatalog(c *registry.Ctx) *stores.Catalog {
 }
 
 func storeError(err error) error {
-	switch {
-	case errors.Is(err, stores.ErrBadRef):
-		return api.UserError{Code: "bad_store_ref", Msg: err.Error(), Status: http.StatusBadRequest}
-	case errors.Is(err, stores.ErrRefNotFound):
-		return api.UserError{Code: "store_ref_not_found", Msg: err.Error(), Status: http.StatusBadRequest}
-	case errors.Is(err, stores.ErrInvalid), errors.Is(err, stores.ErrUnsafe):
-		return api.UserError{Code: "bad_store", Msg: err.Error(), Status: http.StatusBadRequest}
-	case errors.Is(err, stores.ErrExists):
-		return api.UserError{Code: "store_exists", Msg: err.Error(), Status: http.StatusConflict}
-	case errors.Is(err, stores.ErrNotFound):
-		return api.UserError{Code: "store_not_found", Msg: err.Error(), Status: http.StatusNotFound}
-	case errors.Is(err, stores.ErrNotGit):
-		return api.UserError{Code: "store_not_git", Msg: err.Error(), Status: http.StatusConflict}
-	case errors.Is(err, stores.ErrLockMismatch):
-		return api.UserError{Code: "skills_lock_mismatch", Msg: err.Error(), Status: http.StatusConflict}
-	case errors.Is(err, stores.ErrRefresh):
-		return api.UserError{Code: "store_refresh_failed", Msg: err.Error(), Status: http.StatusConflict}
-	default:
+	status, code := stores.ClassifyError(err)
+	if code == "" {
 		return err
 	}
+	return api.UserError{Code: code, Msg: err.Error(), Status: status}
 }
 
 func storeAdd() registry.Command {

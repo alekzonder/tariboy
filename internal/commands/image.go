@@ -216,7 +216,7 @@ func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildPar
 		buildDir, err = held.Prepare(ctx, pluginsDir, out)
 		out.Close()
 		if err != nil {
-			return ImageBuildResult{}, storeImageSourceError(err)
+			return ImageBuildResult{}, storeError(err)
 		}
 	} else if len(plan.extends) > 0 {
 		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
