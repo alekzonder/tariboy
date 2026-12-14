@@ -80,7 +80,7 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 	p := h.supervised[manifest.Name]
 	if p != nil {
 		if executable != p.source.Executable || !sameManifest(manifest, p.source.Manifest) {
-			return false, fmt.Errorf("unexpected %s source", manifest.Name)
+			return false, fmt.Errorf("unexpected %s source", supervisedLabel(manifest.Name))
 		}
 		if err := h.checkSupervisedInstall(manifest.Name, enable); err != nil {
 			return false, err
