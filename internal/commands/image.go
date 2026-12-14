@@ -114,12 +114,7 @@ func runImageBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams
 			return ImageBuildResult{}, err
 		}
 	}
-	source, cleanup, err := freezeImageSource(c, params, locks, log)
-	if err != nil {
-		return ImageBuildResult{}, err
-	}
-	defer cleanup()
-	return publishImage(c, params, source, log)
+	return buildImageSource(c, params, locks, "", log)
 }
 
 // imageBuildTitle names an image build in the operations list.
@@ -211,90 +206,115 @@ type imageBuildLocks struct {
 	verify func() error
 }
 
-// imageBuildSource is the frozen source an image is built from.
-type imageBuildSource struct {
+type imageBuildPlan struct {
 	sourceCWD   string
-	snapshots   *imagesnapshot.Store
-	frozen      imagesnapshot.FrozenSource
-	parsed      *imagefile.V2
+	extends     []string
 	refs        []image.Ref
 	defaultTags bool
 }
 
-// freezeImageSource assembles the source, restores its locks and freezes a
-// snapshot of it. cleanup removes the assembled directory.
-func freezeImageSource(c *registry.Ctx, params imageBuildParams, locks imageBuildLocks, log *operations.Log) (imageBuildSource, func(), error) {
-	cleanup := func() {}
+// preflightImageBuild validates the target before installing any skills.
+func preflightImageBuild(c *registry.Ctx, params imageBuildParams, log *operations.Log) (imageBuildPlan, error) {
 	sourceCWD, sourceErr := canonicalSourceDir(params.path)
 	if sourceErr != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_source_path", Msg: sourceErr.Error(), Status: http.StatusBadRequest}
+		return imageBuildPlan{}, api.UserError{Code: "bad_source_path", Msg: sourceErr.Error(), Status: http.StatusBadRequest}
 	}
-	snapshotStore := &imagesnapshot.Store{Root: filepath.Join(c.BaseDir, "image-source-snapshots"), Clock: time.Now, DB: c.Store.DB}
 	log.Printf("parse %s", filepath.Join(sourceCWD, imagefile.DefaultFilename))
 	parsed, err := imagefile.ParseV2(sourceCWD)
 	if err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+		return imageBuildPlan{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 	}
 	refs, defaultTags, err := imageBuildRefs(params.name, params.tags, parsed)
 	if err != nil {
-		return imageBuildSource{}, cleanup, err
+		return imageBuildPlan{}, err
 	}
 	// Migration walks every image name; MigrateOnce takes the store lock for
 	// it once. The publication later takes only the lock of the name it builds.
 	if err := imageStore(c).MigrateOnce(); err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "build_failed", Msg: err.Error()}
+		return imageBuildPlan{}, api.UserError{Code: "build_failed", Msg: err.Error()}
 	}
-	buildDir := sourceCWD
-	if len(parsed.Extends) > 0 {
+	return imageBuildPlan{sourceCWD: sourceCWD, extends: parsed.Extends, refs: refs, defaultTags: defaultTags}, nil
+}
+
+func buildImageSource(c *registry.Ctx, params imageBuildParams, locks imageBuildLocks, sourcePath string, log *operations.Log) (ImageBuildResult, error) {
+	plan, err := preflightImageBuild(c, params, log)
+	if err != nil {
+		return ImageBuildResult{}, err
+	}
+	buildDir := plan.sourceCWD
+	if len(plan.extends) > 0 {
 		if locks.restoreStore != nil {
 			log.Printf("restore the Store skills lock")
 			if err := locks.restoreStore(); err != nil {
-				return imageBuildSource{}, cleanup, storeError(err)
+				return ImageBuildResult{}, storeError(err)
 			}
 		}
-		log.Printf("assemble the extends chain: %s", strings.Join(parsed.Extends, ", "))
-		assembled, removeAssembled, err := imagefile.Assemble(sourceCWD, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()}, locks.install)
+		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
+		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()}, locks.install)
 		if err != nil {
-			return imageBuildSource{}, cleanup, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 		}
-		cleanup = removeAssembled
+		defer removeAssembled()
 		buildDir = assembled
 	} else if locks.restore != nil {
 		log.Printf("restore the skills locks")
 		if err := locks.restore(); err != nil {
-			return imageBuildSource{}, cleanup, storeError(err)
+			return ImageBuildResult{}, storeError(err)
 		}
 	}
 	if locks.verify != nil {
 		log.Printf("verify the installed skills against skills-lock.json")
 		if err := locks.verify(); err != nil {
-			return imageBuildSource{}, cleanup, storeError(err)
+			return ImageBuildResult{}, storeError(err)
 		}
 	}
-	parsed, err = imagefile.ParseV2(buildDir)
+	source, err := captureImageBuild(c, params, plan, buildDir, log)
 	if err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+		return ImageBuildResult{}, err
+	}
+	if sourcePath != "" {
+		// Record the working copy for a temporary automatic export.
+		source.sourceCWD = sourcePath
+	}
+	return publishImage(c, params, source, log)
+}
+
+// imageBuildSource is the frozen source an image is built from.
+type imageBuildSource struct {
+	imageBuildPlan
+	snapshots *imagesnapshot.Store
+	frozen    imagesnapshot.FrozenSource
+	parsed    *imagefile.V2
+}
+
+// captureImageBuild freezes the prepared directory. Keep the assembly and
+// any exported files it references available through publication.
+func captureImageBuild(c *registry.Ctx, params imageBuildParams, plan imageBuildPlan, buildDir string, log *operations.Log) (imageBuildSource, error) {
+	parsed, err := imagefile.ParseV2(buildDir)
+	if err != nil {
+		return imageBuildSource{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 	}
 	log.Printf("freeze a snapshot of the source")
+	snapshotStore := imageSnapshotStore(c)
 	frozen, err := snapshotStore.Freeze(buildDir, parsed.Skills...)
 	if err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_source_path", Msg: err.Error(), Status: http.StatusBadRequest}
+		return imageBuildSource{}, api.UserError{Code: "bad_source_path", Msg: err.Error(), Status: http.StatusBadRequest}
 	}
 	frozenDir, err := snapshotStore.OpenFrozen(frozen)
 	if err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_source_path", Msg: err.Error(), Status: http.StatusBadRequest}
+		return imageBuildSource{}, api.UserError{Code: "bad_source_path", Msg: err.Error(), Status: http.StatusBadRequest}
 	}
 	parsed, err = imagefile.ParseV2(frozenDir)
 	if err != nil {
-		return imageBuildSource{}, cleanup, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+		return imageBuildSource{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 	}
-	if defaultTags {
-		refs, _, err = imageBuildRefs(params.name, params.tags, parsed)
+	if plan.defaultTags {
+		plan.refs, _, err = imageBuildRefs(params.name, params.tags, parsed)
 		if err != nil {
-			return imageBuildSource{}, cleanup, err
+			return imageBuildSource{}, err
 		}
 	}
-	return imageBuildSource{sourceCWD: sourceCWD, snapshots: snapshotStore, frozen: frozen, parsed: parsed, refs: refs, defaultTags: defaultTags}, cleanup, nil
+	return imageBuildSource{imageBuildPlan: plan, snapshots: snapshotStore, frozen: frozen, parsed: parsed}, nil
 }
 
 // versionConflict maps an image.VersionConflictError to its API error.
@@ -316,7 +336,7 @@ func publishImage(c *registry.Ctx, params imageBuildParams, source imageBuildSou
 	builtAt := time.Now()
 	clock := func() time.Time { return builtAt }
 	var result ImageBuildResult
-	// Every ref of one build shares the image name. freezeImageSource has
+	// Every ref of one build shares the image name. preflightImageBuild has
 	// already migrated the store.
 	log.Printf("wait for the lock of image %s", refs[0].Name)
 	err := image.WithRefLock(refs[0].Name, func() error {

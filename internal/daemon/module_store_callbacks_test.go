@@ -178,6 +178,7 @@ func TestStoreCallbackAgentImageBuildInheritance(t *testing.T) {
 		code, diagnostic string
 	}{
 		{"staging", "", 500, "internal", "internal error"},
+		{"file blocks directory", "", 400, "build_failed", "instructions"},
 		{"malformed", "image_version: invalid\n", 400, "build_failed", "image_version"},
 		{"missing skill", "skills: [{dir: ./missing}]\n", 400, "build_failed", "./missing"},
 		{"missing prompt", "prompts: [{file: ./missing.md}]\n", 400, "build_failed", "./missing.md"},
@@ -192,7 +193,15 @@ func TestStoreCallbackAgentImageBuildInheritance(t *testing.T) {
 			child := filepath.Join(src, "child")
 			callbackImageSource(t, child, "extends: [../parent]\n")
 			callbackImageSource(t, filepath.Join(src, "parent"), tc.parent)
-			if tc.name == "staging" {
+			switch tc.name {
+			case "file blocks directory":
+				if err := os.WriteFile(filepath.Join(src, "parent", "instructions"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(filepath.Join(child, "instructions"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			case "staging":
 				if err := os.WriteFile(filepath.Join(mg.cctx.BaseDir, "image-build"), nil, 0o600); err != nil {
 					t.Fatal(err)
 				}

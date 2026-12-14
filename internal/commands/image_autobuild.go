@@ -59,15 +59,7 @@ func runAutoBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams,
 	if params.name, params.tags, err = resolveImageBuildName(params.name, params.tags); err != nil {
 		return ImageBuildResult{}, err
 	}
-	source, cleanup, err := freezeImageSource(c, params, locks, log)
-	if err != nil {
-		return ImageBuildResult{}, err
-	}
-	defer cleanup()
-	// The export disappears after the build; provenance names the image in
-	// the Store working copy, as a manual Store build does.
-	source.sourceCWD = export.SourcePath
-	return publishImage(c, params, source, log)
+	return buildImageSource(c, params, locks, export.SourcePath, log)
 }
 
 // autoBuildError starts the message of an automatic build failure with the
