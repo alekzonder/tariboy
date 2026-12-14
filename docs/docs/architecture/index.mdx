@@ -91,7 +91,9 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Store and migrations | `tariboyd.db`, configuration, agent and message records, and durable outboxes | UI state or a second in-memory source of truth |
 | Agent store and loop manager | Agent configuration, per-agent engines, iteration adoption, shim refresh, and orphan-session reaping | Harness business logic |
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
-| Image store and builder | Built plugin/prompt artifacts addressed by ref id, source provenance, runnable import/export, and Store path resolution | Harness/model/runtime policy or editable source snapshots |
+| Image store and builder | Built plugin/prompt artifacts addressed by ref id, source provenance, and Store path resolution | Harness/model/runtime policy or editable source snapshots |
+| Image artifact service (`internal/imageartifact`) | A consistent export of one published image, runnable archive validation and installation under the target name lock | Portable archive wrapper or preview lifetime |
+| Portable image service (`internal/imageportable`) | [Import and export](/images#import-and-export) wrapper, preview IDs and staged files | Published image paths, image locks or provenance |
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
 | Assessments module | `assessments.db`, immutable assessments of iterations and tasks, image and workflow snapshots, and on-demand metrics | Task state, AI accounting or writes through the operator API |
 | Tasks module | `tasks.db`, Goal, queues, task trees, comments, relations, pools, triggers, notifications, workflow bindings, queue secrets, transition requests, and script run records | Agent authentication or core agent configuration |

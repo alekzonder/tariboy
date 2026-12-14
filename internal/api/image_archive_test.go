@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,13 +55,34 @@ func TestImageArchiveExportAndUploadPreview(t *testing.T) {
 		t.Fatalf("export status=%d type=%q body=%s", exportRec.Code, exportRec.Header().Get("Content-Type"), exportRec.Body.String())
 	}
 
-	previewReq := httptest.NewRequest(http.MethodPost, "/api/image-imports", exportRec.Body)
-	previewReq.ContentLength = int64(exportRec.Body.Len())
-	previewRec := httptest.NewRecorder()
-	h.ServeHTTP(previewRec, previewReq)
-	if previewRec.Code != http.StatusOK {
-		t.Fatalf("preview status=%d body=%s", previewRec.Code, previewRec.Body.String())
+	if got := exportRec.Header().Get("Content-Disposition"); got != `attachment; filename="tariboy-image.tar.gz"` {
+		t.Fatalf("export Content-Disposition = %q", got)
 	}
+
+	archive := exportRec.Body.Bytes()
+	applyPath, digest := previewImageArchive(t, h, archive)
+	otherPath, _ := previewImageArchive(t, h, archive)
+	apply := func(path string, body io.Reader) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, body))
+		return rec
+	}
+	// A rejected override leaves the preview available for an explicit retry.
+	failed := apply(applyPath, strings.NewReader(`{"ref":"bare:latest"}`))
+	checkImageArchiveError(t, failed, http.StatusConflict, "image_import_failed")
+	checkImageArchiveResult(t, apply(applyPath, nil), "demo:v1", digest, true)
+	checkImageArchiveError(t, apply(applyPath, nil), http.StatusConflict, "image_import_failed")
+
+	// Applying one preview leaves the other available to publish a new tag.
+	retag := apply(otherPath, strings.NewReader(`{"ref":"demo:stable"}`))
+	checkImageArchiveResult(t, retag, "demo:stable", digest, false)
+	checkImageArchiveError(t, apply(otherPath, nil), http.StatusConflict, "image_import_failed")
+}
+
+func previewImageArchive(t *testing.T, h http.Handler, archive []byte) (applyPath, digest string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/image-imports", bytes.NewReader(archive)))
 	var env struct {
 		OK     bool `json:"ok"`
 		Result struct {
@@ -69,11 +91,70 @@ func TestImageArchiveExportAndUploadPreview(t *testing.T) {
 			Digest   string `json:"digest"`
 		} `json:"result"`
 	}
-	if err := json.NewDecoder(previewRec.Body).Decode(&env); err != nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
-	if !env.OK || env.Result.ImportID == "" || env.Result.Ref != "demo:v1" || env.Result.Digest == "" {
-		t.Fatalf("preview = %+v", env)
+	if rec.Code != http.StatusOK || !env.OK || env.Result.ImportID == "" || env.Result.Ref != "demo:v1" || env.Result.Digest == "" {
+		t.Fatalf("preview status=%d body=%s", rec.Code, rec.Body)
+	}
+	return "/api/image-imports/" + env.Result.ImportID + "/apply", env.Result.Digest
+}
+
+func checkImageArchiveResult(t *testing.T, rec *httptest.ResponseRecorder, ref, digest string, reused bool) {
+	t.Helper()
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Ref    string `json:"ref"`
+			Digest string `json:"digest"`
+			Reused *bool  `json:"reused"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	got := env.Result
+	if rec.Code != http.StatusOK || !env.OK || got.Ref != ref || got.Digest != digest || got.Reused == nil || *got.Reused != reused {
+		t.Fatalf("apply status=%d body=%s, want ref=%s digest=%s reused=%t", rec.Code, rec.Body, ref, digest, reused)
+	}
+}
+
+func checkImageArchiveError(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var env struct {
+		OK    *bool `json:"ok"`
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != status || env.OK == nil || *env.OK || env.Error.Code != code {
+		t.Fatalf("status=%d body=%s, want %d %s", rec.Code, rec.Body, status, code)
+	}
+}
+
+func TestImageArchiveUploadLimit(t *testing.T) {
+	t.Parallel()
+	h := NewServer(registry.New(), &registry.Ctx{Store: storetest.Open(t), BaseDir: t.TempDir()}).Handler()
+	// At the limit the body reaches archive validation. The size check alone
+	// should reject an unknown length or a single byte over the limit.
+	const maxUpload = 64 << 20
+	for _, tc := range []struct {
+		size   int64
+		status int
+		code   string
+	}{
+		{-1, http.StatusRequestEntityTooLarge, "archive_too_large"},
+		{maxUpload, http.StatusBadRequest, "bad_archive"},
+		{maxUpload + 1, http.StatusRequestEntityTooLarge, "archive_too_large"},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/image-imports", strings.NewReader("invalid"))
+		req.ContentLength = tc.size
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		checkImageArchiveError(t, rec, tc.status, tc.code)
 	}
 }
 
