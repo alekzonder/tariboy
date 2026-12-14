@@ -334,7 +334,7 @@ func TestStatusDoesNotWaitForTheCatalogLock(t *testing.T) {
 	if _, err := f.svc.Catalog.Add(ctx, DefaultStoreName, f.source, ""); err != nil {
 		t.Fatal(err)
 	}
-	_, release, err := f.catalog.PrepareBuild(DefaultStoreName + "/" + StarterImage)
+	_, release, err := f.catalog.PrepareBuild(ctx, DefaultStoreName+"/"+StarterImage)
 	if err != nil {
 		t.Fatal(err)
 	}
