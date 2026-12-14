@@ -53,16 +53,16 @@ type AIUsageByIterationRow struct {
 }
 
 // Require every listed field, including empty arrays and zero counters.
-func decodeIterationFields(data []byte, out any, keys ...string) error {
+func decodeProjectionFields(data []byte, out any, keys ...string) error {
 	if len(ExactJSONFields(data, keys...)) != len(keys) {
-		return errors.New("invalid iteration projection fields")
+		return errors.New("invalid projection fields")
 	}
 	return json.Unmarshal(data, out)
 }
 
 func (r *IterationImagesResponse) UnmarshalJSON(data []byte) error {
 	type response IterationImagesResponse
-	return decodeIterationFields(data, (*response)(r), "rows")
+	return decodeProjectionFields(data, (*response)(r), "rows")
 }
 
 func (r *AIUsageByIterationResponse) UnmarshalJSON(data []byte) error {
@@ -77,12 +77,12 @@ func (r *AIUsageByIterationResponse) UnmarshalJSON(data []byte) error {
 
 func (r *IterationImage) UnmarshalJSON(data []byte) error {
 	type row IterationImage
-	return decodeIterationFields(data, (*row)(r), "id", "agent", "image_ref", "image_version", "image_digest")
+	return decodeProjectionFields(data, (*row)(r), "id", "agent", "image_ref", "image_version", "image_digest")
 }
 
 func (r *AIUsageByIterationRow) UnmarshalJSON(data []byte) error {
 	type row AIUsageByIterationRow
-	return decodeIterationFields(data, (*row)(r), "iteration", "agent", "task_key", "started_at",
+	return decodeProjectionFields(data, (*row)(r), "iteration", "agent", "task_key", "started_at",
 		"input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
 		"cost_usd", "image_ref", "image_version", "image_digest")
 }

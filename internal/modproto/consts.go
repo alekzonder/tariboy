@@ -10,6 +10,9 @@ import "time"
 // events.
 const ProtocolV2 = 2
 
+// TimeLayout is the canonical stored UTC format with nine fractional digits.
+const TimeLayout = "2006-01-02T15:04:05.000000000Z"
+
 // APIPrefix is the path prefix of the module API the daemon serves.
 const APIPrefix = "/api/module/v1/"
 
@@ -81,6 +84,8 @@ const (
 	PermAIUsage = "ai.usage"
 	// PermIterationsImages grants a trusted module iteration image snapshots.
 	PermIterationsImages = "iterations.images"
+	// PermImagesLatest allows a trusted module to read published latest tag versions.
+	PermImagesLatest = "images.latest"
 	// PermModulesCallPrefix must be followed by the exact target module name.
 	PermModulesCallPrefix = "modules.call:"
 	// PermIterationFocus allows setting and taking back the AI lease labels
