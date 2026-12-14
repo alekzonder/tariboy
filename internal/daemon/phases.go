@@ -673,8 +673,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Provenance:      imageprovenance.Store{DB: st.DB},
 		ExternalPlugins: plugins.ResolveInstalled(p.PluginsDir()),
 	}
-	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
-		manager, operationRunner, catalog, artifacts, log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.
@@ -737,6 +735,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			return callImageBuild(ctx, reg, cctx, selector, "onboarding")
 		},
 	}
+	callbacks := moduleStoreCallbacks{manager: manager, reg: reg, cctx: cctx}
+	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
+		manager, operationRunner, catalog, artifacts, callbacks, log)
 	srv := api.NewServer(reg, cctx)
 	srv.SetExternalPlugins(artifacts.ExternalPlugins)
 	serverRoutes.set(srv)

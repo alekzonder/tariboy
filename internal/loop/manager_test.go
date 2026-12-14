@@ -2330,11 +2330,20 @@ func fastAdoptTiming(m *Manager, poll, probe, timeout time.Duration) {
 	m.cfg.AdoptPollInterval, m.cfg.AdoptProbeInterval, m.cfg.AdoptProbeTimeout = poll, probe, timeout
 }
 
+func newAgentImageBuilder(t *testing.T) (*Manager, agentdir.Layout) {
+	t.Helper()
+	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
+	ag := agent.Agent{Name: "creator", ImageRef: "basic:latest", Plugins: []string{"image-creator"}}
+	if err := as.Create(ag); err != nil {
+		t.Fatal(err)
+	}
+	return m, agentdir.New(agentsDir, ag.Name)
+}
+
 func TestBuildImageForAgentResolvesRelativePathFromWorkdir(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
-	imgStore := &image.Store{Dir: filepath.Join(base, "images")}
-	workdir := filepath.Join(base, "workdir")
+	m, l := newAgentImageBuilder(t)
+	imgStore, workdir := m.cfg.ImgStore, l.Workdir()
 
 	// A valid Tariboyfile inside the workdir builds.
 	authored := filepath.Join(workdir, "authored")
@@ -2345,11 +2354,11 @@ func TestBuildImageForAgentResolvesRelativePathFromWorkdir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(authored, "Tariboyfile.yaml"), []byte(sf), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := buildImageForAgent(imgStore, workdir, "authored", "latest", "authored")
+	res, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: "authored", Tag: "latest", Path: "authored"})
 	if err != nil {
 		t.Fatalf("build inside workdir: %v", err)
 	}
-	if res["name"] != "authored" {
+	if res.Name != "authored" {
 		t.Fatalf("res = %v", res)
 	}
 	if !imgStore.Exists(image.Ref{Name: "authored", Tag: "latest"}) {
@@ -2357,16 +2366,15 @@ func TestBuildImageForAgentResolvesRelativePathFromWorkdir(t *testing.T) {
 	}
 
 	// A bad ref is rejected.
-	if _, err := buildImageForAgent(imgStore, workdir, "Bad Ref", "latest", "authored"); err == nil {
+	if _, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: "Bad Ref", Tag: "latest", Path: "authored"}); err == nil {
 		t.Fatal("expected an error for a bad ref, got nil")
 	}
 }
 
 func TestBuildImageForAgentAssemblesExtends(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
-	imgStore := &image.Store{Dir: filepath.Join(base, "images")}
-	workdir := filepath.Join(base, "workdir")
+	m, l := newAgentImageBuilder(t)
+	imgStore, workdir := m.cfg.ImgStore, l.Workdir()
 	for rel, body := range map[string]string{
 		"parent/Tariboyfile.yaml":     "schema_version: 2\nplugins: []\nskills: [{dir: ./skills/demo}]\nprompts: [{file: ./role.md}]\n",
 		"parent/role.md":              "parent role",
@@ -2382,7 +2390,7 @@ func TestBuildImageForAgentAssemblesExtends(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := buildImageForAgent(imgStore, workdir, "child", "latest", "child"); err != nil {
+	if _, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: "child", Tag: "latest", Path: "child"}); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err := imgStore.Inspect(image.Ref{Name: "child", Tag: "latest"})
@@ -2465,6 +2473,61 @@ func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 	}
 }
 
+func TestAgentImageBuildChecksAfterToolAdmission(t *testing.T) {
+	t.Parallel()
+	for _, cancel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancel=%v", cancel), func(t *testing.T) {
+			m, l := newAgentImageBuilder(t)
+			ag, err := m.cfg.Store.Get("creator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(l.Workdir(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(l.Workdir(), "Tariboyfile.yaml"), []byte("schema_version: 2\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			handler := m.newToolsAPIServer(ag, l).Handler()
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			reader, writer := io.Pipe()
+			defer writer.Close()
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/tools/image/build", reader)
+			rec := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer reader.Close()
+				handler.ServeHTTP(rec, req)
+			}()
+			// The gate has accepted the current capability when the first body byte is read.
+			if _, err := io.WriteString(writer, "{"); err != nil {
+				t.Fatal(err)
+			}
+			if cancel {
+				stop()
+			} else {
+				ag.Plugins = nil
+				if err := m.cfg.Store.Update(ag); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := io.WriteString(writer, `"name":"blocked","path":"."}`); err != nil {
+				t.Fatal(err)
+			}
+			writer.Close()
+			<-done
+			if rec.Code == http.StatusOK || m.cfg.ImgStore.Exists(image.Ref{Name: "blocked", Tag: "latest"}) {
+				t.Fatalf("published after cancellation or revocation: %d %s", rec.Code, rec.Body)
+			}
+			if !cancel && (rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "plugin_disabled")) {
+				t.Fatalf("revoked capability: %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
@@ -2510,55 +2573,58 @@ func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 }
 
 func TestBuildImageForAgentWaitsForItsNameLock(t *testing.T) {
-	workdir := t.TempDir()
-	source := filepath.Join(workdir, "authored")
+	t.Parallel()
+	m, l := newAgentImageBuilder(t)
+	source := filepath.Join(l.Workdir(), "authored")
 	if err := os.MkdirAll(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := &image.Store{Dir: filepath.Join(t.TempDir(), "images")}
-	entered, release, locked := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		locked <- image.WithRefLock("authored", func() error {
-			close(entered)
-			<-release
-			return nil
-		})
-	}()
-	<-entered
+	if err := m.cfg.ImgStore.MigrateOnce(); err != nil {
+		t.Fatal(err)
+	}
+	req := modproto.AgentImageBuildRequest{Agent: "creator", Name: "authored", Tag: "latest", Path: "authored"}
+	ag, err := m.cfg.Store.Get(req.Agent)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
-	go func() {
-		_, err := buildImageForAgent(store, workdir, "authored", "latest", "authored")
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		close(release)
-		<-locked
-		t.Fatalf("agent-authored publisher ignored its image name lock: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	close(release)
-	if err := <-locked; err != nil {
+	err = image.WithRefLock(req.Name, func() error {
+		go func() {
+			_, err := m.BuildAgentImage(t.Context(), req)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			t.Fatalf("agent-authored publisher ignored its image name lock: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		// Revocation while queued must be visible when the builder takes the lock.
+		ag.Plugins = nil
+		return m.cfg.Store.Update(ag)
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if err := <-done; err == nil || err.Error() != agentapi.PluginDisabled("image-creator").Error() {
+		t.Fatalf("build after revocation = %v", err)
+	}
+	if m.cfg.ImgStore.Exists(image.Ref{Name: req.Name, Tag: req.Tag}) {
+		t.Fatal("published despite revoked image-creator")
 	}
 }
 
 // The ordinary image builder still rejects symlinks inside packaged skills.
 func TestBuildImageForAgentRejectsSkillSymlink(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
-	imgStore := &image.Store{Dir: filepath.Join(base, "images")}
-	workdir := filepath.Join(base, "workdir")
+	m, l := newAgentImageBuilder(t)
+	imgStore, workdir := m.cfg.ImgStore, l.Workdir()
 	authored := filepath.Join(workdir, "authored")
 
 	// A secret host file OUTSIDE the workdir whose content an escape would leak.
-	secret := filepath.Join(base, "secret")
+	secret := filepath.Join(t.TempDir(), "secret")
 	if err := os.MkdirAll(secret, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2587,7 +2653,7 @@ func TestBuildImageForAgentRejectsSkillSymlink(t *testing.T) {
 
 	// The ordinary builder rejects symlinks inside packaged skill directories.
 	writeSF("./myskill")
-	if _, err := buildImageForAgent(imgStore, workdir, "leak-inner", "latest", "authored"); err == nil {
+	if _, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: "leak-inner", Tag: "latest", Path: "authored"}); err == nil {
 		t.Fatal("expected rejection of a symlink inside a packaged skill, got nil")
 	}
 	if imgStore.Exists(image.Ref{Name: "leak-inner", Tag: "latest"}) {
@@ -2608,7 +2674,7 @@ func TestBuildImageForAgentRejectsSkillSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSF("./myskill")
-	if _, err := buildImageForAgent(imgStore, workdir, "good-inner", "latest", "authored"); err != nil {
+	if _, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: "creator", Name: "good-inner", Tag: "latest", Path: "authored"}); err != nil {
 		t.Fatalf("legitimate in-workdir skill (no escaping symlink) must still build: %v", err)
 	}
 	if !imgStore.Exists(image.Ref{Name: "good-inner", Tag: "latest"}) {

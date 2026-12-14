@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -8,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/agentapi"
 	"github.com/alekzonder/tariboy/internal/agentdir"
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/plugincaps"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/schedule"
 	"github.com/alekzonder/tariboy/internal/store"
 )
@@ -59,23 +60,14 @@ type toolsFacade struct {
 	goals      goalRecorder
 	loop       loopController
 	groups     groupTools
-	// pluginResolver resolves image plugins for an agent-built image.
-	pluginResolver func() plugincaps.ExternalResolver
+	buildImage func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error)
 }
 
 func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	d := agentapi.Deps{
 		Log:   f.cfg.Log,
 		Agent: ag.Name, Cwd: cwdOf(ag, l), ContextPath: l.ContextPath(), Plugins: ag.Plugins,
-		BuildImage: func(name, tag, path string) (map[string]any, error) {
-			res, err := buildImageForAgent(f.cfg.ImgStore, l.Workdir(), name, tag, path, f.pluginResolver())
-			if err != nil {
-				// A build failure reports the agent's own Tariboyfile and paths,
-				// exactly as the operator image build does.
-				return nil, api.UserError{Code: "build_failed", Msg: err.Error()}
-			}
-			return res, nil
-		},
+		BuildImage: f.buildImage,
 	}
 	f.lifecycleDeps(&d)
 	f.mailDeps(&d)
