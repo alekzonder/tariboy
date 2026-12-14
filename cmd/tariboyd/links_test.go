@@ -48,6 +48,11 @@ func TestDaemonDoesNotLinkModules(t *testing.T) {
 	for _, pkg := range linkedModules(deps) {
 		t.Errorf("cmd/tariboyd links the module package %s", pkg)
 	}
+	for _, pkg := range []string{"composefile", "teamportable"} {
+		if slices.Contains(deps, "github.com/alekzonder/tariboy/internal/"+pkg) {
+			t.Errorf("cmd/tariboyd links internal/%s, which belongs in Compose", pkg)
+		}
+	}
 }
 
 func TestLinkedModulesRejectsAllModulePackages(t *testing.T) {

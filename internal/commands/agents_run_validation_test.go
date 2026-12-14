@@ -154,3 +154,11 @@ func TestAgentRunMapsControlFailure(t *testing.T) {
 		t.Fatalf("err = %#v, want run_failed", err)
 	}
 }
+
+// failingRunControl fails every agent creation.
+type failingRunControl struct {
+	*fakeControl
+	err error
+}
+
+func (f failingRunControl) Run(registry.RunSpec) (string, error) { return "", f.err }

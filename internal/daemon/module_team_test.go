@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/agent"
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/groups"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/modkit"
@@ -46,7 +47,7 @@ func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan registry.Run
 	control := teamRunControl{runs: make(chan registry.RunSpec, 10)}
 	cctx := &registry.Ctx{BaseDir: p.Base, Store: st, Control: control,
 		Groups: groups.NewProvisioner(groups.ProvisionerConfig{Groups: gs, Agents: agents, GroupsDir: t.TempDir()})}
-	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: moduleapi.NewStoreReader(agents, gs), TeamCallbacks: moduleTeamCallbacks{cctx: cctx}})
+	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: moduleapi.NewStoreReader(agents, gs), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
 	return cl, agents, control.runs
 }
 

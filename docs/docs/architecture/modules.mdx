@@ -23,7 +23,7 @@ operator runs modules.
 | Term | Meaning |
 | --- | --- |
 | Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, published images, groups, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. The core can run independently of all four. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. The core can run independently of all five. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
@@ -50,7 +50,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks, Assessments and Stores share a
+  start. Most modules use the daemon socket. Tasks, Assessments, Stores and Compose share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -83,10 +83,12 @@ from the repository to `internal/modproto`, `internal/modkit`,
 `internal/workflowproto/workflowfile`,
 `internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
 `internal/version` and other packages under `internal/modules/`. The guard
-keeps the implementations under `internal/modules/tasks` and
-`internal/modules/stores` private to their respective modules. Among modules
+keeps the implementations under `internal/modules/tasks`,
+`internal/modules/stores` and `internal/modules/compose` private to their respective modules. Among modules
 and the SDK, only Stores can import the catalog in `internal/stores`
-and the archive service in `internal/imageportable`.
+and the archive service in `internal/imageportable`. Only Compose may use
+`internal/composefile`, `internal/imageref`, `internal/teamportable` and the
+YAML library.
 The task service in `internal/modules/tasks/tasks`
 uses the SDK's time, SQLite and cleanup helpers.
 
@@ -294,9 +296,9 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments and Stores use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores and Compose use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_PLUGIN_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments and Stores use the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores and Compose use the private listener |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
@@ -314,7 +316,8 @@ Readiness:
 2. The core calls `GET /health`. The first `2xx` answer makes the module
    `running`. The core then [activates](#activation) it and links its agent
    programs. The core declares [Tasks](#supervised-tasks-startup),
-   [Assessments](#the-assessments-module) and [Stores](#the-stores-module) routes before launch. These
+   [Assessments](#the-assessments-module), [Stores](#the-stores-module) and
+   [Compose](#the-compose-module) routes before launch. These
    routes answer 503 until ready.
 3. The core calls `GET /health` every 5 seconds. Three failures in a row
    restart the module.
@@ -600,7 +603,7 @@ private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
 The core serves its module API on a private Unix socket for Tasks,
-Assessments and Stores even with a custom Unix or TCP-only operator listener. Tasks uses one
+Assessments, Stores and Compose even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -864,7 +867,8 @@ is true. Both `true` and `"true"` qualify. A missing or false value keeps
 the ordinary limit.
 
 The verified [Stores provider](#the-stores-module) also has exceptions for
-its commands, archive transfers and synchronous agent build. A copied manifest, module name,
+its commands, archive transfers and synchronous agent build. Verified Compose
+uses the caller's deadline for team commands and archives. A copied manifest, module name,
 header or URL cannot grant an exception. Clients can impose their own
 timeouts. Disconnecting from a waiting build ends the wait while the
 [operation](#workflow-build-operations) continues.
@@ -919,6 +923,29 @@ and reach public callers as `500 internal` if the caller propagates them.
 Callers release any SQL transaction or writer connection before the socket
 call. The service exchanges typed data and keeps SQL and table identifiers
 on the owning side of the boundary.
+
+## The Compose module
+
+`tariboy-module-compose` serves the `team` and `onboarding` commands,
+`GET /api/groups/{name}/export` and `POST /api/team-imports`. The host
+checks the executable beside `tariboyd` against its
+[compiled declaration](/development#the-compose-module). The process
+uses `agents.read` and [private callbacks](#compose-callbacks).
+The [local Compose verbs](/binaries/compose) run in the CLI.
+
+A team archive contains YAML. Upload a file of known length up to 256 MiB
+or send YAML to `POST /api/team-imports/preview-yaml`. Preview returns
+a plan and import ID. Inspect the plan again with
+`tariboy team import archive plan ID` (`GET /api/team-imports/{id}/plan`).
+The module rechecks image availability on apply and records
+[progress](/architecture/state-model#team-imports) in its workdir.
+No Store is needed when all required images are already present.
+
+The module also runs [first-run setup](/architecture#first-run-setup).
+The core keeps the default Store removal decision even when Compose
+is disabled. Without the module, the team and onboarding routes return
+404. An enabled process that is down returns 503. Core group operations
+remain available in both cases.
 
 ## The Stores module
 
@@ -1640,8 +1667,8 @@ whether to try again.
 
 The private Unix socket accepts these requests from the trusted bundled
 `compose` module with `compose.callbacks`. The operator socket does
-not expose them. Team import and onboarding still run in the daemon
-until the Compose program ships.
+not expose them. The [Compose process](#the-compose-module) uses these
+calls for import, export and first-run setup.
 
 Each request is one JSON object of at most 1 MiB. Send
 `Content-Type: application/json` without compression or query parameters.
@@ -2561,7 +2588,7 @@ At each start, unless modules are off, the daemon:
    the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
    plugin when `tariboy-plugin-telegram` is there, and every regular,
    executable file named `tariboy-module-*` except the separately selected
-   Tasks, Assessments and Stores executables. For each ordinary module it runs
+   Tasks, Assessments, Stores and Compose executables. For each ordinary module it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the provider keys removed from the environment, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
@@ -2578,7 +2605,7 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks, Assessments and Stores each refuse to launch if their installed
+starts. Tasks, Assessments, Stores and Compose each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
 files are installed but nothing starts. A core module whose capability an operator-installed plugin
@@ -2588,7 +2615,7 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks, Assessments and Stores
+start, and the old build normally keeps running. Tasks, Assessments, Stores and Compose
 stay unavailable on a mismatch. Test a rebuild in a fresh, isolated
 installation.
 To run a new Scripts build on an isolated development daemon (never on the

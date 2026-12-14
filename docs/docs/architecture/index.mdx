@@ -343,16 +343,16 @@ account's login.
 
 ## First-run setup
 
-The daemon sets up a fresh host by itself. In the worker phase it starts a
-background routine that registers the default Store `tariboy` and then builds
+The [Compose module](/architecture/modules#the-compose-module) starts a
+background routine once per daemon start. It asks the daemon to register
+the default Store `tariboy` through Stores and build
 `tariboy/basic` through `image.build`, as an operation with the initiator
 `onboarding`. The rules for when it registers and builds are in
 [Images](/docs/images#the-default-store). `TARIBOY_ONBOARDING=off` or
-`tariboyd --onboarding=off` skips the routine at start. Every test daemon sets
-it off.
+`tariboyd --onboarding=off` skips the routine at start. Without Compose the setup routine and its two routes are absent.
 
-The Store catalog and onboarding share `storeproto.Registration`. The catalog
-and Compose validate Store names with `imagecontract.ValidName`. Setup uses
+Compose reads host facts and requests setup actions over the private
+[module API](/architecture/modules#compose-callbacks). The daemon uses
 the gateway to call [catalog.read and catalog.add](/architecture/modules#setup-services).
 Only the background worker waits for an expected provider at startup.
 `onboarding.status` reads names and sources without Git, filesystem scans or
@@ -364,8 +364,8 @@ The daemon config key
 `onboarding.default_store` holds `registered`, `failed` or `removed`.
 `store.remove` records `removed` even if the default source had another
 name, preventing automatic registration on restart. Error messages and the
-starter image state stay in daemon memory, so the routine retries a failed
-step after a restart.
+starter image state stay in Compose memory. Restarting the process does
+not repeat the automatic work. An operator can retry explicitly.
 
 Two commands read and drive it:
 
@@ -512,7 +512,7 @@ usage error and exit status 2.
 - `--http-addr` — loopback JSON API/WebSocket listener; pass `""` to disable
   it. `--web-addr` remains a deprecated compatibility alias.
 - `--modules=off` — skip plugin and module discovery and startup,
-  including Tasks, Scripts, Assessments and Stores.
+  including Tasks, Scripts, Assessments, Stores and Compose.
   `TARIBOY_MODULES=off` does the same; the flag wins. See
   [Core-only mode](/docs/architecture/modules#core-only-mode).
 - `--log-level`, `--version`.

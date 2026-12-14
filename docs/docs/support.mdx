@@ -75,6 +75,16 @@ Support bundles do not include plugin logs or module data under
 - After a lost reply, check the catalog or destination image before retrying
   a change. Builds from directories and existing images remain available.
 
+## Compose
+
+For a missing team import or first-run route, check
+`tariboy plugin logs compose` and the executable `tariboy-module-compose`
+beside `tariboyd`. A disabled module can be enabled with
+`tariboy plugin enable compose`. After an interrupted import, inspect
+`tariboy team import archive status ID` and the group before retrying.
+If the module restarted during first-run setup, inspect
+`tariboy onboarding status` before using `tariboy onboarding retry`.
+
 ## Tasks
 
 Start with an empty installation. On subsequent starts keep the same data

@@ -76,12 +76,16 @@ func moduleDir(file string) string {
 	return dir
 }
 
-// Tasks and Stores keep their implementations private to their own modules.
+// Each module keeps its implementation private.
 func importAllowedIn(dir, path string) bool {
+	switch path {
+	case modulePath+"internal/composefile", modulePath+"internal/teamportable", modulePath+"internal/imageref", "gopkg.in/yaml.v3":
+		return dir == "compose"
+	}
 	if path == modulePath+"internal/stores" || path == modulePath+"internal/imageportable" {
 		return dir == "stores"
 	}
-	for _, name := range []string{"tasks", "stores"} {
+	for _, name := range []string{"tasks", "stores", "compose"} {
 		root := modulePath + "internal/modules/" + name
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return dir == name
@@ -183,6 +187,10 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		want      bool
 	}{
 		{"modules/tasks", modulePath + "internal/tasks", false},
+		{"modules/compose", modulePath + "internal/composefile", true},
+		{"modules/compose", modulePath + "internal/teamportable", true},
+		{"modules/compose", modulePath + "internal/compose", false},
+		{"modules/tasks", modulePath + "internal/modules/compose", false},
 		{"modules/tasks", modulePath + "internal/tasks/x", false},
 		{"modules/tasks", modulePath + "internal/taskcli", false},
 		{"modules/tasks", modulePath + "internal/workflowimage", false},

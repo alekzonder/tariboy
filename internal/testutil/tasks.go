@@ -13,9 +13,9 @@ func BuildTasksBinaries(cwd, dir string) error {
 	return buildModuleBinaries(cwd, dir, "tariboy-module-tasks", "tariboy-tasks")
 }
 
-// BuildStoresBinary builds the Stores sibling for a full installation.
-func BuildStoresBinary(cwd, dir string) error {
-	return buildModuleBinaries(cwd, dir, "tariboy-module-stores")
+// BuildStoresAndCompose builds the Stores and Compose programs for a full installation.
+func BuildStoresAndCompose(cwd, dir string) error {
+	return buildModuleBinaries(cwd, dir, "tariboy-module-stores", "tariboy-module-compose")
 }
 
 // cwd is a directory inside the module, captured before tests change it.

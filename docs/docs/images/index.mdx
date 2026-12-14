@@ -261,10 +261,11 @@ the same refresh, so it builds images from the commit of the ref.
 
 ### The default Store
 
-On each start, the daemon asks Stores to register the public Tariboy Store
+At daemon startup, [Compose](/architecture/modules#the-compose-module)
+asks the daemon to register the public Tariboy Store through Stores. It uses
 `https://github.com/alekzonder/tariboy-store.git` under the name `tariboy`.
 It does this only when no Store has the name `tariboy` or that source, and
-the daemon did not record a removal. After that, the daemon builds
+the daemon did not record a removal. Compose then requests a build of
 `tariboy/basic` when no image named `basic` exists. It never rebuilds an
 existing `basic`. Both steps run in the background, so the daemon is ready
 before they finish. The build is an ordinary operation in

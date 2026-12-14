@@ -1,0 +1,98 @@
+package commands
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/agent"
+	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/gateway"
+	"github.com/alekzonder/tariboy/internal/groups"
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/internal/moduleapi"
+	"github.com/alekzonder/tariboy/internal/moduleapi/moduleapitest"
+	"github.com/alekzonder/tariboy/internal/modules/compose"
+	"github.com/alekzonder/tariboy/internal/plugins"
+	"github.com/alekzonder/tariboy/internal/registry"
+	"github.com/alekzonder/tariboy/internal/version"
+)
+
+func composeManifest(t *testing.T) plugins.Manifest {
+	t.Helper()
+	mf, err := plugins.ComposeManifest(version.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mf.OperatorDeadlines = plugins.ComposeOperatorDeadlines()
+	return mf
+}
+
+// Model an installation with automatic setup off and no Stores provider.
+type setupFixture struct{ moduleapi.SetupCallbacks }
+
+func (setupFixture) SetupClaim(context.Context) (modproto.SetupClaimResult, error) {
+	return modproto.SetupClaimResult{Source: modproto.DefaultStoreSource}, nil
+}
+func (setupFixture) SetupFacts(context.Context) (modproto.SetupFactsResult, error) {
+	return modproto.SetupFactsResult{Tags: []modproto.SetupTag{}}, nil
+}
+func (setupFixture) SetupTools(context.Context) (modproto.SetupToolsResult, error) {
+	return modproto.SetupToolsResult{Harnesses: []modproto.SetupTool{{Name: "stub", Found: true}}}, nil
+}
+func (setupFixture) SetupCatalog(context.Context, modproto.SetupCatalogRequest) (modproto.SetupCatalogResult, error) {
+	return modproto.SetupCatalogResult{}, modproto.ModuleUnavailable("stores")
+}
+
+type composeFixture struct {
+	http.Handler
+	reg *registry.Registry
+}
+
+func startCompose(t *testing.T, c *registry.Ctx) composeFixture {
+	t.Helper()
+	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := moduleapitest.NewComposeClient(t, moduleapi.Config{
+		Agents:        moduleapi.NewStoreReader(agent.NewStore(c.Store), groups.NewStore(c.Store, time.Now)),
+		TeamCallbacks: TeamCallbacks{Ctx: c}, SetupCallbacks: setupFixture{},
+	})
+	m := compose.New(version.Version)
+	env := modkit.Env{Workdir: t.TempDir(), Core: client}
+	done := make(chan error, 1)
+	go func() { done <- m.Start(t.Context(), env) }()
+	select {
+	case err := <-done:
+		t.Fatalf("Compose stopped before readiness: %v", err)
+	case <-m.Ready():
+	}
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	handler := m.Handler()
+	reg := BuildRegistry()
+	gw := gateway.New(reg, gateway.NewHandlerBackend(func(name string) (http.Handler, bool) { return handler, name == compose.Name }), func() string { return "user:customer" }, c.Log, nil)
+	if err := gw.Activate(composeManifest(t)); err != nil {
+		t.Fatal(err)
+	}
+	srv := api.NewServer(reg, c)
+	srv.SetGateway(gw)
+	return composeFixture{srv.Handler(), reg}
+}
+
+func (f composeFixture) call(t *testing.T, path string, p registry.Params) (any, error) {
+	t.Helper()
+	cmd, ok := f.reg.Get(path)
+	if !ok || cmd.HTTP == nil {
+		t.Fatalf("missing route for %s", path)
+	}
+	rec := httptest.NewRecorder()
+	f.ServeHTTP(rec, taskCommandRequest(t, cmd.HTTP, p))
+	return decodeTaskAnswer(t, path, rec)
+}

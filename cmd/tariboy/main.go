@@ -94,7 +94,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		Login:   registryLogin,
 		Compose: compose.Local,
 	})
-	// Keep Store, workflow, assessment and metrics help and CLI behavior available before first install.
+	// Keep bundled operator commands available for offline help before first install.
 	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	if err := registerTasksModule(reg); err != nil {
 		fmt.Fprintln(errOut, "tariboy: warning:", err)
@@ -102,12 +102,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if err := registerAssessmentsModule(reg); err != nil {
 		fmt.Fprintln(errOut, "tariboy: warning:", err)
 	}
-	if err := registerStoresModule(reg); err != nil {
-		fmt.Fprintln(errOut, "tariboy: warning:", err)
+	for _, manifest := range []func(string) (plugins.Manifest, error){plugins.StoresManifest, plugins.ComposeManifest} {
+		if err := registerBundledModule(reg, manifest); err != nil {
+			fmt.Fprintln(errOut, "tariboy: warning:", err)
+		}
 	}
 	// Discover other modules from disk so help works with the daemon down.
 	if os.Getenv("TARIBOY_MODULES") != "off" {
-		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name, assessments.Name, "stores"); err != nil {
+		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name, assessments.Name, "stores", "compose"); err != nil {
 			fmt.Fprintln(errOut, "tariboy: warning:", err)
 		}
 	}
@@ -140,8 +142,8 @@ func registerAssessmentsModule(reg *registry.Registry) error {
 	return cli.RegisterModule(reg, m, assessmentcli.DecorateMetricsCLI)
 }
 
-func registerStoresModule(reg *registry.Registry) error {
-	m, err := plugins.StoresManifest(version.Version)
+func registerBundledModule(reg *registry.Registry, manifest func(string) (plugins.Manifest, error)) error {
+	m, err := manifest(version.Version)
 	if err != nil {
 		return err
 	}

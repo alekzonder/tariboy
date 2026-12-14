@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/ailimits"
 	"github.com/alekzonder/tariboy/internal/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
+	"github.com/alekzonder/tariboy/internal/commands"
 	"github.com/alekzonder/tariboy/internal/gateway"
 	"github.com/alekzonder/tariboy/internal/imageartifact"
 	"github.com/alekzonder/tariboy/internal/loop"
@@ -89,8 +90,8 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 	}
 	if callbacks != nil {
 		cfg.StoreCallbacks = callbacks
-		cfg.TeamCallbacks = moduleTeamCallbacks{cctx: callbacks.cctx}
-		cfg.SetupCallbacks = &moduleSetupCallbacks{cctx: callbacks.cctx}
+		cfg.TeamCallbacks = commands.TeamCallbacks{Ctx: callbacks.cctx}
+		cfg.SetupCallbacks = &moduleSetupCallbacks{host: callbacks.setup}
 	}
 	if artifacts != nil {
 		cfg.LatestImages = artifacts.Images
