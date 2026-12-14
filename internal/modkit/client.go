@@ -1026,12 +1026,17 @@ func (c *Client) sendNoRedirect(ctx context.Context, method, path string, in any
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://core"+modproto.APIPrefix+path, bytes.NewReader(b))
+	return c.sendBodyNoRedirect(ctx, method, path, "application/json", bytes.NewReader(b), int64(len(b)))
+}
+
+func (c *Client) sendBodyNoRedirect(ctx context.Context, method, path, media string, body io.Reader, length int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://core"+modproto.APIPrefix+path, body)
 	if err != nil {
 		return nil, err
 	}
+	req.ContentLength = length
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", media)
 	// RoundTrip avoids redirect handling. A lost reply may already have committed.
 	resp, err := c.http.Transport.RoundTrip(req)
 	if err != nil {
@@ -1083,6 +1088,10 @@ func (c *Client) postRead(ctx context.Context, timeout time.Duration, path strin
 		return err
 	}
 	defer resp.Body.Close()
+	return decodeServiceReply(ctx, resp, out)
+}
+
+func decodeServiceReply(ctx context.Context, resp *http.Response, out any) error {
 	limit := int64(modproto.MaxServiceResponseBody)
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode < 300 || resp.StatusCode > 599 {
