@@ -42,8 +42,8 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(filepath.Join(source, "images", "basic"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{db: db, source: source, catalog: stores.New(db, base)}
 	images := &image.Store{Dir: filepath.Join(base, "images")}
+	f := &fixture{db: db, source: source, catalog: stores.New(db.DB, base, images)}
 	f.svc = &Service{
 		DB: db, Catalog: f.catalog, Images: images, Source: source,
 		Build: func(_ context.Context, selector string) error {

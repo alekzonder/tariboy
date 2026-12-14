@@ -11,7 +11,7 @@ import (
 func TestRegistrationsReadOnlyNamesAndSources(t *testing.T) {
 	t.Parallel()
 	db := storetest.Open(t)
-	catalog := New(db, t.TempDir())
+	catalog := New(db.DB, t.TempDir(), nil)
 	want := Store{Name: "team", Source: "https://example.org/team.git"}
 	if _, err := db.DB.ExecContext(t.Context(), `INSERT INTO image_stores(name,source,ref) VALUES(?,?,'release')`, want.Name, want.Source); err != nil {
 		t.Fatal(err)
@@ -24,12 +24,12 @@ func TestRegistrationsReadOnlyNamesAndSources(t *testing.T) {
 
 func TestRegistrationsReadErrors(t *testing.T) {
 	t.Parallel()
-	catalog := New(nil, t.TempDir())
+	catalog := New(nil, t.TempDir(), nil)
 	if _, err := catalog.Registrations(t.Context()); !errors.Is(err, errDatabaseUnavailable) {
 		t.Fatalf("Registrations without a database = %v", err)
 	}
 
-	catalog = New(storetest.Open(t), t.TempDir())
+	catalog = New(storetest.Open(t).DB, t.TempDir(), nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := catalog.Registrations(ctx); !errors.Is(err, context.Canceled) {

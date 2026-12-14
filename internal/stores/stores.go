@@ -14,16 +14,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
-	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	storedb "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 )
 
@@ -70,9 +70,15 @@ type PreparedBuild struct {
 	Path string
 }
 
+// LatestReader returns one published tag status per requested image, in order.
+type LatestReader interface {
+	LatestImages(context.Context, modproto.LatestImagesRequest) (modproto.LatestImagesResponse, error)
+}
+
 type Catalog struct {
 	DB      *sql.DB
 	BaseDir string
+	latest  LatestReader
 	// Now overrides the automatic-build clock in tests.
 	Now func() time.Time
 }
@@ -92,12 +98,8 @@ const maxCommandError = 2048
 
 var scpSource = regexp.MustCompile(`^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:[^[:space:]]+$`)
 
-func New(db *storedb.Store, baseDir string) *Catalog {
-	c := &Catalog{BaseDir: baseDir}
-	if db != nil {
-		c.DB = db.DB
-	}
-	return c
+func New(db *sql.DB, baseDir string, reader LatestReader) *Catalog {
+	return &Catalog{DB: db, BaseDir: baseDir, latest: reader}
 }
 
 // Add registers a Store. A non-empty ref checks a Git Store's managed clone out
@@ -426,32 +428,8 @@ func (c *Catalog) detail(ctx context.Context, name string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	built := &image.Store{Dir: filepath.Join(c.BaseDir, "images")}
-	for i := range images {
-		ref := image.Ref{Name: images[i].Name, Tag: "latest"}
-		manifest, err := built.Inspect(ref)
-		if err != nil {
-			// No tag pointer means the image was never built here; anything
-			// else is a real read failure worth surfacing.
-			exists, statErr := built.TagExists(ref)
-			if statErr == nil && !exists {
-				images[i].LatestStatus = "missing"
-			} else {
-				images[i].LatestStatus = "error"
-				images[i].LatestError = err.Error()
-				if statErr != nil {
-					images[i].LatestError = statErr.Error()
-				}
-			}
-			continue
-		}
-		images[i].BuiltVersion = manifest.ImageVersion
-		if manifest.ImageVersion == "" {
-			images[i].LatestStatus = "unversioned"
-		} else {
-			images[i].LatestStatus = "built"
-		}
-		images[i].UpdateNeeded = images[i].Error == "" && images[i].Version != "" && images[i].BuiltVersion != "" && images[i].Version != images[i].BuiltVersion
+	if err := c.readLatest(ctx, images); err != nil {
+		return Detail{}, err
 	}
 	workflows, err := workflowInventory(store.Path)
 	if err != nil {
@@ -463,6 +441,41 @@ func (c *Catalog) detail(ctx context.Context, name string) (Detail, error) {
 	}
 	store = withCommit(ctx, store)
 	return Detail{Name: store.Name, Source: store.Source, Path: store.Path, Ref: store.Ref, Commit: store.Commit, Images: images, Workflows: workflows, Auto: auto}, nil
+}
+
+func (c *Catalog) readLatest(ctx context.Context, images []StoreImage) error {
+	// Directory names are unique and sorted. Skip invalid names, but still
+	// look up valid names whose source failed to parse.
+	valid := make([]*StoreImage, 0, len(images))
+	for i := range images {
+		if !imagecontract.ValidName(images[i].Name) {
+			images[i].LatestStatus = "missing"
+			continue
+		}
+		valid = append(valid, &images[i])
+	}
+	for batch := range slices.Chunk(valid, modproto.MaxLatestImages) {
+		if c.latest == nil {
+			return errors.New("latest image reader is unavailable")
+		}
+		names := make([]string, len(batch))
+		for i, item := range batch {
+			names[i] = item.Name
+		}
+		result, err := c.latest.LatestImages(ctx, modproto.LatestImagesRequest{Names: names})
+		if err != nil {
+			return err
+		}
+		if err := result.Validate(names); err != nil {
+			return err
+		}
+		for i, row := range result.Rows {
+			item := batch[i]
+			item.LatestStatus, item.BuiltVersion, item.LatestError = row.Status, row.Version, row.Error
+			item.UpdateNeeded = item.Error == "" && item.Version != "" && row.Version != "" && item.Version != row.Version
+		}
+	}
+	return nil
 }
 
 func (c *Catalog) get(name string) (Store, error) {

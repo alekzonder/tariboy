@@ -63,7 +63,7 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, catalog *stores.Catalog, images moduleapi.LatestImageReader, log *slog.Logger) *moduleapi.API {
 	cfg := moduleapi.Config{
 		Tokens:            pl.tokens,
 		Mail:              c.mail,
@@ -82,6 +82,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Focus:          focus,
 		Operations:     runner,
 		Stores:         catalog,
+		LatestImages:   images,
 		DaemonDone:     ctx.Done(),
 		HasActiveTools: pl.host.HasActiveTools,
 		Log:            log,

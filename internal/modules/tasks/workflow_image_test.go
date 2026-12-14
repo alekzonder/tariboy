@@ -63,7 +63,7 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 			return nil
 		})
 	})
-	catalog := stores.New(st, base)
+	catalog := stores.New(st.DB, base, nil)
 	if _, err := catalog.Add(t.Context(), "team", root, ""); err != nil {
 		t.Fatal(err)
 	}

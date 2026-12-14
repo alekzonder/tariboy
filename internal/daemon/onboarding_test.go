@@ -11,7 +11,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/onboarding"
 	"github.com/alekzonder/tariboy/internal/paths"
-	"github.com/alekzonder/tariboy/internal/stores"
 )
 
 // startOnboardingWorkers runs the startup phases up to the workers with the
@@ -65,8 +64,8 @@ func TestStartWorkersRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 
 func TestStartWorkersSkipsOnboardingWhenOff(t *testing.T) {
 	t.Parallel()
-	mg, proc := startOnboardingWorkers(t, "off")
-	list, err := stores.New(mg.cctx.Store, proc.paths.Base).List(context.Background())
+	mg, _ := startOnboardingWorkers(t, "off")
+	list, err := mg.catalog.List(context.Background())
 	if err != nil || len(list) != 0 {
 		t.Fatalf("stores = %#v, %v", list, err)
 	}
