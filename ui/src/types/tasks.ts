@@ -25,7 +25,7 @@ export type TaskStatusView = "active" | "closed" | "all";
 export type TaskPriority = "P0" | "P1" | "P2" | "P3";
 export type TaskRelationType = "blocks" | "related";
 
-// Not in /api/openapi.json: a frame of internal/api/server.go /api/tasks/ws.
+// Not in /api/openapi.json: a frame of internal/core/api/server.go /api/tasks/ws.
 export interface TaskEventHint {
   type: "event";
   sequence: number;

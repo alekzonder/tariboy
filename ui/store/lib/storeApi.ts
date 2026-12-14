@@ -1,7 +1,7 @@
 // Store API client: relative /v1 fetch against the tariboy-store, bearer token
 // held in sessionStorage (write-only in the UI — never rendered back, never in a
 // URL, never logged), {ok,result}|{ok,error} envelope unwrap. Response shapes are
-// authoritative from internal/storesvc/server.go + internal/image/manifest.go.
+// authoritative from internal/storesvc/server.go + internal/core/image/manifest.go.
 
 import { readKey, removeKey, storageKeys, writeKey } from "@/lib/storage";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeSchedule, formatSchedule, parseSchedule, switchMode } from "./scheduleModel";
 
-// Strings in the normalized form the daemon stores (internal/schedule/rrule.go).
+// Strings in the normalized form the daemon stores (internal/core/schedule/rrule.go).
 const SAVED = {
   every: "DTSTART:20261018T000000\nRRULE:FREQ=MINUTELY;INTERVAL=15;BYSECOND=0",
   daily: "DTSTART:20261018T000000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0",

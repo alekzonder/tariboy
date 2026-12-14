@@ -156,7 +156,7 @@ from Go types. The rules below keep the Go code, the committed spec, and the UI
 types in step. See "Go control plane and plugins" in `docs/docs/development.mdx`
 for the full workflow and an end-to-end example.
 
-- Every HTTP command in `internal/commands` returns a named struct, or a slice
+- Every HTTP command in `internal/core/commands` returns a named struct, or a slice
   of one, and declares it with `registry.WithResult[T]`. A handler never
   returns `map[string]any`; `TestHTTPCommandsDeclareResultSchema` and
   `TestCommandsReturnNoRawMaps` fail otherwise. A new typed operation also
@@ -167,8 +167,8 @@ for the full workflow and an end-to-end example.
   the same way; see "The tasks module" in `docs/docs/development.mdx`.
 - A change to a command's arguments, summary, route, or result type changes
   the contract. In the same pull request, update the snapshot
-  `internal/commands/testdata/openapi.json` with
-  `go test ./internal/commands -run TestOpenAPISnapshot -update-openapi`, and
+  `internal/core/commands/testdata/openapi.json` with
+  `go test ./internal/core/commands -run TestOpenAPISnapshot -update-openapi`, and
   regenerate `ui/src/lib/api-types.generated.ts` with
   `cd ui && npm run api-types`. `make check` fails when either is out of date
   (the `test` and `ui-api-types` steps).

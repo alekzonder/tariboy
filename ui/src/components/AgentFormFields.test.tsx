@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { commaFieldError, serializeEnv, type EnvRow } from "./agentFormValues";
 
-// parseKV mirrors the daemon's env parser (internal/commands/agents.go): split
+// parseKV mirrors the daemon's env parser (internal/core/commands/agents.go): split
 // the K=V,K=V string on ',' with no escaping, then split each pair on the first
 // '='. Used here to prove that a comma-bearing value would round-trip WRONG on
 // the daemon side — which is exactly why commaFieldError rejects it up front.

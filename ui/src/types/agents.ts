@@ -52,7 +52,7 @@ export interface CreateAgentSpec {
 
 export type AgentPromptLayer = NonNullable<AgentPromptLayers>[number];
 
-// Not in /api/openapi.json: served by internal/api/server.go GET /api/agents/{name}/events.
+// Not in /api/openapi.json: served by internal/core/api/server.go GET /api/agents/{name}/events.
 export interface AgentEvent {
   agent: string;
   type: string; // message | stream | iteration | audit | proxy

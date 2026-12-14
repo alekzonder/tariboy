@@ -1,6 +1,6 @@
 // The schedule builder edits the same RRULE text the daemon stores. This
 // module maps that text to a builder mode and its fields and back, in the
-// normalized form internal/schedule/rrule.go writes (rrule-go's part order,
+// normalized form internal/core/schedule/rrule.go writes (rrule-go's part order,
 // BYSECOND=0), so an untouched saved rule rebuilds to the identical string.
 
 export type ScheduleMode = "none" | "every" | "daily" | "weekly" | "monthly" | "once" | "custom";

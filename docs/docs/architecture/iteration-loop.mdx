@@ -943,7 +943,7 @@ activation failures even without a pending ref.
 
 ## Manager internals and lock order
 
-The loop manager (`internal/loop`) keeps one engine per running agent. It is a
+The loop manager (`internal/core/loop`) keeps one engine per running agent. It is a
 facade over these parts:
 
 | Part | Owns |

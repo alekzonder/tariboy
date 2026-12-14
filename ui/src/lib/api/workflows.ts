@@ -140,7 +140,7 @@ export function workflowsApi(t: Transport) {
       (await t.raw("GET", `${workflowImagePath(name, tag)}/export`)).blob(),
     importWorkflowArchive: async (archive: Blob) => {
       const response = await t.raw("POST", "/api/workflow-image-imports", archive);
-      // Not in /api/openapi.json: served by internal/api/server.go POST /api/workflow-image-imports.
+      // Not in /api/openapi.json: served by internal/core/api/server.go POST /api/workflow-image-imports.
       return ((await response.json()) as { result: WorkflowImageBuildResult }).result;
     },
   };
