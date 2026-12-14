@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,21 +32,26 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// Sequential because the module and Git read the process environment.
-func TestStoresPrivateSocketRestart(t *testing.T) {
-	base, runtime := t.TempDir(), testutil.ShortDir(t)
+func storesConfig(t *testing.T, base, runtime string) (string, modkit.ServeConfig) {
+	t.Helper()
 	t.Setenv("TARIBOY_BASE_DIR", base)
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
 	pluginsDir := filepath.Join(base, "plugins")
-	cfg := modkit.ServeConfig{
+	return pluginsDir, modkit.ServeConfig{
 		Socket:       filepath.Join(runtime, "stores.sock"),
 		Workdir:      filepath.Join(pluginsDir, "stores", "workdir"),
 		DaemonSocket: callbackSocket(t, runtime),
 		Token:        "test",
 	}
+}
+
+// Sequential because the module and Git read the process environment.
+func TestStoresPrivateSocketRestart(t *testing.T) {
+	base, runtime := t.TempDir(), testutil.ShortDir(t)
+	pluginsDir, cfg := storesConfig(t, base, runtime)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	root, remote := localRepository(t)
+	root, remote := localRepository(t, false)
 	first := serveStores(t, ctx, pluginsDir, cfg)
 	first.read(t, true)
 	add := storeproto.CatalogAddRequest{Name: "team", Source: remote, Ref: "main"}
@@ -113,6 +119,55 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(base, "tariboyd.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected core database: %v", err)
 	}
+}
+
+// Sequential because the module, Git and the local installer use the environment.
+func TestStoresStopDuringInstall(t *testing.T) {
+	base := t.TempDir()
+	pluginsDir, cfg := storesConfig(t, base, testutil.ShortDir(t))
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	root, _ := localRepository(t, true)
+	gate := filepath.Join(base, "gate")
+	if err := syscall.Mkfifo(gate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GATE", gate)
+	t.Setenv("PATH", base+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const installer = "#!/bin/sh\nread -r line < \"$GATE\" &\nwait\n"
+	if err := testutil.WriteExecutable(filepath.Join(base, "npx"), []byte(installer), 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := serveStores(t, ctx, pluginsDir, cfg)
+	reg := first.add(t, storeproto.CatalogAddRequest{Name: "team", Source: root})
+	resp := first.post(t, storeproto.OpenPath, storeproto.OpenRequest{Kind: storeproto.KindAuto, Selector: "team/demo"})
+	var pre storeproto.SourceEvent
+	if err := json.NewDecoder(resp.Body).Decode(&pre); err != nil || pre.Event != storeproto.EventPreflight || pre.Path == "" {
+		t.Fatalf("preflight: %+v, %v", pre, err)
+	}
+	first.control(t, storeproto.ConfirmPath, pre.ID, 200)
+
+	// Only the installer child opens the FIFO. Once connected it holds both
+	// output pipes open until it is killed or the test closes the writer.
+	var writer *os.File
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		var err error
+		writer, err = os.OpenFile(gate, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		return err == nil
+	}) {
+		t.Fatal("installer child did not start")
+	}
+	defer writer.Close()
+	first.stop()
+	if _, err := writer.WriteString("release\n"); !errors.Is(err, syscall.EPIPE) {
+		t.Fatalf("installer child survived shutdown: %v", err)
+	}
+	if _, err := os.Stat(pre.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temporary export survives shutdown: %v", err)
+	}
+	replacement := serveStores(t, ctx, pluginsDir, cfg)
+	replacement.read(t, true, reg)
+	replacement.stop()
 }
 
 type runningStores struct {
@@ -320,7 +375,7 @@ func callbackSocket(t *testing.T, runtime string) string {
 
 const manifest = "schema_version: 2\nplugins: []\nprompts: []\n"
 
-func localRepository(t *testing.T) (string, string) {
+func localRepository(t *testing.T, withSkills bool) (string, string) {
 	t.Helper()
 	root := t.TempDir()
 	const remote = "https://store.example/team.git"
@@ -337,6 +392,11 @@ func localRepository(t *testing.T) (string, string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if withSkills {
+		if err := os.WriteFile(filepath.Join(root, "skills-lock.json"), []byte(`{"skills":{}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
