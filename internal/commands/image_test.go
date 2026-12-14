@@ -127,6 +127,28 @@ func writeExample(t *testing.T) string {
 	return dir
 }
 
+func checkImageBuildDirEmpty(t *testing.T, c *registry.Ctx) {
+	t.Helper()
+	if entries, err := os.ReadDir(imageBuildRoot(c)); err != nil || len(entries) != 0 {
+		t.Fatalf("want empty image-build directory, got %v, %v", entries, err)
+	}
+}
+
+func TestImageBuildExtendsCleansUpAfterFreezeFailure(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	src := t.TempDir()
+	writeFiles(t, src, map[string]string{
+		"parent/Tariboyfile.yaml": "schema_version: 2\n",
+		"child/Tariboyfile.yaml":  "schema_version: 2\nextends: [../parent]\n",
+	})
+	// Block snapshot creation after the layers have been assembled.
+	writeFiles(t, c.BaseDir, map[string]string{"image-source-snapshots": "blocked"})
+	_, err := cmdHandler(t, "image.build")(c, registry.Params{"name": "child", "path": filepath.Join(src, "child")})
+	userErrorCode(t, err, "bad_source_path", "image-source-snapshots")
+	checkImageBuildDirEmpty(t, c)
+}
+
 func TestImageBuildRejectsSchemaV1Source(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1608,7 +1630,5 @@ func TestImageValidateAndBuildPathAssembleExtends(t *testing.T) {
 	if err != nil || len(manifest.Skills) != 1 {
 		t.Fatalf("manifest skills = %#v, %v", manifest.Skills, err)
 	}
-	if entries, _ := os.ReadDir(imageBuildRoot(c)); len(entries) != 0 {
-		t.Fatalf("build directories survived: %v", entries)
-	}
+	checkImageBuildDirEmpty(t, c)
 }

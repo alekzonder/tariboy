@@ -1,6 +1,7 @@
 package imagefile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -125,6 +126,22 @@ prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./copy.md}]
 	cleanup()
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("build directory survived cleanup: %v", err)
+	}
+}
+
+func TestAssembleReportsInheritedFileBlockingDirectory(t *testing.T) {
+	t.Parallel()
+	root, staging := t.TempDir(), t.TempDir()
+	writeTree(t, root, map[string]string{
+		"parent/Tariboyfile.yaml": "schema_version: 2\n",
+		"parent/assets/docs":      "file",
+		"child/Tariboyfile.yaml":  "schema_version: 2\nextends: [../parent]\n",
+		"child/assets/docs/a.md":  "child",
+	})
+	_, _, err := Assemble(filepath.Join(root, "child"), staging, ResolveRoots{}, nil)
+	var private *StagingError
+	if err == nil || errors.As(err, &private) || !strings.Contains(err.Error(), "assets/docs") || strings.Contains(err.Error(), staging) {
+		t.Fatalf("want source conflict at assets/docs without staging paths, got %v", err)
 	}
 }
 

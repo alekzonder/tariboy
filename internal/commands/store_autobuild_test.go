@@ -24,6 +24,7 @@ import (
 // .agents/skills and, like the real installer, skips a skill whose SKILL.md
 // already exists. $NPX_EXTRA installs one more skill that no lock names.
 const fakeNpx = `#!/bin/sh
+printf '%s\n' "$PWD" >>"$NPX_LOG"
 test -f skills-lock.json || exit 0
 for src in "$NPX_SKILLS_SRC"/*/; do
   name=$(basename "$src")
@@ -90,6 +91,7 @@ func installFakeNpx(t *testing.T, skillsSrc string) {
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("NPX_SKILLS_SRC", skillsSrc)
+	t.Setenv("NPX_LOG", filepath.Join(tools, "npx.log"))
 	t.Setenv("NPX_EXTRA", "")
 }
 
@@ -212,8 +214,34 @@ func TestAutoBuildUsesOnlyCommitContent(t *testing.T) {
 	if auto.SourceDigest != reference.SourceDigest {
 		t.Fatalf("automatic build source %s, clean archive build source %s", auto.SourceDigest, reference.SourceDigest)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(f.c.BaseDir, "image-build")); len(entries) != 0 {
-		t.Fatalf("build directories survived: %v", entries)
+	checkImageBuildDirEmpty(t, f.c)
+}
+
+func TestAutoBuildExtendsCleansUpAfterLockMismatch(t *testing.T) {
+	// Sequential: sets PATH and NPX_* with t.Setenv.
+	f := newAutoBuildFixture(t)
+	writeFiles(t, f.store, map[string]string{
+		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../reviewer]\n",
+	})
+	gitIn(t, f.store, "add", "images/child")
+	gitIn(t, f.store, "commit", "-q", "-m", "inherit reviewer")
+	writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("changed upstream")})
+	_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/child", "initiator": "auto"})
+	userErrorCode(t, err, "skills_lock_mismatch", "Store team image child: skills-lock.json images/reviewer/skills-lock.json")
+	checkImageBuildDirEmpty(t, f.c)
+}
+
+func TestImageBuildStoreRejectsInvalidTagBeforeInstall(t *testing.T) {
+	// Sequential: the fixture installs a fake npx on PATH.
+	f := newAutoBuildFixture(t)
+	for _, initiator := range []string{"cli", "auto"} {
+		t.Run(initiator, func(t *testing.T) {
+			_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/reviewer", "tag": "bad tag", "initiator": initiator})
+			userErrorCode(t, err, "bad_ref", "bad tag")
+			if _, err := os.Stat(os.Getenv("NPX_LOG")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected installer call for invalid ref: %v", err)
+			}
+		})
 	}
 }
 

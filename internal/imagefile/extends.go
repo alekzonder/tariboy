@@ -199,7 +199,13 @@ func copyTree(from, to string) error {
 		}
 		target := filepath.Join(to, filepath.FromSlash(rel))
 		if d.IsDir() {
-			return stagingError(os.MkdirAll(target, 0o700))
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				if info, statErr := os.Lstat(target); statErr == nil && info.Mode().IsRegular() {
+					return fmt.Errorf("directory %q conflicts with a file from an earlier layer", rel)
+				}
+				return stagingError(err)
+			}
+			return nil
 		}
 		return copyFile(filepath.Join(from, filepath.FromSlash(rel)), target)
 	})
