@@ -79,7 +79,7 @@ func moduleDir(file string) string {
 // Each module keeps its implementation private.
 func importAllowedIn(dir, path string) bool {
 	switch path {
-	case modulePath+"internal/composefile", modulePath+"internal/teamportable", modulePath+"internal/imageref", "gopkg.in/yaml.v3":
+	case modulePath + "internal/composefile", modulePath + "internal/teamportable", modulePath + "internal/imageref", "gopkg.in/yaml.v3":
 		return dir == "compose"
 	}
 	if path == modulePath+"internal/stores" || path == modulePath+"internal/imageportable" {
