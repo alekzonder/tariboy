@@ -3,6 +3,7 @@ package stores
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -15,21 +16,21 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	storedb "github.com/alekzonder/tariboy/internal/store"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 )
 
-func openCatalog(t *testing.T, base string) (*Catalog, *storedb.Store) {
+func openCatalog(t *testing.T, base string) (*Catalog, *sql.DB) {
 	t.Helper()
-	path := filepath.Join(base, "tariboyd.db")
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		storetest.Seed(t, path)
-	}
-	db, err := storedb.Open(path)
+	return openCatalogWithReader(t, base, &image.Store{Dir: filepath.Join(base, "images")})
+}
+
+func openCatalogWithReader(t *testing.T, base string, reader LatestReader) (*Catalog, *sql.DB) {
+	t.Helper()
+	db, err := catalogdb.OpenDB(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(db.DB, base, &image.Store{Dir: filepath.Join(base, "images")}), db
+	return New(db, base, reader), db
 }
 
 func writeImage(t *testing.T, root, name, version string) {
@@ -380,7 +381,7 @@ func TestCatalogRemoveRefusesLinkedManagedParentAndKeepsRegistration(t *testing.
 	base := t.TempDir()
 	catalog, db := openCatalog(t, base)
 	defer db.Close()
-	if _, err := db.DB.Exec(`INSERT INTO image_stores(name,source) VALUES('team','https://store.example/team.git')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO image_stores(name,source) VALUES('team','https://store.example/team.git')`); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()

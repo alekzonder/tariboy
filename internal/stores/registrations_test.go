@@ -4,16 +4,14 @@ import (
 	"context"
 	"errors"
 	"testing"
-
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 )
 
 func TestRegistrationsReadOnlyNamesAndSources(t *testing.T) {
 	t.Parallel()
-	db := storetest.Open(t)
-	catalog := New(db.DB, t.TempDir(), nil)
+	catalog, db := openCatalogWithReader(t, t.TempDir(), nil)
+	defer db.Close()
 	want := Store{Name: "team", Source: "https://example.org/team.git"}
-	if _, err := db.DB.ExecContext(t.Context(), `INSERT INTO image_stores(name,source,ref) VALUES(?,?,'release')`, want.Name, want.Source); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO image_stores(name,source,ref) VALUES(?,?,'release')`, want.Name, want.Source); err != nil {
 		t.Fatal(err)
 	}
 	got, err := catalog.Registrations(t.Context())
@@ -29,10 +27,16 @@ func TestRegistrationsReadErrors(t *testing.T) {
 		t.Fatalf("Registrations without a database = %v", err)
 	}
 
-	catalog = New(storetest.Open(t).DB, t.TempDir(), nil)
+	catalog, db := openCatalogWithReader(t, t.TempDir(), nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := catalog.Registrations(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Registrations after cancellation = %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.Registrations(t.Context()); err == nil {
+		t.Fatal("Registrations succeeded on a closed database")
 	}
 }

@@ -22,8 +22,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	storesmodule "github.com/alekzonder/tariboy/internal/modules/stores"
+	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/storesource"
@@ -119,7 +119,12 @@ func newExchange(t *testing.T, installer string) *exchange {
 		}
 	}
 	write(t, demo, image)
-	catalog := stores.New(storetest.Open(t).DB, base, nil)
+	db, err := catalogdb.OpenDB(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	catalog := stores.New(db, base, nil)
 	reg, err := catalog.Add(t.Context(), "team", root, "")
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +333,9 @@ func TestStoreSourceCancelAcquisition(t *testing.T) {
 	server := f.serve(t, nil)
 	// Block the lookup after the source has acquired the catalog lock.
 	db := f.catalog.DB
-	db.SetMaxOpenConns(1)
+	if got := db.Stats().MaxOpenConnections; got != 1 {
+		t.Fatalf("catalog connection limit = %d, want 1", got)
+	}
 	conn, err := db.Conn(f.ctx)
 	if err != nil {
 		t.Fatal(err)
