@@ -1,0 +1,132 @@
+{
+  "name": "telegram",
+  "version": "$version",
+  "protocol_version": 2,
+  "types": [
+    "mail-source",
+    "mail-sink"
+  ],
+  "exec": "tariboy-plugin-telegram",
+  "description": "Telegram forum topics for Tariboy agents",
+  "operator_commands": [
+    {
+      "path": "configure",
+      "summary": "Configure the Telegram bot token and allowed user IDs",
+      "action": "configure",
+      "args": [
+        {
+          "name": "token",
+          "flag": "token-file",
+          "type": "secret-file",
+          "help": "owner-only token file, or - for stdin"
+        },
+        {
+          "name": "allowed_uids",
+          "flag": "allowed-uids",
+          "type": "integer-list",
+          "required": true,
+          "help": "comma-separated Telegram user IDs; empty denies all"
+        }
+      ]
+    },
+    {
+      "path": "chat.setup",
+      "summary": "Bind an existing forum supergroup and create Tariboy topics",
+      "action": "chat_setup",
+      "args": [
+        {
+          "name": "chat_id",
+          "flag": "chat-id",
+          "type": "string",
+          "required": true,
+          "help": "Telegram supergroup chat ID"
+        }
+      ]
+    },
+    {
+      "path": "status",
+      "summary": "Show Telegram integration status",
+      "action": "status"
+    }
+  ],
+  "settings": {
+    "title": "Telegram",
+    "status": [
+      {
+        "name": "token_configured",
+        "label": "Token configured"
+      },
+      {
+        "name": "allowlist_count",
+        "label": "Allowed users"
+      },
+      {
+        "name": "chat_id",
+        "label": "Forum supergroup"
+      },
+      {
+        "name": "management_topic_id",
+        "label": "Tariboyd topic"
+      }
+    ],
+    "sections": [
+      {
+        "title": "Bot",
+        "fields": [
+          {
+            "name": "token",
+            "label": "Bot token",
+            "type": "password",
+            "help": "Write-only; leave empty to keep the current token."
+          },
+          {
+            "name": "allowed_uids",
+            "label": "Allowed Telegram UIDs",
+            "type": "integer-list",
+            "required": true,
+            "help": "Empty denies every incoming message."
+          }
+        ],
+        "actions": [
+          {
+            "label": "Save bot settings",
+            "action": "configure",
+            "fields": [
+              "token",
+              "allowed_uids"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Forum supergroup",
+        "fields": [
+          {
+            "name": "chat_id",
+            "label": "Chat ID",
+            "type": "string",
+            "required": true,
+            "help": "Create the group and enable topics in Telegram first."
+          }
+        ],
+        "actions": [
+          {
+            "label": "Set up chat",
+            "action": "chat_setup",
+            "fields": [
+              "chat_id"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "mail": {
+    "send": true,
+    "receive": true
+  },
+  "permissions": [
+    "mail.send",
+    "telegram.callbacks"
+  ]
+}
