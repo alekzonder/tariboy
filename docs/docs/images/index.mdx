@@ -863,8 +863,8 @@ directory for rebuilds. The export omits the source files and source CWD.
    its own 64 MiB limit. The daemon stages the image without moving any tag
    and checks the wrapper, runnable image and required plugins. A failed check
    returns HTTP 400 `bad_archive`. On success, the JSON `result` contains
-   `import_id`, `ref` and `digest`. The preview survives a daemon restart on
-   this installation.
+   `import_id`, `ref` and `digest`. A pending preview survives a daemon restart
+   on this installation.
 2. **Apply.** Send `POST /api/image-imports/{id}/apply` using the preview's
    `import_id`. An empty body keeps the exported ref. To change **Import name**
    or **Import tag**, send a target such as `{"ref":"demo:stable"}`. The daemon
@@ -873,6 +873,10 @@ directory for rebuilds. The export omits the source files and source CWD.
    image, it returns HTTP 409 `image_import_failed`. Correct the problem and
    retry explicitly with the same ID. A successful apply consumes that ID,
    even when the image was already present. Other previews remain available.
+
+If the daemon stops during an apply or reports that it could not restore the
+preview ID, check the target image before creating a new preview. The daemon
+never retries an apply automatically.
 
 The apply `result` gives the installed `ref` and `digest`, with `reused: true`
 when that ref already pointed to the same image. Changing only the tag keeps

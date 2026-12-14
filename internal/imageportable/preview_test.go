@@ -244,3 +244,76 @@ func TestArtifactExportChecksStreamBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactPreviewCleanupFailureStillConsumesID(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	s := localService(base)
+	p := stageExample(t, s)
+	stage, err := os.Open(filepath.Join(s.StagingRoot, p.ImportID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	// Retain a handle so we can restore permissions even after a rename.
+	if err := stage.Chmod(0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Chmod(0o700)
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove read-only directory contents")
+	}
+	if _, err := s.Apply(t.Context(), p.ImportID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := stage.Readdirnames(-1); err != nil || len(names) == 0 {
+		t.Fatalf("expected leftover files: %v, %v", names, err)
+	}
+	if _, err := localService(base).Apply(t.Context(), p.ImportID, "second"); err == nil {
+		t.Fatal("cleanup failure let a second target install the same preview")
+	}
+}
+
+func TestArtifactPreviewCannotClaimPreventsInstall(t *testing.T) {
+	t.Parallel()
+	s := localService(t.TempDir())
+	p := stageExample(t, s)
+	provider := &countingInstaller{Artifacts: s.Artifacts}
+	s.Artifacts = provider
+	if err := os.WriteFile(filepath.Join(s.StagingRoot, ".applying-"+p.ImportID), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply(t.Context(), p.ImportID, ""); err == nil || provider.calls.Load() != 0 {
+		t.Fatalf("unclaimed preview: %v, %d installs", err, provider.calls.Load())
+	}
+}
+
+func TestArtifactPreviewReportsFailedRestoration(t *testing.T) {
+	t.Parallel()
+	s := localService(t.TempDir())
+	p := stageExample(t, s)
+	failure := errors.New("install failed")
+	provider := &countingInstaller{Artifacts: s.Artifacts, started: make(chan struct{}), release: make(chan struct{}), firstError: failure}
+	s.Artifacts = provider
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Apply(t.Context(), p.ImportID, "")
+		done <- err
+	}()
+	select {
+	case <-provider.started:
+	case err := <-done:
+		t.Fatalf("apply returned before install: %v", err)
+	}
+	// Block the reverse rename while the provider holds the claim.
+	err := os.WriteFile(filepath.Join(s.StagingRoot, p.ImportID), nil, 0o600)
+	close(provider.release)
+	applyErr := <-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restoreErr *os.LinkError
+	if !errors.Is(applyErr, failure) || !errors.As(applyErr, &restoreErr) {
+		t.Fatalf("expected install and restore errors, got %v", applyErr)
+	}
+}
