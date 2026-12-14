@@ -10,7 +10,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/stores"
 )
 
-func storeCatalog(c *registry.Ctx) *stores.Catalog { return stores.New(c.Store, c.BaseDir) }
+func storeCatalog(c *registry.Ctx) *stores.Catalog {
+	if c.Store == nil {
+		return stores.New(nil, c.BaseDir, imageStore(c))
+	}
+	return stores.New(c.Store.DB, c.BaseDir, imageStore(c))
+}
 
 func storeError(err error) error {
 	switch {

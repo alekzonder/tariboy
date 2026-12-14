@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	storedb "github.com/alekzonder/tariboy/internal/store"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 // AutoBuild is a Store's periodic refresh-and-build policy. A zero interval
@@ -126,7 +126,7 @@ func (c *Catalog) RunAutoCycle(ctx context.Context, now time.Time, build Builder
 				continue
 			}
 			selector := policy.name + "/" + image.Name
-			result := AutoResult{Image: image.Name, Selector: selector, At: storedb.FormatTime(now), ImageVersion: image.Version}
+			result := AutoResult{Image: image.Name, Selector: selector, At: now.UTC().Format(modproto.TimeLayout), ImageVersion: image.Version}
 			if err := build(ctx, selector); err != nil {
 				log.Warn("Store automatic build", "selector", selector, "err", err)
 				result.Error = err.Error()

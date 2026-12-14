@@ -117,7 +117,7 @@ func sourceFixture(t *testing.T) (*API, string, string, chan struct{}) {
 	if err := os.WriteFile(filepath.Join(dir, "Workflowfile.yaml"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := stores.New(storetest.Open(t), t.TempDir())
+	c := stores.New(storetest.Open(t).DB, t.TempDir(), nil)
 	if _, err := c.Add(t.Context(), "team", root, ""); err != nil {
 		t.Fatal(err)
 	}

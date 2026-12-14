@@ -123,7 +123,7 @@ func TestRunAutoCycleSkipsDisabledStores(t *testing.T) {
 
 func TestRunAutoCycleRecordsLastResultPerImage(t *testing.T) {
 	catalog, _ := outdatedStore(t)
-	now := time.Now()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 123000000, time.FixedZone("UTC+2", 2*60*60))
 	catalog.Now = func() time.Time { return now }
 	if _, err := catalog.SetAuto(context.Background(), "team", 1, []string{"alpha", "beta"}); err != nil {
 		t.Fatal(err)
@@ -147,8 +147,8 @@ func TestRunAutoCycleRecordsLastResultPerImage(t *testing.T) {
 	first := now.Add(time.Minute)
 	catalog.RunAutoCycle(context.Background(), first, build, nil)
 	want := []AutoResult{
-		{Image: "alpha", Selector: "team/alpha", At: store.FormatTime(first), ImageVersion: "2.0.0", Error: "Store team image alpha: skills-lock.json mismatch"},
-		{Image: "beta", Selector: "team/beta", At: store.FormatTime(first), ImageVersion: "3.0.0"},
+		{Image: "alpha", Selector: "team/alpha", At: "2026-12-14T10:01:00.123000000Z", ImageVersion: "2.0.0", Error: "Store team image alpha: skills-lock.json mismatch"},
+		{Image: "beta", Selector: "team/beta", At: "2026-12-14T10:01:00.123000000Z", ImageVersion: "3.0.0"},
 	}
 	if got := results(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("results after a failure = %#v, want %#v", got, want)

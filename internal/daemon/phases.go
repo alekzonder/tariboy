@@ -561,6 +561,7 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 type managerParts struct {
 	manager   *loop.Manager
 	schedules *schedule.Store
+	catalog   *stores.Catalog
 	maint     *maintenance.Service
 	reg       *registry.Registry
 	cctx      *registry.Ctx
@@ -664,8 +665,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 		},
 	})
+	catalog := stores.New(st.DB, p.Base, tk.images)
 	pl.modules.api = newModuleAPI(ctx, c, pl, pl.modules, manager.ModuleRuntime, moduleEnvironment(manager, p.Base),
-		manager, operationRunner, stores.New(st, p.Base), log)
+		manager, operationRunner, catalog, tk.images, log)
 	// Register the observable gauges exactly once (spec §14): open letters to
 	// agents, healthy plugins, active agent loops. No-op instruments when OTel
 	// is off.
@@ -720,7 +722,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Operations:       operationRunner,
 	}
 	cctx.Onboarding = &onboarding.Service{
-		DB: st, Catalog: stores.New(st, p.Base), Images: &image.Store{Dir: p.ImagesDir()},
+		DB: st, Catalog: catalog, Images: tk.images,
 		Source: o.onboardingSource, Off: onboardingOff(o), Log: log,
 		// The starter image is built by the operator build path, so it shows in
 		// Settings → Operations like `tariboy image build tariboy/basic`.
@@ -731,7 +733,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	srv := api.NewServer(reg, cctx)
 	serverRoutes.set(srv)
 	return &managerParts{
-		manager: manager, schedules: schedStore,
+		manager: manager, schedules: schedStore, catalog: catalog,
 		maint: maint, reg: reg, cctx: cctx, srv: srv,
 	}
 }
@@ -901,7 +903,7 @@ func startWorkers(ctx context.Context, o Options, proc *process, c *coreParts, p
 	// an automatic build is identical to an operator build (image_version plus
 	// latest).
 	wg.Go(func() {
-		stores.New(c.st, proc.paths.Base).RunAuto(gctx, func(ctx context.Context, selector string) error {
+		mg.catalog.RunAuto(gctx, func(ctx context.Context, selector string) error {
 			return callImageBuild(ctx, mg.reg, mg.cctx, selector, "auto")
 		}, log)
 	})

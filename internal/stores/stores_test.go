@@ -29,7 +29,7 @@ func openCatalog(t *testing.T, base string) (*Catalog, *storedb.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(db, base), db
+	return New(db.DB, base, &image.Store{Dir: filepath.Join(base, "images")}), db
 }
 
 func writeImage(t *testing.T, root, name, version string) {
