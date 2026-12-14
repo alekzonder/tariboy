@@ -8,9 +8,6 @@ import (
 // agentKeyedExempt lists agent-keyed tables that agent removal deliberately
 // leaves alone. Every entry needs a reason.
 var agentKeyedExempt = map[string]string{
-	"assessment_axes":         "historical quality evidence keyed by a snapshot of the agent name (cascade from assessments)",
-	"assessment_violations":   "historical quality evidence keyed by a snapshot of the agent name (cascade from assessments)",
-	"assessments":             "historical quality evidence keyed by a snapshot of the agent name",
 	"events":                  "audit log: kept after the agent is removed",
 	"module_agent_references": "module holds restrict agent deletion until the owner releases them",
 	"module_events":           "module event log: agent.removed is written here, and modules read it after the agent is gone",

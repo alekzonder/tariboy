@@ -196,7 +196,9 @@ func mergeNightly(deleted map[string]int64, m plugins.ModuleInfo, resp modproto.
 	}
 	bundledTasks := m.Bundled && m.Name == "tasks"
 	for category, n := range resp.Deleted {
-		if !bundledTasks || (category != "tasks" && category != "task_idempotency") {
+		taskCount := bundledTasks && (category == "tasks" || category == "task_idempotency")
+		assessmentCount := m.Bundled && m.Name == "assessments" && category == "assessments"
+		if !taskCount && !assessmentCount {
 			category = "module:" + m.Name + ":" + category
 		}
 		deleted[category] = n

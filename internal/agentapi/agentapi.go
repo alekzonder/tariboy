@@ -62,10 +62,6 @@ type Deps struct {
 	GroupObserve func(member string, tail int) (map[string]any, error)
 	GroupLoop    func(member, action string) (map[string]any, error)
 	LoopControl  func(action string) (map[string]any, error)
-	// AssessmentAction runs one /tools/assessment/<action> call (add, ls,
-	// show) as this agent. add is gated by the `assessments` capability; the
-	// reads are open to every agent. Nil yields unavailable.
-	AssessmentAction func(action string, body map[string]any) (any, error)
 
 	// ModuleRoute serves a route a module declares for the agent tools socket.
 	// The fallback handler calls it before answering 404 not_found; has is the
@@ -204,9 +200,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tools/schedule/ls", s.gated("schedule", s.scheduleLs))
 	mux.HandleFunc("POST /tools/schedule/cancel", s.gated("schedule", s.scheduleCancel))
 	mux.HandleFunc("POST /tools/image/build", s.gated("image-creator", s.imageBuild))
-	mux.HandleFunc("POST /tools/assessment/add", s.gated("assessments", s.assessmentAdd))
-	mux.HandleFunc("GET /tools/assessment/ls", s.assessmentLs)
-	mux.HandleFunc("GET /tools/assessment/show/{id}", s.assessmentShow)
 	mux.HandleFunc("GET /tools/group/info", s.groupInfo)
 	mux.HandleFunc("GET /tools/group/status", s.groupStatus)
 	mux.HandleFunc("GET /tools/group/status/{member}", s.groupStatus)

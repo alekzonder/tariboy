@@ -176,7 +176,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	default:
 	}
-	// Select the provider before owner cleanup and agent reattachment.
+	// Select the supervised providers before owner cleanup and agent reattachment.
 	coreSocket := private.listener.Addr().String()
 	tk.launch.CoreSocket = coreSocket
 	tk.launch.CallService = pl.modules.gateway.CallService
@@ -185,6 +185,9 @@ func Run(ctx context.Context, o Options) error {
 	enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
 	if err != nil {
 		return fmt.Errorf("prepare Tasks provider: %w", err)
+	}
+	if err := prepareAssessments(ctx, proc, pl.host, coreSocket); err != nil {
+		return fmt.Errorf("prepare Assessments provider: %w", err)
 	}
 	registrations := tk.launch.Attempted
 	if !enabled {
