@@ -1,6 +1,7 @@
 package assessment
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -24,21 +25,32 @@ func scanRecord(row scanner, extra ...any) (int64, AssessmentRecord, error) {
 	return seq, r, err
 }
 
+// Keep the record and its children in one snapshot so nightly retention
+// cannot delete the axes or violations between the queries.
+func (s *Service) beginRead() (*sql.Tx, error) {
+	return s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+}
+
 // Get returns one whole assessment.
 func (s *Service) Get(id string) (AssessmentShowResult, error) {
-	seq, rec, err := scanRecord(s.db.QueryRow(`SELECT `+recordColumns+` FROM assessments WHERE id = ?`, strings.TrimSpace(id)))
+	tx, err := s.beginRead()
+	if err != nil {
+		return AssessmentShowResult{}, err
+	}
+	defer tx.Rollback()
+	seq, rec, err := scanRecord(tx.QueryRow(`SELECT `+recordColumns+` FROM assessments WHERE id = ?`, strings.TrimSpace(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return AssessmentShowResult{}, &Error{Status: http.StatusNotFound, Code: "not_found", Msg: fmt.Sprintf("assessment %q not found", id)}
 	}
 	if err != nil {
 		return AssessmentShowResult{}, err
 	}
-	axes, err := s.axes([]int64{seq})
+	axes, err := readAxes(tx, []int64{seq})
 	if err != nil {
 		return AssessmentShowResult{}, err
 	}
 	rec.Axes = axes[seq]
-	violations, err := s.violations(seq)
+	violations, err := readViolations(tx, seq)
 	if err != nil {
 		return AssessmentShowResult{}, err
 	}
@@ -74,7 +86,12 @@ func (s *Service) List(f AssessmentFilter) (AssessmentList, error) {
 	if len(where) > 0 {
 		q += ` WHERE ` + strings.Join(where, ` AND `)
 	}
-	rows, err := s.db.Query(q+` ORDER BY created_at DESC, seq DESC LIMIT ?`, append(args, limit)...)
+	tx, err := s.beginRead()
+	if err != nil {
+		return AssessmentList{}, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(q+` ORDER BY created_at DESC, seq DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return AssessmentList{}, err
 	}
@@ -93,7 +110,7 @@ func (s *Service) List(f AssessmentFilter) (AssessmentList, error) {
 	if err := rows.Err(); err != nil {
 		return AssessmentList{}, err
 	}
-	axes, err := s.axes(seqs)
+	axes, err := readAxes(tx, seqs)
 	if err != nil {
 		return AssessmentList{}, err
 	}
@@ -103,8 +120,8 @@ func (s *Service) List(f AssessmentFilter) (AssessmentList, error) {
 	return out, nil
 }
 
-// axes returns the axes of each assessment seq in the order Axes lists them.
-func (s *Service) axes(seqs []int64) (map[int64][]AssessmentAxis, error) {
+// readAxes returns the axes of each assessment seq in the order Axes lists them.
+func readAxes(tx *sql.Tx, seqs []int64) (map[int64][]AssessmentAxis, error) {
 	out := map[int64][]AssessmentAxis{}
 	if len(seqs) == 0 {
 		return out, nil
@@ -113,7 +130,7 @@ func (s *Service) axes(seqs []int64) (map[int64][]AssessmentAxis, error) {
 	for i, seq := range seqs {
 		args[i] = seq
 	}
-	rows, err := s.db.Query(`SELECT assessment_seq, axis, verdict, score, note FROM assessment_axes
+	rows, err := tx.Query(`SELECT assessment_seq, axis, verdict, score, note FROM assessment_axes
 		WHERE assessment_seq IN (`+strings.TrimSuffix(strings.Repeat("?,", len(seqs)), ",")+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -141,8 +158,8 @@ func (s *Service) axes(seqs []int64) (map[int64][]AssessmentAxis, error) {
 	return out, nil
 }
 
-func (s *Service) violations(seq int64) ([]AssessmentViolation, error) {
-	rows, err := s.db.Query(`SELECT axis, description, quote, evidence_kind, evidence_iteration_id, evidence_locator,
+func readViolations(tx *sql.Tx, seq int64) ([]AssessmentViolation, error) {
+	rows, err := tx.Query(`SELECT axis, description, quote, evidence_kind, evidence_iteration_id, evidence_locator,
 		evidence_task_key, evidence_task_event_seq, evidence_script_run_id
 		FROM assessment_violations WHERE assessment_seq = ? ORDER BY id`, seq)
 	if err != nil {
