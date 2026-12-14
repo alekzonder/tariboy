@@ -397,6 +397,7 @@ func TestEveryRouteHasPermission(t *testing.T) {
 		"GET ai/usage/by-label":                    modproto.PermAIUsage,
 		"POST modules/{module}/services/{service}": "modules.call:{module}",
 		"POST iterations/images":                   "iterations.images",
+		"POST images/latest":                       "images.latest",
 		"POST ai/usage/by-iteration":               "ai.usage",
 		"POST iterations/focus":                    modproto.PermIterationFocus,
 		"POST runtime/environment":                 "runtime.environment",

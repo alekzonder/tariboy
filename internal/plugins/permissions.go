@@ -67,14 +67,14 @@ func (id Identity) CanReferenceAgents() bool {
 // The error is an api.UserError permission_denied with status 403 that names
 // the field or the sender.
 // Ordinary disk installs are never eligible for audit.redelivery, agents.references,
-// iterations.images or modules.call:<module>.
+// iterations.images, images.latest or modules.call:<module>.
 func CheckPermissions(m Manifest, bundled bool) error {
 	return checkPermissions(m, bundled, false)
 }
 
 func requiresTrustedModule(permission string) bool {
 	return permission == modproto.PermAgentsReferences || permission == modproto.PermIterationsImages ||
-		strings.HasPrefix(permission, modproto.PermModulesCallPrefix)
+		permission == modproto.PermImagesLatest || strings.HasPrefix(permission, modproto.PermModulesCallPrefix)
 }
 
 func checkPermissions(m Manifest, bundled, trusted bool) error {
