@@ -10,11 +10,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sync"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/portablearchive"
@@ -198,12 +198,7 @@ func decodeArtifact(manifest portablearchive.Manifest) (modproto.ImageArtifact, 
 	return modproto.ImageArtifact{Ref: meta.Ref, Digest: meta.Digest, Plugins: meta.Plugins, Size: file.Size, SHA256: file.SHA256}, nil
 }
 
-var (
-	importIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	// The server constructs a Service per request. Claim a preview across
-	// instances before reading it, independently of the destination name.
-	applying sync.Map
-)
+var importIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func (s Service) Apply(ctx context.Context, importID, refOverride string) (Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -212,18 +207,33 @@ func (s Service) Apply(ctx context.Context, importID, refOverride string) (Resul
 	if s.StagingRoot == "" || s.Artifacts == nil || !importIDPattern.MatchString(importID) {
 		return Result{}, errors.New("image portable: invalid apply request")
 	}
-	stage := filepath.Join(s.StagingRoot, importID)
-	if _, busy := applying.LoadOrStore(stage, struct{}{}); busy {
-		return Result{}, errors.New("image portable: import already in progress")
-	}
-	defer applying.Delete(stage)
-
 	root, err := os.OpenRoot(s.StagingRoot)
 	if err != nil {
 		return Result{}, errors.New("image portable: import preview not found")
 	}
 	defer root.Close()
-	data, err := root.ReadFile(filepath.Join(importID, ".preview.json"))
+	// Claim the ID before publication. A successful install consumes the
+	// preview even if cleanup fails or the daemon stops before cleanup.
+	claimed := ".applying-" + importID
+	if err := root.Rename(importID, claimed); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Result{}, errors.New("image portable: import preview not found")
+		}
+		return Result{}, fmt.Errorf("image portable: cannot claim import preview: %w", err)
+	}
+	result, err := s.installPreview(ctx, root, claimed, importID, refOverride)
+	if err != nil {
+		if restoreErr := root.Rename(claimed, importID); restoreErr != nil {
+			return Result{}, fmt.Errorf("%w (cannot restore import preview: %w)", err, restoreErr)
+		}
+		return Result{}, err
+	}
+	tidy.Log(nil, "cleanup: remove applied preview", root.RemoveAll(claimed))
+	return result, nil
+}
+
+func (s Service) installPreview(ctx context.Context, root *os.Root, stage, importID, refOverride string) (Result, error) {
+	data, err := root.ReadFile(filepath.Join(stage, ".preview.json"))
 	if err != nil {
 		return Result{}, errors.New("image portable: import preview not found")
 	}
@@ -231,15 +241,10 @@ func (s Service) Apply(ctx context.Context, importID, refOverride string) (Resul
 	if safefs.DecodeStrictJSON(bytes.NewReader(data), &preview) != nil || preview.ImportID != importID {
 		return Result{}, errors.New("image portable: invalid import preview")
 	}
-	body, err := root.Open(filepath.Join(importID, imageFile))
+	body, err := root.Open(filepath.Join(stage, imageFile))
 	if err != nil {
 		return Result{}, err
 	}
 	defer body.Close()
-	result, err := s.Artifacts.InstallImageArtifact(ctx, preview.Artifact, refOverride, body)
-	if err != nil {
-		return Result{}, err
-	}
-	tidy.RemoveAll(nil, stage)
-	return result, nil
+	return s.Artifacts.InstallImageArtifact(ctx, preview.Artifact, refOverride, body)
 }
