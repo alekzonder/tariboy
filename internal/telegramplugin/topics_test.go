@@ -19,8 +19,8 @@ type fakeDaemon struct {
 }
 
 type daemonCall struct {
-	method, path string
-	body         any
+	command string
+	params  map[string]any
 }
 
 func (d *fakeDaemon) ListAgents(context.Context) ([]AgentInfo, error) { return d.agents, nil }
@@ -28,8 +28,8 @@ func (d *fakeDaemon) Send(_ context.Context, letter InboundLetter) error {
 	d.published = append(d.published, letter)
 	return d.sendErr
 }
-func (d *fakeDaemon) Call(_ context.Context, method, path string, body, result any) error {
-	d.calls = append(d.calls, daemonCall{method: method, path: path, body: body})
+func (d *fakeDaemon) Call(_ context.Context, command string, params map[string]any, result any) error {
+	d.calls = append(d.calls, daemonCall{command: command, params: params})
 	if result != nil && d.callResult != nil {
 		encoded, _ := json.Marshal(d.callResult)
 		_ = json.Unmarshal(encoded, result)

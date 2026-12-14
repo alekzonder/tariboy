@@ -54,7 +54,7 @@ func TestTopicCommandsHelpAndLifecycleUseDaemonAPI(t *testing.T) {
 	update(4, 7, "/agent set worker loop false")
 	update(5, 7, "/agent set worker image basic:latest")
 	// loop is not a field any more: /start and /stop are the one switch.
-	if len(daemon.calls) != 3 || daemon.calls[0].path != "/api/agents/worker/start" || daemon.calls[1].path != "/api/agents/worker/start" || daemon.calls[2].path != "/api/agents/worker/reprovision" {
+	if len(daemon.calls) != 3 || daemon.calls[0].command != "agent.start" || daemon.calls[1].command != "agent.start" || daemon.calls[2].command != "agent.reprovision" {
 		t.Fatalf("daemon calls = %#v", daemon.calls)
 	}
 	daemon.callResult = strings.Repeat("x", 5000)

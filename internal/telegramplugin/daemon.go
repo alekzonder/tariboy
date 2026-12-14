@@ -1,16 +1,13 @@
 package telegramplugin
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"strings"
 	"time"
+
+	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/internal/modproto"
 )
 
 type AgentInfo struct {
@@ -30,7 +27,7 @@ type InboundLetter struct {
 type DaemonAPI interface {
 	ListAgents(context.Context) ([]AgentInfo, error)
 	Send(context.Context, InboundLetter) error
-	Call(context.Context, string, string, any, any) error
+	Call(context.Context, string, map[string]any, any) error
 }
 
 // DaemonError is an error answer of the daemon with its code.
@@ -49,25 +46,18 @@ func IsInboxFull(err error) bool {
 }
 
 type DaemonClient struct {
-	token string
-	http  *http.Client
+	core *modkit.Client
 }
 
-func NewDaemonClient(socket, token string) *DaemonClient {
-	return &DaemonClient{token: token, http: &http.Client{
-		Timeout: 20 * time.Second,
-		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var dialer net.Dialer
-			return dialer.DialContext(ctx, "unix", socket)
-		}},
-	}}
+func NewDaemonClient(core *modkit.Client) *DaemonClient {
+	return &DaemonClient{core: core}
 }
 
 func (c *DaemonClient) ListAgents(ctx context.Context) ([]AgentInfo, error) {
 	var result struct {
 		Agents []AgentInfo `json:"agents"`
 	}
-	if err := c.Call(ctx, http.MethodGet, "/api/agents", nil, &result); err != nil {
+	if err := c.Call(ctx, "agent.ps", nil, &result); err != nil {
 		return nil, err
 	}
 	return result.Agents, nil
@@ -80,11 +70,17 @@ func (c *DaemonClient) Send(ctx context.Context, letter InboundLetter) error {
 	if len(letter.Forward) > 0 {
 		data["telegram_forward"] = letter.Forward
 	}
-	body := map[string]any{
-		"to": "agent:" + letter.Agent, "subject": letterSubject(letter.Text), "text": letter.Text,
-		"kind": "message", "idempotency_key": letter.ExternalID, "data": data,
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := c.core.SendMail(ctx, modproto.MailSendRequest{
+		To: "agent:" + letter.Agent, Subject: letterSubject(letter.Text), Text: letter.Text,
+		Kind: "message", IdempotencyKey: letter.ExternalID, Data: data,
+	})
+	var failure *modkit.CoreError
+	if errors.As(err, &failure) {
+		return &DaemonError{Code: failure.Code, Message: failure.Msg}
 	}
-	return c.do(ctx, http.MethodPost, "/api/plugin/mail", body, nil, true)
+	return err
 }
 
 // letterSubject is the first line of text, cut to 60 characters.
@@ -96,57 +92,14 @@ func letterSubject(text string) string {
 	return "Telegram: " + line
 }
 
-func (c *DaemonClient) Call(ctx context.Context, method, path string, body, result any) error {
-	return c.do(ctx, method, path, body, result, false)
-}
-
-func (c *DaemonClient) do(ctx context.Context, method, path string, body, result any, pluginAuth bool) error {
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(encoded)
+func (c *DaemonClient) Call(ctx context.Context, command string, params map[string]any, result any) error {
+	if params == nil {
+		params = map[string]any{}
 	}
-	request, err := http.NewRequestWithContext(ctx, method, "http://daemon"+path, reader)
-	if err != nil {
-		return err
+	err := c.core.TelegramCommand(ctx, modproto.TelegramCommand{Command: command, Params: params}, result)
+	var failure *modproto.ServiceError
+	if errors.As(err, &failure) {
+		return &DaemonError{Code: failure.Code, Message: failure.Msg}
 	}
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	if pluginAuth {
-		request.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	response, err := c.http.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
-	if err != nil {
-		return err
-	}
-	var envelope struct {
-		OK     bool            `json:"ok"`
-		Result json.RawMessage `json:"result"`
-		Error  *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return fmt.Errorf("daemon returned invalid JSON")
-	}
-	if response.StatusCode/100 != 2 || !envelope.OK {
-		if envelope.Error != nil {
-			return &DaemonError{Code: envelope.Error.Code, Message: envelope.Error.Message}
-		}
-		return fmt.Errorf("daemon request failed (%d)", response.StatusCode)
-	}
-	if result != nil && len(envelope.Result) > 0 {
-		return json.Unmarshal(envelope.Result, result)
-	}
-	return nil
+	return err
 }
