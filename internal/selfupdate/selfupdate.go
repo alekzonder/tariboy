@@ -63,6 +63,7 @@ var payloadBinaries = []string{
 	"tariboy-mail",
 	"tariboy-scripts",
 	"tariboy-module-scripts",
+	"tariboy-module-assessments",
 	"tariboy-shim",
 	"tariboy-plugin-telegram",
 	"tbox",

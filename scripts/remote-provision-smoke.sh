@@ -86,7 +86,7 @@ for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-
   test "$(readlink "$home/.local/bin/$name")" = "$release/$name"
 done
 # Module executables are discovered beside the daemon and have no CLI link.
-for name in tariboy-module-tasks tariboy-module-scripts; do
+for name in tariboy-module-tasks tariboy-module-scripts tariboy-module-assessments; do
   test "$("$release/$name" --version)" = "$version"
   test ! -e "$home/.local/bin/$name"
   test ! -L "$home/.local/bin/$name"

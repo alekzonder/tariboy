@@ -158,8 +158,8 @@ func TestRunInstallsRelease(t *testing.T) {
 			t.Fatalf("%s -> %q, want %q", name, link, want)
 		}
 	}
-	// The daemon discovers both modules beside itself without managed links.
-	for _, name := range []string{"tariboy-module-scripts", "tariboy-module-tasks"} {
+	// The daemon discovers modules beside itself without managed links.
+	for _, name := range []string{"tariboy-module-scripts", "tariboy-module-tasks", "tariboy-module-assessments"} {
 		module := filepath.Join(home, ".local", "lib", "tariboy", testVersion, name)
 		if info, err := os.Lstat(module); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 			t.Fatalf("module executable %s: %v", module, err)
@@ -481,7 +481,7 @@ func requireInstallTools(t *testing.T) {
 
 func TestInstallRefusesIncompleteArchiveBeforeRunningInstaller(t *testing.T) {
 	t.Parallel()
-	for _, missing := range []string{"tbox", "tariboy-module-scripts", "tariboy-tasks", "tariboy-module-tasks"} {
+	for _, missing := range []string{"tbox", "tariboy-module-scripts", "tariboy-tasks", "tariboy-module-tasks", "tariboy-module-assessments"} {
 		t.Run(missing, func(t *testing.T) {
 			stage := t.TempDir()
 			for _, name := range append([]string{"VERSION", sumsName, installerName}, payloadBinaries...) {

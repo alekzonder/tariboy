@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -163,7 +163,7 @@ test ! -e "$root/.stage-reuse"
 assert_old_links
 mv "$root/candidate" "$tmp/staged"
 for mode in stage reuse activate; do
-  for name in tariboy-module-tasks tariboy-tasks; do
+  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments; do
     for damage in checksum both missing empty corrupt symlink permissions; do
       # New staging files get executable permissions before publication.
       if test "$mode" = stage && test "$damage" = permissions; then continue; fi
@@ -194,7 +194,7 @@ test "$(readlink "$prefix/bin/ttasks")" = tariboy-tasks
 test -f "$prefix/bin/tbox" && test ! -L "$prefix/bin/tbox"
 test "$("$prefix/bin/tbox" --version)" = "$version"
 test ! -e "$tmp/foreign-ttasks/tariboy-tasks"
-# Plain installs put all eleven executable files beside each other.
+# Plain installs put all twelve executable files beside each other.
 for name in "${binaries[@]}"; do
   test -f "$prefix/bin/$name"
   test -x "$prefix/bin/$name"
@@ -226,17 +226,23 @@ for name in ttasks tmail tscripts; do
   test ! -e "$root/$version/$name"
   test ! -L "$root/$version/$name"
 done
-for name in tariboy-module-scripts tariboy-module-tasks; do
+for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments; do
   test ! -e "$home/.local/bin/$name"
   test ! -L "$home/.local/bin/$name"
 done
 
-# A pre-Tasks release has neither the Tasks, the mail, the scripts nor the tbox
-# payload nor their aliases. Reactivation removes the newer managed names, and
-# selecting the new release again restores them.
+# Only explicit rollback can restore a release predating Assessments.
 old_release="$home/.local/lib/tariboy/old"
-rm "$old_release/tariboy-module-tasks" "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
+rm "$old_release/tariboy-module-assessments"
 printf 'old\n' >"$old_release/VERSION"
+(cd "$old_release" && sha256sum tariboy* tbox >SHA256SUMS)
+HOME="$home" sh "$installer" old .stage-before-assessments rollback "$version"
+assert_old_links
+HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
+
+# A pre-Tasks release also has no Tasks, mail, scripts or tbox payloads.
+# Reactivation removes their aliases and selecting the new release restores them.
+rm "$old_release/tariboy-module-tasks" "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
 (cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram >SHA256SUMS)
 if HOME="$home" PATH="$tools:$PATH" TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/tariboy-shim" \
   sh "$installer" old .stage-rollback-fail rollback "$version"; then
