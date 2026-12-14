@@ -102,8 +102,10 @@ working directory before the request is sent to the daemon.
 
 ### Build as an operation
 
-The daemon runs each build in the background as an operation. A build does not
-block the Web UI, and it does not depend on the request that started it.
+The daemon runs each build in the background as an operation, leaving the
+Web UI available. Once the daemon accepts the build, you can disconnect even
+if you requested `wait: true`. The build continues, including any wait for a
+busy Store catalog.
 
 - In the Web UI, **Build** shows the notice "Build started" with the link
   **Open operation**. The link opens the page of this build under
@@ -324,9 +326,12 @@ retried at the next interval; missed cycles are not replayed, so a daemon
 restart can delay a due cycle by up to one interval. Saving a policy restarts
 the interval from that moment.
 
-An automatic build uses only the content of a commit. A manual **Build** and
-`tariboy image build STORE/IMAGE` still build from the Store directory as it
-is. For each automatic build the daemon:
+A manual **Build** or `tariboy image build STORE/IMAGE` uses the Store working
+copy, including uncommitted changes. An automatic build uses a temporary
+export of `HEAD`. In both cases the daemon checks the target image name and
+tags before installing any skills.
+
+The daemon runs these steps for each automatic build.
 
 1. Checks that the Store root is the root of a Git repository: it has its own
    `.git` entry, and `git rev-parse --show-toplevel` returns the Store root. A
@@ -341,8 +346,8 @@ is. For each automatic build the daemon:
    objects are not exported.
 3. Fails the build when the commit has a symbolic link, an `extends` layer, a
    `skills[].dir` or a `prompts[].file` that points outside the commit.
-4. Installs every `skills-lock.json` in the export, in the order described
-   below for Store builds.
+4. Installs skills from the Store root and image or layer locks in the
+   order described below.
 5. Compares each installation directory's `.agents/skills/` with the locks
    installed there, a later lock replacing an earlier entry of the same skill.
    Each locked skill must be installed, the hash of its files must equal the
@@ -350,10 +355,15 @@ is. For each automatic build the daemon:
    the skills installer writes: sha256 over each file's relative path followed
    by its content, with files ordered like JavaScript `localeCompare` and
    `.git` and `node_modules` skipped.
-6. Builds and publishes the image from the export, then removes the export,
-   also after a failure.
+6. Builds and publishes the image from the prepared source.
 
-A failure publishes nothing: neither the version tag nor `latest` moves. Every
+For both manual and automatic builds, the daemon holds the Store catalog
+lock through publication. A refresh waits until the build finishes. Even
+if the build fails or is interrupted, the daemon removes any temporary
+`extends` directory and then any `HEAD` export before releasing the lock.
+Cleanup leaves the working copy in place.
+
+A failed automatic build leaves the version tag and `latest` unchanged. Its
 error starts with `Store NAME image IMAGE:` and names the cause, for example:
 
 ```text

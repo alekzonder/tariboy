@@ -91,7 +91,8 @@ controls](/docs/security-controls) for the full transport and credential rules.
 | Store and migrations | `tariboyd.db`, configuration, agent and message records, and durable outboxes | UI state or a second in-memory source of truth |
 | Agent store and loop manager | Agent configuration, per-agent engines, iteration adoption, shim refresh, and orphan-session reaping | Harness business logic |
 | Loop engine and shim runner | At most one iteration per agent, prompt preparation, timeouts, completion, and process supervision | Task state rules |
-| Image store and builder | Built plugin/prompt artifacts addressed by ref id, source provenance, and Store path resolution | Harness/model/runtime policy or editable source snapshots |
+| Store catalog (`internal/stores`) | Store registrations, managed clones, Git exports, skill installation and assembly for Store builds | Image publication or local source directories |
+| Image store and builder | Built plugin/prompt artifacts addressed by ref id, source snapshots and provenance | Harness/model/runtime policy or editable sources |
 | Image artifact service (`internal/imageartifact`) | A consistent export of one published image, runnable archive validation and installation under the target name lock | Portable archive wrapper or preview lifetime |
 | Portable image service (`internal/imageportable`) | [Import and export](/images#import-and-export) wrapper, preview IDs and staged files | Published image paths, image locks or provenance |
 | Mail | Letters, recipient checks, inbox caps, attempts, dead letters, and the wake and hint hooks | Direct process-to-process delivery guarantees |
@@ -263,10 +264,11 @@ arguments in the request. An argument error answers at once with its error
 code. Otherwise the daemon records the operation and answers at once with
 `{operation}` in the status `running`. The core runs image builds and
 Tasks runs [workflow builds](/docs/architecture/modules#workflow-build-operations)
-under an operation lease. A client that disconnects does not stop
-the build. With the argument `wait: true` the request answers only when the
-build ends: the finished operation, or the build error with its code. Compose
-and Store automatic builds use `wait`.
+under an operation lease. With `wait: true` the caller waits for the finished
+operation or the build error with its code. Compose and automatic Store builds
+use `wait`. Disconnecting ends only the caller's wait. Once the runner accepts
+an image build, the build uses the runner's context. If shutdown cancels
+that context, the build stops waiting for the catalog lock immediately.
 
 Each operation writes its log to `<base-dir>/operations/<id>.log`: the build
 steps, the output of `npx skills experimental_install`, the wait for the image
@@ -281,15 +283,34 @@ emits an `operation` event. Clients read operations with these routes:
 | `GET /api/operations/{id}/log/download` | The whole log file. |
 | `GET /api/operations/ws` | A hint frame `{id, status, ts}` for each `operation` event. The client then reads the operation and the log over HTTP. |
 
-The daemon cannot cancel an operation. A daemon stop interrupts running builds,
-and the next start marks rows that are still `running` as `interrupted`. An
-image build that fails restores the previous image tags, so an interrupted
-build leaves no partial image.
+There is no operator command to cancel a build. A daemon stop interrupts
+running builds, and the next start marks rows that are still `running` as
+`interrupted`. A failed image build restores the previous image tags, so an
+interrupted build leaves no partial image.
 
 Shutdown stops the API listeners and the proxy first, then cancels and awaits
 the pricing worker and the other workers before loops, plugins and SQLite stop.
 That ordering prevents a request, a catalog publication, a final outbox, or a
 usage write from racing a closed database.
+
+### Store image builds
+
+The Store catalog and the image builder run in `tariboyd`. For a
+[`STORE/IMAGE` build](/images#automatic-refresh-and-build), the catalog takes
+the same lock used for refresh and workflow sources. It opens the working
+copy for a manual build or exports `HEAD` for an automatic build. The core
+checks the image name and tags before the catalog installs skills and
+assembles any `extends` layers.
+
+The core freezes the prepared source once, recalculates default tags from
+the snapshot and takes the image name lock for publication. A direct
+`--path` build uses the same capture and publication steps without opening
+the catalog. Git, installation and assembly run outside the image name lock.
+
+The catalog keeps the source and its lock through publication because an
+assembled layer can still refer to files in the export. On success, failure
+or interruption, it removes the temporary assembly first, then any export,
+and releases the catalog lock last.
 
 ## Harness model catalog
 
