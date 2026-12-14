@@ -840,34 +840,52 @@ cat "${TARIBOY_BASE_DIR:-$HOME/.tariboy}"/agents/*/audit.jsonl \
   | jq -c --arg from "$FROM" --arg to "$TO" 'select(.type == "image_rematerialized"
       and .ts >= $from and .ts < $to)' \
   | wc -l
-``` Cancelling an explicit
-pending assignment does not disable following the active ref. The preview refreshes with agent status and after UI image builds.
+```
+
+Cancelling an explicit pending assignment does not disable following the active
+ref. The preview refreshes with agent status and after UI image builds.
 
 ## Import and export
 
-**Export** downloads a runnable image artifact named
-`<name>-<tag>.tariboy-image.tar.gz`. It includes the runnable image
-archive, including packaged skills, and its digest, but never original source
-files or source CWD. After the browser download starts, Tariboy confirms the
-saved image ref and portable filename in a toast. **Import runnable image** verifies both the portable wrapper and the inner runnable
-archive before installation. Validation rejects unmanifested content, unsafe or
-special-file members, duplicate paths, malformed schema-v2 metadata, prompt
-layer/hash mismatches, and compressed or expanded limit violations. Import does
-not rebuild the image. Preview, apply, assignment, and activation also validate
-plugin, runtime, skill, launcher, and harness compatibility against the
-destination daemon before publication. The import preview exposes editable **Import name** and
-**Import tag** fields. The same ref and digest are idempotent. When the ref
-already names other content, import moves the tag and keeps the previous
-archive by digest. The [image version rule](#rebuild-a-version) applies: an
-archive whose `image_version` is already stored with other content is refused
-with `image_version_conflict`. The inner archive must carry its content digest
-as `id`, so a changed member is refused. A legacy export (see
-[Refs, tags and identity](#refs-tags-and-identity)) imports with its legacy
-digest. An explicit retag receives a newly rewritten manifest and a new content
-digest.
+**Export** downloads `<name>-<tag>.tariboy-image.tar.gz` in Desktop.
+A notification confirms the image ref and filename when the download starts.
+The daemon serves the same portable archive at
+`GET /api/images/{ref}/export` as an `application/gzip` attachment named
+`tariboy-image.tar.gz`. The archive contains the runnable image, including
+packaged skills, and the digest of that image. Keep the original source
+directory for rebuilds. The export omits the source files and source CWD.
 
-Keep the original directory and paths when future rebuilds are required. An
-exported image is portable for use, not an editable source backup.
+**Import runnable image** has two steps on the destination host.
+
+1. **Preview.** Send the archive as the body of `POST /api/image-imports`.
+   Supply `Content-Length`. An unknown length or a size over 64 MiB returns
+   HTTP 413 `archive_too_large`. The compressed image inside the archive has
+   its own 64 MiB limit. The daemon stages the image without moving any tag
+   and checks the wrapper, runnable image and required plugins. A failed check
+   returns HTTP 400 `bad_archive`. On success, the JSON `result` contains
+   `import_id`, `ref` and `digest`. The preview survives a daemon restart on
+   this installation.
+2. **Apply.** Send `POST /api/image-imports/{id}/apply` using the preview's
+   `import_id`. An empty body keeps the exported ref. To change **Import name**
+   or **Import tag**, send a target such as `{"ref":"demo:stable"}`. The daemon
+   verifies the staged bytes and checks the destination plugins again before
+   installing the image. If the daemon rejects a target or cannot install the
+   image, it returns HTTP 409 `image_import_failed`. Correct the problem and
+   retry explicitly with the same ID. A successful apply consumes that ID,
+   even when the image was already present. Other previews remain available.
+
+The apply `result` gives the installed `ref` and `digest`, with `reused: true`
+when that ref already pointed to the same image. Changing only the tag keeps
+the content digest. Changing the name rewrites the manifest and gives the
+image a new content digest. Import can move a tag while keeping the previous
+archive by digest for pinned agents. The [image version rule](#rebuild-a-version)
+still applies. A conflict leaves the tag unchanged.
+
+Import validates the image without rebuilding it. It rejects unmanifested
+content, unsafe or special-file members, duplicate paths, malformed schema-v2
+metadata, prompt layer or hash mismatches, and compressed or expanded limit
+violations. A changed member invalidates the content digest in `id`.
+[Legacy images](#refs-tags-and-identity) can retain their earlier IDs.
 
 ## Transfer a runnable image to servers
 
