@@ -78,7 +78,7 @@ func moduleDir(file string) string {
 
 // Tasks and Stores keep their implementations private to their own modules.
 func importAllowedIn(dir, path string) bool {
-	if path == modulePath+"internal/stores" {
+	if path == modulePath+"internal/stores" || path == modulePath+"internal/imageportable" {
 		return dir == "stores"
 	}
 	for _, name := range []string{"tasks", "stores"} {
@@ -230,6 +230,7 @@ func TestImportGuardStoresBoundary(t *testing.T) {
 		"internal/modules/stores/sources.go",
 		"internal/modules/stores/sub/x.go",
 		"internal/modules/storesx/x.go",
+		"internal/imageportable/service.go",
 		"internal/modules/scripts/internal/modules/stores/x.go",
 		"internal/modules/tasks/module.go",
 		"internal/modkit/module.go",
@@ -242,6 +243,10 @@ func TestImportGuardStoresBoundary(t *testing.T) {
 			"internal/stores":             own,
 			"internal/stores/sub":         false,
 			"internal/storesx":            false,
+			"internal/imageportable":      own,
+			"internal/imageportable/sub":  false,
+			"internal/imageportablex":     false,
+			"internal/imageartifact":      false,
 			"internal/store":              false,
 			"internal/modules/stores":     own,
 			"internal/modules/stores/sub": own,
