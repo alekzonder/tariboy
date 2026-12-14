@@ -54,6 +54,7 @@ type firstRun struct {
 	workers           sync.WaitGroup
 	mu                sync.Mutex
 	running, starting bool
+	interrupted       bool
 	storeErr          string
 	starter           OnboardingStarterImage
 
@@ -74,6 +75,10 @@ func startFirstRun(ctx context.Context, core setupCore) (*firstRun, error) {
 	f := &firstRun{ctx: ctx, core: core, settings: settings}
 	if settings.Claimed {
 		f.start(settings.CatalogStartupWait)
+	} else if settings.Automatic {
+		// The previous process spent this daemon's claim. Trust completed
+		// results, but no worker here can finish a missing step without Retry.
+		f.interrupted = true
 	}
 	return f, nil
 }
@@ -89,6 +94,7 @@ func (f *firstRun) start(wait time.Duration) {
 	if f.running || f.ctx.Err() != nil {
 		return
 	}
+	f.interrupted = false
 	f.running = true
 	f.starting = wait > 0
 	f.workers.Go(func() {
@@ -233,6 +239,8 @@ func (f *firstRun) storeStatus(store modproto.SetupRegistration, err error, mark
 	case f.running:
 	case f.storeErr != "":
 		st.State, st.Error = "failed", f.storeErr
+	case f.interrupted:
+		st.State, st.Error = "failed", "automatic setup was interrupted before Store registration. Retry setup."
 	case !f.settings.Automatic:
 		st.State, st.Error = "failed", "automatic setup is turned off (TARIBOY_ONBOARDING=off)"
 	}
@@ -266,6 +274,8 @@ func (f *firstRun) starterStatus(found bool, tags []modproto.SetupTag) Onboardin
 	st := OnboardingStarterImage{State: "pending"}
 	if !found {
 		st.Error = "the starter image waits for the Tariboy Store"
+	} else if f.interrupted {
+		st.State, st.Error = "failed", "automatic setup was interrupted before the starter image was published. Retry setup."
 	}
 	return st
 }

@@ -17,6 +17,7 @@ type fakeSetupCore struct {
 	facts              modproto.SetupFactsResult
 	registrations      []modproto.SetupRegistration
 	catalogErr, addErr error
+	register           func(context.Context) error
 	tools              modproto.SetupToolsResult
 	build              func(context.Context, string) error
 	lists, adds        atomic.Int32
@@ -50,8 +51,11 @@ func (c *fakeSetupCore) SetupCatalog(ctx context.Context, setup bool) (modproto.
 	return modproto.SetupCatalogResult{Registrations: c.registrations}, c.catalogErr
 }
 
-func (c *fakeSetupCore) SetupRegister(context.Context) (modproto.SetupRegisterResult, error) {
+func (c *fakeSetupCore) SetupRegister(ctx context.Context) (modproto.SetupRegisterResult, error) {
 	c.adds.Add(1)
+	if c.register != nil {
+		return modproto.SetupRegisterResult{Name: "tariboy"}, c.register(ctx)
+	}
 	return modproto.SetupRegisterResult{Name: "tariboy"}, c.addErr
 }
 
@@ -108,6 +112,70 @@ func TestOnboardingRetryAndModuleRestart(t *testing.T) {
 	restarted.wait()
 	if c.lists.Load() != 1 {
 		t.Fatal("module restart repeated automatic setup")
+	}
+}
+
+func TestOnboardingRestartBeforeCompletion(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"registration", "publication"} {
+		t.Run(stage, func(t *testing.T) {
+			c := &fakeSetupCore{claim: modproto.SetupClaimResult{Source: "test", Automatic: true, Claimed: true}}
+			registered := []modproto.SetupRegistration{{Name: "tariboy", Source: "test"}}
+			ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+			defer stop()
+			started := make(chan struct{})
+			block := func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			if stage == "registration" {
+				c.register = block
+			} else {
+				c.registrations = registered
+				c.build = func(ctx context.Context, _ string) error { return block(ctx) }
+			}
+			first, err := startFirstRun(ctx, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			stop()
+			first.wait()
+
+			c.register = func(context.Context) error { c.registrations = registered; return nil }
+			c.build = func(context.Context, string) error {
+				c.facts.Tags = []modproto.SetupTag{{Tag: "latest"}}
+				return nil
+			}
+			restarted, err := startFirstRun(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restarted.wait()
+			st, err := restarted.status(t.Context(), false)
+			if err != nil || c.lists.Load() != 1 {
+				t.Fatalf("restart replayed setup or failed: runs %d, %v", c.lists.Load(), err)
+			}
+			if stage == "registration" {
+				if st.DefaultStore.State != "failed" || st.DefaultStore.Error == "" {
+					t.Fatalf("interrupted registration: %+v", st)
+				}
+			} else if st.DefaultStore.State != "registered" || st.StarterImage.State != "failed" || st.StarterImage.Error == "" {
+				t.Fatalf("interrupted publication: %+v", st)
+			}
+
+			restarted.retry()
+			restarted.wait()
+			st, err = restarted.status(t.Context(), false)
+			if err != nil || st.DefaultStore.State != "registered" || st.StarterImage.State != "ready" || c.lists.Load() != 2 {
+				t.Fatalf("explicit retry: %+v, %v, runs %d", st, err, c.lists.Load())
+			}
+		})
 	}
 }
 
