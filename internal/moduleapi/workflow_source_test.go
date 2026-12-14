@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,13 +16,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/store/storetest"
+	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storesource"
+	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 )
 
 const sourcePath = modproto.APIPrefix + "stores/workflow-source"
@@ -35,7 +39,7 @@ func TestWorkflowSourceAuth(t *testing.T) {
 	t.Parallel()
 	reg := plugins.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg})
-	stopped := New(Config{Tokens: reg, Stores: &stores.Catalog{}})
+	stopped := New(Config{Tokens: reg, Stores: &storesource.Provider{}})
 	stopped.StopOperations()
 	id := sourceReader()
 	valid, _ := reg.Mint(id)
@@ -72,7 +76,7 @@ func TestWorkflowSourceAuth(t *testing.T) {
 
 func TestWorkflowSourcePayloads(t *testing.T) {
 	t.Parallel()
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &stores.Catalog{}, Log: quiet()})
+	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &storesource.Provider{}, Log: quiet()})
 	tok, _ := a.cfg.Tokens.Mint(sourceReader())
 	for _, path := range []string{sourcePath, sourcePath + "/id/check"} {
 		invalid := []string{
@@ -107,7 +111,7 @@ func TestWorkflowSourcePayloads(t *testing.T) {
 	}
 }
 
-func sourceFixture(t *testing.T) (*API, string, string, chan struct{}) {
+func sourceFixture(t *testing.T, wrap func(http.Handler) http.Handler) (*API, string, string, chan struct{}, *storefixture.Fixture) {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "workflows", "demo")
@@ -117,13 +121,13 @@ func sourceFixture(t *testing.T) (*API, string, string, chan struct{}) {
 	if err := os.WriteFile(filepath.Join(dir, "Workflowfile.yaml"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := stores.New(storetest.Open(t).DB, t.TempDir(), nil)
-	if _, err := c.Add(t.Context(), "team", root, ""); err != nil {
+	f := storefixture.New(t, t.TempDir(), wrap)
+	if _, err := f.Catalog.Add(t.Context(), "team", root, ""); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
 	var log bytes.Buffer
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: c, DaemonDone: done, Log: slog.New(slog.NewTextHandler(&log, nil))})
+	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: f.Provider, DaemonDone: done, Log: slog.New(slog.NewTextHandler(&log, nil))})
 	tok, err := a.cfg.Tokens.Mint(sourceReader())
 	if err != nil {
 		t.Fatal(err)
@@ -134,12 +138,12 @@ func sourceFixture(t *testing.T) (*API, string, string, chan struct{}) {
 			t.Error("credential in log")
 		}
 	})
-	return a, tok, dir, done
+	return a, tok, dir, done, f
 }
 
 func TestWorkflowSourceSelector(t *testing.T) {
 	t.Parallel()
-	a, tok, dir, _ := sourceFixture(t)
+	a, tok, dir, _, f := sourceFixture(t, nil)
 	reject := func(selector string, status int, code, message string) {
 		t.Helper()
 		rr := call(a, "POST", sourcePath, tok, fmt.Sprintf(`{"selector":%q}`, selector))
@@ -182,7 +186,7 @@ func TestWorkflowSourceSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	reject("team/demo", 400, "bad_store", "unsafe Store path: "+file+" is not a regular file")
-	if _, err := a.cfg.Stores.DB.Exec("DROP TABLE image_stores"); err != nil {
+	if _, err := f.Catalog.DB.Exec("DROP TABLE image_stores"); err != nil {
 		t.Fatal(err)
 	}
 	reject("team/demo", 500, "internal", masked)
@@ -215,9 +219,9 @@ func openSource(t *testing.T, a *API, tok, dir string) (string, io.ReadCloser) {
 
 // The package-wide catalog lock makes lease tests sequential.
 func TestWorkflowSourceLease(t *testing.T) {
-	for _, end := range []string{"close", "revoke", "stop", "daemon"} {
+	for _, end := range []string{"close", "revoke", "stop", "daemon", "stores"} {
 		t.Run(end, func(t *testing.T) {
-			a, tok, dir, done := sourceFixture(t)
+			a, tok, dir, done, f := sourceFixture(t, nil)
 			id, body := openSource(t, a, tok, dir)
 			check := sourcePath + "/" + id + "/check"
 			same, _ := a.cfg.Tokens.Mint(sourceReader())
@@ -229,7 +233,7 @@ func TestWorkflowSourceLease(t *testing.T) {
 					t.Fatalf("foreign check = %d", rr.Code)
 				}
 			}
-			c := a.cfg.Stores
+			c := f.Catalog
 			if _, unlock, err := c.PrepareWorkflowBuildContext(t.Context(), "team/demo", time.Millisecond); !errors.Is(err, stores.ErrCatalogBusy) {
 				if unlock != nil {
 					unlock()
@@ -259,6 +263,14 @@ func TestWorkflowSourceLease(t *testing.T) {
 			switch end {
 			case "close":
 				body.Close()
+			case "stores":
+				f.Stop()
+				if _, err := io.ReadAll(body); err != nil {
+					t.Fatal(err)
+				}
+				if rr := call(a, "POST", sourcePath, tok, sourceBody); rr.Code != 503 || errCode(t, rr) != "module_unavailable" {
+					t.Fatalf("provider stopped: %d %s", rr.Code, rr.Body)
+				}
 			case "revoke":
 				a.cfg.Tokens.Revoke(tok)
 			case "stop":
@@ -286,7 +298,7 @@ func TestWorkflowSourceLease(t *testing.T) {
 
 // Sequential because this must reacquire the global catalog lock promptly.
 func TestWorkflowSourceFailedOpening(t *testing.T) {
-	a, tok, _, _ := sourceFixture(t)
+	a, tok, _, _, f := sourceFixture(t, nil)
 	for _, failWrite := range []bool{true, false} {
 		req := httptest.NewRequest("POST", sourcePath, strings.NewReader(sourceBody))
 		req.Header.Set("X-Plugin-Token", tok)
@@ -295,7 +307,7 @@ func TestWorkflowSourceFailedOpening(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("opening failed early: %d", w.Code)
 		}
-		_, release, err := a.cfg.Stores.PrepareWorkflowBuildContext(t.Context(), "team/demo", time.Second)
+		_, release, err := f.Catalog.PrepareWorkflowBuildContext(t.Context(), "team/demo", time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -305,7 +317,7 @@ func TestWorkflowSourceFailedOpening(t *testing.T) {
 
 func TestWorkflowSourceBlockedBody(t *testing.T) {
 	t.Parallel()
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &stores.Catalog{}})
+	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &storesource.Provider{}})
 	tok, _ := a.cfg.Tokens.Mint(sourceReader())
 	srv := httptest.NewServer(a)
 	defer srv.Close()
@@ -342,8 +354,8 @@ func (w queuedSourceWriter) SetWriteDeadline(d time.Time) error {
 func TestWorkflowSourceQueued(t *testing.T) {
 	for _, end := range []string{"disconnect", "stop", "revoke", "daemon", "busy"} {
 		t.Run(end, func(t *testing.T) {
-			a, tok, _, done := sourceFixture(t)
-			_, unlock, err := a.cfg.Stores.PrepareWorkflowBuildContext(t.Context(), "team/demo", 0)
+			a, tok, _, done, f := sourceFixture(t, nil)
+			_, unlock, err := f.Catalog.PrepareWorkflowBuildContext(t.Context(), "team/demo", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -385,5 +397,77 @@ func TestWorkflowSourceQueued(t *testing.T) {
 				t.Fatal("queued request stuck")
 			}
 		})
+	}
+}
+
+func TestWorkflowSourceLostBeforeReady(t *testing.T) {
+	t.Parallel()
+	var attempts atomic.Int32
+	a, tok, _, _, _ := sourceFixture(t, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts.Add(1)
+			panic(http.ErrAbortHandler)
+		})
+	})
+	rr := call(a, "POST", sourcePath, tok, sourceBody)
+	if rr.Code != 503 || errCode(t, rr) != "module_unavailable" || attempts.Load() != 1 {
+		t.Fatalf("lost source = %d %s after %d attempts", rr.Code, rr.Body, attempts.Load())
+	}
+}
+
+func TestWorkflowSourceReplacementDuringCheck(t *testing.T) {
+	// Hold the old process's acknowledgement while the new process opens
+	// independently. Neither the old check nor its cleanup may affect it.
+	started, resume, released := make(chan struct{}), make(chan struct{}, 1), make(chan struct{})
+	defer close(resume)
+	old := rand.Text()
+	var opened, checked atomic.Bool
+	a, tok, dir, _, _ := sourceFixture(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == storeproto.OpenPath && opened.CompareAndSwap(false, true) {
+				// Drain the request so net/http can detect stream disconnection.
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", storeproto.StreamContentType)
+				_ = json.NewEncoder(w).Encode(storeproto.SourceEvent{Event: storeproto.EventReady, ID: old, Path: "/old/demo"})
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+				close(released)
+				return
+			}
+			if r.URL.Path == storeproto.CheckPath && checked.CompareAndSwap(false, true) {
+				close(started)
+				select {
+				case <-resume:
+				case <-r.Context().Done():
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"ok":true,"result":{"id":%q}}`, old)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	id, body := openSource(t, a, tok, "/old/demo")
+	done := make(chan int, 1)
+	go func() { done <- call(a, "POST", sourcePath+"/"+id+"/check", tok, "{}").Code }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("check did not reach Stores")
+	}
+	fresh, _ := openSource(t, a, tok, dir)
+	resume <- struct{}{}
+	if got := <-done; got != 404 {
+		t.Fatalf("stale check = %d", got)
+	}
+	body.Close()
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("old source was not released")
+	}
+	if rr := call(a, "POST", sourcePath+"/"+fresh+"/check", tok, "{}"); rr.Code != 200 {
+		t.Fatalf("replacement lost: %d %s", rr.Code, rr.Body)
 	}
 }

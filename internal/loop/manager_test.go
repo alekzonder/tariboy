@@ -2446,7 +2446,6 @@ func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := m.newToolsAPIServer(ag, l).Handler()
 	for _, tc := range []struct {
 		name, path string
 	}{
@@ -2457,14 +2456,9 @@ func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 		{"symlink", "outside"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body, err := json.Marshal(map[string]string{"name": tc.name, "path": tc.path})
+			_, err := m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: tc.name, Path: tc.path})
 			if err != nil {
 				t.Fatal(err)
-			}
-			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/tools/image/build", bytes.NewReader(body)))
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("build status=%d body=%s", recorder.Code, recorder.Body.String())
 			}
 			if !m.cfg.ImgStore.Exists(image.Ref{Name: tc.name, Tag: "latest"}) {
 				t.Fatal("image was not published")
@@ -2473,58 +2467,20 @@ func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 	}
 }
 
-func TestAgentImageBuildChecksAfterToolAdmission(t *testing.T) {
+func TestAgentImageBuildCanceledBeforePublication(t *testing.T) {
 	t.Parallel()
-	for _, cancel := range []bool{false, true} {
-		t.Run(fmt.Sprintf("cancel=%v", cancel), func(t *testing.T) {
-			m, l := newAgentImageBuilder(t)
-			ag, err := m.cfg.Store.Get("creator")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(l.Workdir(), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(l.Workdir(), "Tariboyfile.yaml"), []byte("schema_version: 2\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			handler := m.newToolsAPIServer(ag, l).Handler()
-			ctx, stop := context.WithCancel(t.Context())
-			defer stop()
-			reader, writer := io.Pipe()
-			defer writer.Close()
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/tools/image/build", reader)
-			rec := httptest.NewRecorder()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				defer reader.Close()
-				handler.ServeHTTP(rec, req)
-			}()
-			// The gate has accepted the current capability when the first body byte is read.
-			if _, err := io.WriteString(writer, "{"); err != nil {
-				t.Fatal(err)
-			}
-			if cancel {
-				stop()
-			} else {
-				ag.Plugins = nil
-				if err := m.cfg.Store.Update(ag); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := io.WriteString(writer, `"name":"blocked","path":"."}`); err != nil {
-				t.Fatal(err)
-			}
-			writer.Close()
-			<-done
-			if rec.Code == http.StatusOK || m.cfg.ImgStore.Exists(image.Ref{Name: "blocked", Tag: "latest"}) {
-				t.Fatalf("published after cancellation or revocation: %d %s", rec.Code, rec.Body)
-			}
-			if !cancel && (rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "plugin_disabled")) {
-				t.Fatalf("revoked capability: %d %s", rec.Code, rec.Body)
-			}
-		})
+	m, l := newAgentImageBuilder(t)
+	if err := os.MkdirAll(l.Workdir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.Workdir(), "Tariboyfile.yaml"), []byte("schema_version: 2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := m.BuildAgentImage(ctx, modproto.AgentImageBuildRequest{Agent: "creator", Name: "blocked", Path: "."})
+	if !errors.Is(err, context.Canceled) || m.cfg.ImgStore.Exists(image.Ref{Name: "blocked", Tag: "latest"}) {
+		t.Fatalf("canceled build = %v", err)
 	}
 }
 
@@ -2564,11 +2520,9 @@ func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 	}
 	m.cfg.ExternalPlugins = func(string) (plugincaps.ResolvedPlugin, error) { return plugincaps.ResolvedPlugin{}, nil }
 
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/tools/image/build", strings.NewReader(`{"name":"authored","path":"authored"}`))
-	m.newToolsAPIServer(ag, l).Handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), `unknown plugin \"widget\"`) {
-		t.Fatalf("agent image build status=%d body=%s", recorder.Code, recorder.Body.String())
+	_, err = m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: "authored", Path: "authored"})
+	if err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
+		t.Fatalf("agent image build error = %v", err)
 	}
 }
 
@@ -3226,7 +3180,7 @@ func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag.Plugins = append(ag.Plugins, "schedule", "image-creator")
+	ag.Plugins = append(ag.Plugins, "schedule")
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -3238,7 +3192,6 @@ func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	}{
 		{"POST", "/tools/schedule/add", `{"kind":"cron","spec":"not a cron"}`, 400, "invalid_schedule", "cron"},
 		{"GET", "/tools/group/info", "", 400, "group_failed", "is not assigned to a group"},
-		{"POST", "/tools/image/build", `{"name":"x","path":"missing/Tariboyfile"}`, 400, "build_failed", "no such file"},
 	}
 	for _, tc := range cases {
 		recorder := httptest.NewRecorder()

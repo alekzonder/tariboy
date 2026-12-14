@@ -17,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -50,11 +49,6 @@ type Deps struct {
 	AddSchedule    func(kind, spec, to, channel, template string) (map[string]any, error)
 	ListSchedules  func() ([]map[string]any, error)
 	CancelSchedule func(id string) error
-
-	// Image authoring surface (OPTIONAL image-creator capability: gated). Nil
-	// yields unavailable. BuildImage authors + builds a new image from a
-	// Tariboyfile at the given path and calls image.Build.
-	BuildImage func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error)
 
 	// Group coordination surface. These callbacks are daemon-wired so an agent
 	// can coordinate only within its own group through the per-agent tools socket.
@@ -194,13 +188,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tools/status", s.gated("status", s.status))
 	mux.HandleFunc("POST /tools/status/set", s.gated("status", s.statusSet))
 
-	// Schedule surface (OPTIONAL plugin: gated). The /tools/script/ routes
-	// belong to the scripts module, and the /tools/tasks/ and /tools/goal/
-	// routes to the tasks module (imagecontract.ModuleCapabilityRoutes).
 	mux.HandleFunc("POST /tools/schedule/add", s.gated("schedule", s.scheduleAdd))
 	mux.HandleFunc("GET /tools/schedule/ls", s.gated("schedule", s.scheduleLs))
 	mux.HandleFunc("POST /tools/schedule/cancel", s.gated("schedule", s.scheduleCancel))
-	mux.HandleFunc("POST /tools/image/build", s.gated("image-creator", s.imageBuild))
 	mux.HandleFunc("GET /tools/group/info", s.groupInfo)
 	mux.HandleFunc("GET /tools/group/status", s.groupStatus)
 	mux.HandleFunc("GET /tools/group/status/{member}", s.groupStatus)
@@ -403,31 +393,6 @@ func (s *Server) scheduleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.WriteOK(w, map[string]any{"cancelled": body.ID})
-}
-
-func (s *Server) imageBuild(w http.ResponseWriter, r *http.Request) {
-	if s.d.BuildImage == nil {
-		api.WriteErr(w, http.StatusServiceUnavailable, "unavailable", "image build is not available")
-		return
-	}
-	var body struct{ Name, Tag, Path string }
-	if !api.DecodeJSONBody(w, r, maxBodyBytes, &body) {
-		return
-	}
-	if body.Name == "" || body.Path == "" {
-		api.WriteErr(w, http.StatusBadRequest, "missing_args", "name and path are required")
-		return
-	}
-	// An empty tag is passed through: the builder then publishes the source
-	// image_version plus latest, exactly as the operator CLI does.
-	res, err := s.d.BuildImage(r.Context(), modproto.AgentImageBuildRequest{
-		Agent: s.d.Agent, Name: body.Name, Tag: body.Tag, Path: body.Path,
-	})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	api.WriteOK(w, res)
 }
 
 func (s *Server) groupInfo(w http.ResponseWriter, r *http.Request) {

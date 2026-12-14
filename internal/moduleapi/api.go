@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -17,12 +18,11 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/api"
-	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/mail"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/operations"
 	"github.com/alekzonder/tariboy/internal/plugins"
-	"github.com/alekzonder/tariboy/internal/stores"
+	"github.com/alekzonder/tariboy/internal/storesource"
 )
 
 // Sender is the slice of the mail service the module API needs.
@@ -53,6 +53,13 @@ type EnvironmentFunc func(ctx context.Context, agent string) (cwd string, env []
 // EventReader reads the event log.
 type EventReader interface {
 	Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error)
+}
+
+// ImageArtifacts is the core's runnable image service on the private socket.
+type ImageArtifacts interface {
+	OpenImageArtifact(context.Context, string) (modproto.ImageArtifact, io.ReadCloser, error)
+	ValidateImageArtifact(context.Context, modproto.ImageArtifact, io.Reader) error
+	InstallImageArtifact(context.Context, modproto.ImageArtifact, string, io.Reader) (modproto.ImageInstallResult, error)
 }
 
 // Config holds the dependencies of the API. A nil dependency makes the
@@ -87,7 +94,7 @@ type Config struct {
 	// LatestImages reads published tags directly from the core image store.
 	LatestImages LatestImageReader
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
-	ImageArtifacts imageportable.Artifacts
+	ImageArtifacts ImageArtifacts
 	StoreCallbacks StoreCallbacks
 	// CallModuleService dispatches a service explicitly shared by its provider.
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
@@ -95,7 +102,7 @@ type Config struct {
 	// loop manager.
 	Focus      Focus
 	Operations *operations.Runner
-	Stores     *stores.Catalog
+	Stores     *storesource.Provider
 	// DaemonDone closes before parent cancellation can revoke a module token.
 	DaemonDone     <-chan struct{}
 	HasActiveTools func(plugins.Identity) bool
@@ -108,7 +115,7 @@ type API struct {
 	mux *http.ServeMux
 
 	sourceMu sync.Mutex
-	source   workflowSourceLease
+	source   *workflowSourceLease
 
 	operationsMu      sync.Mutex
 	activeOperations  map[int64]*operationLease

@@ -1034,7 +1034,6 @@ func orDefault(v, def int) int {
 func (m *Manager) newToolsAPIServer(ag agent.Agent, l agentdir.Layout) *agentapi.Server {
 	return agentapi.NewServer(toolsFacade{
 		agent: ag.Name, cfg: &m.cfg, iterations: m, status: m, goals: m, loop: m, groups: m,
-		buildImage: m.BuildAgentImage,
 	}.deps(ag, l))
 }
 
@@ -1929,7 +1928,7 @@ func (m *Manager) toolsLoopControl(name, action string) (agent.Agent, error) {
 	return m.cfg.Store.Get(name)
 }
 
-// BuildAgentImage is the synchronous builder shared by the agent tool and Stores.
+// BuildAgentImage is the synchronous builder for the Stores agent tool.
 // Recheck the agent under the image lock, which also excludes image activation.
 func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
 	var zero modproto.AgentImageBuildResult
