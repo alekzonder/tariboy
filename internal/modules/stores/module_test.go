@@ -54,6 +54,10 @@ func checkUnavailable(t *testing.T, h http.Handler) {
 	for _, name := range []string{"add", "list", "show", "refresh", "auto", "ref", "remove"} {
 		moduleCall(t, h, "POST", "/commands/store."+name, "{}", 503)
 	}
+	moduleCall(t, h, "POST", "/tools/image/build", "{}", 503)
+	moduleCall(t, h, "GET", "/api/images/demo:latest/export", "", 503)
+	moduleCall(t, h, "POST", "/api/image-imports", "", 503)
+	moduleCall(t, h, "POST", "/api/image-imports/preview/apply", "", 503)
 	moduleCall(t, h, "POST", readPath, `{"setup":false}`, 503)
 	moduleCall(t, h, "POST", addPath, `{"name":"a","source":"/missing","ref":""}`, 503)
 	moduleCall(t, h, "POST", snapshotPath, fmt.Sprintf(`{"dir":%q}`, t.TempDir()), 503)
@@ -68,8 +72,10 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 	m := New("1.2.3", filepath.Join(root, "plugins"))
 	mf := m.FullManifest()
 	if mf.Name != "stores" || mf.Version != "1.2.3" || mf.Exec != "tariboy-module-stores" || mf.ProtocolVersion != 2 ||
-		!slices.Equal(mf.Permissions, []string{"images.latest", "stores.callbacks"}) ||
-		!slices.Equal(mf.Hooks, []string{"data.snapshot"}) || len(mf.API.RawRoutes)+len(mf.API.AgentRoutes) != 0 ||
+		!slices.Equal(mf.Permissions, []string{"images.latest", "stores.callbacks", "images.portable"}) ||
+		!slices.Equal(mf.Hooks, []string{"data.snapshot"}) || !slices.Equal(mf.Capabilities, []string{"image-creator"}) ||
+		!slices.Equal(mf.API.RawRoutes, archiveRoutes()) ||
+		!slices.Equal(mf.API.AgentRoutes, []modproto.AgentRoute{{Method: "POST", Path: "/tools/image/build", Capability: "image-creator"}}) ||
 		!slices.Equal(mf.API.Groups, []modproto.Group{{Path: "store", Summary: "Register and inspect image Stores"}}) {
 		t.Fatalf("manifest: %+v", mf)
 	}
@@ -83,6 +89,9 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 		t.Fatalf("manifest touched disk: %v, %v", entries, err)
 	}
 	checkUnavailable(t, h)
+	moduleCall(t, h, "POST", "/api/images/demo:latest/export", "{}", 404)
+	moduleCall(t, h, "GET", "/api/image-imports", "", 404)
+	moduleCall(t, h, "GET", "/api/image-imports/preview/apply", "", 404)
 	for _, path := range []string{storeproto.OpenPath, storeproto.ConfirmPath, storeproto.CheckPath, readPath, addPath, snapshotPath} {
 		moduleCall(t, h, "GET", path, "", 404)
 		moduleCall(t, h, "POST", path+"/extra", "{}", 404)
@@ -109,6 +118,8 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 
 type autoCore struct {
 	modkit.Core
+	archiveCore
+	build   func(context.Context, modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error)
 	calls   chan string
 	finish  chan struct{}
 	removed func(context.Context, modproto.StoreRemovedRequest) error
@@ -124,6 +135,10 @@ func (c *autoCore) LatestImages(_ context.Context, req modproto.LatestImagesRequ
 
 func (c *autoCore) StoreRemoved(ctx context.Context, req modproto.StoreRemovedRequest) error {
 	return c.removed(ctx, req)
+}
+
+func (c *autoCore) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {
+	return c.build(ctx, req)
 }
 
 func (c *autoCore) BuildAutoImage(ctx context.Context, selector string) error {
@@ -270,6 +285,14 @@ func TestModuleCatalogPerWorkdir(t *testing.T) {
 
 func TestModuleShutdownWithStalledClient(t *testing.T) {
 	t.Parallel()
+	for _, path := range []string{"/sources/open", "/tools/image/build", "/api/image-imports", "/api/image-imports/preview/apply"} {
+		t.Run(path, func(t *testing.T) {
+			testShutdownWithStalledUpload(t, path)
+		})
+	}
+}
+
+func testShutdownWithStalledUpload(t *testing.T, path string) {
 	socket := filepath.Join(testutil.ShortDir(t), "stores.sock")
 	m := New("1.2.3", t.TempDir())
 	ctx, cancel := context.WithCancel(t.Context())
@@ -289,7 +312,14 @@ func TestModuleShutdownWithStalledClient(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(8 * time.Second))
-	fmt.Fprintf(conn, "POST /sources/open HTTP/1.1\r\nHost: module\r\nX-Tariboy-Caller: core\r\nContent-Length: 42\r\nExpect: 100-continue\r\n\r\n")
+	identity := "X-Tariboy-Caller: operator"
+	switch path {
+	case "/tools/image/build":
+		identity = "X-Tariboy-Caller: agent\r\nX-Tariboy-Agent: creator"
+	case "/sources/open":
+		identity = "X-Tariboy-Caller: core"
+	}
+	fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: module\r\n%s\r\nContent-Length: 42\r\nExpect: 100-continue\r\n\r\n", path, identity)
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil || !strings.Contains(line, "100 Continue") {
 		t.Fatalf("waiting for body: %q, %v", line, err)
@@ -301,6 +331,6 @@ func TestModuleShutdownWithStalledClient(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("shutdown waiting for source upload")
+		t.Fatal("shutdown waiting for upload")
 	}
 }
