@@ -17,49 +17,35 @@ import (
 // skills its locks pin.
 const autoBuildInitiator = "auto"
 
-// runAutoBuild builds a Store image from a clean export of the Store's HEAD
-// commit. It installs the skills locks in the export, refuses installed
-// skills that differ from them, and records the commit and the lock digest
-// as provenance. The export is removed afterwards.
-func runAutoBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams, log *operations.Log) (ImageBuildResult, error) {
-	log.Printf("export the HEAD commit of Store image %s", params.selector)
-	export, release, err := storeCatalog(c).PrepareAutoBuild(ctx, params.selector)
+// buildStoreImage keeps the selected source and its catalog lock through
+// publication. Inherited prompt paths can still point into a HEAD export.
+func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildParams, automatic bool, log *operations.Log) (ImageBuildResult, error) {
+	if automatic {
+		log.Printf("export the HEAD commit of Store image %s", params.selector)
+	} else {
+		log.Printf("prepare Store image %s", params.selector)
+	}
+	held, err := storeCatalog(c).OpenImageSource(ctx, params.selector, automatic)
 	if err != nil {
-		return ImageBuildResult{}, storeError(err)
+		return ImageBuildResult{}, storeImageSourceError(err)
 	}
-	defer release()
-	check, err := stores.NewLockCheck(export.Root, export.Path)
-	if err != nil {
-		return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
-	}
-	params.path, params.gitCommit, params.lockDigest = export.Path, export.Commit, check.Digest()
-	log.Printf("commit %s, lock digest %s", params.gitCommit, params.lockDigest)
-	npx := log.Writer("")
-	defer npx.Close()
-	install := func(dir string) error {
-		if err := check.Record(dir); err != nil {
-			return err
-		}
-		return stores.RestoreLock(ctx, dir, npx)
-	}
-	locks := imageBuildLocks{
-		restore: func() error {
-			if err := install(export.Root); err != nil {
-				return err
-			}
-			return install(export.Path)
-		},
-		restoreStore: func() error { return install(export.Root) },
-		install:      install,
-		verify:       check.Verify,
-	}
+	defer held.Close()
+	params.path = held.Path
 	if params.name == "" {
-		params.name = export.Name
+		params.name = held.Name
 	}
-	if params.name, params.tags, err = resolveImageBuildName(params.name, params.tags); err != nil {
-		return ImageBuildResult{}, err
+	if automatic {
+		params.gitCommit, params.lockDigest = held.Commit, held.LockDigest
+		log.Printf("commit %s, lock digest %s", params.gitCommit, params.lockDigest)
 	}
-	return buildImageSource(c, params, locks, export.SourcePath, log)
+	return buildImageSource(ctx, c, params, held, log)
+}
+
+func storeImageSourceError(err error) error {
+	if _, ok := errors.AsType[*stores.ImagefileError](err); ok {
+		return api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+	}
+	return storeError(err)
 }
 
 // autoBuildError starts the message of an automatic build failure with the

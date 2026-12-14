@@ -405,7 +405,8 @@ func TestCatalogRemoveRefusesLinkedManagedParentAndKeepsRegistration(t *testing.
 	}
 }
 
-func TestRestoreBuildLocksKeepsStoreLockFilesUnchanged(t *testing.T) {
+func TestImageSourceKeepsStoreLockFilesUnchanged(t *testing.T) {
+	// Sequential because the fake installer sets PATH and NPX_EXIT.
 	source := t.TempDir()
 	writeImage(t, source, "alpha", "1.0.0")
 	imageDir := filepath.Join(source, "images", "alpha")
@@ -415,18 +416,18 @@ func TestRestoreBuildLocksKeepsStoreLockFilesUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tools := t.TempDir()
-	script := "#!/bin/sh\nprintf rewritten >skills-lock.json\nexit ${NPX_EXIT-0}\n"
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	catalog := &Catalog{}
+	imageSourceInstaller(t, "printf rewritten >skills-lock.json\nexit ${NPX_EXIT-0}\n")
+	catalog := imageSourceCatalog(t, source)
 	for _, exit := range []string{"0", "7"} {
 		t.Setenv("NPX_EXIT", exit)
-		err := catalog.RestoreBuildLocks(context.Background(), PreparedBuild{Name: "alpha", Path: imageDir}, nil)
+		held, err := catalog.OpenImageSource(t.Context(), "team/alpha", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = held.Prepare(t.Context(), "", nil)
+		held.Close()
 		if (err != nil) != (exit != "0") {
-			t.Fatalf("exit %s: RestoreBuildLocks() = %v", exit, err)
+			t.Fatalf("exit %s: Prepare() = %v", exit, err)
 		}
 		for _, dir := range []string{source, imageDir} {
 			if body, err := os.ReadFile(filepath.Join(dir, "skills-lock.json")); err != nil || string(body) != original {
@@ -528,7 +529,7 @@ func TestPrepareBuildCatalogLock(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				release()
-				t.Fatalf("canceled build waited for holder to release: %v", <-done)
+				t.Fatal("canceled build waited for holder to release")
 			}
 		})
 	}

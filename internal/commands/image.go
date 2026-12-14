@@ -83,38 +83,15 @@ func imageBuild() registry.Command {
 
 // runImageBuild builds the image of params; ctx is the operation's context.
 func runImageBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams, log *operations.Log) (ImageBuildResult, error) {
-	if params.selector != "" && params.initiator == autoBuildInitiator {
-		result, err := runAutoBuild(ctx, c, params, log)
-		if err != nil {
-			return ImageBuildResult{}, autoBuildError(params.selector, err)
-		}
-		return result, nil
+	if params.selector == "" {
+		return buildImageSource(ctx, c, params, nil, log)
 	}
-	var locks imageBuildLocks
-	if params.selector != "" {
-		log.Printf("prepare Store image %s", params.selector)
-		catalog := storeCatalog(c)
-		prepared, release, err := catalog.PrepareBuild(ctx, params.selector)
-		if err != nil {
-			return ImageBuildResult{}, storeError(err)
-		}
-		defer release()
-		params.path = prepared.Path
-		npx := log.Writer("")
-		defer npx.Close()
-		locks = imageBuildLocks{
-			restore:      func() error { return catalog.RestoreBuildLocks(ctx, prepared, npx) },
-			restoreStore: func() error { return catalog.RestoreStoreLock(ctx, prepared, npx) },
-			install:      func(dir string) error { return stores.RestoreLock(ctx, dir, npx) },
-		}
-		if params.name == "" {
-			params.name = prepared.Name
-		}
-		if params.name, params.tags, err = resolveImageBuildName(params.name, params.tags); err != nil {
-			return ImageBuildResult{}, err
-		}
+	automatic := params.initiator == autoBuildInitiator
+	result, err := buildStoreImage(ctx, c, params, automatic, log)
+	if automatic && err != nil {
+		return ImageBuildResult{}, autoBuildError(params.selector, err)
 	}
-	return buildImageSource(c, params, locks, "", log)
+	return result, err
 }
 
 // imageBuildTitle names an image build in the operations list.
@@ -197,15 +174,6 @@ func resolveImageBuildName(name string, tags []string) (string, []string, error)
 	return name, tags, nil
 }
 
-// imageBuildLocks restores the lock files of a store build; it is empty for
-// a build from a path.
-type imageBuildLocks struct {
-	restore, restoreStore func() error
-	install               func(dir string) error
-	// verify, when set, checks the installed skills before the freeze.
-	verify func() error
-}
-
 type imageBuildPlan struct {
 	sourceCWD   string
 	extends     []string
@@ -236,45 +204,36 @@ func preflightImageBuild(c *registry.Ctx, params imageBuildParams, log *operatio
 	return imageBuildPlan{sourceCWD: sourceCWD, extends: parsed.Extends, refs: refs, defaultTags: defaultTags}, nil
 }
 
-func buildImageSource(c *registry.Ctx, params imageBuildParams, locks imageBuildLocks, sourcePath string, log *operations.Log) (ImageBuildResult, error) {
+func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildParams, held *stores.ImageSource, log *operations.Log) (ImageBuildResult, error) {
 	plan, err := preflightImageBuild(c, params, log)
 	if err != nil {
 		return ImageBuildResult{}, err
 	}
 	buildDir := plan.sourceCWD
-	if len(plan.extends) > 0 {
-		if locks.restoreStore != nil {
-			log.Printf("restore the Store skills lock")
-			if err := locks.restoreStore(); err != nil {
-				return ImageBuildResult{}, storeError(err)
-			}
+	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
+	if held != nil {
+		out := log.Writer("")
+		buildDir, err = held.Prepare(ctx, pluginsDir, out)
+		out.Close()
+		if err != nil {
+			return ImageBuildResult{}, storeImageSourceError(err)
 		}
+	} else if len(plan.extends) > 0 {
 		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
-		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()}, locks.install)
+		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
 		if err != nil {
 			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 		}
 		defer removeAssembled()
 		buildDir = assembled
-	} else if locks.restore != nil {
-		log.Printf("restore the skills locks")
-		if err := locks.restore(); err != nil {
-			return ImageBuildResult{}, storeError(err)
-		}
-	}
-	if locks.verify != nil {
-		log.Printf("verify the installed skills against skills-lock.json")
-		if err := locks.verify(); err != nil {
-			return ImageBuildResult{}, storeError(err)
-		}
 	}
 	source, err := captureImageBuild(c, params, plan, buildDir, log)
 	if err != nil {
 		return ImageBuildResult{}, err
 	}
-	if sourcePath != "" {
+	if held != nil && held.Commit != "" {
 		// Record the working copy for a temporary automatic export.
-		source.sourceCWD = sourcePath
+		source.sourceCWD = held.SourcePath
 	}
 	return publishImage(c, params, source, log)
 }

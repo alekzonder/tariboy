@@ -36,6 +36,8 @@ if test -n "${NPX_EXTRA-}"; then
   mkdir -p ".agents/skills/$NPX_EXTRA"
   printf -- '---\nname: %s\ndescription: extra\n---\n' "$NPX_EXTRA" >".agents/skills/$NPX_EXTRA/SKILL.md"
 fi
+printf 'npx finished'
+exit "$NPX_EXIT"
 `
 
 // autoBuildFixture is a local Git Store with one image whose lock pins the
@@ -93,6 +95,7 @@ func installFakeNpx(t *testing.T, skillsSrc string) {
 	t.Setenv("NPX_SKILLS_SRC", skillsSrc)
 	t.Setenv("NPX_LOG", filepath.Join(tools, "npx.log"))
 	t.Setenv("NPX_EXTRA", "")
+	t.Setenv("NPX_EXIT", "0")
 }
 
 func newAutoBuildFixture(t *testing.T) autoBuildFixture {
@@ -238,6 +241,9 @@ func TestImageBuildStoreRejectsInvalidTagBeforeInstall(t *testing.T) {
 		t.Run(initiator, func(t *testing.T) {
 			_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/reviewer", "tag": "bad tag", "initiator": initiator})
 			userErrorCode(t, err, "bad_ref", "bad tag")
+			if initiator == "auto" {
+				assertAutoBuildPrefix(t, err, "Store team image reviewer: ")
+			}
 			if _, err := os.Stat(os.Getenv("NPX_LOG")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("unexpected installer call for invalid ref: %v", err)
 			}
@@ -412,4 +418,148 @@ func TestAutoBuildExtendsLockDigestAndContainment(t *testing.T) {
 	gitIn(t, f.store, "commit", "-q", "-am", "outside")
 	_, err = cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/child", "initiator": "auto"})
 	userErrorCode(t, err, "bad_store", "Store team image child: extends layer "+outside+" points outside the Store commit")
+}
+
+func TestImageBuildStoreInstallerLog(t *testing.T) {
+	// Sequential because the fake installer sets PATH and NPX_*.
+	for _, initiator := range []string{"cli", "auto"} {
+		t.Run(initiator, func(t *testing.T) {
+			f := newAutoBuildFixture(t)
+			started, err := callCommand(t, f.c, "image.build", registry.Params{"source": "team/reviewer", "initiator": initiator, "wait": true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := operationLogText(t, f.c, started.(OperationStarted).Operation.ID)
+			setup, _, found := strings.Cut(log, "freeze a snapshot")
+			if !found || strings.Count(setup, "\nnpx finished\n") != 2 {
+				t.Errorf("want one complete line per installer before freeze:\n%s", log)
+			}
+
+			t.Setenv("NPX_EXIT", "7")
+			started, err = callCommand(t, f.c, "image.build", registry.Params{"source": "team/reviewer", "initiator": initiator})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op := finishedOperation(t, f.c, started.(OperationStarted).Operation.ID)
+			log = operationLogText(t, f.c, op.ID)
+			if op.ErrorCode != "build_failed" || !strings.Contains(log, "\nnpx finished\nfailed: build_failed: ") {
+				t.Errorf("want final installer line before failure:\n%s", log)
+			}
+		})
+	}
+}
+
+func assertAutoBuildPrefix(t *testing.T, err error, prefix string) {
+	t.Helper()
+	ue, ok := errors.AsType[api.UserError](err)
+	if !ok || !strings.HasPrefix(ue.Msg, prefix) || strings.Count(ue.Msg, prefix) != 1 {
+		t.Fatalf("want prefix %q once, got %v", prefix, err)
+	}
+}
+
+func TestImageBuildStoreEarlyFailure(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "absent/child", "initiator": "auto"})
+	userErrorCode(t, err, "store_not_found", "absent")
+	assertAutoBuildPrefix(t, err, "Store absent image child: ")
+}
+
+func TestImageBuildStoreInheritedSource(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	parent := t.TempDir()
+	root := filepath.Join(parent, "repo")
+	writeFiles(t, root, map[string]string{
+		"images/base/Tariboyfile.yaml":  "schema_version: 2\nskills: [{dir: ../../skills/cli-text}]\nprompts: [{file: ../../skills/cli-text/guide.md}]\n",
+		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../base]\n",
+		"skills/cli-text/SKILL.md":      skillBody("committed"),
+		"skills/cli-text/guide.md":      "committed guide",
+	})
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-qm", "inherit shared skill")
+	// The manual build records the canonical path even through a linked parent.
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(parent, link); err != nil {
+		t.Fatal(err)
+	}
+	registered := filepath.Join(link, "repo")
+	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": registered}); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{
+		"skills/cli-text/SKILL.md":      skillBody("edited"),
+		"skills/cli-text/guide.md":      "edited guide",
+		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../base]\nprompts: [{file: $PLUGINS/demo/1.0.0/extra.md}]\n",
+	})
+	writeFiles(t, c.BaseDir, map[string]string{"plugins/demo/1.0.0/extra.md": "plugin instructions"})
+	for _, tc := range []struct{ initiator, desc string }{{"auto", "committed"}, {"cli", "edited"}} {
+		t.Run(tc.initiator, func(t *testing.T) {
+			name := "custom-" + tc.initiator
+			started, err := callCommand(t, c, "image.build", registry.Params{
+				"source": "team/child", "name": name, "tag": []string{"one", "two"}, "initiator": tc.initiator, "wait": true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op := started.(OperationStarted).Operation
+			if op.Params["source"] != "team/child" || op.Params["name"] != name || op.Params["tag"] != "one,two" || op.Params["path"] != "" {
+				t.Fatalf("recorded parameters = %v", op.Params)
+			}
+			if len(op.ImageResult.Images) != 2 || imageStore(c).Exists(image.Ref{Name: name, Tag: "latest"}) {
+				t.Fatalf("unexpected tags for %s: %+v", name, op.ImageResult)
+			}
+			for _, tag := range []string{"one", "two"} {
+				ref := image.Ref{Name: name, Tag: tag}
+				man, err := imageStore(c).Inspect(ref)
+				if err != nil || len(man.Skills) != 1 || man.Skills[0].Description != tc.desc || man.Digest != op.ImageResult.Images[0].Digest {
+					t.Fatalf("%s: manifest = %+v, %v", ref, man, err)
+				}
+				prompt, err := imageStore(c).RenderPrompt(ref)
+				if err != nil || !strings.Contains(prompt, tc.desc+" guide") || strings.Contains(prompt, "plugin instructions") != (tc.initiator == "cli") {
+					t.Fatalf("%s: prompt = %q, %v", ref, prompt, err)
+				}
+			}
+			shown, err := cmdHandler(t, "image.provenance")(c, registry.Params{"ref": name + ":one"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := filepath.Join(registered, "images", "child")
+			if tc.initiator == "cli" {
+				want, err = filepath.EvalSymlinks(want)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := shown.(ImageProvenance).SourceCWD; !got.Valid || got.Value != want {
+				t.Fatalf("source_cwd = %+v, want %s", got, want)
+			}
+			checkImageBuildDirEmpty(t, c)
+		})
+	}
+}
+
+func TestImageBuildStoreAssemblyFailure(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"images/base/Tariboyfile.yaml":  "schema_version: 2\nprompts: [{file: ./missing.md}]\n",
+		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../base]\n",
+	})
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-qm", "missing prompt")
+	if _, err := cmdHandler(t, "store.add")(c, registry.Params{"name": "team", "source": root}); err != nil {
+		t.Fatal(err)
+	}
+	for _, initiator := range []string{"cli", "auto"} {
+		_, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/child", "initiator": initiator})
+		userErrorCode(t, err, "bad_imagefile", "./missing.md")
+		if initiator == "auto" {
+			assertAutoBuildPrefix(t, err, "Store team image child: ")
+		}
+		checkImageBuildDirEmpty(t, c)
+	}
 }

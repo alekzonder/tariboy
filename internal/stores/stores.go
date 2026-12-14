@@ -409,17 +409,19 @@ func (c *Catalog) PrepareBuild(ctx context.Context, selector string) (PreparedBu
 	return PreparedBuild{Name: parts[1], Path: imageDir}, release, nil
 }
 
-func (c *Catalog) RestoreBuildLocks(ctx context.Context, prepared PreparedBuild, out io.Writer) error {
-	if err := c.RestoreStoreLock(ctx, prepared, out); err != nil {
-		return err
-	}
-	return RestoreLock(ctx, prepared.Path, out)
+// installerOutput tracks the end of one installer invocation so a partial
+// last line cannot run into the next progress message.
+type installerOutput struct {
+	io.Writer
+	partial bool
 }
 
-// RestoreStoreLock restores only the Store root lock. An image that uses
-// extends restores each layer's lock while its layers are assembled.
-func (c *Catalog) RestoreStoreLock(ctx context.Context, prepared PreparedBuild, out io.Writer) error {
-	return RestoreLock(ctx, filepath.Dir(filepath.Dir(prepared.Path)), out)
+func (o *installerOutput) Write(p []byte) (int, error) {
+	n, err := o.Writer.Write(p)
+	if n > 0 {
+		o.partial = p[n-1] != '\n'
+	}
+	return n, err
 }
 
 // RestoreLock runs the skills installer in dir when it holds skills-lock.json
@@ -442,10 +444,15 @@ func RestoreLock(ctx context.Context, dir string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	output := &installerOutput{Writer: out}
 	if out != nil {
 		fmt.Fprintf(out, "npx skills experimental_install in %s\n", dir)
+		out = output
 	}
 	installErr := runTo(ctx, dir, out, "npx", "skills", "experimental_install")
+	if output.partial {
+		fmt.Fprintln(out)
+	}
 	// The installer rewrites the tracked lock; restoring it keeps the
 	// Store checkout clean so a later Refresh can fast-forward.
 	if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
