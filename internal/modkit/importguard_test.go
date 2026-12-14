@@ -15,14 +15,15 @@ const modulePath = "github.com/alekzonder/tariboy/"
 
 // allowedInternal are the repository packages a module (and modkit) may import.
 var allowedInternal = map[string]bool{
-	"internal/modproto":    true,
-	"internal/modkit":      true,
-	"internal/scriptproto": true,
-	"internal/storeproto":  true,
-	"internal/taskproto":   true,
-	"internal/apischema":   true,
-	"internal/migrate":     true,
-	"internal/version":     true,
+	"internal/modproto":      true,
+	"internal/modkit":        true,
+	"internal/scriptproto":   true,
+	"internal/storeproto":    true,
+	"internal/taskproto":     true,
+	"internal/telegramproto": true,
+	"internal/apischema":     true,
+	"internal/migrate":       true,
+	"internal/version":       true,
 
 	"internal/workflowproto/workflowfile":    true,
 	"internal/workflowproto/workflowarchive": true,
@@ -112,7 +113,7 @@ func importAllowed(path string) bool {
 
 func TestModuleImportsStayInTheAllowList(t *testing.T) {
 	t.Parallel()
-	for _, subtree := range []string{"internal/modkit", "internal/modules"} {
+	for _, subtree := range []string{"internal/modkit", "internal/modules", "internal/telegramplugin"} {
 		for _, b := range checkImports(t, "../..", subtree) {
 			t.Error(b)
 		}

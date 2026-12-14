@@ -217,7 +217,7 @@ the installer copy from the archive. Desktop sends the base URL to the remote
 shell only when it starts with `https://` and contains only letters, digits,
 and `._~:/-`. Plain HTTP is accepted only for `127.0.0.1`, for a local test
 mirror. Under its lock, the installer also verifies every required program
-and its checksum, including the Tasks client and all five module executables,
+and its checksum, including the Tasks client and all six module executables,
 before selecting a release.
 Only [explicit rollback](/docs/remote-hosts#install-and-update-behavior)
 can restore a layout that predates a program.
@@ -276,19 +276,19 @@ limit what it gets from the core and what reaches it.
   `TARIBOY_PLUGIN_TOKEN`. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
   `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
-- **Module sockets.** The gateway reaches Tasks, Assessments, Stores and Compose at
+- **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose and Telegram at
   `<runtime-dir>/modules/<name>.sock`
   (mode `0600`, directory `0700`).
   This keeps the path short even with a long base directory. For
   `GET /api/tasks/ws` the core accepts the query token and checks the
   `Origin` before forwarding the request with the credential stripping
   and identity checks below.
-- **Private module API.** For calls from Tasks, Assessments, Stores and Compose,
+- **Private module API.** For calls from Tasks, Assessments, Stores, Compose and Telegram,
   the daemon creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
   `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  Only the four verified processes receive this address. Other modules
+  Only the five verified processes receive this address. Other modules
   and plugins keep their existing configuration. The daemon
   removes its own socket and directory on shutdown or failed startup.
   A new start leaves directories from crashed processes alone.
@@ -355,12 +355,16 @@ limit what it gets from the core and what reaches it.
   a starter image build. It stages team imports under
   `<base-dir>/plugins/compose/workdir/team-imports/`. It uses neither the
   operator socket nor the core database.
+- **Telegram commands.** Only the verified Telegram process receives
+  `telegram.callbacks`. The private listener restricts calls to the agent
+  and task commands and fields supported in the forum. Telegram also has
+  `mail.send` for messages from `plugin:telegram`.
 - **Permissions.** Each module API route needs one permission from the
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`,
   `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`,
   `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`,
-  `stores.callbacks`, `stores.workflows.read`, `compose.callbacks`,
+  `stores.callbacks`, `stores.workflows.read`, `compose.callbacks`, `telegram.callbacks`,
   `runtime.environment`, `audit.redelivery`),
   and the event log returns only the event types the manifest
   declares. A missing permission is `403 forbidden`. `tariboy plugin inspect`

@@ -102,6 +102,8 @@ const (
 	PermStoresCallbacks = "stores.callbacks"
 	// PermComposeCallbacks lets bundled Compose provision teams and run first-time setup.
 	PermComposeCallbacks = "compose.callbacks"
+	// PermTelegramCallbacks is reserved for the bundled Telegram provider.
+	PermTelegramCallbacks = "telegram.callbacks"
 )
 
 // Agent fields a shipped module may declare in agent_fields and project through

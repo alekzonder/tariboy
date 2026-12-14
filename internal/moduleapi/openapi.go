@@ -59,7 +59,7 @@ func OpenAPI() map[string]any {
 }
 
 func routeSchemas(t reflect.Type) (map[string]any, map[string]map[string]any) {
-	// Only the service bridge passes through provider-defined objects.
+	// Service and command replies pass through provider-defined objects.
 	if t == reflect.TypeFor[json.RawMessage]() {
 		return map[string]any{"type": "object"}, nil
 	}

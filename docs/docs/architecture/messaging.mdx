@@ -471,8 +471,9 @@ drainer is woken after a committed send; a 5-second fallback timer retries
 failed deliveries. A plugin receives only the letters addressed to it. See
 [Plugins](/docs/plugins#mail).
 
-The bundled Telegram process stays outside the daemon. It authorizes forum
-updates and sends each one as a letter to the agent mapped to its topic. An
+The bundled Telegram module authorizes forum updates and sends topic text
+through `POST /api/module/v1/mail/send` on the private socket. It sends a
+request from `plugin:telegram` to the agent mapped to the topic. An
 agent answers with `tmail reply`, which addresses `plugin:telegram`, and the
 plugin's `/deliver` posts the reply to the topic of the sending agent.
 

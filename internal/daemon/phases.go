@@ -45,7 +45,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/storesource"
 	"github.com/alekzonder/tariboy/internal/supportbundle"
 	"github.com/alekzonder/tariboy/internal/taskproto"
-	"github.com/alekzonder/tariboy/internal/telegramplugin"
 	"github.com/alekzonder/tariboy/internal/telemetry"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/userpath"
@@ -841,16 +840,14 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 		return
 	}
 	var sources []plugins.BundledModule
-	// A `go run` developer build has no Telegram binary beside it; its name
-	// is then neither registered nor reserved.
-	telegram := filepath.Join(proc.exeDir, "tariboy-plugin-telegram")
-	if _, err := os.Stat(telegram); err == nil {
-		sources = append(sources, plugins.BundledModule{Executable: telegram, Manifest: telegramplugin.Manifest(version.Version)})
-	}
-	// Only the pinned declarations may supply Tasks, Assessments and Stores.
+	// Only the pinned declarations may supply the supervised providers.
 	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
-		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments", plugins.BundledModulePrefix+"stores") {
-		if src.Manifest.Name != "tasks" && src.Manifest.Name != "assessments" && src.Manifest.Name != "stores" {
+		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments", plugins.BundledModulePrefix+"stores",
+		plugins.BundledModulePrefix+"compose", plugins.BundledModulePrefix+"telegram") {
+		switch src.Manifest.Name {
+		case "tasks", "assessments", "stores", "compose", "telegram":
+			continue
+		default:
 			sources = append(sources, src)
 		}
 	}

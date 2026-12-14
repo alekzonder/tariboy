@@ -231,7 +231,7 @@ func (g *Gateway) rebuild() {
 				if c.HTTP != nil {
 					pattern := c.HTTP.Method + " " + c.HTTP.Path
 					policy := commandDeadline(m, pattern, c)
-					handle(pattern, &routeHandler{Handler: g.serveCommand(name, c, policy)})
+					handle(pattern, &routeHandler{Handler: g.serveCommand(c, policy)})
 				}
 			}
 			for _, rt := range m.API.RawRoutes {
@@ -344,7 +344,7 @@ func commandDeadline(m plugins.Manifest, pattern string, cmd registry.Command) m
 // serveCommand validates the arguments as the daemon does for its own
 // commands, calls POST /commands/<path> on the module and copies its status,
 // Content-Type and body unchanged.
-func (g *Gateway) serveCommand(name string, cmd registry.Command, policy modproto.OperatorDeadline) http.HandlerFunc {
+func (g *Gateway) serveCommand(cmd registry.Command, policy modproto.OperatorDeadline) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// The query token may be the daemon's bearer token; it never becomes
 		// a parameter.
@@ -352,35 +352,41 @@ func (g *Gateway) serveCommand(name string, cmd registry.Command, policy modprot
 		if !ok {
 			return
 		}
-		params, err := registry.Bind(cmd, raw)
-		if err != nil {
-			api.WriteError(w, g.log, cmd.Path, err)
-			return
-		}
-		body, err := json.Marshal(map[string]any{"params": params})
-		if err != nil {
-			api.WriteError(w, g.log, cmd.Path, err)
-			return
-		}
-		ctx := r.Context()
-		callerDeadline := policy == modproto.DeadlineCaller || policy == modproto.DeadlineWait && params.Bool("wait")
-		if !callerDeadline {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, g.CommandTimeout)
-			defer cancel()
-		}
-		status, header, out, err := g.callCommand(ctx, name, cmd.Path, body)
-		if err != nil {
-			g.log.Warn("module command failed", "module", name, "command", cmd.Path, "err", err)
-			api.WriteError(w, g.log, cmd.Path, unavailable(name))
-			return
-		}
-		if ct := header.Get("Content-Type"); ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write(out)
+		g.DispatchCommand(w, r.Context(), cmd, raw, policy)
 	}
+}
+
+// DispatchCommand binds and forwards a registered module command for either
+// the operator HTTP handler or a host-authorized callback.
+func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cmd registry.Command, raw map[string]any, policy modproto.OperatorDeadline) {
+	name := cmd.Module
+	params, err := registry.Bind(cmd, raw)
+	if err != nil {
+		api.WriteError(w, g.log, cmd.Path, err)
+		return
+	}
+	body, err := json.Marshal(map[string]any{"params": params})
+	if err != nil {
+		api.WriteError(w, g.log, cmd.Path, err)
+		return
+	}
+	callerDeadline := policy == modproto.DeadlineCaller || policy == modproto.DeadlineWait && params.Bool("wait")
+	if !callerDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, g.CommandTimeout)
+		defer cancel()
+	}
+	status, header, out, err := g.callCommand(ctx, name, cmd.Path, body)
+	if err != nil {
+		g.log.Warn("module command failed", "module", name, "command", cmd.Path, "err", err)
+		api.WriteError(w, g.log, cmd.Path, unavailable(name))
+		return
+	}
+	if ct := header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(out)
 }
 
 // callCommand sends one command call and reads the whole answer under ctx.

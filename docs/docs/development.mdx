@@ -430,7 +430,7 @@ and creates the three aliases below. It stops on the first copy error
 and leaves files already copied in place. Unit tests need no installation.
 
 The Tasks mode E2E inside `backend-check` builds twelve programs in temporary
-directories, including all five modules and the Tasks and Scripts clients.
+directories, including all six modules and the Tasks and Scripts clients.
 It checks that runtime `bin/ttasks` selects the versioned Tasks client. The Tasks,
 workflow and Compose suites wait with a deadline for a successful Tasks
 read before using the module, including after a workflow restart and on
@@ -446,8 +446,8 @@ stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
 twelve `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
 aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias. The daemon finds all five module executables beside `tariboyd`.
-None gets a managed link. The installer does not start or restart the daemon.
+no alias. The daemon finds all six modules beside `tariboyd`.
+Only `tariboy-plugin-telegram` has a managed link among them. The installer does not start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
@@ -608,9 +608,9 @@ modules](/docs/architecture/modules). The core modules live under
   without Tasks, Scripts, Assessments or Stores. Image builds with `--path`
   need no module.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
-  non-test Go files in `internal/modules` and `internal/modkit`. Allowed
+  non-test Go files in `internal/modules`, `internal/telegramplugin` and `internal/modkit`. Allowed
   repository imports are `internal/modproto`, `internal/modkit`,
-  `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`,
+  `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
   `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
   `internal/apischema`, `internal/migrate`, `internal/version` and packages
   under `internal/modules/`. Tasks, Stores and Compose keep their implementations
@@ -625,7 +625,7 @@ modules](/docs/architecture/modules). The core modules live under
   daemon.
 - **Rebuilt module, same version.** An installed version directory never
   changes. A different Scripts build can log `already exists with different bytes`
-  and continue with the installed copy. For Tasks, Assessments, Stores and Compose the host
+  and continue with the installed copy. For Tasks, Assessments, Stores, Compose and Telegram the host
   compares the installed files with the programs beside the daemon on
   every launch and refuses to start the module on a mismatch. Test a
   rebuild of these modules in an empty, isolated installation. See
@@ -1707,7 +1707,7 @@ dependency.
 
 The tray action **Install/Update CLI** checks the thirteen Desktop programs
 and atomically switches eleven links under `~/.local/bin`. These include
-`ttasks`, `tscripts` and `tmail`. None of the five module executables gets a link.
+`ttasks`, `tscripts` and `tmail`. The five `tariboy-module-*` executables have no links.
 It then restarts the bundled daemon even when the
 links already target the same app path. Its filesystem and lifecycle work must
 stay off the UI thread. Changes to

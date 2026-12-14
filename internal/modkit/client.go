@@ -1092,7 +1092,10 @@ func (c *Client) postRead(ctx context.Context, timeout time.Duration, path strin
 }
 
 func decodeServiceReply(ctx context.Context, resp *http.Response, out any) error {
-	limit := int64(modproto.MaxServiceResponseBody)
+	return decodeBoundedReply(ctx, resp, out, modproto.MaxServiceResponseBody)
+}
+
+func decodeBoundedReply(ctx context.Context, resp *http.Response, out any, limit int64) error {
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode < 300 || resp.StatusCode > 599 {
 			return fmt.Errorf("unexpected module API status %d", resp.StatusCode)

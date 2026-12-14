@@ -23,14 +23,13 @@ operator runs modules.
 | Term | Meaning |
 | --- | --- |
 | Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, published images, groups, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. The core can run independently of all five. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `telegram` connects forum topics and agent mail. The core can run independently of all six. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
 There is one extension mechanism: modules use the plugin host, the plugin
 install directory, the plugin commands (`tariboy plugin …`) and the plugin
-state. A plugin with a protocol 1 manifest, such as the bundled Telegram
-plugin, is still called a plugin and works as described in
+state. A protocol 1 plugin works as described in
 [Plugins](/docs/plugins#external-plugins). Everything that this page says about
 a module applies only to protocol 2.
 
@@ -50,7 +49,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks, Assessments, Stores and Compose share a
+  start. Most modules use the daemon socket. Tasks, Assessments, Stores, Compose and Telegram share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -79,7 +78,7 @@ to this repository: an external module, in Go or any other language,
 implements the wire protocol on this page directly. A test in
 `internal/modkit` limits what a package under `internal/modules/` may import
 from the repository to `internal/modproto`, `internal/modkit`,
-`internal/scriptproto`, `internal/storeproto`, `internal/taskproto`,
+`internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
 `internal/workflowproto/workflowfile`,
 `internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
 `internal/version` and other packages under `internal/modules/`. The guard
@@ -177,7 +176,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -275,6 +274,7 @@ Besides validation, every install, operator or bundled, checks:
 | An external module declares `agents.runtime`, `runtime.environment`, `agents.fields`, `mail.send_as`, `mail.read`, `ai.limits`, `ai.usage`, `iteration.focus`, `operations.write`, `stores.workflows.read`, `agent_fields`, `mail.senders`, `mail.legacy_key_prefixes`, `legacy_tables` or `agent_bins`, or a shipped-only hook (`iteration.prepare`, `mail.tidy`, `agent.remove.check`) or event (`iteration.finished`, `agent.config_changed`, `customer.renamed`) | `403 permission_denied`, naming the permission, field, hook or event |
 | An install requests `audit.redelivery` or `agents.references` outside the host's verified Tasks launch path | `403 permission_denied` at the permission check |
 | An install requests `iterations.images`, `images.latest` or `modules.call:<module>` without a trusted bundled identity | `403 permission_denied` |
+| An install requests `telegram.callbacks` without the trusted bundled `telegram` identity | `403 permission_denied` |
 | An install requests `compose.callbacks` without a trusted bundled identity named `compose` | `403 permission_denied` |
 | An install requests `images.portable` or `stores.callbacks` without a trusted bundled identity named `stores` | `403 permission_denied` |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
@@ -296,9 +296,9 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores and Compose use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_PLUGIN_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores and Compose use the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose and Telegram use the private listener |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
@@ -603,7 +603,7 @@ private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
 The core serves its module API on a private Unix socket for Tasks,
-Assessments, Stores and Compose even with a custom Unix or TCP-only operator listener. Tasks uses one
+Assessments, Stores, Compose and Telegram even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -1246,6 +1246,7 @@ the process ends.
 | `POST images/agent-build` | `stores.callbacks` | `{agent, name, tag, path}` | `{name, tag, tags, digest, layers}` |
 | `POST images/auto-build` | `stores.callbacks` | `{selector}` | `{completed: true}` |
 | `POST stores/removed` | `stores.callbacks` | `{name, source}` | `{completed: true}` |
+| `POST telegram/command` | `telegram.callbacks` | `{command, params}` | The command result |
 | `POST compose/team/snapshot` | `compose.callbacks` | `{name}` | `{lead, members}` |
 | `POST compose/team/images` | `compose.callbacks` | `{refs}` | `{available}` |
 | `POST compose/team/create-group` | `compose.callbacks` | `{name, lead}` | `{name}` |
@@ -1662,6 +1663,19 @@ The SDK makes one attempt and follows no redirects. A lost, truncated
 or malformed reply after sending apply leaves the outcome unknown
 (`modkit.ErrImageInstallUnknown`). Check the target before deciding
 whether to try again.
+
+### Telegram commands
+
+The daemon verifies `tariboy-plugin-telegram` against the declaration in
+`internal/telegramproto`. The process keeps its forum settings and polling
+offset in its workdir. It publishes plugin actions and a mail sink.
+[Forum commands](/docs/plugins#bundled-telegram-plugin) use
+`POST telegram/command` on the private listener. The host checks the
+command name and its supported fields before dispatch. Agent operations
+run in core. Task operations use the active Tasks gateway and return
+`503 module_unavailable` when Tasks is offline. Agent commands and mail
+remain available. Telegram waits up to 20 seconds for a command and reads
+up to 4 MiB of reply data. A lost reply can follow a completed operation.
 
 ### Compose callbacks
 
@@ -2139,6 +2153,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `images.portable` | Exporting, validating and installing [runnable images](#runnable-image-transfers) on the private socket. Trusted Stores only |
 | `modules.call:<module>` | Calling explicitly shared services of the named module. Trusted bundled modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
+| `telegram.callbacks` | [Forum commands](#telegram-commands) on the private socket. Trusted Telegram only |
 | `compose.callbacks` | [Team and first-run operations](#compose-callbacks) on the private socket. Trusted Compose only |
 | `stores.callbacks` | Requesting [agent and automatic builds or reporting a removed Store](#stores-build-and-removal-callbacks) on the private socket. Trusted Stores only |
 | `stores.workflows.read` | Opening and confirming [Store workflow sources](#store-workflow-sources). Bundled modules only |
@@ -2585,10 +2600,9 @@ At each start, unless modules are off, the daemon:
    rewrites each `disabled` marker to match the database;
 2. installs the plugins shipped beside the daemon executable, in the directory
    of the real file after symlinks are resolved, so a daemon started through
-   the `~/.local/bin/tariboyd` link finds the release directory: the Telegram
-   plugin when `tariboy-plugin-telegram` is there, and every regular,
-   executable file named `tariboy-module-*` except the separately selected
-   Tasks, Assessments, Stores and Compose executables. For each ordinary module it runs
+   the `~/.local/bin/tariboyd` link finds the release directory. Ordinary
+   discovery considers regular, executable files named `tariboy-module-*`
+   outside the separately selected providers. For each ordinary module it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the provider keys removed from the environment, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
@@ -2596,7 +2610,8 @@ At each start, unless modules are off, the daemon:
    yet.
 
 The host selects [Tasks](#supervised-tasks-startup),
-[Assessments](#the-assessments-module) and [Stores](#the-stores-module) before
+[Assessments](#the-assessments-module), [Stores](#the-stores-module),
+[Compose](#the-compose-module) and [Telegram](#telegram-commands) before
 agent reattachment and excludes their names and files from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
 `plugin.json`, executable and agent programs, byte for byte, as the files
@@ -2605,7 +2620,7 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks, Assessments, Stores and Compose each refuse to launch if their installed
+starts. Tasks, Assessments, Stores, Compose and Telegram each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
 files are installed but nothing starts. A core module whose capability an operator-installed plugin
@@ -2615,7 +2630,7 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks, Assessments, Stores and Compose
+start, and the old build normally keeps running. Tasks, Assessments, Stores, Compose and Telegram
 stay unavailable on a mismatch. Test a rebuild in a fresh, isolated
 installation.
 To run a new Scripts build on an isolated development daemon (never on the
@@ -2668,7 +2683,7 @@ handoff marker, so modules get `handoff`; a plain stop gives `stop`.
 environment, runs the core alone. Any other value of either is a start-up
 error; the flag wins over the variable. With modules off:
 
-- no plugin or module process starts, protocol 1 plugins such as Telegram
+- no plugin or module process starts, protocol 1 plugins
   included, and no bundled plugin is installed;
 - installed versions and enabled states do not change. `plugin enable` and
   `plugin install` record their change but start nothing;
@@ -2777,7 +2792,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   [service routes](#service-routes). Server metrics can return core results
   alone if Tasks is unavailable. The Metrics UI requires Assessments.
   Usage can show keys without titles. Compose and onboarding use Stores
-  for catalog operations. Telegram uses protocol 1.
+  for catalog operations. Telegram uses the private module API.
 - The module API has the routes, permissions, hooks and event types listed on
   this page and no others.
 - A module is not isolated: it runs under the daemon's account, so the
@@ -2785,7 +2800,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`, `agents.references`,
   `mail.send_as`, `mail.read`, `audit.redelivery`,
   `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`,
-  `iteration.focus`, `operations.write`, `compose.callbacks`, `stores.callbacks` or
+  `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks` or
   `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or

@@ -145,14 +145,14 @@ assets to `SHA256SUMS` without dropping the DMG entries.
 
 Run `scripts/remote-provision-smoke.sh` and `scripts/product-alpha-e2e.sh`
 only on an authorized disposable Linux host with GNU coreutils `timeout`
-and an empty, isolated installation. Both check the five module executables
+and an empty, isolated installation. Both check the five `tariboy-module-*` executables
 and the Tasks client, then retry `ttasks list --limit 1 --json` with a
 deadline. Daemon status can succeed before Tasks accepts reads. Product
 alpha selects a free loopback port on the remote host and uses it for the
 daemon and tunnel.
 
 Expect eleven managed links including `ttasks`, `tmail` and `tscripts`.
-None of the five module executables gets a link. Verify that a missing
+None of the five `tariboy-module-*` executables gets a link. Verify that a missing
 module executable, Tasks client or required digest blocks activation.
 Only explicit rollback to a different release can restore an earlier layout,
 after checking the expected active version.
