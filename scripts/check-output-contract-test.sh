@@ -106,6 +106,15 @@ echo "Tasks check build isolation contract ok"
 # Dependency preparation must finish before either fast check starts.
 unset TARIBOY_NPM_CI_FORCE
 mkdir -p "$fixture/bin" "$fixture/fake-goroot/bin" "$fixture/empty-go" "$fixture/ui/tools/api-types" "$fixture/docs"
+cat >"$fixture/scripts/module_names_test.py" <<'EOF'
+with open("events", "a") as out:
+    print("names:test", file=out)
+EOF
+cat >"$fixture/scripts/module_names.py" <<'EOF'
+import sys
+with open("events", "a") as out:
+    print("names:" + " ".join(sys.argv[1:]), file=out)
+EOF
 cat >"$fixture/bin/go" <<'EOF'
 #!/bin/sh
 printf 'go:%s\n' "$*" >>events
@@ -174,6 +183,7 @@ chmod +x "$fixture/scripts/check-output-contract-test.sh" "$fixture/scripts/docs
 : >"$fixture/events"
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" GO=go backend-check
 test "$(sed -n '1p' "$fixture/events")" = 'go:mod download'
+test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--check'
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"
 
 cp "$repo_root/scripts/npm-ci-locked.sh" "$fixture/scripts/"

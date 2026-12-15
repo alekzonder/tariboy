@@ -34,7 +34,8 @@ and npm dependencies.
 Install only the toolchains needed for the area you are changing:
 
 - **Go control plane:** Go 1.26, Make, a C toolchain where required by the host.
-- **Fast checks:** ripgrep (`rg`) for the packaging secret-scan contract in
+- **Fast checks:** Git and Python 3 for the module name inventory and
+  ripgrep (`rg`) for the packaging secret-scan contract in
   `make backend-check` and `make check`. Install with `apt-get install ripgrep`
   on Ubuntu or `brew install ripgrep` on macOS; the `backend-check` job of the
   pull request workflow installs it.
@@ -632,6 +633,30 @@ the event log in `internal/core/modevents`.
   Run `(cd tbox && go test ./...)` for the standalone module. When adding
   another Go module, include a `go list` check from its own directory in
   the same pull request. Root package patterns skip nested Go modules.
+- **Module names.** From the repository root, `make module-names-check`
+  runs the scanner tests and `python3 scripts/module_names.py --check` as
+  part of `backend-check`. Use `python3 scripts/module_names.py --report`
+  to locate remaining names by file and line (or `path`), identifier,
+  owner, removal stage and hash. This scans tracked and non-ignored
+  untracked paths, including generated files, without following symlinks.
+  It skips binary contents and validates its own table separately.
+
+  Review the source diff before editing `scripts/testdata/module-names.tsv`.
+  Each row records a path, match kind, exact identifier, count, owner,
+  removal stage and sorted comma-separated hashes. Each occurrence gets
+  the first 16 hex digits of SHA-256 over the UTF-8 line stripped of
+  surrounding whitespace, or `-` for path matches. Keep duplicates.
+  Fix unexpected names in the source. Remove stale hashes and reduce the
+  count or delete the row in the same change. A changed line needs review
+  even when its count stays the same. Never increase the product budget.
+
+  Only scanner rules and negative examples (`scanner`) and mandatory
+  third-party identifiers (`external:` followed by the dependency or
+  protocol requiring them) have stage `-`. Review those exact occurrences
+  individually. At stage 10 remove all product entries and the transitional
+  check and require `python3 scripts/module_names.py --final`, which
+  rejects product matches even if budgeted. Exit status 1 reports a
+  violation. Status 2 means the scan or table could not be read.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
   non-test Go files in `internal/modules`, `internal/telegramplugin` and `internal/modkit`. Allowed
   repository imports are `internal/modproto`, `internal/modkit`,
