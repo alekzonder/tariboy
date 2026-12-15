@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -1631,4 +1632,44 @@ func TestImageValidateAndBuildPathAssembleExtends(t *testing.T) {
 		t.Fatalf("manifest skills = %#v, %v", manifest.Skills, err)
 	}
 	checkImageBuildDirEmpty(t, c)
+}
+
+func TestImageReadsSharedSourceOnlyForMatchingDigest(t *testing.T) {
+	t.Parallel()
+	c := localCtx(t)
+	src := writeExample(t)
+	ref := image.Ref{Name: "shared", Tag: "latest"}
+	parsed, err := imagefile.ParseV2(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := imageStore(c)
+	m, err := image.BuildV2(parsed, imagefile.ResolveRoots{}, ref, st, time.Now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, digest := range []string{m.Digest, "stale"} {
+		data, err := json.Marshal(map[string]string{"source": src, "fingerprint": "fp", "digest": digest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(st.Dir, ref.Name, "source.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := cmdHandler(t, "image.provenance")(c, registry.Params{"ref": ref.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := digest == m.Digest
+		if got := result.(ImageProvenance); got.SourceAvailable != want || (got.SourceCWD.Value == src) != want {
+			t.Fatalf("provenance %+v", got)
+		}
+		listed, err := cmdHandler(t, "image.ls")(c, registry.Params{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := listed.(ImageListResult).Images[0]; (got.SourceCWD != nil) != want {
+			t.Fatalf("list %+v", got)
+		}
+	}
 }

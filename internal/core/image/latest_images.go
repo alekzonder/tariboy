@@ -14,7 +14,7 @@ func (s *Store) LatestImages(ctx context.Context, req modproto.LatestImagesReque
 	}
 	rows := make([]modproto.LatestImage, len(req.Names))
 	for i, name := range req.Names {
-		err := WithRefLock(name, func() error {
+		err := s.WithRefLock(name, func() error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

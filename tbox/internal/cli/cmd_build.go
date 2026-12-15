@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
 	"github.com/alekzonder/tariboy/tbox/internal/paths"
@@ -38,7 +40,7 @@ func openStore(env *Env) (imgstore.Store, error) {
 	if err != nil {
 		return imgstore.Store{}, err
 	}
-	return imgstore.Store{Dir: home.ImagesDir()}, nil
+	return imgstore.Store{Dir: home.ImagesDir(), Shared: env.Getenv("TBOX_HOME") == ""}, imagekit.MigrateImages(home.ImagesDir(), env.Getenv)
 }
 
 func fail(env *Env, err error) int {
@@ -76,13 +78,9 @@ func runBuild(env *Env, args []string) int {
 	opts := build.Options{Name: name, Tags: tags, Update: update}
 	var label string
 	if len(pos) == 1 {
-		opts.SourceDir, opts.StoreRoot, err = storeImageDir(env, home, pos[0], name)
 		label = pos[0]
 	} else {
 		opts.SourceDir, label = absDir(env, path), ""
-	}
-	if err != nil {
-		return fail(env, err)
 	}
 	res, err := buildImage(env, home, opts, label)
 	if err != nil {
@@ -111,12 +109,12 @@ func absDir(env *Env, dir string) string {
 // root of its Store. The directory is never reached through a symlink. IMAGE
 // is the directory name as the Store lists it; when it is not a valid image
 // name, name (the --name flag) must give one.
-func storeImageDir(env *Env, home paths.Home, arg, name string) (dir, root string, err error) {
+func storeImageDir(reg stores.Registry, arg, name string) (dir, root string, err error) {
 	sel, ok := stores.ParseSelector(arg)
 	if !ok || sel.Name == "." || sel.Name == ".." {
 		return "", "", fmt.Errorf("%q is not STORE/IMAGE", safe(arg))
 	}
-	reg := newRegistry(home, env.Cwd)
+
 	s, err := reg.Get(sel.Store)
 	if err != nil {
 		return "", "", err
@@ -146,7 +144,26 @@ type builtResult struct {
 // is set when the previous build of the same image name came from another
 // directory; label names the new source in it, or is empty for the directory.
 func buildImage(env *Env, home paths.Home, opts build.Options, label string) (builtResult, error) {
-	opts.Store = imgstore.Store{Dir: home.ImagesDir()}
+	store, err := openStore(env)
+	if err != nil {
+		return builtResult{}, err
+	}
+	if label != "" {
+		reg, err := openRegistry(env)
+		if err != nil {
+			return builtResult{}, err
+		}
+		unlock, err := reg.Lock(context.Background())
+		if err != nil {
+			return builtResult{}, err
+		}
+		defer unlock()
+		opts.SourceDir, opts.StoreRoot, err = storeImageDir(reg, label, opts.Name)
+		if err != nil {
+			return builtResult{}, err
+		}
+	}
+	opts.Store = store
 	opts.Now = env.Now
 	opts.Resolver = newResolver(home)
 	res, err := build.Build(opts)
@@ -158,13 +175,17 @@ func buildImage(env *Env, home paths.Home, opts build.Options, label string) (bu
 	if rerr != nil {
 		return out, nil
 	}
-	if prev, ok := opts.Store.SourceDir(res.Name); ok && prev != dir {
+	if res.PreviousSource != "" && res.PreviousSource != dir {
 		if label == "" {
 			label = dir
 		}
 		out.note = fmt.Sprintf("note: image %s now comes from %s", safe(res.Name), safe(label))
 	}
-	_ = opts.Store.SetSourceDir(res.Name, dir)
+	if !res.Built && res.PreviousSource != dir {
+		if err := opts.Store.SetSourceDir(res.Name, dir, res.Digest); err != nil {
+			return builtResult{}, err
+		}
+	}
 	return out, nil
 }
 

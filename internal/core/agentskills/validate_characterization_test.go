@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/imagefile"
+
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 func memberFile(rel, body string) File {
@@ -28,7 +30,7 @@ func portableSkill(t *testing.T, name string, files ...File) Prepared {
 	for _, file := range all {
 		total += file.Size
 	}
-	hash, err := treeHash(all)
+	hash, err := imagekit.SkillTreeHash(all)
 	if err != nil {
 		t.Fatal(err)
 	}

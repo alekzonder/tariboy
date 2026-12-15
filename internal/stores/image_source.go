@@ -30,6 +30,7 @@ type ImageSource struct {
 	check          *LockCheck
 	prepared       bool
 	removeAssembly func()
+	removeStage    func()
 	release        func()
 }
 
@@ -73,48 +74,28 @@ func (s *ImageSource) Prepare(ctx context.Context, pluginsDir string, out io.Wri
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	src, err := imagefile.ParseV2(s.Path)
+	layers, err := imagefile.Layers(s.Path)
 	if err != nil {
 		return "", &ImagefileError{Err: err}
 	}
 	if out == nil {
 		out = io.Discard
 	}
-	install := func(dir string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if s.check != nil {
-			if err := s.check.Record(dir); err != nil {
-				return err
-			}
-		}
-		return RestoreLock(ctx, dir, out)
+	fmt.Fprintln(out, "restore the skills locks")
+	var check imagefile.StageCheck
+	if s.check != nil {
+		check = s.check
 	}
-	if len(src.Extends) == 0 {
-		fmt.Fprintln(out, "restore the skills locks")
-	} else {
-		fmt.Fprintln(out, "restore the Store skills lock")
-	}
-	if err := install(filepath.Dir(filepath.Dir(s.Path))); err != nil {
+	var build string
+	build, s.removeStage, err = imagefile.StageLocks(ctx, layers, s.buildRoot, filepath.Dir(pluginsDir), out, check)
+	if err != nil {
 		return "", err
 	}
-	build := s.Path
-	if len(src.Extends) == 0 {
-		if err := install(s.Path); err != nil {
-			return "", err
-		}
-	} else {
-		fmt.Fprintf(out, "assemble the extends chain: %s\n", strings.Join(src.Extends, ", "))
-		build, s.removeAssembly, err = imagefile.Assemble(s.Path, s.buildRoot, imagefile.ResolveRoots{Plugins: pluginsDir}, install)
+	if len(layers) > 1 {
+		fmt.Fprintf(out, "assemble the extends chain: %s\n", strings.Join(layers, ", "))
+		build, s.removeAssembly, err = imagefile.Assemble(build, s.buildRoot, imagefile.ResolveRoots{Plugins: pluginsDir})
 		if err != nil {
 			return "", &ImagefileError{Err: err}
-		}
-	}
-	if s.check != nil {
-		fmt.Fprintln(out, "verify the installed skills against skills-lock.json")
-		if err := s.check.Verify(); err != nil {
-			return "", err
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -130,6 +111,9 @@ func (s *ImageSource) Close() {
 	}
 	if s.removeAssembly != nil {
 		s.removeAssembly()
+	}
+	if s.removeStage != nil {
+		s.removeStage()
 	}
 	s.release()
 	s.release = nil

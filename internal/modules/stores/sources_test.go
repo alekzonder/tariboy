@@ -20,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 type sourceFixture struct {
@@ -37,15 +38,12 @@ func sourceFile(t *testing.T, path, body string) {
 	}
 }
 
-func serveSources(t *testing.T, install string) sourceFixture {
+func serveSources(t *testing.T, beforeFetch string) sourceFixture {
 	t.Helper()
 	catalog := newTestCatalog(t)
-	root, base, bin := t.TempDir(), catalog.BaseDir, t.TempDir()
-	trace := filepath.Join(base, "trace")
-	sourceFile(t, filepath.Join(bin, "npx"), "#!/bin/sh\nset -eu\necho run >> \"$TRACE\"\n"+install)
-	t.Setenv("TRACE", trace)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	sourceFile(t, filepath.Join(root, "skills-lock.json"), `{"skills":{}}`)
+	root, base := t.TempDir(), catalog.BaseDir
+	trace := filepath.Join(testutil.SkillGit(t, beforeFetch), "trace")
+	sourceFile(t, filepath.Join(root, "skills-lock.json"), testutil.GitHubSkillLock)
 	const image = "schema_version: 2\nplugins: []\nprompts: []\n"
 	sourceFile(t, filepath.Join(root, "images/base/Tariboyfile.yaml"), image)
 	demo := filepath.Join(root, "images/demo/Tariboyfile.yaml")
@@ -150,16 +148,16 @@ func (s *sourceReader) next(t *testing.T) storeproto.SourceEvent {
 	return e
 }
 
-// Sequential source tests install a controlled npx on PATH.
+// Sequential source tests put a controlled git on PATH.
 func TestHeldSourceImage(t *testing.T) {
-	f := serveSources(t, "head -c 131073 /dev/zero\nprintf partial")
+	f := serveSources(t, "")
 	checkout := filepath.Join(f.root, "images/demo")
 	s, pre := f.open(t, "auto", "demo")
 	if pre.Event != "preflight" || pre.Path == checkout || pre.SourcePath != checkout || pre.Commit != f.commit || pre.Name != "demo" {
 		t.Fatalf("automatic preflight: %+v", pre)
 	}
 	if _, err := os.Stat(f.trace); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("installer ran at open: %v", err)
+		t.Fatalf("Git fetch ran at open: %v", err)
 	}
 	f.control(t, storeproto.CheckPath, s.id, false)
 	f.control(t, storeproto.ConfirmPath, rand.Text(), false)
@@ -171,7 +169,7 @@ func TestHeldSourceImage(t *testing.T) {
 		logs.Write(ready.Data)
 		ready = s.next(t)
 	}
-	if ready.Event != "ready" || ready.Path == pre.Path || !bytes.Contains(logs.Bytes(), append(make([]byte, 131073), "partial\n"...)) {
+	if ready.Event != "ready" || ready.Path == pre.Path || !bytes.Contains(logs.Bytes(), []byte("restore skills-lock.json in ")) {
 		t.Fatalf("prepared event %+v, %d log bytes", ready, logs.Len())
 	}
 	f.control(t, storeproto.CheckPath, rand.Text(), false)
@@ -197,16 +195,19 @@ func TestHeldSourceImage(t *testing.T) {
 	for e.Event == "log" {
 		e = manual.next(t)
 	}
-	if e.Event != "ready" || e.Path != checkout {
+	if e.Event != "ready" || e.Path == checkout {
 		t.Fatalf("working copy: %+v", e)
 	}
+	if _, err := os.Stat(filepath.Join(e.Path, "../../.agents/skills/demo/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
 	if trace, err := os.ReadFile(f.trace); err != nil || string(trace) != "run\nrun\n" {
-		t.Fatalf("installer invocations: %s %v", trace, err)
+		t.Fatalf("Git fetch invocations: %s %v", trace, err)
 	}
 }
 
 func TestHeldSourceDisconnect(t *testing.T) {
-	f := serveSources(t, "printf started\nexec sleep 60")
+	f := serveSources(t, "exec sleep 60")
 	old, pre := f.open(t, "auto", "demo")
 	old.Close()
 	s, _ := f.open(t, "auto", "demo")
@@ -215,16 +216,22 @@ func TestHeldSourceDisconnect(t *testing.T) {
 		t.Fatalf("abandoned export: %v", err)
 	}
 	if _, err := os.Stat(f.trace); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("abandoned source ran installer: %v", err)
+		t.Fatalf("abandoned source ran Git fetch: %v", err)
 	}
 	f.control(t, storeproto.ConfirmPath, s.id, true)
 	var logs bytes.Buffer
-	for !bytes.Contains(logs.Bytes(), []byte("started")) {
+	for !bytes.Contains(logs.Bytes(), []byte("restore skills-lock.json in ")) {
 		e := s.next(t)
 		if e.Event != "log" {
 			t.Fatalf("expected log, got %+v", e)
 		}
 		logs.Write(e.Data)
+	}
+	if !testutil.WaitFor(5*time.Second, func() bool {
+		_, err := os.Stat(f.trace)
+		return err == nil
+	}) {
+		t.Fatal("Git fetch did not start")
 	}
 	f.control(t, storeproto.ConfirmPath, s.id, false)
 	f.control(t, storeproto.CheckPath, s.id, false)
@@ -282,6 +289,24 @@ func TestHeldSourceRequests(t *testing.T) {
 		if _, err := s.lines.ReadByte(); err != io.EOF {
 			t.Fatalf("expected EOF after error: %v", err)
 		}
+	}
+}
+
+func TestHeldSourceLogChunks(t *testing.T) {
+	t.Parallel()
+	w := httptest.NewRecorder()
+	stream := sourceStream{ctx: t.Context(), id: rand.Text(), kind: "image", w: w}
+	want := append(make([]byte, 2*storeproto.MaxLogBytes), "partial"...)
+	if n, err := stream.Write(want); err != nil || n != len(want) {
+		t.Fatalf("wrote %d, err %v", n, err)
+	}
+	reader := sourceReader{kind: stream.kind, id: stream.id, lines: bufio.NewReader(w.Body)}
+	var got []byte
+	for range 3 {
+		got = append(got, reader.next(t).Data...)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("wrong log contents (%d bytes)", len(got))
 	}
 }
 

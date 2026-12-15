@@ -127,7 +127,11 @@ func pickNew(env *Env, home paths.Home, name string, force bool) (newPick, error
 	var buf bytes.Buffer
 	pick := newPick{name: name}
 	err := withTerminal(env, func(t tui.Terminal) error {
-		all, err := readInventories(quietEnv(env, &buf), newRegistry(home, env.Cwd))
+		reg, err := openRegistry(env)
+		if err != nil {
+			return err
+		}
+		all, err := readInventories(quietEnv(env, &buf), reg)
 		if err != nil {
 			return err
 		}
@@ -241,11 +245,11 @@ func pickHarness(t tui.Terminal, names []string) (name, note string, err error) 
 
 // pickImage lists the built images, then the images of the Stores.
 func pickImage(env *Env, t tui.Terminal) (string, error) {
-	home, err := paths.Resolve(env.Getenv)
+	store, err := openStore(env)
 	if err != nil {
 		return "", err
 	}
-	built, err := imgstore.Store{Dir: home.ImagesDir()}.List()
+	built, err := store.List()
 	if err != nil {
 		return "", err
 	}

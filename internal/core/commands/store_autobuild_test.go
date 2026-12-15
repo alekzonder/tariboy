@@ -19,29 +19,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/stores"
 )
 
-// fakeNpx is a stand-in for `npx skills experimental_install`. It copies each
-// skill directory of $NPX_SKILLS_SRC that skills-lock.json names into
-// .agents/skills and, like the real installer, skips a skill whose SKILL.md
-// already exists. $NPX_EXTRA installs one more skill that no lock names.
-const fakeNpx = `#!/bin/sh
-printf '%s\n' "$PWD" >>"$NPX_LOG"
-test -f skills-lock.json || exit 0
-for src in "$NPX_SKILLS_SRC"/*/; do
-  name=$(basename "$src")
-  grep -q "\"$name\"" skills-lock.json || continue
-  test -f ".agents/skills/$name/SKILL.md" && continue
-  mkdir -p .agents/skills && cp -R "$src" ".agents/skills/$name"
-done
-if test -n "${NPX_EXTRA-}"; then
-  mkdir -p ".agents/skills/$NPX_EXTRA"
-  printf -- '---\nname: %s\ndescription: extra\n---\n' "$NPX_EXTRA" >".agents/skills/$NPX_EXTRA/SKILL.md"
-fi
-printf 'npx finished'
-exit "$NPX_EXIT"
-`
-
 // autoBuildFixture is a local Git Store with one image whose lock pins the
-// cli-text skill, plus the fake installer and its skill source.
+// cli-text skill, and its local skill source.
 type autoBuildFixture struct {
 	c      *registry.Ctx
 	store  string
@@ -85,28 +64,15 @@ func lockFor(t *testing.T, hashes map[string]string) string {
 	return `{"version":1,"skills":{` + strings.Join(parts, ",") + "}}\n"
 }
 
-func installFakeNpx(t *testing.T, skillsSrc string) {
-	t.Helper()
-	tools := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte(fakeNpx), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("NPX_SKILLS_SRC", skillsSrc)
-	t.Setenv("NPX_LOG", filepath.Join(tools, "npx.log"))
-	t.Setenv("NPX_EXTRA", "")
-	t.Setenv("NPX_EXIT", "0")
-}
-
 func newAutoBuildFixture(t *testing.T) autoBuildFixture {
 	t.Helper()
-	f := autoBuildFixture{c: localCtx(t), store: t.TempDir(), skills: t.TempDir()}
+	f := autoBuildFixture{c: localCtx(t), store: t.TempDir()}
+	f.skills = filepath.Join(f.store, "skills")
 	writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("fresh")})
 	fresh, err := stores.SkillHash(filepath.Join(f.skills, "cli-text"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	installFakeNpx(t, f.skills)
 	writeFiles(t, f.store, map[string]string{
 		".gitignore":                       ".agents/\n__pycache__/\n",
 		"skills-lock.json":                 lockFor(t, nil),
@@ -166,7 +132,6 @@ func userErrorCode(t *testing.T, err error, code, text string) {
 }
 
 func TestAutoBuildUsesOnlyCommitContent(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	writeFiles(t, f.store, map[string]string{
 		"images/reviewer/.agents/skills/cli-text/SKILL.md": skillBody("stale"),
@@ -203,11 +168,6 @@ func TestAutoBuildUsesOnlyCommitContent(t *testing.T) {
 	if out, err := archive.CombinedOutput(); err != nil {
 		t.Fatalf("git archive: %v\n%s", err, out)
 	}
-	for _, dir := range []string{clean, filepath.Join(clean, "images", "reviewer")} {
-		if err := stores.RestoreLock(context.Background(), dir, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if _, err := cmdHandler(t, "image.build")(f.c, registry.Params{"name": "reference", "path": filepath.Join(clean, "images", "reviewer")}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +179,6 @@ func TestAutoBuildUsesOnlyCommitContent(t *testing.T) {
 }
 
 func TestAutoBuildExtendsCleansUpAfterLockMismatch(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	writeFiles(t, f.store, map[string]string{
 		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../reviewer]\n",
@@ -227,14 +186,16 @@ func TestAutoBuildExtendsCleansUpAfterLockMismatch(t *testing.T) {
 	gitIn(t, f.store, "add", "images/child")
 	gitIn(t, f.store, "commit", "-q", "-m", "inherit reviewer")
 	writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("changed upstream")})
+	gitIn(t, f.store, "commit", "-qam", "change locked source")
 	_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/child", "initiator": "auto"})
 	userErrorCode(t, err, "skills_lock_mismatch", "Store team image child: skills-lock.json images/reviewer/skills-lock.json")
 	checkStoreBuildDirEmpty(t, f.c)
 }
 
 func TestImageBuildStoreRejectsInvalidTagBeforeInstall(t *testing.T) {
-	// Sequential: the fixture installs a fake npx on PATH.
 	f := newAutoBuildFixture(t)
+	writeFiles(t, f.store, map[string]string{"skills-lock.json": "invalid"})
+	gitIn(t, f.store, "commit", "-qam", "invalid lock")
 	for _, initiator := range []string{"cli", "auto"} {
 		t.Run(initiator, func(t *testing.T) {
 			_, err := cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/reviewer", "tag": "bad tag", "initiator": initiator})
@@ -242,15 +203,12 @@ func TestImageBuildStoreRejectsInvalidTagBeforeInstall(t *testing.T) {
 			if initiator == "auto" {
 				assertAutoBuildPrefix(t, err, "Store team image reviewer: ")
 			}
-			if _, err := os.Stat(os.Getenv("NPX_LOG")); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("unexpected installer call for invalid ref: %v", err)
-			}
+
 		})
 	}
 }
 
 func TestAutoBuildRefusesSkillsThatDifferFromLock(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	if _, err := f.autoBuild(t); err != nil {
 		t.Fatal(err)
@@ -265,15 +223,17 @@ func TestAutoBuildRefusesSkillsThatDifferFromLock(t *testing.T) {
 
 	t.Run("changed content", func(t *testing.T) {
 		writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("changed upstream")})
-		defer writeFiles(t, f.skills, map[string]string{"cli-text/SKILL.md": skillBody("fresh")})
+		gitIn(t, f.store, "commit", "-qam", "change locked source")
+		defer gitIn(t, f.store, "revert", "--no-edit", "HEAD")
 		_, err := f.autoBuild(t)
 		userErrorCode(t, err, "skills_lock_mismatch", "Store team image reviewer: skills-lock.json images/reviewer/skills-lock.json: skill cli-text: installed content sha256:")
 		userErrorCode(t, err, "skills_lock_mismatch", "does not match computedHash")
 	})
 	t.Run("extra skill", func(t *testing.T) {
-		t.Setenv("NPX_EXTRA", "intruder")
+		writeFiles(t, f.store, map[string]string{"images/reviewer/.agents/skills/intruder/SKILL.md": "extra"})
+		gitIn(t, f.store, "add", "-f", "images/reviewer/.agents")
+		gitIn(t, f.store, "commit", "-qm", "unexpected skill")
 		_, err := f.autoBuild(t)
-		// The fake installer adds the extra skill in the Store root and the image.
 		userErrorCode(t, err, "skills_lock_mismatch", "Store team image reviewer: skills-lock.json ")
 		userErrorCode(t, err, "skills_lock_mismatch", "skills-lock.json images/reviewer/skills-lock.json: skill intruder: is installed but not in skills-lock.json")
 	})
@@ -309,7 +269,6 @@ func TestAutoBuildRefusesStoreWithoutOwnGit(t *testing.T) {
 }
 
 func TestAutoBuildRefusesSymlinkOutsideCommit(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	// A link inside the commit is extracted like git archive | tar does.
 	if err := os.Symlink("../README.md", filepath.Join(f.store, "docs-link")); err != nil {
@@ -362,7 +321,6 @@ func digestOf(lines ...string) string {
 }
 
 func TestAutoBuildRecordsCommitAndLockDigest(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	if _, err := f.autoBuild(t); err != nil {
 		t.Fatal(err)
@@ -385,7 +343,6 @@ func TestAutoBuildRecordsCommitAndLockDigest(t *testing.T) {
 }
 
 func TestAutoBuildExtendsLockDigestAndContainment(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	f := newAutoBuildFixture(t)
 	fresh, err := stores.SkillHash(filepath.Join(f.skills, "cli-text"))
 	if err != nil {
@@ -417,7 +374,6 @@ func TestAutoBuildExtendsLockDigestAndContainment(t *testing.T) {
 }
 
 func TestImageBuildStoreInstallerLog(t *testing.T) {
-	// Sequential because the fake installer sets PATH and NPX_*.
 	for _, initiator := range []string{"cli", "auto"} {
 		t.Run(initiator, func(t *testing.T) {
 			f := newAutoBuildFixture(t)
@@ -427,18 +383,19 @@ func TestImageBuildStoreInstallerLog(t *testing.T) {
 			}
 			log := operationLogText(t, f.c, started.(OperationStarted).Operation.ID)
 			setup, _, found := strings.Cut(log, "freeze a snapshot")
-			if !found || strings.Count(setup, "\nnpx finished\n") != 2 {
+			if !found || strings.Count(setup, "restore skills-lock.json in ") != 2 {
 				t.Errorf("want one complete line per installer before freeze:\n%s", log)
 			}
 
-			t.Setenv("NPX_EXIT", "7")
+			writeFiles(t, f.store, map[string]string{"skills-lock.json": "invalid"})
+			gitIn(t, f.store, "commit", "-qam", "invalid lock")
 			started, err = callCommand(t, f.c, "image.build", registry.Params{"source": "team/reviewer", "initiator": initiator})
 			if err != nil {
 				t.Fatal(err)
 			}
 			op := finishedOperation(t, f.c, started.(OperationStarted).Operation.ID)
 			log = operationLogText(t, f.c, op.ID)
-			if op.ErrorCode != "build_failed" || !strings.Contains(log, "\nnpx finished\nfailed: build_failed: ") {
+			if op.ErrorCode != "build_failed" || !strings.Contains(log, "parse ") {
 				t.Errorf("want final installer line before failure:\n%s", log)
 			}
 		})

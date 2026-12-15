@@ -3,6 +3,8 @@ package image
 import (
 	"path/filepath"
 	"sync"
+
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 // Image publication locks. A ref lock serializes everything that publishes or
@@ -14,8 +16,8 @@ import (
 // operation while different names still proceed in parallel.
 //
 // Lock order: the store lock before a name lock. Neither lock is reentrant, so
-// a holder never takes either again. The locks are in-process: tariboyd is the
-// one process that owns the image store.
+// a holder never takes either again. Store methods acquire the in-process lock
+// before the corresponding file lock shared with standalone clients.
 var storeLock sync.RWMutex
 
 var refLocks = struct {
@@ -69,6 +71,39 @@ func WithStoreLock(fn func() error) error {
 	return fn()
 }
 
+// LockRef excludes other clients until publication or rollback has finished.
+func (s *Store) LockRef(name string) (func(), error) {
+	release := LockRef(name)
+	unlock, err := imagekit.LockImage(s.Dir, name)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func() { unlock(); release() }, nil
+}
+
+func (s *Store) WithRefLock(name string, fn func() error) error {
+	unlock, err := s.LockRef(name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+func (s *Store) WithStoreLock(fn func() error) error {
+	defer LockStore()()
+	if s == nil {
+		return fn()
+	}
+	unlock, err := imagekit.LockImages(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
 var migrated = struct {
 	mu   sync.Mutex
 	dirs map[string]bool
@@ -87,8 +122,7 @@ func (s *Store) MigrateOnce() error {
 	if done {
 		return nil
 	}
-	defer LockStore()()
-	if err := s.Migrate(); err != nil {
+	if err := s.WithStoreLock(s.Migrate); err != nil {
 		return err
 	}
 	migrated.mu.Lock()

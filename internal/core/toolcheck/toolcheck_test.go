@@ -28,7 +28,7 @@ func missingNames(r Result) []string {
 }
 
 func TestCheckReadyWhenEveryToolIsOnPath(t *testing.T) {
-	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "tscripts", "codex")
+	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "tscripts", "codex")
 	r := Check(nil)
 	if r.State != "ready" || len(r.MissingTools) != 0 || r.Message != "" {
 		t.Fatalf("Check() = %+v, want ready", r)
@@ -43,7 +43,7 @@ func TestCheckReportsEachMissingTool(t *testing.T) {
 	}
 	// tscripts is required only while a module links it (see
 	// TestModuleProgramRequiredOnlyWhileActive).
-	if got, want := missingNames(r), []string{"tmux", "npx", "tmail"}; !reflect.DeepEqual(got, want) {
+	if got, want := missingNames(r), []string{"tmux", "tmail"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("missing = %v, want %v", got, want)
 	}
 	for _, tool := range r.MissingTools {
@@ -51,13 +51,13 @@ func TestCheckReportsEachMissingTool(t *testing.T) {
 			t.Fatalf("tool %+v lacks purpose or install hint", tool)
 		}
 	}
-	if !strings.Contains(r.Message, "tmux, npx") {
+	if !strings.Contains(r.Message, "tmux, tmail") {
 		t.Fatalf("message = %q, want both names", r.Message)
 	}
 }
 
 func TestCheckRequiresAtLeastOneHarness(t *testing.T) {
-	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "tscripts")
+	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "tscripts")
 	r := Check(nil)
 	if r.State != "error" || len(r.MissingTools) != 1 || !strings.Contains(r.MissingTools[0].Name, "claude") {
 		t.Fatalf("Check() = %+v, want one missing harness entry", r)
@@ -89,9 +89,9 @@ func TestMissingNamesARequiredToolOnlyWhenAbsent(t *testing.T) {
 	if _, missing := Missing("git"); missing {
 		t.Fatal("git is on PATH but reported missing")
 	}
-	tool, missing := Missing("npx")
-	if !missing || tool.Install != "install Node.js (npm ships npx)" {
-		t.Fatalf("Missing(npx) = %+v, %v", tool, missing)
+	tool, missing := Missing("tmux")
+	if !missing || tool.Install != "install tmux with the system package manager" {
+		t.Fatalf("Missing(tmux) = %+v, %v", tool, missing)
 	}
 	if _, missing := Missing("unknown-tool"); missing {
 		t.Fatal("a tool outside the list is never reported")
@@ -100,7 +100,7 @@ func TestMissingNamesARequiredToolOnlyWhenAbsent(t *testing.T) {
 
 // A module program is required only while a serving module links it.
 func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
-	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
+	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "codex")
 	active := false
 	linked := func(name string) bool { return active && name == "tscripts" }
 	if r := Check(linked); r.State != "ready" {
@@ -117,7 +117,7 @@ func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
 
 // Without a check no module program is active.
 func TestModuleProgramWithoutActiveCheck(t *testing.T) {
-	fakePath(t, "tmux", "bash", "python3", "git", "npx", "tariboy", "ttasks", "tmail", "codex")
+	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "codex")
 	if r := Check(nil); r.State != "ready" {
 		t.Fatalf("Check() = %+v, want ready", r)
 	}

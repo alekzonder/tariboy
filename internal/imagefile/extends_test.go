@@ -2,6 +2,7 @@ package imagefile
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -87,7 +88,7 @@ prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./copy.md}]
 		"child/copy.md":              "shared",
 		"child/skills/demo/SKILL.md": skillMD("demo", "child version"),
 	})
-	dir, cleanup, err := Assemble(filepath.Join(root, "child"), t.TempDir(), ResolveRoots{}, nil)
+	dir, cleanup, err := Assemble(filepath.Join(root, "child"), t.TempDir(), ResolveRoots{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestAssembleReportsInheritedFileBlockingDirectory(t *testing.T) {
 		"child/Tariboyfile.yaml":  "schema_version: 2\nextends: [../parent]\n",
 		"child/assets/docs/a.md":  "child",
 	})
-	_, _, err := Assemble(filepath.Join(root, "child"), staging, ResolveRoots{}, nil)
+	_, _, err := Assemble(filepath.Join(root, "child"), staging, ResolveRoots{})
 	var private *StagingError
 	if err == nil || errors.As(err, &private) || !strings.Contains(err.Error(), "assets/docs") || strings.Contains(err.Error(), staging) {
 		t.Fatalf("want source conflict at assets/docs without staging paths, got %v", err)
@@ -148,30 +149,28 @@ func TestAssembleReportsInheritedFileBlockingDirectory(t *testing.T) {
 func TestAssembleInstallsEachLayerLockInTheBuildDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"parent/Tariboyfile.yaml": "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: []\n",
-		"parent/skills-lock.json": "parent",
-		"child/Tariboyfile.yaml":  "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: [{dir: ./.agents/skills/demo}, {dir: ../outside}]\nprompts: []\n",
-		"child/skills-lock.json":  "child",
-		"outside/SKILL.md":        skillMD("outside", "outside"),
+		"parent/Tariboyfile.yaml":     "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: []\n",
+		"parent/skills-lock.json":     `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`,
+		"parent/skills/demo/SKILL.md": skillMD("demo", "parent"),
+		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: [{dir: ./.agents/skills/demo}, {dir: ../outside}]\nprompts: []\n",
+		"child/skills-lock.json":      `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`,
+		"child/skills/demo/SKILL.md":  skillMD("demo", "child"),
+		"outside/SKILL.md":            skillMD("outside", "outside"),
 	})
-	var installed []string
-	install := func(dir string) error {
-		lock, err := os.ReadFile(filepath.Join(dir, "skills-lock.json"))
-		if err != nil {
-			return err
-		}
-		installed = append(installed, string(lock))
-		writeTree(t, dir, map[string]string{".agents/skills/demo/SKILL.md": skillMD("demo", string(lock))})
-		return nil
+	layers, err := Layers(filepath.Join(root, "child"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	dir, cleanup, err := Assemble(filepath.Join(root, "child"), t.TempDir(), ResolveRoots{}, install)
+	staged, remove, err := StageLocks(t.Context(), layers, t.TempDir(), t.TempDir(), io.Discard, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remove()
+	dir, cleanup, err := Assemble(staged, t.TempDir(), ResolveRoots{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	if want := []string{"parent", "child"}; !reflect.DeepEqual(installed, want) {
-		t.Fatalf("installed = %v, want %v", installed, want)
-	}
 	if _, err := os.Stat(filepath.Join(dir, "skills-lock.json")); !os.IsNotExist(err) {
 		t.Fatalf("lock survived assembly: %v", err)
 	}
@@ -179,7 +178,7 @@ func TestAssembleInstallsEachLayerLockInTheBuildDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []SkillEntry{{Dir: "./.agents/skills/demo"}, {Dir: filepath.Join(root, "outside")}}
+	want := []SkillEntry{{Dir: "./.agents/skills/demo"}, {Dir: filepath.Join(filepath.Dir(staged), "outside")}}
 	if !reflect.DeepEqual(got.Skills, want) {
 		t.Fatalf("skills = %#v, want %#v", got.Skills, want)
 	}
@@ -197,7 +196,7 @@ func TestAssembleDoesNotInheritRole(t *testing.T) {
 		"own/Tariboyfile.yaml":    "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n",
 		"own/ROLE.md":             "child role",
 	})
-	dir, cleanup, err := Assemble(filepath.Join(root, "bare"), t.TempDir(), ResolveRoots{}, nil)
+	dir, cleanup, err := Assemble(filepath.Join(root, "bare"), t.TempDir(), ResolveRoots{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +204,7 @@ func TestAssembleDoesNotInheritRole(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, "ROLE.md")); !os.IsNotExist(err) {
 		t.Fatalf("parent ROLE.md was inherited: %v", err)
 	}
-	dir, cleanup2, err := Assemble(filepath.Join(root, "own"), t.TempDir(), ResolveRoots{}, nil)
+	dir, cleanup2, err := Assemble(filepath.Join(root, "own"), t.TempDir(), ResolveRoots{})
 	if err != nil {
 		t.Fatal(err)
 	}

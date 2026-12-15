@@ -43,7 +43,14 @@ func openRegistry(env *Env) (stores.Registry, error) {
 	if err != nil {
 		return stores.Registry{}, err
 	}
-	return newRegistry(home, env.Cwd), nil
+	if env.Getenv("TBOX_HOME") != "" {
+		return newRegistry(home, env.Cwd), nil
+	}
+	r := newRegistry(home.StoreWorkdir(), env.Cwd)
+	if env.Getenv("TARIBOY_BASE_DIR") == "" {
+		err = r.ImportLegacy(env.Getenv("HOME"))
+	}
+	return r, err
 }
 
 // readInventories reads every registered Store. A Store whose inventory

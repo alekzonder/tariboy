@@ -66,7 +66,7 @@ func (p *pin) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
 
 const (
 	selector = "team/demo"
-	lock     = `{"skills":{}}`
+	lock     = testutil.GitHubSkillLock
 )
 
 type exchange struct {
@@ -87,18 +87,15 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-// These tests run sequentially because the local installer uses PATH and
+// These tests run sequentially because the Git fixture uses PATH and
 // the production catalog lock is process-wide.
-func newExchange(t *testing.T, installer string) *exchange {
+func newExchange(t *testing.T, beforeFetch string) *exchange {
 	t.Helper()
-	base, runtime, root, bin := t.TempDir(), testutil.ShortDir(t), t.TempDir(), t.TempDir()
+	base, runtime, root := t.TempDir(), testutil.ShortDir(t), t.TempDir()
 	t.Setenv("TARIBOY_BASE_DIR", base)
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	trace := filepath.Join(base, "installs")
-	t.Setenv("TRACE", trace)
-	write(t, filepath.Join(bin, "npx"), "#!/bin/sh\nset -eu\necho run >> \"$TRACE\"\n"+installer)
+	trace := filepath.Join(testutil.SkillGit(t, beforeFetch), "trace")
 	write(t, filepath.Join(root, "skills-lock.json"), lock)
 	write(t, filepath.Join(root, "workflows/demo/Workflowfile.yaml"), "version: 1\n")
 	const image = "schema_version: 2\nplugins: []\nprompts: []\n"
@@ -189,7 +186,7 @@ func missing(t *testing.T, path string) {
 }
 
 func TestStoreSourceExchange(t *testing.T) {
-	f := newExchange(t, "printf 'installer tail'")
+	f := newExchange(t, "")
 	f.serve(t, nil)
 	manual, err := f.client.OpenImage(f.ctx, selector)
 	if err != nil {
@@ -202,9 +199,13 @@ func TestStoreSourceExchange(t *testing.T) {
 	}
 	missing(t, f.trace)
 	path, err := manual.Prepare(f.ctx, nil)
-	if err != nil || path != checkout {
+	if err != nil || path == checkout {
 		t.Fatalf("manual prepare %q, %v", path, err)
 	}
+	if _, err := os.Stat(filepath.Join(path, "../../.agents/skills/demo/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, filepath.Join(f.root, ".agents"))
 	if err := manual.Check(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -215,6 +216,7 @@ func TestStoreSourceExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer auto.Close()
+	missing(t, path)
 	record := fmt.Sprintf("skills-lock.json\x00%x\n", sha256.Sum256([]byte(lock)))
 	wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(record)))
 	if auto.Name != "demo" || auto.Path == checkout || auto.SourcePath != checkout || auto.Commit != f.commit || auto.LockDigest != wantDigest {
@@ -222,7 +224,7 @@ func TestStoreSourceExchange(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	assembly, err := auto.Prepare(f.ctx, &logs)
-	if err != nil || !bytes.Contains(logs.Bytes(), []byte("installer tail\n")) {
+	if err != nil || !bytes.Contains(logs.Bytes(), []byte("restore skills-lock.json in ")) {
 		t.Fatalf("prepare %q: logs %q, %v", assembly, logs.String(), err)
 	}
 	if err := auto.Check(f.ctx); err != nil {
@@ -253,12 +255,19 @@ func wait(t *testing.T, ch <-chan struct{}) {
 
 type progress struct {
 	bytes.Buffer
+	trace     string
 	interrupt func()
 }
 
 func (p *progress) Write(data []byte) (int, error) {
 	n, err := p.Buffer.Write(data)
-	if p.interrupt != nil && bytes.Contains(p.Bytes(), []byte("installer blocked")) {
+	if p.interrupt != nil && bytes.Contains(p.Bytes(), []byte("restore skills-lock.json in ")) {
+		if !testutil.WaitFor(5*time.Second, func() bool {
+			_, err := os.Stat(p.trace)
+			return err == nil
+		}) {
+			return n, errors.New("Git fetch did not start")
+		}
 		p.interrupt()
 		p.interrupt = nil
 	}
@@ -268,11 +277,11 @@ func (p *progress) Write(data []byte) (int, error) {
 func TestStoreSourceSetupInterrupted(t *testing.T) {
 	for _, reason := range []string{"failure", "lost confirm", "cancel", "disconnect"} {
 		t.Run(reason, func(t *testing.T) {
-			installer := "printf 'installer blocked'\nread -r line < \"$GATE\""
+			beforeFetch := "read -r line < \"$GATE\""
 			if reason == "failure" {
-				installer = "printf 'failed without newline'\nexit 1"
+				beforeFetch = "exit 1"
 			}
-			f := newExchange(t, installer)
+			f := newExchange(t, beforeFetch)
 			gate := filepath.Join(f.catalog.BaseDir, "gate")
 			if err := syscall.Mkfifo(gate, 0600); err != nil {
 				t.Fatal(err)
@@ -298,7 +307,7 @@ func TestStoreSourceSetupInterrupted(t *testing.T) {
 			defer s.Close()
 			ctx, cancel := context.WithCancel(f.ctx)
 			defer cancel()
-			out := &progress{}
+			out := &progress{trace: f.trace}
 			switch reason {
 			case "cancel":
 				out.interrupt = cancel
@@ -309,7 +318,7 @@ func TestStoreSourceSetupInterrupted(t *testing.T) {
 				t.Fatalf("prepare %q: logs %q, %v", path, out.String(), err)
 			} else if reason == "failure" {
 				se, ok := errors.AsType[*modproto.ServiceError](err)
-				if !ok || se.Status != 500 || se.Code != "internal" || !bytes.Contains(out.Bytes(), []byte("failed without newline\n")) {
+				if !ok || se.Status != 500 || se.Code != "internal" || !bytes.Contains(out.Bytes(), []byte("restore skills-lock.json in ")) {
 					t.Fatalf("setup error %v, logs %q", err, out.String())
 				}
 			}

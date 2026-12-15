@@ -109,6 +109,10 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 		return err
 	}
 	catalog := stores.New(db, env.Workdir, core)
+	if err := catalog.Sync(ctx); err != nil {
+		db.Close()
+		return err
+	}
 	s := &state{
 		ctx: ctx, core: core, setupGate: make(chan struct{}, 1),
 		archive:      newArchiveHandler(env.Workdir, core),
@@ -198,6 +202,9 @@ func (m *Module) snapshot(ctx context.Context, body json.RawMessage) (any, error
 		return nil, unavailable
 	}
 	defer done()
+	if err := s.catalog.Sync(ctx); err != nil {
+		return nil, err
+	}
 	return modkit.SnapshotDB(ctx, s.catalog.DB, dir, catalogdb.DatabaseName)
 }
 

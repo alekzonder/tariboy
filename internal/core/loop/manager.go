@@ -879,7 +879,7 @@ func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIterati
 // race another Run or an assignment that reads the same agent.
 func (m *Manager) Run(spec registry.RunSpec) (string, error) {
 	var name string
-	err := image.WithStoreLock(func() error {
+	err := m.cfg.ImgStore.WithStoreLock(func() error {
 		var err error
 		name, err = m.run(spec)
 		return err
@@ -1572,7 +1572,7 @@ func (m *Manager) Reprovision(name, imageRef string) error {
 	// The store lock, not a name lock: the swap replaces the agent's image
 	// tree, which pending activation of the same agent also writes, and it
 	// can move the agent between image names.
-	return image.WithStoreLock(func() error { return m.reprovision(name, imageRef) })
+	return m.cfg.ImgStore.WithStoreLock(func() error { return m.reprovision(name, imageRef) })
 }
 
 func (m *Manager) reprovision(name, imageRef string) error {
@@ -1939,7 +1939,11 @@ func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBu
 	if err := m.cfg.ImgStore.MigrateOnce(); err != nil {
 		return zero, err
 	}
-	defer image.LockRef(req.Name)()
+	unlock, err := m.cfg.ImgStore.LockRef(req.Name)
+	if err != nil {
+		return zero, err
+	}
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
@@ -1995,7 +1999,7 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	layout := paths.Paths{Base: baseDir}
 	pluginsDir := layout.PluginsDir()
 	if len(parsed.Extends) > 0 {
-		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
+		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir})
 		if err != nil {
 			if _, ok := errors.AsType[*imagefile.StagingError](err); ok {
 				return modproto.AgentImageBuildResult{}, err

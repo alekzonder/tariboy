@@ -13,6 +13,13 @@ runtime or compose configuration. They are not schema-v2 image fields.
 
 ## Browse built images
 
+On one host, `tariboyd` and `tbox` share `~/.tariboy/images` by default.
+An image built by either is immediately visible to the other under the same
+name, version, tags and content digest. Use `TARIBOY_BASE_DIR` for a different
+shared root, or set `TBOX_HOME` for a separate standalone installation.
+The [storage layout](/binaries/tbox) describes migration,
+locking and cleanup.
+
 In Desktop, open **Library → Images** (`/library/images`). The list has one row
 per image name on the selected host. **Version** and **Built** describe the
 newest tag. **Source** names the Store that built it, when the provenance says
@@ -124,7 +131,7 @@ busy Store catalog.
   and `tariboy operation log ID [-f]` read the operations of the daemon.
 
 The log names each build step: the parse of `Tariboyfile.yaml`, the `extends`
-chain, the skills lock restore with the full `npx` output, the source
+chain, skill restoration and hash warnings, the source
 snapshot, the wait for the image name lock, the layer build, the tags and the
 provenance record. A failed build ends with its error code and message. A
 daemon stop interrupts a running build: its operation gets the status
@@ -353,7 +360,7 @@ The Stores module prepares each automatic build in six steps.
 4. Installs skills from the Store root and image or layer locks in the
    order described below.
 5. Compares each installation directory's `.agents/skills/` with the locks
-   installed there, a later lock replacing an earlier entry of the same skill.
+   in that directory before merging the layers.
    Each locked skill must be installed, the hash of its files must equal the
    lock's `computedHash`, and no other skill may be there. The hash is the one
    the skills installer writes: sha256 over each file's relative path followed
@@ -456,19 +463,19 @@ Store page's **Build** always publishes the defaults; to publish another name or
 tag, use `tariboy image build <store>/<image> --name NAME --tag TAG`. An
 explicit tag publishes only that ref; other refs remain unchanged.
 
-Before the core freezes sources, Stores runs `npx skills experimental_install` in
-the Store root when `skills-lock.json` exists there, then in the image directory
-when it has a separate lock. An image with `extends` instead installs each
-layer's lock in its temporary assembly directory, in layer order, after the
-Store root (see [Inherit from other images](#inherit-from-other-images-with-extends)).
-The installer rewrites `skills-lock.json`, so the
-module restores each lock file's original content after it runs, including on
-failure; a build leaves the Store checkout's tracked lock files unchanged and
-does not block a later Refresh. An installation failure stops the build before
-publication. Git must be installed on the daemon host; lock restoration also
-requires Node.js/npm and access to the skill sources. Without `npx` on the
-daemon `PATH` the build stops with `building this image requires npx because it
-has skills-lock.json; install Node.js (npm ships npx) on the daemon host`. Private repositories use
+Before the core freezes sources, the Go engine shared with `tbox` reads
+`skills-lock.json` at the Store root and in the image or its `extends` layers.
+It resolves local sources relative to their lock directory and fetches GitHub
+sources with Git into the shared cache. It reads existing commit pins from
+`tbox-lock.json` or the managed Store lock cache. It restores skills as regular files
+in a private build directory. It leaves the checkout and lock files unchanged.
+Exact skill aliases left by older installers are omitted from this copy.
+Other symlinks in image sources still fail the build.
+
+Directory builds also restore locks. A directory under `images/` can use its
+Store's root lock and local skills. A failed restore stops publication.
+The host needs Git for remote sources. Node.js and npm are unnecessary.
+Private repositories use
 the server account's configured SSH or Git credential helpers. Configure access
 on that server before adding the Store; do not put credentials in its URL.
 
@@ -659,12 +666,8 @@ Directory builds use `<base-dir>/image-build/`.
 
 1. Each layer's directory is copied over the previous one. A file with the
    same path is replaced; other files remain.
-2. If the copied layer contains `skills-lock.json`, a Store build runs
-   `npx skills experimental_install` in the assembly directory and then removes
-   the lock. The installer skips a skill whose `SKILL.md` is already in
-   `.agents/skills/`, so a skill of the same name installed by an earlier
-   layer stays. An automatic build then refuses the image with
-   `skills_lock_mismatch` when the later lock pins other content.
+2. Each layer restores its own `skills-lock.json` before assembly. A child's
+   skill replaces the parent's copy. The assembly omits the lock files.
 3. Each layer's `./` prompt files are copied to
    `./.tariboy-extends/<layer>/<path>`, so equal prompt paths from different
    images stay separate files. The reserved `.tariboy-extends` directory must

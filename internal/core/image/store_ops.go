@@ -37,16 +37,22 @@ func (s *Store) List() ([]Manifest, error) {
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		tags, err := s.refs().Tags(name)
+		err := s.WithRefLock(name, func() error {
+			tags, err := s.refs().Tags(name)
+			if err != nil {
+				return err
+			}
+			for _, tag := range tags {
+				m, err := s.Inspect(Ref{Name: name, Tag: tag})
+				if err != nil {
+					return err
+				}
+				out = append(out, m)
+			}
+			return nil
+		})
 		if err != nil {
 			return nil, err
-		}
-		for _, tag := range tags {
-			m, err := s.Inspect(Ref{Name: name, Tag: tag})
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, m)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -272,7 +272,7 @@ func validateTemplate(template Template) error {
 	if len(template.Entries) > maxPromptTemplateEntries {
 		return fmt.Errorf("prompt template has %d entries, maximum is %d", len(template.Entries), maxPromptTemplateEntries)
 	}
-	want, err := templateHash(template.Entries)
+	want, err := TemplateHash(template.Entries)
 	if err != nil {
 		return err
 	}

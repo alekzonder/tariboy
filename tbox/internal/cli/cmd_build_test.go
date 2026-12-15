@@ -181,3 +181,22 @@ func TestBuildPrintsWarnings(t *testing.T) {
 		t.Fatalf("code %d out %q errs %q", code, out, errs)
 	}
 }
+
+func TestDefaultStoreProtectsVersionBeforeDaemonStart(t *testing.T) {
+	t.Parallel()
+	home, src := t.TempDir(), demoSource(t)
+	var out bytes.Buffer
+	env := Env{Getenv: func(k string) string {
+		if k == "HOME" {
+			return home
+		}
+		return ""
+	}, Stdout: &out, Stderr: &out}
+	if code := runBuild(&env, []string{"--path", src}); code != 0 {
+		t.Fatal(out.String())
+	}
+	writeFile(t, filepath.Join(src, "p.md"), "changed")
+	if code := runBuild(&env, []string{"--path", src}); code == 0 || !strings.Contains(out.String(), "image_version") {
+		t.Fatalf("code %d: %s", code, out.String())
+	}
+}

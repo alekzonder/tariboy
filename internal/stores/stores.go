@@ -26,6 +26,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 var (
@@ -81,6 +82,7 @@ type Catalog struct {
 	DB      *sql.DB
 	BaseDir string
 	latest  LatestReader
+	entries []registration // protected by catalogMu
 	// Now overrides the automatic-build clock in tests.
 	Now func() time.Time
 }
@@ -89,32 +91,6 @@ type Catalog struct {
 var catalogMu = make(catalogLock, 1)
 
 type catalogLock chan struct{}
-
-func (m catalogLock) Unlock() { <-m }
-
-// LockContext limits only the wait for the lock. A zero wait has no timeout.
-// Once acquired, the caller must unlock even if ctx is canceled.
-func (m catalogLock) LockContext(ctx context.Context, wait time.Duration) error {
-	var timeout <-chan time.Time
-	if wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		timeout = timer.C
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timeout:
-		return ErrCatalogBusy
-	case m <- struct{}{}:
-	}
-	// Cancellation and acquisition may have been ready at the same time.
-	if err := ctx.Err(); err != nil {
-		m.Unlock()
-		return err
-	}
-	return nil
-}
 
 const commandTimeout = 2 * time.Minute
 
@@ -130,10 +106,11 @@ func New(db *sql.DB, baseDir string, reader LatestReader) *Catalog {
 // Add registers a Store. A non-empty ref checks a Git Store's managed clone out
 // at that branch, tag or commit; a local Store takes no ref.
 func (c *Catalog) Add(ctx context.Context, name, source, ref string) (Store, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return Store{}, err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	if err := validName(name); err != nil {
 		return Store{}, err
 	}
@@ -162,10 +139,13 @@ func (c *Catalog) Add(ctx context.Context, name, source, ref string) (Store, err
 			return Store{}, err
 		}
 	}
-	if c.DB == nil {
-		return Store{}, errDatabaseUnavailable
+	store := withCommit(ctx, c.store(name, normalized, ref))
+	entry := registration{Name: name, Source: normalized, Ref: ref, Kind: imagekit.StoreDir}
+	if kind == sourceGit {
+		entry.Kind = imagekit.StoreGit
+		entry.Commit = store.Commit
 	}
-	if _, err := c.DB.ExecContext(ctx, `INSERT INTO image_stores(name,source,ref) VALUES(?,?,?)`, name, normalized, ref); err != nil {
+	if err := c.syncRegistry(ctx, append(c.entries, entry), true); err != nil {
 		if kind == sourceGit {
 			if rmErr := c.removeManaged(name); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
 				err = errors.Join(err, fmt.Errorf("remove managed clone of store %s: %w", name, rmErr))
@@ -173,64 +153,56 @@ func (c *Catalog) Add(ctx context.Context, name, source, ref string) (Store, err
 		}
 		return Store{}, err
 	}
-	return withCommit(ctx, c.store(name, normalized, ref)), nil
+	return store, nil
 }
 
 func (c *Catalog) List(ctx context.Context) ([]Store, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
-		return nil, err
-	}
-	defer catalogMu.Unlock()
-	if c.DB == nil {
-		return nil, errDatabaseUnavailable
-	}
-	rows, err := c.DB.QueryContext(ctx, `SELECT name,source,ref FROM image_stores ORDER BY name`)
+	release, err := c.lock(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	result := []Store{}
-	for rows.Next() {
-		var name, source, ref string
-		if err := rows.Scan(&name, &source, &ref); err != nil {
-			return nil, err
-		}
-		result = append(result, c.store(name, source, ref))
+	defer release()
+	result := make([]Store, len(c.entries))
+	for i, r := range c.entries {
+		result[i] = withCommit(ctx, c.store(r.Name, r.Source, r.Ref))
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for i := range result {
-		result[i] = withCommit(ctx, result[i])
-	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
 	return result, nil
 }
 
 func (c *Catalog) Detail(ctx context.Context, name string) (Detail, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return Detail{}, err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	return c.detail(ctx, name)
 }
 
 func (c *Catalog) Refresh(ctx context.Context, name string) (Detail, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
-		return Detail{}, err
-	}
-	defer catalogMu.Unlock()
-	store, err := c.get(name)
+	release, err := c.lock(ctx, 0)
 	if err != nil {
 		return Detail{}, err
 	}
-	kind, _, err := classifySource(store.Source)
+	defer release()
+	entry, err := c.lookup(name)
 	if err != nil {
 		return Detail{}, err
+	}
+	store := c.store(entry.Name, entry.Source, entry.Ref)
+	if entry.Kind == imagekit.StoreURL {
+		if err := imagekit.StoreRegistry(c.BaseDir).RefreshArchive(ctx, entry); err != nil {
+			return Detail{}, fmt.Errorf("%w: %s: %w", ErrRefresh, name, err)
+		}
+		return c.detail(ctx, name)
 	}
 	// A managed clone is daemon-owned: discard local edits so it always
 	// matches the remote ref. A local Store is user work and only fast-forwards.
-	if kind == sourceGit {
+	if entry.Kind == imagekit.StoreGit {
 		if err := fetchAndCheckout(ctx, store.Path, name, store.Ref); err != nil {
+			return Detail{}, err
+		}
+		if err := c.updateCheckout(ctx, store); err != nil {
 			return Detail{}, err
 		}
 	} else if git, err := isGitCheckout(ctx, store.Path); err != nil {
@@ -247,26 +219,31 @@ func (c *Catalog) Refresh(ctx context.Context, name string) (Detail, error) {
 // branch) and stores ref for later refreshes. A failure before the checkout
 // leaves the tree and the stored ref unchanged.
 func (c *Catalog) SetRef(ctx context.Context, name, ref string) (Detail, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
-		return Detail{}, err
-	}
-	defer catalogMu.Unlock()
-	if err := validRef(ref); err != nil {
-		return Detail{}, err
-	}
-	store, err := c.get(name)
+	release, err := c.lock(ctx, 0)
 	if err != nil {
 		return Detail{}, err
 	}
-	if kind, _, err := classifySource(store.Source); err != nil {
+	defer release()
+	if err := validRef(ref); err != nil {
 		return Detail{}, err
-	} else if kind != sourceGit {
-		return Detail{}, fmt.Errorf("%w: Store %s is local; only a Git Store takes a ref", ErrInvalid, name)
 	}
+	entry, err := c.lookup(name)
+	if err != nil {
+		return Detail{}, err
+	}
+	if entry.Kind != imagekit.StoreGit {
+		kind := "local"
+		if entry.Kind == imagekit.StoreURL {
+			kind = "an archive"
+		}
+		return Detail{}, fmt.Errorf("%w: Store %s is %s; only a Git Store takes a ref", ErrInvalid, name, kind)
+	}
+	store := c.store(entry.Name, entry.Source, entry.Ref)
 	if err := fetchAndCheckout(ctx, store.Path, name, ref); err != nil {
 		return Detail{}, err
 	}
-	if _, err := c.DB.ExecContext(ctx, `UPDATE image_stores SET ref=? WHERE name=?`, ref, name); err != nil {
+	store.Ref = ref
+	if err := c.updateCheckout(ctx, store); err != nil {
 		return Detail{}, err
 	}
 	return c.detail(ctx, name)
@@ -345,10 +322,11 @@ func withCommit(ctx context.Context, s Store) Store {
 
 // Remove returns the deleted registration without probing the checkout for a commit.
 func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return Store{}, err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	store, err := c.getContext(ctx, name)
 	if err != nil {
 		return Store{}, err
@@ -369,16 +347,9 @@ func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
 			return Store{}, fmt.Errorf("remove managed Store clone: %w", err)
 		}
 	}
-	result, err := c.DB.ExecContext(ctx, `DELETE FROM image_stores WHERE name=?`, name)
-	if err != nil {
+	list := slices.DeleteFunc(slices.Clone(c.entries), func(r registration) bool { return r.Name == name })
+	if err := c.syncRegistry(ctx, list, true); err != nil {
 		return Store{}, err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return Store{}, err
-	}
-	if n != 1 {
-		return Store{}, fmt.Errorf("remove Store %q: deleted %d registrations, want 1", name, n)
 	}
 	return store, nil
 }
@@ -387,10 +358,11 @@ func (c *Catalog) Remove(ctx context.Context, name string) (Store, error) {
 // through lock restoration and image source freezing prevents Refresh from
 // changing the selected tree.
 func (c *Catalog) PrepareBuild(ctx context.Context, selector string) (PreparedBuild, func(), error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return PreparedBuild{}, nil, err
 	}
-	release := catalogMu.Unlock
+
 	fail := func(cause error) (PreparedBuild, func(), error) {
 		release()
 		return PreparedBuild{}, nil, cause
@@ -419,64 +391,6 @@ func (c *Catalog) PrepareBuild(ctx context.Context, selector string) (PreparedBu
 		return fail(err)
 	}
 	return PreparedBuild{Name: parts[1], Path: imageDir}, release, nil
-}
-
-// installerOutput tracks the end of one installer invocation so a partial
-// last line cannot run into the next progress message.
-type installerOutput struct {
-	io.Writer
-	partial bool
-}
-
-func (o *installerOutput) Write(p []byte) (int, error) {
-	n, err := o.Writer.Write(p)
-	if n > 0 {
-		o.partial = p[n-1] != '\n'
-	}
-	return n, err
-}
-
-// RestoreLock runs the skills installer in dir when it holds skills-lock.json
-// and leaves the lock file as it was. A non-nil out receives the installer's
-// output.
-func RestoreLock(ctx context.Context, dir string, out io.Writer) error {
-	lock := filepath.Join(dir, "skills-lock.json")
-	if _, err := os.Lstat(lock); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if err := regularFile(lock); err != nil {
-		return err
-	}
-	if _, err := exec.LookPath("npx"); err != nil {
-		return errors.New("building this image requires npx because it has skills-lock.json; install Node.js (npm ships npx) on the daemon host")
-	}
-	original, err := os.ReadFile(lock)
-	if err != nil {
-		return err
-	}
-	output := &installerOutput{Writer: out}
-	if out != nil {
-		fmt.Fprintf(out, "npx skills experimental_install in %s\n", dir)
-		out = output
-	}
-	installErr := runTo(ctx, dir, out, "npx", "skills", "experimental_install")
-	if output.partial {
-		fmt.Fprintln(out)
-	}
-	// The installer rewrites the tracked lock; restoring it keeps the
-	// Store checkout clean so a later Refresh can fast-forward.
-	if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.Join(installErr, fmt.Errorf("restore Store skills lock: %w", err))
-	}
-	if err := os.WriteFile(lock, original, 0o644); err != nil {
-		return errors.Join(installErr, fmt.Errorf("restore Store skills lock: %w", err))
-	}
-	if installErr != nil {
-		return fmt.Errorf("install Store skills lock: %w", installErr)
-	}
-	return nil
 }
 
 func (c *Catalog) detail(ctx context.Context, name string) (Detail, error) {
@@ -543,21 +457,26 @@ func (c *Catalog) get(name string) (Store, error) {
 }
 
 func (c *Catalog) getContext(ctx context.Context, name string) (Store, error) {
-	if err := validName(name); err != nil {
+	if err := ctx.Err(); err != nil {
 		return Store{}, err
 	}
-	if c.DB == nil {
-		return Store{}, errDatabaseUnavailable
-	}
-	var source, ref string
-	err := c.DB.QueryRowContext(ctx, `SELECT source,ref FROM image_stores WHERE name=?`, name).Scan(&source, &ref)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Store{}, fmt.Errorf("%w: %s", ErrNotFound, name)
-	}
+	entry, err := c.lookup(name)
 	if err != nil {
 		return Store{}, err
 	}
-	return c.store(name, source, ref), nil
+	return c.store(entry.Name, entry.Source, entry.Ref), nil
+}
+
+func (c *Catalog) lookup(name string) (registration, error) {
+	if err := validName(name); err != nil {
+		return registration{}, err
+	}
+	for _, r := range c.entries {
+		if r.Name == name {
+			return r, nil
+		}
+	}
+	return registration{}, fmt.Errorf("%w: %s", ErrNotFound, name)
 }
 
 func (c *Catalog) store(name, source, ref string) Store {

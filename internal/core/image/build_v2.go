@@ -1,11 +1,8 @@
 package image
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/rolefile"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 var archiveBaseCleaner = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -252,39 +250,22 @@ func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, l
 	if err := checkRef(ref); err != nil {
 		return "", nil, err
 	}
-	templateJSON, err := json.MarshalIndent(template, "", "  ")
-	if err != nil {
-		return "", nil, err
+	m := imagekit.Manifest{
+		SchemaVersion: man.SchemaVersion, ImageVersion: man.ImageVersion, Name: man.Name,
+		BuiltAt: man.BuiltAt, Role: (*imagekit.Role)(man.Role), PromptTemplateSHA256: template.SHA256,
+		Plugins: make([]imagekit.Plugin, 0, len(man.Plugins)),
 	}
-	members := []portableImageMember{{name: "manifest.json", mode: 0o600}, {name: "prompt/template.json", mode: 0o600, body: templateJSON}}
+	for _, p := range man.Plugins {
+		m.Plugins = append(m.Plugins, imagekit.Plugin{Name: p.Name})
+	}
+	var files []imagekit.Member
 	for _, entry := range template.Entries {
 		if entry.Kind == "file" {
-			members = append(members, portableImageMember{name: entry.ArchivePath, mode: 0o600, body: layers[entry.ArchivePath]})
+			files = append(files, imagekit.Member{Name: entry.ArchivePath, Mode: 0600, Body: layers[entry.ArchivePath]})
 		}
 	}
-	for _, skill := range skills {
-		for _, file := range skill.Files {
-			mode := int64(0o600)
-			if file.Executable {
-				mode = 0o700
-			}
-			members = append(members, portableImageMember{name: skill.Metadata.ArchiveRoot + "/" + file.RelativePath, mode: mode, body: file.Body})
-		}
-	}
-	// The id is the digest of everything else, so it is computed with the
-	// manifest that does not carry it yet.
-	man.ID = ""
-	if members[0].body, err = marshalV2Manifest(man); err != nil {
-		return "", nil, err
-	}
-	byName := make(map[string]portableImageMember, len(members))
-	for _, member := range members {
-		byName[member.name] = member
-	}
-	if man.ID, err = contentDigest(byName); err != nil {
-		return "", nil, err
-	}
-	if members[0].body, err = marshalV2Manifest(man); err != nil {
+	img, err := imagekit.Assemble(m, template, files, skills)
+	if err != nil {
 		return "", nil, err
 	}
 	stageDir := s.refs().NameDir(ref.Name)
@@ -297,19 +278,7 @@ func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, l
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	gz := gzip.NewWriter(tmp)
-	tw := tar.NewWriter(gz)
-	for _, member := range members {
-		if err := writeTarFileMode(tw, member.name, member.body, member.mode); err != nil {
-			tmp.Close()
-			return "", nil, err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		tmp.Close()
-		return "", nil, err
-	}
-	if err := gz.Close(); err != nil {
+	if err := img.Write(tmp); err != nil {
 		tmp.Close()
 		return "", nil, err
 	}
@@ -317,20 +286,6 @@ func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, l
 		return "", nil, err
 	}
 	return s.publishArchive(ref, tmpName, archiveOut, opts)
-}
-
-func marshalV2Manifest(man Manifest) ([]byte, error) {
-	return json.MarshalIndent(struct {
-		SchemaVersion        int                    `json:"schema_version"`
-		ImageVersion         string                 `json:"image_version,omitempty"`
-		ID                   string                 `json:"id,omitempty"`
-		Name                 string                 `json:"name"`
-		BuiltAt              string                 `json:"built_at"`
-		Plugins              []ManifestPlugin       `json:"plugins"`
-		Skills               []agentskills.Metadata `json:"skills"`
-		PromptTemplateSHA256 string                 `json:"prompt_template_sha256"`
-		Role                 *rolefile.Role         `json:"role,omitempty"`
-	}{man.SchemaVersion, man.ImageVersion, man.ID, man.Name, man.BuiltAt, man.Plugins, man.Skills, man.PromptTemplateSHA256, man.Role}, "", "  ")
 }
 
 func sha256hex(b []byte) string {

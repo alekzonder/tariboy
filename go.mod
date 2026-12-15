@@ -3,6 +3,7 @@ module github.com/alekzonder/tariboy
 go 1.26.3
 
 require (
+	github.com/alekzonder/tariboy/tbox v0.0.0
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
@@ -48,3 +49,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+replace github.com/alekzonder/tariboy/tbox => ./tbox

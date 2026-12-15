@@ -93,14 +93,13 @@ start from, for the commands the daemon and its agents need:
 | `tmux` | agent terminal sessions | system package manager |
 | `bash` | running iterations | system package manager |
 | `python3` | agent tool scripts | system package manager |
-| `git` | adding and refreshing Stores | system package manager |
-| `npx` | building images that carry `skills-lock.json` | Node.js (npm ships `npx`) |
+| `git` | Stores and GitHub skill sources | system package manager |
 | `tariboy`, `ttasks`, `tmail`, `tscripts` | Tariboy commands inside agents | Tariboy CLI links in `~/.local/bin` |
 | `claude`, `codex`, `opencode` or `agent` | at least one agent harness | the harness vendor's installer |
 
 The response carries `state` (`ready` or `error`), `missing_tools` (name,
 purpose and install hint for each missing tool) and `message`, for example
-`missing required tools: tmux, npx; install them on the daemon host`. The
+`missing required tools: tmux, git; install them on the daemon host`. The
 check only looks for an executable on `PATH`; it does not install anything,
 because install commands differ between systems. The `error` state blocks
 nothing: the API, tunnel and running agents keep working, and the state
@@ -298,8 +297,8 @@ alias in a new editor window. Local agents open as ordinary local folders in a
 new editor window. HTTPS hosts do not show the
 action because they have no SSH identity.
 
-Missing harnesses, `tmux`, `git` and `npx` are reported separately as agent
-workflow prerequisites. They do not make an otherwise successful Tariboy update
+Desktop also reports harness, `tmux`, Git and `npx` availability separately.
+Image builds no longer require Node.js or `npx`. They do not make an otherwise successful Tariboy update
 appear failed. Platform, architecture, writable install root, `python3`, and,
 on Linux, `flock` remain installation requirements.
 

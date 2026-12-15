@@ -689,8 +689,9 @@ runtime lifecycle.
 On a full installation, the daemon lets Compose start automatic setup once
 per daemon start. Restarting Compose does not repeat the work. On first use, the
 daemon asks Stores to clone `https://github.com/alekzonder/tariboy-store.git`
-with `git`. It then builds `tariboy/basic` from that clone. The build can run
-`npx` when the image carries `skills-lock.json`. The source URL is fixed in the daemon,
+with `git`. It then builds `tariboy/basic` from that clone. The Go image engine reads
+`skills-lock.json` and can fetch GitHub skills with Git. It stages files
+privately without installing host harness links. The source URL is fixed in the daemon,
 and no request or configuration can redirect it. The clone uses the same
 Store code as `tariboy store add`, so it accepts no credentials in the URL.
 The core records removal of the default Store even when Compose is stopped.

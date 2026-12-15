@@ -62,8 +62,7 @@ type Template struct {
 	SHA256        string          `json:"sha256"`
 }
 
-// Plugin is a manifest plugin. tbox writes none and keeps the ones of
-// archives exported from tariboy.
+// Plugin is a manifest plugin. Standalone runs ignore plugin declarations.
 type Plugin struct {
 	Name string `json:"name"`
 }
@@ -88,6 +87,7 @@ type Manifest struct {
 // PromptLayer is one packaged prompt file. Base is the source file's base
 // name.
 type PromptLayer struct {
+	Runtime  string
 	Source   string
 	Category string
 	Base     string
@@ -104,8 +104,8 @@ type Image struct {
 
 // Assemble builds the image the way BuildV2 does for the same skills, prompt
 // files and role: same members, order, modes, layer names, template hash and
-// content-digest id. The image has no plugins and no runtime entries.
-func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role) (Image, error) {
+// content-digest id.
+func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role, plugins ...Plugin) (Image, error) {
 	if name == "" {
 		return Image{}, errors.New("image name is required")
 	}
@@ -116,27 +116,34 @@ func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepa
 	if err != nil {
 		return Image{}, err
 	}
-	hash, err := templateHash(entries)
+	hash, err := TemplateHash(entries)
 	if err != nil {
 		return Image{}, err
 	}
 	template := Template{SchemaVersion: 2, Entries: entries, SHA256: hash}
+	man := Manifest{
+		SchemaVersion: 2,
+		ImageVersion:  imageVersion,
+		Name:          name,
+		BuiltAt:       builtAt.UTC().Format(timeLayout),
+		Plugins:       append([]Plugin{}, plugins...),
+
+		PromptTemplateSHA256: hash,
+		Role:                 role,
+	}
+	return AssemblePrepared(man, template, layers, skills)
+}
+
+// AssemblePrepared packages the validated inputs of either frontend. The daemon
+// supplies the resolved plugin list and runtime entries in the template.
+func AssemblePrepared(man Manifest, template Template, layers []Member, skills []skill.Prepared) (Image, error) {
 	templateJSON, err := json.MarshalIndent(template, "", "  ")
 	if err != nil {
 		return Image{}, err
 	}
-	man := Manifest{
-		SchemaVersion:        2,
-		ImageVersion:         imageVersion,
-		Name:                 name,
-		BuiltAt:              builtAt.UTC().Format(timeLayout),
-		Plugins:              []Plugin{},
-		Skills:               make([]skill.Metadata, 0, len(skills)),
-		PromptTemplateSHA256: hash,
-		Role:                 role,
-	}
 	members := []Member{{Name: manifestName, Mode: modeFile}, {Name: templateName, Mode: modeFile, Body: templateJSON}}
 	members = append(members, layers...)
+	man.Skills = make([]skill.Metadata, 0, len(skills))
 	for _, s := range skills {
 		man.Skills = append(man.Skills, s.Metadata)
 		members = append(members, skillMembers(s)...)
@@ -155,6 +162,10 @@ func promptEntries(prompts []PromptLayer) ([]TemplateEntry, []Member, error) {
 	layers := make([]Member, 0, len(prompts))
 	var total int64
 	for i, p := range prompts {
+		if p.Runtime != "" {
+			entries = append(entries, TemplateEntry{Kind: "runtime", Runtime: p.Runtime})
+			continue
+		}
 		size := int64(len(p.Body))
 		if total > maxPromptBytes-size {
 			return nil, nil, fmt.Errorf("prompt layers exceed %d aggregate bytes", maxPromptBytes)

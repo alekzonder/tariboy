@@ -150,6 +150,9 @@ func (out *Restored) restore(ctx context.Context, r *source.Resolver, base, name
 		dir, err = out.github(ctx, r, name, s, pin)
 	case "local":
 		dir, err = local(base, name, s.Source)
+		if err == nil && out.within != "" {
+			dir, err = filepath.EvalSymlinks(dir)
+		}
 		if err == nil && out.within != "" && !Inside(out.within, dir) {
 			err = fmt.Errorf("local source %q points outside the Store", s.Source)
 		}

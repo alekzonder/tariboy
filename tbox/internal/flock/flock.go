@@ -3,9 +3,14 @@
 package flock
 
 import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // Lock takes an exclusive lock on the file at path, creating the file and its
@@ -14,8 +19,31 @@ import (
 // the file before releasing it, Lock locks the file now at path instead, so
 // a holder may remove its lock file.
 func Lock(path string) (func(), error) {
+	return LockContext(context.Background(), path)
+}
+
+// LockContext lets an operation abandon a lock wait on cancellation.
+func LockContext(ctx context.Context, path string) (func(), error) {
+	return lock(ctx, path, syscall.LOCK_EX)
+}
+
+func lock(ctx context.Context, path string, flags int) (func(), error) {
+	if ctx.Done() != nil {
+		flags |= syscall.LOCK_NB
+	}
 	for {
-		f, err := lockOnce(path)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		f, err := lockOnce(path, flags)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(20 * time.Millisecond):
+				continue
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -26,7 +54,7 @@ func Lock(path string) (func(), error) {
 	}
 }
 
-func lockOnce(path string) (*os.File, error) {
+func lockOnce(path string, flags int) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -34,7 +62,7 @@ func lockOnce(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(f.Fd()), flags); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -49,4 +77,24 @@ func same(f *os.File, path string) bool {
 	}
 	now, err := os.Stat(path)
 	return err == nil && os.SameFile(held, now)
+}
+
+// Images excludes all readers and writers of images under dir.
+func Images(dir string) (func(), error) {
+	return Lock(filepath.Join(filepath.Clean(dir)+".locks", "store"))
+}
+
+// Image permits parallel publication of different names. Lock files live
+// outside removable name directories. Raw refs never become lock paths.
+func Image(dir, name string) (func(), error) {
+	release, err := lock(context.Background(), filepath.Join(filepath.Clean(dir)+".locks", "store"), syscall.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := Lock(filepath.Join(filepath.Clean(dir)+".locks", fmt.Sprintf("%x", sha256.Sum256([]byte(name)))))
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func() { unlock(); release() }, nil
 }

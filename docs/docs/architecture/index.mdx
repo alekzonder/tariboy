@@ -273,7 +273,7 @@ an image build, the build uses the runner's context. If shutdown cancels
 that context, the build stops waiting for the catalog lock immediately.
 
 Each operation writes its log to `<base-dir>/operations/<id>.log`: the build
-steps, the output of `npx skills experimental_install`, the wait for the image
+steps, skill resolution messages, the wait for the image
 name lock and the result or the error. Each status change and each log line
 emits an `operation` event. Clients read operations with these routes:
 
@@ -387,7 +387,7 @@ stops waiting. `onboarding.retry` starts the routine in the background, also
 on such a daemon, and returns the current status. A call while the routine
 runs only returns the status. Harness detection uses the PATH lookup of the
 missing-tools check. It is cached for five minutes, and `refresh=true` (CLI
-`--refresh`) looks again. When a clone or a build fails and `git` or `npx` is
+`--refresh`) looks again. When a clone or a build fails and `git` is
 missing on the daemon PATH, the error starts with that tool and its install
 hint. `daemon.status` does not change.
 

@@ -115,50 +115,31 @@ func jsonObject(t *testing.T, value any) map[string]any {
 }
 
 func TestImageBuildStoreSelectorInstallsLocksAndDefaultsIdentity(t *testing.T) {
-	// Sequential: sets PATH and NPX_* with t.Setenv.
 	c := localCtx(t)
 	source := t.TempDir()
 	imageDir := filepath.Join(source, "images", "reviewer")
 	writeImageV2(t, imageDir, "1.2.3")
 	for _, dir := range []string{source, imageDir} {
-		if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte("{}\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte(lockFor(t, nil)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	registerStore(t, c, source)
-
-	tools := t.TempDir()
-	logPath := filepath.Join(t.TempDir(), "npx.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >>\"$NPX_LOG\"\nif test \"$PWD\" = \"${NPX_UPDATE_DIR-}\"; then printf '%s\\n' 'schema_version: 2' 'image_version: 1.2.4' 'plugins: []' 'prompts: []' >Tariboyfile.yaml; fi\nif test \"$PWD\" = \"${NPX_FAIL_DIR-}\"; then exit 7; fi\n"
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("NPX_LOG", logPath)
-	t.Setenv("NPX_UPDATE_DIR", imageDir)
 
 	result, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/reviewer"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := result.(ImageBuildResult)
-	if got.Name != "reviewer" || got.Tag != "1.2.4" {
+	if got.Name != "reviewer" || got.Tag != "1.2.3" {
 		t.Fatalf("build result = %#v", got)
 	}
-	raw, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := source + "\n" + imageDir + "\n"; string(raw) != want {
-		t.Fatalf("npx order = %q, want %q", raw, want)
-	}
-
 	failedDir := filepath.Join(source, "images", "failed")
 	writeImageV2(t, failedDir, "2.0.0")
-	if err := os.WriteFile(filepath.Join(failedDir, "skills-lock.json"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(failedDir, "skills-lock.json"), []byte("invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NPX_FAIL_DIR", failedDir)
+
 	if _, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/failed"}); err == nil {
 		t.Fatal("build succeeded despite image lock installation failure")
 	}
@@ -168,13 +149,12 @@ func TestImageBuildStoreSelectorInstallsLocksAndDefaultsIdentity(t *testing.T) {
 }
 
 func TestImageBuildStoreSelectorUpdatesExistingVersionTag(t *testing.T) {
-	// Sequential: sets PATH and NPX_LOG with t.Setenv.
 	c := localCtx(t)
 	source := t.TempDir()
 	imageDir := filepath.Join(source, "images", "reviewer")
 	writeImageV2(t, imageDir, "1.2.3")
 	for _, dir := range []string{source, imageDir} {
-		if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte("{}\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte(lockFor(t, nil)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -194,14 +174,6 @@ func TestImageBuildStoreSelectorUpdatesExistingVersionTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	tools := t.TempDir()
-	logPath := filepath.Join(t.TempDir(), "npx.log")
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte("#!/bin/sh\nprintf 'called\\n' >>\"$NPX_LOG\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("NPX_LOG", logPath)
 
 	// The declared image_version is unchanged and the content differs, so
 	// only a forced store build moves both tags onto the new content.
@@ -224,9 +196,7 @@ func TestImageBuildStoreSelectorUpdatesExistingVersionTag(t *testing.T) {
 	if prompt, err := imageStore(c).RenderPrompt(ref); err != nil || strings.Contains(prompt, "old image") {
 		t.Fatalf("republished prompt = %q, %v", prompt, err)
 	}
-	if raw, err := os.ReadFile(logPath); err != nil || string(raw) != "called\ncalled\n" {
-		t.Fatalf("npx log = %q, err %v", raw, err)
-	}
+
 }
 
 func TestImageBuildStoreSelectorRejectsTraversalAndExplicitPath(t *testing.T) {
@@ -375,7 +345,6 @@ func TestStoreErrorReportsRefreshFailureAsConflict(t *testing.T) {
 }
 
 func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
-	// Sequential: sets PATH and NPX_LOG with t.Setenv.
 	c := localCtx(t)
 	source := t.TempDir()
 	write := func(rel, body string) {
@@ -388,24 +357,17 @@ func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("skills-lock.json", "root")
+	write("skills-lock.json", lockFor(t, nil))
 	write("images/parent/Tariboyfile.yaml", "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
 	write("images/parent/instructions.md", "parent instructions")
-	write("images/parent/skills-lock.json", "parent")
+	write("images/parent/skills-lock.json", `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`)
+	write("images/parent/skills/demo/SKILL.md", "---\nname: demo\ndescription: parent\n---\nbody\n")
 	write("images/child/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
 	write("images/child/instructions.md", "child instructions")
-	write("images/child/skills-lock.json", "child")
+	write("images/child/skills-lock.json", `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`)
+	write("images/child/skills/demo/SKILL.md", "---\nname: demo\ndescription: child\n---\nbody\n")
 	write("images/plain/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n")
 	registerStore(t, c, source)
-	tools := t.TempDir()
-	logPath := filepath.Join(t.TempDir(), "npx.log")
-	script := "#!/bin/sh\nlock=$(cat skills-lock.json)\nprintf '%s\\n' \"$lock\" >>\"$NPX_LOG\"\nif test \"$lock\" != root; then mkdir -p .agents/skills/demo && printf -- '---\\nname: demo\\ndescription: %s\\n---\\nbody\\n' \"$lock\" >.agents/skills/demo/SKILL.md; fi\n"
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("NPX_LOG", logPath)
-
 	demoDescription := func(name string) string {
 		t.Helper()
 		if _, err := cmdHandler(t, "image.build")(c, registry.Params{"source": "team/" + name}); err != nil {
@@ -422,13 +384,6 @@ func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
 	}
 	if got := demoDescription("child"); got != "child" {
 		t.Fatalf("child demo skill = %q, want the child version", got)
-	}
-	raw, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "root\nparent\nchild\n"; string(raw) != want {
-		t.Fatalf("npx order = %q, want %q", raw, want)
 	}
 	if got := demoDescription("plain"); got != "parent" {
 		t.Fatalf("plain demo skill = %q, want the inherited parent version", got)

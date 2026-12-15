@@ -162,3 +162,5 @@ func ReadMeta(body []byte) (name, description string, err error) {
 	}
 	return fm.Name, fm.Description, nil
 }
+
+func ValidName(name string) bool { return skillNamePattern.MatchString(name) }

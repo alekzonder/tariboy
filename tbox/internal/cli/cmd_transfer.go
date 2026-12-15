@@ -90,10 +90,7 @@ func runImport(env *Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	if err := checkTagMove(store, ref, img.Manifest.Digest, force); err != nil {
-		return fail(env, err)
-	}
-	moved, err := store.Publish(ref.Name, img, []string{ref.Tag})
+	moved, err := store.Import(ref, img, force)
 	if err != nil {
 		return fail(env, err)
 	}
@@ -102,25 +99,6 @@ func runImport(env *Env, args []string) int {
 		fmt.Fprintf(env.Stdout, "moved %s to new content\n", tag)
 	}
 	return 0
-}
-
-// checkTagMove refuses to point an existing tag at other content unless
-// force is set.
-func checkTagMove(store imgstore.Store, ref imgstore.Ref, digest string, force bool) error {
-	if force {
-		return nil
-	}
-	old, _, err := store.Resolve(ref)
-	if errors.Is(err, imgstore.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if old != digest {
-		return fmt.Errorf("%s already exists with other content %s (use --force to move it)", ref, old)
-	}
-	return nil
 }
 
 // writeExport writes data to target, which must not exist unless force is set.

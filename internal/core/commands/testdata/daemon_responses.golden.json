@@ -64,7 +64,7 @@
   "daemon.status": {
     "base_dir": "$BASE",
     "http_addr": "127.0.0.1:0",
-    "message": "missing required tools: tmux, python3, git, npx, tariboy, ttasks, tmail, tscripts, claude | codex | opencode | agent; install them on the daemon host",
+    "message": "missing required tools: tmux, python3, git, tariboy, ttasks, tmail, tscripts, claude | codex | opencode | agent; install them on the daemon host",
     "missing_tools": [
       {
         "install": "install tmux with the system package manager",
@@ -79,12 +79,7 @@
       {
         "install": "install git with the system package manager",
         "name": "git",
-        "purpose": "adding and refreshing Stores"
-      },
-      {
-        "install": "install Node.js (npm ships npx)",
-        "name": "npx",
-        "purpose": "building images that carry skills-lock.json"
+        "purpose": "adding and refreshing Stores and fetching GitHub skills"
       },
       {
         "install": "install the Tariboy CLI and put ~/.local/bin on PATH",

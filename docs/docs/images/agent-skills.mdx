@@ -115,15 +115,10 @@ checks as well. This does not require adopting the image creator role prompt.
 The built-in `image-creator` skill remains its identity-bound build launcher.
 
 Keep the sibling `tariboy-developer/skills/github-pr-workflow` directory beside
-the source for rebuilds: the manifest reuses its utility without a copy. Restore
-the image’s Superpowers dependencies from `skills-lock.json`. Git and Node.js/npm
-with access to the upstream source are required. From the Store root:
+the source for rebuilds. The Go builder restores Superpowers dependencies from
+`skills-lock.json` with Git. Run this from the Store root.
 
 ```bash
-cd images/tariboy-image-creator
-npx skills experimental_install
-cd ../..
-tariboy image validate --path images/tariboy-image-creator --name tariboy-image-creator
 tariboy image build --path images/tariboy-image-creator --name tariboy-image-creator
 ```
 

@@ -105,7 +105,7 @@ func agentImageSet() registry.Command {
 		// Agent image commands take the store lock: they read the agent's
 		// current and pending images, which can have different names, and
 		// change the assignment that removal and activation check.
-		err := image.WithStoreLock(func() error {
+		err := imageStore(c).WithStoreLock(func() error {
 			name := p.String("name")
 			if _, err := getAgent(c, name); err != nil {
 				return err
@@ -174,7 +174,7 @@ func agentImageStatusValue(c *registry.Ctx, name string) (AgentImageStatus, erro
 func agentImageStatus() registry.Command {
 	return registry.WithResult[AgentImageStatus](registry.Command{Path: "agent.image.status", Summary: "Show current, pending, and next agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/image"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
 		var result any
-		err := image.WithStoreLock(func() error {
+		err := imageStore(c).WithStoreLock(func() error {
 			var err error
 			result, err = agentImageStatusValue(c, p.String("name"))
 			return err
@@ -186,7 +186,7 @@ func agentImageStatus() registry.Command {
 func agentImageCancel() registry.Command {
 	return registry.WithResult[AgentImageStatus](registry.Command{Path: "agent.image.cancel", Summary: "Cancel a pending agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodDelete, Path: "/api/agents/{name}/image"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
 		var result any
-		err := image.WithStoreLock(func() error {
+		err := imageStore(c).WithStoreLock(func() error {
 			name := p.String("name")
 			if err := agentStore(c).ClearPendingImage(name); err != nil {
 				return err

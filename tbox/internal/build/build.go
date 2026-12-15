@@ -39,12 +39,13 @@ type Options struct {
 
 // Result describes the image a build produced or found up to date.
 type Result struct {
-	Name         string
-	Digest       string
-	ImageVersion string
-	Tags         []string
-	Built        bool
-	Moved        []string
+	Name           string
+	Digest         string
+	ImageVersion   string
+	Tags           []string
+	Built          bool
+	Moved          []string
+	PreviousSource string
 	// Updates lists the remote entries whose commit or hash changed.
 	Updates []Update
 	// Warnings are for the user; the build succeeded despite them.
@@ -72,6 +73,7 @@ func Build(opts Options) (Result, error) {
 	}
 	defer j.close()
 	res := Result{Name: j.name, ImageVersion: j.f.ImageVersion, Tags: j.tags, Warnings: j.warnings}
+	res.PreviousSource, _ = opts.Store.SourceDir(j.name)
 	if !(opts.Update && j.remote) {
 		current := j.withRestored(j.lock)
 		if done, err := j.upToDate(current, &res); done || err != nil {
@@ -166,7 +168,10 @@ func (j *job) load() error {
 	if err != nil {
 		return err
 	}
-	j.f = loaded.ForTbox()
+	j.f = loaded
+	if loaded.SchemaVersion != 2 {
+		j.f = loaded.ForTbox()
+	}
 	if err := checkTariboyOnlyScopes(loaded, j.f); err != nil {
 		return err
 	}
@@ -230,8 +235,7 @@ func (j *job) upToDate(lk lock.File, res *Result) (bool, error) {
 	return ok, nil
 }
 
-// publish assembles and stores the image, then writes the lock and records
-// the fingerprint computed from that lock.
+// publish stores the image and fingerprint, then writes the source lock.
 func (j *job) publish(rs *resolution, res Result) (Result, error) {
 	lk := j.lock
 	if rs != nil {
@@ -248,16 +252,13 @@ func (j *job) publish(rs *resolution, res Result) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if res.Moved, err = j.opts.Store.Publish(j.name, img, j.tags); err != nil {
+	if res.Moved, err = j.opts.Store.PublishBuild(img, j.tags, j.dir, fp); err != nil {
 		return Result{}, err
 	}
 	if rs != nil {
 		if err := j.writeLock(rs.lock); err != nil {
 			return Result{}, err
 		}
-	}
-	if err := j.opts.Store.SetFingerprint(j.name, fp, img.Manifest.Digest); err != nil {
-		return Result{}, err
 	}
 	res.Digest, res.Built = img.Manifest.Digest, true
 	return res, nil
@@ -332,13 +333,21 @@ func assemble(f *tfile.File, name, dir string, builtAt time.Time, rs *resolution
 	if err != nil {
 		return archive.Image{}, err
 	}
-	return archive.Assemble(name, f.ImageVersion, builtAt, skills, prompts, role)
+	var plugins []archive.Plugin
+	for _, p := range f.Plugins {
+		plugins = append(plugins, archive.Plugin{Name: p.Name})
+	}
+	return archive.Assemble(name, f.ImageVersion, builtAt, skills, prompts, role, plugins...)
 }
 
 func promptLayers(f *tfile.File, rs *resolution) ([]archive.PromptLayer, error) {
 	var layers []archive.PromptLayer
 	skillDirs := f.SkillDirs()
 	for _, entry := range f.Prompts {
+		if entry.Runtime != "" {
+			layers = append(layers, archive.PromptLayer{Runtime: entry.Runtime})
+			continue
+		}
 		abs, source, category, err := rs.promptFile(entry, f.Remap, skillDirs)
 		if err != nil {
 			return nil, err
