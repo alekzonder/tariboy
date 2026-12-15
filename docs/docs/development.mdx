@@ -615,6 +615,16 @@ the event log in `internal/core/modevents`.
   `--modules=off` separately. In both cases agents, mail and iterations run
   without Tasks, Scripts, Assessments or Stores. Image builds with `--path`
   need no module.
+
+  Run `make core-only-e2e` to test the four programs in a fresh directory.
+  This step of `make backend-check` needs `curl` with Unix socket support and
+  `jq`. It builds a local image, runs Alice once and checks that her request
+  wakes Bob, who replies in a message-triggered iteration. After a restart
+  with a fresh runtime directory it checks the image digest, closed request,
+  single reply and iteration history. On timeout, check the last JSON result
+  for the expected sender, reply or iteration status. To exercise the full
+  bundle with modules disabled, run
+  `go test -count=1 ./internal/core/daemon -run '^TestCoreOnlyDaemon$'`.
 - **Production dependencies.** Run
   `go test -count=1 ./cmd/tariboyd ./cmd/tariboy-module-scripts ./internal/modkit`
   from the repository root. The [package boundary](/architecture/modules#go-package-boundary)
