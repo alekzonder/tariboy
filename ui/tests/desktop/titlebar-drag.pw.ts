@@ -28,7 +28,7 @@ test("the real Desktop titlebar requests native dragging and keeps its sidebar c
       ? toggle.getAttribute("aria-label")
       : null;
   `);
-  expect(["Hide agents", "Show agents"]).toContain(initialLabel);
+  expect(initialLabel).toBe("Hide agents");
 
   expect(
     await desktop.execute<boolean>(`
@@ -71,5 +71,5 @@ test("the real Desktop titlebar requests native dragging and keeps its sidebar c
         "return document.querySelector('header button[aria-label$=\"agents\"]')?.getAttribute('aria-label') ?? null;",
       ),
     )
-    .toBe(initialLabel === "Hide agents" ? "Show agents" : "Hide agents");
+    .toBe("Show agents");
 });

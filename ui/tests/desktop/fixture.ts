@@ -544,6 +544,8 @@ function workerEnvironment(dirs: WorkerDirs): NodeJS.ProcessEnv {
     TARIBOY_RUNTIME_DIR: dirs.runtimeDir,
     TARIBOY_ONBOARDING: "off",
     TARIBOY_DESKTOP_APP_DATA_DIR: dirs.appDataDir,
+    // WebKit stores localStorage under XDG_DATA_HOME independently of Desktop.
+    XDG_DATA_HOME: dirs.appDataDir,
     TARIBOY_DESKTOP_EXTERNAL_OPEN_LOG: dirs.externalOpenLog,
     TARIBOY_DESKTOP_NOTIFICATION_TEST: "1",
     TARIBOY_DESKTOP_IMAGE_TRANSFER_TEST: "1",
