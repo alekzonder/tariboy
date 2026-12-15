@@ -1381,12 +1381,12 @@ func TestRunTmuxCreatesHarnessWindowAfterSettingSessionHistoryLimit(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantCommand := shellJoin(tmuxSupervisorCommand(executable, opts.TmuxSession, filepath.Join(dir, "logs", tmuxExitStatusFilename), opts.HarnessArgv))
+			wantCommand := "exec " + shellJoin(tmuxSupervisorCommand(executable, opts.TmuxSession, filepath.Join(dir, "logs", tmuxExitStatusFilename), opts.HarnessArgv))
 			if len(call) != 8 || !strings.HasPrefix(call[4], tmuxSupervisorTokenEnv+"=") || len(call[4]) != len(tmuxSupervisorTokenEnv)+1+32 {
 				t.Fatalf("new-window args = %#v, want a 32-hex-digit supervisor token", call)
 			}
 			if !reflect.DeepEqual(call, []string{"new-window", "-e", tmuxSupervisorSockEnv + "=" + filepath.Join(dir, "shim.sock"), "-e", call[4], "-t", "=managed-history:", wantCommand}) {
-				t.Fatalf("new-window args = %#v, want harness command byte-identical to prior new-session command", call)
+				t.Fatalf("unexpected new-window args = %#v", call)
 			}
 		case "pipe-pane":
 			if len(call) < 4 || call[3] != "=managed-history:" {
@@ -1557,7 +1557,7 @@ esac
 	if executableErr != nil {
 		t.Fatal(executableErr)
 	}
-	wantCommand := shellJoin(tmuxSupervisorCommand(executable, "codex-agent", statusPath, original))
+	wantCommand := "exec " + shellJoin(tmuxSupervisorCommand(executable, "codex-agent", statusPath, original))
 	if launched[len(launched)-1] != wantCommand {
 		t.Fatalf("tmux command differs from the original harness argv: arg_count=%d", len(launched))
 	}

@@ -366,7 +366,8 @@ func runTmux(ctx context.Context, o Options, fallback time.Duration) error {
 	}
 	defer stopRPC()
 
-	cmdStr := shellJoin(tmuxSupervisorCommand(executable, o.TmuxSession, statusPath, o.HarnessArgv))
+	// Replace the pane shell so the supervisor receives SIGHUP from tmux.
+	cmdStr := "exec " + shellJoin(tmuxSupervisorCommand(executable, o.TmuxSession, statusPath, o.HarnessArgv))
 	logShim(o.IterationDir, "launch tmux agent=%s iteration=%s session=%s argv=%q", o.Agent, o.IterationID, o.TmuxSession, redactHarnessArgv(o.HarnessArgv))
 	bootstrapWindowID, err := execCommand("tmux", tmuxBootstrapSessionArgs(o.TmuxSession, os.Environ())...).Output()
 	if err != nil {

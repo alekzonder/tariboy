@@ -60,9 +60,7 @@ test("filters request-time group snapshots in the production Desktop Usage view"
 }) => {
   await waitForMainWindow(desktop);
 
-  await desktop.elementClick(
-    await desktop.findElement("css selector", 'aside a[href="#/settings/hosts"]'),
-  );
+  await desktop.execute(`window.location.hash = "#/settings/hosts";`);
   await expect
     .poll(() => desktop.execute<string>("return window.location.hash;"))
     .toBe("#/settings/hosts");

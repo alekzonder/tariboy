@@ -73,7 +73,7 @@ wait
 		t.Fatal(err)
 	}
 	supervisorCommand := func(status string, paneMarkers []string) string {
-		return shellJoin([]string{"/usr/bin/env", "PATH=" + supervisorBinDir, "SHIM_TEST_SUPERVISOR_TMUX_CALLED=" + supervisorTmuxCalled, shimBin, "__tmux-supervisor", managed, status, "--", harness, paneMarkers[0], paneMarkers[1]})
+		return "exec " + shellJoin([]string{"/usr/bin/env", "PATH=" + supervisorBinDir, "SHIM_TEST_SUPERVISOR_TMUX_CALLED=" + supervisorTmuxCalled, shimBin, "__tmux-supervisor", managed, status, "--", harness, paneMarkers[0], paneMarkers[1]})
 	}
 	readPID := func(marker string) (int, bool) {
 		data, err := os.ReadFile(marker)
@@ -355,6 +355,7 @@ func TestTmuxOperationsPreservePrefixedSession(t *testing.T) {
 // supervisor still reports harness_exited on that socket after its harness
 // dies; the new shim must not take that report as its own and end its session.
 func TestTmuxRapidRestartIgnoresPreviousSupervisorReport(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux unavailable")
 	}
