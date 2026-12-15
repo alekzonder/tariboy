@@ -66,7 +66,11 @@ func runImageNew(env *Env, args []string) int {
 		}
 		pos, skills.list, prompts.list, newPrompt = []string{pick.name}, pick.skills, pick.prompts, pick.newPrompt
 	}
-	dir, err := construct.Create(newRegistry(home, env.Cwd), home, construct.Spec{
+	reg, err := openRegistry(env)
+	if err != nil {
+		return fail(env, err)
+	}
+	dir, err := construct.Create(reg, home, construct.Spec{
 		Name: pos[0], Version: version, Skills: skills.list, Prompts: prompts.list,
 		NewPrompt: newPrompt, Force: force,
 		Warn: func(m string) { fmt.Fprintf(env.Stderr, "warning: %s\n", safe(m)) },

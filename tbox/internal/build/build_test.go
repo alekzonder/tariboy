@@ -301,3 +301,39 @@ func fingerprintOf(t *testing.T, dir string) string {
 	}
 	return fp
 }
+
+func TestSharedV2ArchiveKeepsDaemonEntries(t *testing.T) {
+	dir := source(t, `schema_version: 2
+plugins:
+  - name: mail
+prompts:
+  - runtime: identity
+  - file: ./prompt.md
+`)
+	store := imgstore.Store{Dir: t.TempDir()}
+	if _, err := Build(opts(dir, store)); err != nil {
+		t.Fatal(err)
+	}
+	img, err := store.Open(imgstore.Ref{Name: "demo", Tag: "latest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(img.Manifest.Plugins) != 1 || img.Manifest.Plugins[0].Name != "mail" || len(img.Template.Entries) != 2 || img.Template.Entries[0].Runtime != "identity" {
+		t.Fatalf("plugins %+v, prompts %+v", img.Manifest.Plugins, img.Template.Entries)
+	}
+}
+
+func TestPublishRollsBackOnSourceRecordFailure(t *testing.T) {
+	t.Parallel()
+	dir := source(t, basic)
+	store := imgstore.Store{Dir: t.TempDir()}
+	if err := os.MkdirAll(filepath.Join(store.Dir, "demo", "source.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(opts(dir, store)); err == nil {
+		t.Fatal("built with unwritable source metadata")
+	}
+	if got, err := store.List(); err != nil || len(got) > 0 {
+		t.Fatalf("images after failure %+v %v", got, err)
+	}
+}

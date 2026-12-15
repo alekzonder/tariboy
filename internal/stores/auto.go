@@ -47,10 +47,11 @@ func (c *Catalog) now() time.Time {
 // SetAuto replaces a Store's automatic build policy. Enabling or changing it
 // restarts the interval from now, so a policy change never fires immediately.
 func (c *Catalog) SetAuto(ctx context.Context, name string, intervalMinutes int, images []string) (Detail, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return Detail{}, err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	if intervalMinutes < 0 {
 		return Detail{}, fmt.Errorf("%w interval %d (want whole minutes, 0 disables)", ErrInvalid, intervalMinutes)
 	}
@@ -168,10 +169,11 @@ type autoPolicy struct {
 }
 
 func (c *Catalog) autoDue(ctx context.Context, now time.Time) ([]autoPolicy, error) {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return nil, err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	if c.DB == nil {
 		return nil, errDatabaseUnavailable
 	}
@@ -197,23 +199,25 @@ func (c *Catalog) autoDue(ctx context.Context, now time.Time) ([]autoPolicy, err
 }
 
 func (c *Catalog) markAutoRun(ctx context.Context, name string, now time.Time) error {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	if c.DB == nil {
 		return errDatabaseUnavailable
 	}
-	_, err := c.DB.ExecContext(ctx, `UPDATE image_stores SET auto_last_run_at=? WHERE name=?`, now.Unix(), name)
+	_, err = c.DB.ExecContext(ctx, `UPDATE image_stores SET auto_last_run_at=? WHERE name=?`, now.Unix(), name)
 	return err
 }
 
 // recordAutoResult replaces the stored result of result.Image.
 func (c *Catalog) recordAutoResult(ctx context.Context, name string, result AutoResult) error {
-	if err := catalogMu.LockContext(ctx, 0); err != nil {
+	release, err := c.lock(ctx, 0)
+	if err != nil {
 		return err
 	}
-	defer catalogMu.Unlock()
+	defer release()
 	auto, err := c.readAuto(name)
 	if err != nil {
 		return err

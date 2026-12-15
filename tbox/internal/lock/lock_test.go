@@ -104,3 +104,15 @@ func TestReadRefusesSymlinkAndOversize(t *testing.T) {
 		t.Fatal("read a lock over 4 MiB")
 	}
 }
+
+func TestPathForSharedStore(t *testing.T) {
+	t.Parallel()
+	home := paths.Home(t.TempDir())
+	dir := filepath.Join(string(home), "plugins", "stores", "workdir", "stores", "team", "images", "demo")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := PathFor(dir, home); filepath.Dir(got) != filepath.Join(string(home), "locks") {
+		t.Fatalf("shared Store lock = %s", got)
+	}
+}

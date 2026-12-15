@@ -25,6 +25,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/tidy"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 var gitCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
@@ -218,9 +219,23 @@ func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildPar
 		if err != nil {
 			return ImageBuildResult{}, storeSourceError(err)
 		}
-	} else if len(plan.extends) > 0 {
+	} else {
+		layers, errLayers := imagefile.Layers(buildDir)
+		if errLayers != nil {
+			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: errLayers.Error()}
+		}
+		var cleanup func()
+		out := log.Writer("")
+		buildDir, cleanup, err = imagefile.StageLocks(ctx, layers, imageBuildRoot(c), c.BaseDir, out, nil)
+		out.Close()
+		if err != nil {
+			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
+		}
+		defer cleanup()
+	}
+	if held == nil && len(plan.extends) > 0 {
 		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
-		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: pluginsDir}, nil)
+		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: pluginsDir})
 		if err != nil {
 			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 		}
@@ -310,7 +325,7 @@ func publishImage(ctx context.Context, c *registry.Ctx, params imageBuildParams,
 	// Every ref of one build shares the image name. preflightImageBuild has
 	// already migrated the store.
 	log.Printf("wait for the lock of image %s", refs[0].Name)
-	err := image.WithRefLock(refs[0].Name, func() error {
+	err := imageStore(c).WithRefLock(refs[0].Name, func() error {
 		if err := source.check(ctx); err != nil {
 			return err
 		}
@@ -462,7 +477,7 @@ func imageValidate() registry.Command {
 			if err == nil && len(parsed.Extends) > 0 {
 				var cleanup func()
 				var assembled string
-				assembled, cleanup, err = imagefile.Assemble(parsed.Dir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()}, nil)
+				assembled, cleanup, err = imagefile.Assemble(parsed.Dir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()})
 				if err == nil {
 					defer cleanup()
 					parsed, err = imagefile.ParseV2(assembled)
@@ -613,6 +628,15 @@ func imageTemplate() registry.Command {
 	}))
 }
 
+func sharedImageSource(c *registry.Ctx, m image.Manifest) (imageprovenance.Record, bool) {
+	source := imagekit.BuildSource(imageStore(c).Dir, m.Name, m.Digest)
+	if source == "" {
+		return imageprovenance.Record{}, false
+	}
+	info, err := os.Stat(source)
+	return imageprovenance.Record{Ref: m.Name + ":" + m.Tag, Digest: m.Digest, SourceCWD: source, BuiltAt: m.BuiltAt, SourceAvailable: err == nil && info.IsDir()}, true
+}
+
 func imageProvenance() registry.Command {
 	return registry.WithResult[ImageProvenance](imageReadCommand(registry.Command{
 		Path: "image.provenance", Summary: "Show local image source provenance",
@@ -631,15 +655,18 @@ func imageProvenance() registry.Command {
 			if err != nil {
 				return nil, err
 			}
-			if !ok {
-				return absent, nil
-			}
 			current, err := imageStore(c).Inspect(ref)
 			if err != nil {
+				if !ok {
+					return absent, nil
+				}
 				return nil, err
 			}
-			if record.Digest != current.Digest {
-				return absent, nil
+			if !ok || record.Digest != current.Digest {
+				record, ok = sharedImageSource(c, current)
+				if !ok {
+					return absent, nil
+				}
 			}
 			result := ImageProvenance{
 				Ref: record.Ref, Digest: &record.Digest, SourceCWD: ImageNullableString{Value: record.SourceCWD, Valid: true},
@@ -721,7 +748,11 @@ func imageLs() registry.Command {
 					Source:        sourceByDigest[m.Digest],
 				}
 				if c.Store != nil {
-					if provenance, ok, lookupErr := (imageprovenance.Store{DB: c.Store.DB}).Get(ref); lookupErr == nil && ok && provenance.Digest == m.Digest {
+					provenance, ok, lookupErr := (imageprovenance.Store{DB: c.Store.DB}).Get(ref)
+					if !ok || provenance.Digest != m.Digest {
+						provenance, ok = sharedImageSource(c, m)
+					}
+					if lookupErr == nil && ok {
 						item.SourceCWD = &provenance.SourceCWD
 						item.SourceAvailable = &provenance.SourceAvailable
 					}
@@ -837,7 +868,7 @@ func imageRm() registry.Command {
 			// The store lock, not the name lock: removal checks that no
 			// agent has the ref active or pending, and assignment changes
 			// those under the store lock.
-			err := image.WithStoreLock(func() error {
+			err := imageStore(c).WithStoreLock(func() error {
 				ref, err := parseImageRef(p.Params)
 				if err != nil {
 					return err
@@ -892,7 +923,7 @@ func imageReadCommand(command registry.Command) registry.Command {
 		if ref, err := image.ParseRef(name); err == nil {
 			name = ref.Name
 		}
-		err := image.WithRefLock(name, func() error {
+		err := imageStore(c).WithRefLock(name, func() error {
 			if expected := p.String("expected_digest"); expected != "" {
 				ref, err := parseImageRef(p.Params)
 				if err != nil {

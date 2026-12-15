@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 type ScopeDuplicate struct {
@@ -24,10 +26,10 @@ func readMetadata(dir string) (Metadata, error) {
 	if err != nil {
 		return Metadata{}, err
 	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || isHardlinked(info) {
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return Metadata{}, os.ErrInvalid
 	}
-	body, _, err := readRegular(path, info)
+	body, _, err := imagekit.ReadSkillFile(path, info)
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -44,7 +46,7 @@ func readMetadata(dir string) (Metadata, error) {
 func FindScopeDuplicates(names []string, cwd, home string) []ScopeDuplicate {
 	requested := make(map[string]bool, len(names))
 	for _, name := range names {
-		if skillNamePattern.MatchString(name) {
+		if imagekit.ValidSkillName(name) {
 			requested[name] = true
 		}
 	}

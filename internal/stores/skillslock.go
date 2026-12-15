@@ -14,8 +14,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 const skillsLockFile = "skills-lock.json"
@@ -37,40 +36,7 @@ func (e *sentinelError) Is(target error) bool { return target == e.sentinel }
 // as its slash-separated relative path followed by its content. Files are
 // ordered like JavaScript localeCompare; .git and node_modules are skipped.
 func SkillHash(dir string) (string, error) {
-	type member struct{ rel, path string }
-	var files []member
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if path != dir && (entry.Name() == ".git" || entry.Name() == "node_modules") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		files = append(files, member{rel: filepath.ToSlash(rel), path: path})
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	order := collate.New(language.Und)
-	sort.SliceStable(files, func(i, j int) bool { return order.CompareString(files[i].rel, files[j].rel) < 0 })
-	h := sha256.New()
-	for _, file := range files {
-		body, err := os.ReadFile(file.path)
-		if err != nil {
-			return "", err
-		}
-		h.Write([]byte(file.rel))
-		h.Write(body)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return imagekit.SkillHash(dir)
 }
 
 // lockFile is one skills-lock.json an automatic build installs.
@@ -137,8 +103,10 @@ func (l *LockCheck) Digest() string {
 
 // Record notes the skills-lock.json in dir before the installer runs there.
 // A directory without a lock is not recorded.
-func (l *LockCheck) Record(dir string) error {
-	body, err := os.ReadFile(filepath.Join(dir, skillsLockFile))
+func (l *LockCheck) Record(dir string) error { return l.RecordStage(dir, dir) }
+
+func (l *LockCheck) RecordStage(source, dir string) error {
+	body, err := os.ReadFile(filepath.Join(source, skillsLockFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

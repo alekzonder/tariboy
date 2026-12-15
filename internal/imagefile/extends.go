@@ -86,10 +86,9 @@ func stagingError(err error) error {
 
 // Assemble builds an extends chain into one plain schema-v2 source under a new
 // owner-only directory in root. Layers are copied into it in order, each over
-// the previous one; after each copy install, when set, restores that layer's
-// skills lock in the build directory, and the lock is then removed. The
+// the previous one. StageLocks has already restored any locked skills. The
 // merged Tariboyfile has no extends, so the ordinary build consumes it.
-func Assemble(dir, root string, roots ResolveRoots, install func(dir string) error) (string, func(), error) {
+func Assemble(dir, root string, roots ResolveRoots) (string, func(), error) {
 	layers, err := Layers(dir)
 	if err != nil {
 		return "", nil, err
@@ -109,7 +108,7 @@ func Assemble(dir, root string, roots ResolveRoots, install func(dir string) err
 			cleanup()
 			return "", nil, err
 		}
-		if err := assembleLayer(k, layer, build, src, install); err != nil {
+		if err := assembleLayer(k, layer, build, src); err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("extends: layer %s: %w", layer, err)
 		}
@@ -138,24 +137,17 @@ func Assemble(dir, root string, roots ResolveRoots, install func(dir string) err
 
 // assembleLayer copies one layer into build and rewrites src's paths so they
 // keep naming the same files from build.
-func assembleLayer(k int, layer, build string, src *V2, install func(string) error) error {
+func assembleLayer(k int, layer, build string, src *V2) error {
 	// ROLE.md is never inherited: only the last layer's own file may remain.
 	if err := os.Remove(filepath.Join(build, rolefile.FileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return stagingError(err)
 	}
-	if err := copyTree(layer, build); err != nil {
+	if err := copyLayer(layer, build, nil); err != nil {
 		return err
 	}
 	lock := filepath.Join(build, skillsLockFile)
-	if _, err := os.Lstat(lock); err == nil {
-		if install != nil {
-			if err := install(build); err != nil {
-				return fmt.Errorf("install skills lock: %w", err)
-			}
-		}
-		if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return stagingError(err)
-		}
+	if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return stagingError(err)
 	}
 	for i, skill := range src.Skills {
 		if strings.HasPrefix(skill.Dir, "../") {
@@ -186,14 +178,21 @@ func assembleLayer(k int, layer, build string, src *V2, install func(string) err
 	return nil
 }
 
-// copyTree copies the regular files and directories below from into to. A
+// copyLayer copies the regular files and directories below from into to. A
 // symlink or special file stops the copy with safefs's "symlink <rel>" or
 // "non-regular file <rel>" error.
-func copyTree(from, to string) error {
+func copyLayer(from, to string, skip func(string) bool) error {
 	if err := os.MkdirAll(to, 0o700); err != nil {
 		return stagingError(err)
 	}
-	return safefs.WalkRegular(from, safefs.WalkOptions{Dirs: true}, func(rel string, d fs.DirEntry, _ fs.FileInfo) error {
+	dest, err := filepath.EvalSymlinks(to)
+	if err != nil {
+		return stagingError(err)
+	}
+	if rel, err := filepath.Rel(from, dest); err == nil && filepath.IsLocal(rel) {
+		return fmt.Errorf("build directory inside source %s", from)
+	}
+	return safefs.WalkRegular(from, safefs.WalkOptions{Dirs: true, Skip: skip}, func(rel string, d fs.DirEntry, _ fs.FileInfo) error {
 		if rel == ExtendsPromptDir && d.IsDir() {
 			return fmt.Errorf("source uses reserved directory %s", ExtendsPromptDir)
 		}

@@ -76,7 +76,11 @@ func (s Service) InstallImageArtifact(ctx context.Context, artifact modproto.Ima
 			return modproto.ImageInstallResult{}, errors.New("image portable: invalid target ref")
 		}
 	}
-	defer image.LockRef(dest.Name)()
+	unlock, err := s.Images.LockRef(dest.Name)
+	if err != nil {
+		return modproto.ImageInstallResult{}, err
+	}
+	defer unlock()
 	candidate, err := s.validateArtifact(ctx, artifact, source, archive, "incompatible")
 	if err != nil {
 		return modproto.ImageInstallResult{}, err

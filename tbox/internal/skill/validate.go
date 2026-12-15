@@ -36,7 +36,7 @@ func ValidatePrepared(meta Metadata, files []File) error {
 	if meta.FileCount != len(files) || meta.Size != total {
 		return fmt.Errorf("skill %q aggregate metadata mismatch", meta.Name)
 	}
-	hash, err := treeHash(files)
+	hash, err := TreeHash(files)
 	if err != nil {
 		return err
 	}

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
@@ -70,6 +69,14 @@ func Read(path string) (File, error) {
 	return f, nil
 }
 
+// Pin returns the recorded revision, if any.
+func (f File) Pin(key string) *Entry {
+	if e, ok := f.Entries[key]; ok {
+		return &e
+	}
+	return nil
+}
+
 // Write stores the lock at path atomically with sorted keys and a trailing
 // newline.
 func (f File) Write(path string) error {
@@ -126,8 +133,14 @@ func canonical(p string) string {
 }
 
 func underStores(abs string, home paths.Home) bool {
-	rel, err := filepath.Rel(canonical(home.StoresDir()), canonical(abs))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	abs = canonical(abs)
+	for _, dir := range []string{home.StoresDir(), home.StoreWorkdir().StoresDir()} {
+		rel, err := filepath.Rel(canonical(dir), abs)
+		if err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // writable reports whether the process may create files in dir. It asks the

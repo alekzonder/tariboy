@@ -66,7 +66,7 @@ func canonicalManifest(body []byte) ([]byte, error) {
 
 // templateHash is internal/image templateHash: the sha256 of the compact JSON
 // of schema_version 2 and the entries.
-func templateHash(entries []TemplateEntry) (string, error) {
+func TemplateHash(entries []TemplateEntry) (string, error) {
 	canonical, err := json.Marshal(struct {
 		SchemaVersion int             `json:"schema_version"`
 		Entries       []TemplateEntry `json:"entries"`

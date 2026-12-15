@@ -221,7 +221,7 @@ func TestOnboardingOffCacheRefreshAndPublishedTags(t *testing.T) {
 func TestOnboardingRetryAfterFailureAndRemoval(t *testing.T) {
 	t.Parallel()
 	c := &fakeSetupCore{claim: modproto.SetupClaimResult{Source: "test"},
-		tools: modproto.SetupToolsResult{Tools: []modproto.SetupTool{{Name: "git", Install: "install Git"}, {Name: "npx", Install: "install Node.js"}}}}
+		tools: modproto.SetupToolsResult{Tools: []modproto.SetupTool{{Name: "git", Install: "install Git"}}}}
 	f, err := startFirstRun(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +242,7 @@ func TestOnboardingRetryAfterFailureAndRemoval(t *testing.T) {
 	}
 	c.addErr = nil
 	c.build = func(context.Context, string) error { return errors.New("build failed") }
-	if st := retry(); st.StarterImage.Error != "npx is missing: install Node.js; build failed" {
+	if st := retry(); st.StarterImage.Error != "git is missing: install Git; build failed" {
 		t.Fatalf("build = %+v", st)
 	}
 	c.facts.Marker = "removed"

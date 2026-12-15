@@ -273,7 +273,7 @@ func TestReadRejects(t *testing.T) {
 func TestReadAcceptsTariboyExtras(t *testing.T) {
 	img := buildDir(t, filepath.Join(compatDir, "v2-basic"), "compat-basic", buildTime)
 	entries := append([]TemplateEntry{{Kind: "runtime", Runtime: "user-prompt"}}, img.Template.Entries...)
-	hash, err := templateHash(entries)
+	hash, err := TemplateHash(entries)
 	if err != nil {
 		t.Fatal(err)
 	}

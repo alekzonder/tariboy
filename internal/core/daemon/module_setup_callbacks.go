@@ -49,10 +49,8 @@ func (c *moduleSetupCallbacks) SetupFacts(ctx context.Context) (modproto.SetupFa
 
 func (c *moduleSetupCallbacks) SetupTools(ctx context.Context) (modproto.SetupToolsResult, error) {
 	var out modproto.SetupToolsResult
-	for _, name := range []string{"git", "npx"} {
-		tool, missing := toolcheck.Missing(name)
-		out.Tools = append(out.Tools, modproto.SetupTool{Name: name, Found: !missing, Install: tool.Install})
-	}
+	tool, missing := toolcheck.Missing("git")
+	out.Tools = []modproto.SetupTool{{Name: tool.Name, Found: !missing, Install: tool.Install}}
 	for _, h := range toolcheck.Harnesses() {
 		out.Harnesses = append(out.Harnesses, modproto.SetupTool{Name: h.Type, Found: h.Found, Install: h.Install})
 	}

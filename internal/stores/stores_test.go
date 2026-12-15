@@ -1,7 +1,6 @@
 package stores
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -407,69 +406,28 @@ func TestCatalogRemoveRefusesLinkedManagedParentAndKeepsRegistration(t *testing.
 }
 
 func TestImageSourceKeepsStoreLockFilesUnchanged(t *testing.T) {
-	// Sequential because the fake installer sets PATH and NPX_EXIT.
 	source := t.TempDir()
 	writeImage(t, source, "alpha", "1.0.0")
 	imageDir := filepath.Join(source, "images", "alpha")
-	const original = "{\"original\":true}\n"
-	for _, dir := range []string{source, imageDir} {
-		if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte(original), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	imageSourceInstaller(t, "printf rewritten >skills-lock.json\nexit ${NPX_EXIT-0}\n")
 	catalog := imageSourceCatalog(t, source)
-	for _, exit := range []string{"0", "7"} {
-		t.Setenv("NPX_EXIT", exit)
+	for _, original := range []string{lockJSON(t, nil), "invalid"} {
+		for _, dir := range []string{source, imageDir} {
+			imageSourceFile(t, dir, skillsLockFile, original)
+		}
 		held, err := catalog.OpenImageSource(t.Context(), "team/alpha", false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = held.Prepare(t.Context(), "", nil)
 		held.Close()
-		if (err != nil) != (exit != "0") {
-			t.Fatalf("exit %s: Prepare() = %v", exit, err)
+		if (err != nil) != (original == "invalid") {
+			t.Fatalf("Prepare() = %v", err)
 		}
 		for _, dir := range []string{source, imageDir} {
-			if body, err := os.ReadFile(filepath.Join(dir, "skills-lock.json")); err != nil || string(body) != original {
-				t.Fatalf("exit %s: %s lock = %q, %v", exit, dir, body, err)
+			if body, err := os.ReadFile(filepath.Join(dir, skillsLockFile)); err != nil || string(body) != original {
+				t.Fatalf("%s lock = %q, %v", dir, body, err)
 			}
 		}
-	}
-}
-
-func TestRestoreLockCopiesInstallerOutput(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	tools := t.TempDir()
-	script := "#!/bin/sh\necho installing alpha\necho cannot fetch beta >&2\nexit 3\n"
-	if err := os.WriteFile(filepath.Join(tools, "npx"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	var out bytes.Buffer
-	err := RestoreLock(context.Background(), dir, &out)
-	if err == nil || !strings.Contains(err.Error(), "cannot fetch beta") {
-		t.Fatalf("RestoreLock() = %v", err)
-	}
-	for _, want := range []string{"npx skills experimental_install", "installing alpha", "cannot fetch beta"} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatalf("output %q lacks %q", out.String(), want)
-		}
-	}
-}
-
-func TestRestoreLockExplainsMissingNpx(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "skills-lock.json"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", t.TempDir())
-	err := RestoreLock(context.Background(), dir, nil)
-	if err == nil || !strings.Contains(err.Error(), "requires npx") || !strings.Contains(err.Error(), "install Node.js") {
-		t.Fatalf("RestoreLock() = %v, want npx install hint", err)
 	}
 }
 

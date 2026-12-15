@@ -7,36 +7,15 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/imagecontract"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 const maxPromptTemplateEntries = 1024
 
-type TemplateEntry struct {
-	Kind        string `json:"kind"`
-	Runtime     string `json:"runtime,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Category    string `json:"category,omitempty"`
-	ArchivePath string `json:"archive_path,omitempty"`
-	Size        int64  `json:"size,omitempty"`
-	SHA256      string `json:"sha256,omitempty"`
-}
+type TemplateEntry = imagekit.TemplateEntry
+type PromptTemplate = imagekit.Template
 
-type PromptTemplate struct {
-	SchemaVersion int             `json:"schema_version"`
-	Entries       []TemplateEntry `json:"entries"`
-	SHA256        string          `json:"sha256"`
-}
-
-func templateHash(entries []TemplateEntry) (string, error) {
-	canonical, err := json.Marshal(struct {
-		SchemaVersion int             `json:"schema_version"`
-		Entries       []TemplateEntry `json:"entries"`
-	}{2, entries})
-	if err != nil {
-		return "", err
-	}
-	return sha256hex(canonical), nil
-}
+func templateHash(entries []TemplateEntry) (string, error) { return imagekit.TemplateHash(entries) }
 
 func PromptTemplateHash(entries []TemplateEntry) (string, error) {
 	return templateHash(entries)

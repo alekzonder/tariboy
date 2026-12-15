@@ -45,7 +45,12 @@ type PullResult struct {
 
 func Push(ctx context.Context, imagesDir string, ref image.Ref, c *Client) (*PushResult, error) {
 	local := &image.Store{Dir: imagesDir}
+	unlock, err := local.LockRef(ref.Name)
+	if err != nil {
+		return nil, err
+	}
 	archive, err := local.ArchivePath(ref)
+	unlock()
 	if err != nil {
 		return nil, fmt.Errorf("image %s not found locally (build it first)", ref.String())
 	}
@@ -98,7 +103,13 @@ func Pull(ctx context.Context, imagesDir string, ref image.Ref, c *Client) (*Pul
 	if err != nil {
 		return nil, fmt.Errorf("pulled archive failed inspect (corrupt or unsupported schema): %w", err)
 	}
-	if _, err := (&image.Store{Dir: imagesDir}).PublishArchiveFile(ref, tmpName, image.PublishOptions{}); err != nil {
+	local := &image.Store{Dir: imagesDir}
+	unlock, err := local.LockRef(ref.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if _, err := local.PublishArchiveFile(ref, tmpName, image.PublishOptions{}); err != nil {
 		return nil, err
 	}
 	return &PullResult{Name: m.Name, Tag: m.Tag, Digest: got, Pulled: true}, nil

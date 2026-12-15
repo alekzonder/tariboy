@@ -48,11 +48,11 @@ func runStore(env *Env, args []string) int {
 		io.WriteString(env.Stderr, storeUsage)
 		return 2
 	}
-	home, err := paths.Resolve(env.Getenv)
+	reg, err := openRegistry(env)
 	if err != nil {
 		return fail(env, err)
 	}
-	return sub(env, newRegistry(home, env.Cwd), args[1:])
+	return sub(env, reg, args[1:])
 }
 
 func storeUsageError(env *Env, line string) int {

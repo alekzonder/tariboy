@@ -46,7 +46,7 @@ Install only the toolchains needed for the area you are changing:
 - **Agent smoke suites:** `tmux` is checked by both `make smoke` and
   `make full-smoke`; the latter adds the interactive terminal cases.
 - **Documentation:** Node.js and npm.
-- **Daemon host:** `tmux`, `bash`, `python3`, `git`, `npx` (Node.js), the
+- **Daemon host:** `tmux`, `bash`, `python3`, `git`, the
   `tariboy` and `ttasks` links in `~/.local/bin`, and at least one harness.
   `GET /api/daemon/status` reports `state: error` with the missing tools; see
   [Daemon host tools](/docs/remote-hosts#daemon-host-tools).
@@ -120,6 +120,11 @@ Schema-v2 image skills add only adapter-owned launch arguments or environment
 entries. They may not override `HOME`, `CODEX_HOME`, or `XDG_CONFIG_HOME`.
 
 ## Repository map
+
+The root Go module uses the local `tbox` module through `tbox/imagekit`.
+Both builders use its skill resolver, pinned file reader, archive assembly,
+content digest and file locks. Keep the two Go modules together when building
+from source. The standalone binary does not need a daemon process.
 
 | Path | Responsibility |
 | --- | --- |

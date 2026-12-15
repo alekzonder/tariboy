@@ -248,7 +248,7 @@ func imageSourceBuild() registry.Command {
 			// name it publishes.
 			err = store.MigrateOnce()
 			if err == nil {
-				err = image.WithRefLock(ref.Name, func() error {
+				err = store.WithRefLock(ref.Name, func() error {
 					publication, err := store.BeginPublication([]image.Ref{ref})
 					if err != nil {
 						return err

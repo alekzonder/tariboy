@@ -99,7 +99,7 @@ reachable through your existing SSH configuration.
 
 The control plane requires Go 1.26; agent skill scripts require Python 3.
 Desktop builds also need Node.js/npm, Rust, and native Tauri prerequisites.
-A daemon host needs `tmux`, `bash`, `python3`, `git`, `npx` and one agent
+A daemon host needs `tmux`, `bash`, `python3`, `git` and one agent
 harness; the daemon status reports `error` with the missing tools.
 See the [development guide](https://alekzonder.github.io/tariboy/development#prerequisites) for setup.
 
@@ -111,7 +111,9 @@ make build
 
 `make build` also builds `bin/tbox`, a standalone runner with no daemon that
 builds an image from a directory or a Store and starts it in an ordinary
-Claude Code, Codex or OpenCode session. It ships with each release at the same
+Claude Code, Codex or OpenCode session. By default it shares the local daemon’s
+images, Stores and source cache under `~/.tariboy`. Set `TARIBOY_BASE_DIR` to
+move them together or `TBOX_HOME` to isolate tbox. It ships with each release at the same
 version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 

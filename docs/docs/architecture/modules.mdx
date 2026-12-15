@@ -982,9 +982,12 @@ with `503 module_unavailable` until the provider recovers.
 
 The module in `internal/modules/stores` runs one catalog under the SDK's
 `module.lock` in `<base-dir>/plugins/stores/workdir/`. On first start in
-an empty workdir it creates `image_stores` in `stores.db`. Restarts reopen the same
-database with registrations, Git refs, automatic build policies, last
-cycle times and per-image results intact. The module manages Git clones in
+an empty workdir it creates `image_stores` in `stores.db`. The file
+`stores.json` owns registrations and Git refs. Both the module and `tbox`
+use `stores.lock` to serialize catalog changes and builds. Startup imports
+existing database registrations. The module retains a copy in its SQLite
+snapshot alongside automatic build policies, last cycle times and results.
+Removing and re-adding a name starts a new registration without the old policy. The module manages Git clones in
 `stores/<name>/` and temporary build files in `image-build/` under the
 workdir. Operator-supplied local directories stay in place. The module
 takes an absolute plugins directory for prompt assembly.

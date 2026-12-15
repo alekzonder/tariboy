@@ -5,6 +5,7 @@ package stores
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,7 @@ var (
 
 // Store is one registered Store.
 type Store struct {
+	ID     string `json:"id,omitempty"`
 	Name   string `json:"name"`
 	Kind   Kind   `json:"kind"`
 	Source string `json:"source"`
@@ -95,13 +97,20 @@ func (r Registry) load() ([]Store, error) {
 	if f.Version != registryVersion {
 		return nil, fmt.Errorf("store registry has unsupported version %d", f.Version)
 	}
+	if f.Stores == nil {
+		return []Store{}, nil
+	}
 	return f.Stores, nil
 }
 
-func (r Registry) save(list []Store) error {
+// Save publishes a complete registry. The caller must hold Lock.
+func (r Registry) Save(list []Store) error {
 	body, err := json.MarshalIndent(registryFile{Version: registryVersion, Stores: list}, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(body)+1 > maxRegistry {
+		return errors.New("store registry too large")
 	}
 	if err := os.MkdirAll(string(r.Home), 0o700); err != nil {
 		return err
@@ -138,6 +147,11 @@ func (r Registry) Get(name string) (Store, error) {
 	return Store{}, fmt.Errorf("%w: %s", ErrNotFound, name)
 }
 
+// Lock protects registration updates and managed trees across processes.
+func (r Registry) Lock(ctx context.Context) (func(), error) {
+	return flock.LockContext(ctx, r.lockFile())
+}
+
 // update runs fn on the registry under the registry lock and saves the list
 // when fn returns nil.
 func (r Registry) update(fn func(list []Store) ([]Store, error)) error {
@@ -154,7 +168,7 @@ func (r Registry) update(fn func(list []Store) ([]Store, error)) error {
 	if err != nil {
 		return err
 	}
-	return r.save(list)
+	return r.Save(list)
 }
 
 func find(list []Store, name string) int {
@@ -166,7 +180,8 @@ func find(list []Store, name string) int {
 	return -1
 }
 
-func isArchiveURL(s string) bool {
+// IsArchiveURL reports whether a source is a supported HTTPS archive.
+func IsArchiveURL(s string) bool {
 	if !strings.HasPrefix(s, "https://") {
 		return false
 	}
@@ -186,7 +201,7 @@ func checkRemoteSource(source string, allowLocal bool) error {
 		return fmt.Errorf("store URL %s uses http://; https is required", gitx.DisplayAddress(source))
 	}
 	i := strings.IndexAny(source, "?#")
-	if strings.HasPrefix(lower, "https://") && i >= 0 && isArchiveURL(source[:i]) {
+	if strings.HasPrefix(lower, "https://") && i >= 0 && IsArchiveURL(source[:i]) {
 		return fmt.Errorf("archive URL must not carry a query or fragment: %s", gitx.DisplayAddress(source))
 	}
 	return nil
@@ -206,6 +221,7 @@ func (r Registry) Add(ctx context.Context, name, source, ref string) (Store, err
 		if err != nil {
 			return nil, err
 		}
+		s.ID = rand.Text()
 		out = s
 		return append(list, s), nil
 	})
@@ -232,11 +248,16 @@ func (r Registry) materialize(ctx context.Context, name, source, ref string) (St
 	if err := checkRemoteSource(source, r.Git.AllowLocal); err != nil {
 		return Store{}, err
 	}
-	dest := filepath.Join(r.Home.StoresDir(), name)
-	if err := r.clearStale(dest); err != nil {
+	if err := r.checkParent(); err != nil {
 		return Store{}, err
 	}
-	if isArchiveURL(source) {
+	dest := filepath.Join(r.Home.StoresDir(), name)
+	if _, err := os.Lstat(dest); err == nil {
+		return Store{}, fmt.Errorf("managed Store path exists: %s", dest)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Store{}, err
+	}
+	if IsArchiveURL(source) {
 		if ref != "" {
 			return Store{}, errors.New("--ref applies to git stores only")
 		}
@@ -290,14 +311,6 @@ func (r Registry) localDir(source string) (string, bool) {
 	return p, true
 }
 
-// clearStale removes a leftover directory of an unregistered Store.
-func (r Registry) clearStale(dest string) error {
-	if _, err := os.Lstat(dest); err != nil {
-		return nil
-	}
-	return r.removeOwn(dest)
-}
-
 func (r Registry) download(ctx context.Context, url, dest string) error {
 	data, err := r.HTTP.Get(ctx, url, fetch.DefaultLimits.MaxCompressed)
 	if err != nil {
@@ -313,12 +326,29 @@ func (r Registry) download(ctx context.Context, url, dest string) error {
 	return nil
 }
 
+func (r Registry) checkParent() error {
+	fi, err := os.Lstat(r.Home.StoresDir())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return errors.New("managed Stores parent is not a real directory")
+	}
+	return nil
+}
+
 // removeOwn deletes path only when it is a direct child of the stores
 // directory. A symlink is removed itself, never followed.
 func (r Registry) removeOwn(path string) error {
 	path = filepath.Clean(path)
 	if filepath.Dir(path) != filepath.Clean(r.Home.StoresDir()) || strings.HasPrefix(filepath.Base(path), "..") {
 		return fmt.Errorf("refusing to remove %s outside %s", path, r.Home.StoresDir())
+	}
+	if err := r.checkParent(); err != nil {
+		return err
 	}
 	fi, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -345,7 +375,7 @@ func (r Registry) Refresh(ctx context.Context, name string) (Store, error) {
 			}
 			s.Commit = commit
 		case KindURL:
-			if err := r.swapArchive(ctx, s); err != nil {
+			if err := r.RefreshArchive(ctx, s); err != nil {
 				return s, err
 			}
 		}
@@ -353,9 +383,15 @@ func (r Registry) Refresh(ctx context.Context, name string) (Store, error) {
 	})
 }
 
-// swapArchive downloads the archive of s into a new directory and replaces
+// RefreshArchive downloads the archive of s into a new directory and replaces
 // the old tree with it. The old tree stays in place when anything fails.
-func (r Registry) swapArchive(ctx context.Context, s Store) error {
+func (r Registry) RefreshArchive(ctx context.Context, s Store) error {
+	if !ValidName(s.Name) || s.Kind != KindURL || !IsArchiveURL(s.Source) {
+		return errors.New("invalid archive Store")
+	}
+	if err := r.checkParent(); err != nil {
+		return err
+	}
 	root := r.Root(s)
 	fresh := filepath.Join(r.Home.StoresDir(), "."+s.Name+".new")
 	old := filepath.Join(r.Home.StoresDir(), "."+s.Name+".old")
@@ -414,20 +450,27 @@ func (r Registry) change(name string, fn func(Store) (Store, error)) (Store, err
 // Remove unregisters a Store and deletes tbox's own clone or extracted
 // archive. A dir Store's directory and built images are never touched.
 func (r Registry) Remove(name string) error {
+	unlock, err := r.Lock(context.Background())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	list, err := r.load()
+	if err != nil {
+		return err
+	}
 	var own string
-	err := r.update(func(list []Store) ([]Store, error) {
-		i := find(list, name)
-		if i < 0 {
-			return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
+	i := find(list, name)
+	if i < 0 {
+		return fmt.Errorf("%w: %s", ErrNotFound, name)
+	}
+	if s := list[i]; s.Kind != KindDir {
+		if !ValidName(s.Name) {
+			return fmt.Errorf("refusing to remove store with invalid name %q", s.Name)
 		}
-		if s := list[i]; s.Kind != KindDir {
-			if !ValidName(s.Name) {
-				return nil, fmt.Errorf("refusing to remove store with invalid name %q", s.Name)
-			}
-			own = r.Root(s)
-		}
-		return append(list[:i:i], list[i+1:]...), nil
-	})
+		own = r.Root(s)
+	}
+	err = r.Save(append(list[:i:i], list[i+1:]...))
 	if err != nil || own == "" {
 		return err
 	}

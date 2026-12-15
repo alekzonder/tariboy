@@ -172,7 +172,7 @@ func fileOf(rel, body string, executable bool) File {
 // preparedOf returns metadata that matches files, as an archive carries it.
 func preparedOf(t *testing.T, name string, files []File) Metadata {
 	t.Helper()
-	hash, err := treeHash(files)
+	hash, err := TreeHash(files)
 	if err != nil {
 		t.Fatal(err)
 	}

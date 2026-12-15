@@ -49,6 +49,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 
 	"go.opentelemetry.io/otel"
 )
@@ -325,8 +326,11 @@ func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
 		return nil, fmt.Errorf("resolve workflow image directory: %w", err)
 	}
 	imgStore := &image.Store{Dir: p.ImagesDir()}
-	if err := image.WithStoreLock(imgStore.Migrate); err != nil {
+	if err := imgStore.WithStoreLock(imgStore.Migrate); err != nil {
 		return nil, fmt.Errorf("migrate image store: %w", err)
+	}
+	if err := imagekit.MigrateImages(imgStore.Dir, os.Getenv); err != nil {
+		log.Warn("migrate tbox images", "err", err)
 	}
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)

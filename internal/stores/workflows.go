@@ -24,10 +24,11 @@ type StoreWorkflow struct {
 // PrepareWorkflowBuildContext resolves store/workflow and limits only the lock wait.
 // The caller owns the source until release, even if ctx is canceled.
 func (c *Catalog) PrepareWorkflowBuildContext(ctx context.Context, selector string, wait time.Duration) (PreparedBuild, func(), error) {
-	if err := catalogMu.LockContext(ctx, wait); err != nil {
+	release, err := c.lock(ctx, wait)
+	if err != nil {
 		return PreparedBuild{}, nil, err
 	}
-	release := catalogMu.Unlock
+
 	fail := func(cause error) (PreparedBuild, func(), error) {
 		release()
 		return PreparedBuild{}, nil, cause

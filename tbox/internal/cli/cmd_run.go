@@ -58,7 +58,10 @@ func runRun(env *Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	store := imgstore.Store{Dir: home.ImagesDir()}
+	store, err := openStore(env)
+	if err != nil {
+		return fail(env, err)
+	}
 	ref, code := resolveRunRef(env, home, path, pos)
 	if code != 0 {
 		return code
@@ -67,7 +70,7 @@ func runRun(env *Env, args []string) int {
 	if err != nil {
 		return failMissing(env, store, ref, err)
 	}
-	run, err := rundir.Prepare(home, img, ref, harnessName)
+	run, err := rundir.Prepare(home.RunHome(env.Getenv), img, ref, harnessName)
 	if err != nil {
 		return fail(env, err)
 	}
@@ -104,10 +107,6 @@ func resolveRunRef(env *Env, home paths.Home, path string, pos []string) (imgsto
 	case path != "":
 		opts.SourceDir = absDir(env, path)
 	case strings.Contains(pos[0], "/"):
-		var err error
-		if opts.SourceDir, opts.StoreRoot, err = storeImageDir(env, home, pos[0], ""); err != nil {
-			return imgstore.Ref{}, fail(env, err)
-		}
 		label = pos[0]
 	default:
 		ref, err := imgstore.ParseRef(pos[0])

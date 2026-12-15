@@ -45,7 +45,11 @@ func (s Service) OpenImageArtifact(ctx context.Context, refText string) (modprot
 }
 
 func (s Service) snapshot(ctx context.Context, ref image.Ref) ([]byte, error) {
-	defer image.LockRef(ref.Name)()
+	unlock, err := s.Images.LockRef(ref.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

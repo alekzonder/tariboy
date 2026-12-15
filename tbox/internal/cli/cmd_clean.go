@@ -69,7 +69,7 @@ func runClean(env *Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	if err := harness.CleanAll(harnessHost(env), home, image); err != nil {
+	if err := harness.CleanAll(harnessHost(env), home.RunHome(env.Getenv), image); err != nil {
 		return fail(env, err)
 	}
 	if image == "" {

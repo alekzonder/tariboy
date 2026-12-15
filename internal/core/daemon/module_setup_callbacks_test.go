@@ -89,7 +89,7 @@ func TestModuleSetupTools(t *testing.T) {
 	client := setupClient(t, &onboarding.Host{})
 	for _, found := range []bool{false, true} {
 		got, err := client.SetupTools(t.Context())
-		if err != nil || len(got.Tools) != 2 || got.Tools[0].Name != "git" || got.Tools[1].Name != "npx" || got.Tools[0].Found != found || got.Tools[0].Install == "" {
+		if err != nil || len(got.Tools) != 1 || got.Tools[0].Name != "git" || got.Tools[0].Found != found || got.Tools[0].Install == "" {
 			t.Fatalf("tools = %+v, %v", got, err)
 		}
 		if len(got.Harnesses) != 4 || got.Harnesses[3].Name != "cursor" || got.Harnesses[3].Found != found || got.Harnesses[3].Install == "" {

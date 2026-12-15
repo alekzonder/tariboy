@@ -19,7 +19,7 @@ var BareRef = Ref{Name: "bare", Tag: "latest"}
 // pinned to them. The build is forced: the daemon owns this image, so a
 // development build that changes its content under one version replaces it.
 func EnsureBare(s *Store, clock func() time.Time) error {
-	return WithRefLock(BareRef.Name, func() error {
+	return s.WithRefLock(BareRef.Name, func() error {
 		_, _, err := buildV2(&imagefile.V2{SchemaVersion: 2, ImageVersion: version.Version, Plugins: []imagefile.V2Plugin{}, Prompts: []imagefile.PromptEntry{}}, imagefile.ResolveRoots{}, BareRef, s, clock, nil, nil, PublishOptions{Force: true})
 		return err
 	})

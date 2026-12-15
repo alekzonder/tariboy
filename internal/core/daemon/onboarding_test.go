@@ -40,26 +40,22 @@ func installStoresBinary(t *testing.T, dir string) {
 	}
 }
 
-// Sequential because the daemon and the local installer use the process PATH.
+// Sequential because the daemon and the skill fixture use the process PATH.
 func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 	bin, base, source := t.TempDir(), testutil.ShortDir(t), t.TempDir()
 	installStoresBinary(t, bin)
 	installComposeBinary(t, bin)
 	storetest.Seed(t, paths.New(base).DB())
 	callbackImageSource(t, filepath.Join(source, "images", "basic"), "image_version: 1.0.0\n")
-	if err := os.WriteFile(filepath.Join(source, "skills-lock.json"), []byte(`{"skills":{}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "skills-lock.json"), []byte(testutil.GitHubSkillLock), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// Hold the build so we can query status while Stores owns the source.
-	const installer = "#!/bin/sh\necho started >> starts\nwhile [ ! -f release ]; do sleep 0.05; done\n"
-	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(installer), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	git := testutil.SkillGit(t, `while [ ! -f "$bin/release" ]; do sleep 0.05; done`)
 	opts := Options{Onboarding: "on", onboardingSource: source}
 	d := startTasksAtReady(t, base, bin, opts)
 	if !testutil.WaitFor(10*time.Second, func() bool {
-		_, err := os.Stat(filepath.Join(source, "starts"))
+		_, err := os.Stat(filepath.Join(git, "trace"))
 		return err == nil
 	}) {
 		t.Fatal(workflowRequest(t, d.p.Socket(), "GET", "/api/onboarding", ""))
@@ -68,7 +64,7 @@ func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 	if !strings.Contains(status, `"state":"registered"`) || !strings.Contains(status, `"state":"building"`) {
 		t.Fatal(status)
 	}
-	if err := os.WriteFile(filepath.Join(source, "release"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(git, "release"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/onboarding", 200, `"state":"ready"`)
@@ -80,8 +76,8 @@ func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 	d = startTasksAtReady(t, base, bin, opts)
 	waitAnswer(t, d.p.Socket(), "GET", "/api/onboarding", 200, `"state":"skipped"`)
 	waitAnswer(t, d.p.Socket(), "GET", "/api/stores", 200, source)
-	if data, err := os.ReadFile(filepath.Join(source, "starts")); err != nil || string(data) != "started\n" {
-		t.Fatalf("installer attempts: %q, %v", data, err)
+	if data, err := os.ReadFile(filepath.Join(git, "trace")); err != nil || string(data) != "run\n" {
+		t.Fatalf("skill fetches: %q, %v", data, err)
 	}
 }
 

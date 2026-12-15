@@ -122,8 +122,7 @@ func (c *statCache) save(path string) error {
 // and prompt entries of the whole extends chain, which Load has flattened),
 // then for every packaged local skill file and prompt file its entry value,
 // relative path, mode bit and content hash, then ROLE.md. Paths of the
-// source directory do not enter it, and neither do plugins, runtime prompts
-// and only: tariboy entries, which f.ForTbox() has dropped.
+// source directory do not enter it, and schema v3 omits entries dropped by ForTbox.
 func Fingerprint(f *tfile.File) (string, error) {
 	return fingerprint(f, nil, nil, nil)
 }
@@ -147,6 +146,9 @@ func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[st
 	var text strings.Builder
 	text.WriteString(fingerprintHeader)
 	fmt.Fprintf(&text, "schema %d\nimage_version %s\n", f.SchemaVersion, f.ImageVersion)
+	for _, p := range f.Plugins {
+		fmt.Fprintf(&text, "plugin %q\n", p.Name)
+	}
 	for _, s := range f.Skills {
 		if err := in.skillText(&text, s); err != nil {
 			return "", err
@@ -154,6 +156,10 @@ func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[st
 	}
 	skillDirs := f.SkillDirs()
 	for _, p := range f.Prompts {
+		if p.Runtime != "" {
+			fmt.Fprintf(&text, "runtime %q\n", p.Runtime)
+			continue
+		}
 		if err := in.promptText(&text, p, skillDirs); err != nil {
 			return "", err
 		}

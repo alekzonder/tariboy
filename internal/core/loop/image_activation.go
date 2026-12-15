@@ -32,7 +32,7 @@ func (m *Manager) activatePendingImage(ag *agent.Agent) (activatedImage, error) 
 	// The store lock, not a name lock: activation reads the agent's current
 	// and pending images, which can have different names, and the pending
 	// assignment can move to another name while it runs.
-	err := image.WithStoreLock(func() error {
+	err := m.cfg.ImgStore.WithStoreLock(func() error {
 		var err error
 		activated, err = m.activatePendingImageLocked(ag)
 		return err

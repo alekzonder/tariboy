@@ -85,25 +85,32 @@ as given.
 
 ## The `$TBOX_HOME` layout
 
-The root is `$TBOX_HOME`, by default `~/.tbox`.
+By default `tbox` and the local daemon share this file layout. Set
+`TARIBOY_BASE_DIR` for both programs to move it. An explicit `TBOX_HOME`
+takes precedence for `tbox` and keeps the standalone layout with `stores.json`,
+`stores/` and `run/` directly below that directory.
 
 ```text
-~/.tbox/
-  stores.json                          registered Stores
-  stores/<name>/                       clone or unpacked archive of a Store
-  cache/sources/<hash of the address>/ cache of remote skills and prompts
-  locks/<hash>.json                    lock files of read-only sources
-  sources/<name>/                      image sources written by tbox image new
-  images/<name>/refs/<digest>.tar.gz   built images
+~/.tariboy/
+  plugins/stores/workdir/stores.json   registered Stores
+  plugins/stores/workdir/stores/       managed Store checkouts
+  cache/                               Git mirrors and resolved sources
+  locks/                               lock files for read-only sources
+  sources/<name>/                      sources created by tbox image new
+  images/<name>/refs/<digest>.tar.gz   built archives
   images/<name>/tags/<tag>             pointer to a digest
-  run/<digest>/<harness>/              run directory
+  images.locks/                        interprocess locks
+  tbox/run/<digest>/<harness>/         standalone run directory
 ```
 
-`images/` follows the layout of the Tariboy image store, so the tag rules and
-`latest` are the same. Besides the archives, `images/<name>/` keeps the source
-fingerprint of the last build, the source directory it came from, and a
-`.lock` file: publishing, importing, removing and pruning an image of one name
-wait for each other. A run directory holds the unpacked image
+On first use of the shared default, migration copies valid tagged images and
+Store registrations from the old `~/.tbox` installation. Existing shared tags
+and Store names win. The old files remain available by setting
+`TBOX_HOME=$HOME/.tbox`. Explicit overrides skip automatic migration.
+
+Both programs use file locks when publishing an image. The image directory
+also records the last standalone build's source and fingerprint.
+A run directory holds the unpacked image
 (`image/`), the joined prompt (`PROMPT.md`) and the files generated for that
 harness. `tbox` never writes into your working directory, with two
 exceptions: `tbox image export` without `-o` writes the archive there, and a
@@ -115,10 +122,10 @@ working directory when you build it with a bare `tbox build`.
 
 A Store is a place that holds images, skills and prompts. Its content is
 untrusted: `tbox` reads it and never executes anything from it. It never
-modifies its own clones and unpacked archives under `$TBOX_HOME/stores`. The
+modifies its own clones and unpacked archives under the managed Stores directory. The
 only file it may create in a directory Store or in an image source directory
 is `tbox-lock.json`, next to a Tariboyfile that has remote entries, when that
-directory is writable and not inside `$TBOX_HOME/stores`.
+directory is writable and not inside the managed Stores directory.
 
 ```bash
 tbox store add team https://github.com/example/team-store.git
@@ -219,7 +226,7 @@ root-level skill is the whole Store root except dot-directories and a root
 an `images/` directory or a `skills/<name>/SKILL.md`.
 Copied files are checked with the same limits as a build. To change an image,
 edit the files in `sources/<name>/` and run `tbox build --path
-$TBOX_HOME/sources/<name>` (the default `~/.tbox/sources/<name>`). An entry
+$TBOX_HOME/sources/<name>` (the default `~/.tariboy/sources/<name>`). An entry
 from a git Store pins the commit the Store had checked out, in `ref`; edit
 `ref` to move it.
 
@@ -297,13 +304,12 @@ name that starts with `-` goes after `--`, for example
 fingerprint over the Tariboyfile, the `extends` layers and every local skill
 and prompt file that goes into the image. If it equals the fingerprint of the
 last build and the image is still stored under every requested tag, nothing is
-built and `tbox` prints `up to date`. The `image_version` number does not matter.
-When the content changed under an unchanged `image_version`, the version tag and
-`latest` move to the new build, and `tbox` prints one line saying so. This is
-different from Tariboy, which refuses to rebuild the same version with other
-content. The previous archive no longer has a tag and stays in `refs/` until
-`tbox clean` removes it. `tbox image rm` removes the archive of the tag it
-deletes when no other tag of the image points at it.
+built and `tbox` prints `up to date`. In shared storage, replacing a published version with
+different content requires a version change or an explicit forced build
+through Tariboy. Use `tariboy image rm` for removal in that installation.
+An isolated `TBOX_HOME` without daemon data allows version tags to move.
+When the daemon database exists, `tbox clean` keeps untagged archives
+because agents may still use them.
 
 A source that uses `extends` builds to a different digest in `tbox` and in
 Tariboy: Tariboy copies the layers into one directory, while `tbox` resolves
@@ -313,8 +319,7 @@ replaces a parent skill of the same name, so `tbox` then packages neither.
 Two Stores can hold an image of the same name. They build into the same image
 name, and the later build moves the tags. `tbox` then prints the `moved` line
 and `note: image <name> now comes from <store>/<image>`; use `--name` to keep
-both. A build that runs while `tbox store refresh` replaces the same Store may
-fail; run it again after the refresh.
+both. Store builds and refreshes wait for each other.
 
 ### Remote entries and `tbox-lock.json`
 
@@ -353,7 +358,7 @@ then needs `tbox build --update` once.
 The first build pins every remote entry in `tbox-lock.json`: the address, the
 commit (git) and the content hash. Later builds take the commit from the file.
 The lock file is written next to the Tariboyfile when that directory is
-writable and is not inside `$TBOX_HOME/stores`; otherwise it goes to
+writable and is not inside the managed Stores directory; otherwise it goes to
 `$TBOX_HOME/locks/`. `tbox build --update` resolves every remote entry again,
 rewrites the lock file and prints an `updated <address> <old>..<new>` line per
 changed commit.
@@ -509,7 +514,7 @@ tbox clean my-image   # one image
 `tbox-<plugin>.config.toml` profiles whose first line is the
 `# Written by tbox` header. A `tbox-*.config.toml` without that header is kept,
 and a note names it. It removes nothing else: `config.toml` and the rest of
-`$CODEX_HOME` stay byte for byte as they were. It also removes the archives in
+`$CODEX_HOME` stay byte for byte as they were. In standalone storage without a daemon database it also removes the archives in
 `images/<name>/refs/` that no tag points at any more, such as the previous
 build of a moved tag, and, when it removed any, prints how many. Tagged images stay;
 remove those with `tbox image rm`.
@@ -545,16 +550,10 @@ instead of falling back to normal mode.
 
 ## What `tbox` ignores
 
-`tbox` builds for use in a plain harness, so it drops what only the Tariboy
-daemon uses:
+For schema v2, the archive retains plugins and runtime prompts so the same
+image can run in Tariboy. A standalone harness ignores those declarations.
+For schema v3, `tbox` leaves plugins and runtime prompts out of the archive.
 
-- `plugins` in a Tariboyfile are accepted but not executed. The archive manifest
-  carries `"plugins": []`, otherwise Tariboy would require the skills of those
-  plugins on import.
-- Runtime prompt entries (`runtime: workdir`, `runtime: messages`, and so on) are
-  ignored and nothing replaces them. The session prompt is the static prompt
-  layers of the image. An imported image that holds runtime entries runs the
-  same way, with the entries skipped.
 - In schema v3, a skill or prompt entry with `only: tariboy` never enters the
   archive or the fingerprint. One source therefore yields different archives in
   `tbox` and in Tariboy.

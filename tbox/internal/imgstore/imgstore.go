@@ -1,14 +1,15 @@
-// Package imgstore keeps built images under $TBOX_HOME/images:
+// Package imgstore keeps built images in the shared images directory:
 //
 //	<Dir>/<name>/refs/<digest>.tar.gz   one archive per content digest
 //	<Dir>/<name>/tags/<tag>             the digest a tag points at
 //	<Dir>/<name>/source.json            fingerprint of the last build
 //
 // Writes are atomic (temporary file, fsync, rename). Publish, ImportArchive,
-// Remove and PruneUntagged hold a per-name lock, <Dir>/<name>/.lock.
+// Remove and PruneUntagged share per-name locks with tariboyd.
 package imgstore
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,7 +26,6 @@ import (
 )
 
 const (
-	lockFile      = ".lock"
 	tmpPrefix     = ".tmp-"
 	refSuffix     = ".tar.gz"
 	sourceFile    = "source.json"
@@ -35,7 +36,10 @@ const (
 var ErrNotFound = errors.New("image not found")
 
 // Store is the image store rooted at Dir.
-type Store struct{ Dir string }
+type Store struct {
+	Dir    string
+	Shared bool
+}
 
 // Entry is one tag of the listing.
 type Entry struct {
@@ -50,11 +54,9 @@ func (s Store) refPath(name, digest string) string {
 	return filepath.Join(s.refsDir(name), digest+refSuffix)
 }
 
-func (s Store) lockPath(name string) string { return filepath.Join(s.nameDir(name), lockFile) }
-
 // lock takes the lock of name, which keeps a prune from removing an archive
 // that a publish is about to tag.
-func (s Store) lock(name string) (func(), error) { return flock.Lock(s.lockPath(name)) }
+func (s Store) lock(name string) (func(), error) { return flock.Image(s.Dir, name) }
 
 // StatCachePath is the file the build keeps its per-file hash cache in.
 func (s Store) StatCachePath(name string) string {
@@ -139,6 +141,9 @@ func (s Store) tags(name string) ([]string, error) {
 }
 
 func checkPublish(name string, tags []string) error {
+	if name == "bare" {
+		return errors.New("image bare is managed by tariboyd")
+	}
 	if err := CheckName(name); err != nil {
 		return err
 	}
@@ -153,6 +158,22 @@ func checkPublish(name string, tags []string) error {
 // Publish writes the archive of img when its ref is absent and points every
 // tag at it. It returns the tags that pointed at another digest before.
 func (s Store) Publish(name string, img archive.Image, tags []string) ([]string, error) {
+	return s.publish(name, img, tags, true, nil)
+}
+
+// Import checks for conflicting tags under the publication lock.
+func (s Store) Import(ref Ref, img archive.Image, force bool) ([]string, error) {
+	return s.publish(ref.Name, img, []string{ref.Tag}, force, nil)
+}
+
+// PublishBuild commits the source record with the tags so a concurrent build
+// cannot attach its directory to a different generation.
+func (s Store) PublishBuild(img archive.Image, tags []string, source, fingerprint string) ([]string, error) {
+	rec := sourceRecord{Fingerprint: fingerprint, Digest: img.Manifest.Digest, Source: source}
+	return s.publish(img.Manifest.Name, img, tags, true, &rec)
+}
+
+func (s Store) publish(name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
 	if err := checkPublish(name, tags); err != nil {
 		return nil, err
 	}
@@ -165,31 +186,67 @@ func (s Store) Publish(name string, img archive.Image, tags []string) ([]string,
 		return nil, err
 	}
 	defer unlock()
-	if _, err := os.Stat(s.refPath(name, digest)); errors.Is(err, fs.ErrNotExist) {
-		if err := writeAtomic(s.refsDir(name), digest+refSuffix, img.Write); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
+	if err := s.checkVersion(name, img.Manifest); err != nil {
 		return nil, err
 	}
+	return s.publishLocked(name, img, tags, force, rec)
+}
+
+func (s Store) publishLocked(name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
+	digest := img.Manifest.Digest
+	before := map[string]string{}
 	var moved []string
 	for _, tag := range tags {
+		if _, ok := before[tag]; ok {
+			return nil, fmt.Errorf("duplicate tag %q", tag)
+		}
 		old, err := s.readTag(name, tag)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
-		if err == nil && old == digest {
-			continue
-		}
-		if err == nil {
+		before[tag] = old
+		if old != "" && old != digest {
+			if !force {
+				return nil, fmt.Errorf("%s:%s already exists with other content %s (use --force to move it)", name, tag, old)
+			}
 			moved = append(moved, tag)
 		}
-		err = writeAtomic(s.tagsDir(name), tag, func(w io.Writer) error {
-			_, err := io.WriteString(w, digest+"\n")
-			return err
-		})
-		if err != nil {
-			return moved, err
+	}
+	created := false
+	if _, err := os.Stat(s.refPath(name, digest)); errors.Is(err, fs.ErrNotExist) {
+		if err := writeAtomic(s.refsDir(name), digest+refSuffix, func(w io.Writer) error { return writeContent(w, img) }); err != nil {
+			return nil, err
+		}
+		created = true
+	} else if err != nil {
+		return nil, err
+	}
+	rollback := func(changed []string, cause error) error {
+		var restore error
+		for _, tag := range changed {
+			path := filepath.Join(s.tagsDir(name), tag)
+			if old := before[tag]; old == "" {
+				restore = errors.Join(restore, os.Remove(path))
+			} else if old != digest {
+				restore = errors.Join(restore, WriteFileAtomic(path, []byte(old+"\n")))
+			}
+		}
+		if created && restore == nil {
+			restore = os.Remove(s.refPath(name, digest))
+		}
+		return errors.Join(cause, restore)
+	}
+	for i, tag := range tags {
+		if before[tag] == digest {
+			continue
+		}
+		if err := WriteFileAtomic(filepath.Join(s.tagsDir(name), tag), []byte(digest+"\n")); err != nil {
+			return nil, rollback(tags[:i], err)
+		}
+	}
+	if rec != nil {
+		if err := s.writeRecord(name, *rec); err != nil {
+			return nil, rollback(tags, err)
 		}
 	}
 	return moved, nil
@@ -197,6 +254,15 @@ func (s Store) Publish(name string, img archive.Image, tags []string) ([]string,
 
 // Resolve returns the digest a ref points at and the path of its archive.
 func (s Store) Resolve(ref Ref) (string, string, error) {
+	unlock, err := s.lock(ref.Name)
+	if err != nil {
+		return "", "", err
+	}
+	defer unlock()
+	return s.resolve(ref)
+}
+
+func (s Store) resolve(ref Ref) (string, string, error) {
 	digest, err := s.readTag(ref.Name, ref.Tag)
 	if err != nil {
 		return "", "", err
@@ -214,7 +280,12 @@ func (s Store) Resolve(ref Ref) (string, string, error) {
 // Open reads and validates the archive a ref points at. The archive must
 // hold the content the tag names.
 func (s Store) Open(ref Ref) (archive.Image, error) {
-	digest, path, err := s.Resolve(ref)
+	unlock, err := s.lock(ref.Name)
+	if err != nil {
+		return archive.Image{}, err
+	}
+	defer unlock()
+	digest, path, err := s.resolve(ref)
 	if err != nil {
 		return archive.Image{}, err
 	}
@@ -223,11 +294,17 @@ func (s Store) Open(ref Ref) (archive.Image, error) {
 		return archive.Image{}, err
 	}
 	defer f.Close()
-	img, err := archive.Read(f)
+	hash := sha256.New()
+	img, err := archive.Read(io.TeeReader(f, hash))
 	if err != nil {
 		return archive.Image{}, err
 	}
-	if img.Manifest.Digest != digest {
+	// Daemon archives can be addressed by a legacy manifest ID or file hash.
+	legacy := img.Manifest.ID
+	if legacy == "" {
+		legacy = fmt.Sprintf("%x", hash.Sum(nil))
+	}
+	if img.Manifest.Digest != digest && legacy != digest {
 		return archive.Image{}, fmt.Errorf("archive of %s has content digest %s, not %s", ref, img.Manifest.Digest, digest)
 	}
 	return img, nil
@@ -277,6 +354,11 @@ func (s Store) List() ([]Entry, error) {
 }
 
 func (s Store) listName(name string) ([]Entry, error) {
+	unlock, err := s.lock(name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	tags, err := s.tags(name)
 	if err != nil {
 		return nil, err
@@ -320,7 +402,9 @@ func (s Store) Remove(ref Ref) error {
 		return err
 	}
 	defer unlock()
-	// Taking the lock may have created the directory again.
+	if s.protected(ref.Name) {
+		return fmt.Errorf("image %s is managed by tariboyd, use tariboy image rm", ref)
+	}
 	defer s.prune(ref.Name)
 	digest, err := s.readTag(ref.Name, ref.Tag)
 	if err != nil {
@@ -426,9 +510,14 @@ func (s Store) SourceDir(name string) (string, bool) {
 
 // SetSourceDir records the source directory of the last build of name. It
 // does nothing when name has no build record.
-func (s Store) SetSourceDir(name, dir string) error {
+func (s Store) SetSourceDir(name, dir, digest string) error {
+	unlock, err := s.lock(name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rec, ok := s.readRecord(name)
-	if !ok || rec.Source == dir {
+	if !ok || rec.Digest != digest || rec.Source == dir {
 		return nil
 	}
 	rec.Source = dir
@@ -456,7 +545,9 @@ func (s Store) PruneUntagged(name string) ([]string, error) {
 		return nil, err
 	}
 	defer unlock()
-	// Taking the lock may have created the directory again.
+	if s.protected(name) {
+		return nil, nil
+	}
 	defer s.prune(name)
 	tags, err := s.tags(name)
 	if err != nil {
@@ -515,4 +606,86 @@ func (s Store) PruneAllUntagged() ([]Pruned, error) {
 		}
 	}
 	return out, nil
+}
+
+// Only tariboyd knows which archives are pinned by active or pending agents.
+func (s Store) protected(name string) bool {
+	if name == "bare" {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "tariboyd.db"))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// Legacy imports need an ID that agrees with their new content-addressed path.
+func writeContent(w io.Writer, img archive.Image) error {
+	if img.Manifest.ID != img.Manifest.Digest {
+		img.Members = slices.Clone(img.Members)
+		for i, m := range img.Members {
+			if m.Name != "manifest.json" {
+				continue
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(m.Body, &fields); err != nil {
+				return err
+			}
+			fields["id"] = img.Manifest.Digest
+			body, err := json.Marshal(fields)
+			if err != nil {
+				return err
+			}
+			img.Members[i].Body = body
+			break
+		}
+	}
+	return img.Write(w)
+}
+
+// The daemon reserves an image version across all tags, even after a tag moves.
+func (s Store) checkVersion(name string, man archive.Manifest) error {
+	if man.ImageVersion == "" || (!s.Shared && !s.protected(name)) {
+		return nil
+	}
+	refs, err := os.ReadDir(s.refsDir(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var conflict error
+	for _, entry := range refs {
+		id, ok := strings.CutSuffix(entry.Name(), refSuffix)
+		if !ok || !digestPattern.MatchString(id) {
+			continue
+		}
+		if id == man.Digest {
+			return nil
+		}
+		old, err := s.listManifest(name, id)
+		if err != nil || old.ImageVersion != man.ImageVersion {
+			continue
+		}
+		if old.ID == "" || old.ID == fmt.Sprintf("%x", sha256.Sum256([]byte(name+"\n"+old.ImageVersion))) {
+			f, err := os.Open(s.refPath(name, id))
+			if err != nil {
+				return err
+			}
+			img, err := archive.Read(f)
+			f.Close()
+			if err == nil && img.Manifest.Digest == man.Digest {
+				return nil
+			}
+		}
+		conflict = fmt.Errorf("image %s:%s already exists with different content. Bump image_version or use tariboy image build --force", name, man.ImageVersion)
+	}
+	return conflict
+}
+
+func (s Store) BuildSource(name, digest string) string {
+	rec, ok := s.readRecord(name)
+	if !ok || rec.Digest != digest {
+		return ""
+	}
+	return rec.Source
 }

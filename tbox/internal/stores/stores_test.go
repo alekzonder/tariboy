@@ -511,3 +511,51 @@ func TestAddSourceKindMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestImportLegacyClone(t *testing.T) {
+	r, _ := newRegistry(t, nil)
+	home := t.TempDir()
+	old := r
+	old.Home = paths.Home(filepath.Join(home, ".tbox"))
+	s, err := old.Add(t.Context(), "example", "file://"+gitRepo(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ImportLegacy(home); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Get(s.Name)
+	if err != nil || got.Commit != s.Commit || git(t, r.Root(got), "rev-parse", "HEAD") != s.Commit {
+		t.Fatalf("imported Store = %+v, %v", got, err)
+	}
+	if err := r.Remove(s.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old.Root(s)); err != nil {
+		t.Fatalf("legacy clone: %v", err)
+	}
+}
+
+func TestLegacyImportWaitsForDaemonCatalog(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	old := Registry{Home: paths.Home(filepath.Join(home, ".tbox"))}
+	r := Registry{Home: paths.Home(t.TempDir())}
+	if _, err := old.Add(t.Context(), "tariboy", t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(string(r.Home), "stores.db"), "")
+	if err := r.ImportLegacy(home); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	if _, err := r.Add(t.Context(), "tariboy", source, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ImportLegacy(home); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := r.Get("tariboy"); err != nil || s.Source != source {
+		t.Fatalf("replaced existing registration: %+v, %v", s, err)
+	}
+}

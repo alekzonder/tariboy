@@ -335,3 +335,15 @@ func TestRestoreGithubWithoutSkillPath(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestRestoreWithinResolvesLocalParents(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(outside, "demo", "SKILL.md"), "outside")
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := RestoreWithin(t.Context(), nil, root, root, map[string]Skill{"demo": {SourceType: "local", Source: "linked/demo"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "outside the Store") {
+		t.Fatalf("restore = %v", err)
+	}
+}

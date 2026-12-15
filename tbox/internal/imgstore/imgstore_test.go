@@ -2,7 +2,10 @@ package imgstore
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,7 +142,7 @@ func TestSourceDirIsKeptAcrossFingerprintUpdates(t *testing.T) {
 	if _, ok := s.SourceDir("demo"); ok {
 		t.Fatal("source dir of an unbuilt image")
 	}
-	if err := s.SetSourceDir("demo", "/a"); err != nil {
+	if err := s.SetSourceDir("demo", "/a", "d1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := s.SourceDir("demo"); ok {
@@ -148,7 +151,7 @@ func TestSourceDirIsKeptAcrossFingerprintUpdates(t *testing.T) {
 	if err := s.SetFingerprint("demo", "fp1", "d1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetSourceDir("demo", "/a"); err != nil {
+	if err := s.SetSourceDir("demo", "/a", "d1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetFingerprint("demo", "fp2", "d2"); err != nil {
@@ -361,7 +364,7 @@ func TestLegacyNamesStayListableAndRemovable(t *testing.T) {
 // heldName takes the lock of name in s and returns its release.
 func heldName(t *testing.T, s Store, name string) func() {
 	t.Helper()
-	unlock, err := flock.Lock(s.lockPath(name))
+	unlock, err := flock.Image(s.Dir, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,6 +408,136 @@ func TestStoreWritersWaitForTheNameLock(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s never ran", name)
+		}
+	}
+}
+
+func TestDaemonStoreProtectsPinnedImages(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	s := Store{Dir: filepath.Join(base, "images")}
+	if err := os.WriteFile(filepath.Join(base, "tariboyd.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := image(t, "1.0.0", "first")
+	if _, err := s.Publish("bare", first, []string{"latest"}); err == nil {
+		t.Fatal("published reserved image")
+	}
+	for _, img := range []archive.Image{first, image(t, "2.0.0", "second")} {
+		if _, err := s.Publish("demo", img, []string{"latest"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if removed, err := s.PruneAllUntagged(); err != nil || len(removed) > 0 {
+		t.Fatalf("clean: %v %v", removed, err)
+	}
+	if err := s.Remove(Ref{"demo", "latest"}); err == nil {
+		t.Fatal("removed daemon tag")
+	}
+	if _, err := os.Stat(s.refPath("demo", first.Manifest.Digest)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublishDoesNotMoveEarlierTagOnFailure(t *testing.T) {
+	t.Parallel()
+	s := Store{Dir: t.TempDir()}
+	old := image(t, "1.0.0", "first")
+	if _, err := s.Publish("demo", old, []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(s.tagsDir("demo"), "blocked"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish("demo", image(t, "2.0.0", "second"), []string{"latest", "blocked"}); err == nil {
+		t.Fatal("published to directory")
+	}
+	if got, _, err := s.Resolve(Ref{"demo", "latest"}); err != nil || got != old.Manifest.Digest {
+		t.Fatalf("latest changed: %s %v", got, err)
+	}
+}
+
+func TestMigrateKeepsExistingTagsAndDoesNotResurrectRemovedTags(t *testing.T) {
+	t.Parallel()
+	old, shared := Store{Dir: t.TempDir()}, Store{Dir: t.TempDir()}
+	one, two := image(t, "1.0.0", "old"), image(t, "2.0.0", "shared")
+	if _, err := old.Publish("demo", one, []string{"latest", "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shared.Publish("demo", two, []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := shared.Migrate(old.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for tag, want := range map[string]string{"latest": two.Manifest.Digest, "old": one.Manifest.Digest} {
+		got, err := shared.Open(Ref{"demo", tag})
+		if err != nil || got.Manifest.Digest != want {
+			t.Fatalf("%s: %v %v", tag, got.Manifest.Digest, err)
+		}
+	}
+	if err := shared.Remove(Ref{"demo", "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := shared.Migrate(old.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := shared.Resolve(Ref{"demo", "old"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old: %v", err)
+	}
+	if _, err := old.Open(Ref{"demo", "old"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedBuildRefusesVersionConflictEvenOnAnotherTag(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	s := Store{Dir: filepath.Join(base, "images")}
+	if err := os.WriteFile(filepath.Join(base, "tariboyd.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish("demo", image(t, "1.0.0", "first"), []string{"stable"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish("demo", image(t, "1.0.0", "second"), []string{"latest"}); err == nil {
+		t.Fatal("overrode a stored version")
+	}
+	if _, err := s.Publish("demo", image(t, "1.0.0", "first"), []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenDaemonLegacyIDs(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"", fmt.Sprintf("%x", sha256.Sum256([]byte("demo\n1.0.0")))} {
+		s := Store{Dir: t.TempDir()}
+		img := image(t, "1.0.0", "first")
+		var fields map[string]any
+		if err := json.Unmarshal(img.Members[0].Body, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if id != "" {
+			fields["id"] = id
+		} else {
+			delete(fields, "id")
+		}
+		img.Members[0].Body, _ = json.Marshal(fields)
+		var buf bytes.Buffer
+		if err := img.Write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		if id == "" {
+			id = fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+		}
+		if err := WriteFileAtomic(s.refPath("demo", id), buf.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFileAtomic(filepath.Join(s.tagsDir("demo"), "latest"), []byte(id)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Open(Ref{"demo", "latest"}); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

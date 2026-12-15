@@ -3,6 +3,8 @@ package image
 import (
 	"testing"
 	"time"
+
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 )
 
 // acquired runs lock in a goroutine and reports when it returns. The caller
@@ -100,4 +102,51 @@ func TestMigrateOnceTakesTheStoreLockOnlyFirst(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("a migrated store took the store lock again")
 	}
+}
+
+func TestStoreLocksExcludeOtherImageClients(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	unlock, err := imagekit.LockImage(s.Dir, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := acquired(func() func() {
+		u, err := s.LockRef("demo")
+		if err != nil {
+			t.Error(err)
+		}
+		return u
+	})
+	mustWait(t, waited, "daemon reader")
+	unlock()
+	release := mustAcquire(t, waited, "daemon reader after release")
+	all := acquired(func() func() {
+		u, err := imagekit.LockImages(s.Dir)
+		if err != nil {
+			t.Error(err)
+		}
+		return u
+	})
+	mustWait(t, all, "store writer")
+	release()
+	mustAcquire(t, all, "store writer after release")()
+}
+
+func TestListWaitsForPublication(t *testing.T) {
+	t.Parallel()
+	s := &Store{Dir: t.TempDir()}
+	seed(t, s, "demo")
+	release, err := imagekit.LockImage(s.Dir, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := acquired(func() func() {
+		if _, err := s.List(); err != nil {
+			t.Error(err)
+		}
+		return func() {}
+	})
+	mustWait(t, done, "listing while publishing")
+	release()
+	mustAcquire(t, done, "listing after publish")()
 }

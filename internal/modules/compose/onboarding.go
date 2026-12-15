@@ -148,7 +148,7 @@ func (f *firstRun) run(wait time.Duration) error {
 		}
 		added, err := f.core.SetupRegister(f.ctx)
 		if err != nil {
-			return f.withToolHint(err, "git")
+			return f.withGitHint(err)
 		}
 		if added.Removed {
 			return nil
@@ -168,7 +168,7 @@ func (f *firstRun) run(wait time.Duration) error {
 	f.mu.Unlock()
 	starter := OnboardingStarterImage{State: "ready", Ref: modproto.StarterImage + ":latest"}
 	if err := f.core.SetupBuild(f.ctx, store.Name); err != nil {
-		starter = OnboardingStarterImage{State: "failed", Error: f.withToolHint(err, "npx").Error()}
+		starter = OnboardingStarterImage{State: "failed", Error: f.withGitHint(err).Error()}
 	}
 	f.mu.Lock()
 	f.starter = starter
@@ -176,11 +176,11 @@ func (f *firstRun) run(wait time.Duration) error {
 	return nil
 }
 
-func (f *firstRun) withToolHint(err error, name string) error {
+func (f *firstRun) withGitHint(err error) error {
 	if tools, e := f.core.SetupTools(f.ctx); e == nil {
 		for _, tool := range tools.Tools {
-			if tool.Name == name && !tool.Found {
-				return fmt.Errorf("%s is missing: %s; %w", name, tool.Install, err)
+			if tool.Name == "git" && !tool.Found {
+				return fmt.Errorf("%s is missing: %s; %w", tool.Name, tool.Install, err)
 			}
 		}
 	}

@@ -152,3 +152,45 @@ func TestStoreShowSanitizesUntrustedText(t *testing.T) {
 		t.Fatalf("%d lines:\n%s", n, out)
 	}
 }
+
+func TestStoreRegistryInDaemonWorkdir(t *testing.T) {
+	t.Parallel()
+	base, home := t.TempDir(), t.TempDir()
+	env := &Env{Getenv: func(key string) string { return map[string]string{"HOME": home, "TARIBOY_BASE_DIR": base}[key] }}
+	r, err := openRegistry(env)
+	if err != nil || string(r.Home) != filepath.Join(base, "plugins", "stores", "workdir") {
+		t.Fatalf("registry home = %q, %v", r.Home, err)
+	}
+}
+
+func TestImportLegacyStoresOnce(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	env := &Env{Getenv: func(k string) string {
+		if k == "HOME" {
+			return home
+		}
+		return ""
+	}}
+	legacy := stores.Registry{Home: paths.Home(filepath.Join(home, ".tbox"))}
+	if _, err := legacy.Add(t.Context(), "local", t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := openRegistry(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Remove("local"); err != nil {
+		t.Fatal(err)
+	}
+	reg, err = openRegistry(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := reg.List(); err != nil || len(list) != 0 {
+		t.Fatalf("removed Store reappeared: %+v, %v", list, err)
+	}
+	if _, err := legacy.Get("local"); err != nil {
+		t.Fatalf("changed original registry: %v", err)
+	}
+}

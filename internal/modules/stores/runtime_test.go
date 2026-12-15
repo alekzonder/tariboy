@@ -121,7 +121,7 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 	}
 }
 
-// Sequential because the module, Git and the local installer use the environment.
+// Sequential because the module, Git and the skill fixture use the environment.
 func TestStoresStopDuringInstall(t *testing.T) {
 	base := t.TempDir()
 	pluginsDir, cfg := storesConfig(t, base, testutil.ShortDir(t))
@@ -133,11 +133,7 @@ func TestStoresStopDuringInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GATE", gate)
-	t.Setenv("PATH", base+string(os.PathListSeparator)+os.Getenv("PATH"))
-	const installer = "#!/bin/sh\nread -r line < \"$GATE\" &\nwait\n"
-	if err := testutil.WriteExecutable(filepath.Join(base, "npx"), []byte(installer), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.SkillGit(t, "read -r line < \"$GATE\" &\nwait")
 	first := serveStores(t, ctx, pluginsDir, cfg)
 	reg := first.add(t, storeproto.CatalogAddRequest{Name: "team", Source: root})
 	resp := first.post(t, storeproto.OpenPath, storeproto.OpenRequest{Kind: storeproto.KindAuto, Selector: "team/demo"})
@@ -147,7 +143,7 @@ func TestStoresStopDuringInstall(t *testing.T) {
 	}
 	first.control(t, storeproto.ConfirmPath, pre.ID, 200)
 
-	// Only the installer child opens the FIFO. Once connected it holds both
+	// Only the Git child opens the FIFO. Once connected it holds both
 	// output pipes open until it is killed or the test closes the writer.
 	var writer *os.File
 	if !testutil.WaitFor(5*time.Second, func() bool {
@@ -155,12 +151,12 @@ func TestStoresStopDuringInstall(t *testing.T) {
 		writer, err = os.OpenFile(gate, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		return err == nil
 	}) {
-		t.Fatal("installer child did not start")
+		t.Fatal("Git child did not start")
 	}
 	defer writer.Close()
 	first.stop()
 	if _, err := writer.WriteString("release\n"); !errors.Is(err, syscall.EPIPE) {
-		t.Fatalf("installer child survived shutdown: %v", err)
+		t.Fatalf("Git child survived shutdown: %v", err)
 	}
 	if _, err := os.Stat(pre.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary export survives shutdown: %v", err)
@@ -394,7 +390,7 @@ func localRepository(t *testing.T, withSkills bool) (string, string) {
 		t.Fatal(err)
 	}
 	if withSkills {
-		if err := os.WriteFile(filepath.Join(root, "skills-lock.json"), []byte(`{"skills":{}}`), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "skills-lock.json"), []byte(testutil.GitHubSkillLock), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

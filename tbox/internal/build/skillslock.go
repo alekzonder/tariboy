@@ -193,10 +193,10 @@ func (j *job) prepareRestore() error {
 
 // pin returns the lock record of key unless the build updates.
 func (j *job) pin(key string) *lock.Entry {
-	if e, ok := j.lock.Entries[key]; ok && !j.opts.Update {
-		return &e
+	if j.opts.Update {
+		return nil
 	}
-	return nil
+	return j.lock.Pin(key)
 }
 
 // withRestored returns lk with the records of the restored github skills.

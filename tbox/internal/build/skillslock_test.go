@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/tbox/imagekit"
 	"github.com/alekzonder/tariboy/tbox/internal/gitx"
 	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
 	"github.com/alekzonder/tariboy/tbox/internal/lock"
@@ -290,5 +292,21 @@ func TestV2StoreBuildRestoresOverInstalledSkill(t *testing.T) {
 	_, members, _ := img.Skill("b")
 	if len(members) == 0 || !strings.Contains(string(members[0].Body), "image b") {
 		t.Fatalf("members %+v", members)
+	}
+}
+
+func TestDaemonReusesTboxSkillPinOffline(t *testing.T) {
+	env := newV2Env(t, "")
+	if _, err := Build(env.opts); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	stage := t.TempDir()
+	if err := imagekit.NewSkills(string(env.home)).Restore(t.Context(), env.root, env.img, stage, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(stage, ".agents/skills/a/SKILL.md"))
+	if err != nil || !strings.Contains(string(body), "remote a") {
+		t.Fatalf("cached skill: %q, %v", body, err)
 	}
 }
