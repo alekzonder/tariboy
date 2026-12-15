@@ -1,3 +1,24 @@
+## [0.500.0] - 2026-12-15
+
+### Added
+
+- Use `make build-core` to build the core programs. Start `tariboyd --modules=off` to run agents and published images without modules or plugins.
+
+### Changed
+
+- Full installations run Tasks, Scripts, Assessments, Stores, Compose and Telegram as separate processes. The daemon starts and monitors those processes.
+- Tasks and Assessments use separate databases. Stores manages image sources, automatic builds and image transfers. Compose handles team transfers and first-run setup.
+- Desktop and server packages include thirteen programs. Desktop lets you retry first-run setup if Compose restarts during setup.
+- Use an empty data directory on each host for the first start. Tariboy preserves the old directory and does not migrate its data. Keep that directory for rollback with the previous binaries.
+
+### Fixed
+
+- A daemon restart can recover active workflow checks, watches and queue sources.
+- Agent badges in the task list show whether the agent runs.
+- When a tmux pane closes under `/bin/sh`, the supervisor now receives the signal directly and can stop the agent process.
+
+[0.500.0]: https://github.com/alekzonder/tariboy/compare/v0.116.0...v0.500.0
+
 ## [0.116.0] - 2026-11-16
 
 ### Added
