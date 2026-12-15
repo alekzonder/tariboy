@@ -162,6 +162,8 @@ for script in tariboy-tasks-e2e.sh tariboy-smoke-contract-test.sh package-alpha-
   printf '#!/bin/sh\nexit 0\n' >"$fixture/scripts/$script"
   chmod +x "$fixture/scripts/$script"
 done
+printf '#!/bin/sh\necho core-only-e2e >>events\n' >"$fixture/scripts/core-only-e2e.sh"
+chmod +x "$fixture/scripts/core-only-e2e.sh"
 cat >"$fixture/scripts/check-output-contract-test.sh" <<'EOF'
 #!/bin/sh
 exit 0
@@ -184,6 +186,7 @@ chmod +x "$fixture/scripts/check-output-contract-test.sh" "$fixture/scripts/docs
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" GO=go backend-check
 test "$(sed -n '1p' "$fixture/events")" = 'go:mod download'
 test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--check'
+test "$(grep -cx core-only-e2e "$fixture/events")" = 1
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"
 
 cp "$repo_root/scripts/npm-ci-locked.sh" "$fixture/scripts/"

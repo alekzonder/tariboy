@@ -130,12 +130,12 @@ fi
 #   STUB_REPLY_INBOX_OUT=/abs/file  (optional: capture the first reply result)
 if [ -n "${STUB_REPLY_INBOX:-}" ]; then
   INBOX="$(tool_post /tools/mail/inbox '{}' 2>/dev/null || true)"
-  FIRST_ID="$(printf '%s' "$INBOX" | jq -r '.letters[0].id // empty' 2>/dev/null || true)"
+  FIRST_ID="$(printf '%s' "$INBOX" | jq -r '.result.letters[0].id // empty' 2>/dev/null || true)"
   if [ -n "$FIRST_ID" ] && [ ! -f .stub_replied ]; then
     tool_post /tools/mail/reply "{\"id\":\"$FIRST_ID\",\"text\":\"$STUB_REPLY_INBOX\"}" >"${STUB_REPLY_INBOX_OUT:-/dev/null}" 2>&1 || true
     : > .stub_replied
   fi
-  for MID in $(printf '%s' "$INBOX" | jq -r '.letters[] | select(.needs_reply) | .id' 2>/dev/null || true); do
+  for MID in $(printf '%s' "$INBOX" | jq -r '.result.letters[] | select(.needs_reply) | .id' 2>/dev/null || true); do
     [ "$MID" = "$FIRST_ID" ] && continue
     tool_post /tools/mail/reply "{\"id\":\"$MID\",\"text\":\"e2e-drain\"}" >/dev/null 2>&1 || true
   done
