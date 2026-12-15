@@ -865,8 +865,8 @@ version, one status sentence, and one button: **Built**, **Update available
 read the built image** with **Details** and **Build**, or **The Store entry is
 invalid** with **Details** and no button. The Store's workflows follow under
 **Workflows**. The **Automatic builds** disclosure is below the tables.
-`/library/sources/:name` shows one card. The daemon registers the default Store
-`tariboy` by itself, so the page reads its name and source from
+`/library/sources/:name` shows one card. The daemon uses Stores to register
+`tariboy` automatically. The page reads its name and source from
 `GET /api/onboarding`. **Add tariboy Store** registers it with the same add
 request and opens its card. The offer is shown only when no Store has that name or source, for
 example after you removed it (`default_store.state` is `removed`). It is hidden
@@ -1077,7 +1077,7 @@ stay in `lib/daemons.ts` and `lib/desktop.ts`.
 `ui/src/lib/api-types.generated.ts` holds the TypeScript types of every
 response that `/api/openapi.json` describes. `npm run api-types` in `ui/`
 generates it from the committed snapshot
-`internal/commands/testdata/openapi.json`, and the `ui-api-types` step of
+`internal/core/commands/testdata/openapi.json`, and the `ui-api-types` step of
 `make frontend-check` fails when the file is out of date. Do not edit it; see
 [Go control plane and plugins](/docs/development#go-control-plane-and-plugins)
 for the workflow after an API change.
@@ -1111,11 +1111,11 @@ Test data is a complete response, not a partial literal; the factories in
 These types stay hand-written. Each response type among them has a comment
 that says why the spec does not cover it:
 
-- Responses that `internal/api/server.go` serves outside the command
-  registry: the agent event stream (`AgentEvent`), the tasks WebSocket frame
+- Responses outside the command registry include the agent event stream
+  (`AgentEvent`), the tasks WebSocket frame
   (`TaskEventHint`), the mail WebSocket frame (`MailHint`), the operations
-  WebSocket frame (`OperationHint`), and the image, team, and workflow image
-  archive imports.
+  WebSocket frame (`OperationHint`), and team archive imports. Stores and
+  Tasks serve image and workflow image imports respectively as raw routes.
 - The transcript calls of `audit.ts`, which the spec describes only as
   objects.
 - Request bodies and filters, such as `CreateAgentSpec` and `TaskFilters`, and
@@ -1993,7 +1993,13 @@ restart, stays on one device, and is ignored when it is unreadable.
 The table header and its rows read one column layout, so a column cannot
 drift from its heading. By default `Pri` comes first in every table, then
 `Key`, 168px holding the tree indents, the chevron and the key, which truncates
-rather than wrapping; `Task` takes the rest. The table adds `Agent`. There is no
+rather than wrapping; `Task` takes the rest. The table adds `Agent`. Its badge
+is green while the assignee is an agent in state `running` on the row's host,
+and grey otherwise: a stopped or failed agent and a person stay grey. The
+console page builds the set of running agents from the sidebar's agent poll
+(`runningAgentsByHost` in `pages/tasks/runningAgents.ts`, passed through
+`RunningAgentsContext`), so the color lags the agent by at most one poll, and a
+host that stops answering keeps its last known colors. There is no
 `Queue` column: the key prefix already names the queue. The header is sticky.
 The drag grip lives in the row's left padding and appears on hover.
 
@@ -2092,8 +2098,9 @@ question shows an answer form under its body (`MailboxTaskAnswer`). The form
 has the controls of the task comment form: the **Rich text** / **Markdown**
 switch, the editor and **Send files**. It has no **Ask** choice.
 **Send answer** posts the text as the customer's comment on the task in
-`data.task_key`. The comment resolves the customer's wait, and the daemon
-closes the letter with `task-comment:<id>` in the same write. The form keeps
+`data.task_key`. The comment resolves the customer's wait, and right after
+the comment is stored the daemon closes the letter with `task-comment:<id>`
+(see [Task notifications](/docs/architecture/messaging#task-notifications)). The form keeps
 one idempotency key for a draft until the comment is posted. A failure keeps
 the text and the key, so a retry does not post the comment twice. After the
 comment is posted, the mailbox refetches, the task queries refetch, and the

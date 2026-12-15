@@ -10,7 +10,7 @@ A queue can follow a [workflow image](/docs/workflow-images). Tasks created in
 that queue then move through the image's statuses instead of the free-form
 `open`, `in_progress`, `wait_customer`, `done`, and `cancelled` lifecycle. Each
 status has exactly one owner: a pool of agents, the customer, or a script. The
-daemon assigns pool work, stores artifacts, runs the image's scripts, and
+bundled Tasks module assigns pool work, stores artifacts, runs the image's scripts, and
 applies a transition only when the owner asks for it and every check passes.
 
 This page is the guide for operators who bind workflows and for authors who
@@ -40,13 +40,13 @@ operations.
    at that version's `initial_status`.
 4. Every non-terminal **status** has one owner, who leaves it by naming an
    **outcome**; the status declares a **transition** per outcome.
-   - A **pool** status is worked by one agent, the **holder**, which the daemon
+   - A **pool** status is worked by one agent, the **holder**, which Tasks
      assigns. The holder sets **artifacts** and runs `ttasks advance`.
    - A **customer** status waits for the customer's `ttasks advance`.
-   - A **script** status is owned by a **watch script** that the daemon runs
+   - A **script** status is owned by a **watch script** that Tasks runs
      repeatedly until it reports an outcome.
 5. A transition out of a pool status may require artifacts and may declare
-   **checks**: scripts the daemon runs, in order, when the holder asks for the
+   **checks**: scripts Tasks runs, in order, when the holder asks for the
    transition. The transition applies only when every check passes.
 
 A task in a queue with no binding is a flexible task and behaves as described
@@ -207,7 +207,7 @@ ttasks queue workflow set REL notes:0.1.0 --revision 0
 ttasks create --queue REL --title "Notes for 1.4"
 ```
 
-`writer` is an existing agent with its loop and Goal enabled. The daemon
+`writer` is an existing agent with its loop and Goal enabled. Tasks
 assigns the new task, for example `REL-k3m9`, to it. From its iteration the
 agent runs:
 
@@ -246,7 +246,7 @@ ttasks artifacts show REL-k3m9 published_at
 A workflow task has two state fields. `status` is the workflow status
 (`draft`, `review`, ...). `category` is one of the five familiar values, and it
 is what filters, blocking relations, and the active-descendants check use.
-Nobody sets a category; the daemon derives it from the status owner:
+Nobody sets a category; Tasks derives it from the status owner:
 
 | State | `category` | `assignee` | `waiting_on` |
 | --- | --- | --- | --- |
@@ -266,11 +266,11 @@ holder, the pause, and whether the holder's question is open. Entering a
 status, resuming a pause, pausing, dispatching, and a comment all use it, and
 one statement writes the result. A pool status picks a holder only when the
 task is neither paused nor blocked; a blocked task stays `open` with no
-holder until the daemon dispatches it after the blocker closes.
+holder until Tasks dispatches it after the blocker closes.
 
 `waiting_on` is non-empty only while the category is `wait_customer`. It takes
-the values `customer`, `script`, and `pause`; `pause` marks a task the daemon
-paused and is described under [Pauses](#pauses). A flexible task has `category` equal to `status`
+the values `customer`, `script` and [`pause`](#pauses).
+A flexible task has `category` equal to `status`
 and an empty `waiting_on`.
 
 In the task JSON a workflow task also carries `workflow_digest`,
@@ -319,7 +319,7 @@ On a workflow task `ttasks done`, `ttasks update --status`, `ttasks assign`
 (and `--assignee` on update or create), and `ttasks ready --claim` are refused
 with `workflow_managed`. The error lists the current status and its outcomes.
 Re-sending the current status or assignee is accepted and changes nothing. The
-daemon assigns work; there is no claim command for a workflow task.
+module assigns work; there is no claim command for a workflow task.
 
 ## Binding a queue
 
@@ -374,7 +374,7 @@ was made by, shown as `tag` by `queue workflow get`:
 | `NAME:<digest>` | empty | The binding is pinned to the digest. |
 
 A binding with a tag moves to the digest the tag names after a
-`tariboy workflow build` or a workflow import, when the daemon starts, and when
+`tariboy workflow build` or a workflow import, when Tasks starts, and when
 a task is created in the queue. Only tasks created afterwards pin the new
 version: tasks already created keep their version. Each move increments the
 revision and emits `queue.workflow_bound` with `followed: true`. The move
@@ -382,7 +382,7 @@ checks pools and secrets like a bind. If a pool of the new version is empty or
 a secret is missing, the binding stays on the old version, new tasks keep
 pinning it, and the queue event `queue.workflow_follow_blocked` gives the
 `reason` (`workflow_pool_empty` or `workflow_secret_missing`) and the `names`.
-The next task, build, or daemon start tries again. A removed tag keeps the
+The next task, build, or Tasks start tries again. A removed tag keeps the
 binding where it is.
 
 To pin a queue to another version, run `queue workflow set` again with the
@@ -404,7 +404,7 @@ A bind checks pools first, then secrets:
 | `invalid_workflow_ref` | The reference is malformed. |
 | `queue_workflow_not_found` | `get` or `clear` on a queue with no binding. |
 | `queue_not_found` | The queue does not exist. |
-| `workflow_unavailable` | The daemon has no workflow image store. |
+| `workflow_unavailable` | Tasks has no workflow image store. |
 | `forbidden` | The caller is not the daemon customer; agents cannot administer workflows. |
 
 A binding emits `queue.workflow_bound` and `queue.workflow_cleared` queue
@@ -499,9 +499,9 @@ ttasks queue env set DEV CUSTOMER_AGENT_POOL approvers
 - When the variable is not set, a status with `owner: customer` waits for the
   customer as before.
 - When it is set, every status with `owner: customer` in the queue works as a
-  status with `owner: {pool: approvers}`. The daemon picks a holder by the
+  status with `owner: {pool: approvers}`. Tasks picks a holder by the
   [Dispatch](#dispatch) rules. The holder gets the status instructions in its
-  Goal block and leaves the status with `ttasks advance`. The daemon opens no
+  Goal block and leaves the status with `ttasks advance`. Tasks opens no
   customer wait and sends the customer no question.
 - The customer and the operator can still advance such a status, so a person
   can decide when the agent cannot.
@@ -518,7 +518,7 @@ ttasks queue env set DEV CUSTOMER_AGENT_POOL approvers
 - Questions with `ttasks ask ... user:LOGIN` and mentions of the customer
   still reach the customer.
 - The pool's agents need instructions that let them work a customer status.
-  The daemon does not stop you from naming the developers' pool, but then a
+  Tasks allows you to name the developers' pool, but then a
   developer approves its own plan.
 - Workflow scripts see `CUSTOMER_AGENT_POOL` in their environment like any
   other queue env var.
@@ -580,7 +580,7 @@ while it is still a member and the customer did not release it.
 2. **Otherwise a free member.** Ties go to the member dispatched least recently
    in this queue, then to pool order.
 3. **Nobody free.** The task waits in category `open` with an empty assignee.
-   The daemon retries when a task changes, when an agent finishes an
+   Tasks retries when a task changes, when an agent finishes an
    iteration, and every minute. Each retry applies the same rules, so the
    previous holder gets the task first once it is free. Pool membership is
    read at dispatch time; there is no frozen snapshot. A task that is manually
@@ -620,7 +620,7 @@ the root value. `workflow get` shows the effective value of each pool status as
 `sticky_holder` in `statuses[]`.
 
 The value is stored in the image manifest (`task_workflow_images.manifest`).
-An image built before this setting has no field, and the daemon reads it as
+An image built before this setting has no field, and Tasks reads it as
 `false`. Thus, after a daemon update, such an image dispatches without the
 sticky rule: a task goes to a free member when its previous holder is busy.
 Without the sticky rule a new holder can get a task that another agent started.
@@ -729,7 +729,7 @@ ttasks artifacts show DEV-ab12 plan
 - Every write is a new row with its author and time. The newest is current;
   `artifacts show` prints it and the earlier values, newest first.
 - An `artifact.set` event records the name, author, and size, never the value.
-- The daemon checks that a required artifact has a value. It never parses one.
+- Tasks checks that a required artifact has a value. It never parses one.
 
 ## Advancing a task
 
@@ -754,7 +754,7 @@ Every advance records a **transition request**.
   `workflow.transitioned` are recorded together.
 - **With checks** the request is stored as `pending` and the route returns at
   once with `state: pending` and `wait_seconds`: the sum of the checks'
-  timeouts (each `60s` when not declared) plus 30 seconds. The daemon runs the
+  timeouts (each `60s` when not declared) plus 30 seconds. Tasks runs the
   checks in declared order and stops at the first that does not pass. When the
   last one passes it applies the transition with the request's outcome and
   message; otherwise it closes the request as `rejected` or `failed`. The
@@ -780,10 +780,10 @@ A rejection is something the agent can fix: the script's message says what. A
 failure is a broken script, a timeout, or a broken result, which the agent
 usually cannot fix; it should read the log and tell the customer. A rejection
 increments the visit's `rejected_requests` counter and resets
-`script_failures`; a failed check increments `script_failures`. Nothing acts on
-the counters yet.
+`script_failures`. A failed check increments `script_failures`. Reaching either
+limit [pauses the task](#pauses).
 
-The daemon applies these refusals in this order, so the first one that fits is
+Tasks applies these refusals in this order, so the first one that fits is
 the one reported. A refusal writes nothing.
 
 | Order | Code | HTTP | Meaning |
@@ -804,21 +804,18 @@ the one reported. A refusal writes nothing.
 
 ## Watch scripts
 
-A script status is owned by its watch script. Entering the status runs it once
-at once, then again `every` after each run finishes. The worker checks for due
-watches at least every two seconds, so the actual pause can be a little longer
-than `every`. Runs of one task never overlap.
+A script status is owned by its watch script. The first run is due on entry,
+then the next one is due `every` after each run finishes. The worker polls
+every two seconds and also wakes on task changes and
+local completions. A busy worker or a delay recording the previous run can
+postpone the next start. Runs of one task never overlap.
 
-- Exit `111` means nothing changed: the daemon schedules the next run and
+- Exit `111` means nothing changed: Tasks schedules the next run and
   resets `script_failures`. A quiet run records no event. Only the newest 20
-  quiet runs of a visit are kept, and only the newest 20 quiet runs of a task
-  keep their files under `runs/`; other runs, and a run cancelled while it went
-  quiet, keep theirs. Files of quiet runs from before a daemon restart stay
-  until nightly retention removes the task's directory. A run cancelled between
-  the worker's last poll of it and its completion may still lose its log
-  directory later; only the task's newest 20 quiet logs survive.
+  quiet runs of a visit are kept in the database. See [Stored state](#stored-state)
+  for file retention.
 - Exit `0` with an `outcome` in the result file applies that transition. The
-  daemon stores the script's artifacts first, then records an applied
+  module stores the script's artifacts first, then records an applied
   transition request authored by `script:<path>`, so the visit history and the
   events read as for any other transition. The `message` becomes the
   transition message.
@@ -826,15 +823,16 @@ than `every`. Runs of one task never overlap.
   `workflow.script_failed` event with the message and log path, and schedules
   the next run: the watch keeps trying.
 
-Leaving the status by any route, or cancelling the task, stops the watch: the
-schedule is cleared, a pending run is cancelled, and a running one is killed.
+Leaving the status or cancelling the task clears the schedule and cancels
+pending runs. It requests cancellation of a running watch. Even if the
+script has already exited, its outcome can no longer move the task.
 
 The customer can start the watch before its next scheduled time. Use
 **Run watch now** in the task's Workflow panel, `ttasks workflow watch KEY`, or
-`POST /api/tasks/{key}/workflow/watch`. The daemon then creates a pending watch
+`POST /api/tasks/{key}/workflow/watch`. Tasks then creates a pending watch
 run at once and clears the schedule. The run follows all the rules above: the
 spacing, the limit of four scripts, the timeout, and the exit codes. When it
-ends, the daemon sets the next time as for a scheduled run. The daemon refuses
+ends, Tasks sets the next time as for a scheduled run. Tasks refuses
 the request and changes nothing in these cases:
 
 - The task is closed (`workflow_closed`) or paused (`workflow_paused`). Resume
@@ -845,9 +843,10 @@ the request and changes nothing in these cases:
 The script gets the same environment as a scheduled run, so it cannot tell the
 two apart.
 
-The worker runs up to four scripts at once. Pending checks start before
-pending watch runs, because an agent waits for a check, and one slot is always
-left for a check.
+The worker runs up to four scripts at once, counting active runs inherited
+from a previous Tasks process. Checks take priority and watches and sources together
+can occupy at most three slots. A completed script waiting for its result to
+commit frees its slot but still blocks the next run of its task or source.
 
 The watch runs of one workflow start one at a time, across every task, status,
 and queue that uses a workflow of that name. The next one starts only after the
@@ -858,15 +857,14 @@ in one status that check a pull request every minute call the service one after
 another, five seconds apart, and not at the same time. Because each task runs
 again `every` after its own run ends, the tasks stay spread out after the first
 round. With many tasks a watch runs less often than `every`: 30 tasks with the
-default spacing take 150 seconds for one round. The worker checks every two
-seconds, so a start can be up to two seconds late. Checks and sources never
-wait for the spacing, and watch runs of other workflows do not wait for it. The
-worker keeps the last start time in memory, so after a daemon restart the first
-watch of each workflow starts at once.
+default spacing take 150 seconds for one round. Checks and sources never wait
+for the spacing.
+On restart the worker restores the latest start time from the watches still
+marked `running`. It keeps no spacing history for watches already committed.
 
 ## Script protocol
 
-A script is an executable file inside the unpacked workflow image. The daemon
+A script is an executable file inside the unpacked workflow image. The Tasks recorder
 runs it directly, with no arguments, no shell wrapper, and stdin from
 `/dev/null`, in its own process group. Scripts may call any external tool. They
 get no daemon API and no agent tools socket: the only channel back is the
@@ -890,8 +888,9 @@ check whose task has no holder). A failure is never silent: a failed check
 closes its request as `failed` with the log path, and every failure counts
 toward the visit's `script_failures`.
 
-On a timeout the daemon sends `SIGTERM` to the process group, then `SIGKILL`
-two seconds later. Children the script leaves behind are killed when it exits.
+The recorder enforces the original timeout even while the daemon is down.
+It sends `SIGTERM` to the process group, then `SIGKILL` after two seconds if
+needed. It also kills children left in the group when the script exits.
 
 ### Result file
 
@@ -953,11 +952,11 @@ contains no secret and no environment value.
 | `workflow` | `name`, `version`, and `digest` of the pinned image. |
 
 A watch script that keeps state in `TARIBOY_TASK_DIR` should key it by
-`visit.id`. When the script reported an outcome, the daemon applied it, and the
+`visit.id`. When the script reported an outcome, Tasks applied it, and the
 task later came back to the same status, the new run has a new visit id and
-should start fresh. When the daemon restarted before it recorded the outcome,
-the next run has the same visit id, and the script can see its earlier state
-and report the outcome again.
+should start fresh. A restart can delay applying an outcome without repeating
+the run. If a recorder is lost, the next scheduled run of that visit can
+use the saved state. Make external effects safe to retry.
 
 ### Run modes
 
@@ -977,20 +976,35 @@ other layer. `TARIBOY_TOOLS_SOCKET`, `TARIBOY_DAEMON_SOCKET`,
 layer. A queue secret overrides an agent environment value or agent secret of
 the same name.
 
+Tasks asks the daemon to prepare the environment before claiming a check,
+watch or source. It also checks global names when binding a queue, following
+a changed tag, listing required secrets or removing a queue value. Keep
+profiles safe to run repeatedly. Only exported variables reach a script.
+Profile stdout and stderr are discarded. During capture, leave descriptors
+3, 4 and 9 alone in Bash startup code (`BASH_ENV`). The global and agent
+profiles can open their own temporary descriptors.
+
+Preparation allows 30 seconds for the shell, 65,536 entries and 8 MiB
+including the directory. Earlier caller deadlines still apply. If the core
+is unavailable, checks and watches remain pending and a due source gets
+no new run until preparation can proceed. A restart can adopt a running
+script without sourcing its profiles again.
+
 ### Redaction
 
-Queue secret values of at least 6 bytes are replaced with `[redacted]` in a
-script's message and in the artifact values it returns before they are stored,
-and in the log text that `ttasks workflow log` and the log route serve. The
-redaction is a filter of the queue's **current** values:
+The recorder filters queue secret values of at least 6 bytes using the
+values supplied at launch. It replaces matches in messages, artifact values
+and source titles and descriptions with `[redacted]` before saving the
+completion. A matching source key fails the run. Recovery uses this saved
+result even after secret rotation.
 
-- a secret rotated or removed after a run is no longer redacted in that run's
-  old log;
-- an encoded form of a value (base64, URL encoding, a split string) is never
-  redacted;
-- the log file on disk is not redacted;
-- an agent secret printed by a `run_as: agent` check is not redacted, which is
-  why that log is readable only by the customer and that holder.
+The log route and `ttasks workflow log` filter the queue's **current** values.
+
+- A secret rotated or removed after a run is visible in that run's old log.
+- Encoded forms (base64, URL encoding, a split string) remain visible.
+- The log and the script's own result file on disk are unfiltered.
+- An agent secret printed by a `run_as: agent` check remains visible, which
+  is why that log is readable only by the customer and that holder.
 
 A script author must not print secrets.
 
@@ -1003,34 +1017,10 @@ owner-only log that starts with the script path and working directory.
 | Run state | Meaning |
 | --- | --- |
 | `pending` | Created; the worker starts it soon. |
-| `running` | The process runs. |
-| `finished` | The process ended; `verdict` is `pass`, `reject`, `outcome`, `quiet`, or `failure`. |
-| `cancelled` | The task left the status or was cancelled before or during the run; the process was killed. |
-| `interrupted` | The daemon stopped while the run was in progress. |
-
-After a daemon restart the worker recovers before it starts any run. The API
-already serves while it does, so for the first few seconds after startup, while
-the worker terminates the scripts the old daemon left behind, a run that was
-`running` may still read `running`. A script
-that a crashed daemon left running is terminated first: on Linux, when the
-recorded process is alive and its environment carries that run's
-`TARIBOY_RESULT_FILE`, its process group gets `SIGTERM` and, two seconds later,
-`SIGKILL`; without `/proc` nothing is signalled and the daemon logs a warning
-naming the run and the process. Then every run that was `running` is recorded
-as `interrupted`. An interrupted check closes its request as `failed` and counts
-as a script failure; when the pinned workflow image cannot be read, the failure
-still counts but is not compared with the `script_failures` limit. An
-interrupted watch runs again after `every`, as after any run. Pending runs start
-normally. Recovery tolerates a run it cannot interrupt: when recording the
-interruption fails, the daemon logs the error and forces the run to
-`interrupted` (and its pending check request to `failed`, or, for a watch whose
-status visit is still open, its next run to one second later) by touching only
-those rows, so one stuck run does not hold back every other script. Only a
-shutdown during recovery stops it, and it starts again at the next startup.
-
-A run whose result the worker cannot record, for example while the database is
-busy, stays in the worker and is recorded on a later pass; no other run of the
-task starts meanwhile.
+| `running` | Claimed, executing, or awaiting a committed result. |
+| `finished` | The process ended with a verdict of `pass`, `reject`, `outcome`, `quiet`, or `failure`. |
+| `cancelled` | The task left the status or was cancelled before the result committed. Even a completed script can lose its effects this way. |
+| `interrupted` | A plain stop interrupted execution or the worker could not recover a trustworthy result. |
 
 Who can read what:
 
@@ -1055,14 +1045,46 @@ ttasks workflow log DEV-ab12 7 --max-bytes 4096
 `workflow log` prints the last 64 KiB by default, at most 1 MiB; when the log is
 longer, a first line on stderr says so.
 
+### Restarts and upgrades
+
+`tariboy plugin restart tasks`, `tariboy daemon restart` and a daemon
+update handoff leave active checks, watches and queue sources running.
+Each script has a separate `tariboy-module-tasks --workflow-recorder`
+process. It enforces the original timeout and saves the result even if the
+module crashes. Before scheduling new work, the next Tasks process finds
+each outstanding run by its original ID, follows a live recorder or commits
+its saved finish time, exit information and verdict. It retries failed
+database writes without rerunning the script. The API can show `running`
+during recovery.
+
+`tariboy daemon stop` and `tariboy plugin disable tasks` request
+interruption. A later start cannot resume a stopped script. A lost
+recorder without matching evidence also leads to interruption. A script's
+`result.json` alone cannot establish that it finished. Before signalling
+a leftover process the worker checks its environment for this run's result
+path. Without proof, including on hosts without `/proc`, it leaves the
+process alone. Check for external side effects before retrying.
+
+An interrupted check fails its pending request and counts toward the visit's
+script failures. If the manifest is unavailable the worker cannot apply the
+pause limit. An interrupted watch schedules its next run after `every`
+while the visit remains active. Pending runs remain eligible for scheduling.
+If recording an interruption fails, the worker tries a smaller transaction
+for that run. It still fails and counts a pending check or schedules an open
+watch for one second later.
+
+Handoff assumes the same installation. The separate Tasks process needs
+an empty installation on first start. Switching binaries cannot recover a
+missing database or recorder file.
+
 ## Sources
 
 A source creates tasks when nothing else does: a reviewer that waits for new
 pull requests, an alert, an issue, an email. It is a script the image declares
-under [`sources`](/docs/workflow-images#sources), run by the daemon on a
+under [`sources`](/docs/workflow-images#sources), run by Tasks on a
 schedule for every queue bound to the image, outside any task. Each item it
 reports carries a key. For every key the source has not reported before, the
-daemon creates a task in the queue, in `initial_status`, as the customer; the
+module creates a task in the queue, in `initial_status`, as the customer; the
 workflow takes it from there, and a pool status is dispatched as usual.
 
 ```yaml
@@ -1106,7 +1128,7 @@ creates a new task when a new commit arrives.
 | --- | --- |
 | `key` | Required; at most 200 bytes of `A-Z a-z 0-9 . _ : @ / # -`; unique in the result. |
 | `title` | Required; one line of at most 1 KiB. |
-| `description` | Optional Markdown of at most 16 KiB. The daemon appends a line naming the source and the key. |
+| `description` | Optional Markdown of at most 16 KiB. Tasks appends a line naming the source and the key. |
 | `priority` | Optional `P0` to `P3`; `P2` by default. |
 | `artifacts` | Optional; names the image declares, each a non-empty UTF-8 value of at most 64 KiB. Stored on the new task, authored by `script:<path>`. |
 
@@ -1138,12 +1160,14 @@ agent sockets. It has no task, so it gets no task key, status, or snapshot.
   at once after the binding, then `every` after each run ends. Runs of one
   source of a queue never overlap. Sources share the worker's four slots with
   watch scripts and always leave one for a check.
-- `queue workflow clear`, or a rebind to an image without the source, stops it:
-  a running run is killed and recorded as `cancelled`, and it creates no task.
-- The daemon records each key it turned into a task per queue and source name,
-  in the transaction that creates the task. A daemon that stops after that
-  commit repeats nothing; a run interrupted by a restart is recorded as
-  `interrupted` and the source runs again after `every`.
+- Clearing the binding or removing the named source requests cancellation.
+  Completion checks the queue and source name again in its transaction.
+  A source no longer bound is recorded as `cancelled` and creates no task.
+  Rebinding to an image with the same source name preserves that identity.
+- A [handoff](#restarts-and-upgrades) keeps the existing run. Its result,
+  created tasks and keys commit together. The next run is due `every` after
+  the recorded finish time, even when the daemon was down at that time.
+  An interrupted run also waits `every` before the next poll.
 - Keys are kept after their task is closed or deleted, so an item is never
   turned into a second task, and a rebind to a new version of the image keeps
   them as long as the source keeps its name. A task is never closed because its
@@ -1164,7 +1188,8 @@ ttasks queue source log DEV 12 --max-bytes 4096
 runs next, the failures in a row, the last run with its verdict (`items`,
 `quiet`, or `failure`), message, and the number of tasks it created, and the
 newest 20 runs, newest first, in `runs`; their ids are what `queue source log`
-takes. Only the newest 20 quiet runs of a source are kept, with their files.
+takes. The database keeps the newest 20 quiet runs per queue and source.
+See [Stored state](#stored-state) for file retention.
 `queue source log` prints the redacted log tail like `workflow log`, also for a
 run still going: the worker records the log path when the script starts. Both
 are operator-only. In the app, the **Sources** tab of a bound queue in the queue
@@ -1223,7 +1248,7 @@ queue is bound to now and starts the workflow again from the beginning:
 ttasks workflow upgrade DEV-ab12 --reason 'adopt the new review step'
 ```
 
-The `--reason` is optional. The daemon, in one transaction:
+The `--reason` is optional. The Tasks module, in one transaction:
 
 1. Reads the queue binding and, for a binding made by a tag, follows the tag to
    the version it names now, as a new task does.
@@ -1313,8 +1338,8 @@ as its message.
 ## The Goal block
 
 An agent works on its selected Goal task. For a task that follows a workflow the
-daemon replaces the flexible-task guidance with a block that states the current
-status, its instructions, and the exact way out. The operator prompt preview
+`tasks` module builds, in place of the flexible-task guidance, a block that
+states the current status, its instructions, and the exact way out. The operator prompt preview
 (`tariboy prompt get AGENT`, `GET /api/agents/{name}/prompt`) renders the same
 block as a real iteration, so what you read there is what the agent is given. In
 an image with a v2 prompt template it appears under `## Goal` in Task Processing
@@ -1323,7 +1348,7 @@ Order, without the `# Agent Goal` heading it has in the older prompt layout. See
 
 Before `## One-shot`, Task Processing Order states the line
 ``Iteration mode: `workflow`. The goal task follows a workflow: the status instructions in the Goal section set the process.``
-The daemon sets this mode when the workflow digest of the selected task row is
+Tasks sets this mode when the workflow digest of the selected task row is
 not empty. The mode stays `workflow` when the workflow data cannot be loaded.
 
 The block is rendered in this order:
@@ -1413,7 +1438,7 @@ ttasks advance DEV-12 --outcome NAME --from develop --message "TEXT"
 Trust follows the source. The **status instructions** are trusted like an image
 prompt: they come from the image you built and bound. The **task title and
 description, artifact values, transition messages, and script messages** are
-untrusted input. The daemon renders each as bounded data inside a code fence
+untrusted input. Tasks renders each as bounded data inside a code fence
 that is longer than any run of backticks in the value, and the title, on one
 line, inside a code span sized the same way (descriptions are cut at 4000
 characters, the other values at 400; a cut marker names the command that shows
@@ -1457,14 +1482,14 @@ be turned off. `unavailable_grace: 0` is allowed and pauses at once.
 ## Pauses
 
 A pause stops a task that is stalled and asks the customer what to do. The
-daemon pauses a task for exactly five reasons, the `reason` of the pause.
+module pauses a task for exactly five reasons, the `reason` of the pause.
 
 | Reason | When it fires |
 | --- | --- |
-| `idle_iterations` | The holder finished `idle_iterations` idle iterations in a row with the task as its Goal. The loop reports the end of every iteration to the daemon; see below for what counts. A request resets the count to zero. |
+| `idle_iterations` | The holder finished `idle_iterations` idle iterations in a row with the task as its Goal. The end of every iteration is the event `iteration.finished`, which the tasks module applies; the same event applied twice counts once. See below for what counts. A request resets the count to zero. |
 | `rejected_requests` | A check rejected `rejected_requests` requests in the visit. Every rejection counts; a failed request in between does not reset the count. The detail is the last script message. |
-| `script_failures` | Checks or watches failed `script_failures` times in a row in the visit, including a check interrupted by a daemon restart, an undeclared outcome, or an invalid artifact. The detail is the failure message and the log path. |
-| `holder_unavailable` | The holder of a pool status cannot work (it is disabled, its loop is off, it is halted, it left the pool, or it was deleted) and has been unable for `unavailable_grace`. The daemon notes when it first saw the holder unavailable and checks after every dispatch pass (on each task change and every minute). The mark clears when the holder can work again or the task is dispatched anew. |
+| `script_failures` | Checks or watches failed `script_failures` times in a row in the visit, including an interrupted check, an undeclared outcome, or an invalid artifact. The detail is the failure message and the log path. |
+| `holder_unavailable` | The holder of a pool status cannot work (it is disabled, its loop is off, it is halted, it left the pool, or it was deleted) and has been unable for `unavailable_grace`. Tasks notes when it first saw the holder unavailable and checks after every dispatch pass (on each task change and every minute). The mark clears when the holder can work again or the task is dispatched anew. |
 | `budget_exhausted` | The AI proxy refused a request of the task because the task or one of its parents spent its [task budget](/docs/tasks#task-budget). The detail names the task with the limit, the spending and the limit. A resume fails with `budget_exhausted` while the limit is still spent: raise the limit or set `0` first. |
 
 A task that is already paused, or closed, is not paused again.
@@ -1487,8 +1512,8 @@ the iteration started, and nothing in this list happened:
 - the harness could not be launched or died before producing output (a
   `harness_error` iteration).
 
-Setting an artifact without advancing does count, and so does an `advance` the
-daemon refused before it recorded a request (a missing artifact, a wrong
+Setting an artifact without advancing does count, and so does an `advance` that
+Tasks refused before it recorded a request (a missing artifact, a wrong
 `--from`, an unknown outcome).
 
 **What does not pause.** These leave the task `in_progress` with its holder and
@@ -1504,11 +1529,11 @@ no pause:
 **What a pause does.** The task keeps its workflow status and its assignee.
 Its category becomes `wait_customer` with `waiting_on: pause`, and
 `workflow_paused_reason` holds the reason (`paused_reason` in the task view,
-`paused: REASON` in `ttasks workflow get`). The daemon stops the status's watch,
+`paused: REASON` in `ttasks workflow get`). Tasks stops the status's watch,
 cancels a pending request and the pending runs, and asks a running run to stop.
 It opens one customer wait authored by `system:workflow`, records a
 `workflow.paused` event with the status and reason, and posts a comment that
-mentions the customer. No work is dispatched for the task, and the daemon never
+mentions the customer. No work is dispatched for the task, and Tasks never
 hands a paused task to another agent on its own.
 
 The customer has a single open wait per task, and the pause takes it over. When
@@ -1694,24 +1719,26 @@ actions `advance`, `request_get`, `artifact_set`, `artifact_ls`,
 
 ## Stored state
 
-See [State model](/docs/architecture/state-model) for the tables.
+Tasks keeps the following tables in `<base-dir>/plugins/tasks/workdir/tasks.db`.
+The [nightly Tasks snapshot](/docs/architecture/state-model#nightly-backup-and-data-retention)
+contains the rows. Run directories and workflow images remain separate.
 
 | Table or column | Holds |
 | --- | --- |
 | `tasks.workflow_digest` | The pinned image digest; `NULL` for a flexible task. |
 | `tasks.workflow_status` | The current workflow status. |
 | `tasks.workflow_paused_reason` | The pause reason; empty unless the task is paused. |
-| `tasks.workflow_owner_kind` | The owner kind of the current status (`pool`, `customer`, or `script`), copied from the pinned manifest, or `pool` while the open visit has an `owner_pool`; empty for a terminal or undeclared status and for a flexible task. Triggers keep it current when the status, the digest, or the manifest changes (migrations `0069`, `0074`). |
-| `tasks.open_blockers` | How many `blocks` relations point at the task from a task that is not `done` or `cancelled`. A task is blocked while this is above zero or it has a manual block reason. Triggers on relations and on the blocker's status keep it current, for flexible and workflow tasks alike (migration `0069`). |
+| `tasks.workflow_owner_kind` | The owner kind of the current status (`pool`, `customer`, or `script`), copied from the pinned manifest, or `pool` while the open visit has an `owner_pool`; empty for a terminal or undeclared status and for a flexible task. Triggers keep it current when the status, the digest, or the manifest changes. |
+| `tasks.open_blockers` | How many `blocks` relations point at the task from a task that is not `done` or `cancelled`. A task is blocked while this is above zero or it has a manual block reason. Triggers on relations and on the blocker's status keep it current, for flexible and workflow tasks alike. |
 | `task_queue_workflows` | One binding per queue: digest, the tag it follows (`workflow_tag`, empty when pinned), revision, update time. |
-| `task_queue_secrets` | Queue secret values in plaintext, per queue and key (migration `0056`). |
-| `task_workflow_holders` | The last holder of each task and pool, with the dispatch time, `released` (set by a `release` decision; migration `0060`), and `unavailable_since`, when the holder was first seen unable to work (migration `0061`). |
-| `task_status_visits` | One row per stay in a status, with its outcome and message, the `rejected_requests`, `script_failures`, and `idle_iterations` counters, `next_watch_at`, when a script status's watch runs next (migration `0057`), `resumed_at`, when a pause of the visit was last resumed (migration `0062`), `workflow_digest`, the digest the task was pinned to on entry (migration `0071`), and `owner_pool`, the [pool in place of the customer](#a-pool-in-place-of-the-customer) of a customer status, empty otherwise (migration `0074`). |
+| `task_queue_secrets` | Queue secret values in plaintext, per queue and key. |
+| `task_workflow_holders` | The last holder of each task and pool, with the dispatch time, `released` (set by a `release` decision), and `unavailable_since`, when the holder was first seen unable to work. |
+| `task_status_visits` | One row per stay in a status, with its outcome and message, the `rejected_requests`, `script_failures`, and `idle_iterations` counters, `next_watch_at`, when a script status's watch runs next, `resumed_at`, when a pause of the visit was last resumed, `workflow_digest`, the digest the task was pinned to on entry, and `owner_pool`, the [pool in place of the customer](#a-pool-in-place-of-the-customer) of a customer status, empty otherwise. |
 | `task_transition_requests` | Each request, with its state and `result_message`; at most one is `pending` per task. |
 | `task_artifacts` | Every artifact value with its author and time. |
-| `task_queue_source_runs` | Every source run: queue, source, script, image digest, state, verdict, exit code, message, number of tasks created, process id, times, and log path (migration `0063`). At most one run of a source of a queue is `running`. |
-| `task_queue_source_items` | Every key a source turned into a task, with the task key; kept after the task is gone (migration `0063`). |
-| `task_script_runs` | Every run: kind, script, mode, state, verdict, exit code, message, process id, times, log path, and for a `run_as: agent` check the `holder` (migrations `0057`, `0058`; indexes in `0059`). At most one run of a task is `pending` or `running`. |
+| `task_queue_source_runs` | Every source run: queue, source, script, image digest, state, verdict, exit code, message, number of tasks created, process id, times, and log path. At most one run of a source of a queue is `running`. |
+| `task_queue_source_items` | Every key a source turned into a task, with the task key; kept after the task is gone. |
+| `task_script_runs` | Every run: kind, script, mode, state, verdict, exit code, message, process id, times, log path, and for a `run_as: agent` check the `holder`. At most one run of a task is `pending` or `running`. |
 
 Files of a task live under `<base-dir>/tasks/<KEY>/`; directories are `0700`
 and files `0600`:
@@ -1722,22 +1749,28 @@ and files `0600`:
   runs/<run-id>/
     task.json            the snapshot the run received
     result.json          the result file, when the script wrote one
-    run.log              combined stdout and stderr, not redacted
+    run.log              combined stdout and stderr, unfiltered
+    run.state            locked recorder file with identity, PID and completion
+    run.stop             cancellation or shutdown request, when present
 ```
 
-Nightly retention deletes the rows of closed task trees, run records included.
-It does not yet remove `<base-dir>/tasks/<KEY>/`.
+Source files live under `<base-dir>/task-queues/<QUEUE>/sources/<name>/`,
+with the same layout except for `task.json`. Leave recorder files in place
+until completion commits. Each worker tracks the last 20 quiet directories
+per task or source that it records. Earlier workers' files can remain on disk.
+A late cancellation after the last poll can still count toward that limit.
 
-Files of a source live under `<base-dir>/task-queues/<QUEUE>/sources/<name>/`:
-`state/` and `runs/<run-id>/` with `result.json` and `run.log`, owner-only. Only
-the newest 20 quiet runs of a source keep their run directories, counted by the
-running worker; other run directories stay.
+Nightly retention keeps a whole task tree while any script run in it is
+`running`, including a cancelled task awaiting completion. After deleting an
+eligible tree the worker removes the task directories. This cleanup does
+not remove source directories.
 
 Events recorded on a workflow task: `workflow.transition_requested`,
 `workflow.transitioned`, `workflow.transition_rejected` (with the script's
 message), `workflow.transition_failed` (with the reason and log path),
-`workflow.script_run` (every run that ended, with its state, verdict, and exit
-code), `workflow.script_failed` (a failed watch run), `workflow.moved`,
+`workflow.script_run` (completed runs except quiet watches, with state,
+verdict and exit code), `workflow.script_failed` (a failed watch run),
+`workflow.moved`,
 `workflow.upgraded`, `workflow.dispatched` (see
 [The `workflow.dispatched` event](#the-workflowdispatched-event)),
 `workflow.cancelled`, `workflow.paused`, `workflow.resumed`, and `artifact.set`.
@@ -1809,13 +1842,13 @@ pending request.
 | Symptom | Cause and fix |
 | --- | --- |
 | `queue workflow set` fails with `workflow_secret_missing` | Set every key in `details.secrets` with `ttasks queue secret set`, or export it from `global-agent-shell.sh`, then bind again. |
-| A `run_as: queue` script fails with `cannot prepare the environment` | `global-agent-shell.sh` exited with an error or ran longer than 30 seconds. Fix the script; the message carries its stderr. A bind, a secret removal, and `secret ls` fail the same way. |
-| A new task stays in category `open` | No pool member is eligible: enable the agent, its loop, and Goal, clear a halt, or finish its other assigned task. The daemon retries every minute. |
+| A check or source reports `cannot prepare` | Check the global profile and, for an agent check, the holder's profile and working directory. Look for an error, early `exit`, timeout or oversized exports. The error omits shell output. Global profile failures also affect binding, secret removal and `secret ls`. |
+| A new task stays in category `open` | No pool member is eligible: enable the agent, its loop, and Goal, clear a halt, or finish its other assigned task. Tasks retries every minute. |
 | `advance` prints `rejected:` | A check says the condition does not hold. Fix what its message says, then repeat the advance. |
 | `advance` prints `failed:` | A check could not run or broke the protocol. Read the log it names with `ttasks workflow log KEY RUN`. A check that failed with `the daemon restarted during check ...` was interrupted; repeat the advance. Once the cause is fixed, the operator can run the checks again with `ttasks workflow retry KEY` or **Retry** in Desktop. |
 | `advance` says the request is still pending | The checks run longer than `wait_seconds` allows the CLI to wait. They keep running; follow them with `ttasks workflow get KEY`. |
 | `advance` fails with `script_running` | A watch or check of the previous status is still being killed. Retry in a few seconds. |
-| A task is `wait_customer` with `waiting_on: pause` | The daemon paused it; `ttasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `ttasks workflow resume KEY --decision continue` or `--decision release`. |
+| A task is `wait_customer` with `waiting_on: pause` | Tasks paused it; `ttasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `ttasks workflow resume KEY --decision continue` or `--decision release`. |
 | A script status never moves | Read `ttasks workflow runs KEY`. A run of `quiet` verdicts means the condition has not happened; `failure` verdicts mean a broken script: read its log. The operator can always `ttasks workflow move` the task. |
 | `workflow log` returns `forbidden` | The caller is neither the customer nor a holder of the task, or the run is a `run_as: agent` check of another holder. |
 | A source creates no task | Read `ttasks queue source ls QUEUE`. No `last_run` and no `next_run_at` in the past means the worker has not reached it yet; `quiet` means the script found nothing; `failure` means read the run with `ttasks queue source log QUEUE RUN`, or with **Log** under **Sources** in the queue settings. An item whose key was reported before never creates a second task. |
@@ -1870,6 +1903,11 @@ stable `idempotency_key`. A concurrent write returns `revision_conflict`; read
 the pool again and retry. Emptying a pool that the queue's bound image uses is
 refused with `workflow_pool_empty`.
 
+Membership prevents agent removal, purge and replacement by `restore --force`.
+The core keeps that protection even with Tasks disabled or modules off.
+Remove the agent from every pool first. If Tasks was unavailable, wait for
+[pool reconciliation](/docs/architecture/modules#private-tasks-pool-recovery).
+
 ```bash
 ttasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
 ttasks queue pool list DEV
@@ -1890,8 +1928,9 @@ queue, and open its **Pools** tab.
 A queue trigger creates a task in its queue for each matching letter to the
 queue. A plugin that wants a workflow event to create a task sends a
 [letter](/docs/architecture/messaging#queue-triggers) to `queue:<prefix>`, for
-example `queue:DEV`. Such a letter is stored closed, because nothing reads a
-queue's inbox; it exists for ingress. In a bound queue the created task follows
+example `queue:DEV`. Each queue is a mail address of the tasks module, so such
+a letter is stored closed, because nothing reads a queue's inbox, and the core
+delivers it to the module, which applies the triggers. In a bound queue the created task follows
 the queue's workflow like any other new task; otherwise it is a flexible task.
 
 A trigger of queue `<prefix>` fires for a letter whose recipient is
@@ -1928,10 +1967,14 @@ curl -H 'Content-Type: application/json' -X POST \
 ```
 
 A token-protected listener also requires its normal `Authorization: Bearer ...`
-header. Letters are matched in the order the daemon committed them (`mail.seq`),
-using a persisted cursor, so a restart can replay a letter without creating a
-second task. A new trigger matches only letters committed after it was created.
-Maintenance never purges a letter to a queue that ingress has not consumed.
+header. The core offers each letter in `mail.seq` order across all queues.
+It advances one cursor only after acknowledgement. A failed trigger, lost
+reply or failed cursor write holds later letters and causes a retry of the
+whole letter. Tasks saves each successful trigger's sequence with its
+effect. A retry skips those effects even after restart or command key
+expiry. A new trigger starts after the mail position read just before its
+transaction. A concurrent send may or may not fire it. Maintenance retains
+unacknowledged letters.
 
 The routes keep their `workflow-triggers` path for compatibility.
 
@@ -2011,7 +2054,7 @@ work, so Save never changes the assignee. In an open, unpaused pool status the
 runs `workflow reassign` at once (see [Changing the holder](#changing-the-holder)),
 and a refusal shows its message beside the chip. In any other status the
 assignee is read-only text. The sheet has no
-**Move to another server…**, because the daemon refuses to export a workflow
+**Move to another server…**, because Tasks refuses to export a workflow
 task. Its actions menu offers **Move to queue…** instead (see
 [Tasks](/docs/tasks#moving-a-task-to-another-queue)). The panel follows the task's events as well as its revision: a rejected
 request, a script run, or another event refetches the view while the sheet is
@@ -2160,5 +2203,5 @@ dialog drops every unsaved edit.
   uses the daemon's categories.
 - It does not edit a workflow. The statuses in queue settings are read from the
   image; change the `Workflowfile.yaml` and build a new image instead.
-- It does not delete a pool. **Save** with no agents empties it, and the daemon
+- It does not delete a pool. **Save** with no agents empties it, and Tasks
   refuses that while the bound workflow uses the pool.

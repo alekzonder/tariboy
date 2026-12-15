@@ -6,7 +6,7 @@ sidebar:
   icon: shield
 ---
 
-The shim (`cmd/tariboy-shim`, `internal/shim`) runs a **single harness
+The shim (`cmd/tariboy-shim`, `internal/core/shim`) runs a **single harness
 iteration under a watchdog**. The daemon hands it:
 
 - the iteration directory,
@@ -45,7 +45,9 @@ the harness process or harness window exists, a `Kill` RPC answers
 the caller can retry.
 
 For tmux-backed interactive iterations, the pane command is a hidden supervisor
-mode of the same shim binary. That supervisor starts one directly owned harness
+mode of the same shim binary. The pane shell uses `exec` to replace itself with
+the supervisor so that tmux sends `SIGHUP` directly to the supervisor.
+That supervisor starts one directly owned harness
 process group and places it in the pane terminal's foreground before exec, so
 stdin and terminal-generated signals go to the harness rather than the
 supervisor. A native observer reports only the direct leader's real exit:

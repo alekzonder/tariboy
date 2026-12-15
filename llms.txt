@@ -23,18 +23,19 @@
 
 ## Architecture
 
-- [Daemon architecture](https://alekzonder.github.io/tariboy/architecture): How tariboyd owns durable state, agent execution, APIs, plugins, policy, and recovery.
+- [Daemon architecture](https://alekzonder.github.io/tariboy/architecture): How tariboyd owns core state, agent execution, APIs, plugins, policy, and recovery.
 - [Agents & the iteration loop](https://alekzonder.github.io/tariboy/architecture/iteration-loop): An agent runs a series of supervised iterations, driven by a timer or by mail, on top of a whoami / loop / mail core.
 - [The mailbox](https://alekzonder.github.io/tariboy/architecture/messaging): Every message is a letter from one principal to another, stored as one row of the mail table; an agent's inbox wakes its loop until each letter is answered or read.
 - [The shim](https://alekzonder.github.io/tariboy/architecture/shim): tariboy-shim runs a single harness iteration under a watchdog, so a runaway iteration can be killed without touching the daemon.
 - [State model — the DB is the source of truth](https://alekzonder.github.io/tariboy/architecture/state-model): The SQLite DB is the single source of configuration; live state is computed, not stored, which is why test daemons must be isolated.
+- [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules): What stays in the daemon core, how core modules and external modules run beside it, the protocol 2 manifest, the gateway, the module API, hooks, events, and how to operate modules.
 - [The AI proxy & the audit log](https://alekzonder.github.io/tariboy/architecture/ai-proxy): Every LLM call routes through the in-process AI proxy, which enforces budgets and writes a per-iteration audit transcript.
-- [Metrics](https://alekzonder.github.io/tariboy/architecture/metrics): Task, agent, image, workflow and server metrics that the daemon computes on request from tasks, workflow visits, AI requests, iterations and assessments.
+- [Metrics](https://alekzonder.github.io/tariboy/architecture/metrics): Task, agent, image, workflow and server metrics computed on demand by the Assessments module.
 - [Desktop web UI](https://alekzonder.github.io/tariboy/architecture/web-ui): React and xterm.js provide the Desktop control surface while host-local daemons remain API and WebSocket services.
 
 ## Binaries & commands
 
-- [Binaries & commands](https://alekzonder.github.io/tariboy/binaries): Core binaries and the Telegram plugin built by make build.
+- [Binaries & commands](https://alekzonder.github.io/tariboy/binaries): Core binaries, the Tasks, Scripts, Assessments, Stores, Compose and Telegram modules built by make build.
 - [tariboy (operator CLI)](https://alekzonder.github.io/tariboy/binaries/operator-cli): The human/CI client that talks to the daemon over its socket, grouped by noun.
 - [Agent capability scripts](https://alekzonder.github.io/tariboy/binaries/agent-tools): Run packaged skill-local scripts inside an agent for identity, status, loop control, context, messaging, schedules, and durable work.
 - [The compose workflow](https://alekzonder.github.io/tariboy/binaries/compose): Bring up a whole set of Stores, workflows, images, task queues, agents, and groups declaratively from a Tariboycompose.yaml.
@@ -49,7 +50,7 @@
 
 ### Built-in plugins
 
-- [Built-in plugins](https://alekzonder.github.io/tariboy/plugins/built-in): Reference for daemon-owned capabilities and instruction plugins shipped with Tariboy.
+- [Built-in plugins](https://alekzonder.github.io/tariboy/plugins/built-in): Reference for built-in capabilities and instruction plugins shipped with Tariboy.
 - [whoami](https://alekzonder.github.io/tariboy/plugins/built-in/whoami): Inspect the authenticated agent identity, working directory, active iteration, and client/daemon versions.
 - [loop](https://alekzonder.github.io/tariboy/plugins/built-in/loop): Complete an iteration and control the current agent's autonomous loop through identity-bound tools.
 - [mail](https://alekzonder.github.io/tariboy/plugins/built-in/mail): Read the inbox, send letters, and reply to them with tmail.

@@ -12,22 +12,38 @@ execution, and prompt behavior are not the same.
 
 <CardGroup cols={2}>
   <Card title="Built-in plugins" href="/docs/plugins/built-in" icon="package-check">
-    Daemon-owned capabilities such as context, messages, scripts, and Native
-    Tasks and Goal, plus instruction-only plugins such as workdir. They do not run as
-    separate plugin processes.
+    Core capabilities such as context and messages, instruction-only plugins
+    such as workdir, and capabilities provided by Tasks, Scripts, Assessments and Stores.
   </Card>
   <Card title="External plugins" href="#external-plugins" icon="unplug">
-    Explicitly installed bundles that the daemon supervises as subprocesses.
+    Bundles that the daemon installs and supervises as subprocesses, modules
+    included.
   </Card>
 </CardGroup>
+
+## Plugins and modules
+
+A **module** is a plugin whose `plugin.json` declares
+`protocol_version: 2`. It uses the same plugin host, install directory,
+`tariboy plugin …` commands and state as a protocol 1 plugin, and it can also
+add operator commands and routes, agent tool routes and agent programs, keep
+its own database, and call the daemon's module API. **Core modules** ship with Tariboy
+beside `tariboyd`. The daemon installs and supervises them by default.
+`scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
+and workflows. `assessments` stores assessments and computes metrics.
+`stores` manages build sources, image transfers and `image-creator`.
+`compose` manages team imports and setup. `telegram` connects forum topics
+and agent mail. Every other module is an **external module**.
+See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
+and for operating modules.
 
 ## Choose the right model
 
 | Property | Built-in plugin | External plugin |
 | --- | --- | --- |
-| Implementation | Tariboy daemon, agent API, bundled shim, or prompt instruction | Separately distributed executable |
+| Implementation | Daemon, core module, bundled shim, or prompt instruction | Separately distributed executable |
 | Installation | Ships with Tariboy | `tariboy plugin install <directory>` |
-| Runtime process | No additional plugin process | One supervised process per active plugin name |
+| Runtime process | One supervised process for each active core module | One supervised process per active plugin name |
 | Image declaration | `plugins: [{name: context}]` | The installed plugin name |
 | Version selection | Tariboy release | Active installed version; images select by name |
 | Prompt injection in schema v2 | Never implicit | Never implicit |
@@ -79,7 +95,7 @@ its type-specific HTTP endpoints.
 
 ### Plugin types
 
-Types are defined in `internal/plugins`:
+Types are defined in `internal/core/plugins`:
 
 - **`mail-source`** sends letters through `POST /api/plugin/mail`.
 - **`mail-sink`** receives the letters addressed to it at `POST /deliver`.
@@ -107,7 +123,9 @@ each flag needs its type:
   and writes nothing. When the recipient agent's inbox is at its
   `messages_max_queue` cap, the letter is stored dead with reason
   `queue_limit` and the route answers `409 inbox_full`, so the plugin can tell
-  its user. A plugin without `mail.send` gets `403 forbidden`.
+  its user. A plugin without `mail.send` gets `403 forbidden`, and so does a
+  letter whose `kind` a module or the core owns (see
+  [Letter kinds](/docs/architecture/modules#letter-kinds)).
 - **Outbound.** The plugin host drains the inbox of `plugin:<name>`: it calls
   the plugin's `POST /deliver` with `{letter}` for each open letter and closes
   the letter with `close_note = delivered` when the call succeeds. A failed
@@ -142,6 +160,37 @@ version is active and one process is supervised per plugin name. Reinstalling
 identical bytes is idempotent; different bytes at an existing name/version are
 rejected.
 
+| Command | Effect |
+| --- | --- |
+| `tariboy plugin disable NAME` | Stops the plugin, keeps its files and data, and writes the marker `$PLUGINS/<name>/disabled`. The state survives a daemon restart. |
+| `tariboy plugin enable NAME` | Removes the marker and starts the plugin. |
+| `tariboy plugin restart NAME` | Stops and starts the plugin in place. |
+| `tariboy plugin rm NAME` | Stops the plugin and deletes `$PLUGINS/<name>/`, its working directory included. |
+| `tariboy plugin logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
+
+`plugin rm tasks` deletes the private database. It requires `--force`
+while the supervisor is active, including during startup and restart
+attempts. Use `plugin disable tasks` to preserve the database.
+Read the [removal and retry rules](/docs/architecture/modules#install-enable-disable-and-remove)
+before removing it.
+
+`disable`, `restart` and `rm` wait up to 15 seconds for the process to stop. A
+bundled plugin that the operator disabled stays disabled across daemon starts,
+the Telegram plugin included: a newer bundled version is installed, but it does
+not start.
+
+Plugins run in their own sessions, so a daemon that was killed leaves them
+running. Before a plugin starts, the daemon stops a process that still listens
+on the plugin's socket when it can prove the process is that plugin's own: it
+has the daemon's user id, this daemon did not start it, and its executable or
+working directory lies under `$PLUGINS/<name>/`. Any other process is left
+alone with a warning in the daemon log. See [Leftover
+processes](/docs/architecture/modules#leftover-processes-from-an-earlier-daemon).
+
+`tariboyd --modules=off` or `TARIBOY_MODULES=off` starts no plugin process at
+all, protocol 1 plugins included. See [Core-only
+mode](/docs/architecture/modules#core-only-mode).
+
 An image selects an external capability by name, not by installed version.
 Activating another installed version therefore changes what future launches of
 that named plugin run without changing the image manifest. Keep any static
@@ -170,7 +219,9 @@ before forwarding an action to the supervised plugin.
 ## Bundled Telegram plugin
 
 `tariboy-plugin-telegram` is installed and enabled automatically beside each
-packaged daemon. The operator must first create a Telegram supergroup, enable
+packaged daemon. The program uses protocol 2 and keeps its plugin commands,
+settings and mail address. It uses the [private module API](/docs/architecture/modules#telegram-commands)
+for commands and mail. The operator must first create a Telegram supergroup, enable
 topics, add the bot, and give the bot permission to manage topics. Bots cannot
 create a group, enable forum mode, or grant administrator rights, and Tariboy
 never changes user or bot permissions.
@@ -263,8 +314,10 @@ topics, reactions, edits, and webhooks are not supported.
 
 ## Related reference
 
-- [Built-in plugins](/docs/plugins/built-in) lists every daemon-owned
+- [Built-in plugins](/docs/plugins/built-in) lists every built-in
   capability and its command surface.
+- [Core and modules](/docs/architecture/modules) defines protocol 2 modules,
+  the module API and the core modules.
 - [Agent capability scripts](/docs/binaries/agent-tools) explains skill-local
   launchers and the `tasks` compatibility shim used inside an agent.
 - [Mail](/docs/reference/mail) defines letters, `tmail`, the mail routes,

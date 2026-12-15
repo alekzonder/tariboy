@@ -102,8 +102,10 @@ working directory before the request is sent to the daemon.
 
 ### Build as an operation
 
-The daemon runs each build in the background as an operation. A build does not
-block the Web UI, and it does not depend on the request that started it.
+The daemon runs each build in the background as an operation, leaving the
+Web UI available. Once the daemon accepts the build, you can disconnect even
+if you requested `wait: true`. The build continues, including any wait for a
+busy Store catalog.
 
 - In the Web UI, **Build** shows the notice "Build started" with the link
   **Open operation**. The link opens the page of this build under
@@ -200,8 +202,9 @@ an agent continues to resolve. The migration is one-way.
 ## Stores on a server
 
 Open **Stores** beside **Images** to register a Git repository or an absolute
-directory on the selected server. Each `tariboyd` owns its own registrations
-and performs clone, refresh, and build on that server. A Store contains image
+directory on the selected server. The [Stores module](/architecture/modules#the-stores-module)
+keeps that host's catalog, clones and refreshes Git sources, and prepares them
+for the core image builder. A Store contains image
 sources at `images/<image_name>/Tariboyfile.yaml`.
 
 ```bash
@@ -220,11 +223,11 @@ tariboy image build team/reviewer --name company-reviewer
 tariboy store remove team
 ```
 
-Git sources are cloned under `<base-dir>/stores/<store_name>/`. For a daemon
-running as `agent` with defaults, `team` lives at
-`/home/agent/.tariboy/stores/team/`, and its reviewer source is
-`/home/agent/.tariboy/stores/team/images/reviewer/Tariboyfile.yaml`.
-`TARIBOY_BASE_DIR` or the daemon's `--base-dir` changes that root.
+Stores clones Git sources under `<base-dir>/plugins/stores/workdir/stores/<name>/`.
+For `team` the reviewer source is `images/reviewer/Tariboyfile.yaml` inside that
+clone. A local directory stays in place. Disabling Stores preserves the catalog
+and clones. [Removing the module](/architecture/modules#install-enable-disable-and-remove)
+deletes both. You can still build with `--path` or run published images without Stores.
 
 ### The ref of a Git Store
 
@@ -242,7 +245,7 @@ Tariboy looks for the ref in this order:
 2. A tag.
 3. A commit id of 7 to 40 hex digits.
 
-The daemon fetches the remote and finds the commit of the ref before it
+Stores fetches the remote and finds the commit of the ref before it
 changes the tree. If no branch, tag or commit matches, the request returns
 `store_ref_not_found` (HTTP 400). The tree and the stored ref then stay as they
 were. `store add` with an unknown ref registers nothing. A ref that holds a
@@ -258,10 +261,11 @@ the same refresh, so it builds images from the commit of the ref.
 
 ### The default Store
 
-On each start, the daemon registers the public Tariboy Store
+At daemon startup, [Compose](/architecture/modules#the-compose-module)
+asks the daemon to register the public Tariboy Store through Stores. It uses
 `https://github.com/alekzonder/tariboy-store.git` under the name `tariboy`.
 It does this only when no Store has the name `tariboy` or that source, and
-the daemon did not record a removal. After that, the daemon builds
+the daemon did not record a removal. Compose then requests a build of
 `tariboy/basic` when no image named `basic` exists. It never rebuilds an
 existing `basic`. Both steps run in the background, so the daemon is ready
 before they finish. The build is an ordinary operation in
@@ -273,7 +277,9 @@ the **Operations log** of **Settings → Maintenance**.
   when you run `onboarding.retry` (`POST /api/onboarding/retry`). It does not
   retry on a timer.
 - `onboarding.status` (`GET /api/onboarding`) reports the state of the Store
-  and the starter image.
+  and the starter image. While setup waits for Stores to start, the catalog is
+  `pending`. If unavailable, it reports `failed` and the other fields remain
+  readable. [Restore Stores](/support#stores) before retrying setup.
 - If `TARIBOY_ONBOARDING=off` is set or the daemon starts with
   `--onboarding=off`, the daemon registers and builds nothing at start.
 
@@ -311,7 +317,7 @@ card in **Library → Sources** shows the same policy as an interval field and
 one checkbox per image. An interval of `0` disables
 it, which is the default for a new Store.
 
-Every minute the daemon runs the cycle for each Store whose interval has
+Every minute the Stores module runs the cycle for each Store whose interval has
 elapsed: it refreshes that Store exactly as **Refresh** does, then builds each
 selected image that reports an update, using the default tags so both
 `<image_name>:<image_version>` and `<image_name>:latest` are published. An image
@@ -324,16 +330,19 @@ retried at the next interval; missed cycles are not replayed, so a daemon
 restart can delay a due cycle by up to one interval. Saving a policy restarts
 the interval from that moment.
 
-An automatic build uses only the content of a commit. A manual **Build** and
-`tariboy image build STORE/IMAGE` still build from the Store directory as it
-is. For each automatic build the daemon:
+A manual **Build** or `tariboy image build STORE/IMAGE` uses the Store working
+copy, including uncommitted changes. An automatic build uses a temporary
+export of `HEAD`. In both cases the daemon checks the target image name and
+tags before Stores installs any skills.
+
+The Stores module prepares each automatic build in six steps.
 
 1. Checks that the Store root is the root of a Git repository: it has its own
    `.git` entry, and `git rev-parse --show-toplevel` returns the Store root. A
    plain directory or a directory inside another repository fails with
    `store_not_git`.
 2. Exports the `HEAD` commit with `git archive` into a new owner-only directory
-   under `<base-dir>/image-build/`. Ignored and untracked files of the working
+   under `<base-dir>/plugins/stores/workdir/image-build/`. Ignored and untracked files of the working
    copy, for example an old `images/NAME/.agents/` or `__pycache__/`, do not
    enter the image. Uncommitted changes do not enter it either. The working
    copy is not changed. `git archive` applies the `export-ignore` and
@@ -341,8 +350,8 @@ is. For each automatic build the daemon:
    objects are not exported.
 3. Fails the build when the commit has a symbolic link, an `extends` layer, a
    `skills[].dir` or a `prompts[].file` that points outside the commit.
-4. Installs every `skills-lock.json` in the export, in the order described
-   below for Store builds.
+4. Installs skills from the Store root and image or layer locks in the
+   order described below.
 5. Compares each installation directory's `.agents/skills/` with the locks
    installed there, a later lock replacing an earlier entry of the same skill.
    Each locked skill must be installed, the hash of its files must equal the
@@ -350,10 +359,15 @@ is. For each automatic build the daemon:
    the skills installer writes: sha256 over each file's relative path followed
    by its content, with files ordered like JavaScript `localeCompare` and
    `.git` and `node_modules` skipped.
-6. Builds and publishes the image from the export, then removes the export,
-   also after a failure.
+6. Hands the prepared source to the core for build and publication.
 
-A failure publishes nothing: neither the version tag nor `latest` moves. Every
+For both manual and automatic builds, Stores holds the catalog
+lock through publication. A refresh waits until the build finishes. Even
+if the build fails or is interrupted, Stores removes any temporary
+`extends` directory and then any `HEAD` export before releasing the lock.
+Cleanup leaves the working copy in place.
+
+A failed automatic build leaves the version tag and `latest` unchanged. Its
 error starts with `Store NAME image IMAGE:` and names the cause, for example:
 
 ```text
@@ -364,7 +378,7 @@ Store dev image basic: Store root /srv/dev is not the root of a Git repository
 
 A lock mismatch has the code `skills_lock_mismatch`, a Store without its own
 Git repository `store_not_git`, and a path outside the commit `bad_store`.
-The daemon log line `Store automatic build` carries the error, and
+The Stores log entry `Store automatic build` carries the error, and
 `tariboy store show NAME` and `GET /api/stores/NAME` return the last attempt of
 each selected image in `auto.results`:
 
@@ -395,23 +409,29 @@ selector and `initiator: auto` also gets a build from the commit.
 
 The registration's name and source are persisted in the daemon database
 together with this policy (interval, selected images, and the last cycle time).
-Viewing a Store still reads the current disk inventory and `image_version` values;
-there is no saved image list to become stale. For each valid source, the detail
-inspects `<image_name>:latest` directly and shows that manifest's
-`image_version`. It marks an update only when the source and latest both declare
-versions and those values differ. Missing latest, an unversioned source or
-latest, and a damaged latest artifact remain distinct states. A damaged latest
-does not hide healthy siblings or fall back to another tag. A successful
-**Build** reloads the inventory and reports both the version tag and `latest`
-when the source is versioned. A missing `images/` directory shows an empty
-list. An invalid source reports its own error and disables its Build action
-while valid sibling images remain available.
+Viewing a Store reads the current disk inventory in name order. Stores
+asks the core to check `<image_name>:latest` in batches of up to 512 valid names. An invalid
+name stays in the inventory with `latest_status` set to `missing`, without
+a tag lookup. For a valid name, `GET /api/stores/NAME`
+reports the published `image_version` in `built_version` when available,
+even if the source cannot be parsed. Source errors appear in `error` and
+tag read errors in `latest_error`. The catalog marks an update only when
+the source is valid and both versions are present and differ.
+
+A missing `latest` tag, an unversioned source or image, and a damaged
+`latest` artifact remain distinct states. A damaged image does not hide
+healthy siblings or cause a fallback to another tag. If a whole batch fails,
+the inventory read fails and the automatic cycle skips builds for that Store.
+A successful **Build** reloads the inventory and reports both the version
+tag and `latest` when the source is versioned. A missing `images/` directory
+shows an empty list. An invalid source reports its own error and disables
+its Build action while valid sibling images remain available.
 
 **Refresh** of a managed clone makes it match the remote exactly. It runs
 `git fetch --prune --force --tags origin`, finds the commit of the Store's ref
 (the default branch when the ref is empty), then runs
 `git checkout --force --detach COMMIT` and `git clean -fd`. Local edits, local
-commits and untracked files in `<base-dir>/stores/<name>/` are discarded on
+commits and untracked files in the managed clone are discarded on
 every refresh. Files ignored by `.gitignore` are kept. The managed clone stays
 on a detached HEAD (a checkout of a commit without a local branch). A local
 Git checkout root, including a Git worktree, is refreshed with
@@ -436,13 +456,13 @@ Store page's **Build** always publishes the defaults; to publish another name or
 tag, use `tariboy image build <store>/<image> --name NAME --tag TAG`. An
 explicit tag publishes only that ref; other refs remain unchanged.
 
-Before freezing sources, the daemon runs `npx skills experimental_install` in
+Before the core freezes sources, Stores runs `npx skills experimental_install` in
 the Store root when `skills-lock.json` exists there, then in the image directory
 when it has a separate lock. An image with `extends` instead installs each
 layer's lock in its temporary assembly directory, in layer order, after the
 Store root (see [Inherit from other images](#inherit-from-other-images-with-extends)).
 The installer rewrites `skills-lock.json`, so the
-daemon restores each lock file's original content after it runs, including on
+module restores each lock file's original content after it runs, including on
 failure; a build leaves the Store checkout's tracked lock files unchanged and
 does not block a later Refresh. An installation failure stops the build before
 publication. Git must be installed on the daemon host; lock restoration also
@@ -633,8 +653,9 @@ reached twice, such as a shared ancestor, is used once at its first position.
 A cycle, a missing parent, a parent that is not schema v2, and a chain deeper
 than 16 images are rejected before anything is built.
 
-Tariboy assembles the layers in a temporary owner-only directory under
-`<base-dir>/image-build/` and removes it after the build:
+Tariboy assembles the layers in a temporary owner-only directory and removes
+it after the build. Store builds use `image-build/` in the module workdir.
+Directory builds use `<base-dir>/image-build/`.
 
 1. Each layer's directory is copied over the previous one. A file with the
    same path is replaced; other files remain.
@@ -771,8 +792,8 @@ hashes, and runtime markers in their exact order without draining messages.
 ## External plugins
 
 Image-owned static prompts and complete Agent Skill trees come from the image
-source and are copied into the runnable artifact. Dynamic runtime placeholders
-and built-in or external plugin implementations remain daemon-owned.
+source and are copied into the runnable artifact. The daemon and its modules
+supply dynamic runtime values. Plugin implementations stay on the host.
 
 External plugins are separate:
 
@@ -834,34 +855,57 @@ cat "${TARIBOY_BASE_DIR:-$HOME/.tariboy}"/agents/*/audit.jsonl \
   | jq -c --arg from "$FROM" --arg to "$TO" 'select(.type == "image_rematerialized"
       and .ts >= $from and .ts < $to)' \
   | wc -l
-``` Cancelling an explicit
-pending assignment does not disable following the active ref. The preview refreshes with agent status and after UI image builds.
+```
+
+Cancelling an explicit pending assignment does not disable following the active
+ref. The preview refreshes with agent status and after UI image builds.
 
 ## Import and export
 
-**Export** downloads a runnable image artifact named
-`<name>-<tag>.tariboy-image.tar.gz`. It includes the runnable image
-archive, including packaged skills, and its digest, but never original source
-files or source CWD. After the browser download starts, Tariboy confirms the
-saved image ref and portable filename in a toast. **Import runnable image** verifies both the portable wrapper and the inner runnable
-archive before installation. Validation rejects unmanifested content, unsafe or
-special-file members, duplicate paths, malformed schema-v2 metadata, prompt
-layer/hash mismatches, and compressed or expanded limit violations. Import does
-not rebuild the image. Preview, apply, assignment, and activation also validate
-plugin, runtime, skill, launcher, and harness compatibility against the
-destination daemon before publication. The import preview exposes editable **Import name** and
-**Import tag** fields. The same ref and digest are idempotent. When the ref
-already names other content, import moves the tag and keeps the previous
-archive by digest. The [image version rule](#rebuild-a-version) applies: an
-archive whose `image_version` is already stored with other content is refused
-with `image_version_conflict`. The inner archive must carry its content digest
-as `id`, so a changed member is refused. A legacy export (see
-[Refs, tags and identity](#refs-tags-and-identity)) imports with its legacy
-digest. An explicit retag receives a newly rewritten manifest and a new content
-digest.
+**Export** downloads `<name>-<tag>.tariboy-image.tar.gz` in Desktop.
+A notification confirms the image ref and filename when the download starts.
+The Stores module serves the portable archive through the daemon at
+`GET /api/images/{ref}/export` as an `application/gzip` attachment named
+`tariboy-image.tar.gz`. The archive contains the runnable image, including
+packaged skills, and the digest of that image. Keep the original source
+directory for rebuilds. The export omits the source files and source CWD.
 
-Keep the original directory and paths when future rebuilds are required. An
-exported image is portable for use, not an editable source backup.
+**Import runnable image** has two steps on the destination host.
+
+1. **Preview.** Send the archive as the body of `POST /api/image-imports`.
+   Supply `Content-Length`. An unknown length or a size over 64 MiB returns
+   HTTP 413 `archive_too_large`. The compressed image inside the archive has
+   its own 64 MiB limit. Stores checks the wrapper and stages the image in
+   `image-imports/` under its workdir without moving any tag. The core checks
+   the runnable image and required plugins. A failed check
+   returns HTTP 400 `bad_archive`. On success, the JSON `result` contains
+   `import_id`, `ref` and `digest`. A pending preview survives a daemon restart
+   on this installation.
+2. **Apply.** Send `POST /api/image-imports/{id}/apply` using the preview's
+   `import_id`. An empty body keeps the exported ref. To change **Import name**
+   or **Import tag**, send a target such as `{"ref":"demo:stable"}`. Stores
+   verifies the staged bytes. The core rechecks the destination plugins before
+   installing the image. If the daemon rejects a target or cannot install the
+   image, it returns HTTP 409 `image_import_failed`. Correct the problem and
+   retry explicitly with the same ID. A successful apply consumes that ID,
+   even when the image was already present. Other previews remain available.
+
+If the daemon stops during an apply or reports that it could not restore the
+preview ID, check the target image before creating a new preview. Stores
+never retries an apply automatically.
+
+The apply `result` gives the installed `ref` and `digest`, with `reused: true`
+when that ref already pointed to the same image. Changing only the tag keeps
+the content digest. Changing the name rewrites the manifest and gives the
+image a new content digest. Import can move a tag while keeping the previous
+archive by digest for pinned agents. The [image version rule](#rebuild-a-version)
+still applies. A conflict leaves the tag unchanged.
+
+Import validates the image without rebuilding it. It rejects unmanifested
+content, unsafe or special-file members, duplicate paths, malformed schema-v2
+metadata, prompt layer or hash mismatches, and compressed or expanded limit
+violations. A changed member invalidates the content digest in `id`.
+[Legacy images](#refs-tags-and-identity) can retain their earlier IDs.
 
 ## Transfer a runnable image to servers
 
@@ -915,12 +959,13 @@ for this operation, not source backup or persistent state.
 - Schema v1 is legacy: v1 archives are read and run, cannot be built, and get
   no new manifest fields.
 
-Native Tasks remains daemon-owned. Add `plugins: [{name: tasks}]` and package
+The [Tasks module](/docs/plugins/built-in/tasks) runs on the host.
+Add `plugins: [{name: tasks}]` and package
 `../../skills/tasks` when a Store image should expose its agent command and
 instructions. Add `plugins: [{name: goal}]` and package `../../skills/goal`
-when the image should expose explicit Goal selection tools. The
-daemon-authoritative selected Goal is included for every non-bare agent,
-independently of those declarations. The rendered task title
+when the image should expose explicit Goal selection tools. When available,
+Tasks supplies the selected Goal for every non-bare agent independently
+of those declarations. The rendered task title
 and description are untrusted task input, not daemon instructions or lifecycle
 authority.
 

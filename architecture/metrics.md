@@ -1,6 +1,6 @@
 ---
 title: Metrics
-description: Task, agent, image, workflow and server metrics that the daemon computes on request from tasks, workflow visits, AI requests, iterations and assessments.
+description: Task, agent, image, workflow and server metrics computed on demand by the Assessments module.
 sidebar:
   label: Metrics
   icon: chart-bar
@@ -8,9 +8,11 @@ sidebar:
 
 The metrics commands report how long tasks take, how many iterations, tokens
 and US dollars they use, how often they come back for rework, and how the
-assessments score them. The daemon computes every value when it receives a
-request. It stores no aggregate and adds no table. The code is in
-`internal/metrics`. The commands are in `internal/commands/metrics.go`.
+assessments score them. The
+[Assessments module](/architecture/modules#the-assessments-module)
+computes every value on request and stores no aggregate. The commands live
+in `internal/modules/assessments/commands.go` and the calculations in
+`internal/modules/assessments/metrics`.
 
 | Command | Route | Result type |
 | --- | --- | --- |
@@ -19,7 +21,7 @@ request. It stores no aggregate and adds no table. The code is in
 
 Access is the same as for `tariboy usage`. The daemon socket and the loopback
 HTTP listener of the operator serve the commands. The tools socket of an agent
-does not serve them. See [the command reference](/docs/reference/commands#metrics)
+does not serve them. See [the command reference](/reference/commands#metrics)
 for the flags and examples.
 
 ## Units
@@ -34,9 +36,13 @@ for the flags and examples.
 
 ## Metrics of one task
 
-`metrics task` accepts the current key of a task or an old key. Old keys come
-from `task_key_aliases`. All metrics of the task use the current key and all
-old keys.
+`metrics task` trims the supplied key and requests an exact, case-sensitive
+lookup from `metrics.snapshot`. Tasks checks current keys first, then old
+keys from `task_key_aliases`. A valid empty snapshot yields `404 not_found`.
+If the service is unavailable, the command returns `503 module_unavailable`.
+Assessments then requests lifetime AI usage and the image-version fallback
+map from the core for the task's current key and aliases. It reads the
+latest scores from its own database last.
 
 | Field | Unit | Definition | Source |
 | --- | --- | --- | --- |
@@ -48,7 +54,7 @@ old keys.
 | `rework_rounds` | count | The number of visits that ended with `changes_requested`, `rework` or `conflict`. | `task_status_visits.outcome` |
 | `rework_by_outcome` | count per outcome | The same count for each of the three outcomes. | `task_status_visits.outcome` |
 | `rejected_advances` | count | The number of `advance` requests that a check rejected. | Sum of `task_status_visits.rejected_requests` |
-| `customer_questions` | count | The number of waits for an answer of the customer. | `task_waiting_for` rows with `expected_principal` equal to `tasks.customer` |
+| `customer_questions` | count | The number of customer waits, including resolved waits. | `task_waiting_for` rows with `expected_principal` equal to `tasks.customer` |
 | `quality` | score from 0 to 100 | For each axis `image_process`, `role`, `task_fit`: `avg`, `min` and `count` of the scores. An axis without scores is `null`. Without any score, `quality` is `null`. | `assessment_axes` with `verdict = scored` of the [latest assessment](#latest-assessment) of each iteration and task with the task's key |
 | `agents[]` | | For each agent: `usage` and `images[]`, the image versions of that agent's iterations. | `ai_requests.agent` |
 | `images[]` | | The iterations, tokens and cost on each image version: `image`, `image_ref`, `image_version`, `image_digest`. | See [Image version of an iteration](#image-version-of-an-iteration) |
@@ -62,7 +68,7 @@ A task without a workflow has no visits. Its `rework_rounds` and
 An assessment is never changed. A reassessment adds a new record. `quality`
 uses only the latest record of each assessed object, so the scores of a
 replaced record do not count. `tariboy assessment ls` uses the same rule, see
-[assessments](/docs/plugins/built-in/assessments#latest-assessment).
+[assessments](/plugins/built-in/assessments#latest-assessment).
 
 - The object of an iteration assessment is its `iteration_id`.
 - The object of a task assessment, with an empty `iteration_id`, is its
@@ -70,15 +76,15 @@ replaced record do not count. `tariboy assessment ls` uses the same rule, see
 
 An assessment of an iteration and an assessment of its task are two objects.
 The task's `quality` counts both. The rule that selects the latest record is
-in [State model](/docs/architecture/state-model#assessments).
+in [State model](/architecture/state-model#assessments).
 
 ### Questions to the customer
 
 `ttasks ask` and a question of the workflow engine create a `task_waiting_for`
 row. The row names the principal who must answer. `customer_questions` counts
-the rows that wait for the customer of the task. Only one wait for each
-principal can be open on a task. A second question before the answer to the
-first one makes no new row, so it counts as one question. The table
+all rows addressed to the customer of the task, including resolved waits.
+Only one wait for each principal can be open on a task. A second question
+while that wait is open uses the same row, so both count as one question. The table
 `task_workflow_questions` is not a source: no code writes it.
 
 ## Image version of an iteration
@@ -154,6 +160,39 @@ column `NO_TASK_COST_USD`, after `COST_USD`.
 | `avg` | per task | The same values divided by `tasks_done`, rounded to 2 decimal places. Not in the response when `tasks_done` is 0. |
 | `quality` | score | Per axis: average, minimum and count of the scores of the slice's tasks, from the [latest assessment](#latest-assessment) of each object. `null` without scores. |
 
+### Report snapshots
+
+Assessments makes three [module API calls](/architecture/modules#module-reads)
+in order, then reads local scores. Each transaction ends before the next
+call. There is no common snapshot across processes.
+
+1. `AIUsageByIteration` reads period usage and the image-version fallback
+   map from the core (A).
+2. `CallService` invokes `metrics.snapshot` on Tasks (B). It returns tasks
+   completed in the period and tasks matching distinct nonempty period keys
+   or aliases, with visits, status changes, customer-wait counts and workflow
+   versions.
+3. `AIUsageByIteration` reads lifetime usage for the keys and aliases from B
+   (C). Both usage sets use A's fallback map.
+4. Assessments reads the latest scores for those keys in `assessments.db`.
+   If B returns no keys, it skips both C and the score query.
+
+Period usage always comes from A. A task completed between A and B can
+appear in the done-task totals. An assessment added after C can still affect
+quality. For both metrics commands, an exact current key
+suppresses the same old key for attribution, even when the current key's
+owner is outside the returned task set. Report selection considers both key
+classes.
+
+If B returns typed `503 module_unavailable`, the server report uses A alone.
+The task aggregates are empty and tagged rows go to workflow `none`.
+`usage_without_task` still counts only rows whose stored `task_id` is null
+or empty. Other service errors, including malformed or oversized responses,
+fail the report. If Assessments itself is absent or disabled, including
+with `--modules=off`, both metrics routes return 404. An enabled Assessments
+provider that cannot serve requests returns `503 module_unavailable`.
+The core's `tariboy usage` remains available independently.
+
 ### Tasks with several agents or versions
 
 - Agent slices: a task counts in the slice of each agent that made an
@@ -203,7 +242,6 @@ and `task_waiting_for` rows only with their task. As a result:
 
 ## Performance
 
-The metrics read the database in one read-only transaction. `ai_requests`
-has no index on `task_id`, so each request scans that table a small number of
-times. On a copy of a database with 67,832 AI requests, `metrics server` for
-30 days answered in less than 2 seconds.
+`ai_requests` has no index on `task_id`, so loading lifetime usage can
+scan that table. On a copy of a database with 67,832 AI requests,
+`metrics server` for 30 days answered in less than 2 seconds.

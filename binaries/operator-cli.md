@@ -23,7 +23,8 @@ when the daemon is down.
 | `files` | `upload` base64 content to the shared server directory |
 | `loop` | `enable`, `disable`, `interval`, `timeout`, `hard-timeout`, `on-timeout`, `on-error` |
 | `mail` | the [`tmail`](/docs/reference/mail) client in operator mode: `inbox`, `sent`, `archive`, `show`, `send`, `reply`, `requeue`, `close`, `read`, `unread`, `clear` |
-| `assessment` | `ls` with `--iteration`, `--task`, `--agent`, `--assessor`, `--image`, `--image-version`, `--limit`, `--history`, and `show ID`: read [assessments](/docs/plugins/built-in/assessments). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment. `add` works only in an agent with `TARIBOY_TOOLS_SOCKET` |
+| `assessment` | `ls` with `--iteration`, `--task`, `--agent`, `--assessor`, `--image`, `--image-version`, `--limit`, `--history`, and `show ID`: read [assessments](/plugins/built-in/assessments). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment. `add` works only in an agent with `TARIBOY_TOOLS_SOCKET` |
+| `metrics` | `task KEY` and `server` read [metrics](/architecture/metrics) from the Assessments module |
 | `group` | `create`, `assign`, `inspect`, `ls`, `rm` |
 | `plugin` | `install`, `ls`, `inspect`, `logs`, `rm` |
 | `telegram` | contributed by the running bundled plugin: `configure`, `chat setup`, `status` |
@@ -42,6 +43,10 @@ every command and a one-line summary of each.
 
 `tariboy version` and `tariboy --version` are equivalent plain-text
 forms. Both work without a running daemon.
+
+`tariboy assessment --help` and `tariboy metrics --help` work before the
+first daemon start, even with `TARIBOY_MODULES=off`. Running the reads
+requires the [Assessments module](/architecture/modules#the-assessments-module).
 
 Plugin command groups are declarative and namespaced. The CLI merges validated
 contributions from the selected running daemon; core help remains usable when

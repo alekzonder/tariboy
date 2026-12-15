@@ -8,7 +8,7 @@ sidebar:
 
 # tariboy command reference
 
-tariboy has four command surfaces:
+Tariboy provides these command surfaces.
 
 1. **Operator commands** — `tariboy <group> <command>` (`sa` below is a
    convenience alias you define yourself, e.g. `alias sa=tariboy`; the build
@@ -30,6 +30,11 @@ tariboy has four command surfaces:
    the durable scripts of an identity-bound agent. It has no operator mode. The
    skill launcher `scripts/scripts.sh` stays a thin launcher,
    `exec tscripts "$@"`, like `tasks.sh` and `mail.sh`.
+6. **Assessments** — `tariboy assessment ls` and `tariboy assessment show ID`
+   use the agent socket when `TARIBOY_TOOLS_SOCKET` is nonempty and the
+   operator API otherwise. Only an agent with the `assessments` capability
+   can run `tariboy assessment add --file PATH`. See
+   [Assessments](/plugins/built-in/assessments).
 
 ## Operator commands
 
@@ -180,6 +185,8 @@ tariboy has four command surfaces:
 | `tariboy operation show ID` | Show a background operation |
 | `tariboy plugin action NAME ACTION` | Invoke a generic action on a running plugin |
 | `tariboy plugin contributions` | List enabled plugin CLI and settings contributions |
+| `tariboy plugin disable NAME` | Disable a plugin and stop it, keeping its data; the state survives a daemon restart |
+| `tariboy plugin enable NAME` | Enable a plugin and start it; the state survives a daemon restart |
 | `tariboy plugin inspect NAME` | Show one plugin's manifest, state and socket |
 | `tariboy plugin install PATH` | Install and start a plugin from a directory with plugin.json |
 | `tariboy plugin logs NAME` | Show captured plugin stdout/stderr |
@@ -354,9 +361,10 @@ tariboy iteration ls worker --started-after 2026-09-01 --started-before 2026-09-
 
 ### Metrics
 
-`tariboy metrics` reports task metrics that the daemon computes from tasks,
-workflow visits, AI requests, iterations and assessments.
-[Metrics](/docs/architecture/metrics) defines each value, its unit and its
+`tariboy metrics` reads reports that the
+[Assessments module](/architecture/modules#the-assessments-module)
+computes from tasks, workflow visits, AI requests, iterations and assessments.
+[Metrics](/architecture/metrics) defines each value, its unit and its
 source.
 
 - `tariboy metrics task KEY` prints the metrics of one task. KEY is the

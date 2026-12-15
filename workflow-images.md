@@ -16,11 +16,11 @@ see [Task workflows](/docs/task-workflows) for binding, the runtime, and the
 script protocol.
 
 Everything in the manifest drives queue tasks. `owner`,
-`transitions`, `requires`, and `artifacts` shape the status graph; the daemon
+`transitions`, `requires`, and `artifacts` shape the status graph; the Tasks module
 runs `checks` when a holder requests a transition and runs each `watch` while a
 task is in its script status; `requires_secrets` names queue secrets that must
 be set before the image can be bound and that the scripts receive; `env` sets
-non-secret variables for every script; `limits` set when the daemon pauses a
+non-secret variables for every script; `limits` set when Tasks pauses a
 stalled task (see [Limits](/docs/task-workflows#limits)).
 
 ## Source layout
@@ -162,7 +162,7 @@ Status IDs, outcome names (`on`), artifact names, and pool names match
 
 A watch has a required `script`, a required `every` duration of at least `1s`,
 an optional positive `timeout` (default `60s`, maximum `30m`), and an optional
-`description`. The daemon runs it once when a task enters the status, then
+`description`. Tasks runs it once when a task enters the status, then
 `every` after each run finishes.
 
 A check has a required `script`, an optional `run_as` (`queue`, the default, or
@@ -176,12 +176,14 @@ name, and the agent's Goal block names each check with it, so write it for the
 reader who sees the script fail: "The pull request exists and is open", not
 "runs pr-open.py".
 
-How scripts are run, their exit codes, result file, environment, and run modes
-are described under [Script protocol](/docs/task-workflows#script-protocol).
+Checks, watches and sources keep their original timeout across a daemon
+handoff. Existing workflow images need no rebuild or manifest change.
+See [Script protocol](/docs/task-workflows#script-protocol) and
+[Restarts and upgrades](/docs/task-workflows#restarts-and-upgrades).
 
 ### Sources
 
-A source is a script the daemon runs on a schedule for every queue bound to the
+A source is a script Tasks runs on a schedule for every queue bound to the
 workflow, outside any task. Each item it reports with a key the source has not
 reported before becomes a task in the queue, in `initial_status`; the task then
 moves through the statuses like any other. A reviewer that waits for pull
@@ -227,7 +229,7 @@ A path in `instructions`, `watch.script`, `checks[].script`, or
 | `unavailable_grace` | `5m` | Non-negative duration such as `5m`; `0` is allowed. |
 
 A status `limits` block overrides the workflow-wide block, which overrides the
-defaults. The daemon counts idle iterations, rejected requests, and script
+defaults. Tasks counts idle iterations, rejected requests, and script
 failures per visit of a status and pauses the task when a limit is reached; see
 [Limits](/docs/task-workflows#limits) and [Pauses](/docs/task-workflows#pauses).
 
@@ -317,7 +319,7 @@ A source may hold at most 256 files, at most 4 MiB per file, and at most 32 MiB
 in total. Symlinks and special files anywhere in the source are rejected.
 
 A published `workflow_version` is immutable. Rebuilding the same version with
-identical content is a no-op and reports `created: false`. Rebuilding it with
+identical content reuses the digest and reports `created: false`. Rebuilding it with
 different content fails with `workflow_version_published`. This is stricter
 than agent images, where a rebuild moves the ref, because a workflow must stay
 reproducible. To change a workflow, bump the version with
@@ -331,9 +333,9 @@ reused only after its content is gone: every tag that named it is removed,
 which deletes the content and its database row.
 
 The manifest of every published digest is also recorded in the
-`task_workflow_images` table of the daemon's SQLite database. Removing the
+`task_workflow_images` table of the module's `tasks.db`. Removing the
 last tag of a digest deletes its row in a transaction that commits only after
-the content is deleted. At startup the daemon inserts any missing row for
+the content is deleted. At startup Tasks inserts any missing row for
 stored content and deletes any row whose content is gone, unless a queue binds
 or a task pins its digest, so a crash between a disk write and its row heals. See [State model](/docs/architecture/state-model).
 
@@ -379,10 +381,14 @@ same rules, so a file of more than 500 characters fails the import.
 
 ## Commands
 
-The daemon commands act on the selected daemon. `STORE/NAME` selects a
+The supervised Tasks module serves the seven HTTP routes below through
+the selected daemon. They return 404 without a provider, including with
+`--modules=off`, and 503 while an enabled provider is unavailable. `STORE/NAME` selects a
 workflow source in a registered Store; `--path` selects a `Workflowfile.yaml` or
 its directory. A manifest file under any other name is refused. The two are
-mutually exclusive.
+mutually exclusive. A Store selector also needs the
+[Stores module](/architecture/modules#store-workflow-sources). Tasks can still
+validate and build from `--path` and run published workflows without Stores.
 
 ```bash
 tariboy workflow validate --path DIR
@@ -406,6 +412,11 @@ tariboy workflow version update major|minor|patch [--path DIR]
 | `workflow rm NAME TAG` | `DELETE /api/workflow-images/{name}/{tag}` | `name`, `tag`, `removed`, and `content_removed`. Removing the last tag that names a digest also deletes its content and database row. |
 | (Desktop) | `GET /api/workflow-images/{name}/{tag}/export` | A portable archive of the image; see [Copying to another server](#copying-to-another-server). |
 | (Desktop) | `POST /api/workflow-image-imports` | Imports such an archive; the same result as `workflow build`. |
+
+The CLI makes `--path` absolute before validation or build. Closing the
+client ends your wait while the build continues in Tasks. A daemon
+shutdown interrupts unfinished builds. Check the operation history before
+retrying if you lost the response.
 
 Removing the last tag that names a digest is refused with `workflow_in_use`
 (HTTP 409) while a queue is bound to that digest or any task, open or closed,
@@ -445,7 +456,7 @@ name, version, digest, and the paths of the executable files in its metadata,
 because the archive format does not keep permission bits.
 
 `POST /api/workflow-image-imports` takes that archive as the request body,
-with a `Content-Length` of at most 64 MiB. The daemon stages it under
+with a `Content-Length` of at most 64 MiB. Tasks stages it under
 `<base-dir>/workflow-image-imports/`, which the archive limits and path checks
 of the portable format guard, restores the executable bits, and publishes it
 like `workflow build`: the same validation, the version tag and `latest` point
@@ -456,7 +467,8 @@ staged copy is always removed. The result is the `workflow build` result; an
 archive whose digest the daemon already holds reports `created: false`. A
 version already published there with other content is refused with
 `workflow_version_published`. `built_at` on the receiving daemon is the import
-time, and queue bindings do not move.
+time for new content. Import returns the result directly without opening a
+build operation.
 
 ## Desktop
 
@@ -546,8 +558,10 @@ Every agent of the `developers` pool must:
 A published image is bound to a queue with `ttasks queue workflow set`, or from
 Compose with `task_queues.<PREFIX>.workflow`; tasks created in that queue pin
 the version and follow its statuses. A queue bound by `NAME` or `NAME:latest`
-follows `latest`: after a new build, new tasks pin the new version, while
-existing tasks keep theirs. See [Task workflows](/docs/task-workflows)
+follows `latest`. A build or import that moves the tag updates eligible
+queues on that server. An empty pool or a missing required secret can block
+the move. New tasks pin the queue's current digest. Existing tasks and
+queues pinned by digest keep theirs. See [Task workflows](/docs/task-workflows)
 for binding, queue secrets, the [Desktop](/docs/task-workflows#desktop) panel,
 dispatch, artifacts, outcomes, scripts, and the operator commands, and
 [Compose](/docs/binaries/compose#queue-workflows) for the Compose form.

@@ -10,6 +10,12 @@ sidebar:
 store, through the same build mechanism the operator CLI uses. It is optional and is not included in the official Store's
 `basic` source.
 
+The [Stores module](/architecture/modules#image-archives-and-agent-builds)
+serves `POST /tools/image/build`. The gateway identifies the agent and the
+core checks its capability before publishing. The call is synchronous and
+leaves no entry in the Operations log. An authorized call without a running provider
+returns `503 module_unavailable`.
+
 ## Capability surface
 
 Create a directory containing `Tariboyfile.yaml`, then build it:

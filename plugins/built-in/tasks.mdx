@@ -6,9 +6,10 @@ sidebar:
   icon: list-tree
 ---
 
-`tariboy-tasks` is the real Native Tasks executable; installers make it
-available everywhere as `ttasks`. Native Tasks live in Tariboy's SQLite
-database.
+The daemon supervises `tariboy-module-tasks`. This process serves Native
+Tasks, [Goal](/docs/plugins/built-in/goal) and workflows. Its client is
+`tariboy-tasks`, installed as `ttasks`. The module also provides the
+[agent's runtime link](/docs/binaries/agent-tools) through `agent_bins`.
 
 ## Command and identity boundary
 
@@ -58,7 +59,7 @@ group membership, ancestry, and scoped answer requests.
 ## Workflow tasks
 
 A task in a queue bound to a [workflow image](/docs/task-workflows) follows the
-image's statuses. The daemon assigns it, so `ttasks done`, `ttasks update
+image's statuses. Tasks assigns it, so `ttasks done`, `ttasks update
 --status`, `ttasks assign`, and `ttasks ready --claim` are refused with
 `workflow_managed`. An agent drives such a task with:
 
@@ -75,7 +76,7 @@ ttasks workflow log OPS-12 4
 `workflow get` lists the outcomes, the artifacts each still needs, the checks
 it declares, and the last transition request. An agent may set artifacts and
 advance only while it holds the task in a pool status. When the outcome
-declares checks, `advance` waits for the daemon to run them: a rejection prints
+declares checks, `advance` waits for Tasks to run them: a rejection prints
 `rejected:` with the check's message, which says what to fix before repeating
 the advance; a failure prints `failed:` with the run to read with
 `workflow log`. A holder of the task may read run logs. `ttasks workflow move`,
@@ -85,7 +86,7 @@ operator-only and unavailable to an agent.
 ## Durable state and notifications
 
 Queues, nested tasks, comments, priorities, dependencies, and answer waits are
-durable daemon state. Assignment, question, answer, and triage events use a
+stored in `<base-dir>/plugins/tasks/workdir/tasks.db`. Assignment, question, answer, and triage events use a
 transactional outbox and are sent as ordinary letters from the principal that
 caused them, so notifications survive restarts and can wake enabled agents. A
 `task.question` letter is answered on the task with `ttasks comment`, which
@@ -105,7 +106,14 @@ general Tasks runtime marker: work is queried through `ttasks`.
 
 ## Failure behavior
 
-The capability gate returns `plugin_disabled` when inactive. Domain validation
+A missing agent capability gives `404 plugin_disabled`. With the capability,
+an unavailable module gives `503 module_unavailable`, even when Tasks
+is absent, disabled, removed or held off by `--modules=off`. In those four
+cases operator routes return 404. An enabled module that is starting or
+down returns 503 on both surfaces. Check readiness from an operator shell
+with `tariboy tasks list --limit 1`. See [Operating modules](/docs/architecture/modules#operating-modules).
+
+Domain validation
 then distinguishes inaccessible tasks, revision conflicts, invalid transitions,
 dependency cycles, and active descendants. Unknown client flags fail locally with exit `2`
 before any request reaches the daemon.

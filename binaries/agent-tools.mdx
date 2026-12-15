@@ -27,12 +27,20 @@ must therefore include it.
 | `tmail instant [--format text\|json]` | for a harness hook: print the instant letters that wait for this iteration (`POST /tools/mail/instant`) |
 | `scripts/schedule.sh add`/`ls`/`cancel` | agent-owned scheduled wake-ups |
 | `tscripts run`/`schedule`/`rerun`/`ls`/`runs`/`logs`/`cancel`/`rm` | local asynchronous commands and run history |
-| `tariboy assessment add --file PATH` / `ls [--history]` / `show ID` | record an [assessment](/docs/plugins/built-in/assessments) (needs `assessments`); read assessments (open to every agent). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment |
+| `tariboy assessment add --file PATH` / `ls [--history]` / `show ID` | record an [assessment](/plugins/built-in/assessments) (needs `assessments`); read assessments (open to every agent). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment |
 | `GET /tools/group/info`, `status`, `observe/{member}`, `POST /tools/group/loop` | group coordination; group sends are `tmail send --to group:<g>` or `agent:<member>` |
 
-`tariboy-tasks` is installed globally with the `ttasks` alias. Packaged daemons
-also expose it through a shared runtime `bin/ttasks` symlink on their baseline
-`PATH`, so fresh Desktop agents can use it before optional CLI installation.
+`tariboy assessment` uses the agent socket whenever `TARIBOY_TOOLS_SOCKET`
+is set to a nonempty value. If that socket is unreachable, the command fails.
+The [Assessments module](/plugins/built-in/assessments) supplies the
+routes and needs no separate client or alias.
+
+The CLI installer provides the global `ttasks` alias for `tariboy-tasks`.
+The bundled Tasks module also links `<runtime-dir>/bin/ttasks` to
+`<base-dir>/plugins/tasks/<version>/tariboy-tasks` on the daemon's
+baseline `PATH`. This works before optional Desktop CLI installation.
+The link survives a restart handoff. Disabling or removing Tasks or starting
+with modules off withdraws the runtime link and leaves global links alone.
 An explicit agent `PATH` override must retain that directory or another
 installed `ttasks`. A non-empty
 `TARIBOY_TOOLS_SOCKET` selects its identity-bound agent mode and a missing or
@@ -41,9 +49,11 @@ daemon socket as the customer actor. Images that enable `plugins: [{name:
 tasks}]` also get the bare `tasks` legacy compatibility shim. See [Native
 Tasks](/docs/tasks) for the command flow.
 
-`tariboy-scripts` is installed globally with the `tscripts` alias, and the
-daemon links it as runtime `bin/tscripts` in the same way as `ttasks` and
-`tmail`. It replaces `scripts.py` of the `scripts` skill and prints the same
+`tariboy-scripts` is installed globally with the `tscripts` alias. The
+bundled `scripts` module serves the `/tools/script/` routes and, while it
+runs, links its own copy as runtime `bin/tscripts` beside `ttasks` and
+`tmail`; with modules off (`TARIBOY_MODULES=off`) the routes answer
+`503 module_unavailable`. It replaces `scripts.py` of the `scripts` skill and prints the same
 output, errors and exit codes. It works only in agent mode: without
 `TARIBOY_TOOLS_SOCKET` it exits `2`. The skill launcher `scripts/scripts.sh`
 stays a thin launcher, `exec tscripts "$@"`, like `tasks.sh` and `mail.sh`.
@@ -54,7 +64,7 @@ stays a thin launcher, `exec tscripts "$@"`, like `tasks.sh` and `mail.sh`.
 - `1`: the daemon refused the request. The client prints the message of the daemon.
 - `2`: the command line is wrong, `TARIBOY_TOOLS_SOCKET` is not set, or the socket is not reachable.
 
-On a task that follows a queue's [workflow](/docs/task-workflows) the daemon
+On a task that follows a queue's [workflow](/docs/task-workflows) the Tasks module
 assigns the work, and `ttasks done`, `ttasks update --status`, and
 `ttasks ready --claim` do not apply. The agent reads `ttasks workflow get KEY`,
 sets declared artifacts with `ttasks artifacts set|ls|show`, and leaves its

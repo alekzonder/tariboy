@@ -9,6 +9,13 @@ sidebar:
 `tariboy compose` (`internal/compose`) brings up a whole set of Stores,
 workflows, images, task queues, agents, and groups declaratively from a
 `Tariboycompose.yaml`. `compose up` starts the daemon if it is down.
+Registering or refreshing Stores and building from Store selectors require
+[Stores](/architecture/modules#the-stores-module) on the target host.
+
+The CLI reads files and environment variables on your machine.
+Offline validation works independently of the server's
+[Compose module](/architecture/modules#the-compose-module). That module
+handles team imports, team exports and first-run setup.
 
 The [Compose reference](/docs/binaries/compose-reference) gives a complete
 file, every field, the phase order and every verb. The
@@ -476,8 +483,8 @@ aliases. Each one prints a warning to standard error:
 - `compose import --archive FILE` runs `compose unpack FILE`.
 
 `compose unpack` also accepts a team archive version 1 that an older
-`compose archive` wrote. It sends that archive to the team import of the
-daemon (`POST /api/team-imports`), prints the preview and applies it after
+`compose archive` wrote. It sends that archive to the Compose module
+on the selected host (`POST /api/team-imports`), prints the preview and applies it after
 `--yes` or a `y` answer, as `compose import` did. The CLI does not write team
 archives any more. To move such a team with its images, apply the old archive,
 then run `compose pack` with the compose file of the team.

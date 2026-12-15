@@ -7,7 +7,7 @@ sidebar:
 ---
 
 Every LLM call an agent or plugin makes is routed
-through the daemon's **in-process AI proxy** (`internal/aiproxy`). The proxy:
+through the daemon's **in-process AI proxy** (`internal/core/aiproxy`). The proxy:
 
 - **routes** to the configured provider and model;
 - enforces **cost budgets** (`tariboy budget …`) and records usage and cost
@@ -49,20 +49,102 @@ that request. The next accepted request clears it.
 ## Task budgets
 
 A [task budget](/docs/tasks#task-budget) limits the AI spending of a task and
-its subtree. The proxy checks it after the agent and group budgets, on every
-request with a `task_id`. The check reads the database on each request. It
-walks from the task of the request up to its root over `tasks.parent_id`. For
-each task with `budget_usd > 0`, it sums `ai_requests.cost_usd` of the subtree
-and of the old keys in `task_key_aliases`. The index
-`idx_ai_requests_task_cost` (migration `0079`) serves this sum.
+its subtree. The proxy does not know tasks: it checks the spending limits that
+modules register in the core (`PUT ai/limits` of the
+[module API](/docs/architecture/modules#routes)), and the `tasks`
+module registers one limit for each task with a budget. That limit is over the
+label `task_id`, its values are the keys and old keys of the task's subtree,
+its message is `budget exceeded: task KEY`, and its scope is `task:KEY`.
 
-If one subtree spent its limit or more, the proxy answers 429 with
-`budget exceeded: task KEY`, in the Connect format for Cursor, and records
-`budget_block`. The audit event `budget_block` has the scope `task:KEY`. Then
-the proxy tells the daemon, which pauses or blocks the task off the request
-path, once at a time for each key. If that reaction fails, the daemon logs it,
-and the next refusal tries again. If the check itself fails, the request goes
-through and the proxy logs a warning.
+The proxy checks the limits after the agent and group budgets, on every
+request with a `task_id`, with the value as the lease carries it. The check
+reads the database through the read pool on each request, with no cache: of
+the limits over `task_id` that hold the value, from the one with the fewest
+values, the first whose values spent, rounded to 6 decimals, the limit or more
+refuses the request. Limits of one task tree are nested sets, so the one with
+the fewest values is the nearest task above the request. The index
+`idx_ai_requests_task_cost` (migration `0079`) serves the sums. The module
+reads the spending of a budget the same way, with `POST ai/usage/sum` over the
+same values: for `GET /api/tasks/{key}/budget`, a changed limit, a resume and
+its reaction to a refusal. It reads the spending before it opens its own
+transaction. If the core cannot be reached, these commands fail and change
+nothing.
+
+A refused request gets 429 with the limit's message,
+`budget exceeded: task KEY`, in the Connect format for Cursor. Its usage row
+has the status `budget_block`, and the audit event `budget_block` has the
+limit's scope, `task:KEY`. If the check itself fails, for example on a
+database error, the request is served and the proxy logs the warning
+`task budget check failed`.
+
+### The event of a refusal
+
+Each refusal writes the event `ai.limit.exhausted` to the
+[module event log](/docs/architecture/modules#event-log). Its `agent` is the
+agent of the request, and its data names the module and the id of the limit,
+the label `task_id`, the value of the refused request (the task key the lease
+carried, not the key of the task with the limit), the limit and what its
+values spent. The write runs in a goroutine, off the request path, in its own
+transaction bounded to 10 seconds, the wait for the write connection
+included. The proxy writes at most one event for each module, limit and value
+in 10 seconds; the throttle is in memory and starts empty at each daemon
+start. A failed write is logged as `ai limit exhausted: event not written` and
+forgotten, so the next refusal of that value writes it.
+
+The `tasks` module follows the event with its cursor `budget` and pauses a
+workflow task or blocks a flexible one. It checks the task's budgets again
+with the current tree and the spending it reads through the module API, so
+an event from a limit that no longer matches the tree changes nothing. If the
+core cannot be reached, the module logs
+`task budget exhausted: pause or block failed; the event is read again` and
+reads the event again after a backoff of up to 10 seconds. Any other failure
+is logged as
+`task budget exhausted: pause or block failed; the next refusal retries` and
+the event is passed over, so later events still get their reaction; the next
+refusal of that task after the 10 seconds writes a new event.
+
+### When the limits lag the tree
+
+The module keeps its set of limits true as the tree changes. A command whose
+commit can change the set (a task created under a parent, a move, a requeue,
+an import or a budget change) marks it changed, and the next pass of the
+task notification worker, which the commit wakes, sends the whole set again.
+In the time between the commit and that pass, usually milliseconds, the
+proxy checks the old set:
+
+- a new subtask, a task moved under a budget, and a new budget do not limit
+  yet, so their requests are served;
+- a lowered budget still serves requests up to the old limit;
+- a task moved out from under a budget, a removed budget and a raised one
+  still refuse with the old limit (the module's reaction to such a refusal
+  changes nothing, because it checks the current tree).
+
+The window is longer when the core cannot be reached (the next pass sends the
+set again; once that has lasted a minute, the pass logs
+`task budget limits not synced: the core cannot be reached` at Warn with the
+error and since when, at most once a minute while it lasts), or when the core
+refused the set (it is sent again no sooner than a minute later, and the pass
+logs `task notification flush failed` with `sync budget limits`).
+
+When nightly cleanup deletes at least one task, Tasks marks the limits
+changed and wakes the notification worker after commit. The next successful
+sync removes the deleted tasks' limits. As a fallback, the worker resends
+the set once an hour even without a change.
+
+The daemon binds the proxy listener early. Requests from running iterations
+can queue there. With Tasks enabled, once the primary API starts serving,
+the daemon waits up to ten seconds for the first attempt to register
+queue addresses and budget limits. Even a failed pass ends the wait. On timeout it logs
+`task queue addresses and budget limits not registered yet; serving the AI proxy and reporting ready`.
+
+The proxy enforces the **last committed set** in `tariboyd.db`. A failed
+replacement leaves the previous limits active. If only the reply was lost,
+the newly committed set already applies. An empty installation has no
+task limits until the first commit. A successful retry updates the set
+without a proxy restart. The [supervised Tasks process](/docs/architecture/modules#supervised-tasks-startup)
+requires confirmation of both replacements before accepting work.
+Disabling the module or starting with modules off preserves existing limits.
+Without a provider, new iterations have no task labels.
 
 ## Transcript after iteration close
 
@@ -87,22 +169,24 @@ request. This drives the non-blocking stalled-agent signal described in the
 otherwise changes the request or iteration lifecycle, and a recording failure
 is diagnostic-only.
 
-Before starting a harness, the daemon selects the iteration task once: the
+During preparation the Tasks module selects the iteration task once: the
 Goal, or the task of the open letters when the Goal has none (see
 [The iteration task](/docs/architecture/iteration-loop#the-iteration-task)).
-It resolves the task's top-level root through Native Tasks (see
-[Root of a Goal in another queue](#root-of-a-goal-in-another-queue)), and stamps the
+It resolves the task's top-level root (see
+[Root of a Goal in another queue](#root-of-a-goal-in-another-queue)). The core stamps the
 AI-proxy lease with `task_id` and `epic_id`. All requests in the iteration are
 therefore attributed without an agent command. An iteration task that the
 agent may not take as a Goal, for example a task in a customer status, is read
-with the rights of the customer. If the daemon cannot read it, the iteration
-runs unattributed and the daemon logs a warning. An iteration without an
+with the rights of the customer. If Tasks cannot read it, the iteration
+runs unattributed and Tasks logs a warning. An iteration without an
 iteration task, with no Goal and only letters without `task_key`, remains
 unattributed.
 
 An agent that creates or claims work after its iteration starts may use
-`scripts/goal.sh set <TASK-KEY>`. The daemon validates and persists that Goal,
-resolves its top-level root, and updates the live lease. Only later requests use
+`scripts/goal.sh set <TASK-KEY>`. The `tasks` module validates that Goal,
+resolves its top-level root, has the core update the live lease
+(`POST iterations/focus`), and persists the Goal; see
+[Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration). Only later requests use
 the new attribution; already recorded requests remain unchanged. A tagged live
 lease rejects a different Goal.
 
@@ -111,9 +195,9 @@ lease rejects a different Goal.
 The `epic_id` is the real root of the task tree, also when the agent cannot
 read it. A Goal can be a child in another queue than its parent (see
 [Subtasks in another queue](/docs/tasks#subtasks-in-another-queue)). The agent
-then cannot read the parent. The daemon reads the Goal with the rights of the
+then cannot read the parent. Tasks reads the Goal with the rights of the
 agent. A Goal that the agent cannot read, or reads only as a former workflow
-holder, is refused with `not_found`. The daemon reads the ancestors of the Goal
+holder, is refused with `not_found`. Tasks reads the ancestors of the Goal
 with the rights of the customer. Thus the cost of the iteration goes to the
 root of the customer's project.
 
@@ -122,9 +206,9 @@ answer of `scripts/goal.sh set` has an empty `epic_id`. Only the proxy lease
 and the recorded requests keep the real root. The operator sees it in
 `tariboy usage --group-by epic`.
 
-If the daemon cannot read an ancestor, for example because the ancestor was
-deleted or the store failed, the walk stops. The last ancestor that the daemon
-read becomes `epic_id`. The daemon writes a warning with the agent, the Goal,
+If Tasks cannot read an ancestor, for example because the ancestor was
+deleted or the store failed, the walk stops. The last ancestor that Tasks
+read becomes `epic_id`. Tasks writes a warning with the agent, the Goal,
 that root and the error, and the iteration starts. A cycle of parents still
 stops the iteration with an error.
 
@@ -186,6 +270,16 @@ An absent group returns all snapshots, a group name selects that saved
 identifier, and `__ungrouped__` selects null snapshots. Recent requests are
 bounded to 200 rows. The Desktop behavior is described in [Web UI
 architecture](/docs/architecture/web-ui#server-usage).
+
+For task and epic grouping, `agent.usage` asks the Tasks service
+`task.titles` for current titles visible to the reported agent. It sends
+sorted, distinct nonempty keys in batches of up to 500. Tasks resolves the
+keys with the agent's usual visibility rules and returns titles under their
+original stored AI keys, including old keys that resolve to renamed tasks.
+An unknown or inaccessible task, an empty title or a failed lookup leaves
+the bare key. If a batch fails, other batches can still supply titles.
+Untagged rows keep the label `untagged`, and iteration and model grouping
+need no title lookup.
 
 ## Keys never reach plugins
 

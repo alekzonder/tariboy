@@ -7,8 +7,8 @@ sidebar:
 ---
 
 Every message in Tariboy is a **letter** from one principal to another, stored
-in one SQLite table, `mail` (service in `internal/mail`, schema in
-`internal/store/migrations/0072_mail.sql`). An agent has an inbox; a letter in
+in one SQLite table, `mail` (service in `internal/core/mail`, schema in
+`internal/core/store/migrations/0072_mail.sql`). An agent has an inbox; a letter in
 it wakes the agent's loop; the agent answers it. This page is the architectural
 summary; the [mail reference](/docs/reference/mail) covers `tmail`,
 `tariboy mail`, the routes and debugging.
@@ -41,20 +41,20 @@ the letter row. Answering never deletes a letter.
 | `user:<login>` | the customer | must be the customer login; read in the Desktop or with `tariboy mail` |
 | `plugin:<name>` | a plugin | must be installed, enabled and declare `mail.receive` (type `mail-sink`), because only such a plugin has a drainer; the plugin host delivers the letter to the plugin's `/deliver` |
 | `system:<component>` | a daemon component | always accepted; stored closed, because nothing reads a system inbox |
-| `queue:<prefix>` | a task queue | must exist; stored closed; exists for [queue triggers](#queue-triggers) |
+| `queue:<prefix>` | a task queue: an address the tasks module registered | must be registered; stored closed; delivered to the tasks module for [queue triggers](#queue-triggers) |
 | `group:<name>` | an alias | expands to every group member except the sender |
+| `<scheme>:<name>` | an address of a module that declares the scheme, such as `queue` | must be registered by that module; stored closed; delivered to the module's `/deliver` (see [Letters to a module address](/docs/architecture/modules#letters-to-a-module-address)) |
 
 Any other recipient is refused with `unknown_recipient`, and a group whose only
 member is the sender with `empty_group`. A sender must be an existing agent,
 the customer, an installed plugin or a `system:*` component.
 
-The customer login is a fixed value rather than the account `tariboyd` runs
-as, so `user:customer` names the same person on every server. It defaults to
-`customer` and is overridable through the `customer_login` key in
-`daemon_config`. On the first start without a stored `customer_login`, the
-daemon writes `customer` and moves earlier customer principals, in tasks,
-comments, waits and letters, to `user:customer` in one transaction. Changing
-the key later rewrites nothing.
+The daemon uses the configured `customer_login` for customer mail and
+defaults to `user:customer` regardless of the operating system account.
+A login change takes effect on the next daemon start. Existing letters
+keep their original sender and recipients, and tasks keep their authors
+even after the event log is pruned.
+See [Customer identity](/docs/architecture/state-model#customer-identity-and-read-state).
 
 ## Requests and notices
 
@@ -78,7 +78,11 @@ letter whose sender no longer exists (a deleted agent, an uninstalled or
 disabled plugin) is stored closed, like a letter to `system:*`, and still
 closes the original, so the recipient can finish the request. A reply to a
 `task.question` letter is refused with `answer_on_task`: the answer belongs on
-the task, and the tasks service closes the letter.
+the task, and the tasks service closes the letter. The rule is not core code:
+the tasks module declares it for the kind it owns in its manifest
+(`mail.kinds`), with the code, the message and the `answer:` line of the
+prompt, and the core applies it to every reply. See
+[Letter kinds](/docs/architecture/modules#letter-kinds).
 
 ## When a letter closes
 
@@ -90,7 +94,7 @@ leaves it empty and records a `close_note`.
 | `agent:*` | the agent replies | it was rendered into an iteration that finished successfully (`close_note = read`) |
 | `user:*` | the customer replies or archives it | the customer archives it; opening it or `tariboy mail read` only marks it read |
 | `plugin:*` | the plugin's `/deliver` accepts it (`delivered`) | the same |
-| `system:*`, `queue:*` | at once: stored closed | at once |
+| `system:*`, a module address such as `queue:*` | at once: stored closed | at once |
 | any, `task.question` | the question is answered on the task (`task-comment:<id>`), a workflow outcome resolves it (`task-outcome:<status>`), or the customer dismisses it (`task-wait-dismissed`) | — |
 
 An operator can archive any letter without a reply (`tariboy mail close`,
@@ -116,16 +120,17 @@ stays open and is rendered again next iteration, like a request.
   refused with `409 queue_limit` while the agent's inbox is at its cap; close
   letters first. A requeued request whose deadline is still ahead gets its
   deadline armed again; a passed deadline is cleared.
-- A send with an idempotency key that the recipient already holds returns the
-  existing letter and writes nothing. Native Tasks' notification outbox,
-  schedules, the Goal reconciler, script results and plugins use it.
+- Repeating an idempotency key for the same recipient returns the
+  existing letter and writes nothing, provided any send condition passes.
+  Native Tasks' notification outbox, schedules, the Goal reconciler,
+  script results and plugins use this behavior.
 - **Clear** deletes every open letter of one agent (`tariboy mail clear --as
   agent:NAME` or `POST /api/agents/{name}/mail/clear`); closed and dead
   letters stay.
 
 Maintenance purges closed letters older than the more recent of the retention
 period and `chat_retention_days` (the field kept its name), and never a letter
-to a queue that the workflow ingress has not consumed yet.
+to a module address, such as a queue, still awaiting acknowledgement.
 
 ## Wake path
 
@@ -138,8 +143,10 @@ Send ─▶ one row per recipient (one transaction)
 
 The loop starts a message-triggered iteration only for a started agent whose
 open inbox count is above zero; a positive `interval_s` is not needed. A
-stopped agent keeps its letters open until it is started. At prepare time the
-runner selects the iteration task, the one task that the iteration works (see
+stopped agent keeps its letters open until it is started. Without Tasks,
+the runner renders ordinary batches without a task filter. With Tasks
+enabled, the module
+selects the iteration task, the one task that the iteration works (see
 [The iteration task](/docs/architecture/iteration-loop#the-iteration-task)).
 The task of a letter is the `task_key` value in its `data`. The runner reads
 the oldest open letters about the iteration task, requests first and notices
@@ -208,11 +215,14 @@ the states, the hook command, the block format and the harness table.
 ## Producers
 
 Every producer writes through the one `Send` operation, so the Inbox and Sent
-views never miss a letter.
+views never miss a letter. The producers of Native Tasks, the task
+notifications and the Goal letters, are part of the supervised Tasks module:
+they send through the module API (`POST mail/send`), which calls the same
+operation.
 
 | Producer | Sender → recipient | Kind | Request or notice |
 | --- | --- | --- | --- |
-| Native Tasks notifications | the principal that caused it (the asker, the assigner, `system:workflow`; `system:tasks` when that principal can no longer send) → the agent or the customer | `task.assigned`, `task.question`, `task.answered`, `task.triage` | `task.question` is a request closed by the answer on the task; the others are notices |
+| Native Tasks notifications | the principal that caused it (the asker, the assigner, `system:workflow`; `system:tasks` when the core answers `unknown_sender` because that principal no longer exists) → the agent or the customer | `task.assigned`, `task.question`, `task.answered`, `task.triage` | `task.question` is a request closed by the answer on the task; the others are notices |
 | Goal reconciler | `system:goal` → the agent | `task.goal` | request: the reply is the agent's report on its Goal |
 | Script results | `system:scripts` → the owning agent | `script.result` | request |
 | Schedules | `system:schedule` → the schedule's recipient (default the owning agent) | `schedule.fire` unless the template names another | request unless the template sets `notice` |
@@ -232,13 +242,50 @@ principal is stored but arms nothing.
 ### Goal delivery
 
 The per-agent Goal reconciler sends `task.goal` with the selected task key and
-the `selected` or `iteration_completed` reason. Its idempotency key includes
+the reason `selected`, `iteration_completed` or `retry`. The
+`iteration_completed` pass runs when Tasks applies `iteration.finished`,
+right after it records the end. Its idempotency key includes
 the agent, task key, task revision and terminal iteration identity, so recovery
 and repeated scans do not duplicate a generation. An open Goal letter
-suppresses another one; a dead one does not, and a positive per-agent cooldown
-(60 seconds by default) still suppresses rapid repeats. The reconciler never
-starts an iteration directly: the letter wakes the agent. Disabled agents or
-disabled loops receive no new Goal letter.
+suppresses another one. A dead one allows a new generation. A positive
+per-agent cooldown (60 seconds by default) still suppresses rapid repeats.
+The letter wakes the agent. Disabled agents or disabled loops receive no
+new Goal letter.
+
+If the newest iteration in the recent history ended in `harness_error`,
+`timeout` or `no_i_am_done`, the reconciler uses `retry` after the failure
+pause. It uses that iteration's ID even when processing an older event.
+A policy halt suppresses the retry. An existing letter with the same
+idempotency key, even closed or dead, also suppresses it.
+
+Every Goal send, including a retry, carries the agent incarnation and
+Goal configuration revision from the view that prompted it. The core
+[checks both values](/docs/architecture/modules#routes) before it can
+return a duplicate or insert a letter. Tasks requires confirmation of
+one matching letter. A conflict or a lost reply leaves the delivery
+timestamp untouched and requests no audit. A later pass can use the
+same idempotency key.
+
+Only a retry requests a [redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+A letter stored dead because the inbox is full counts as sent. Tasks
+commits the delivery timestamp before requesting the audit. If that
+commit fails, the letter can exist without an audit entry.
+
+During [Tasks recovery](/docs/architecture/modules#private-goal-recovery),
+replay queues sequenced iteration closes locally. Only a matching lifetime
+can suppress notices still awaiting publication. The supervised child waits
+for [both registrations](/docs/architecture/modules#supervised-tasks-startup)
+before sending mail or receiving queue letters. The publisher sends due
+notifications and finishes a pass over due closes before the first Goal
+send. A successful delayed close wakes the reconciler again.
+
+Private Goal scans use the saved completion ID ahead of terminal history.
+Cooldowns, lost replies and transient errors leave the completion pending.
+A matching delivery or an ineligible Goal retires it. If the exact key
+already names a matching letter, the reconciler can restore its original
+creation time without moving the delivery timestamp backwards or issuing
+another audit. A retry for a different failed iteration keeps its own
+key and leaves the pending completion intact.
 
 ### Task notifications
 
@@ -247,18 +294,37 @@ mentions, waits and answers live on the task. A `task.question` letter is
 answered on the task (`ttasks comment`, or the task drawer in the Desktop);
 when the wait resolves, the tasks service closes the matching open question
 letters with `close_note = task-comment:<id>`, for an agent recipient and the
-customer alike. The asker is matched by `data.from`, so a question the outbox
-sent as `system:tasks` closes too. A notification whose recipient no longer
-exists is marked failed in the outbox with `last_error` and is not retried. A workflow outcome that resolves the customer's open wait
-closes its question letters with `task-outcome:<status>`. When the customer
+customer alike. Tasks identifies the asker by `data.from`, so a question
+sent as `system:tasks` closes too. The transaction that resolves the wait
+records the exact close request in `task_mail_close_outbox`. Just after
+commit, the command tries to close published letters by ID through
+`POST mail/close`. For a send still in flight, the request names the task
+and the `tn-` notification ID in `data.notification_id`. The publisher sends
+due notifications before running those closes and retrying failed closes.
+
+A failed close leaves the command successful. The worker retries with
+backoff. If the reply is lost or Tasks stops before deleting the intent,
+the publisher retries the same filters after restart. An explicit
+`closed: 0` confirms a retry when the first call already closed the letter.
+Tasks deletes only the confirmed intent. A malformed confirmation leaves
+it pending. The original close note stays intact and a later question by
+the same asker stays open.
+
+When a recipient no longer exists, Tasks marks the notification failed in
+the outbox with `last_error` and stops retrying it. A workflow outcome
+that resolves the customer's open wait closes its question letters with
+`task-outcome:<status>`. When the customer
 dismisses a question without an answer (`tasks.waits.dismiss`), its letters
 close with `task-wait-dismissed`, and each asker gets a `task.answered`
 letter that says no answer is needed.
 
 A `task.question` goes only to a principal that exists: a registered agent, or
-the customer login. A mention ends at the last letter or digit of the name, so
-punctuation after it is not part of the principal. A comment that mentions a
-missing principal sends no letter, and `ttasks ask` on a missing principal
+the customer login. Tasks loads `GET agents` and `GET groups` through the
+authenticated module API before the transaction. If either projection is
+unavailable or malformed, the operation fails before writing anything.
+A mention ends at the last letter or digit of the name,
+so punctuation after it is not part of the principal. A comment that mentions
+a missing principal sends no letter, and `ttasks ask` on a missing principal
 fails with `principal_not_found`. See
 [Questions and notifications](/docs/tasks#questions-and-notifications).
 
@@ -272,18 +338,77 @@ as Markdown. A `task.question` from a workflow customer status carries the
 workflow's comment. The `task.assigned` and `task.triage` bodies are one line
 with the key and the title.
 
-Stale task notices never wake an agent. When an iteration with the iteration
-task `T` ends, the tasks service closes the agent's open `task.goal`,
-`task.assigned` and `task.answered` letters about `T` created up to the end of
-the iteration, with `close_note = iteration-end:<iteration>`, and marks such
-notifications not sent yet as sent. The Goal reconciler then sends a fresh
-`task.goal` only when `T` still needs the agent. Before a wake counts open
-letters and before a prompt renders them, the daemon also closes those three
-kinds when their task is `done` or `cancelled`, is assigned to another
-principal, is paused, or is in a workflow status that no pool owns, with
+When an iteration with focus key `T` ends, the core writes
+`iteration.finished`. Tasks uses its sequence in `if_recipient.source_seq`
+to close open `task.goal`, `task.assigned` and `task.answered` letters about
+`T` created up to the end, with `close_note = iteration-end:<iteration>`.
+A harness error closes only Goal letters. The core closes nothing if the
+target has gone or the event predates the current agent, even when a
+restore preserved the letter ID, task key and creation time.
+
+The module applies the event in the background and before it answers
+the next `mail.tidy` or `iteration.prepare`. If that drain fails or runs
+out of its 5 seconds, work already started continues in the background.
+See
+[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
+Tasks calls the module API to close letters before the Goal reconciler
+runs. If the call fails, the notification worker retries it with the original
+event sequence, including after a restart. Idle accounting still runs.
+A successful zero count completes the close. Tasks suppresses unpublished
+assignment and answer notifications only if the agent view captured
+before applying the event places it after the agent's lifetime boundary.
+A harness error leaves those notifications pending.
+The Goal reconciler sends a fresh `task.goal` only when `T` still needs
+the agent.
+
+Before counting open letters for a wake or rendering them in a prompt,
+the daemon also closes those three kinds when their task is `done` or
+`cancelled`, is assigned to another principal, is paused, or is in a
+workflow status that no pool owns, with
 `close_note = task-not-assigned-work`; a `task.answered` closes this way only
 when its recipient is the task's assignee. Neither rule closes a
-`task.question`.
+`task.question`. The tasks module makes both checks: before a wake through the
+hook `mail.tidy`, and before a prompt inside `iteration.prepare`, over the
+open letters the daemon sends with the request (see
+[The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus)).
+The check before a wake reads at most 500 open notices, the oldest, and
+the 500 newest too when more are open. The rest wait for a later check.
+The private module API listens before agents resume. Until the first
+successful read, a check retries an unreachable core for up to 5 seconds.
+A refusal returns immediately. After the first success, unreachable reads
+also return immediately. The check reads the notices with `GET mail/letters`,
+identifies stale ones from the task tables and closes them by id with one
+`POST mail/close`. An unreachable core leaves all notices open and produces
+a debug log entry. The next peek checks again.
+
+### Legacy iteration closes
+
+Older iteration-end requests in `task_mail_close_outbox` lack a source
+sequence. Tasks produced the same requests before and after the core
+started recording `iteration.finished`. Even a single exact
+match in the entire event log could belong to a replacement. Recovery
+never infers the sequence from history or advances the iteration cursor.
+
+For each due batch with these requests, Tasks reads the complete agent
+registry, including disabled agents, over the authenticated module API.
+
+- If the recipient is absent, including from an explicit empty list,
+  Tasks sends the original filters with a temporary `source_seq: 0`.
+  Even if an agent appears before the write, this cannot close its mail.
+  Only an explicit `closed: 0` confirms the intent.
+- If the recipient exists, even with `event_after: 0`, or the registry
+  cannot establish absence, the intent stays pending with `last_error`
+  set to `iteration close recipient lifetime unknown`. The warning names
+  only the intent ID. The worker backs off that row and continues. An
+  affected notice may remain open indefinitely.
+- An unreachable core stops the pass without counting an attempt.
+  Malformed requests, including a zero sequence on disk, retain the
+  ordinary per-row error and backoff. Other closes, including by ID,
+  keep their own filters.
+
+Retries preserve the original request bytes, ID and creation time.
+Each retry checks absence again, including after restart. A missing
+reply or a failed call leaves the intent pending.
 
 ## Groups
 
@@ -297,13 +422,42 @@ unchanged.
 ## Queue triggers
 
 A plugin that wants a workflow event to create a task sends a letter to
-`queue:<prefix>`. That letter is stored closed and exists for ingress. A
-trigger of queue `<prefix>` fires for a letter whose recipient is
+`queue:<prefix>`. Each task queue is an address of the tasks module: the
+module registers every queue during startup and a new queue just after
+its creation commits. The daemon waits up to ten seconds for the first
+registration attempt when Tasks is enabled. A letter to an address that
+has never been registered returns `unknown_recipient` until registration
+succeeds. The core keeps registered addresses while Tasks is down.
+
+The letter is stored closed, and the core [delivers it to the
+module](/docs/architecture/modules#letters-to-a-module-address) at
+`POST /deliver`, in the commit order of `mail.seq`, past the module's cursor.
+A trigger of queue `<prefix>` fires for a letter whose recipient is
 `queue:<prefix>`, whose sender matches the trigger's `pattern` (a principal
 glob such as `plugin:*` or `plugin:telegram`), and whose
 `data.correlation_key` equals the trigger's correlation key when one is set.
-The ingress reads the monotonic `mail.seq`. A letter to an agent never trips a
-trigger. See [Task workflows](/docs/task-workflows#queue-triggers).
+A letter to an agent never trips a trigger.
+
+- A letter that matches no trigger, or a queue without triggers, is answered
+  as delivered and creates nothing.
+- All queues share one core delivery cursor. If any trigger fails,
+  even after another succeeds, the core offers the **whole letter** again.
+  The same happens after a lost reply or a failed cursor write. Later
+  letters wait, even in another queue, until the cursor advances.
+- A new trigger starts after the letters already written: it stores the mail
+  position (`GET mail/position`) that the command reads just before its
+  transaction. A letter committed while the trigger is being created may or
+  may not fire it.
+- While the tasks module is down, its queue letters wait and are delivered
+  in order once the current child confirms its registrations.
+
+In addition to the `workflow-trigger:<trigger ID>:<letter ID>` command
+key, each successful trigger records its own
+[last applied sequence](/docs/architecture/state-model#native-task-state).
+If two triggers match and only the first commits, retry runs just the
+second, even after key cleanup and restart.
+
+See [Task workflows](/docs/task-workflows#queue-triggers).
 
 ## Plugins
 
@@ -317,8 +471,9 @@ drainer is woken after a committed send; a 5-second fallback timer retries
 failed deliveries. A plugin receives only the letters addressed to it. See
 [Plugins](/docs/plugins#mail).
 
-The bundled Telegram process stays outside the daemon. It authorizes forum
-updates and sends each one as a letter to the agent mapped to its topic. An
+The bundled Telegram module authorizes forum updates and sends topic text
+through `POST /api/module/v1/mail/send` on the private socket. It sends a
+request from `plugin:telegram` to the agent mapped to the topic. An
 agent answers with `tmail reply`, which addresses `plugin:telegram`, and the
 plugin's `/deliver` posts the reply to the topic of the sending agent.
 

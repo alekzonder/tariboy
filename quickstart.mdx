@@ -6,16 +6,20 @@ sidebar:
   icon: rocket
 ---
 
-This path is for the `0.116.0` alpha on an Apple Silicon Mac.
+This path is for the `0.500.0` alpha on an Apple Silicon Mac.
 Allow ten minutes after the DMG is available.
 
 ## Before you begin
 
 - macOS 12 or newer on Apple Silicon;
-- a verified `Tariboy_0.116.0_aarch64.dmg`;
+- a verified `Tariboy_0.500.0_aarch64.dmg`;
 - for remote use, an SSH config alias resolving to Linux x86_64/aarch64 or Apple Silicon macOS;
 - a writable `~/.local`, `flock`, and `python3` on that remote host;
 - at least one supported harness installed where the agent will run.
+
+Use an empty data directory on each host for the first start with the
+separate Tasks, Assessments, Stores and Compose modules. Tariboy does not
+clear or convert an existing installation. Reuse the directory on restart.
 
 ## 1. Install
 
@@ -38,10 +42,10 @@ Never disable Gatekeeper globally and never run `spctl --master-disable`.
 Desktop opens the workspace directly. Daemon startup and saved-host reconnect
 continue in the background, with their state visible in the workspace.
 
-On the first start, the home screen shows **Getting ready**. The daemon
-connects the Tariboy catalog, builds the starter image `basic`, and looks for
-the coding tools installed on the host. Each row turns green by itself. If a
-row fails, it says why in one sentence, with **Details** and **Retry**. A
+On the first start, the home screen shows **Getting ready**. The Compose
+module asks the daemon to connect the Tariboy catalog, build the starter image
+`basic` and check for coding tools on the host. Each row turns green as
+its check succeeds. If a row fails, it says why in one sentence, with **Details** and **Retry**. A
 missing coding tool is shown in that list with its install hint, not as an
 error banner. To take the tour of the interface, or to read the changelog, open
 the **?** (Help) menu in the titlebar. The tour does not start by itself.
@@ -62,14 +66,16 @@ WebView context menu.
 To expose the bundled local commands on your shell `PATH`, choose
 **Install/Update CLI** from the Tariboy menu-bar item. It updates eleven
 Tariboy command links under `~/.local/bin` and restarts the local daemon. The
-bundle has eight real payload files, `tbox` among them; `ttasks`, `tmail` and
+bundle contains thirteen programs. The daemon starts six modules from the
+bundle. Tasks, Scripts, Assessments, Stores and Compose have no command
+links of their own. Telegram keeps its `tariboy-plugin-telegram` link. `ttasks`, `tmail` and
 `tscripts` are the aliases for `tariboy-tasks`, `tariboy-mail` and
-`tariboy-scripts`. Running
-agent shims continue; their harnesses retry through the brief proxy outage.
-When upgrading a running daemon older than `0.10.1`, Desktop first verifies
-that it is idle and refuses to change links or restart it while work is active.
-Finish or stop that legacy work and choose **Install/Update CLI** again. Future
-updates use the persisted handoff state and do not require an idle daemon.
+`tariboy-scripts`. Running agent shims continue. Their harnesses retry through
+the brief proxy outage.
+For a Tasks readiness check, run `tariboy tasks list --limit 1`. The
+daemon can report ready while Tasks is still starting. Check Assessments
+with `tariboy assessment ls --limit 1`, Stores with `tariboy store list` and
+Compose with `tariboy onboarding status`.
 
 ## 2. Add a host
 
@@ -92,20 +98,20 @@ handoff; legacy daemons fail closed when active work cannot be preserved.
 
 ## 3. Create or select an image
 
-For the first agent you do not have to do anything here: the daemon builds
-`basic` by itself. To use another image, open **Library → Images**:
+The first agent can use the `basic` image built during setup. To choose
+an image, open **Library → Images**.
 
-- use `basic:latest`: at its first start the daemon registers
+- Use `basic:latest`. At first start, Compose asks the daemon to register
   `https://github.com/alekzonder/tariboy-store.git` as the Store `tariboy`
-  and builds `tariboy/basic` in the background. The build is in
+  and build `tariboy/basic` in the background. The build is in
   **Settings → Maintenance**. If you removed the Store, click
   **Add tariboy Store** in **Library → Sources**, then click **Build** on the
   `basic` row of its card (or run
   `tariboy store add tariboy https://github.com/alekzonder/tariboy-store.git`
-  and `tariboy image build tariboy/basic`); or
-- choose an existing built image and click **Run agent**. Images that no agent
-  uses yet are under **Show unused**; or
-- choose **Add image → Build from directory**, enter the path to an original
+  and `tariboy image build tariboy/basic`).
+- Choose an existing built image and click **Run agent**. Images that no agent
+  uses yet are under **Show unused**.
+- Choose **Add image → Build from directory**, enter the path to an original
   directory containing `Tariboyfile.yaml`, set a required name such as
   `reviewer`, validate the exact plugin/prompt template, and build
   `reviewer:latest`.
