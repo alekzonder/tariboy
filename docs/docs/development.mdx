@@ -614,12 +614,24 @@ the event log in `internal/core/modevents`.
   `--modules=off` separately. In both cases agents, mail and iterations run
   without Tasks, Scripts, Assessments or Stores. Image builds with `--path`
   need no module.
-- **Production dependencies.** Run `go test ./cmd/tariboyd ./cmd/tariboy-module-scripts`
-  to check both directions with `go list -deps`. Within this repository,
-  `tariboyd` and every package in `internal/core` can depend only on core
-  and the [shared packages](/architecture/modules#go-package-boundary).
-  None of the six module executables can depend on core, even indirectly.
-  Test-only imports are exempt.
+- **Production dependencies.** Run
+  `go test -count=1 ./cmd/tariboyd ./cmd/tariboy-module-scripts ./internal/modkit`
+  from the repository root. The [package boundary](/architecture/modules#go-package-boundary)
+  applies to direct and indirect imports. `TestCoreDependencyBoundaries` uses
+  `go list -deps -json` without test imports. A missing executable or failed
+  listing fails the check. Follow the reported shortest import chain to
+  remove any dependency from the SDK or a module to core, or from core to a
+  module implementation. These paths have no exceptions.
+
+  `cmd/tariboyd/testdata/core-dependencies.tsv` tracks temporary direct
+  imports, one tab-separated row per pair with the importing package,
+  imported package and removal stage. Stage 2 removes imports of `tbox`,
+  stage 3 separates the registry from server subsystems and stage 8
+  separates CLI and server packages. Fix a `new import` in the code.
+  Delete a `stale entry` in the same change that removes its import.
+  Run `(cd tbox && go test ./...)` for the standalone module. When adding
+  another Go module, include a `go list` check from its own directory in
+  the same pull request. Root package patterns skip nested Go modules.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
   non-test Go files in `internal/modules`, `internal/telegramplugin` and `internal/modkit`. Allowed
   repository imports are `internal/modproto`, `internal/modkit`,
