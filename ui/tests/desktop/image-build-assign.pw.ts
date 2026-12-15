@@ -40,17 +40,19 @@ test("builds a transparent image from its original directory and assigns it to a
     .toBe("ready");
 
   await openAddImage(desktop, "Build from directory");
-  await desktop.elementSendKeys(
-    await desktop.findElement("css selector", 'input[aria-label="Image source directory"]'),
-    sourceDir,
-  );
-  await desktop.elementSendKeys(
-    await desktop.findElement("css selector", 'input[aria-label="Image name"]'),
-    "transparent-e2e",
-  );
+  // WebKit can drop the first keystrokes as focus moves between dialog fields.
+  await desktop.execute(`
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    for (const [label, value] of [["Image source directory", ${JSON.stringify(sourceDir)}], ["Image name", "transparent-e2e"]]) {
+      const input = document.querySelector('input[aria-label="' + label + '"]');
+      setValue.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  `);
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Build']"),
   );
+  await expect.poll(() => bodyText(desktop)).toContain("Build started");
   await desktop.elementClick(
     await desktop.findElement("css selector", '[data-slot="dialog-close"]'),
   );
@@ -58,17 +60,15 @@ test("builds a transparent image from its original directory and assigns it to a
     .poll(() => desktop.execute<boolean>(`return !document.querySelector('[role="dialog"]');`))
     .toBe(true);
   await desktop.elementClick(
+    await desktop.findElement("xpath", "//button[normalize-space(.)='Open operation']"),
+  );
+  await expect.poll(() => bodyText(desktop), { timeout: 60_000 }).toContain("succeeded");
+  await desktop.execute(`window.location.hash = "#/library/images";`);
+  await expect.poll(() => bodyText(desktop)).toContain("Show unused");
+  await desktop.elementClick(
     await desktop.findElement("xpath", "//label[contains(.,'Show unused')]//input"),
   );
-  await expect
-    .poll(
-      () =>
-        desktop.execute<boolean>(
-          `return !!document.querySelector('a[href="#/library/images/transparent-e2e"]');`,
-        ),
-      { timeout: 60_000 },
-    )
-    .toBe(true);
+  await expect.poll(() => bodyText(desktop)).toContain("transparent-e2e");
   await desktop.elementClick(
     await desktop.findElement("xpath", "//a[normalize-space(.)='transparent-e2e']"),
   );
@@ -188,7 +188,7 @@ test("builds a transparent image from its original directory and assigns it to a
       desktop.execute<string>(`return [...document.querySelectorAll("a")]
     .find((candidate) => candidate.textContent?.trim() === "basic:latest")?.getAttribute("href") || "";`),
     )
-    .toBe("#/library/images/basic/latest");
+    .toBe("#/library/images/basic/latest?host=local");
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Advanced']"),
   );
