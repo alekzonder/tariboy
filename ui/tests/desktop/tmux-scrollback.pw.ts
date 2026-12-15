@@ -143,6 +143,7 @@ async function exerciseScrollback(desktop: W3CClient, surface: string): Promise<
   expect(returned).not.toContain("Exit scrollback");
 
   // Back on live output: an ordinary hotkey reaches the session again.
+  await clickButton(desktop, "Keys");
   await clickButton(desktop, "Enter");
 
   expect(await keySends(desktop)).toEqual([

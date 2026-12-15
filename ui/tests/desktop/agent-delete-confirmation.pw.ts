@@ -12,6 +12,18 @@ async function openConsole(desktop: W3CClient, name: string): Promise<void> {
   await expect.poll(() => bodyText(desktop)).toContain(name);
 }
 
+async function openDeleteDialog(desktop: W3CClient) {
+  await desktop.elementClick(
+    await desktop.findElement("css selector", 'header button[aria-label="More agent actions"]'),
+  );
+  await desktop.elementClick(
+    await desktop.findElement(
+      "xpath",
+      "//*[@role='menuitem' and normalize-space(.)='Delete agent']",
+    ),
+  );
+}
+
 test("agent deletion requires confirmation in the production Desktop", async ({ desktop }) => {
   await waitForMainWindow(desktop);
 
@@ -48,9 +60,7 @@ test("agent deletion requires confirmation in the production Desktop", async ({ 
     .toBe("ready");
 
   await openConsole(desktop, "delete-confirmation-e2e");
-  await desktop.elementClick(
-    await desktop.findElement("xpath", "//button[normalize-space(.)='Delete']"),
-  );
+  await openDeleteDialog(desktop);
 
   await expect.poll(() => bodyText(desktop)).toContain("Delete agent delete-confirmation-e2e?");
   await expect
@@ -65,9 +75,7 @@ test("agent deletion requires confirmation in the production Desktop", async ({ 
     .poll(() => desktop.execute<number>("return window.__agentDeleteCalls.length;"))
     .toBe(0);
 
-  await desktop.elementClick(
-    await desktop.findElement("xpath", "//button[normalize-space(.)='Delete']"),
-  );
+  await openDeleteDialog(desktop);
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Delete agent']"),
   );

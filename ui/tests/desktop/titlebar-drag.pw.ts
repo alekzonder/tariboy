@@ -33,13 +33,10 @@ test("the real Desktop titlebar requests native dragging and keeps its sidebar c
   expect(
     await desktop.execute<boolean>(`
     const header = document.querySelector('[data-testid="app-titlebar"]');
-    const links = header ? [...header.querySelectorAll("a")] : [];
-    return links.length === 1
-      && links[0].getAttribute("aria-label") === "Application settings"
-      && !links[0].hasAttribute("data-tauri-drag-region")
-      && !["Agents", "Tasks", "Images", "Settings"].some(
-        (label) => links.some((link) => link.textContent.trim() === label),
-      );
+    const workspace = header?.querySelector('button[aria-label^="Workspace: "]');
+    return workspace instanceof HTMLButtonElement
+      && !workspace.hasAttribute("data-tauri-drag-region")
+      && !header.querySelector("a");
   `),
   ).toBe(true);
 

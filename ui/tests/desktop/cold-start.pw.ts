@@ -16,11 +16,11 @@ test("cold start opens the real Tauri Desktop workspace", async ({ desktop }) =>
     })
     .toEqual(expect.objectContaining({ tauri: true, text: expect.stringContaining("Agents") }));
 
-  const titlebarNavigation = await desktop.findElement(
+  const workspace = await desktop.findElement(
     "css selector",
-    '[data-testid="app-titlebar"] nav',
+    '[data-testid="app-titlebar"] button[aria-label="Workspace: Default"]',
   );
-  await expect(desktop.elementText(titlebarNavigation)).resolves.toBe("Workspace");
+  await expect(desktop.elementText(workspace)).resolves.toBe("Default");
 
   const sidebar = await desktop.findElement("css selector", "aside");
   await expect(desktop.elementText(sidebar)).resolves.toContain("Agents");

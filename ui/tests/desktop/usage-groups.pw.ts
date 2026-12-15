@@ -61,22 +61,8 @@ test("filters request-time group snapshots in the production Desktop Usage view"
   await waitForMainWindow(desktop);
 
   await desktop.elementClick(
-    await desktop.findElement("xpath", "//button[@aria-label='Open server This daemon (local)']"),
+    await desktop.findElement("css selector", 'aside a[href="#/settings/hosts"]'),
   );
-  await expect
-    .poll(() => desktop.execute<string>("return window.location.hash;"))
-    .toBe("#/servers/local/tasks");
-  const settingsLink = await expect
-    .poll(async () => {
-      try {
-        return await desktop.findElement("xpath", "//a[normalize-space(.)='Settings']");
-      } catch {
-        return null;
-      }
-    })
-    .not.toBeNull()
-    .then(() => desktop.findElement("xpath", "//a[normalize-space(.)='Settings']"));
-  await desktop.elementClick(settingsLink);
   await expect
     .poll(() => desktop.execute<string>("return window.location.hash;"))
     .toBe("#/settings/hosts");

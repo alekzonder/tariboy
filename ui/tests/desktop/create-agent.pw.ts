@@ -21,7 +21,9 @@ async function findEventually(
 test("selects a coding tool on the first-run card", async ({ desktop }) => {
   await waitForMainWindow(desktop);
 
-  // A host with no agent shows the New agent form inline on its home.
+  // Desktop can load the bare image before the fixture finishes building basic.
+  await desktop.execute("window.location.reload();");
+  await waitForMainWindow(desktop);
   await findEventually(desktop, "xpath", "//main//h2[normalize-space(.)='Run your first agent']");
   const codex = await findEventually(
     desktop,

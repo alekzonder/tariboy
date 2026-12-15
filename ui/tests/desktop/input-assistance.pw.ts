@@ -7,9 +7,7 @@ test("the real Desktop WebView disables automatic input assistance", async ({ de
     .poll(() =>
       desktop.execute<Record<string, string | boolean | null> | null>(`
     if (typeof window.__TAURI_INTERNALS__ !== "object") return null;
-    const toggle = document.querySelector('header button[aria-label="Show agents"]');
-    if (toggle instanceof HTMLButtonElement) toggle.click();
-    const field = document.querySelector('input[aria-label="Search agents"]');
+    const field = document.querySelector('header input[aria-label="Search agents and tasks"]');
     if (!(field instanceof HTMLInputElement)) return null;
     return {
       spellcheck: field.getAttribute("spellcheck"),

@@ -5,6 +5,20 @@ async function bodyText(desktop: W3CClient): Promise<string> {
   return desktop.execute<string>("return document.body ? document.body.innerText : '';");
 }
 
+async function openAddImage(desktop: W3CClient, action: "Build from directory" | "Import archive") {
+  await desktop.execute(`window.location.hash = "#/library/images";`);
+  await expect.poll(() => bodyText(desktop)).toContain("Add image");
+  await desktop.elementClick(
+    await desktop.findElement("xpath", "//button[normalize-space(.)='Add image']"),
+  );
+  await desktop.elementClick(
+    await desktop.findElement("xpath", `//*[@role='menuitem' and normalize-space(.)='${action}']`),
+  );
+  await expect
+    .poll(() => bodyText(desktop))
+    .toContain(action === "Import archive" ? "Import runnable image" : action);
+}
+
 test("builds a transparent image from its original directory and assigns it to an existing agent", async ({
   desktop,
   desktopWorker,
@@ -25,8 +39,7 @@ test("builds a transparent image from its original directory and assigns it to a
     .poll(() => desktop.execute<string>("return window.__imageSetup || '';"), { timeout: 60_000 })
     .toBe("ready");
 
-  await desktop.execute(`window.location.hash = "#/servers/local/images";`);
-  await expect.poll(() => bodyText(desktop)).toContain("Build from directory");
+  await openAddImage(desktop, "Build from directory");
   await desktop.elementSendKeys(
     await desktop.findElement("css selector", 'input[aria-label="Image source directory"]'),
     sourceDir,
@@ -38,11 +51,27 @@ test("builds a transparent image from its original directory and assigns it to a
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Build']"),
   );
+  await desktop.elementClick(
+    await desktop.findElement("css selector", '[data-slot="dialog-close"]'),
+  );
   await expect
-    .poll(() => bodyText(desktop), { timeout: 60_000 })
-    .toContain("transparent-e2e:latest");
-
-  await desktop.execute(`window.location.hash = "#/servers/local/images/transparent-e2e/latest";`);
+    .poll(() => desktop.execute<boolean>(`return !document.querySelector('[role="dialog"]');`))
+    .toBe(true);
+  await desktop.elementClick(
+    await desktop.findElement("xpath", "//label[contains(.,'Show unused')]//input"),
+  );
+  await expect
+    .poll(
+      () =>
+        desktop.execute<boolean>(
+          `return !!document.querySelector('a[href="#/library/images/transparent-e2e"]');`,
+        ),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  await desktop.elementClick(
+    await desktop.findElement("xpath", "//a[normalize-space(.)='transparent-e2e']"),
+  );
   await expect.poll(() => bodyText(desktop)).toContain(sourceDir);
   await expect
     .poll(async () => {
@@ -56,8 +85,6 @@ test("builds a transparent image from its original directory and assigns it to a
     })
     .toBe("Open in VS Code");
 
-  await desktop.execute(`window.location.hash = "#/servers/local/images?tab=built";`);
-  await expect.poll(() => bodyText(desktop)).toContain("transparent-e2e:latest");
   const sourceImagesRoute = await desktop.execute<string>("return window.location.hash;");
   await desktop.execute(`window.__desktopTransferTarget = "pending";
     window.__TAURI_INTERNALS__.invoke("image_transfer_target_test")
@@ -131,6 +158,7 @@ test("builds a transparent image from its original directory and assigns it to a
     .toContain(
       "image transparent-e2e:latest saved to file transparent-e2e-latest.tariboy-image.tar.gz",
     );
+  await openAddImage(desktop, "Import archive");
   const uploadStarted =
     await desktop.execute<boolean>(`const input = document.querySelector('input[aria-label="Import image archive"]');
     if (!(input instanceof HTMLInputElement) || !window.__desktopImageArchive) return false;
@@ -147,7 +175,7 @@ test("builds a transparent image from its original directory and assigns it to a
   await expect.poll(() => bodyText(desktop)).toContain("image imported");
 
   await desktop.execute(
-    `window.location.hash = "#/servers/local/images/transparent-e2e/latest/template";`,
+    `window.location.hash = "#/library/images/transparent-e2e/latest/template";`,
   );
   await expect.poll(() => bodyText(desktop)).toContain("Template");
   await expect.poll(() => bodyText(desktop)).toContain("identity");
@@ -160,7 +188,7 @@ test("builds a transparent image from its original directory and assigns it to a
       desktop.execute<string>(`return [...document.querySelectorAll("a")]
     .find((candidate) => candidate.textContent?.trim() === "basic:latest")?.getAttribute("href") || "";`),
     )
-    .toBe("#/servers/local/images/basic/latest");
+    .toBe("#/library/images/basic/latest");
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Advanced']"),
   );
