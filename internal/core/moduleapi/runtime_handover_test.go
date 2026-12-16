@@ -543,9 +543,8 @@ func TestSchedulerHandoverAccess(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		bundled bool
-		want    int
 	}{
-		{"other", true, 403}, {"scheduler", false, 403}, {"scheduler", true, 200},
+		{"other", true}, {"scheduler", false}, {"scheduler", true},
 	} {
 		id := module()
 		id.Name, id.Bundled, id.LegacyTables = tc.name, tc.bundled, []string{"scheduler_handover", "agents", "schedules"}
@@ -554,14 +553,10 @@ func TestSchedulerHandoverAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, table := range id.LegacyTables {
-			want := 403
-			if table == "scheduler_handover" {
-				want = tc.want
-			}
 			for method, suffix := range map[string]string{"GET": "", "POST": "/done"} {
 				rr := call(a, method, "/api/module/v1/handover/"+table+suffix, token, "")
-				if rr.Code != want {
-					t.Errorf("%s %s %s: %d want %d", tc.name, method, table, rr.Code, want)
+				if rr.Code != 403 {
+					t.Errorf("%s %s %s: %d want 403", tc.name, method, table, rr.Code)
 				}
 			}
 		}

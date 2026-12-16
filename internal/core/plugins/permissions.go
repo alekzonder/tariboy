@@ -87,6 +87,12 @@ func requiresTrustedModule(permission string) bool {
 
 func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
 	trustedModule := bundled && trusted && m.IsModule()
+	if m.Name == "scheduler" && !trustedModule {
+		return permissionDenied(m.Name, "reserved scheduler name")
+	}
+	if m.Name != "scheduler" && m.HasPermission(modproto.PermSchedulerCallbacks) {
+		return permissionDenied(m.Name, modproto.PermSchedulerCallbacks)
+	}
 	trustedStores := m.Name == "stores" && trustedModule
 	if !trustedStores {
 		if err := checkImageCreator(m); err != nil {

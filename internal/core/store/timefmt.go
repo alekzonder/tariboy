@@ -72,6 +72,8 @@ func NormalizeTimeValue(v string) (string, bool) {
 // TimeLayout. The backfill migration and backup restore normalize these;
 // TestTimeColumnsCoverSchema fails when a new time column is missing here.
 var timeColumns = map[string][]string{
+	"module_disabled_periods": {"disabled_at", "enabled_at"},
+
 	"agents":                 {"created_at", "last_goal_delivery_at", "status_updated"},
 	"ai_requests":            {"ts"},
 	"budgets":                {"created_at"},

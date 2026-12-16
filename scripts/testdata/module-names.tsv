@@ -1279,13 +1279,13 @@ internal/core/maintenance/modules.go	text	plugins	1	host	4	adb76c5c9b0b6fe5
 internal/core/modevents/config_revision_test.go	text	plugins	2	host	4	97f09101c909b67f,b91844fd51dda18a
 internal/core/moduleapi/agent_references.go	text	plugins	4	host	4	03b614a332141c06,1bdaf72231ce540f,a7176b45dcc65480,b91844fd51dda18a
 internal/core/moduleapi/agent_references_test.go	text	PluginsDir	1	host	4	772a42dc9bd45a20
-internal/core/moduleapi/agent_references_test.go	text	plugins	16	host	4	020e378692be9b47,17e9490f8c40582a,1f49e551a071a103,3d5ed7fa9dd1d615,42e19141526b7ce2,44135e56fcc42156,44135e56fcc42156,6fe76ae7383b6999,8696dccc7032335b,a099c418deae576d,a288ffd47473aa94,a5eddd3a07bd12a3,b43616c38b6f51a8,b91844fd51dda18a,c7c87eeccd083455,c970b4fb1d974f39
+internal/core/moduleapi/agent_references_test.go	text	plugins	12	host	4	17e9490f8c40582a,3d5ed7fa9dd1d615,42e19141526b7ce2,44135e56fcc42156,44135e56fcc42156,a099c418deae576d,a5eddd3a07bd12a3,b14f58e7b2b0516e,b43616c38b6f51a8,b91844fd51dda18a,c7c87eeccd083455,c970b4fb1d974f39
 internal/core/moduleapi/agents.go	text	plugins	3	host	4	0ca57e2842e9e0a3,b91844fd51dda18a,f604849c7aec0671
 internal/core/moduleapi/ai.go	text	plugins	5	host	4	5ddbcee306445ab1,63a47a309fa5dc88,b222b0112dd7d094,b91844fd51dda18a,df87a3c844ce62d0
 internal/core/moduleapi/ai_test.go	text	plugins	5	host	4	0b0ec1ebcbb0e472,0b0ec1ebcbb0e472,0b0ec1ebcbb0e472,a7fbe5012740da1f,b91844fd51dda18a
 internal/core/moduleapi/api.go	text	X-Plugin-Token	2	host	4	59dda0235a76d9cc,c5e250fc09575ef6
 internal/core/moduleapi/api.go	text	plugin	3	host	4	33e1605290676c13,59dda0235a76d9cc,905930d44f9e1453
-internal/core/moduleapi/api.go	text	plugins	14	host	4	0a947a463f6fcf65,301e73f2088b357a,301e73f2088b357a,301e73f2088b357a,301e73f2088b357a,4b3f59a8fefe800d,72594f0629e7eb0d,72594f0629e7eb0d,956b95276c29bd25,a2b84e04723b650b,adb7248360297679,b91844fd51dda18a,f08e9643e61f6945,fc0562c70061869a
+internal/core/moduleapi/api.go	text	plugins	4	host	4	a2b84e04723b650b,b91844fd51dda18a,bcfc36c6a0312d47,fc0562c70061869a
 internal/core/moduleapi/api_test.go	text	PluginInstalled	2	host	4	0e558f6f3b65fe9a,d15c054470168d13
 internal/core/moduleapi/api_test.go	text	PluginReceivesMail	1	host	4	0e558f6f3b65fe9a
 internal/core/moduleapi/api_test.go	text	TestPluginTokenHeader	1	host	4	f5360e5ff530d0cd
@@ -1630,7 +1630,7 @@ internal/core/plugins/store.go	path	plugins	1	host	4	-
 internal/core/plugins/store.go	text	plugin	9	host	4	09058b021eb238ef,2755f7a2c7d6d0ec,48600a395ca36e07,568ca4a9a17e1800,5a5c9e70380e47fe,679c31b7a3a99e95,dfade89fb3e61c7f,ef07501f524fdb8c,f5d763b39fd0fda7
 internal/core/plugins/store.go	text	plugin_active_versions	4	host	4	036a4606bb27b027,437592e189b9bcce,5b7f030b75a9d54b,6b562d2f382d5882
 internal/core/plugins/store.go	text	plugin_tombstones	6	host	4	1b200496a867a38e,765b17519b607052,d2d69e51b1172985,dd6697ed3d314f93,e05bcd9694a3565d,e8af451706259190
-internal/core/plugins/store.go	text	plugins	17	host	4	0cf76a99b15eaf18,0fb0854bf9913a45,18b634af160cb24a,38ae375e1f1296e7,48600a395ca36e07,6b562d2f382d5882,6d5728a45902a690,8e54aa7d51d4f7f5,95302c61f0ba25fb,9fdbe611a284d08b,9fdbe611a284d08b,b31cbae1fc79ede1,d1759473dbd6c7fb,d5d1fb46b0905740,dcc3cff20d46523f,dcc3cff20d46523f,e8af451706259190
+internal/core/plugins/store.go	text	plugins	17	host	4	0cf76a99b15eaf18,0fb0854bf9913a45,18b634af160cb24a,38ae375e1f1296e7,48600a395ca36e07,6b562d2f382d5882,6d5728a45902a690,8e54aa7d51d4f7f5,95302c61f0ba25fb,9fdbe611a284d08b,9fdbe611a284d08b,b31cbae1fc79ede1,d1759473dbd6c7fb,dcc3cff20d46523f,dcc3cff20d46523f,e8af451706259190,f3ab6d7a84ad550c
 internal/core/plugins/store_source.go	path	plugins	1	host	4	-
 internal/core/plugins/store_source.go	text	plugins	1	host	4	6d5728a45902a690
 internal/core/plugins/store_source_test.go	path	plugins	1	host	4	-

@@ -281,3 +281,25 @@ func TestStoreCallbackToolDrain(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulerIdentity(t *testing.T) {
+	t.Parallel()
+	reg := newMailFixture(t).reg
+	untrusted := module("scheduler.callbacks")
+	untrusted.Name = "scheduler"
+	untrusted.Bundled = true
+	disk, _ := reg.Mint(untrusted)
+	wrong := readToken(t, reg, "images.latest")
+	id, _ := reg.Resolve(wrong)
+	id.Permissions[0] = "scheduler.callbacks"
+	denied := callbackToken(t, reg, "scheduler", "mail.send")
+	h := New(Config{Tokens: reg}).PrivateHandler()
+	for _, token := range []string{disk, wrong, denied} {
+		for _, path := range []string{"scheduler/mail", "scheduler/disabled-periods"} {
+			w := transferCall(h, callbackRequest(t, path, token, "{}"))
+			if w.Code != 403 {
+				t.Fatalf("%s: %d %v", path, w.Code, w.Body)
+			}
+		}
+	}
+}

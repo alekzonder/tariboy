@@ -25,6 +25,8 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
+type moduleIdentity = plugins.Identity
+
 // Sender is the slice of the mail service the module API needs.
 type Sender interface {
 	Send(mail.Letter) ([]mail.Letter, error)
@@ -110,7 +112,7 @@ type Config struct {
 	Stores     *storesource.Provider
 	// DaemonDone closes before parent cancellation can revoke a module token.
 	DaemonDone     <-chan struct{}
-	HasActiveTools func(plugins.Identity) bool
+	HasActiveTools func(moduleIdentity) bool
 	Log            *slog.Logger
 }
 
@@ -160,7 +162,7 @@ type route struct {
 	trustedRead bool
 	summary     string
 	operation   string
-	handler     func(*API, http.ResponseWriter, *http.Request, plugins.Identity)
+	handler     func(*API, http.ResponseWriter, *http.Request, moduleIdentity)
 	// query documents the query parameters in the OpenAPI model.
 	query []queryParam
 	// request is a zero value of the body type, or nil.
@@ -209,6 +211,12 @@ const publishPermission = modproto.PermEventsPublishPrefix + "{type}"
 
 // routes is the route table of module API version 1.
 var routes = slices.Concat([]route{
+	{method: http.MethodPost, path: "scheduler/mail", permission: modproto.PermSchedulerCallbacks,
+		summary: "Deliver one scheduled letter or confirm its committed occurrence", operation: "scheduler.mail",
+		handler: (*API).postScheduledMail, request: modproto.ScheduledMailRequest{}, result: modproto.ScheduledMailResult{}},
+	{method: http.MethodPost, path: "scheduler/disabled-periods", permission: modproto.PermSchedulerCallbacks,
+		summary: "Read up to 500 periods of explicit disablement after a cursor", operation: "scheduler.disabledPeriods",
+		handler: (*API).postDisabledPeriods, request: modproto.DisabledPeriodsRequest{}, result: modproto.DisabledPeriodsResult{}},
 	{method: http.MethodPost, path: "telegram/command", permission: modproto.PermTelegramCallbacks,
 		summary: "Run an agent or task command supported by Telegram", operation: "telegram.command",
 		handler: (*API).telegramCommand, request: modproto.TelegramCommand{}, result: json.RawMessage{}},
@@ -361,7 +369,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
 	switch rt.permission {
-	case modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks, modproto.PermTelegramCallbacks:
+	case modproto.PermSchedulerCallbacks, modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks, modproto.PermTelegramCallbacks:
 		return a.guardPrivate(rt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -405,23 +413,23 @@ func token(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get("X-Plugin-Token"))
 }
 
-func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission string) (plugins.Identity, bool) {
+func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission string) (moduleIdentity, bool) {
 	if a.cfg.Tokens == nil {
 		unavailable(w, "module API tokens")
-		return plugins.Identity{}, false
+		return moduleIdentity{}, false
 	}
 	id, ok := a.cfg.Tokens.Resolve(token(r))
 	if !ok {
 		api.WriteErr(w, http.StatusUnauthorized, "unauthorized", "invalid module token")
-		return plugins.Identity{}, false
+		return moduleIdentity{}, false
 	}
 	if id.Protocol != modproto.ProtocolV2 {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "plugin "+id.Name+" is not a protocol 2 module")
-		return plugins.Identity{}, false
+		return moduleIdentity{}, false
 	}
 	if permission != "" && !slices.Contains(id.Permissions, permission) {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare "+permission)
-		return plugins.Identity{}, false
+		return moduleIdentity{}, false
 	}
 	return id, true
 }
@@ -431,12 +439,12 @@ func unavailable(w http.ResponseWriter, what string) {
 }
 
 // liveIdentity rechecks the token after a request has waited for the writer.
-func (a *API) liveIdentity(r *http.Request, id plugins.Identity) (plugins.Identity, error) {
+func (a *API) liveIdentity(r *http.Request, id moduleIdentity) (moduleIdentity, error) {
 	// Resolve releases its lock before returning. Compare the original
 	// lifetime even if a later registration has reused the token string.
 	current, ok := a.cfg.Tokens.Resolve(token(r))
 	if !ok || current.Lifetime() != id.Lifetime() {
-		return plugins.Identity{}, api.UserError{Status: http.StatusUnauthorized, Code: "unauthorized", Msg: "invalid module token"}
+		return moduleIdentity{}, api.UserError{Status: http.StatusUnauthorized, Code: "unauthorized", Msg: "invalid module token"}
 	}
 	return current, nil
 }
@@ -454,6 +462,6 @@ func (a *API) stopping(r *http.Request) bool {
 
 // During shutdown an already admitted tool may still need a guarded write.
 // The caller has rechecked the token under the writer first.
-func (a *API) toolCallbackAllowed(r *http.Request, id plugins.Identity) bool {
+func (a *API) toolCallbackAllowed(r *http.Request, id moduleIdentity) bool {
 	return !a.stopping(r) || r.Context().Err() == nil && a.cfg.HasActiveTools != nil && a.cfg.HasActiveTools(id)
 }

@@ -32,6 +32,8 @@ import (
 const referencePath = "/api/module/v1/agent-references"
 const emptyPatch = `{"version":"0","hold":[],"release":[]}`
 
+type moduleManifest = plugins.Manifest
+
 type referenceFixture struct {
 	st      *store.Store
 	host    *plugins.Host
@@ -57,11 +59,11 @@ func referenceFixtureWithTokens(t *testing.T, tokens *plugins.TokenRegistry) *re
 	})
 	t.Cleanup(f.host.StopAll)
 	f.handler = moduleapi.New(moduleapi.Config{Tokens: f.tokens, References: f.refs, DaemonDone: f.done})
-	f.token = f.register(t, plugins.Manifest{Name: "pools", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
+	f.token = f.register(t, moduleManifest{Name: "pools", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
 	return f
 }
 
-func (f *referenceFixture) register(t *testing.T, m plugins.Manifest) string {
+func (f *referenceFixture) register(t *testing.T, m moduleManifest) string {
 	t.Helper()
 	env, err := f.host.AddEmbedded(m)
 	if err != nil {
@@ -159,7 +161,7 @@ func TestAgentReferenceAccess(t *testing.T) {
 	copyToken := mint(id)
 	id.Protocol = 1
 	legacy := mint(id)
-	revoked := f.register(t, plugins.Manifest{Name: "other", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
+	revoked := f.register(t, moduleManifest{Name: "other", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
 	f.tokens.Revoke(revoked)
 	stopped := moduleapi.New(moduleapi.Config{Tokens: f.tokens, References: f.refs})
 	stopped.StopOperations()
@@ -220,7 +222,7 @@ func TestAgentReferenceAdmission(t *testing.T) {
 				status, code = 401, "unauthorized"
 			case "reused":
 				f.host.StopEmbedded("pools")
-				next := f.register(t, plugins.Manifest{Name: "pools", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
+				next := f.register(t, moduleManifest{Name: "pools", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
 				if next != f.token {
 					t.Fatal("expected same token string")
 				}
@@ -325,7 +327,7 @@ func TestAgentReferenceWire(t *testing.T) {
 	f.call(t, "PATCH", "", emptyPatch, 409, "reference_conflict")
 	v = f.patch(t, `{"version":"`+v+`","hold":[],"release":[{"name":"a","incarnation":"`+a.Incarnation+`"}]}`)
 	f.page(t, "", v, 1, b)
-	f.token = f.register(t, plugins.Manifest{Name: "other", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
+	f.token = f.register(t, moduleManifest{Name: "other", ProtocolVersion: 2, Version: "1", Permissions: []string{"agents.references"}})
 	f.page(t, "", "0", 0)
 	f.patch(t, emptyPatch)
 }

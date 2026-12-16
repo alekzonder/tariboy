@@ -87,3 +87,64 @@ func TestSetEnabledAndState(t *testing.T) {
 		t.Fatalf("record = %+v", got)
 	}
 }
+
+func TestSchedulerPermissions(t *testing.T) {
+	t.Parallel()
+	m := Manifest{Name: "scheduler", ProtocolVersion: 2}
+	for _, bundled := range []bool{false, true} {
+		wantPermissionDenied(t, CheckPermissions(m, bundled), "scheduler")
+	}
+	m.Permissions = []string{"scheduler.callbacks"}
+	if err := checkPermissions(m, true, true); err != nil {
+		t.Fatal(err)
+	}
+	m.Name = "reports"
+	wantPermissionDenied(t, checkPermissions(m, true, true), "scheduler.callbacks")
+}
+
+func TestSchedulerPeriods(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := s.clock()
+	s.clock = func() time.Time { return now }
+	must(s.SetModulesOff(true))
+	now = now.Add(time.Hour)
+	must(s.SetModulesOff(true))
+	must(s.SetModulesOff(false))
+	r := sampleRecord("scheduler")
+	r.Bundled = true
+	r.installationID = "one"
+	must(s.createSupervised(r))
+	must(s.SetState(r.Name, "stopped", "{}"))
+	must(s.SetEnabled(r.Name, false))
+	now = now.Add(time.Hour)
+	must(s.SetEnabled(r.Name, false))
+	must(s.SetEnabled(r.Name, true))
+	must(s.SetEnabled(r.Name, true))
+	must(s.beginSupervisedRemoval(r))
+	must(s.finishSupervisedRemoval(r))
+	r.installationID = "two"
+	now = now.Add(time.Hour)
+	must(s.createSupervised(r))
+	var count int
+	must(s.db.QueryRow("SELECT count(*) FROM module_disabled_periods WHERE module IN ('','scheduler') AND (unixepoch(enabled_at)-unixepoch(disabled_at))=3600").Scan(&count))
+	if count != 3 {
+		t.Fatalf("got %d periods", count)
+	}
+}
+
+func TestSchedulerDiskRecord(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	r := sampleRecord("scheduler")
+	if err := h.cfg.Store.Upsert(r); err != nil {
+		t.Fatal(err)
+	}
+	wantPermissionDenied(t, h.checkCurrentRecord(r), "scheduler")
+}
