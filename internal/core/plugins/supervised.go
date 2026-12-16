@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/alekzonder/tariboy/internal/bundled"
 )
 
 // Only the daemon can select these siblings, before agent or plugin startup.
@@ -18,71 +21,35 @@ import (
 type supervisedModule struct {
 	source     BundledModule
 	coreSocket string
-	pluginsDir string // populated only for the selected Stores provider
-	tasks      *TasksLaunch
+	provider   bundled.Provider
 	changing   atomic.Bool       // one operator or installer at a time
 	exit       <-chan struct{}   // latest child, under Host.mu
 	digest     [sha256.Size]byte // first verified sibling, under Host.bundledMu
 	calls      *moduleCalls      // current life, under Host.moduleMu
 }
 
-// Keep the Tasks display name in operator errors that use it. Other
-// diagnostics and command examples use the lowercase plugin identifier.
-func supervisedLabel(name string) string {
-	if name == "tasks" {
-		return "Tasks"
-	}
-	return name
-}
+func supervisedLabel(name string) string { return bundled.Label(name) }
 
-// PrepareAssessments selects the daemon's pinned provider for owner checks
-// and declares it before agent reattachment, even if an enabled copy is down.
-func (h *Host) PrepareAssessments(ctx context.Context, source BundledModule, coreSocket string) error {
-	_, err := h.prepareSupervised(ctx, "assessments", &supervisedModule{source: source, coreSocket: coreSocket})
-	return err
-}
-
-// PrepareCompose declares the shipped team and onboarding routes before launch.
-func (h *Host) PrepareCompose(ctx context.Context, source BundledModule, coreSocket string) error {
-	_, err := h.prepareSupervised(ctx, "compose", &supervisedModule{source: source, coreSocket: coreSocket})
-	return err
-}
-
-// PrepareScheduler selects the verified provider for private calendar services.
-func (h *Host) PrepareScheduler(ctx context.Context, source BundledModule, coreSocket string) error {
-	_, err := h.prepareSupervised(ctx, "scheduler", &supervisedModule{source: source, coreSocket: coreSocket})
-	return err
-}
-
-// PrepareGroups selects the verified provider for private group services.
-func (h *Host) PrepareGroups(ctx context.Context, source BundledModule, coreSocket string) error {
-	_, err := h.prepareSupervised(ctx, "groups", &supervisedModule{source: source, coreSocket: coreSocket})
-	return err
-}
-
-// PrepareTelegram selects the bundled Telegram provider for private callbacks.
-func (h *Host) PrepareTelegram(ctx context.Context, source BundledModule, coreSocket string) error {
-	_, err := h.prepareSupervised(ctx, "telegram", &supervisedModule{source: source, coreSocket: coreSocket})
-	return err
-}
-
-// PrepareStores declares the selected Stores provider and reports whether
-// the catalog is enabled at startup.
-func (h *Host) PrepareStores(ctx context.Context, source BundledModule, coreSocket string) (bool, error) {
-	dir, err := filepath.Abs(h.cfg.PluginsDir)
+// PrepareProvider announces the selected sibling before agent reattachment.
+func (h *Host) PrepareProvider(ctx context.Context, dir, coreSocket, version string, provider bundled.Provider) (bool, error) {
+	m, err := providerManifest(provider, version)
 	if err != nil {
 		return false, err
 	}
-	return h.prepareSupervised(ctx, "stores", &supervisedModule{source: source, coreSocket: coreSocket, pluginsDir: dir})
+	src := BundledModule{Manifest: m}
+	if dir != "" {
+		src.Executable = filepath.Join(dir, m.Exec)
+	}
+	return h.prepareProvider(ctx, src, coreSocket, provider)
 }
 
-func (h *Host) prepareSupervised(ctx context.Context, name string, p *supervisedModule) (bool, error) {
-	src := p.source
+func (h *Host) prepareProvider(ctx context.Context, src BundledModule, coreSocket string, provider bundled.Provider) (bool, error) {
+	name := provider.Name
+	p := &supervisedModule{source: src, coreSocket: coreSocket, provider: provider}
 	m := src.Manifest
-	exec := BundledModulePrefix + name
-	if name == "telegram" {
-		// Telegram retains its installed filename from protocol 1.
-		exec = "tariboy-plugin-telegram"
+	exec := provider.Exec
+	if exec == "" {
+		exec = BundledModulePrefix + name
 	}
 	if m.Name != name || !m.IsModule() || m.Exec != exec || h.supervised[name] != nil {
 		return false, fmt.Errorf("invalid %s declaration", supervisedLabel(name))
@@ -137,12 +104,8 @@ func (h *Host) declareSupervised(m Manifest) error {
 func (p *supervisedModule) manifest() Manifest {
 	m := p.source.Manifest
 	m.OperatorDeadlines = nil
-	if p.tasks != nil {
-		m.OperatorDeadlines = TasksOperatorDeadlines()
-	} else if m.Name == "stores" {
-		m.OperatorDeadlines = StoresOperatorDeadlines()
-	} else if m.Name == "compose" {
-		m.OperatorDeadlines = ComposeOperatorDeadlines()
+	if p.provider.Deadlines != nil {
+		m.OperatorDeadlines = p.provider.Deadlines()
 	}
 	return m
 }
@@ -326,11 +289,11 @@ func (h *Host) supervisedActivation(rp *runningPlugin, m Manifest, dir string) f
 		h.moduleMu.Lock()
 		p.calls = calls
 		h.moduleMu.Unlock()
-		if p.tasks != nil {
+		if p.provider.Probe != nil {
 			done = make(chan struct{})
 			go func() {
 				defer close(done)
-				h.pollTasks(ctx, rp)
+				h.pollStartup(ctx, m.Name, rp, calls.life)
 			}()
 		}
 		return nil
@@ -375,7 +338,7 @@ func (h *Host) AgentSocket(name string) (string, context.Context, func(), bool) 
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	c := h.currentCallsLocked(name)
-	if c == nil || (name == "stores" && c.ctx.Err() != nil) {
+	if c == nil || (h.supervised[name].provider.StopAdmissionOnCancel && c.ctx.Err() != nil) {
 		return "", nil, nil, false
 	}
 	c.active++
@@ -417,4 +380,53 @@ func (h *Host) drainCalls(name string, c *moduleCalls) {
 		h.supervised[name].calls = nil
 	}
 	h.moduleMu.Unlock()
+}
+
+func (h *Host) pollStartup(ctx context.Context, name string, rp *runningPlugin, life <-chan struct{}) {
+	probe := h.supervised[name].provider.Probe
+	for life != nil && ctx.Err() == nil && h.servingLifetime(name) == life {
+		poll, cancel := context.WithTimeout(ctx, time.Second)
+		attempted, ready, err := probe(poll)
+		valid := err == nil && poll.Err() == nil
+		cancel()
+		if h.servingLifetime(name) != life {
+			return
+		}
+		if valid && attempted {
+			if !h.confirmAttempt(ctx, name, rp, life) {
+				return
+			}
+			if ready {
+				if h.cfg.AddressMail != nil && len(rp.manifest.Mail.AddressSchemes) > 0 {
+					h.runAddressDelivery(ctx, rp.manifest.Name, life)
+				}
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-life:
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// Recheck the token as well as the announcement. Automatic restarts keep
+// the same runningPlugin but have distinct token lifetimes.
+func (h *Host) confirmAttempt(ctx context.Context, name string, rp *runningPlugin, life <-chan struct{}) bool {
+	h.moduleMu.Lock()
+	defer h.moduleMu.Unlock()
+	if !h.currentLifeLocked(name, ctx, rp, life) {
+		return false
+	}
+	if attempted := h.supervised[name].provider.Attempted; attempted != nil {
+		select {
+		case <-attempted:
+		default:
+			close(attempted)
+		}
+	}
+	return true
 }

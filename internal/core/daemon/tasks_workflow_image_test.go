@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
@@ -241,7 +242,7 @@ func TestWorkflowArchiveGatewayGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
+	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := commands.BuildRegistry()
 	server := api.NewServer(reg, &dispatch.Ctx{Log: slog.Default()})
 	gw := gateway.New(reg, gateway.NewSocketBackend(func(name string) (string, bool) { return sock, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, server.RouteTaken)

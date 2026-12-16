@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/safefs"
@@ -42,7 +43,7 @@ func scrubProviderKeys(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		key, _, _ := strings.Cut(kv, "=")
-		if key == "TARIBOY_STORES_PLUGINS_DIR" || slices.Contains(modproto.DaemonAccessEnv, key) || slices.Contains(providerKeyEnv, key) {
+		if bundled.PrivateEnv(key) || slices.Contains(modproto.DaemonAccessEnv, key) || slices.Contains(providerKeyEnv, key) {
 			continue
 		}
 		out = append(out, kv)
@@ -696,16 +697,8 @@ func (h *Host) launch(rec Record) error {
 		Env:    append(env, "TARIBOY_DAEMON_SOCKET="+coreSocket),
 	}
 
-	if p := h.supervised[name]; p != nil && p.pluginsDir != "" {
-		spec.Env = append(spec.Env, "TARIBOY_STORES_PLUGINS_DIR="+p.pluginsDir)
-	}
-	if h.supervisedTasks(name) {
-		task := h.supervised[name].tasks
-		spec.Env = append(spec.Env,
-			"TARIBOY_TASKS_CUSTOMER_LOGIN="+task.CustomerLogin,
-			"TARIBOY_TASKS_INSTALLATION_ID="+rec.installationID,
-			"TARIBOY_TASKS_BASE_DIR="+task.BaseDir,
-			"TARIBOY_TASKS_WORKFLOWS_DIR="+task.WorkflowsDir)
+	if p := h.supervised[name]; p != nil && p.provider.Environment != nil {
+		spec.Env = append(spec.Env, p.provider.Environment(rec.installationID)...)
 	}
 
 	sup := NewSupervisor(h.supervisorConfig(rp, manifest, identity, spec, packageDir, logtw))
@@ -918,7 +911,7 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 			h.unlinkAgentBins(m.Name, without(prev.links, rp.links))
 		}
 		h.serving[m.Name] = rp
-		if h.supervisedTasks(m.Name) {
+		if p := h.supervised[m.Name]; p != nil && p.provider.Probe != nil {
 			return nil // Only a verified ready life may start address delivery.
 		}
 		// The letters to the module's addresses go to it while the run lasts;
@@ -1135,10 +1128,7 @@ func (h *Host) drainGrace() time.Duration {
 // Supervised siblings drain accepted tools before module.stop.
 func (h *Host) drainGraceFor(name string) time.Duration {
 	if p := h.supervised[name]; p != nil {
-		if p.tasks != nil {
-			return h.drainGrace() + p.tasks.ToolTimeout
-		}
-		return h.drainGrace() + 30*time.Second // gateway.DefaultAgentTimeout
+		return h.drainGrace() + p.provider.ToolTimeout
 	}
 	return h.drainGrace()
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/version"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -31,7 +32,7 @@ func TestSupervisedStoresOperatorDeadlines(t *testing.T) {
 	for _, rt := range m.API.RawRoutes {
 		want[rt.Method+" "+rt.Path] = modproto.DeadlineCaller
 	}
-	p := supervisedModule{source: BundledModule{Manifest: m}}
+	p := supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Stores("")}
 	for range 2 {
 		got := p.manifest().OperatorDeadlines
 		if !maps.Equal(got, want) {
@@ -143,15 +144,20 @@ func TestSupervisedStoresSibling(t *testing.T) {
 			bad.Manifest.Description = "different"
 		}
 		h := moduleHost(t, nil)
-		if enabled, err := h.PrepareStores(t.Context(), bad, ""); err != nil || enabled {
+		if enabled, err := h.prepareProvider(t.Context(), bad, "", bundled.Stores("")); err != nil || enabled {
 			t.Fatalf("%s mismatch: enabled = %v, %v", field, enabled, err)
 		}
 	}
-	h := moduleHost(t, func(c *HostConfig) { c.Runner = storesRunner{t, c.PluginsDir} })
-	if enabled, err := h.PrepareStores(t.Context(), src, filepath.Join(dir, "core.sock")); err != nil || !enabled {
+	var provider bundled.Provider
+	h := moduleHost(t, func(c *HostConfig) {
+		r := storesRunner{t, c.PluginsDir}
+		c.Runner = r
+		provider = bundled.Stores(r.dir)
+	})
+	if enabled, err := h.prepareProvider(t.Context(), src, filepath.Join(dir, "core.sock"), provider); err != nil || !enabled {
 		t.Fatalf("Stores enabled = %v, %v", enabled, err)
 	}
-	if _, err := h.PrepareStores(t.Context(), src, ""); err == nil {
+	if _, err := h.prepareProvider(t.Context(), src, "", provider); err == nil {
 		t.Fatal("duplicate Stores preparation accepted")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
@@ -166,7 +172,7 @@ func checkInstalledStores(t *testing.T, h *Host, m Manifest) {
 	if err != nil || !sameManifest(m, installed) || installed.OperatorDeadlines != nil {
 		t.Fatalf("unexpected installed Stores declaration: %v", err)
 	}
-	if !maps.Equal(h.serving[m.Name].manifest.OperatorDeadlines, StoresOperatorDeadlines()) {
+	if !maps.Equal(h.serving[m.Name].manifest.OperatorDeadlines, bundled.StoresOperatorDeadlines()) {
 		t.Fatal("missing Stores deadlines")
 	}
 	if err := h.StartAll(t.Context()); err != nil {

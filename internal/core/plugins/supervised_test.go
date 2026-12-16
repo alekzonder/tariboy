@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -41,7 +42,7 @@ func supervisedFixtures(t *testing.T) (TasksLaunch, BundledModule) {
 	t.Helper()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "private.sock")
-	launch := TasksLaunch{CoreSocket: core, CustomerLogin: "alice", Attempted: make(chan struct{})}
+	launch := TasksLaunch{CoreSocket: core, TaskConfig: bundled.TaskConfig{CustomerLogin: "alice", Attempted: make(chan struct{})}}
 	launch.Source = supervisedFixture(t, core, Manifest{Name: "tasks", Version: "1.0.0", ProtocolVersion: 2, Exec: "tariboy-module-tasks",
 		Permissions: []string{modproto.PermAgentsReferences}}, `[ "$TARIBOY_TASKS_CUSTOMER_LOGIN" = alice ]`)
 	launch.CallService = func(_ context.Context, module, service string, _, out any) error {
@@ -57,10 +58,10 @@ func supervisedFixtures(t *testing.T) (TasksLaunch, BundledModule) {
 
 func prepareSiblings(t *testing.T, h *Host, launch TasksLaunch, src BundledModule) {
 	t.Helper()
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatalf("Tasks enabled = %v, %v", enabled, err)
 	}
-	if err := h.PrepareAssessments(t.Context(), src, launch.CoreSocket); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, launch.CoreSocket, bundled.Assessments()); err != nil {
 		t.Fatal(err)
 	}
 	if h.serving["tasks"] == nil || h.serving["assessments"] == nil || len(h.running) != 0 || h.cfg.Tokens.Count() != 0 {
@@ -175,7 +176,7 @@ func TestPrepareAssessmentsMissingSibling(t *testing.T) {
 		}
 	}
 	move(path, path+".old")
-	if err := h.PrepareAssessments(t.Context(), src, launch.CoreSocket); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, launch.CoreSocket, bundled.Assessments()); err != nil {
 		t.Fatal(err)
 	}
 	if h.serving["assessments"] != nil || h.Restart("assessments") != ErrNotFound {
@@ -319,5 +320,28 @@ func TestSupervisedPreparationRejectsStaleRecord(t *testing.T) {
 	}
 	if _, err := os.Stat(h.disabledMarker(rec.Name)); err != nil {
 		t.Fatal("lost disabled marker", err)
+	}
+}
+
+func TestProviderRejectsSubstitution(t *testing.T) {
+	t.Parallel()
+	h := moduleHost(t, nil)
+	provider := bundled.Tasks(bundled.TaskConfig{})
+	provider.Declaration = bundled.Assessments().Declaration
+	if _, err := h.PrepareProvider(t.Context(), "", "", "1.0.0", provider); err == nil || len(h.supervised) != 0 {
+		t.Fatal("accepted a different module with Tasks launch settings")
+	}
+}
+
+func TestProviderEnvironmentIsPrivate(t *testing.T) {
+	t.Parallel()
+	env := []string{"PATH=/usr/bin"}
+	for _, provider := range bundled.Providers("1.0.0", "/modules", bundled.TaskConfig{}) {
+		if provider.Environment != nil {
+			env = append(env, provider.Environment("installation")...)
+		}
+	}
+	if got := scrubProviderKeys(env); !slices.Equal(got, env[:1]) {
+		t.Fatalf("inherited private launch settings: %q", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/loop"
@@ -182,32 +183,26 @@ func Run(ctx context.Context, o Options) error {
 	}
 	// Select the supervised providers before owner cleanup and agent reattachment.
 	coreSocket := private.listener.Addr().String()
-	tk.launch.CoreSocket = coreSocket
-	tk.launch.CallService = pl.modules.gateway.CallService
-	tk.launch.Attempted = make(chan struct{})
-	tk.launch.ToolTimeout = pl.modules.gateway.AgentTimeout
-	enabled, err := pl.host.PrepareTasks(ctx, *tk.launch)
+	registrations := make(chan struct{})
+	tk.config.Attempted = registrations
+	tk.config.CallService = pl.modules.gateway.CallService
+	dir, err := filepath.Abs(proc.paths.PluginsDir())
 	if err != nil {
-		return fmt.Errorf("prepare Tasks provider: %w", err)
-	}
-	if err := prepareAssessments(ctx, proc, pl.host, coreSocket); err != nil {
-		return fmt.Errorf("prepare Assessments provider: %w", err)
-	}
-	if err := prepareStores(ctx, proc, pl.host, coreSocket, mg.setup); err != nil {
-		return fmt.Errorf("prepare Stores provider: %w", err)
-	}
-	if err := prepareCompose(ctx, proc, pl.host, coreSocket); err != nil {
-		return fmt.Errorf("prepare Compose provider: %w", err)
-	}
-	if err := prepareServices(ctx, proc, pl.host, coreSocket); err != nil {
 		return err
 	}
-	if err := pl.host.PrepareTelegram(ctx, proc.sibling(plugins.TelegramManifest(version.Version)), coreSocket); err != nil {
-		return fmt.Errorf("prepare Telegram provider: %w", err)
-	}
-	registrations := tk.launch.Attempted
-	if !enabled {
-		close(tk.launch.Attempted)
+	for _, provider := range bundled.Providers(version.Version, dir, tk.config) {
+		provider.ToolTimeout = pl.modules.gateway.AgentTimeout
+		enabled, err := pl.host.PrepareProvider(ctx, proc.exeDir, coreSocket, version.Version, provider)
+		if err != nil {
+			return fmt.Errorf("prepare %s provider: %w", provider.Name, err)
+		}
+		if !enabled && provider.Attempted != nil {
+			close(provider.Attempted)
+		}
+		if enabled && provider.Name == "stores" {
+			// Only the background worker waits. Ready does not depend on Stores.
+			mg.setup.CatalogStartupWait = 10 * time.Second
+		}
 	}
 	// Keep only the program links of the modules that will start.
 	retained := pl.bins.sweep(pl.host.AgentPrograms())

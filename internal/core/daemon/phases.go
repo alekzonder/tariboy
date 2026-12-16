@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
@@ -302,7 +302,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 }
 
 type taskParts struct {
-	launch *plugins.TasksLaunch
+	config bundled.TaskConfig
 	images *image.Store
 }
 
@@ -314,8 +314,7 @@ func absoluteTaskRoot(dir string) (string, error) {
 	return filepath.Abs(dir)
 }
 
-// buildTasks initializes the core image store and prepares the host's
-// expected Tasks declaration. Discovery is deferred until provider selection.
+// buildTasks initializes the core image store independently of module selection.
 func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
 	log, p := proc.log, proc.paths
 	base, err := absoluteTaskRoot(p.Base)
@@ -336,80 +335,9 @@ func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
 	if err := image.EnsureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
-	m, err := plugins.TasksManifest(version.Version)
-	if err != nil {
-		return nil, err
-	}
-	return &taskParts{images: imgStore, launch: &plugins.TasksLaunch{
-		Source:        proc.sibling(m),
+	return &taskParts{images: imgStore, config: bundled.TaskConfig{
 		CustomerLogin: c.customerLogin, BaseDir: base, WorkflowsDir: workflows,
 	}}, nil
-}
-
-func (proc *process) sibling(m plugins.Manifest) plugins.BundledModule {
-	var executable string
-	if proc.exeDir != "" {
-		executable = filepath.Join(proc.exeDir, m.Exec)
-	}
-	return plugins.BundledModule{Executable: executable, Manifest: m}
-}
-
-func prepareAssessments(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
-	m, err := plugins.AssessmentsManifest(version.Version)
-	if err != nil {
-		return err
-	}
-	return host.PrepareAssessments(ctx, proc.sibling(m), coreSocket)
-}
-
-func prepareStores(ctx context.Context, proc *process, host *plugins.Host, coreSocket string, setup *onboarding.Host) error {
-	m, err := plugins.StoresManifest(version.Version)
-	if err != nil {
-		return err
-	}
-	expected, err := host.PrepareStores(ctx, proc.sibling(m), coreSocket)
-	if err != nil {
-		return err
-	}
-	if expected {
-		// Only the background worker waits. Ready does not depend on Stores.
-		setup.CatalogStartupWait = 10 * time.Second
-	}
-	return nil
-}
-
-func prepareCompose(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
-	m, err := plugins.ComposeManifest(version.Version)
-	if err != nil {
-		return err
-	}
-	return host.PrepareCompose(ctx, proc.sibling(m), coreSocket)
-}
-
-//go:embed scheduler-manifest.json
-var schedulerManifest []byte
-
-//go:embed groups-manifest.json
-var groupsManifest []byte
-
-func prepareServices(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
-	for _, data := range [][]byte{schedulerManifest, groupsManifest} {
-		m, err := plugins.ParseManifest(data)
-		if err != nil {
-			return err
-		}
-		m.Version = version.Version
-		m.Requires.Core = ">=" + version.Version
-		if m.Name == "scheduler" {
-			err = host.PrepareScheduler(ctx, proc.sibling(m), coreSocket)
-		} else {
-			err = host.PrepareGroups(ctx, proc.sibling(m), coreSocket)
-		}
-		if err != nil {
-			return fmt.Errorf("prepare %s provider: %w", m.Name, err)
-		}
-	}
-	return nil
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.

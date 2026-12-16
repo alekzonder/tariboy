@@ -43,7 +43,7 @@ func TestTasksRemovalDrain(t *testing.T) {
 	defer exit()
 	defer resume()
 	launch := testTasksLaunch(t)
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	if err := h.StartAll(t.Context()); err != nil {
@@ -140,7 +140,7 @@ func TestTasksRemovalSurvivor(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
 	launch := testTasksLaunch(t)
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	if _, err := h.Disable("tasks"); err != nil {
@@ -164,7 +164,7 @@ func TestTasksRemovalSurvivor(t *testing.T) {
 	cfg.ModulesOff = true
 	off := NewHost(cfg)
 	defer off.StopAll()
-	if _, err := off.PrepareTasks(t.Context(), launch); err != nil {
+	if _, err := launch.prepare(t, off); err != nil {
 		t.Fatal(err)
 	}
 	if err := off.Remove("tasks"); err == nil {
@@ -198,7 +198,7 @@ func TestTasksRemovalReinstall(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
 	launch := testTasksLaunch(t)
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	if err := h.Remove("tasks"); err != nil {
@@ -237,7 +237,7 @@ func TestTasksRemovalEvidence(t *testing.T) {
 		if _, err := h.cfg.Store.db.Exec(sql); err != nil {
 			t.Fatal(err)
 		}
-		if enabled, err := h.PrepareTasks(t.Context(), testTasksLaunch(t)); err != nil || enabled {
+		if enabled, err := testTasksLaunch(t).prepare(t, h); err != nil || enabled {
 			t.Fatalf("installed over %s: %v", sql, err)
 		}
 		if _, err := h.Enable("tasks"); err == nil {
@@ -255,7 +255,7 @@ func TestTasksRemovalWrongOwner(t *testing.T) {
 		{"UPDATE plugin_active_versions SET version='other'", "inactive Tasks record"},
 	} {
 		h := moduleHost(t, nil)
-		if enabled, err := h.PrepareTasks(t.Context(), testTasksLaunch(t)); err != nil || !enabled {
+		if enabled, err := testTasksLaunch(t).prepare(t, h); err != nil || !enabled {
 			t.Fatal(err)
 		}
 		if _, err := h.cfg.Store.db.Exec(tc.query); err != nil {
@@ -273,7 +273,7 @@ func TestTasksRemovalWrongOwner(t *testing.T) {
 func TestTasksRemovalMarkerRepair(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
-	if enabled, err := h.PrepareTasks(t.Context(), testTasksLaunch(t)); err != nil || !enabled {
+	if enabled, err := testTasksLaunch(t).prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	if _, err := h.Disable("tasks"); err != nil {

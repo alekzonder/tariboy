@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -35,7 +36,7 @@ func storeSourceHost(t *testing.T) (*Host, *runningPlugin, func(bool) error) {
 		cancel()
 		delete(h.running, "stores")
 	})
-	h.supervised["stores"] = &supervisedModule{}
+	h.supervised["stores"] = &supervisedModule{provider: bundled.Stores("")}
 	m := Manifest{Name: "stores", ProtocolVersion: modproto.ProtocolV2}
 	return h, rp, h.supervisedActivation(rp, m, "")
 }

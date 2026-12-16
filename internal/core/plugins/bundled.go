@@ -15,7 +15,43 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/alekzonder/tariboy/internal/bundled"
 )
+
+func providerManifest(provider bundled.Provider, version string) (Manifest, error) {
+	m, err := ParseManifest([]byte(provider.Declaration))
+	m.Version = version
+	if provider.RequireCurrentCore {
+		m.Requires.Core = ">=" + version
+	}
+	m.pinnedAssessments = err == nil && provider.Name == "assessments"
+	return m, err
+}
+
+func AssessmentsManifest(version string) (Manifest, error) {
+	return providerManifest(bundled.Assessments(), version)
+}
+
+func TasksManifest(version string) (Manifest, error) {
+	return providerManifest(bundled.Tasks(bundled.TaskConfig{}), version)
+}
+
+func ComposeManifest(version string) (Manifest, error) {
+	return providerManifest(bundled.Compose(), version)
+}
+
+func StoresManifest(version string) (Manifest, error) {
+	return providerManifest(bundled.Stores(""), version)
+}
+
+func TelegramManifest(version string) Manifest {
+	m, err := providerManifest(bundled.Telegram(version), version)
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
 
 // BundledModulePrefix is the file name prefix of a module executable shipped
 // beside the daemon; DiscoverBundled lists those files.

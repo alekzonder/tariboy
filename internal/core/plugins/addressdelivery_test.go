@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -452,7 +453,7 @@ func TestStartupDeliveryRetiredLife(t *testing.T) {
 			launch.CallService = func(_ context.Context, _, _ string, _, out any) error {
 				return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 			}
-			h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
+			h.supervised["tasks"] = &supervisedModule{source: launch.Source, provider: bundled.Tasks(launch.TaskConfig)}
 			token, err := h.cfg.Tokens.Mint(Identity{Name: m.Name, Protocol: modproto.ProtocolV2})
 			if err != nil {
 				t.Fatal(err)

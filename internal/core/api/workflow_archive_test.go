@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
@@ -71,7 +72,7 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
+	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	core := commands.BuildRegistry()
 	handler := m.Handler()
 	gw := gateway.New(core, gateway.NewHandlerBackend(func(name string) (http.Handler, bool) { return handler, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, nil)
