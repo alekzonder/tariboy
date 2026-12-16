@@ -152,9 +152,9 @@ existing schedules for Scheduler on first start.
 downloads and verifies that release from GitHub, installs it with the same
 fixed installer, restarts the daemon, and deletes old releases, keeping the
 five newest and the active one. Desktop then checks the reported version, as
-below. When the command fails after the managed links already moved to the new
-release, Desktop reactivates and restarts the previous release; a failure
-before the switch leaves the host unchanged.
+below. A failure before the switch leaves the host unchanged. After the switch,
+Desktop can automatically reactivate and restart the previous release only
+if it passes the full installation checks, including Scheduler.
 
 The first install, every macOS host, and a host whose CLI predates
 `--cleanup` use the Desktop installer path below. After one such update, the
@@ -203,9 +203,14 @@ symlinks, empty files, missing programs or checksums, and non-executable
 installed programs. Removing a program and its digest together also
 fails. It checks a staged version again on activation.
 
-Desktop verifies the daemon version after restart. Only explicit rollback
-to a different release can restore a layout that predates a program. It
-requires the expected active version to match under the lock. For example,
+Desktop verifies the daemon version after restart. If activation fails before
+Desktop requests a restart, it can still restore the previous program layout.
+Once a restart may have begun, even a failed status check can follow a
+successful data migration. Desktop then requires the full payload for automatic
+recovery and skips the restart if it cannot verify and activate that release.
+
+Explicit rollback to a different release can restore a layout that predates
+a program. It requires the expected active version to match under the lock. For example,
 returning to a release without the Tasks client removes both `tariboy-tasks`
 and `ttasks` links. Rollback restores the program layout only. Never use an
 older release against migrated data. To return to a release without Scheduler,

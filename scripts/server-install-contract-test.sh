@@ -245,6 +245,11 @@ printf 'old\n' >"$old_release/VERSION"
 for module in scheduler compose stores assessments; do
   rm "$old_release/tariboy-module-$module"
   (cd "$old_release" && sha256sum tariboy* tbox >SHA256SUMS)
+  if HOME="$home" sh "$installer" old ".stage-before-$module" activate "$version"; then
+    echo "automatic recovery accepted a release without $module" >&2
+    exit 1
+  fi
+  test "$(readlink "$home/.local/bin/tariboyd")" = "$root/$version/tariboyd"
   HOME="$home" sh "$installer" old ".stage-before-$module" rollback "$version"
   assert_old_links
   HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
