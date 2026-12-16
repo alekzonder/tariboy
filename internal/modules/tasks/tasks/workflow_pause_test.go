@@ -93,9 +93,9 @@ func TestPauseStopsTheVisitAndAsksTheCustomer(t *testing.T) {
 	}
 	for _, want := range []string{
 		"@" + task.Customer, "paused", "review",
-		"ttasks workflow resume " + task.Key + " --decision continue",
-		"ttasks workflow resume " + task.Key + " --decision release",
-		"ttasks cancel " + task.Key,
+		"tariboy tasks workflow resume " + task.Key + " --decision continue",
+		"tariboy tasks workflow resume " + task.Key + " --decision release",
+		"tariboy tasks cancel " + task.Key,
 		"> ci kept failing",
 		"A plain reply does not resume the task.",
 	} {

@@ -445,7 +445,7 @@ func blockForBudgetTx(ctx context.Context, tx *sql.Tx, task *Task, block BudgetB
 		return err
 	}
 	body := fmt.Sprintf("@%s The AI proxy refuses requests of this task: %s.\n\n"+
-		"The task is blocked. Raise or remove the limit with `ttasks update %s --budget-usd AMOUNT`; "+
+		"The task is blocked. Raise or remove the limit with `tariboy tasks update %s --budget-usd AMOUNT`; "+
 		"the block is lifted when the limit is above the spending.", task.Customer, task.ManualBlockReason, block.Key)
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO task_comments(task_id, author, body, created_at, updated_at)

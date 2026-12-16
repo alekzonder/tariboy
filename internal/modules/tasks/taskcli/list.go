@@ -69,7 +69,7 @@ func cutTitle(title string) string {
 
 // nextListCommand repeats the command with --after replaced by the cursor.
 func nextListCommand(parsed request, cursor string) string {
-	words := []string{"ttasks", parsed.action}
+	words := []string{parsed.prog, parsed.action}
 	for i := 0; i < len(parsed.args); i++ {
 		arg := parsed.args[i]
 		if arg == "--after" {

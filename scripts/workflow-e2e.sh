@@ -193,7 +193,7 @@ sa image build --name wf-e2e-agent --tag latest --path "$SANDBOX/image" >/dev/nu
 # builder runs its loop so dispatch may pick it; its own E2E_TOKEN must lose
 # to the queue secret of the same name.
 sa agent run wf-e2e-agent:latest --name builder --harness stub --interactive false --capabilities tasks \
-  --cwd "$SANDBOX/builder-work" --env 'STUB_SLEEP=600,STUB_CALL_DONE=0,AGENT_MARK=from-builder' >/dev/null \
+  --cwd "$SANDBOX/builder-work" --env "STUB_SLEEP=600,STUB_CALL_DONE=0,AGENT_MARK=from-builder,E2E_AGENT_BIN=$RUNTIME/agent-programs/builder" >/dev/null \
   || fail "create builder"
 sa secret set builder E2E_TOKEN --value "$AGENT_TOKEN" >/dev/null || fail "set the agent secret"
 sa secret set builder E2E_AGENT_SECRET --value "$AGENT_SECRET" >/dev/null || fail "set the agent-only secret"
@@ -480,7 +480,7 @@ holder_is "$KEY_P" builder || fail "the pause changed the assignee"
 [ "$(task_field "$KEY_P" task.workflow_attention.kind)" = paused ] || fail "workflow_attention of a paused task: $(task_field "$KEY_P" task.workflow_attention)"
 [ "$(event_count "$KEY_P" workflow.paused)" = 1 ] || fail "want one workflow.paused event"
 SHOW="$(op show "$KEY_P" --json)"
-for want in "ttasks workflow resume $KEY_P --decision continue" "ttasks workflow resume $KEY_P --decision release" "ttasks cancel $KEY_P" 'rejected_requests' 'gate says no: set gate to pass'; do
+for want in "tariboy tasks workflow resume $KEY_P --decision continue" "tariboy tasks workflow resume $KEY_P --decision release" "tariboy tasks cancel $KEY_P" 'rejected_requests' 'gate says no: set gate to pass'; do
   contains "$SHOW" "$want" || fail "the pause comment lacks '$want': $SHOW"
 done
 [ "$(open_waits "$KEY_P")" = 1 ] || fail "want one open customer wait, got $(open_waits "$KEY_P"): $SHOW"
@@ -547,7 +547,7 @@ step "release with a second pool member replaces the holder"
 # The released task would go to the new member as soon as it joins the pool.
 op cancel "$KEY_P" >/dev/null || fail "cancel of $KEY_P failed"
 sa agent run wf-e2e-agent:latest --name second --harness stub --interactive false --capabilities tasks \
-  --cwd "$SANDBOX/builder-work" --env 'STUB_SLEEP=600,STUB_CALL_DONE=0' >/dev/null || fail "create second"
+  --cwd "$SANDBOX/builder-work" --env "STUB_SLEEP=600,STUB_CALL_DONE=0,E2E_AGENT_BIN=$RUNTIME/agent-programs/second" >/dev/null || fail "create second"
 sa agent start second >/dev/null || fail "start second"
 wait_for 20 "the second tools socket" test -S "$RUNTIME/second.sock"
 POOL_REV="$(op queue pool get E2E builders --json | field revision)"
@@ -573,7 +573,7 @@ wait_for 30 "the pause by script_failures" is_paused "$KEY_W" script_failures
 [ "$(task_field "$KEY_W" task.category)" = wait_customer ] && [ "$(view "$KEY_W" | field waiting_on)" = pause ] || fail "the watch pause: $(view "$KEY_W")"
 SHOW="$(op show "$KEY_W" --json)"
 contains "$SHOW" 'the script failed with exit 7' || fail "the pause comment has no failure message: $(printf %s "$SHOW" | field comments.0.body)"
-contains "$SHOW" "ttasks workflow resume $KEY_W --decision continue" || fail "the watch pause comment lacks the decision commands: $SHOW"
+contains "$SHOW" "tariboy tasks workflow resume $KEY_W --decision continue" || fail "the watch pause comment lacks the decision commands: $SHOW"
 WATCH_RUNS="$(run_count "$KEY_W")"
 [ "$(visit_counters "$(open_visit "$KEY_W")" | cut -d'|' -f2)" = 2 ] || fail "want two counted failures: $(visit_counters "$(open_visit "$KEY_W")")"
 sleep 2  # absence check: a paused watch must not run

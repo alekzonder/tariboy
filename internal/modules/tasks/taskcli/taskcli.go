@@ -94,6 +94,7 @@ func (r Runner) run(ctx context.Context, argv []string, m mode, stdout, stderr i
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	parsed.prog = m.prog
 	if toolsSocket := m.toolsSocket; toolsSocket != "" {
 		if parsed.spec.OperatorOnly {
 			fmt.Fprintf(stderr, "tasks: unknown command %q\n", strings.ReplaceAll(parsed.action, "_", " "))
@@ -128,24 +129,24 @@ func runAgent(ctx context.Context, parsed request, caller Caller, jsonOut bool, 
 	}
 	raw, err := caller.Call("POST", "/tools/tasks/"+parsed.action, parsed.payload)
 	if err != nil {
-		return agentFailure(err, key, stderr)
+		return agentFailure(err, parsed, stderr)
 	}
 	if parsed.action == "advance" && !parsed.noWait {
 		return waitForAdvance(ctx, parsed, raw, func(id int64) (json.RawMessage, error) {
 			return caller.Call("POST", "/tools/tasks/request_get", map[string]any{"key": key, "id": id})
-		}, func(err error) int { return agentFailure(err, key, stderr) }, jsonOut, stdout, stderr)
+		}, func(err error) int { return agentFailure(err, parsed, stderr) }, jsonOut, stdout, stderr)
 	}
 	return printResult(parsed, raw, jsonOut, stdout, stderr)
 }
 
 // agentFailure reports a failed agent socket call: a refusal by the daemon
 // exits 1, an unreachable socket 2.
-func agentFailure(err error, key string, stderr io.Writer) int {
+func agentFailure(err error, parsed request, stderr io.Writer) int {
 	var apiErr apiError
 	if errors.As(err, &apiErr) {
 		code, message, details := apiErr.APIErrorDetails()
 		fmt.Fprintf(stderr, "error (%s): %s\n", code, message)
-		printWorkflowManagedHint(code, details, key, stderr)
+		parsed.printWorkflowManagedHint(code, details, stderr)
 		return 1
 	}
 	fmt.Fprintln(stderr, "tools: agent socket is not reachable")
@@ -164,7 +165,7 @@ func printResult(parsed request, raw json.RawMessage, jsonOut bool, stdout, stde
 		}
 	case "workflow_get":
 		key, _ := parsed.payload["key"].(string)
-		if printWorkflow(raw, key, stdout) {
+		if printWorkflow(raw, parsed.prog, key, stdout) {
 			return 0
 		}
 	case "workflow_runs":
@@ -176,7 +177,7 @@ func printResult(parsed request, raw json.RawMessage, jsonOut bool, stdout, stde
 			return 0
 		}
 	case "show":
-		printShowHeader(raw, stdout)
+		printShowHeader(raw, parsed.prog, stdout)
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {

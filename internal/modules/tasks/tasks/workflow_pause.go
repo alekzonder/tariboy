@@ -45,7 +45,7 @@ func pauseReasonText(reason string) string {
 	case PauseHolderUnavailable:
 		return "the holder cannot work on the task (disabled, halted, out of the pool, or deleted) and the grace period ran out"
 	case PauseBudgetExhausted:
-		return "the AI spending of the task reached a task budget, and the AI proxy refuses its requests; raise or remove the limit with `ttasks update KEY --budget-usd AMOUNT` before you resume"
+		return "the AI spending of the task reached a task budget, and the AI proxy refuses its requests; raise or remove the limit with `tariboy tasks update KEY --budget-usd AMOUNT` before you resume"
 	default:
 		return reason
 	}
@@ -117,9 +117,9 @@ func pauseComment(task Task, reason, detail, asker string, pool bool) string {
 		resume = "Continue with the same holder; counters are reset"
 	}
 	fmt.Fprintf(&b, "\nDecide with one of:\n\n"+
-		"- %[2]s: `ttasks workflow resume %[1]s --decision continue`\n"+
-		"- Release the holder and dispatch the task again (pool statuses only): `ttasks workflow resume %[1]s --decision release`\n"+
-		"- Cancel the task: `ttasks cancel %[1]s`\n\n"+
+		"- %[2]s: `tariboy tasks workflow resume %[1]s --decision continue`\n"+
+		"- Release the holder and dispatch the task again (pool statuses only): `tariboy tasks workflow resume %[1]s --decision release`\n"+
+		"- Cancel the task: `tariboy tasks cancel %[1]s`\n\n"+
 		"A plain reply does not resume the task.", task.Key, resume)
 	return b.String()
 }

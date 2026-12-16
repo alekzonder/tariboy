@@ -65,7 +65,7 @@ func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, po
 				fmt.Fprintln(stdout, string(raw))
 			}
 			fmt.Fprintf(stderr, "tasks advance: interrupted; request %d of %s may still be pending\n", current.ID, key)
-			fmt.Fprintf(stderr, "hint: ttasks workflow get %s shows its state\n", key)
+			fmt.Fprintf(stderr, "hint: %s workflow get %s shows its state\n", parsed.prog, key)
 			return 1
 		}
 		polled, err := poll(current.ID)
@@ -87,7 +87,7 @@ func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, po
 			var unreadable unreadableReply
 			if errors.As(lastErr, &unreadable) {
 				fmt.Fprintf(stderr, "request %d of %s: the daemon's reply could not be read\n", unreadable.id, key)
-				fmt.Fprintf(stderr, "hint: ttasks workflow get %s shows its state\n", key)
+				fmt.Fprintf(stderr, "hint: %s workflow get %s shows its state\n", parsed.prog, key)
 				return 1
 			}
 			if lastErr != nil {
@@ -97,7 +97,7 @@ func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, po
 				fmt.Fprintln(stdout, string(raw))
 			}
 			fmt.Fprintf(stderr, "still pending: request %d of %s did not finish within %d seconds\n", current.ID, key, int(wait/time.Second))
-			fmt.Fprintf(stderr, "hint: ttasks workflow get %s shows its state\n", key)
+			fmt.Fprintf(stderr, "hint: %s workflow get %s shows its state\n", parsed.prog, key)
 			return 1
 		}
 	}
@@ -135,7 +135,7 @@ func printFinishedRequest(parsed request, request transitionRequest, raw json.Ra
 		if message != "" {
 			fmt.Fprintln(out, message)
 		}
-		command := "ttasks advance " + key + " --outcome " + request.Outcome
+		command := parsed.prog + " advance " + key + " --outcome " + request.Outcome
 		if from, _ := parsed.payload["from"].(string); from != "" {
 			command += " --from " + from
 		}
@@ -146,7 +146,7 @@ func printFinishedRequest(parsed request, request transitionRequest, raw json.Ra
 			fmt.Fprintln(out, message)
 		}
 		if match := runLogPath.FindStringSubmatch(request.ResultMessage); match != nil {
-			fmt.Fprintf(out, "hint: ttasks workflow log %s %s\n", key, match[1])
+			fmt.Fprintf(out, "hint: %s workflow log %s %s\n", parsed.prog, key, match[1])
 		}
 	case "cancelled":
 		fmt.Fprintf(out, "cancelled: request %d of %s was cancelled; an operator moved or cancelled the task\n", request.ID, key)

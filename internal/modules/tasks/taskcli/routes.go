@@ -50,12 +50,12 @@ func (r Runner) runOperator(ctx context.Context, parsed request, caller Caller, 
 	}
 	raw, err := caller.Call(route.Method, path, requestBody)
 	if err != nil {
-		return r.operatorErrorFor(err, key, stderr)
+		return r.operatorErrorFor(err, parsed, stderr)
 	}
 	if (parsed.action == "advance" || parsed.action == "workflow_retry") && !parsed.noWait {
 		return waitForAdvance(ctx, parsed, raw, func(id int64) (json.RawMessage, error) {
 			return caller.Call("GET", "/api/tasks/"+url.PathEscape(key)+"/workflow/requests/"+strconv.FormatInt(id, 10), map[string]string{})
-		}, func(err error) int { return r.operatorErrorFor(err, key, stderr) }, jsonOut, stdout, stderr)
+		}, func(err error) int { return r.operatorErrorFor(err, parsed, stderr) }, jsonOut, stdout, stderr)
 	}
 	return printResult(parsed, raw, jsonOut, stdout, stderr)
 }
@@ -87,7 +87,7 @@ func operatorBody(parsed request) map[string]any {
 func (r Runner) fillOperatorBody(parsed request, caller Caller, body map[string]any, stderr io.Writer) int {
 	key, _ := body["key"].(string)
 	if _, given := body["revision"]; !given && hasRevision(parsed.spec) {
-		revision, code := r.revisionFor(caller, key, stderr)
+		revision, code := r.revisionFor(caller, parsed, key, stderr)
 		if code != 0 {
 			return code
 		}
@@ -100,7 +100,7 @@ func (r Runner) fillOperatorBody(parsed request, caller Caller, body map[string]
 	// refuses it unless it failed.
 	raw, err := caller.Call("GET", "/api/tasks/"+url.PathEscape(key)+"/workflow", map[string]string{})
 	if err != nil {
-		return r.operatorErrorFor(err, key, stderr)
+		return r.operatorErrorFor(err, parsed, stderr)
 	}
 	var view workflowView
 	if json.Unmarshal(raw, &view) != nil || view.LastRequest == nil {
@@ -129,10 +129,10 @@ func query(body map[string]any) map[string]string {
 	return out
 }
 
-func (r Runner) revisionFor(caller Caller, key string, stderr io.Writer) (int64, int) {
+func (r Runner) revisionFor(caller Caller, parsed request, key string, stderr io.Writer) (int64, int) {
 	raw, err := caller.Call("GET", "/api/tasks/"+key, nil)
 	if err != nil {
-		return 0, r.operatorErrorFor(err, "", stderr)
+		return 0, r.operatorErrorFor(err, parsed, stderr)
 	}
 	var value struct {
 		Task struct {
@@ -159,7 +159,7 @@ func (r Runner) runReady(parsed request, caller Caller, jsonOut bool, stdout, st
 	for {
 		raw, err := caller.Call("GET", "/api/tasks", readyQuery)
 		if err != nil {
-			return r.operatorErrorFor(err, "", stderr)
+			return r.operatorErrorFor(err, parsed, stderr)
 		}
 		var page struct {
 			Tasks      []json.RawMessage `json:"tasks"`
@@ -201,7 +201,7 @@ func (r Runner) runReady(parsed request, caller Caller, jsonOut bool, stdout, st
 	return printResult(parsed, result, jsonOut, stdout, stderr)
 }
 
-func (r Runner) operatorErrorFor(err error, key string, stderr io.Writer) int {
+func (r Runner) operatorErrorFor(err error, parsed request, stderr io.Writer) int {
 	if r.IsDaemonDown(err) {
 		fmt.Fprintln(stderr, "tariboyd is not running (start it with: tariboyd)")
 		return 2
@@ -210,7 +210,7 @@ func (r Runner) operatorErrorFor(err error, key string, stderr io.Writer) int {
 	var apiErr apiError
 	if errors.As(err, &apiErr) {
 		code, _, details := apiErr.APIErrorDetails()
-		printWorkflowManagedHint(code, details, key, stderr)
+		parsed.printWorkflowManagedHint(code, details, stderr)
 	}
 	return 1
 }

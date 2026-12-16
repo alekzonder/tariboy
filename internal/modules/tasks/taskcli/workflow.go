@@ -178,10 +178,11 @@ func resolveQueueSecretValue(args []string, stderr io.Writer) ([]string, int) {
 
 // printWorkflowManagedHint explains a workflow_managed refusal: the workflow
 // status, the outcomes it offers, and the exact advance command.
-func printWorkflowManagedHint(code string, details map[string]any, key string, stderr io.Writer) {
+func (parsed request) printWorkflowManagedHint(code string, details map[string]any, stderr io.Writer) {
 	if code != "workflow_managed" {
 		return
 	}
+	key, _ := parsed.payload["key"].(string)
 	if key == "" {
 		key = "KEY"
 	}
@@ -200,7 +201,7 @@ func printWorkflowManagedHint(code string, details map[string]any, key string, s
 	} else {
 		fmt.Fprintln(stderr, "hint: this status offers no outcomes")
 	}
-	fmt.Fprintf(stderr, "hint: %s\n", advanceCommand(key, status))
+	fmt.Fprintf(stderr, "hint: %s\n", advanceCommand(parsed.prog, key, status))
 }
 
 // advanceCommand is the advance command line for key in status, with --from so
@@ -220,18 +221,18 @@ func describedChecks(outcome outcomeView) []string {
 	return out
 }
 
-func advanceCommand(key, status string) string {
+func advanceCommand(prog, key, status string) string {
 	if status == "" || strings.IndexFunc(status, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
 	}) >= 0 {
-		return "ttasks advance " + key + " --outcome <name>"
+		return prog + " advance " + key + " --outcome <name>"
 	}
-	return "ttasks advance " + key + " --from " + status + " --outcome <name>"
+	return prog + " advance " + key + " --from " + status + " --outcome <name>"
 }
 
 // printShowHeader prints the status, category, and waiting_on of the shown task
 // ahead of the generic dump, and points a workflow task at "workflow get".
-func printShowHeader(raw json.RawMessage, stdout io.Writer) {
+func printShowHeader(raw json.RawMessage, prog string, stdout io.Writer) {
 	var detail struct {
 		Task map[string]any `json:"task"`
 	}
@@ -247,13 +248,13 @@ func printShowHeader(raw json.RawMessage, stdout io.Writer) {
 	line("waiting_on")
 	if digest, _ := detail.Task["workflow_digest"].(string); digest != "" {
 		key, _ := detail.Task["key"].(string)
-		fmt.Fprintf(stdout, "workflow: see ttasks workflow get %s\n", key)
+		fmt.Fprintf(stdout, "workflow: see %s workflow get %s\n", prog, key)
 	}
 }
 
 // printWorkflow renders the WorkflowView of task key as text. It reports false
 // when raw is not one, so the caller falls back to the generic dump.
-func printWorkflow(raw json.RawMessage, key string, stdout io.Writer) bool {
+func printWorkflow(raw json.RawMessage, prog, key string, stdout io.Writer) bool {
 	var view workflowView
 	if json.Unmarshal(raw, &view) != nil || view.Name == "" {
 		return false
@@ -283,7 +284,7 @@ func printWorkflow(raw json.RawMessage, key string, stdout io.Writer) bool {
 		fmt.Fprintln(stdout, line)
 	}
 	if len(view.Outcomes) > 0 && key != "" {
-		field("next", advanceCommand(key, view.Status))
+		field("next", advanceCommand(prog, key, view.Status))
 	}
 	fmt.Fprintln(stdout, "artifacts:")
 	artifacts := append([]artifact(nil), view.Artifacts...)
