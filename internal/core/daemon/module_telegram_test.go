@@ -99,7 +99,7 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 			want    int
 		}{
 			{"tasks.get", map[string]any{"key": "K-1"}, 503},
-			{"tasks.update", map[string]any{"key": "K-1", "revision": float64(1), "status": "done"}, 200},
+			{"tasks.update", map[string]any{"key": "K-1", "revision": int64(1), "status": "done"}, 200},
 		} {
 			life := make(chan struct{})
 			tasks.TrustedService, tasks.ServiceLife = true, life

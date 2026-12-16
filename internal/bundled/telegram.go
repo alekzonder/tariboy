@@ -1,8 +1,6 @@
 package bundled
 
 import (
-	"math"
-
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -55,8 +53,9 @@ func TelegramCommand(cmd modproto.TelegramCommand) (CommandPolicy, bool) {
 		case bool:
 			_, ok = value.(bool)
 		case int:
-			n, number := value.(float64)
-			ok = number && math.Trunc(n) == n && n >= -1<<63 && n < 1<<63
+			n, number := value.(int64)
+			// Module handlers decode JSON numbers as float64. Never round a revision.
+			ok = number && (p.Owner == "" || int64(float64(n)) == n)
 		default:
 			ok = false
 		}

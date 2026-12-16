@@ -24,9 +24,20 @@ func (a *API) telegramCommand(w http.ResponseWriter, r *http.Request, id plugins
 	var cmd modproto.TelegramCommand
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
+	dec.UseNumber()
 	if r.URL.RawQuery != "" || dec.Decode(&cmd) != nil {
 		badTelegramCommand(w)
 		return
+	}
+	for key, value := range cmd.Params {
+		if number, ok := value.(json.Number); ok {
+			n, err := number.Int64()
+			if err != nil {
+				badTelegramCommand(w)
+				return
+			}
+			cmd.Params[key] = n
+		}
 	}
 	if _, ok := bundled.TelegramCommand(cmd); !ok {
 		badTelegramCommand(w)
