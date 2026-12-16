@@ -301,7 +301,7 @@ print("OK fs nested listing:", names)
   local solo_cwd="$TARIBOY_FS_ROOT/projects/app"
   CREATED_AGENTS+=("$solo")
   api POST "/api/agents" \
-    "{\"image\":\"${IMAGE}\",\"name\":\"${solo}\",\"cwd\":\"${solo_cwd}\",\"harness\":\"stub\",\"loop\":false}" \
+    "{\"image\":\"${IMAGE}\",\"name\":\"${solo}\",\"cwd\":\"${solo_cwd}\",\"harness\":\"stub\"}" \
     | assert_json '
 import sys, json
 d = json.load(sys.stdin)
@@ -334,7 +334,7 @@ print("OK created group:", '"\"${grp}\""')
   local member
   for member in "$m1" "$m2"; do
     api POST "/api/agents" \
-      "{\"image\":\"${IMAGE}\",\"name\":\"${member}\",\"cwd\":\"${grp_cwd}\",\"harness\":\"stub\",\"group\":\"${grp}\",\"loop\":false}" \
+      "{\"image\":\"${IMAGE}\",\"name\":\"${member}\",\"cwd\":\"${grp_cwd}\",\"harness\":\"stub\",\"group\":\"${grp}\"}" \
       | assert_json '
 import sys, json
 d = json.load(sys.stdin)
