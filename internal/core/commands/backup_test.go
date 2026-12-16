@@ -100,7 +100,7 @@ func TestBackupFailsForAnUnavailableModule(t *testing.T) {
 	c, as, _ := ctxWithStore(t)
 	as.Create(agent.Agent{Name: "bot", ImageRef: "img:1"})
 	c.Modules = &fakeModuleData{exportErr: api.UserError{Code: "module_unavailable", Status: 409,
-		Msg: "module scripts keeps data of agents but is not running; enable it or remove it"}}
+		Msg: "module scripts is not running"}}
 	out := filepath.Join(t.TempDir(), "bot.tar.gz")
 	_, err := h(t, "backup")(c, registry.Params{"target": "bot", "output": out})
 	var ue api.UserError

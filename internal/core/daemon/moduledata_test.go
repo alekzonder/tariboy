@@ -92,6 +92,7 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 		want string
 	}{
 		"disabled":    {info: moduleInfo("scripts", false, false, modproto.HookAgentExport), want: "disabled"},
+		"groups":      {info: moduleInfo("groups", false, false, modproto.HookAgentExport), want: "disabled"},
 		"not running": {info: moduleInfo("scripts", true, false, modproto.HookAgentExport), want: "not running"},
 		"modules off": {info: moduleInfo("scripts", true, false, modproto.HookAgentExport), off: true, want: "--modules=off"},
 		"stopped meanwhile": {info: moduleInfo("scripts", true, true, modproto.HookAgentExport),
@@ -99,13 +100,16 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			host := &fakeModuleHost{modules: []plugins.ModuleInfo{tc.info}, off: tc.off, errs: map[string]error{"scripts": tc.err}}
+			host := &fakeModuleHost{modules: []plugins.ModuleInfo{tc.info}, off: tc.off, errs: map[string]error{tc.info.Name: tc.err}}
 			_, err := newModuleData(host).Export("bot")
 			var ue api.UserError
 			if !errors.As(err, &ue) || ue.Code != "module_unavailable" || ue.Status != 409 {
 				t.Fatalf("export = %#v", err)
 			}
-			for _, want := range []string{"module scripts", tc.want, "plugin enable scripts", "plugin rm scripts"} {
+			if strings.Contains(ue.Msg, " rm ") || strings.Contains(ue.Msg, "remove") {
+				t.Errorf("backup suggests removing a module: %q", ue.Msg)
+			}
+			for _, want := range []string{"module " + tc.info.Name, tc.want, "plugin enable " + tc.info.Name, "back up again"} {
 				if !strings.Contains(ue.Msg, want) {
 					t.Errorf("message %q does not contain %q", ue.Msg, want)
 				}
