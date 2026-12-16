@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/rolefile"
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 var archiveBaseCleaner = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)

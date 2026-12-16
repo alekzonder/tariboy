@@ -10,10 +10,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
+	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 )
 
 // The commands below read Store content outside a session. Inside a session

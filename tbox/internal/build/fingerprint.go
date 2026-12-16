@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
-	"github.com/alekzonder/tariboy/tbox/internal/lock"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 const fingerprintHeader = "tbox-source/1\n"

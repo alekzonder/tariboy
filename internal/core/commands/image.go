@@ -25,7 +25,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/tidy"
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 var gitCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)

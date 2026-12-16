@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/alekzonder/tariboy/tbox/internal/lock"
-	"github.com/alekzonder/tariboy/tbox/internal/skillslock"
-	srcpkg "github.com/alekzonder/tariboy/tbox/internal/source"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	"github.com/alekzonder/tariboy/libs/imagekit/skillslock"
+	srcpkg "github.com/alekzonder/tariboy/libs/imagekit/source"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 const pluginsWarning = "image declares plugins; skills that need the tariboy daemon will not work here"

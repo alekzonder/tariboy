@@ -7,8 +7,8 @@ import (
 	"io/fs"
 	"text/tabwriter"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 )
 
 func init() {

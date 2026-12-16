@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 // checkTariboyOnlyScopes explains a ../ prompt that tfile.Load accepted

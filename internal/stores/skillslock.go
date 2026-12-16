@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 const skillsLockFile = "skills-lock.json"

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/skillslock"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/skillslock"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 // storeImage is a Store root with the image images/img and a directory

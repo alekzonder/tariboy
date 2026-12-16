@@ -13,16 +13,12 @@ github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/interna
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/image	8
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/registry	8
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/schedule	8
-github.com/alekzonder/tariboy/internal/core/agentskills	github.com/alekzonder/tariboy/tbox/imagekit	2
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/client	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/composecmd	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/daemonctl	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/selfupdate	8
-github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/tbox/imagekit	2
-github.com/alekzonder/tariboy/internal/core/daemon	github.com/alekzonder/tariboy/tbox/imagekit	2
 github.com/alekzonder/tariboy/internal/core/daemonctl	github.com/alekzonder/tariboy/internal/core/logrotate	8
 github.com/alekzonder/tariboy/internal/core/daemonctl	github.com/alekzonder/tariboy/internal/core/paths	8
-github.com/alekzonder/tariboy/internal/core/image	github.com/alekzonder/tariboy/tbox/imagekit	2
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/agent	3
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/backup	3
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/mail	3
@@ -32,8 +28,6 @@ github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tarib
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/shim	3
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/store	3
 github.com/alekzonder/tariboy/internal/core/registry	github.com/alekzonder/tariboy/internal/core/storesource	3
-github.com/alekzonder/tariboy/internal/imagefile	github.com/alekzonder/tariboy/tbox/imagekit	2
 github.com/alekzonder/tariboy/internal/mailcli	github.com/alekzonder/tariboy/internal/core/mail	8
 github.com/alekzonder/tariboy/internal/mailcli	github.com/alekzonder/tariboy/internal/core/paths	8
 github.com/alekzonder/tariboy/internal/regclient	github.com/alekzonder/tariboy/internal/core/image	8
-github.com/alekzonder/tariboy/internal/stores	github.com/alekzonder/tariboy/tbox/imagekit	2

@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/source"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/source"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 )
 
 // UseLocalGit makes the registry and the resolver accept local repositories.

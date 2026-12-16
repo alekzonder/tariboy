@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/imagecontract"
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 const maxPromptTemplateEntries = 1024

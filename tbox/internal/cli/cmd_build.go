@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/source"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/tbox/internal/build"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/source"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
 

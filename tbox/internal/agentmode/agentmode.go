@@ -12,9 +12,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
 

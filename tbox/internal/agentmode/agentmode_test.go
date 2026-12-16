@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
 )
 
 type call struct {

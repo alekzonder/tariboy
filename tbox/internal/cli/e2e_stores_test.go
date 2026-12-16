@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/tbox/internal/skillslock"
+	"github.com/alekzonder/tariboy/libs/imagekit/skillslock"
 )
 
 func skillDoc(name, description string) string {

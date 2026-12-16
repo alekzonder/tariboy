@@ -105,10 +105,10 @@ func allowedCoreDependency(pkg string) bool {
 	}
 	switch path {
 	// Shared image engine only. The standalone CLI and harness stay out of core.
-	case "tbox/imagekit", "tbox/internal/archive", "tbox/internal/fetch", "tbox/internal/flock",
-		"tbox/internal/fsafe", "tbox/internal/gitx", "tbox/internal/imgstore", "tbox/internal/lock",
-		"tbox/internal/paths", "tbox/internal/skill", "tbox/internal/skillslock", "tbox/internal/source",
-		"tbox/internal/stores", "tbox/internal/tfile":
+	case "libs/imagekit", "libs/imagekit/archive", "libs/imagekit/fetch", "libs/imagekit/flock",
+		"libs/imagekit/fsafe", "libs/imagekit/gitx", "libs/imagekit/imgstore", "libs/imagekit/lock",
+		"libs/imagekit/paths", "libs/imagekit/skill", "libs/imagekit/skillslock", "libs/imagekit/source",
+		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
 	case "internal/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"internal/migrate", "internal/modproto", "internal/portablearchive", "internal/recurrence",
@@ -124,7 +124,7 @@ func TestAllowedCoreDependency(t *testing.T) {
 	t.Parallel()
 	const repo = "github.com/alekzonder/tariboy"
 	for _, path := range []string{"", "/internal/corex", "/internal/version/sub", "/internal/modproto2",
-		"/internal/workflowproto/workflowarchive", "/cmd/tariboyd/sub", "/tbox/internal/cli", "/tbox/internal/harness", "/other"} {
+		"/internal/workflowproto/workflowarchive", "/cmd/tariboyd/sub", "/tbox/imagekit", "/tbox/internal/archive", "/tbox/internal/cli", "/tbox/internal/harness", "/libs/imagekit/other", "/other"} {
 		if allowedCoreDependency(repo + path) {
 			t.Errorf("unexpectedly allowed %s", repo+path)
 		}

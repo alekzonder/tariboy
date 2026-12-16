@@ -11,9 +11,14 @@ import (
 )
 
 const (
-	forbidden = "github.com/alekzonder/tariboy/"
-	allowed   = "github.com/alekzonder/tariboy/tbox"
+	repo = "github.com/alekzonder/tariboy"
+	tbox = repo + "/tbox"
+	kit  = repo + "/libs/imagekit"
 )
+
+func inTree(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
+}
 
 func TestNoTariboyImports(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -28,7 +33,7 @@ func TestNoTariboyImports(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
-			if strings.HasPrefix(path, forbidden) && path != allowed && !strings.HasPrefix(path, allowed+"/") {
+			if inTree(path, repo) && !inTree(path, tbox) && !inTree(path, kit) {
 				t.Errorf("%s imports %s", p, path)
 			}
 		}

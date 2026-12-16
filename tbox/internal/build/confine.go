@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/tbox/internal/skillslock"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/skillslock"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 // A Store image is confined to its Store, like tariboy's Store builds: every

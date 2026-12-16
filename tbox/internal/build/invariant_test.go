@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 )
 
 // mustBuild builds dir into store and fails the test on an error.

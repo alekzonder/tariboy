@@ -48,7 +48,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-.PHONY: build build-core install uninstall setup check module-names-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+.PHONY: build build-core install uninstall setup check module-names-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
 
 build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
@@ -156,6 +156,7 @@ smoke-image-skills-contract: build
 fmt:
 	$(GO) fmt ./...
 	cd tbox && $(GO) fmt ./...
+	cd libs/imagekit && $(GO) fmt ./...
 
 # Report gofmt drift without rewriting anything. `fmt` above rewrites, which
 # makes it unsafe to run mid-task: it silently reformats files unrelated to the
@@ -236,43 +237,39 @@ gocognit:
 gocognit-report:
 	@$(GOTOOL) gocognit -top 30 -avg -ignore '$(GOCOGNIT_IGNORE)' . || true
 
-# tbox is a nested module (tbox/go.mod), so the root `go list ./...` never
-# descends into it and each tool runs inside tbox/. The linters come from the
-# root tools.mod. The root gocyclo and gocognit walk the directory tree and
-# therefore scan tbox/ as well; tbox-complexity repeats the same thresholds
-# from inside the module so the target is self-contained.
-tbox-fmt-check:
-	@files=$$(cd tbox && $$($(GO) env GOROOT)/bin/gofmt -l .) || exit $$?; \
+# Root package patterns skip nested Go modules. Run each tool from its module.
+NESTED_DIR = $(if $(filter imagekit-%,$@),libs/imagekit,tbox)
+
+tbox-fmt-check imagekit-fmt-check:
+	@files=$$(cd $(NESTED_DIR) && $$($(GO) env GOROOT)/bin/gofmt -l .) || exit $$?; \
 	if [ -n "$$files" ]; then \
-		echo "gofmt drift in tbox, these files are not formatted:"; \
+		echo "gofmt drift in $(NESTED_DIR), these files are not formatted:"; \
 		echo "$$files"; \
 		exit 1; \
 	fi; \
-	echo "tbox gofmt clean"
+	echo "$(NESTED_DIR) gofmt clean"
 
-tbox-vet:
-	cd tbox && $(GO) vet ./...
+tbox-vet imagekit-vet:
+	cd $(NESTED_DIR) && $(GO) vet ./...
 
-tbox-staticcheck:
-	cd tbox && $(GO) tool -modfile=../tools.mod staticcheck ./...
+tbox-staticcheck imagekit-staticcheck:
+	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" staticcheck ./...
 
-tbox-complexity:
-	cd tbox && $(GO) tool -modfile=../tools.mod gocyclo -over $(GOCYCLO_OVER) -ignore '$(GOCYCLO_IGNORE)' .
-	cd tbox && $(GO) tool -modfile=../tools.mod gocognit -over $(GOCOGNIT_OVER) -ignore '$(GOCOGNIT_IGNORE)' .
+tbox-complexity imagekit-complexity:
+	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" gocyclo -over $(GOCYCLO_OVER) -ignore '$(GOCYCLO_IGNORE)' .
+	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" gocognit -over $(GOCOGNIT_OVER) -ignore '$(GOCOGNIT_IGNORE)' .
 
-tbox-test:
-	cd tbox && $(GO) test ./...
+tbox-test imagekit-test:
+	cd $(NESTED_DIR) && $(GO) test ./...
 
-# tbox-check runs every sub-step and fails at the end, like the other
-# aggregate targets, through STEP_RUNNER (defined below).
-tbox-check:
+tbox-check imagekit-check:
 	@$(STEP_RUNNER); \
-	run_step "tbox-fmt-check"   '$(SUBMAKE) tbox-fmt-check'; \
-	run_step "tbox-vet"         '$(SUBMAKE) tbox-vet'; \
-	run_step "tbox-staticcheck" '$(SUBMAKE) tbox-staticcheck'; \
-	run_step "tbox-complexity"  '$(SUBMAKE) tbox-complexity'; \
-	run_step "tbox-test"        '$(SUBMAKE) tbox-test'; \
-	summarize tbox-check
+	run_step "$(@:-check=)-fmt-check"   '$(SUBMAKE) $(@:-check=)-fmt-check'; \
+	run_step "$(@:-check=)-vet"         '$(SUBMAKE) $(@:-check=)-vet'; \
+	run_step "$(@:-check=)-staticcheck" '$(SUBMAKE) $(@:-check=)-staticcheck'; \
+	run_step "$(@:-check=)-complexity"  '$(SUBMAKE) $(@:-check=)-complexity'; \
+	run_step "$(@:-check=)-test"        '$(SUBMAKE) $(@:-check=)-test'; \
+	summarize $@
 
 e2e: build
 	./scripts/e2e.sh
@@ -800,6 +797,7 @@ backend-check:
 	$(GO) mod download
 	$(GO) mod download -modfile=tools.mod
 	cd tbox && $(GO) mod download
+	cd libs/imagekit && $(GO) mod download
 	@$(STEP_RUNNER); \
 	run_step "fmt-check"    '$(SUBMAKE) fmt-check'; \
 	run_step "vet"          '$(SUBMAKE) vet'; \
@@ -808,6 +806,7 @@ backend-check:
 	run_step "gocognit"     '$(SUBMAKE) gocognit'; \
 	run_step "test"         '$(SUBMAKE) test'; \
 	run_step "module-names-check" '$(SUBMAKE) module-names-check'; \
+	run_step "imagekit-check" '$(SUBMAKE) imagekit-check'; \
 	run_step "tbox-check"   '$(SUBMAKE) tbox-check'; \
 	run_step "desktop-rust-check" '$(SUBMAKE) desktop-rust-check'; \
 	run_step "core-only-e2e" '$(SUBMAKE) core-only-e2e'; \

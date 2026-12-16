@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 )
 
 // Limits of portablearchive.DefaultLimits.

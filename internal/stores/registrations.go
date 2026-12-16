@@ -12,7 +12,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 type registration = imagekit.StoreRegistration
