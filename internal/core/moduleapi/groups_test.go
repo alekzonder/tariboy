@@ -164,3 +164,45 @@ func TestGroupProjectionUnavailable(t *testing.T) {
 		t.Fatal(rr.Body)
 	}
 }
+
+func TestGroupProjectionTrustedReaders(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	if err := agent.NewStore(st).Create(agent.Agent{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := newAgentProjectionAPI(t, st)
+	view, _, err := a.cfg.Agents.GetAgent("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := groupproto.Member{Name: view.Name, Incarnation: view.Incarnation}
+	services := testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{member}})
+	calls := 0
+	a.cfg.GroupServices.Call = func(ctx context.Context, module, service string, in, out any) error {
+		calls++
+		return services.Call(ctx, module, service, in, out)
+	}
+	check := func(name, tok string, wantCalls int) {
+		t.Helper()
+		for _, suffix := range []string{"", "/alice"} {
+			calls = 0
+			rr := call(a, "GET", "/api/module/v1/agents"+suffix, tok, "")
+			if rr.Code != 200 || calls != wantCalls || strings.Contains(rr.Body.String(), `"group":"team"`) != (wantCalls == 1) {
+				t.Errorf("%s %s: %d calls, %d %s", name, suffix, calls, rr.Code, rr.Body)
+			}
+		}
+	}
+	for _, name := range []string{"scheduler", "groups"} {
+		check(name, callbackToken(t, a.cfg.Tokens, name, modproto.PermAgentsRead), 0)
+		id := module(modproto.PermAgentsRead)
+		id.Name = name
+		id.Bundled = true
+		tok, err := a.cfg.Tokens.Mint(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(name, tok, 1)
+	}
+	check("tasks", callbackToken(t, a.cfg.Tokens, "tasks", modproto.PermAgentsRead), 1)
+}

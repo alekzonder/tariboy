@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/paths"
@@ -419,7 +420,7 @@ export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
 		BaseEnv: []string{"PATH=/usr/bin:/bin"},
 	})
 	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
-	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, manager.ModuleRuntime, moduleEnvironment(manager, base), manager, nil, nil, nil, nil)
+	h := newModuleAPI(t.Context(), c, pl, &moduleParts{gateway: &gateway.Gateway{}}, manager.ModuleRuntime, moduleEnvironment(manager, base), manager, nil, nil, nil, nil)
 	p, err := startPrivateAPI(runtime, h, make(chan error, 1))
 	if err != nil {
 		t.Fatal(err)
