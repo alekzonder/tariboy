@@ -304,7 +304,11 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 	t.Parallel()
 	goal := moduleInfo("goal", true, true, modproto.HookAgentImport)
 	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	scheduler := moduleInfo("scheduler", true, true, modproto.HookAgentImport)
+	scheduler.Bundled = true
+	scheduler.Manifest.Permissions = []string{modproto.PermSchedulerCallbacks}
 	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal, moduleInfo("scripts", true, true, modproto.HookAgentImport)}}
+	host.modules = append(host.modules, scheduler)
 	md := newModuleData(host)
 	const original = `{"agent":"clone","old_name":"bot","agent_dir":"/abs/clone","data":{"tables":{}}}`
 	const bound = `{"agent":"clone","old_name":"bot","agent_dir":"/abs/clone","data":{"tables":{}},"incarnation":"0123456789abcdef0123456789abcdef"}`
@@ -312,7 +316,8 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 	if err := json.Unmarshal([]byte(bound), &req); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"scripts": original, "goal": bound} {
+	check := func(name, want string) {
+		t.Helper()
 		if err := md.Import(name, req); err != nil {
 			t.Fatal(err)
 		}
@@ -320,6 +325,15 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 			t.Errorf("%s import = %s, %v, want %s", name, got, err, want)
 		}
 	}
+	check("scripts", original)
+	check("goal", bound)
+	check("scheduler", bound)
+	provider := &host.modules[len(host.modules)-1]
+	provider.Bundled = false
+	check("scheduler", original)
+	provider.Bundled = true
+	provider.Manifest.Permissions = nil
+	check("scheduler", original)
 }
 
 func TestModuleDataGoalExportRequiresData(t *testing.T) {

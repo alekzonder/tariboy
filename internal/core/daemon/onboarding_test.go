@@ -25,7 +25,7 @@ var storesBinary = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return dir, testutil.BuildStoresAndCompose(tasksBuildDir, dir)
+	return dir, testutil.BuildTeamModules(tasksBuildDir, dir)
 })
 
 func installStoresBinary(t *testing.T, dir string) {
@@ -81,6 +81,11 @@ func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 	}
 }
 
+func moduleAction(t *testing.T, sock, name, action string) {
+	t.Helper()
+	workflowRequest(t, sock, "POST", "/api/plugins/"+name+"/"+action, "")
+}
+
 // Sequential because each restart isolates the daemon environment.
 func TestStoreProviderLifecycle(t *testing.T) {
 	bin, base, source := t.TempDir(), newModuleBase(t), t.TempDir()
@@ -112,7 +117,7 @@ func TestStoreProviderLifecycle(t *testing.T) {
 	waitAnswer(t, sock, "GET", "/api/stores", 503, "module_unavailable")
 	const export = "/api/images/basic:latest/export"
 	waitAnswer(t, sock, "GET", export, 503, "module_unavailable")
-	workflowRequest(t, sock, "POST", "/api/plugins/stores/disable", "")
+	moduleAction(t, sock, "stores", "disable")
 	waitAnswer(t, sock, "GET", "/api/stores", 404, "not_found")
 	waitAnswer(t, sock, "GET", export, 404, "not_found")
 	d.stop()
@@ -122,7 +127,7 @@ func TestStoreProviderLifecycle(t *testing.T) {
 	sock = d.p.Socket()
 	waitAnswer(t, sock, "GET", "/api/stores", 404, "not_found")
 	waitAnswer(t, sock, "GET", "/api/onboarding", 200, "module stores is unavailable")
-	workflowRequest(t, sock, "POST", "/api/plugins/stores/enable", "")
+	moduleAction(t, sock, "stores", "enable")
 	waitAnswer(t, sock, "GET", "/api/stores", 200, source)
 	if current, err := os.Stat(db); err != nil || !os.SameFile(first, current) {
 		t.Fatalf("replaced Stores database: %v", err)

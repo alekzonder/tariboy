@@ -282,8 +282,8 @@ func TestUpgradeHandsScriptsOver(t *testing.T) {
 }
 
 // TestCoreOnlyDaemon runs the core without modules: an iteration runs, a
-// letter is sent, a request deadline fires and a scheduled letter arrives;
-// the scripts routes answer as for a module that is not there.
+// letter is sent, a request deadline fires and calendar operations are unavailable.
+// The scripts routes answer as for a module that is not there.
 func TestCoreOnlyDaemon(t *testing.T) {
 	// Sequential: t.Setenv for the stub harness.
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
@@ -332,7 +332,7 @@ func TestCoreOnlyDaemon(t *testing.T) {
 	}
 	waitLetter(t, d.p, "agent:solo", "system:schedule", "deadline")
 
-	// A schedule of the agent delivers its letter.
+	// Calendar operations require the provider.
 	sock := toolsSocket(d.p, "solo")
 	spec := time.Now().Add(time.Second).UTC().Format(time.RFC3339)
 	add, err := json.Marshal(map[string]any{"kind": "oneshot", "spec": spec,
@@ -340,10 +340,10 @@ func TestCoreOnlyDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, body := unixCall(t, sock, "POST", "/tools/schedule/add", string(add)); code != 200 {
+	if code, body := unixCall(t, sock, "POST", "/tools/schedule/add", string(add)); code != 503 || !strings.Contains(body, "module_unavailable") {
 		t.Fatalf("schedule add = %d %s", code, body)
 	}
-	waitLetter(t, d.p, "agent:solo", "system:schedule", "reminder")
+	waitAnswer(t, d.p.Socket(), "GET", "/api/agents/solo/schedules", 503, "module_unavailable")
 
 	if code, body := unixCall(t, sock, "GET", "/tools/script/ls", ""); code != 503 || !strings.Contains(body, "module_unavailable") {
 		t.Fatalf("/tools/script/ls = %d %s, want 503 module_unavailable", code, body)

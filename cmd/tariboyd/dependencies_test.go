@@ -215,7 +215,7 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	// Keep the shipped module roots in sync with TestModuleDoesNotLinkTheDaemon.
 	for _, name := range []string{
 		"tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "tariboy-scripts", "tariboy-tasks", "tariboy-store",
-		"tariboy-module-assessments", "tariboy-module-compose", "tariboy-module-scripts",
+		"tariboy-module-assessments", "tariboy-module-compose", "tariboy-module-scheduler", "tariboy-module-scripts",
 		"tariboy-module-stores", "tariboy-module-tasks", "tariboy-plugin-telegram",
 	} {
 		if !slices.Contains(mains, project+"/cmd/"+name) {

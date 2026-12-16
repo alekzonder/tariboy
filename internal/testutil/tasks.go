@@ -13,9 +13,9 @@ func BuildTasksBinaries(cwd, dir string) error {
 	return buildModuleBinaries(cwd, dir, "tariboy-module-tasks", "tariboy-tasks")
 }
 
-// BuildStoresAndCompose builds the Stores and Compose programs for a full installation.
-func BuildStoresAndCompose(cwd, dir string) error {
-	return buildModuleBinaries(cwd, dir, "tariboy-module-stores", "tariboy-module-compose")
+// BuildTeamModules builds Stores, Compose and Scheduler for a full installation.
+func BuildTeamModules(cwd, dir string) error {
+	return buildModuleBinaries(cwd, dir, "tariboy-module-stores", "tariboy-module-compose", "tariboy-module-scheduler")
 }
 
 // BuildTelegram builds the bundled Telegram program for an isolated daemon.

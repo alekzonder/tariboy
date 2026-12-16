@@ -48,6 +48,12 @@ func (h *Host) PrepareCompose(ctx context.Context, source BundledModule, coreSoc
 	return err
 }
 
+// PrepareScheduler selects the verified provider for private calendar services.
+func (h *Host) PrepareScheduler(ctx context.Context, source BundledModule, coreSocket string) error {
+	_, err := h.prepareSupervised(ctx, "scheduler", &supervisedModule{source: source, coreSocket: coreSocket})
+	return err
+}
+
 // PrepareTelegram selects the bundled Telegram provider for private callbacks.
 func (h *Host) PrepareTelegram(ctx context.Context, source BundledModule, coreSocket string) error {
 	_, err := h.prepareSupervised(ctx, "telegram", &supervisedModule{source: source, coreSocket: coreSocket})
