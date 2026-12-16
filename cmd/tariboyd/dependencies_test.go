@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"os/exec"
 	"path"
 	"slices"
@@ -20,6 +19,8 @@ const (
 	core    = project + "/internal/core"
 	sdk     = project + "/sdk/modkit"
 )
+
+const telegram = project + "/internal/telegramplugin"
 
 func TestDependencyPath(t *testing.T) {
 	t.Parallel()
@@ -96,12 +97,16 @@ func inTree(pkg, root string) bool {
 
 // dependencyPath finds the shortest import chain into a package tree.
 func dependencyPath(g dependencyGraph, from, to string) []string {
+	return findDependency(g, from, func(pkg string) bool { return inTree(pkg, to) })
+}
+
+func findDependency(g dependencyGraph, from string, forbidden func(string) bool) []string {
 	parent := map[string]string{from: ""}
 	queue := []string{from}
 	for len(queue) > 0 {
 		pkg := queue[0]
 		queue = queue[1:]
-		if inTree(pkg, to) {
+		if forbidden(pkg) {
 			var path []string
 			for ; pkg != ""; pkg = parent[pkg] {
 				path = append(path, pkg)
@@ -119,38 +124,50 @@ func dependencyPath(g dependencyGraph, from, to string) []string {
 	return nil
 }
 
-func TestBoundaryEdges(t *testing.T) {
+const (
+	modules        = project + "/internal/modules"
+	taskCLI        = modules + "/tasks/taskcli"
+	taskWire       = modules + "/tasks/taskwire"
+	assessmentWire = modules + "/assessments/assessmentwire"
+	daemonMain     = project + "/cmd/tariboyd"
+)
+
+func TestForbiddenDependencies(t *testing.T) {
 	t.Parallel()
-	const registry = core + "/registry"
-	const cli = project + "/internal/cli"
-	const kit = project + "/libs/imagekit"
-	g := dependencyGraph{
-		registry:           {project + "/sdk/apischema"},
-		cli:                {core + "/dispatch", registry, core + "x", core + "/client"},
-		core + "/commands": {core + "/client", kit},
-		kit:                {kit + "/archive"},
-		sdk:                {core + "/store"},
-	}
-	want := []string{
-		cli + "\t" + core + "/dispatch\t8",
-		core + "/commands\t" + core + "/client\t8",
-	}
-	if got := boundaryEdges(g); !slices.Equal(got, want) {
-		t.Fatalf("edges = %v, want %v", got, want)
-	}
-	g[cli] = []string{core + "/store"}
-	err := compareEdges(boundaryEdges(g), want)
-	if err == nil || !strings.Contains(err.Error(), "new") || !strings.Contains(err.Error(), "stale") {
-		t.Errorf("replaced import: %v", err)
+	for _, pair := range [][2]string{
+		{project + "/cmd/tariboy", core + "/dispatch"},
+		{project + "/cmd/tariboy-mail", core + "/store"},
+		{project + "/cmd/tariboy-scripts", modules + "/scripts"},
+		{project + "/cmd/tariboy-tasks", modules + "/tasks"},
+		{project + "/internal/assessmentcli", modules + "/assessments/metrics"},
+		{taskCLI, modules + "/tasks/tasks"},
+		{taskWire, taskCLI},
+		{assessmentWire, modules + "/assessments"},
+		{modules + "/tasks", taskCLI},
+		{daemonMain, project + "/internal/cli"},
+		{core + "/commands", project + "/internal/client"},
+		{core + "/registry", core + "/daemon"},
+		{project + "/internal/image", project + "/internal/daemonctl"},
+	} {
+		from, to := pair[0], pair[1]
+		for _, want := range [][]string{{from, to}, {from, "helper", to}} {
+			g := dependencyGraph{from: {want[1]}, "helper": {to}}
+			if got := forbiddenPath(g, from); !slices.Equal(got, want) {
+				t.Errorf("path = %v, want %v", got, want)
+			}
+		}
 	}
 }
 
 func clientPackage(pkg string) bool {
+	if pkg == taskCLI {
+		return true
+	}
 	for _, root := range []string{
 		"cmd/tariboy", "cmd/tariboy-mail", "cmd/tariboy-scripts", "cmd/tariboy-tasks",
 		"internal/cli", "internal/assessmentcli", "internal/compose", "internal/mailcli",
-		"internal/regclient", "internal/scriptcli", "internal/modules/tasks/taskcli",
-		"internal/core/client", "internal/core/daemonctl", "internal/core/selfupdate", "internal/core/composecmd",
+		"internal/regclient", "internal/scriptcli",
+		"internal/client", "internal/daemonctl", "internal/selfupdate",
 	} {
 		if inTree(pkg, project+"/"+root) {
 			return true
@@ -159,42 +176,28 @@ func clientPackage(pkg string) bool {
 	return false
 }
 
-func serverPackage(pkg string) bool {
-	return pkg == project+"/cmd/tariboyd" || inTree(pkg, core) && !clientPackage(pkg) && !inTree(pkg, core+"/registry")
-}
-
-func boundaryEdges(g dependencyGraph) []string {
-	var edges []string
-	for from, imports := range g {
-		if !inTree(from, project) {
-			continue
-		}
-		for _, to := range imports {
-			if clientPackage(from) && serverPackage(to) || serverPackage(from) && clientPackage(to) {
-				edges = append(edges, from+"\t"+to+"\t8")
-			}
-		}
-	}
-	slices.Sort(edges)
-	return edges
-}
-
-func compareEdges(got, want []string) error {
-	var diff []string
-	for _, row := range got {
-		if !slices.Contains(want, row) {
-			diff = append(diff, "new import: "+row)
-		}
-	}
-	for i, row := range want {
-		if !slices.Contains(got, row) || slices.Contains(want[:i], row) {
-			diff = append(diff, "stale entry: "+row)
-		}
-	}
-	if len(diff) > 0 {
-		return fmt.Errorf("direct dependencies (from, to, removal stage):\n%s", strings.Join(diff, "\n"))
+// Shared contracts must stay independent even when no executable currently imports them.
+func forbiddenPath(g dependencyGraph, from string) []string {
+	switch {
+	case clientPackage(from):
+		return findDependency(g, from, executionPackage)
+	case executionPackage(from):
+		return findDependency(g, from, clientPackage)
+	case from == taskWire, from == assessmentWire, inTree(from, project) && allowedCoreDependency(from):
+		return findDependency(g, from, func(pkg string) bool {
+			return executionPackage(pkg) || clientPackage(pkg)
+		})
 	}
 	return nil
+}
+
+func executionPackage(pkg string) bool {
+	switch pkg {
+	case core + "/registry", taskWire, assessmentWire, taskCLI:
+		return false
+	}
+	return pkg == daemonMain || inTree(pkg, core) || inTree(pkg, modules) ||
+		inTree(pkg, telegram) || inTree(pkg, project+"/internal/stores")
 }
 
 func goList(t *testing.T, dir string, args ...string) []byte {
@@ -230,22 +233,28 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requireRoots(g, append(append(roots, mains...), bundled, sdk, core+"/daemon", core+"/registry", core+"/dispatch")); err != nil {
+	if err := requireRoots(g, append(append(roots, mains...), bundled, sdk, core+"/daemon", core+"/registry", core+"/dispatch", taskCLI, taskWire, assessmentWire)); err != nil {
 		t.Fatal(err)
 	}
 
-	const modules = project + "/internal/modules"
-	const telegram = project + "/internal/telegramplugin"
 	for _, from := range slices.Sorted(maps.Keys(g)) {
 		if inTree(from, project+"/tbox") {
 			t.Errorf("root module depends on %s", from)
+		}
+		if chain := forbiddenPath(g, from); chain != nil {
+			t.Errorf("forbidden dependency: %s", strings.Join(chain, " -> "))
 		}
 		var forbidden []string
 		switch {
 		case inTree(from, sdk), inTree(from, modules), inTree(from, telegram),
 			slices.Contains(mains, from) && (strings.HasPrefix(path.Base(from), "tariboy-module-") || strings.HasPrefix(path.Base(from), "tariboy-plugin-")):
 			forbidden = []string{core, bundled}
-		case inTree(from, core), from == project+"/cmd/tariboyd":
+			if slices.Contains(mains, from) {
+				if chain := findDependency(g, from, clientPackage); chain != nil {
+					t.Errorf("forbidden dependency: %s", strings.Join(chain, " -> "))
+				}
+			}
+		case inTree(from, core), from == daemonMain:
 			forbidden = []string{modules, telegram}
 			checkProtocolImports(t, from, g[from])
 		case inTree(from, bundled):
@@ -256,20 +265,6 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 				t.Errorf("forbidden dependency: %s", strings.Join(chain, " -> "))
 			}
 		}
-	}
-
-	const baseline = "testdata/core-dependencies.tsv"
-	got := boundaryEdges(g)
-	data, err = os.ReadFile(baseline)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, strings.Join(got, "\n"))
-	}
-	var want []string
-	for row := range strings.Lines(string(data)) {
-		want = append(want, strings.TrimSuffix(row, "\n"))
-	}
-	if err := compareEdges(got, want); err != nil {
-		t.Errorf("%s: %v", baseline, err)
 	}
 }
 

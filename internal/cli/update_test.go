@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/selfupdate"
+	"github.com/alekzonder/tariboy/internal/selfupdate"
 )
 
 // TestUpdateParsesArguments is not parallel: it replaces runSelfUpdate.

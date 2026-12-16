@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/core/daemonctl"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/daemonctl"
 )
 
 // The daemon lifecycle verbs run in the CLI process: they spawn or signal the

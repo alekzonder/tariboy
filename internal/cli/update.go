@@ -6,7 +6,7 @@ import (
 	"runtime"
 
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/core/selfupdate"
+	"github.com/alekzonder/tariboy/internal/selfupdate"
 )
 
 // runSelfUpdate is the install step of `update`; tests replace it.

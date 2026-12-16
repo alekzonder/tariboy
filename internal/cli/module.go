@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/bundled"
-	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/paths"

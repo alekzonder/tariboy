@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/apierror"
-	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/operatorproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"

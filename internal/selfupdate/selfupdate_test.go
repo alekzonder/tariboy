@@ -387,7 +387,7 @@ func buildArchive(t *testing.T, version string) []byte {
 		t.Fatal(err)
 	}
 	writeSums(t, dir)
-	installer, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop", "src-tauri", "src", "remote-install.sh"))
+	installer, err := os.ReadFile(filepath.Join("..", "..", "desktop", "src-tauri", "src", "remote-install.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

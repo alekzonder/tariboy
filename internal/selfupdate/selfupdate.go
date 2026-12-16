@@ -24,7 +24,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/daemonctl"
 	"github.com/alekzonder/tariboy/internal/operatorproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"

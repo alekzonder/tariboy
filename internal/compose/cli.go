@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/daemonctl"
 	"github.com/alekzonder/tariboy/internal/operatorproto"
 )
 

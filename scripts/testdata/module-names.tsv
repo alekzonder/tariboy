@@ -1584,7 +1584,7 @@ internal/core/proctree/rule.go	text	plugins	1	host	4	d8f4bb63dfe8013d
 internal/core/proctree/rule_test.go	text	plugins	1	host	4	6f1fbe498bb23822
 internal/core/schedule/scheduler_test.go	text	PluginInstalled	2	scheduler	5	1831602564bb41ed,335f2ebcbfbda8e5
 internal/core/schedule/scheduler_test.go	text	PluginReceivesMail	1	scheduler	5	af949674879926d1
-internal/core/selfupdate/selfupdate.go	text	tariboy-plugin-telegram	1	host	4	b2e7988a39127411
+internal/selfupdate/selfupdate.go	text	tariboy-plugin-telegram	1	host	4	b2e7988a39127411
 internal/core/store/migrations/0002_agents.sql	text	plugins	1	storage	7	28e892ffef3745ac
 internal/core/store/migrations/0003_bus.sql	text	produced_by_plugin	1	storage	7	b10caa00ce518111
 internal/core/store/migrations/0005_plugins.sql	path	0005_plugins	1	storage	7	-
