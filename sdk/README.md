@@ -1,0 +1,54 @@
+# Tariboy module SDK
+
+Build a protocol 2 module with Go 1.26.3 or later on Linux or macOS.
+The [echo example](examples/echo) needs no daemon to test or print its manifest.
+
+## Start a separate project
+
+From a checkout of a **published commit** that contains the SDK, copy only
+the example sources. Go resolves the commit to a pseudo-version. Commit the
+resulting `go.mod` and `go.sum` in your project.
+
+```bash
+sha=$(git rev-parse HEAD)
+project=$(mktemp -d)
+cp sdk/examples/echo/*.go "$project/"
+cd "$project"
+export GOWORK=off
+go mod init example.org/echo
+go get "github.com/alekzonder/tariboy/sdk@$sha"
+go mod tidy
+go test ./...
+go build -o echo .
+./echo manifest
+```
+
+The example uses `modkit.Main` to print the manifest or serve the module.
+The operator command `echo.say` takes a required string `text`, returns it
+and saves it in the module workdir. The private service `echo.last` accepts
+`{}` and reads the saved message. The agent tool `GET /tools/echo?text=hello`
+only echoes its input. The gateway requires the agent's `echo` capability.
+
+Echo requests no core permissions. External modules cannot grant themselves
+access to other modules with `modules.call:<module>`. See the
+[install checks](https://alekzonder.github.io/tariboy/architecture/modules#install-checks)
+before requesting permissions.
+
+`modtest.New(t, m)` supplies the real module handler and an isolated
+`modkit.Env`. Pass that environment to your startup callback before making
+requests. The test core denies every call with HTTP 403. The test host
+doesn't enforce gateway capabilities or simulate installation.
+
+## Check the SDK from the repository root
+
+```bash
+(cd sdk && go mod download)
+make sdk-check
+bash scripts/sdk-consumer-test.sh
+```
+
+The script needs Python 3. It packages the working SDK in a temporary file
+proxy and tests a separate project with a fresh module cache. After the
+dependency download, the local check works offline. To check a published
+commit over the network, run `bash scripts/sdk-consumer-test.sh "$(git rev-parse HEAD)"`
+from that checkout.

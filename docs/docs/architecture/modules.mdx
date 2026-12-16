@@ -111,6 +111,34 @@ YAML library.
 The task service in `internal/modules/tasks/tasks`
 uses the SDK's time, SQLite and cleanup helpers.
 
+### Try the SDK outside the repository
+
+From the repository root, run the following commands with Go 1.26.3 or
+later and Python 3.
+
+```bash
+(cd sdk && go mod download)
+make sdk-check
+bash scripts/sdk-consumer-test.sh
+```
+
+The last command packages the local SDK and runs the echo example's tests,
+build and manifest command in a separate Go project. It uses a temporary
+file proxy, no workspace or replacements, and the downloaded third-party
+dependencies. This is the `sdk-consumer` step of `make backend-check`.
+
+From a checkout of a published commit, run
+`bash scripts/sdk-consumer-test.sh "$(git rev-parse HEAD)"` to fetch the
+SDK by commit with `go get`. The [SDK guide](https://github.com/alekzonder/tariboy/blob/main/sdk/README.md)
+shows how to start your own project and pin that revision.
+
+The example saves the last operator message in its workdir. Its agent
+tool requires the `echo` capability and only returns the agent's own input.
+The `echo.last` service stays private. Echo requests no core permissions.
+The `modtest` host runs the actual module handler with a temporary workdir
+and a test core that denies all requests. The gateway and
+[install checks](#install-checks) run only in the real host.
+
 ## Manifest protocol 2
 
 The manifest is `plugin.json` in the version directory of the module,

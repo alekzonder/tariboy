@@ -809,6 +809,7 @@ backend-check:
 	run_step "test"         '$(SUBMAKE) test'; \
 	run_step "module-names-check" '$(SUBMAKE) module-names-check'; \
 	run_step "sdk-check"    '$(SUBMAKE) sdk-check'; \
+	run_step "sdk-consumer" 'bash scripts/sdk-consumer-test.sh'; \
 	run_step "imagekit-check" '$(SUBMAKE) imagekit-check'; \
 	run_step "tbox-check"   '$(SUBMAKE) tbox-check'; \
 	run_step "desktop-rust-check" '$(SUBMAKE) desktop-rust-check'; \
