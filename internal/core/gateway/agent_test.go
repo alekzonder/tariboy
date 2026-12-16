@@ -302,6 +302,13 @@ func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
 	check("POST", "add", "", 200, "assessments")
 	check("GET", "unknown", "not_found", 404, "assessments")
 	check("GET", "show/as-1/extra", "plugin_disabled", 404)
+	for _, path := range []string{"show/%2e%2e", "show/a%2Fb"} {
+		r := httptest.NewRequest("GET", "/tools/assessment/"+path, nil)
+		rr, ok := serveAgent(hs, "judge", "it-judge", hasOnly(), r)
+		if !ok || rr.Code != 404 {
+			t.Errorf("%s: served=%v %d %s", path, ok, rr.Code, rr.Body)
+		}
+	}
 	calls := mod.Calls()
 	if len(calls) != 3 || calls[2].Header.Get(modproto.HeaderAgent) != "judge" || calls[2].Header.Get(modproto.HeaderIteration) != "it-judge" {
 		t.Fatalf("forwarded calls = %+v", calls)

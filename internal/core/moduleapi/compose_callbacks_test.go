@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/bundled"
@@ -67,6 +68,9 @@ func TestComposeCallbacksRequirePrivateProvider(t *testing.T) {
 				t.Helper()
 				w := httptest.NewRecorder()
 				a.PrivateHandler().ServeHTTP(w, callbackRequest(t, tc.path, tok, body))
+				if strings.Contains(w.Body.String(), "stale") || strings.Contains(w.Body.String(), `"claimed":true`) != (want == http.StatusOK) {
+					t.Errorf("%s unexpected reply: %s", tc.path, w.Body)
+				}
 				if w.Code != want {
 					t.Errorf("%s returned %d, want %d: %s", tc.path, w.Code, want, w.Body)
 				}

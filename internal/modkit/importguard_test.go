@@ -90,18 +90,16 @@ func importAllowedIn(dir, path string) bool {
 	if path == modulePath+"internal/stores" || path == modulePath+"internal/imageportable" {
 		return dir == "stores"
 	}
-	for _, name := range []string{"tasks", "stores", "compose", "scheduler", "groups"} {
-		root := modulePath + "internal/modules/" + name
-		if path == root || strings.HasPrefix(path, root+"/") {
-			return dir == name
-		}
+	if rel, ok := strings.CutPrefix(path, modulePath+"internal/modules/"); ok {
+		owner, _, _ := strings.Cut(rel, "/")
+		return dir != "" && dir == owner
 	}
 	return importAllowed(path)
 }
 
 func importAllowed(path string) bool {
 	if rest, ok := strings.CutPrefix(path, modulePath); ok {
-		return allowedInternal[rest] || strings.HasPrefix(rest, "internal/modules/")
+		return allowedInternal[rest]
 	}
 	first, _, _ := strings.Cut(path, "/")
 	if !strings.Contains(first, ".") {
@@ -139,7 +137,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "sdk/protocol":           true,
 		modulePath + "sdk/modkit":             true,
 		modulePath + "internal/taskproto":     true,
-		modulePath + "internal/modules/foo":   true,
+		modulePath + "internal/modules/foo":   false,
 		modulePath + "internal/core/store":    false,
 		modulePath + "internal/core/plugins":  false,
 		modulePath + "internal/core/api":      false,
@@ -229,8 +227,12 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/tasks", tasks + "/tasks", true},
 		{"modules/tasks/taskcli", tasks, true},
 		{"modules/tasks/tasks/sub", tasks + "/workflowimage", true},
-		{"modules/scripts", tasks + "x", true},
-		{"modules/tasks", modulePath + "internal/modules/scripts", true},
+		{"modules/scripts", tasks + "x", false},
+		{"modules/tasks", modulePath + "internal/modules/scripts", false},
+		{"modules/tasks", modulePath + "internal/modules/assessments/sub", false},
+		{"modules/new/sub", modulePath + "internal/modules/new", true},
+		{"modules/new", modulePath + "internal/modules/other/sub", false},
+		{"modkit", modulePath + "internal/modules/new", false},
 	} {
 		root := filepath.Join(t.TempDir(), "internal", "modules", "tasks", "checkout")
 		dir := filepath.Join(root, "internal", filepath.FromSlash(c.dir))
@@ -273,7 +275,7 @@ func TestImportGuardStoresBoundary(t *testing.T) {
 			"internal/core/store":         false,
 			"internal/modules/stores":     own,
 			"internal/modules/stores/sub": own,
-			"internal/modules/storesx":    true,
+			"internal/modules/storesx":    moduleDir(file) == "storesx",
 		} {
 			if got := importAllowedIn(moduleDir(file), modulePath+path); got != want {
 				t.Errorf("%s imports %s: allowed = %v, want %v", file, path, got, want)

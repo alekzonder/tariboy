@@ -17,7 +17,11 @@ func TestTelegramCommand(t *testing.T) {
 	calls := 0
 	a := New(Config{Tokens: reg, TelegramCommand: func(w http.ResponseWriter, r *http.Request, cmd modproto.TelegramCommand) {
 		calls++
-		if cmd.Command != "agent.run" || cmd.Params["name"] != "one" || cmd.Params["image"] != "basic:latest" {
+		if cmd.Command == "loop.interval" {
+			if cmd.Params["value"] != int64(9007199254740993) {
+				t.Errorf("rounded value %v", cmd.Params["value"])
+			}
+		} else if cmd.Command != "agent.run" || cmd.Params["name"] != "one" || cmd.Params["image"] != "basic:latest" {
 			t.Fatalf("unexpected command %+v", cmd)
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -50,6 +54,9 @@ func TestTelegramCommand(t *testing.T) {
 		check(private, tok, body, 400)
 	}
 	check(private, tok, valid, 202)
+	check(private, tok, `{"command":"loop.interval","params":{"name":"one","value":9007199254740993}}`, 202)
+	check(private, tok, `{"command":"tasks.update","params":{"key":"K-1","revision":9007199254740993}}`, 400)
+	check(private, tok, `{"command":"loop.interval","params":{"name":"one","value":-9223372036854775809}}`, 400)
 	// Simulate a lost grant between authentication and dispatch.
 	id, _ := reg.Resolve(missing)
 	w := httptest.NewRecorder()
@@ -59,7 +66,7 @@ func TestTelegramCommand(t *testing.T) {
 	}
 	reg.Revoke(tok)
 	check(private, tok, valid, 401)
-	if calls != 1 {
+	if calls != 2 {
 		t.Fatalf("calls = %d", calls)
 	}
 }
