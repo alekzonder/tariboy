@@ -281,6 +281,7 @@ func dumpTables(db *sql.DB, agent string, opts Options, specs []tableSpec) (map[
 			switch ts.name {
 			case "agents":
 				delete(rec, "schedule_rrule")
+				delete(rec, "group")
 			case "schedules":
 				if calendarRow(rec) {
 					continue

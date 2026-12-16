@@ -74,7 +74,7 @@ func TestAgentAndGroupReadsUseReadPool(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	if err := as.Create(agent.Agent{Name: "alice", Group: "team"}); err != nil {
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -117,7 +117,7 @@ func TestGroupProjectionMatchesIncarnation(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	if err := as.Create(agent.Agent{Name: "alice", Group: "stale"}); err != nil {
+	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	a, tok := newAgentProjectionAPI(t, st)
@@ -150,7 +150,7 @@ func TestGroupProjectionMatchesIncarnation(t *testing.T) {
 func TestGroupProjectionUnavailable(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	if err := agent.NewStore(st).Create(agent.Agent{Name: "alice", Group: "stale"}); err != nil {
+	if err := agent.NewStore(st).Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	a, tok := newAgentProjectionAPI(t, st)
@@ -160,7 +160,7 @@ func TestGroupProjectionUnavailable(t *testing.T) {
 		t.Fatal(rr.Body)
 	}
 	rr = call(a, "GET", "/api/module/v1/agents", tok, "")
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "alice") || strings.Contains(rr.Body.String(), "stale") {
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "alice") || !strings.Contains(rr.Body.String(), `"group":""`) {
 		t.Fatal(rr.Body)
 	}
 }

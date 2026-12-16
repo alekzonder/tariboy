@@ -87,7 +87,7 @@ func requiresTrustedModule(permission string) bool {
 
 func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
 	trustedModule := bundled && trusted && m.IsModule()
-	if (m.Name == "scheduler" || m.Name == "groups") && !trustedModule {
+	if slices.Contains([]string{"scheduler", "groups"}, m.Name) && !trustedModule {
 		return permissionDenied(m.Name, "reserved "+m.Name+" name")
 	}
 	if m.Name != "scheduler" && m.HasPermission(modproto.PermSchedulerCallbacks) {

@@ -71,9 +71,12 @@ func TestMembership(t *testing.T) {
 	dir := t.TempDir()
 	r := &registry{}
 	_, s := serve(t, dir, r)
+	if _, err := s.Assign(ctx, "invalid", p.Member{Name: "../evil", Incarnation: alice.Incarnation}); err == nil {
+		t.Fatal("invalid agent accepted")
+	}
 	v, err := s.Create(ctx, "z", alice.Name)
 	must(t, err)
-	if v.Groups[0].Lead != "alice" || len(v.Groups[0].Members) != 0 {
+	if len(v.Groups) != 1 || v.Groups[0].Lead != "alice" || len(v.Groups[0].Members) != 0 {
 		t.Fatal(v)
 	}
 	r.members = []p.Member{bob, alice}

@@ -801,11 +801,11 @@ func testGoalView(t *testing.T, base *basestore.Store, name string) modproto.Age
 	t.Helper()
 	var view modproto.AgentView
 	var revision uint64
-	if err := base.Reader().QueryRow(`SELECT name, enabled, "group", image_ref, goal_enabled,
+	if err := base.Reader().QueryRow(`SELECT name, enabled, image_ref, goal_enabled,
 		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
 		last_goal_delivery_at, goal_config_revision, incarnation, event_after
 		FROM agents JOIN agent_identities USING (name) WHERE name = ?`, name).
-		Scan(&view.Name, &view.Enabled, &view.Group, &view.Image, &view.GoalEnabled,
+		Scan(&view.Name, &view.Enabled, &view.Image, &view.GoalEnabled,
 			&view.GoalWaitCustomerTimeoutS, &view.GoalDeliveryCooldownS, &view.CurrentGoalTaskKey,
 			&view.LastGoalDeliveryAt, &revision, &view.Incarnation, &view.EventAfter); err != nil {
 		t.Fatal(err)

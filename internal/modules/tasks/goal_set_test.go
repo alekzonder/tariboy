@@ -173,10 +173,10 @@ func newGoalSetEnv(t *testing.T) *goalSetEnv {
 func (e *goalSetEnv) agentView(ctx context.Context, name string) (modproto.AgentView, error) {
 	var view modproto.AgentView
 	var revision uint64
-	err := e.agents.QueryRowContext(ctx, `SELECT name, enabled, COALESCE("group", ''), image_ref, goal_enabled,
+	err := e.agents.QueryRowContext(ctx, `SELECT name, enabled, image_ref, goal_enabled,
 		goal_wait_customer_timeout_s, goal_delivery_cooldown_s, current_goal_task_key,
 		last_goal_delivery_at, goal_config_revision FROM agents WHERE name = ?`, name).
-		Scan(&view.Name, &view.Enabled, &view.Group, &view.Image, &view.GoalEnabled,
+		Scan(&view.Name, &view.Enabled, &view.Image, &view.GoalEnabled,
 			&view.GoalWaitCustomerTimeoutS, &view.GoalDeliveryCooldownS, &view.CurrentGoalTaskKey,
 			&view.LastGoalDeliveryAt, &revision)
 	view.GoalConfigRevision = revision

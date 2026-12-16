@@ -365,13 +365,10 @@ func (c *BudgetCache) checkGroup(group *RequestGroup) Decision {
 	unavailable := Decision{Over: true, Mode: "block", Unavailable: true, Scope: "group:*"}
 	if group == nil {
 		// Without membership, any configured hard group limit may apply.
-		var scope string
-		err := c.store.db.QueryRow(`SELECT scope FROM budgets WHERE scope GLOB 'group:*' AND mode='block' ORDER BY scope LIMIT 1`).Scan(&scope)
-		if errors.Is(err, sql.ErrNoRows) {
+		var hard bool
+		err := c.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM budgets WHERE scope GLOB 'group:*' AND mode='block')`).Scan(&hard)
+		if err == nil && !hard {
 			return Decision{}
-		}
-		if err == nil {
-			unavailable.Scope = scope
 		}
 		return unavailable
 	}

@@ -2,11 +2,9 @@ package tasks
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,54 +30,6 @@ func (f *fakeAgentSource) Agents(context.Context) ([]modproto.AgentView, error) 
 func (f *fakeAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
 	f.groupsCalls++
 	return f.groups, f.groupsErr
-}
-
-// dbAgentSource reads the projection from the agents and groups tables over
-// the given pool, the way the module API handlers do over the read pool.
-type dbAgentSource struct{ db *sql.DB }
-
-func (s dbAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT name, enabled, "group", image_ref, goal_enabled, current_goal_task_key,
-			error_reason, status_message FROM agents ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []modproto.AgentView
-	for rows.Next() {
-		var v modproto.AgentView
-		var enabled, goalEnabled int
-		var errorReason, statusMessage string
-		if err := rows.Scan(&v.Name, &enabled, &v.Group, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey,
-			&errorReason, &statusMessage); err != nil {
-			return nil, err
-		}
-		v.Enabled = enabled != 0
-		v.GoalEnabled = goalEnabled != 0
-		// Mirror agent.ModuleView: a policy halt, or any halt (idle included).
-		v.PolicyHalted = errorReason != ""
-		v.Halted = v.PolicyHalted || strings.HasPrefix(statusMessage, "idle_limit")
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
-
-func (s dbAgentSource) Groups(ctx context.Context) ([]modproto.GroupView, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT name FROM groups ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []modproto.GroupView
-	for rows.Next() {
-		var v modproto.GroupView
-		if err := rows.Scan(&v.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
 }
 
 func TestAgentSnapshotPureAccessors(t *testing.T) {
@@ -356,7 +306,7 @@ func TestSnapshotLoadsWhileWriterHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE agents SET "group" = "group" WHERE name = 'reader-agent'`); err != nil {
+	if _, err := tx.Exec(`UPDATE agents SET status_message = 'uncommitted' WHERE name = 'reader-agent'`); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

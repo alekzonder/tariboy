@@ -16,7 +16,7 @@ func TestAgentPsOutputSatisfiesComposeLiveView(t *testing.T) {
 	t.Parallel()
 	c, as, fc := ctxWithStore(t)
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true,
-		Group: "", Cwd: t.TempDir(), TimeoutS: 60, IntervalS: 30, OnTimeout: "restart", OnError: "stop", MaxIdleIterations: 2}); err != nil {
+		Cwd: t.TempDir(), TimeoutS: 60, IntervalS: 30, OnTimeout: "restart", OnError: "stop", MaxIdleIterations: 2}); err != nil {
 		t.Fatal(err)
 	}
 	fc.live = "running"

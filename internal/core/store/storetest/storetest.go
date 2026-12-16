@@ -75,18 +75,19 @@ func Seed(t testing.TB, path string) {
 	}
 }
 
-// DBAgentSource is an agent projection source over a test database: it
-// reads the agents and groups tables through the given pool, so a task
-// service under test can load its AgentSnapshot from the rows the test
-// seeded. Pass the store's read pool to mirror the production route.
-type DBAgentSource struct{ DB *sql.DB }
+// DBAgentSource projects test agents through the read pool with optional
+// membership supplied separately by the fixture.
+type DBAgentSource struct {
+	DB         *sql.DB
+	Membership map[string]string
+}
 
 // AgentSource returns the DBAgentSource over db.
 func AgentSource(db *sql.DB) DBAgentSource { return DBAgentSource{DB: db} }
 
 func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT name, enabled, "group", image_ref, goal_enabled, current_goal_task_key,
+		`SELECT name, enabled, image_ref, goal_enabled, current_goal_task_key,
 			error_reason, status_message FROM agents ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -97,10 +98,11 @@ func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error)
 		var v modproto.AgentView
 		var enabled, goalEnabled int
 		var errorReason, statusMessage string
-		if err := rows.Scan(&v.Name, &enabled, &v.Group, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey,
+		if err := rows.Scan(&v.Name, &enabled, &v.Image, &goalEnabled, &v.CurrentGoalTaskKey,
 			&errorReason, &statusMessage); err != nil {
 			return nil, err
 		}
+		v.Group = s.Membership[v.Name]
 		v.Enabled = enabled != 0
 		v.GoalEnabled = goalEnabled != 0
 		// Mirror agent.ModuleView: a policy halt, or any halt (idle included).
@@ -111,21 +113,8 @@ func (s DBAgentSource) Agents(ctx context.Context) ([]modproto.AgentView, error)
 	return out, rows.Err()
 }
 
-func (s DBAgentSource) Groups(ctx context.Context) ([]modproto.GroupView, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT name FROM groups ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []modproto.GroupView
-	for rows.Next() {
-		var v modproto.GroupView
-		if err := rows.Scan(&v.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+func (s DBAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
+	return nil, nil
 }
 
 // Open returns a migrated database in a new temporary directory. It is closed
