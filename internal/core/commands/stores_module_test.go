@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
@@ -34,7 +35,7 @@ func storesManifest(t *testing.T) plugins.Manifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.OperatorDeadlines = plugins.StoresOperatorDeadlines()
+	m.OperatorDeadlines = bundled.StoresOperatorDeadlines()
 	return m
 }
 

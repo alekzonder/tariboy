@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/version"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -38,7 +39,7 @@ func TestSupervisedComposeOperatorDeadlines(t *testing.T) {
 	for _, rt := range m.API.RawRoutes {
 		want[rt.Method+" "+rt.Path] = modproto.DeadlineCaller
 	}
-	p := supervisedModule{source: BundledModule{Manifest: m}}
+	p := supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Compose()}
 	for range 2 {
 		got := p.manifest().OperatorDeadlines
 		if !maps.Equal(got, want) {
@@ -71,7 +72,7 @@ func TestSupervisedComposeSibling(t *testing.T) {
 	src := BundledModule{Manifest: m, Executable: path}
 	core := filepath.Join(dir, "core.sock")
 	h := moduleHost(t, nil)
-	if err := h.PrepareCompose(t.Context(), src, core); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, core, bundled.Compose()); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.StartAll(t.Context()); err != nil {
@@ -106,7 +107,7 @@ func TestPrepareComposeMissingSibling(t *testing.T) {
 	h := moduleHost(t, nil)
 	dir := t.TempDir()
 	src := BundledModule{Manifest: m, Executable: filepath.Join(dir, m.Exec)}
-	if err := h.PrepareCompose(t.Context(), src, filepath.Join(dir, "core.sock")); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, filepath.Join(dir, "core.sock"), bundled.Compose()); err != nil {
 		t.Fatal(err)
 	}
 	if h.serving[m.Name] != nil || h.Restart(m.Name) != ErrNotFound {

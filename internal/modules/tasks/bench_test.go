@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
@@ -96,7 +97,7 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *dispatch
 	if err != nil {
 		b.Fatal(err)
 	}
-	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
+	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		b.Fatal(err)

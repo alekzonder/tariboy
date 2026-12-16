@@ -143,7 +143,7 @@ func (h *Host) deliverAddressed(ctx context.Context, name string, life <-chan st
 // The supervisor joins the readiness goroutine before reusing its socket.
 // That also drains an admitted cursor write without holding moduleMu over SQL.
 func (h *Host) admitAddressDelivery(ctx context.Context, name string, life <-chan struct{}) bool {
-	if h.supervisedTasks(name) {
+	if p := h.supervised[name]; p != nil && p.provider.Probe != nil {
 		h.moduleMu.Lock()
 		defer h.moduleMu.Unlock()
 		c := h.currentCallsLocked(name)

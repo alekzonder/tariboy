@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
@@ -54,7 +55,7 @@ func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manif
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	m.OperatorDeadlines = plugins.TasksOperatorDeadlines()
+	m.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	return m
 }
 

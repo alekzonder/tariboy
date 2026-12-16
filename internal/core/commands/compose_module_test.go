@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
@@ -28,7 +29,7 @@ func composeManifest(t *testing.T) plugins.Manifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mf.OperatorDeadlines = plugins.ComposeOperatorDeadlines()
+	mf.OperatorDeadlines = bundled.ComposeOperatorDeadlines()
 	return mf
 }
 

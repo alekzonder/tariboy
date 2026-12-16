@@ -11,10 +11,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
+
+type TasksLaunch struct {
+	Source     BundledModule
+	CoreSocket string
+	bundled.TaskConfig
+}
+
+func (l TasksLaunch) prepare(t *testing.T, h *Host) (bool, error) {
+	t.Helper()
+	return h.prepareProvider(t.Context(), l.Source, l.CoreSocket, bundled.Tasks(l.TaskConfig))
+}
 
 func testTasksLaunch(t *testing.T) TasksLaunch {
 	t.Helper()
@@ -36,7 +48,7 @@ func TestTasksStartupLaunchProvenance(t *testing.T) {
 	h := moduleHost(t, nil)
 	launch := testTasksLaunch(t)
 	m := launch.Source.Manifest
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatalf("prepare = %v %v", enabled, err)
 	}
 	if len(h.running) != 0 || h.cfg.Tokens.Count() != 0 {
@@ -107,7 +119,7 @@ func TestTasksStartupTombstoneWinsOverRecord(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, nil)
 	launch := testTasksLaunch(t)
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	if err := h.cfg.Store.AddTombstone("tasks"); err != nil {
@@ -115,7 +127,7 @@ func TestTasksStartupTombstoneWinsOverRecord(t *testing.T) {
 	}
 	h2 := NewHost(h.cfg)
 	t.Cleanup(h2.StopAll)
-	if enabled, err := h2.PrepareTasks(t.Context(), launch); err != nil || enabled {
+	if enabled, err := launch.prepare(t, h2); err != nil || enabled {
 		t.Fatal("tombstoned provider declared", err)
 	}
 	if _, ok := h2.HookProvider(modproto.HookIterationPrepare); ok {
@@ -147,7 +159,7 @@ func TestTasksStartupStalePoll(t *testing.T) {
 		}
 		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 	}
-	h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
+	h.supervised["tasks"] = &supervisedModule{source: launch.Source, provider: bundled.Tasks(launch.TaskConfig)}
 	m := launch.Source.Manifest
 	id := Identity{Name: m.Name, Protocol: modproto.ProtocolV2}
 	token, err := h.cfg.Tokens.Mint(id)
@@ -159,7 +171,7 @@ func TestTasksStartupStalePoll(t *testing.T) {
 	defer delete(h.running, m.Name)
 	h.serving[m.Name] = rp
 	done := make(chan struct{})
-	go func() { defer close(done); h.pollTasks(t.Context(), rp) }()
+	go func() { defer close(done); h.pollStartup(t.Context(), m.Name, rp, h.servingLifetime(m.Name)) }()
 	select {
 	case <-invoked:
 	case <-time.After(5 * time.Second):
@@ -198,30 +210,29 @@ func (d heldDelivery) Undelivered(string, int) ([]mail.Letter, error) {
 }
 func (heldDelivery) MarkDelivered(string, int64) error { return nil }
 
-func TestTasksStartupAddressDelivery(t *testing.T) {
+func TestProviderStartupAddressDelivery(t *testing.T) {
 	t.Parallel()
 	d := heldDelivery{make(chan struct{}), make(chan struct{})}
 	release := sync.OnceFunc(func() { close(d.release) })
 	defer release()
 	h := moduleHost(t, func(cfg *HostConfig) { cfg.AddressMail = d })
-	launch := testTasksLaunch(t)
-	m := launch.Source.Manifest
+	m := Manifest{Name: "example", ProtocolVersion: modproto.ProtocolV2}
 	m.Mail.AddressSchemes = []string{"queue"}
-	launch.Attempted = make(chan struct{})
+	provider := bundled.Provider{Name: m.Name, Attempted: make(chan struct{})}
 	unblock := make(chan struct{})
 	var calls atomic.Int32
-	launch.CallService = func(ctx context.Context, module, name string, in, out any) error {
+	provider.Probe = func(ctx context.Context) (bool, bool, error) {
 		if calls.Add(1) == 1 {
-			return json.Unmarshal([]byte(`{"ready":false,"attempted":true}`), out)
+			return true, false, nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, false, ctx.Err()
 		case <-unblock:
+			return true, true, nil
 		}
-		return json.Unmarshal([]byte(`{"ready":true,"attempted":true}`), out)
 	}
-	h.supervised["tasks"] = &supervisedModule{source: launch.Source, tasks: &launch}
+	h.supervised[m.Name] = &supervisedModule{source: BundledModule{Manifest: m}, provider: provider}
 	token, err := h.cfg.Tokens.Mint(Identity{Name: m.Name, Protocol: modproto.ProtocolV2})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +248,7 @@ func TestTasksStartupAddressDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-launch.Attempted:
+	case <-provider.Attempted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing attempt")
 	}
@@ -279,7 +290,7 @@ func TestTasksStartupDoesNotReplaceDrainingLife(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, func(cfg *HostConfig) { cfg.DrainAfter = func(time.Duration) <-chan time.Time { return time.After(0) } })
 	launch := testTasksLaunch(t)
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatal(err)
 	}
 	prev := &runningPlugin{done: make(chan struct{})}
@@ -303,7 +314,7 @@ func TestTasksStartupInterruptedMarker(t *testing.T) {
 	launch := testTasksLaunch(t)
 	prepare := func(h *Host) {
 		t.Helper()
-		if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+		if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 			t.Fatal(err)
 		}
 	}
@@ -368,7 +379,7 @@ func TestTasksStartupVerifiesAgentProgram(t *testing.T) {
 	if err := testutil.WriteExecutable(sibling, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if enabled, err := h.PrepareTasks(t.Context(), launch); err != nil || !enabled {
+	if enabled, err := launch.prepare(t, h); err != nil || !enabled {
 		t.Fatalf("prepare = %v %v", enabled, err)
 	}
 	rec, _, err := h.cfg.Store.Get("tasks")

@@ -24,7 +24,7 @@ func TestSchedulerManifestHostContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	const path = "../../core/daemon/scheduler-manifest.json"
+	const path = "../../bundled/scheduler-manifest.json"
 	if *updateManifest {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)

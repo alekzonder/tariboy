@@ -22,7 +22,7 @@ func TestTasksManifestHostContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	const path = "../../core/plugins/tasks-manifest.json"
+	const path = "../../bundled/tasks-manifest.json"
 	if *updateTasksManifest {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)

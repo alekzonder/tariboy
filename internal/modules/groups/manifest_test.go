@@ -24,7 +24,7 @@ func TestGroupsManifestHostContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	const path = "../../core/daemon/groups-manifest.json"
+	const path = "../../bundled/groups-manifest.json"
 	if *updateManifest {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)

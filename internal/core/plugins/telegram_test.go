@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -56,10 +57,10 @@ func TestPrepareTelegram(t *testing.T) {
 	h := moduleHost(t, nil)
 	wrong := src
 	wrong.Manifest.Exec = "tariboy-module-telegram"
-	if err := h.PrepareTelegram(t.Context(), wrong, core); err == nil {
+	if _, err := h.prepareProvider(t.Context(), wrong, core, bundled.Telegram(m.Version)); err == nil {
 		t.Fatal("accepted Telegram declaration with a different executable")
 	}
-	if err := h.PrepareTelegram(t.Context(), src, core); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, core, bundled.Telegram(m.Version)); err != nil {
 		t.Fatal(err)
 	}
 	if h.serving[m.Name] != nil || h.Restart(m.Name) != ErrNotFound {
@@ -77,7 +78,7 @@ func TestTelegramSiblingManifest(t *testing.T) {
 	}
 	src.Manifest.Version = "2.0.0"
 	h := moduleHost(t, nil)
-	if err := h.PrepareTelegram(t.Context(), src, core); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, core, bundled.Telegram(m.Version)); err != nil {
 		t.Fatal(err)
 	}
 	if _, found, err := h.cfg.Store.Get(m.Name); err != nil || found {
@@ -91,7 +92,7 @@ func TestSupervisedTelegram(t *testing.T) {
 	core := filepath.Join(t.TempDir(), "private.sock")
 	src := supervisedFixture(t, core, m, `[ -n "$TARIBOY_PLUGIN_TOKEN" ]`)
 	off := moduleHost(t, func(cfg *HostConfig) { cfg.ModulesOff = true })
-	if err := off.PrepareTelegram(t.Context(), src, core); err != nil {
+	if _, err := off.prepareProvider(t.Context(), src, core, bundled.Telegram(m.Version)); err != nil {
 		t.Fatal(err)
 	}
 	if _, found, err := off.cfg.Store.Get(m.Name); err != nil || found {
@@ -101,7 +102,7 @@ func TestSupervisedTelegram(t *testing.T) {
 	h := moduleHost(t, nil)
 	box := h.cfg.Mail.(*mail.Mail)
 	box.SetPluginWakeHook(h.WakePlugins)
-	if err := h.PrepareTelegram(t.Context(), src, core); err != nil {
+	if _, err := h.prepareProvider(t.Context(), src, core, bundled.Telegram(m.Version)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.StartAll(t.Context()); err != nil {

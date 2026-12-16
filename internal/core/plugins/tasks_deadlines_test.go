@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -38,7 +39,7 @@ func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 			return nil
 		}
 	})
-	h.supervised["tasks"] = &supervisedModule{source: BundledModule{Manifest: m}, tasks: &TasksLaunch{}}
+	h.supervised["tasks"] = &supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Tasks(bundled.TaskConfig{})}
 	for i := range 2 {
 		if i == 1 {
 			h.supervised["tasks"].source.Manifest.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
