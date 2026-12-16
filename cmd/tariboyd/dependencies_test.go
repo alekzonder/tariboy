@@ -16,6 +16,7 @@ import (
 
 const (
 	project = "github.com/alekzonder/tariboy"
+	bundled = project + "/internal/bundled"
 	core    = project + "/internal/core"
 	sdk     = project + "/sdk/modkit"
 )
@@ -229,7 +230,7 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requireRoots(g, append(append(roots, mains...), sdk, core+"/daemon", core+"/registry", core+"/dispatch")); err != nil {
+	if err := requireRoots(g, append(append(roots, mains...), bundled, sdk, core+"/daemon", core+"/registry", core+"/dispatch")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -243,9 +244,12 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 		switch {
 		case inTree(from, sdk), inTree(from, modules), inTree(from, telegram),
 			slices.Contains(mains, from) && (strings.HasPrefix(path.Base(from), "tariboy-module-") || strings.HasPrefix(path.Base(from), "tariboy-plugin-")):
-			forbidden = []string{core}
+			forbidden = []string{core, bundled}
 		case inTree(from, core), from == project+"/cmd/tariboyd":
 			forbidden = []string{modules, telegram}
+			checkProtocolImports(t, from, g[from])
+		case inTree(from, bundled):
+			forbidden = []string{core, modules, telegram}
 		}
 		for _, to := range forbidden {
 			if chain := dependencyPath(g, from, to); chain != nil {
@@ -266,6 +270,21 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	}
 	if err := compareEdges(got, want); err != nil {
 		t.Errorf("%s: %v", baseline, err)
+	}
+}
+
+// The host and gateway use the bundled bindings for provider-specific calls.
+func checkProtocolImports(t *testing.T, from string, imports []string) {
+	t.Helper()
+	for _, dep := range imports {
+		switch dep {
+		case project + "/internal/taskproto", project + "/internal/telegramproto", project + "/internal/scriptproto":
+			t.Errorf("%s directly imports %s", from, dep)
+		case project + "/internal/storeproto":
+			if from != core+"/daemon" && from != core+"/onboarding" && from != core+"/storesource" {
+				t.Errorf("%s directly imports %s", from, dep)
+			}
+		}
 	}
 }
 

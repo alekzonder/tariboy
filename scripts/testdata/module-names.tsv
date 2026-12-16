@@ -121,7 +121,7 @@ docs/docs/binaries/tbox.mdx	text	plugins	12	docs	9	0e370a74619f78fa,3ccd17a20e8d
 docs/docs/development.mdx	text	Plugins	3	docs	9	8881a26d65453218,8881a26d65453218,9fa381c71f040e77
 docs/docs/development.mdx	text	go-control-plane-and-plugins	1	docs	9	28ce517531c3ecfc
 docs/docs/development.mdx	text	plugin	4	docs	9	1f7be1f96371ac05,7086adc01df688b7,808390a124445ab9,f1185a234f863a52
-docs/docs/development.mdx	text	plugins	22	docs	9	0d76bbf93e200aa7,120b1703570b1f9a,28ce517531c3ecfc,33f3af7734a10fd1,37deda442d7b4711,40d6fbd8ec279dfc,42053bb8ae97842c,5afc8b6576a5651a,70d8f63b131fb40f,7238e1857352042a,757f1c7954b70d09,77490633395d142f,77490633395d142f,8881a26d65453218,891a3629b67d0c07,97275e2e98f00e43,99158110b5078ff0,9fa381c71f040e77,a264f02de6a6cd26,c2abf1236e45bbf8,f0a01967a8bc4ca3,f76008d5973c2023
+docs/docs/development.mdx	text	plugins	18	docs	9	0d76bbf93e200aa7,120b1703570b1f9a,28ce517531c3ecfc,33f3af7734a10fd1,40d6fbd8ec279dfc,42053bb8ae97842c,70d8f63b131fb40f,7238e1857352042a,757f1c7954b70d09,77490633395d142f,77490633395d142f,8881a26d65453218,891a3629b67d0c07,99158110b5078ff0,9fa381c71f040e77,a264f02de6a6cd26,f0a01967a8bc4ca3,f76008d5973c2023
 docs/docs/development.mdx	text	tariboy-plugin-telegram	2	docs	9	16d1451520c2809c,8a78dff0bcf64d52
 docs/docs/development.mdx	text	tauri-plugin-opener	1	external:tauri-crate	-	7547abb4c4e69c3c
 docs/docs/development.mdx	text	telegramplugin	2	docs	9	912cdfe844285853,e3dfe830d3932749
