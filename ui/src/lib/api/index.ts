@@ -17,6 +17,7 @@ import { mailApi } from "./mail";
 import { metricsApi } from "./metrics";
 import { onboardingApi } from "./onboarding";
 import { operationsApi } from "./operations";
+import { moduleUIApi } from "./moduleUI";
 import { pluginsApi } from "./plugins";
 import { scriptsApi } from "./scripts";
 import { storesApi } from "./stores";
@@ -39,6 +40,7 @@ export * from "./mail";
 export * from "./metrics";
 export * from "./onboarding";
 export * from "./operations";
+export * from "./moduleUI";
 export * from "./plugins";
 export * from "./scripts";
 export * from "./stores";
@@ -62,6 +64,7 @@ export interface ApiClient extends Transport {
   readonly metrics: ReturnType<typeof metricsApi>;
   readonly onboarding: ReturnType<typeof onboardingApi>;
   readonly operations: ReturnType<typeof operationsApi>;
+  readonly moduleUI: ReturnType<typeof moduleUIApi>;
   readonly plugins: ReturnType<typeof pluginsApi>;
   readonly scripts: ReturnType<typeof scriptsApi>;
   readonly stores: ReturnType<typeof storesApi>;
@@ -92,6 +95,7 @@ export function createApi(target: ApiTarget): ApiClient {
     metrics: metricsApi(t),
     onboarding: onboardingApi(t),
     operations: operationsApi(t),
+    moduleUI: moduleUIApi(t),
     plugins: pluginsApi(t),
     scripts: scriptsApi(t),
     stores: storesApi(t),
