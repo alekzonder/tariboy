@@ -50,11 +50,12 @@ func (m *Mail) SendGuarded(l Letter, guard func(*sql.Tx) error) ([]Letter, error
 	if err := m.validateSender(l.From); err != nil {
 		return nil, err
 	}
-	targets, err := m.resolve(l.From, l.To)
+	d := delivery{Mail: m}
+	targets, err := d.resolve(l.From, l.To)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.prepareInstant(l, targets); err != nil {
+	if err := d.prepareInstant(l, targets); err != nil {
 		return nil, err
 	}
 	tx, err := m.db.Begin()
@@ -67,7 +68,7 @@ func (m *Mail) SendGuarded(l Letter, guard func(*sql.Tx) error) ([]Letter, error
 			return nil, err
 		}
 	}
-	out, w, err := m.writeTx(tx, l, targets, now)
+	out, w, err := d.writeTx(tx, l, targets, now)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func (m *Mail) SendGuarded(l Letter, guard func(*sql.Tx) error) ([]Letter, error
 
 // prepareInstant checks an instant letter and sets the state it starts in
 // for each target; a letter without the flag passes unchanged.
-func (m *Mail) prepareInstant(l Letter, targets []target) error {
+func (m *delivery) prepareInstant(l Letter, targets []target) error {
 	if !l.Instant {
 		return nil
 	}
@@ -94,7 +95,8 @@ func (m *Mail) prepareInstant(l Letter, targets []target) error {
 // ValidateRecipient checks that to (a comma list) names principals a letter
 // from from can be sent to, without writing anything.
 func (m *Mail) ValidateRecipient(from, to string) error {
-	_, err := m.resolve(from, to)
+	d := delivery{Mail: m}
+	_, err := d.resolve(from, to)
 	return err
 }
 
@@ -179,7 +181,7 @@ func (m *Mail) knownPrincipal(p string) (bool, error) {
 
 // resolve splits the comma list to, validates each principal, expands groups
 // without the sender and drops repeats, keeping the first position.
-func (m *Mail) resolve(from, to string) ([]target, error) {
+func (m *delivery) resolve(from, to string) ([]target, error) {
 	var principals []string
 	for _, p := range strings.Split(to, ",") {
 		p = strings.TrimSpace(p)
@@ -221,7 +223,7 @@ func (m *Mail) resolve(from, to string) ([]target, error) {
 // addresses: itself, or the members of a group except the sender. A plugin
 // recipient must be an enabled mail sink; a recipient of a scheme that is not
 // the core's must be an address a module registered.
-func (m *Mail) expand(from, p string) ([]string, error) {
+func (m *delivery) expand(from, p string) ([]string, error) {
 	kind, name, _ := strings.Cut(p, ":")
 	switch {
 	case name == "":
@@ -248,26 +250,6 @@ func (m *Mail) expand(from, p string) ([]string, error) {
 	return []string{p}, nil
 }
 
-func (m *Mail) expandGroup(from, p, group string) ([]string, error) {
-	members, exists, err := m.dir.GroupMembers(group)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, errUnknownRecipient(p)
-	}
-	var out []string
-	for _, member := range members {
-		if principal := agentPrincipal(member); principal != from {
-			out = append(out, principal)
-		}
-	}
-	if len(out) == 0 {
-		return nil, newError(http.StatusBadRequest, "empty_group", "group %q has no member other than the sender", group)
-	}
-	return out, nil
-}
-
 func firstErr(err, fallback error) error {
 	if err != nil {
 		return err
@@ -277,7 +259,10 @@ func firstErr(err, fallback error) error {
 
 // writeTx writes l to every target inside tx and returns the letters and what
 // the hooks announce after the commit.
-func (m *Mail) writeTx(tx *sql.Tx, l Letter, targets []target, now time.Time) ([]Letter, written, error) {
+func (m *delivery) writeTx(tx *sql.Tx, l Letter, targets []target, now time.Time) ([]Letter, written, error) {
+	if err := m.verifyMembers(tx); err != nil {
+		return nil, written{}, err
+	}
 	var out []Letter
 	var w written
 	created := store.FormatTime(now)

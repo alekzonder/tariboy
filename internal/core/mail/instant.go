@@ -32,8 +32,6 @@ type InstantDirectory interface {
 	// InstantSenders is the agent's mail_instant_senders; set is false when
 	// the setting is not set.
 	InstantSenders(agent string) (senders []string, set bool, err error)
-	// GroupLead is the lead agent of the agent's group, or "".
-	GroupLead(agent string) (string, error)
 }
 
 // InstantRuntime is the loop state an instant letter needs. Without it an
@@ -66,7 +64,7 @@ func errInstantNotAllowed() error {
 // checkInstant refuses an instant letter from a sender that may not set the
 // flag, or to a recipient that is not an agent. The customer and the Telegram
 // plugin may always set it; an agent only when every open recipient allows it.
-func (m *Mail) checkInstant(from string, targets []target) error {
+func (m *delivery) checkInstant(from string, targets []target) error {
 	isAgent := strings.HasPrefix(from, "agent:")
 	if !isAgent && from != "user:"+m.dir.CustomerLogin() && from != instantPlugin {
 		return errInstantNotAllowed()
@@ -88,7 +86,7 @@ func (m *Mail) checkInstant(from string, targets []target) error {
 		if t.closed {
 			continue
 		}
-		allowed, err := instantAllowed(dir, from, strings.TrimPrefix(t.principal, "agent:"))
+		allowed, err := m.instantAllowed(dir, from, strings.TrimPrefix(t.principal, "agent:"))
 		if err != nil {
 			return err
 		}
@@ -101,13 +99,12 @@ func (m *Mail) checkInstant(from string, targets []target) error {
 
 // instantAllowed reports whether agent allows from: its mail_instant_senders
 // when set, otherwise the lead of its group unless that is the agent itself.
-func instantAllowed(dir InstantDirectory, from, agent string) (bool, error) {
+func (m *delivery) instantAllowed(dir InstantDirectory, from, agent string) (bool, error) {
 	senders, set, err := dir.InstantSenders(agent)
 	if err != nil || set {
 		return slices.Contains(senders, from), err
 	}
-	lead, err := dir.GroupLead(agent)
-	return lead != "" && lead != agent && agentPrincipal(lead) == from, err
+	return m.leadAllowed(from, agent)
 }
 
 // instantTargets sets the state an instant letter starts in for each target.

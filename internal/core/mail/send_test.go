@@ -109,6 +109,7 @@ func mustJSON(t *testing.T, v any) []byte {
 func TestSendGroupExpandsWithoutSender(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.setupGroups(t)
 	out := f.send(t, mail.Letter{From: "agent:alice", To: "group:dev", Body: "standup", NeedsReply: true})
 	var to []string
 	for _, l := range out {

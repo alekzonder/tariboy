@@ -140,3 +140,47 @@ echo "${TARIBOY_GROUP-unset}|${TARIBOY_GROUP_SHARED_DIR-unset}" >> seen
 	moduleAction(t, sock, "groups", "enable")
 	waitAnswer(t, sock, "GET", "/api/groups/crew", 200, `"members":[]`)
 }
+
+func TestGroupsMail(t *testing.T) {
+	bin, err := storesBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := startTasksAtReady(t, newModuleBase(t), bin, Options{})
+	defer d.stop()
+	sock := d.p.Socket()
+	waitAnswer(t, sock, "GET", "/api/groups", 200, `"count":0`)
+	for _, name := range []string{"lead", "worker"} {
+		d.createAgent(t, name, "context")
+	}
+	send := func(to string, instant bool, status int, want string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"as":"agent:lead","to":%q,"text":"standup","instant":%t}`, to, instant)
+		code, res := unixCall(t, sock, "POST", "/api/mail", body)
+		if code != status || !strings.Contains(res, want) {
+			t.Fatalf("%s = %d %s", body, code, res)
+		}
+	}
+	workflowRequest(t, sock, "POST", "/api/groups", `{"name":"crew","lead":"lead"}`)
+	send("group:crew", false, 400, "empty_group")
+	workflowRequest(t, sock, "POST", "/api/groups/crew/assign", `{"agent":"worker"}`)
+	send("agent:worker", true, 403, "instant_not_allowed")
+	workflowRequest(t, sock, "POST", "/api/groups/crew/assign", `{"agent":"lead"}`)
+	send("group:crew", true, 200, `"to":"agent:worker"`)
+	moduleAction(t, sock, "groups", "disable")
+	send("group:crew", false, 503, "module_unavailable")
+	send("agent:worker", true, 503, "module_unavailable")
+	send("agent:worker", false, 200, `"to":"agent:worker"`)
+	workflowRequest(t, sock, "POST", "/api/agents/worker/messages/instant-senders", `{"senders":["agent:lead"]}`)
+	send("agent:worker", true, 200, `"instant":true`)
+	moduleAction(t, sock, "groups", "enable")
+	waitAnswer(t, sock, "GET", "/api/groups/crew", 200, `"lead":"lead"`)
+	send("group:crew", false, 200, `"to":"agent:worker"`)
+	moduleAction(t, sock, "groups", "disable")
+	workflowRequest(t, sock, "DELETE", "/api/agents/worker", "")
+	d.createAgent(t, "worker", "context")
+	moduleAction(t, sock, "groups", "enable")
+	waitAnswer(t, sock, "GET", "/api/groups/crew", 200, `"members":["lead"]`)
+	send("group:crew", false, 400, "empty_group")
+	send("agent:worker", true, 403, "instant_not_allowed")
+}

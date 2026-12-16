@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 )
 
 // maxAttempts caps prompt renders: a letter whose next render would be the
@@ -146,8 +147,6 @@ type Directory interface {
 	// PluginReceivesMail reports whether a plugin is installed, enabled and
 	// declares mail.receive: only such a plugin drains its inbox.
 	PluginReceivesMail(name string) (bool, error)
-	// GroupMembers returns the agent names of a group and whether it exists.
-	GroupMembers(group string) (members []string, exists bool, err error)
 }
 
 // Deadlines arms and cancels the one-shot schedule of a request deadline,
@@ -211,9 +210,10 @@ func ErrorStatus(err error) int {
 
 // Mail is the mailbox service over the mail table.
 type Mail struct {
-	db    *sql.DB
-	clock func() time.Time
-	dir   Directory
+	db     *sql.DB
+	clock  func() time.Time
+	dir    Directory
+	groups groupproto.Services
 
 	hookMu     sync.RWMutex
 	wake       func(agents []string)

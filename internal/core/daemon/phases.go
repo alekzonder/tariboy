@@ -636,6 +636,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	reg := commands.BuildRegistry()
 	serverRoutes := &lateRouteTaken{}
 	pl.modules = buildModules(proc, c, pl, reg, func() string { return c.customerPrincipal }, serverRoutes.taken)
+	c.mail.SetGroupServices(groups.NewClient(pl.modules.gateway.CallService))
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
 	// every agent's iterations per its policy after the database backup.

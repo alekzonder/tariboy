@@ -13,15 +13,12 @@ import (
 type instantDirectory struct {
 	*fakeDirectory
 	senders map[string][]string // agent -> mail_instant_senders; absent: not set
-	leads   map[string]string   // agent -> lead of its group
 }
 
 func (d *instantDirectory) InstantSenders(agent string) ([]string, bool, error) {
 	s, ok := d.senders[agent]
 	return s, ok, nil
 }
-
-func (d *instantDirectory) GroupLead(agent string) (string, error) { return d.leads[agent], nil }
 
 // fakeRuntime is the loop state the tests control.
 type fakeRuntime struct {
@@ -55,9 +52,9 @@ type instantFixture struct {
 func newInstantFixture(t *testing.T) *instantFixture {
 	t.Helper()
 	f := newFixture(t)
-	idir := &instantDirectory{fakeDirectory: f.dir, senders: map[string][]string{},
-		leads: map[string]string{"alice": "alice", "bob": "alice", "carol": "alice"}}
+	idir := &instantDirectory{fakeDirectory: f.dir, senders: map[string][]string{}}
 	f.m = mail.New(f.st, func() time.Time { *f.now = f.now.Add(time.Second); return *f.now }, idir)
+	f.setupGroups(t)
 	f.m.SetWakeHook(f.rec.wake)
 	f.m.SetEventHook(f.rec.hint)
 	f.m.SetAuditHook(f.rec.audit)
