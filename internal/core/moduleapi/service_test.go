@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/modevents"
 	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -279,3 +280,85 @@ func TestApprovedServiceCall(t *testing.T) {
 		t.Fatal("missing replacement token")
 	}
 }
+
+func eventToken(t *testing.T, reg *modulehost.TokenRegistry, name, fields, grant string) string {
+	t.Helper()
+	runner := make(serviceRunner, 2)
+	h := readHost(t, reg, runner)
+	dir := t.TempDir()
+	manifest := `{"name":"` + name + `","version":"1","protocol_version":2,"exec":"run",` + fields + `}`
+	for file, body := range map[string]string{"module.json": manifest, "run": "fake"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.Install(dir); err == nil {
+		t.Fatal("missing grant accepted")
+	}
+	if _, err := h.Install(dir, grant); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case tok := <-runner:
+		return tok
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing token")
+	}
+	return ""
+}
+
+func TestPublicEvent(t *testing.T) {
+	reg := modulehost.NewTokenRegistry(nil)
+	pub := eventToken(t, reg, "one", `"publishes":[{"type":"module.one.ready","version":2,"schema":{"type":"object","required":["n"],"properties":{"n":{"type":"integer"}}}}],"permissions":["events.publish:module.one.ready"]`, "events.publish:module.one.ready")
+	sub := eventToken(t, reg, "two", `"events":["module.one.ready"],"permissions":["events.read","events.subscribe:module.one.ready"]`, "events.subscribe:module.one.ready")
+	st := storetest.Open(t)
+	a := New(Config{Tokens: reg, Events: modevents.New(st), Log: quiet()})
+	const path = modproto.APIPrefix + "events"
+	const body = `{"id":"abc","type":"module.one.ready","data":{"n":1}}`
+	for bad, status := range map[string]int{
+		strings.Replace(body, "one", "other", 1): 403, strings.Replace(body, "module.one.ready", "agent.removed", 1): 403,
+		strings.Replace(body, "1", "false", 1): 400, body + "{}": 400, body[:10]: 400,
+		strings.Replace(body, "abc", "", 1): 400, strings.Replace(body, "abc", strings.Repeat("x", 70000), 1): 413,
+		strings.Replace(body, `"id"`, `"caller":"two","id"`, 1): 400, strings.Replace(body, `"n":1`, `"n":0,"n":1`, 1): 400,
+	} {
+		if rr := call(a, "POST", path, pub, bad); rr.Code != status {
+			t.Errorf("%d want %d %s", rr.Code, status, rr.Body)
+		}
+	}
+	for _, tok := range []string{pub, sub} {
+		id, _ := reg.Resolve(tok)
+		copyTok, _ := reg.Mint(id)
+		if rr := call(a, "POST", path, copyTok, body); rr.Code != 403 {
+			t.Fatalf("unapproved %d", rr.Code)
+		}
+		if rr := call(a, "GET", path+"?types=module.one.ready", copyTok, ""); rr.Code != 403 {
+			t.Fatalf("unapproved read %d", rr.Code)
+		}
+	}
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+pub)
+	a.ServeHTTP(lostReply{httptest.NewRecorder()}, req)
+	rr := call(a, "GET", path, sub, "")
+	rows := decodeEvents(t, rr.Body.Bytes())
+	if len(rows) != 1 || rows[0].ID != "abc" || rows[0].Version != 2 {
+		t.Fatal(rr.Body)
+	}
+	id, _ := reg.Resolve(sub)
+	copyToken, _ := reg.Mint(id)
+	if rr := call(a, "GET", path, copyToken, ""); rr.Code != 200 || len(decodeEvents(t, rr.Body.Bytes())) != 0 {
+		t.Fatal(rr.Body)
+	}
+	if rr := call(a, "POST", path, pub, body); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"seq":1`) {
+		t.Fatal(rr.Body)
+	}
+	if rr := call(a, "POST", path, pub, strings.Replace(body, "1", "2", 1)); rr.Code != 409 {
+		t.Fatal(rr.Body)
+	}
+	if rr := call(a, "GET", path, sub, ""); len(decodeEvents(t, rr.Body.Bytes())) != 1 {
+		t.Fatal(rr.Body)
+	}
+}
+
+type lostReply struct{ *httptest.ResponseRecorder }
+
+func (lostReply) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

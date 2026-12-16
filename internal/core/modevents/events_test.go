@@ -3,11 +3,13 @@ package modevents
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var at = time.Date(2026, time.December, 8, 10, 0, 0, 0, time.UTC)
@@ -256,5 +258,77 @@ func TestCursorAheadOfTheLogExpires(t *testing.T) {
 	}
 	if ev, err := l.Read(ctx, expired.First-1, nil, 10, 0); err != nil || len(ev) != 0 {
 		t.Fatalf("emptied, cursor first-1: %v, %v", ev, err)
+	}
+}
+
+func TestPublishConcurrentRestart(t *testing.T) {
+	path := t.TempDir() + "/events.db"
+	storetest.Seed(t, path)
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := New(s)
+	req := modproto.PublishEventRequest{ID: "abc", Type: "module.one.ready", Data: map[string]any{"n": 1}}
+	authorized := func() error { return nil }
+	wake := l.waiter()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if seq, err := l.Publish(t.Context(), "one", 1, req, authorized); err != nil || seq != 1 {
+				t.Errorf("%d: %v", seq, err)
+			}
+		})
+	}
+	wg.Wait()
+	select {
+	case <-wake:
+	default:
+		t.Fatal("no notification")
+	}
+	if _, err := s.DB.Exec("DELETE FROM module_events"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l = New(s)
+	if seq, err := l.Publish(t.Context(), "one", 1, req, authorized); err != nil || seq != 1 {
+		t.Fatalf("%d: %v", seq, err)
+	}
+	if _, err := l.Read(t.Context(), 0, nil, 1, 0); !errors.Is(err, ErrCursorExpired) {
+		t.Fatal(err)
+	}
+	if rows, err := l.Read(t.Context(), 1, nil, 1, 0); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	if _, err := l.Publish(t.Context(), "one", 2, req, authorized); !errors.Is(err, ErrEventConflict) {
+		t.Fatal(err)
+	}
+}
+
+func TestPublishRollback(t *testing.T) {
+	s := storetest.Open(t)
+	l := New(s)
+	wake := l.waiter()
+	req := modproto.PublishEventRequest{ID: "first", Type: "module.one.ready", Data: map[string]any{}}
+	if _, err := s.DB.Exec("CREATE TRIGGER reject_receipt BEFORE INSERT ON module_event_receipts BEGIN SELECT RAISE(ABORT,'test'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Publish(t.Context(), "one", 1, req, func() error { return nil }); err == nil {
+		t.Fatal("receipt insert should fail")
+	}
+	if rows, err := l.Read(t.Context(), 0, nil, 1, 0); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	select {
+	case <-wake:
+		t.Fatal("notified before commit")
+	default:
 	}
 }

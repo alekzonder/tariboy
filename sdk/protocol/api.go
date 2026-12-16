@@ -393,9 +393,12 @@ type EnvironmentResponse struct {
 
 // Event is one entry of the event log.
 type Event struct {
+	// ID and Version are present only for public module events.
+	ID      string `json:"id,omitempty"`
+	Version int    `json:"version,omitempty"`
 	// Seq is the sequence number.
 	Seq int64 `json:"seq"`
-	// Type is the event type, one of the Event* constants.
+	// Type is the core or module event type.
 	Type string `json:"type"`
 	// Agent is the agent the event is about.
 	Agent string `json:"agent"`

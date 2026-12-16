@@ -46,7 +46,8 @@ type Manifest struct {
 	// Hooks are the hooks the module serves.
 	Hooks []string `json:"hooks"`
 	// Events are the event types the module reads.
-	Events []string `json:"events"`
+	Events    []string           `json:"events"`
+	Publishes []EventDeclaration `json:"publishes,omitempty"`
 	// AgentData describes the per-agent data the module keeps.
 	AgentData []AgentData `json:"agent_data,omitempty"`
 	// LegacyTables are the daemon tables the module takes over once.

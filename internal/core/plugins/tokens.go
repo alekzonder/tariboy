@@ -20,6 +20,7 @@ type Identity struct {
 	Senders           []string
 	LegacyKeyPrefixes []string
 	Events            []string
+	publications      map[string]publication
 	LegacyTables      []string
 	// Kinds are the letter kinds of mail.kinds; AddressSchemes are
 	// mail.address_schemes.

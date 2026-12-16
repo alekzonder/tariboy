@@ -456,3 +456,31 @@ func shortDir(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
+
+func TestPublishEventReceipt(t *testing.T) {
+	for _, reply := range []string{`{"seq":1}`, `{"seq":0}`, `{"seq":1,"seq":2}`, `{}`} {
+		sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "POST" || r.URL.Path != modproto.APIPrefix+"events" {
+				t.Error(r.Method, r.URL)
+			}
+			fmt.Fprintf(w, `{"ok":true,"result":%s}`, reply)
+		}))
+		out, err := NewClient(sock, "token").PublishEvent(t.Context(), modproto.PublishEventRequest{ID: "abc", Type: "module.one.ready", Data: map[string]any{}})
+		if (err == nil) != (reply == `{"seq":1}`) || err == nil && out.Seq != 1 {
+			t.Error(reply, out, err)
+		}
+	}
+}
+
+func TestPublicEventDelivery(t *testing.T) {
+	const row = `{"seq":5,"id":"job-1","version":2,"type":"module.one.ready","ts":"2026-12-16T00:00:00Z","agent":"","data":{"n":9007199254740993,"keys":[]}}`
+	var e modproto.Event
+	if !decodeEventRow([]byte(row), &e) || e.ID != "job-1" || e.Version != 2 || e.Data["n"] != json.Number("9007199254740993") || !reflect.DeepEqual(e.Data["keys"], []any{}) {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{strings.Replace(row, `"id":"job-1",`, "", 1), strings.Replace(row, `"version":2`, `"version":0`, 1), strings.Replace(row, `"n":`, `"n":1,"n":`, 1), strings.Replace(row, "module.one.ready", "agent.removed", 1)} {
+		if decodeEventRow([]byte(bad), &modproto.Event{}) {
+			t.Error(bad)
+		}
+	}
+}

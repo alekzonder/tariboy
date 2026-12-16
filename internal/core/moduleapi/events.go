@@ -1,6 +1,7 @@
 package moduleapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -22,7 +23,7 @@ const (
 
 // readEvents is GET events?after=&types=&limit=&wait_s=. Empty types means
 // every type the manifest declared, never every type in the log.
-func (a *API) readEvents(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) readEvents(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Events == nil {
 		unavailable(w, "events")
 		return
@@ -63,25 +64,32 @@ func (a *API) readEvents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 			return
 		}
 	}
+	if _, err := a.liveIdentity(r, id); err != nil {
+		api.WriteError(w, a.cfg.Log, "read events", err)
+		return
+	}
 	api.WriteOK(w, modproto.EventsResponse{Events: events})
 }
 
 // eventTypes resolves the types query against the manifest: empty means all
 // the declared types, a type outside them is answered 403.
-func eventTypes(w http.ResponseWriter, raw string, id plugins.Identity) ([]string, bool) {
+func eventTypes(w http.ResponseWriter, raw string, id modulehost.Identity) ([]string, bool) {
+	allowed := slices.DeleteFunc(slices.Clone(id.Events), func(t string) bool {
+		return strings.HasPrefix(t, "module.") && !id.Approved(modproto.PermEventsSubscribePrefix+t)
+	})
 	var types []string
 	for _, t := range strings.Split(raw, ",") {
 		if t = strings.TrimSpace(t); t == "" {
 			continue
 		}
-		if !slices.Contains(id.Events, t) {
+		if !slices.Contains(allowed, t) {
 			api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare event "+t)
 			return nil, false
 		}
 		types = append(types, t)
 	}
 	if len(types) == 0 {
-		return id.Events, true
+		return allowed, true
 	}
 	return types, true
 }
@@ -111,4 +119,53 @@ func intParam(w http.ResponseWriter, raw, name string, def, lo, hi int) (int, bo
 		return 0, false
 	}
 	return n, true
+}
+
+func (a *API) publishEvent(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
+	if a.cfg.Events == nil {
+		unavailable(w, "events")
+		return
+	}
+	raw := readJSONLimit(w, r, modproto.MaxPublishEventBody)
+	if raw == nil {
+		return
+	}
+	req, ok := decodePublication(raw)
+	if !ok {
+		api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid event")
+		return
+	}
+	version, schema := id.Publication(req.Type)
+	if schema == nil {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "event publication not approved")
+		return
+	}
+	if schema.Validate(req.Data) != nil {
+		api.WriteErr(w, http.StatusBadRequest, "bad_request", "event data does not match schema")
+		return
+	}
+	seq, err := a.cfg.Events.Publish(r.Context(), id.Name, version, req, func() error {
+		_, err := a.liveIdentity(r, id)
+		return err
+	})
+	if errors.Is(err, modevents.ErrEventConflict) {
+		api.WriteErr(w, http.StatusConflict, modproto.CodeEventConflict, err.Error())
+		return
+	}
+	if err != nil {
+		api.WriteError(w, a.cfg.Log, "publish event", err)
+		return
+	}
+	api.WriteOK(w, modproto.PublishEventResponse{Seq: seq})
+}
+
+func decodePublication(raw []byte) (modproto.PublishEventRequest, bool) {
+	var req modproto.PublishEventRequest
+	if !modproto.ValidUnicodeJSON(raw) {
+		return req, false
+	}
+	fields := modproto.ExactJSONFields(raw, "id", "type", "data")
+	req.Data = modproto.EventObject(fields["data"])
+	ok := json.Unmarshal(fields["id"], &req.ID) == nil && strings.TrimSpace(req.ID) != "" && len(req.ID) <= 256 && json.Unmarshal(fields["type"], &req.Type) == nil && req.Type != "" && req.Data != nil
+	return req, ok
 }
