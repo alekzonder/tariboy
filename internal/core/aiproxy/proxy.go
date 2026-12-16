@@ -32,6 +32,7 @@ type Exchange struct {
 	EscapedPathOK  bool
 	Token          string
 	Attr           Attribution
+	group          *RequestGroup
 	ReqBody        []byte
 	RespBody       []byte
 	Streamed       bool
@@ -62,9 +63,8 @@ type Config struct {
 	Clock     func() time.Time
 	Log       *slog.Logger
 	Rand      io.Reader // request-id randomness (nil = crypto/rand)
-	// GroupSnapshot resolves membership once while finalizing request metadata.
-	// An error is diagnostic-only; the request remains recorded as ungrouped.
-	GroupSnapshot func(agent string) (id, name string, err error)
+	// GroupSnapshot resolves membership once before budget checks and forwarding.
+	GroupSnapshot func(context.Context, string) (*RequestGroup, error)
 	Activity      func(agent, iteration string, at time.Time) error
 
 	Ingest func(AIRequest)                         // Task 7
@@ -152,7 +152,7 @@ func (p *Proxy) upstreamRouteGuard(next Handler) Handler {
 // and continues.
 func (p *Proxy) budget(next Handler) Handler {
 	return func(ex *Exchange) error {
-		d := p.cfg.Budget.Check(ex.Attr.Agent)
+		d := p.cfg.Budget.Check(ex.Attr.Agent, ex.group)
 		if !d.Over {
 			return next(ex)
 		}
@@ -165,7 +165,9 @@ func (p *Proxy) budget(next Handler) Handler {
 					}{d.Scope})))
 			}
 			message := "budget exceeded"
-			if len(d.Exhausted) > 0 {
+			if d.Unavailable {
+				message = "group budget check unavailable"
+			} else if len(d.Exhausted) > 0 {
 				message += ": " + strings.Join(d.Exhausted, ", ")
 			}
 			writeBudgetBlock(ex, message)
@@ -229,6 +231,14 @@ func writeBudgetBlock(ex *Exchange, message string) {
 // recorded too. Task 9 adds the SSE emit here.
 func (p *Proxy) record(next Handler) Handler {
 	return func(ex *Exchange) error {
+		if p.cfg.GroupSnapshot != nil {
+			g, err := p.cfg.GroupSnapshot(ex.R.Context(), ex.Attr.Agent)
+			if err != nil {
+				p.cfg.Log.Warn("group snapshot lookup failed", "agent", boundedGroupDiagnostic(ex.Attr.Agent), "err", boundedGroupDiagnostic(err.Error()))
+			} else {
+				ex.group = g
+			}
+		}
 		err := next(ex)
 		p.persist(ex)
 		return err
@@ -246,12 +256,7 @@ func (p *Proxy) persist(ex *Exchange) {
 	}
 	id := NewRequestID(p.cfg.Rand)
 	now := p.cfg.Clock()
-	row, groupErr := ex.toRequest(id, now, int(now.Sub(ex.Start).Milliseconds()), p.cfg.GroupSnapshot)
-	if groupErr != nil {
-		p.cfg.Log.Warn("group snapshot lookup failed",
-			"agent", boundedGroupDiagnostic(ex.Attr.Agent),
-			"err", boundedGroupDiagnostic(groupErr.Error()))
-	}
+	row := ex.toRequest(id, now, int(now.Sub(ex.Start).Milliseconds()))
 	entry := TranscriptEntry{Meta: row, Request: ex.ReqBody}
 	if len(ex.RespBody) > 0 {
 		entry.Response = ex.RespBody
@@ -266,12 +271,7 @@ func (p *Proxy) persist(ex *Exchange) {
 	p.emitProxyEvent(ex, row)
 }
 
-func (ex *Exchange) toRequest(
-	id string,
-	now time.Time,
-	latencyMs int,
-	groupSnapshot func(agent string) (id, name string, err error),
-) (AIRequest, error) {
+func (ex *Exchange) toRequest(id string, now time.Time, latencyMs int) AIRequest {
 	row := AIRequest{
 		ID: id, TS: store.FormatTime(now), Agent: ex.Attr.Agent, Iteration: ex.Attr.Iteration,
 		ImageName: ex.Attr.ImageName, ImageTag: ex.Attr.ImageTag, ImageDigest: ex.Attr.ImageDigest,
@@ -281,15 +281,10 @@ func (ex *Exchange) toRequest(
 		CostUSD: ex.CostUSD, LatencyMs: latencyMs, Status: ex.Status, UpstreamStatus: ex.UpstreamStatus,
 		TaskID: ex.Attr.TaskID, EpicID: ex.Attr.EpicID,
 	}
-	if groupSnapshot == nil {
-		return row, nil
+	if ex.group != nil {
+		row.GroupID, row.GroupName = ex.group.ID, ex.group.Name
 	}
-	groupID, groupName, err := groupSnapshot(row.Agent)
-	if err != nil {
-		return row, err
-	}
-	row.GroupID, row.GroupName = groupID, groupName
-	return row, nil
+	return row
 }
 
 const maxGroupDiagnosticBytes = 256

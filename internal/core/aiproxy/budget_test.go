@@ -182,12 +182,12 @@ func TestBudgetCacheCheck(t *testing.T) {
 	if err := cache.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	d := cache.Check("alice")
+	d := cache.Check("alice", nil)
 	if !d.Over || d.Mode != "block" || d.Scope != "agent:alice" {
 		t.Fatalf("decision = %+v", d)
 	}
 	// bob has no budget -> not over.
-	if cache.Check("bob").Over {
+	if cache.Check("bob", nil).Over {
 		t.Fatal("bob should not be over")
 	}
 }
@@ -205,14 +205,14 @@ func TestBudgetCacheCheckUsesLatestAgentSpendWithoutRefresh(t *testing.T) {
 	if err := cache.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	if cache.Check("alice").Over {
+	if cache.Check("alice", nil).Over {
 		t.Fatal("agent should be within budget before any cost is persisted")
 	}
 	if err := st.Insert(sampleReq("newly-exhausted", "alice", "basic", 0.60, now)); err != nil {
 		t.Fatal(err)
 	}
 
-	d := cache.Check("alice")
+	d := cache.Check("alice", nil)
 	if !d.Over || d.Mode != "block" || strings.Join(d.Exhausted, ",") != "hour" {
 		t.Fatalf("decision after persisted cost = %+v, want an immediate hour block", d)
 	}
@@ -234,13 +234,13 @@ func TestBudgetCacheCheckUsesLatestAgentLimitsWithoutRefresh(t *testing.T) {
 	if err := cache.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	if !cache.Check("alice").Over {
+	if !cache.Check("alice", nil).Over {
 		t.Fatal("agent should start over budget")
 	}
 	if err := st.SetAgentBudget("alice", AgentBudget{}); err != nil {
 		t.Fatal(err)
 	}
-	if d := cache.Check("alice"); d.Over {
+	if d := cache.Check("alice", nil); d.Over {
 		t.Fatalf("decision after removing limits = %+v, want within budget", d)
 	}
 }
@@ -407,7 +407,7 @@ func TestBudgetCacheRace(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 1000; i++ {
-			_ = cache.Check("alice")
+			_ = cache.Check("alice", nil)
 		}
 		close(stop)
 	}()

@@ -78,7 +78,9 @@ func TestOpenCodeRoutesAccountAcrossHandoffAndReindex(t *testing.T) {
 					t.Error(err)
 				}
 			},
-			GroupSnapshot: func(string) (string, string, error) { return "team", "Team", nil },
+			GroupSnapshot: func(context.Context, string) (*aiproxy.RequestGroup, error) {
+				return &aiproxy.RequestGroup{ID: "team", Name: "Team"}, nil
+			},
 		})
 	}
 	p := newProxy(tokens)

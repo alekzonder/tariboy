@@ -5,6 +5,7 @@
 package aiproxy
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -12,10 +13,13 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -62,6 +66,7 @@ type AIRequest struct {
 }
 
 type Store struct {
+	GroupServices        groupproto.Services
 	db                   *sql.DB
 	read                 *sql.DB // read-only pool for polled reads
 	clock                func() time.Time
@@ -526,34 +531,50 @@ func (s *Store) IterationUsage(iteration string) (inTok, outTok int, costUSD flo
 	return inTok, outTok, costUSD, nil
 }
 
-// AgentGroups returns the agent->group map for every agent with a non-empty
-// group. It is the group->members input the budget cache needs; the agents
-// table lives in the same DB, so this is a single scoped read.
-func (s *Store) AgentGroups() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT name, "group" FROM agents WHERE "group" != ''`)
+// GroupMembers verifies the provider snapshot against current agent lifetimes.
+// The provider itself reads identities, so acquire no DB connection before RPC.
+func (s *Store) GroupMembers(ctx context.Context) (map[string][]string, error) {
+	snapshot, err := s.GroupServices.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	memberships := groups.Memberships(snapshot)
+	rows, err := s.read.Query(`SELECT name, incarnation FROM agent_identities`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	out := map[string][]string{}
 	for rows.Next() {
-		var name, group string
-		if err := rows.Scan(&name, &group); err != nil {
+		var m groupproto.Member
+		if err := rows.Scan(&m.Name, &m.Incarnation); err != nil {
 			return nil, err
 		}
-		out[name] = group
+		if g := memberships[m]; g != "" {
+			out[g] = append(out[g], m.Name)
+		}
 	}
 	return out, rows.Err()
 }
 
-// CurrentGroup returns the request-time group snapshot for an agent. Groups
-// currently use their name as both stable identifier and display name.
-func (s *Store) CurrentGroup(agent string) (id, name string, err error) {
-	var group string
-	if err := s.db.QueryRow(`SELECT "group" FROM agents WHERE name=?`, agent).Scan(&group); err != nil {
-		return "", "", err
+// RequestGroup supplies both historical labels and the members for a live
+// spending check. An empty group is verified ungrouped, nil is unavailable.
+type RequestGroup struct {
+	ID, Name string
+	Members  []string
+}
+
+func (s *Store) CurrentGroup(ctx context.Context, agent string) (*RequestGroup, error) {
+	byGroup, err := s.GroupMembers(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return group, group, nil
+	for name, members := range byGroup {
+		if slices.Contains(members, agent) {
+			return &RequestGroup{ID: name, Name: name, Members: members}, nil
+		}
+	}
+	return &RequestGroup{}, nil
 }
 
 // GroupCostSince sums cost_usd over a group's members since a cutoff. An empty
