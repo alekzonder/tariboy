@@ -44,7 +44,7 @@ type AgentInteractiveResult struct {
 	Interactive bool   `json:"interactive"`
 }
 
-// AgentPluginsResult is the result of agent.plugins: the agent's plugin list,
+// AgentPluginsResult is the result of agent.capabilities,
 // never null.
 type AgentPluginsResult struct {
 	Name    string   `json:"name"`

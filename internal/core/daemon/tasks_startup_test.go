@@ -270,7 +270,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 			if code, body := unixCall(t, p.Socket(), "GET", "/api/task-queues", ""); code != 404 {
 				t.Fatalf("queue route = %d, want 404: %s", code, body)
 			}
-			if _, err := d.cl.Call("POST", "/api/agents", map[string]any{"name": "worker", "image": "basic:latest", "harness": "stub", "plugins": "context,goal", "loop": true}); err != nil {
+			if _, err := d.cl.Call("POST", "/api/agents", map[string]any{"name": "worker", "image": "basic:latest", "harness": "stub", "capabilities": "context,goal", "loop": true}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := d.cl.Call("POST", "/api/agents/worker/start", nil); err != nil {

@@ -44,6 +44,7 @@ Tariboy provides these command surfaces.
 | `tariboy agent alias set NAME` | Get or set the agent display alias (omit value to read, empty to clear) |
 | `tariboy agent budget get NAME` | Show an agent's calendar USD budget |
 | `tariboy agent budget set NAME HOUR-USD DAY-USD WEEK-USD MONTH-USD` | Set an agent's calendar USD budget |
+| `tariboy agent capabilities NAME` | Get agent capabilities or replace them for the next iteration |
 | `tariboy agent color get NAME` | Read the agent accent color |
 | `tariboy agent color set NAME` | Get or set the agent accent color (omit value to read, empty to clear) |
 | `tariboy agent cwd NAME` | Get or set the agent working directory (omit value to read, empty to clear); applies next iteration |
@@ -73,7 +74,6 @@ Tariboy provides these command surfaces.
 | `tariboy agent model NAME` | Get or set the agent model (omit value to read); applies next iteration |
 | `tariboy agent notes get NAME` | Read the agent notes |
 | `tariboy agent notes set NAME` | Get or set the agent notes (omit value to read, empty to clear) |
-| `tariboy agent plugins NAME` | Get or replace the agent plugin list (omit value to read); applies from the next iteration |
 | `tariboy agent ps` | List agents |
 | `tariboy agent pull NAME PATH` | Read a base64 file from an agent's cwd (used by 'cp') |
 | `tariboy agent reprovision NAME` | Re-unpack an agent's image tree in place and restart its loop, keeping its data |

@@ -250,7 +250,7 @@ func (d *endDaemon) startWorker(t *testing.T, name string) {
 func (d *endDaemon) loopAgent(t *testing.T, name string) {
 	t.Helper()
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
-		"name": name, "image": "basic:latest", "harness": "stub", "plugins": "context,tasks", "interactive": false,
+		"name": name, "image": "basic:latest", "harness": "stub", "capabilities": "context,tasks", "interactive": false,
 	}); err != nil {
 		t.Fatalf("create agent %s: %v", name, err)
 	}

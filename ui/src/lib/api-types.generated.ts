@@ -113,6 +113,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agents/{name}/capabilities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Get agent capabilities or replace them for the next iteration */
+    post: operations["agent.capabilities"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agents/{name}/color": {
     parameters: {
       query?: never;
@@ -795,23 +812,6 @@ export interface paths {
     put?: never;
     /** Get or set the agent notes (omit value to read, empty to clear) */
     post: operations["agent.notes.set"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/agents/{name}/plugins": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Get or replace the agent plugin list (omit value to read); applies from the next iteration */
-    post: operations["agent.plugins"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5849,6 +5849,7 @@ export interface operations {
           ai_stall_timeout_s?: number;
           /** @description display alias */
           alias?: string;
+          capabilities?: string | string[];
           /** @description agent accent color as #rrggbb */
           color?: string;
           /** @description create the working directory if it does not exist */
@@ -5898,7 +5899,6 @@ export interface operations {
           on_error?: string;
           /** @description timeout policy: restart or stop */
           on_timeout?: string;
-          plugins?: string | string[];
           /** @description soft iteration timeout duration (for example 60m or 2h; 0 = no timeout) */
           timeout?: string;
           /** @description soft iteration timeout in whole seconds */
@@ -6334,6 +6334,54 @@ export interface operations {
           "application/json": {
             ok: boolean;
             result: components["schemas"]["AgentBudget"];
+          };
+        };
+      };
+      /** @description Typed error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              /** @description May include current_revision and current state for revision_conflict */
+              details?: Record<string, unknown>;
+              message: string;
+            };
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  "agent.capabilities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          value?: string | string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            result: components["schemas"]["AgentPluginsResult"];
           };
         };
       };
@@ -8626,54 +8674,6 @@ export interface operations {
           "application/json": {
             ok: boolean;
             result: components["schemas"]["AgentNotesResult"];
-          };
-        };
-      };
-      /** @description Typed error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            error: {
-              code: string;
-              /** @description May include current_revision and current state for revision_conflict */
-              details?: Record<string, unknown>;
-              message: string;
-            };
-            ok: boolean;
-          };
-        };
-      };
-    };
-  };
-  "agent.plugins": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        name: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        "application/json": {
-          value?: string | string[];
-        };
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            ok: boolean;
-            result: components["schemas"]["AgentPluginsResult"];
           };
         };
       };

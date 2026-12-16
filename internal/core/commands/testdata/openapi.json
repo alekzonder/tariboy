@@ -8840,6 +8840,19 @@
                     "description": "display alias",
                     "type": "string"
                   },
+                  "capabilities": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
                   "color": {
                     "description": "agent accent color as #rrggbb",
                     "type": "string"
@@ -8943,19 +8956,6 @@
                   "on_timeout": {
                     "description": "timeout policy: restart or stop",
                     "type": "string"
-                  },
-                  "plugins": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
-                      }
-                    ]
                   },
                   "timeout": {
                     "description": "soft iteration timeout duration (for example 60m or 2h; 0 = no timeout)",
@@ -9862,6 +9862,110 @@
           }
         },
         "summary": "Set an agent's calendar USD budget"
+      }
+    },
+    "/api/agents/{name}/capabilities": {
+      "post": {
+        "operationId": "agent.capabilities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "agent name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "value": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/AgentPluginsResult"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "description": "May include current_revision and current state for revision_conflict",
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "summary": "Get agent capabilities or replace them for the next iteration"
       }
     },
     "/api/agents/{name}/color": {
@@ -14460,110 +14564,6 @@
           }
         },
         "summary": "Get or set the agent notes (omit value to read, empty to clear)"
-      }
-    },
-    "/api/agents/{name}/plugins": {
-      "post": {
-        "operationId": "agent.plugins",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "agent name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "value": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
-                      }
-                    ]
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    },
-                    "result": {
-                      "$ref": "#/components/schemas/AgentPluginsResult"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "result"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "description": "May include current_revision and current state for revision_conflict",
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "type": "object"
-                    },
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Typed error"
-          }
-        },
-        "summary": "Get or replace the agent plugin list (omit value to read); applies from the next iteration"
       }
     },
     "/api/agents/{name}/prompt": {

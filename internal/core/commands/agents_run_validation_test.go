@@ -21,7 +21,7 @@ func TestAgentRunReportsValidationErrorsInOrder(t *testing.T) {
 		"image": "", "cwd": "relative\x00path", "mail_instant_senders": []any{"user:x"},
 		"goal_wait_customer_timeout_s": float64(0), "goal_delivery_cooldown_s": float64(0),
 		"timeout": "1m", "timeout_s": float64(-1),
-		"env": map[string]any{"COUNT": float64(3)}, "plugins": []any{float64(3)},
+		"env": map[string]any{"COUNT": float64(3)}, "capabilities": []any{float64(3)},
 		"interval_s": float64(-1), "hard_timeout_s": float64(-1), "max_idle_iterations": float64(-1),
 		"ai_stall_timeout_s": float64(0), "messages_batch": float64(0), "messages_max_queue": float64(0),
 		"on_timeout": "continue", "on_error": "continue", "color": "red",
@@ -31,7 +31,7 @@ func TestAgentRunReportsValidationErrorsInOrder(t *testing.T) {
 		{"bad_goal_delivery_cooldown", "goal_delivery_cooldown_s"},
 		{"ambiguous_timeout", "timeout"},
 		{"bad_env", "env"},
-		{"bad_plugins", "plugins"},
+		{"bad_plugins", "capabilities"},
 		{"bad_interval", "interval_s"},
 		{"bad_timeout", "timeout_s"},
 		{"bad_hard_timeout", "hard_timeout_s"},
@@ -106,7 +106,7 @@ func TestAgentRunSpecCarriesEveryArgument(t *testing.T) {
 	cwd := filepath.Join(t.TempDir(), "made")
 	value, err := h(t, "agent.run")(c, registry.Params{
 		"image": "basic:latest", "name": "w1", "cwd": cwd, "create_cwd": true, "harness": "stub", "model": "m1", "effort": "high",
-		"interactive": false, "env": map[string]any{"A": "1"}, "plugins": []any{"context"}, "group": "g", "timeout": "2h",
+		"interactive": false, "env": map[string]any{"A": "1"}, "capabilities": []any{"context"}, "group": "g", "timeout": "2h",
 		"interval_s": float64(5), "hard_timeout_s": float64(9), "on_timeout": "stop", "on_error": "restart", "max_idle_iterations": float64(3),
 		"ai_stall_timeout_s": float64(7), "user_prompt": "go", "messages_batch": float64(2), "messages_max_queue": float64(4),
 		"goal_enabled": false, "goal_wait_customer_timeout_s": float64(11), "goal_delivery_cooldown_s": float64(13),

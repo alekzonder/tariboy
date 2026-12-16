@@ -806,7 +806,7 @@ existing agent. A new agent gets the field in the create request
 | `harness.type` | `claude`, `codex`, `opencode` or `cursor`. | `POST /api/agents/{name}/harness`, then a restart |
 | `harness.model`, `harness.effort` | An empty value keeps the live value. Compose cannot clear them, because the daemon reads an empty value as a read. | `POST /api/agents/{name}/model`, `.../effort` |
 | `harness.interactive` | Default `false`. Set only when the file has a `harness` block. | `POST /api/agents/{name}/interactive` |
-| `plugins` | The exact list of the agent. `[]` sets an empty list. Compared as a set. A new agent on a schema-v2 image starts with the plugins of the image, so `up` sets the list in an action after the create. | `POST /api/agents/{name}/plugins`; see [Plugins and a new image](#plugins-and-a-new-image) |
+| `plugins` | The exact list of the agent. `[]` sets an empty list. Compared as a set. A new agent on a schema-v2 image starts with the plugins of the image, so `up` sets the list in an action after the create. | `POST /api/agents/{name}/capabilities`; see [Plugins and a new image](#plugins-and-a-new-image) |
 | `env` | Keys and values. | `POST /api/agents/{name}/env` |
 | `env_mode` | `merge` (default) or `replace`. | Changes what `env` sends |
 | `secrets` | `KEY: {from_env: VAR}`. The key rules of queue secrets apply. A key cannot be in `env` too. | `POST /api/agents/{name}/secrets`; see [Agent secrets](#agent-secrets) |

@@ -29,7 +29,7 @@ export interface CreateAgentSpec {
   effort?: string;
   interactive?: boolean;
   env?: string | Record<string, string>;
-  plugins?: string | string[];
+  capabilities?: string | string[];
   timeout?: string;
   interval_s?: number;
   timeout_s?: number;

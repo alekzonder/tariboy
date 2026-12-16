@@ -133,7 +133,7 @@ func TestAgentRunAndPs(t *testing.T) {
 	c, as, fc := ctxWithStore(t)
 	res, err := h(t, "agent.run")(c, registry.Params{
 		"image": "basic:latest", "name": "smoke", "harness": "stub",
-		"env": "A=1,B=2", "plugins": "context,status", "interactive": false,
+		"env": "A=1,B=2", "capabilities": "context,status", "interactive": false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestAgentRunDefaultsMessageQueueToOneHundred(t *testing.T) {
 }
 
 // Catches the create handler dropping a clone field or lossy reparsing of
-// structured HTTP environment/plugin values before they reach the manager.
+// structured HTTP environment/capability values before they reach the manager.
 func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 	t.Parallel()
 	c, _, fc := ctxWithStore(t)
@@ -185,7 +185,7 @@ func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 		"ai_stall_timeout_s": float64(420),
 		"user_prompt":        "keep commas, equals=a=b, and\nnewlines",
 		"env":                map[string]any{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
-		"plugins":            []any{"context", "custom"},
+		"capabilities":       []any{"context", "custom"},
 		"messages_batch":     float64(8), "messages_max_queue": float64(900),
 		"group": "reviewers", "alias": "Clone", "notes": "all fields", "color": "#123ABC",
 	})
@@ -464,7 +464,9 @@ func TestAgentRunRejectsInvalidCompleteConfiguration(t *testing.T) {
 		{name: "error policy", key: "on_error", value: "continue", code: "bad_on_error"},
 		{name: "color", key: "color", value: "#12345g", code: "bad_color"},
 		{name: "environment value", key: "env", value: map[string]any{"COUNT": float64(3)}, code: "bad_env"},
-		{name: "plugin value", key: "plugins", value: []any{"context", float64(3)}, code: "bad_plugins"},
+		{name: "capability value", key: "capabilities", value: []any{"context", float64(3)}, code: "bad_plugins"},
+		{name: "obsolete override", key: "plugins", value: []any{"context"}, code: "invalid_param"},
+		{name: "ambiguous override", key: "plugins", value: nil, extra: registry.Params{"capabilities": "context"}, code: "invalid_param"},
 		{name: "ambiguous timeout", key: "timeout", value: "1m", extra: registry.Params{"timeout_s": float64(60)}, code: "ambiguous_timeout"},
 	}
 
@@ -494,7 +496,7 @@ func TestAgentRunDeclaresStructuredHTTPInputs(t *testing.T) {
 	for _, arg := range agentRun().Args {
 		args[arg.Name] = arg
 	}
-	for _, name := range []string{"env", "plugins"} {
+	for _, name := range []string{"env", "capabilities"} {
 		oneOf, ok := args[name].Schema["oneOf"].([]any)
 		if !ok || len(oneOf) != 2 {
 			t.Fatalf("%s schema = %#v, want two-form oneOf", name, args[name].Schema)
@@ -504,9 +506,9 @@ func TestAgentRunDeclaresStructuredHTTPInputs(t *testing.T) {
 	if envObject["type"] != "object" || envObject["additionalProperties"].(map[string]any)["type"] != "string" {
 		t.Fatalf("env object schema = %#v", envObject)
 	}
-	pluginArray := args["plugins"].Schema["oneOf"].([]any)[1].(map[string]any)
-	if pluginArray["type"] != "array" || pluginArray["items"].(map[string]any)["type"] != "string" {
-		t.Fatalf("plugins array schema = %#v", pluginArray)
+	capabilityArray := args["capabilities"].Schema["oneOf"].([]any)[1].(map[string]any)
+	if capabilityArray["type"] != "array" || capabilityArray["items"].(map[string]any)["type"] != "string" {
+		t.Fatalf("capabilities array schema = %#v", capabilityArray)
 	}
 	for _, name := range []string{"interval_s", "timeout_s", "hard_timeout_s", "max_idle_iterations", "messages_batch", "messages_max_queue"} {
 		if args[name].Type != registry.Int {

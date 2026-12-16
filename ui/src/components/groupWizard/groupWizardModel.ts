@@ -129,7 +129,7 @@ export function specFor(
     harness: a.harness.trim() || undefined,
     interactive: a.interactive,
     env: serializeEnv(a.envRows) || undefined,
-    plugins: allowsPlugins ? a.plugins.join(",") || undefined : undefined,
+    capabilities: allowsPlugins ? a.plugins.join(",") || undefined : undefined,
     timeout: a.timeout.trim() || undefined,
     group: group.trim(),
   };

@@ -181,7 +181,7 @@ it("keeps plugin overrides exclusive to schema v1 image rows", async () => {
   fireEvent.click(screen.getByRole("button", { name: /^Create group$/i }));
 
   await waitFor(() => expect(calls).toHaveLength(2));
-  expect("plugins" in (calls[1].body as Record<string, unknown>)).toBe(false);
+  expect("capabilities" in (calls[1].body as Record<string, unknown>)).toBe(false);
 });
 
 it("renders partial-failure state and retries only the failed row", async () => {
