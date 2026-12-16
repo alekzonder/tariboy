@@ -190,15 +190,15 @@ func TestRestoreKeepsSentLettersThatOutlivedTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var kept int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM mail WHERE sender='agent:bot'`).Scan(&kept); err != nil || kept != 1 {
-		t.Fatalf("letters bot sent after removal = %d, %v; want 1", kept, err)
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM mail WHERE sender='agent:bot'`).Scan(&kept); err != nil || kept != 3 {
+		t.Fatalf("letters bot sent after removal = %d, %v; want 3", kept, err)
 	}
 	if _, err := Restore(bytes.NewReader(arc.Bytes()), s, agentsDir, RestoreOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var total int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM mail WHERE 'agent:bot' IN (sender, recipient)`).Scan(&total); err != nil || total != 2 {
-		t.Fatalf("bot letters after restore = %d, %v; want 2", total, err)
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM mail WHERE 'agent:bot' IN (sender, recipient)`).Scan(&total); err != nil || total != 4 {
+		t.Fatalf("bot letters after restore = %d, %v; want 4", total, err)
 	}
 }
 
@@ -220,7 +220,7 @@ func assertRemappedBus(t *testing.T, s *store.Store, newName string) {
 	if got := q(`SELECT answer_id FROM mail WHERE recipient=?`, "agent:"+newName); got != newName+"-mail-reply" {
 		t.Fatalf("answer_id not remapped: %q", got)
 	}
-	if got := q(`SELECT in_reply_to FROM mail WHERE sender=?`, "agent:"+newName); got != newName+"-mail-in" {
+	if got := q(`SELECT in_reply_to FROM mail WHERE sender=? AND in_reply_to != ''`, "agent:"+newName); got != newName+"-mail-in" {
 		t.Fatalf("in_reply_to not remapped: %q", got)
 	}
 	if got := q(`SELECT id FROM schedules WHERE agent=? ORDER BY id LIMIT 1`, newName); got != newName+"-sch-a" {
@@ -262,7 +262,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("schedules not restored: %d", n)
 	}
 	dst.DB.QueryRow(`SELECT COUNT(*) FROM mail`).Scan(&n)
-	if n != 2 {
+	if n != 4 {
 		t.Fatalf("mail not restored: %d", n)
 	}
 	// The core writes no script rows (the module imports its section) and

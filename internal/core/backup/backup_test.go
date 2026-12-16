@@ -35,10 +35,13 @@ func seedBus(t *testing.T, s *store.Store, ag string) {
 		}
 	}
 	// Two schedules inserted b-then-a so ORDER BY id must reorder them.
-	exec(`INSERT INTO schedules(id, agent, kind, spec, recipient, next_fire_at) VALUES(?,?,?,?,?,?)`,
-		ag+"-sch-b", ag, "cron", "* * * * *", ag+".inbox", "2026-01-01T00:00:00Z")
-	exec(`INSERT INTO schedules(id, agent, kind, spec, recipient, next_fire_at) VALUES(?,?,?,?,?,?)`,
-		ag+"-sch-a", ag, "oneshot", "2026-01-01T00:00:00Z", ag+".inbox", "2026-01-01T00:00:00Z")
+	const at = "2026-01-01T00:00:00Z"
+	for _, suffix := range []string{"b", "a"} {
+		id := ag + "-request-" + suffix
+		tmpl := `{"kind":"deadline","notice":true,"text":"Your request ` + id + ` to user:customer has no reply by its deadline ` + at + `.","data":{"request_id":"` + id + `"}}`
+		exec(`INSERT INTO schedules(id, agent, kind, spec, recipient, next_fire_at, correlation_id, message_template) VALUES(?,?,?,?,?,?,?,?)`,
+			ag+"-sch-"+suffix, ag, "oneshot", at, "agent:"+ag, at, id, tmpl)
+	}
 	exec(`INSERT INTO scripts(id, agent, name, description, command, mode, state, created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		ag+"-scr-1", ag, "deploy", "", "echo hi", "once", "completed", "2026-01-01T00:00:00Z")
 	exec(`INSERT INTO script_runs(id, script_id, agent, status, exit_code, created_at, started_at, finished_at, log_path) VALUES(?,?,?,?,?,?,?,?,?)`,
@@ -49,6 +52,10 @@ func seedBus(t *testing.T, s *store.Store, ag string) {
 		ag+"-mail-in", "user:customer", "agent:"+ag, "hello", "2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", ag+"-mail-reply")
 	exec(`INSERT INTO mail(id, sender, recipient, body, in_reply_to, needs_reply, created_at) VALUES(?,?,?,?,?,?,?)`,
 		ag+"-mail-reply", "agent:"+ag, "user:customer", "hi", ag+"-mail-in", 0, "2026-01-01T00:00:01Z")
+	for _, suffix := range []string{"b", "a"} {
+		exec(`INSERT INTO mail(id,sender,recipient,body,created_at,deadline) VALUES(?,?,?,?,?,?)`,
+			ag+"-request-"+suffix, "agent:"+ag, "user:customer", "help", "2025-12-31T23:59:00Z", at)
+	}
 }
 
 func seed(t *testing.T) (*store.Store, string) {
@@ -165,9 +172,9 @@ func TestBuildDumpsAllBusTables(t *testing.T) {
 	if len(sch) != 2 || sch[0]["id"] != "bot-sch-a" || sch[1]["id"] != "bot-sch-b" {
 		t.Fatalf("schedules not present/ordered: %+v", sch)
 	}
-	// mail: the letter to bot and the reply it sent, in seq order.
+	// mail: the letter to bot, its reply and two timed requests, in seq order.
 	mail := m.Tables["mail"]
-	if len(mail) != 2 || mail[0]["id"] != "bot-mail-in" || mail[1]["id"] != "bot-mail-reply" || mail[1]["sender"] != "agent:bot" {
+	if len(mail) != 4 || mail[0]["id"] != "bot-mail-in" || mail[1]["id"] != "bot-mail-reply" || mail[1]["sender"] != "agent:bot" {
 		t.Fatalf("mail not present: %+v", mail)
 	}
 }
