@@ -1,6 +1,7 @@
 package image
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -193,12 +194,25 @@ func TestCrossClientPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- publish() }()
+	release := sync.OnceFunc(unlock)
+	defer release()
+	started := make(chan struct{})
+	done := acquired(func() func() {
+		close(started)
+		err := publish()
+		return func() {
+			if err != nil {
+				t.Errorf("standalone publication: %v", err)
+			}
+		}
+	})
+	<-started
+	mustWait(t, done, "standalone publication while core holds the lock")
 	_, installErr := core.InstallArchive(ref, data)
-	unlock()
-	if err := <-done; err != nil || installErr != nil {
-		t.Fatalf("publication: %v %v", err, installErr)
+	release()
+	mustAcquire(t, done, "standalone publication after release")()
+	if installErr != nil {
+		t.Fatal(installErr)
 	}
 	got, err := client.Open(tag)
 	if err != nil {

@@ -685,9 +685,12 @@ exactly like any other source; Validate shows the merged result.
 
 For schema-v2 chains, `tbox` records the same numbered source paths for
 `./` prompts as the daemon. Older standalone builds recorded the original
-paths. Because these names enter the prompt template hash, explicitly
-rebuilding such an image can produce a new digest even with unchanged
-files. In a shared store, [increment the image version](#rebuild-a-version)
+paths. Because these names enter the prompt template hash, rebuilding such
+an image can produce a new digest even with unchanged files. Both
+`tbox run --path DIR` and `tbox run STORE/IMAGE` request a build targeting
+`latest`. Run by tag to use the published image without rebuilding.
+
+In a shared store, [increment the image version](#rebuild-a-version)
 if the old digest already owns that version. Upgrading alone leaves tags
 and archives untouched. The old digest remains readable after a rebuild.
 Unlayered sources and schema-v3 chains keep their existing prompt names.
