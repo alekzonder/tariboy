@@ -34,12 +34,17 @@ type PublishEventResponse struct {
 
 // EventObject preserves exact numbers and rejects ambiguous JSON.
 func EventObject(raw []byte) map[string]any {
+	// Delivery wraps data in the response, result, events array and event row.
+	return eventObject(raw, 4)
+}
+
+func eventObject(raw []byte, depth int) map[string]any {
 	if !ValidUnicodeJSON(raw) {
 		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	value, ok := DecodeUniqueValue(dec, 0)
+	value, ok := DecodeUniqueValue(dec, depth)
 	if !ok {
 		return nil
 	}
@@ -50,7 +55,7 @@ func EventObject(raw []byte) map[string]any {
 // UnmarshalJSON preserves schema constants that float64 cannot represent.
 func (d *EventDeclaration) UnmarshalJSON(raw []byte) error {
 	fields := ExactJSONFields(raw, "type", "version", "schema")
-	d.Schema = EventObject(fields["schema"])
+	d.Schema = eventObject(fields["schema"], 0)
 	if d.Schema == nil || json.Unmarshal(fields["type"], &d.Type) != nil || json.Unmarshal(fields["version"], &d.Version) != nil {
 		return errors.New("invalid public event declaration")
 	}

@@ -16,6 +16,7 @@ import (
 	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -362,3 +363,32 @@ func TestPublicEvent(t *testing.T) {
 type lostReply struct{ *httptest.ResponseRecorder }
 
 func (lostReply) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestPublicEventDeliveryDepth(t *testing.T) {
+	reg := modulehost.NewTokenRegistry(nil)
+	pub := eventToken(t, reg, "one", `"publishes":[{"type":"module.one.ready","version":1,"schema":{"type":"object"}}],"permissions":["events.publish:module.one.ready"]`, "events.publish:module.one.ready")
+	sub := eventToken(t, reg, "two", `"events":["module.one.ready"],"permissions":["events.read","events.subscribe:module.one.ready"]`, "events.subscribe:module.one.ready")
+	sock := readSocket(t, New(Config{Tokens: reg, Events: modevents.New(storetest.Open(t)), Log: quiet()}))
+	publisher := modkit.NewClient(sock, pub)
+	for _, tc := range []struct {
+		id    string
+		depth int
+	}{{"too-deep", 9998}, {"one-over", 9996}, {"boundary", 9995}} {
+		nested := json.RawMessage(strings.Repeat("[", tc.depth) + "0" + strings.Repeat("]", tc.depth))
+		_, err := publisher.PublishEvent(t.Context(), modproto.PublishEventRequest{ID: tc.id, Type: "module.one.ready", Data: map[string]any{"nested": nested}})
+		if tc.id == "boundary" {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			var typed *modproto.ServiceError
+			if !errors.As(err, &typed) || typed.Status != 400 {
+				t.Errorf("%s: expected rejection, got %v", tc.id, err)
+			}
+		}
+	}
+	rows, err := modkit.NewClient(sock, sub).Events(t.Context(), 0, nil, 0)
+	if err != nil || len(rows) != 1 || rows[0].ID != "boundary" || rows[0].Seq != 1 {
+		t.Fatalf("got %d rows: %v", len(rows), err)
+	}
+}
