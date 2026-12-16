@@ -50,7 +50,11 @@ export function TerminalsSidebar({
   onReorder: (kind: ReorderKind, id: string, ids: string[]) => void;
   onCreate: (state: CreateDialogState) => void;
 }) {
-  const { agent: agentName, tab: agentTab } = useParams();
+  const { agent: agentName, tab: agentTab, "*": tail } = useParams();
+  const tab =
+    agentTab === "modules" && tail
+      ? `modules/${tail.split("/").map(encodeURIComponent).join("/")}`
+      : agentTab;
   const navigate = useNavigate();
   const { daemons, appVersion } = useDaemons();
   const sidebar = useSharedSidebarState();
@@ -68,7 +72,7 @@ export function TerminalsSidebar({
     // view answers the same question about the next agent. Any query (a
     // selected task) belongs to the agent being left, so it is dropped.
     onSelect: closing((h: string, a: string) =>
-      navigate(agentPath(h, a, agentName && agentTab ? agentTab : DEFAULT_AGENT_TAB)),
+      navigate(agentPath(h, a, agentName && tab ? tab : DEFAULT_AGENT_TAB)),
     ),
     onSelectTeam: closing((h: string, team: string) => {
       navigate(`/agents/${hostToParam(h)}/teams/${encodeURIComponent(team)}`);

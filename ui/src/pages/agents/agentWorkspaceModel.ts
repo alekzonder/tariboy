@@ -8,8 +8,8 @@ export const AGENT_TABS = [
   ["activity", "Activity"],
   ["settings", "Settings"],
 ] as const;
-// Routes kept without a tab: Settings links to them.
-const HIDDEN_TABS = ["mailbox", "advanced"] as const;
+// Routes without a fixed tab. Module tabs come from the host catalog.
+const HIDDEN_TABS = ["mailbox", "advanced", "modules"] as const;
 // Former tab names and the tab that replaced each.
 const RENAMED: Record<string, AgentTab> = { tasks: "work", configuration: "settings" };
 

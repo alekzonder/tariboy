@@ -25,7 +25,7 @@ function renderAt(path: string, hostControl = <button type="button">Host picker<
 }
 
 describe("SettingsPage", () => {
-  it("lists the seven Settings pages in one flat list, Application last", () => {
+  it("lists the eight Settings pages in one flat list, Application last", () => {
     renderAt("/settings/hosts");
 
     const nav = screen.getByRole("navigation", { name: "Settings" });
@@ -36,6 +36,7 @@ describe("SettingsPage", () => {
       ["Usage & budgets", "/settings/usage"],
       ["Agent defaults", "/settings/agent-defaults"],
       ["Integrations", "/settings/integrations"],
+      ["Modules", "/settings/modules"],
       ["Maintenance", "/settings/maintenance"],
       ["Application", "/app-settings"],
     ]);

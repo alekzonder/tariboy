@@ -30,6 +30,7 @@ import { useSidebarReorder } from "./useSidebarReorder";
 import { useWorkspaceRoute } from "./useWorkspaceRoute";
 
 export type ServerView =
+  | "modules"
   | "mail"
   | "tasks"
   | "activity"

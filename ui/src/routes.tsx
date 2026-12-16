@@ -18,6 +18,7 @@ const AgentDefaultsSettings = settingsSection("AgentDefaultsSettings");
 const IntegrationsSettings = settingsSection("IntegrationsSettings");
 const MaintenanceSettings = settingsSection("MaintenanceSettings");
 const OperationPage = lazy(() => import("@/pages/settings/operations/OperationPage"));
+const ModulePage = lazy(() => import("@/pages/modules/ModulePage"));
 const GroupsPage = lazy(() => import("@/pages/GroupsPage"));
 const DaemonsPage = lazy(() => import("@/pages/DaemonsPage"));
 
@@ -26,6 +27,11 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<TerminalsPage />} />
       <Route path="/tasks" element={<TerminalsPage serverView="tasks" scoped />} />
+      <Route path="/modules" element={<TerminalsPage serverView="modules" scoped />} />
+      <Route
+        path="/modules/:owner/:screen"
+        element={<TerminalsPage serverView="modules" scoped />}
+      />
       <Route path="/inbox" element={<TerminalsPage serverView="mail" scoped />} />
       <Route path="/activity" element={<TerminalsPage serverView="activity" scoped />} />
       <Route path="/metrics" element={<TerminalsPage serverView="metrics" scoped />} />
@@ -81,6 +87,8 @@ export function AppRoutes() {
         <Route path="usage" element={<UsageSettings />} />
         <Route path="agent-defaults" element={<AgentDefaultsSettings />} />
         <Route path="integrations/:plugin?" element={<IntegrationsSettings />} />
+        <Route path="modules" element={<ModulePage slot="settings" />} />
+        <Route path="modules/:owner/:screen" element={<ModulePage slot="settings" />} />
         <Route path="maintenance" element={<MaintenanceSettings />} />
         <Route path="maintenance/operations/:id" element={<OperationPage />} />
       </Route>

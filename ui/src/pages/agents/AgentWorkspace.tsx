@@ -17,6 +17,7 @@ import { useAgentWorkspaceStatus } from "./useAgentWorkspaceStatus";
 
 // Each tab loads on first open: the terminal brings xterm, Work the rich text
 // editor.
+const ModulePage = lazy(() => import("@/pages/modules/ModulePage"));
 const AgentMailboxTab = lazy(() => import("./AgentMailboxTab"));
 const AgentConsoleTab = lazy(() => import("./AgentConsoleTab"));
 const AgentActivityTab = lazy(() => import("./AgentActivityTab"));
@@ -49,6 +50,7 @@ type TabContext = {
 };
 
 const TAB_CONTENT: Record<AgentTab, (ctx: TabContext) => ReactNode> = {
+  modules: ({ agent }) => <ModulePage slot="agent" agent={agent.name} />,
   mailbox: ({ agent, view, base }) => (
     <AgentMailboxTab name={agent.name} batch={view?.messages_batch} base={base} />
   ),

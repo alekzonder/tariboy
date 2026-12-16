@@ -17,6 +17,7 @@ import type { CreateDialogState } from "./TerminalsSidebar";
 
 // Pages load on first open, so the initial bundle carries only the shell, the
 // agent list and the agent workspace.
+const ModulePage = lazy(() => import("@/pages/modules/ModulePage"));
 const InboxPage = lazy(() => import("@/pages/mailbox/InboxPage"));
 const TasksWorkspace = lazy(() => import("@/pages/tasks/TasksWorkspace"));
 const AllHostsTasks = lazy(() => import("@/pages/tasks/AllHostsTasks"));
@@ -59,6 +60,7 @@ interface ServerRoute {
 
 /** Each page, or null when its route lacks what the page needs. */
 const SERVER_VIEWS: Record<ServerView, (route: ServerRoute) => ReactNode> = {
+  modules: (route) => <ModulePage slot="page" hostControl={route.hostControl} />,
   mail: (route) => (
     <InboxPage key={route.hostId} multiHost={route.multiHost} hostControl={route.hostControl} />
   ),
