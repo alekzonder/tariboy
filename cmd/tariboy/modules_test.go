@@ -276,7 +276,14 @@ func TestExternalModuleDiscovery(t *testing.T) {
 			Path: "sky.now", Summary: "Current weather", Args: []modproto.Arg{{Name: "city", Type: "string", Required: true}},
 			HTTP: &modproto.HTTPRoute{Method: "GET", Path: "/api/local/{city}"}, ResultSchema: map[string]any{"$ref": "#/components/schemas/Weather"},
 		}}}}
+	extension := m.API.Commands[0]
+	extension.Path, extension.Summary = "agent.weather", "Agent forecast"
+	extension.HTTP = &modproto.HTTPRoute{Method: "GET", Path: "/api/forecast/{city}"}
+	m.API.Commands = append(m.API.Commands, extension)
 	installModuleManifest(t, m)
+	if out, stderr, code := runCLI(t, "agent", "--help"); code != 0 || !strings.Contains(out, "Agent forecast") {
+		t.Errorf("offline group help missing extension: %d %q", code, stderr)
+	}
 	m.API.Commands[0].HTTP.Path = "/api/sky/{city}"
 	if out, stderr, code := runCLI(t, "sky", "now", "--help"); code != 0 || !strings.Contains(out, "Current weather") {
 		t.Fatalf("offline help: %d %q %q", code, out, stderr)
@@ -321,6 +328,8 @@ func TestExternalModuleDiscovery(t *testing.T) {
 	go srv.Serve(ln)
 	defer srv.Close()
 	check(0, "Weather data", "--help")
+	check(0, "Agent forecast", "agent", "--help")
+	check(0, "Agent forecast", "agent")
 	check(0, "Current weather", "sky", "now", "--help")
 	check(2, "city", "sky", "now")
 	check(0, "sunny", "sky", "now", "Paris")

@@ -67,6 +67,9 @@ func mergeContributions(reg *Registry, sets []modulemanifest.CommandSet, actions
 		})
 	}
 	for _, c := range actions {
+		if len(c.Commands) == 0 {
+			continue
+		}
 		stage(c.Name, func(r *Registry) error { return stageContribution(r, c, call, stdin) })
 	}
 	for _, name := range names {
@@ -82,12 +85,14 @@ func mergeContributions(reg *Registry, sets []modulemanifest.CommandSet, actions
 }
 
 func stageContribution(reg *Registry, contribution modulemanifest.Contribution, call Caller, stdin io.Reader) error {
-	summary := contribution.Description
-	if summary == "" {
-		summary = "Manage " + contribution.Name + " integration"
-	}
-	if err := reg.RegisterGroup(contribution.Name, summary); err != nil {
-		return err
+	if _, exists := reg.Group(contribution.Name); !exists {
+		summary := contribution.Description
+		if summary == "" {
+			summary = "Manage " + contribution.Name + " integration"
+		}
+		if err := reg.RegisterGroup(contribution.Name, summary); err != nil {
+			return err
+		}
 	}
 	for _, command := range contribution.Commands {
 		parts := strings.Split(command.Path, ".")
@@ -147,7 +152,8 @@ func stageContribution(reg *Registry, contribution modulemanifest.Contribution, 
 			return err
 		}
 	}
-	return reg.Validate()
+	// API commands may have parents in the destination registry.
+	return nil
 }
 
 func pluginArgType(typ string) (registry.ArgType, error) {

@@ -163,5 +163,5 @@ func isCoreCommand(reg *cli.Registry, argv []string) bool {
 			return false
 		}
 	}
-	return path != ""
+	return false
 }
