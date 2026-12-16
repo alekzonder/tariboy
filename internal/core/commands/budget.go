@@ -105,17 +105,7 @@ func budgetStatus() dispatch.Command {
 			if err != nil {
 				return nil, err
 			}
-			// Reverse the agent->group map into group->members so a group budget's
-			// spend aggregates its current members exactly like proxy enforcement
-			// (BudgetCache.Refresh via GroupCostSince), not a global CostSince("").
-			groupOf, err := s.AgentGroups()
-			if err != nil {
-				return nil, err
-			}
-			membersByGroup := map[string][]string{}
-			for ag, g := range groupOf {
-				membersByGroup[g] = append(membersByGroup[g], ag)
-			}
+			var membersByGroup map[string][]string
 			now := time.Now()
 			rows := make([]BudgetSpend, 0, len(list))
 			for _, b := range list {
@@ -127,6 +117,13 @@ func budgetStatus() dispatch.Command {
 				case len(b.Scope) > 6 && b.Scope[:6] == "agent:":
 					spent, err = s.CostSince(b.Scope[6:], since)
 				case len(b.Scope) > 6 && b.Scope[:6] == "group:":
+					if membersByGroup == nil {
+						s.GroupServices = c.GroupServices
+						membersByGroup, err = s.GroupMembers(p.Ctx)
+						if err != nil {
+							return nil, err
+						}
+					}
 					spent, err = s.GroupCostSince(membersByGroup[b.Scope[6:]], since)
 				default:
 					continue

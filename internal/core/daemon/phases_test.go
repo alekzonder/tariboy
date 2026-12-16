@@ -13,12 +13,16 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // phaseOptions are daemon options for a phase test rooted in a seeded base.
@@ -345,5 +349,39 @@ func TestOperatorLogin(t *testing.T) {
 		if login != tc.login || principal != tc.principal {
 			t.Errorf("operatorLogin(%q) = %q, %q, want %q, %q", tc.input, login, principal, tc.login, tc.principal)
 		}
+	}
+}
+
+func TestCursorUsageGroupSnapshot(t *testing.T) {
+	t.Parallel()
+	o := phaseOptions(t)
+	proc, c, _ := phaseCore(t, o)
+	px, err := buildProxy(t.Context(), o, proc, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.agents.Create(agent.Agent{Name: "alice", ImageRef: "i:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := c.agents.ModuleAgent("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agentdir.New(proc.paths.AgentsDir(), "alice").EnsureIteration("alice-1"); err != nil {
+		t.Fatal(err)
+	}
+	record := recordCursorUsage(t.Context(), proc, c, px)
+	px.aiStore.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: "alice", Incarnation: a.ModuleView().Incarnation}}})
+	record("alice", "alice-1", "i", "latest", "", loop.CursorResultUsage{InputTokens: 11})
+	px.aiStore.GroupServices = groupproto.Services{}
+	record("alice", "alice-1", "i", "latest", "", loop.CursorResultUsage{InputTokens: 12})
+	if err := px.ingester.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := c.st.DB.QueryRow(`SELECT COUNT(*) FROM ai_requests WHERE
+ (input_tokens=11 AND group_id='team' AND group_name='team') OR
+ (input_tokens=12 AND group_id IS NULL AND group_name IS NULL)`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("native snapshots: count=%d err=%v", count, err)
 	}
 }

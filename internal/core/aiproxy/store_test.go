@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func newStore(t *testing.T) *Store {
@@ -164,25 +165,17 @@ func TestStoreGroupSnapshotPersistsValuesAndNulls(t *testing.T) {
 
 func TestCurrentGroupSnapshotUsesAgentMembership(t *testing.T) {
 	t.Parallel()
-	s := newStore(t)
-	if _, err := s.db.Exec(`INSERT INTO agents(name, image_ref, "group") VALUES ('alice', 'basic:latest', 'alpha')`); err != nil {
-		t.Fatal(err)
+	base, s := newAIStore(t)
+	team := budgetGroup(t, base, "alpha", "alice")
+	s.GroupServices = testutil.GroupSnapshot(team)
+	g, err := s.CurrentGroup(t.Context(), "alice")
+	if err != nil || g.ID != "alpha" || g.Name != "alpha" {
+		t.Fatalf("snapshot: %+v err=%v", g, err)
 	}
-
-	id, name, err := s.CurrentGroup("alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id != "alpha" || name != "alpha" {
-		t.Fatalf("CurrentGroup(alice) = %q/%q, want alpha/alpha", id, name)
-	}
-
-	if _, err := s.db.Exec(`UPDATE agents SET "group"='' WHERE name='alice'`); err != nil {
-		t.Fatal(err)
-	}
-	id, name, err = s.CurrentGroup("alice")
-	if err != nil || id != "" || name != "" {
-		t.Fatalf("CurrentGroup(ungrouped alice) = %q/%q err=%v, want empty/empty nil", id, name, err)
+	team.Members[0].Incarnation = "previous"
+	g, err = s.CurrentGroup(t.Context(), "alice")
+	if err != nil || g.ID != "" || g.Name != "" {
+		t.Fatalf("stale membership: %+v err=%v", g, err)
 	}
 }
 

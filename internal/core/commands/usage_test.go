@@ -11,6 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func TestUsageAndBudget(t *testing.T) {
@@ -157,8 +159,8 @@ func TestBudgetStatusShowsGroupScope(t *testing.T) {
 	ap := aiproxy.NewStore(c.Store, nil)
 
 	// Two members of group "research-team" plus a non-member agent.
-	as.Create(agent.Agent{Name: "scout", ImageRef: "i:latest", Group: "research-team"})
-	as.Create(agent.Agent{Name: "writer", ImageRef: "i:latest", Group: "research-team"})
+	as.Create(agent.Agent{Name: "scout", ImageRef: "i:latest"})
+	as.Create(agent.Agent{Name: "writer", ImageRef: "i:latest"})
 	as.Create(agent.Agent{Name: "outsider", ImageRef: "i:latest"})
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -179,6 +181,18 @@ func TestBudgetStatusShowsGroupScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := h(t, "budget.status")(c, registry.Params{}); err == nil {
+		t.Fatal("group status ignored unavailable provider")
+	}
+	team := groupproto.Group{Name: "research-team"}
+	for _, name := range []string{"scout", "writer"} {
+		m, err := groupMember(c, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		team.Members = append(team.Members, m)
+	}
+	c.GroupServices = testutil.GroupSnapshot(team)
 	st, err := h(t, "budget.status")(c, registry.Params{})
 	if err != nil {
 		t.Fatal(err)

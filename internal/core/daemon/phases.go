@@ -537,7 +537,7 @@ func listenProxy(proc *process, c *coreParts, px *proxyParts, stack *shutdownSta
 // bypasses the proxy, as if the proxy had seen the request.
 func recordCursorUsage(ctx context.Context, proc *process, c *coreParts, px *proxyParts) func(string, string, string, string, string, loop.CursorResultUsage) {
 	return func(agentName, iteration, imageName, imageTag, imageDigest string, usage loop.CursorResultUsage) {
-		groupID, groupName, _ := px.aiStore.CurrentGroup(agentName)
+		group, err := px.aiStore.CurrentGroup(ctx, agentName)
 		row := aiproxy.AIRequest{
 			ID: aiproxy.NewRequestID(nil), TS: store.FormatTime(time.Now()),
 			Agent: agentName, Iteration: iteration,
@@ -546,7 +546,11 @@ func recordCursorUsage(ctx context.Context, proc *process, c *coreParts, px *pro
 			InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
 			CacheReadTokens: usage.CacheReadTokens, CacheWriteTokens: usage.CacheWriteTokens,
 			LatencyMs: usage.DurationMs, Status: "ok",
-			GroupID: groupID, GroupName: groupName,
+		}
+		if err != nil {
+			proc.log.Warn("group snapshot lookup failed", "agent", agentName)
+		} else {
+			row.GroupID, row.GroupName = group.ID, group.Name
 		}
 		if err := aiproxy.RecordUsage(proc.paths.AgentsDir(), row, px.ingester.Enqueue); err != nil {
 			proc.log.Warn("append proxy transcript", "agent", agentName, "iteration", iteration, "err", err)
@@ -636,7 +640,9 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	reg := commands.BuildRegistry()
 	serverRoutes := &lateRouteTaken{}
 	pl.modules = buildModules(proc, c, pl, reg, func() string { return c.customerPrincipal }, serverRoutes.taken)
-	c.mail.SetGroupServices(groups.NewClient(pl.modules.gateway.CallService))
+	groupServices := groups.NewClient(pl.modules.gateway.CallService)
+	c.mail.SetGroupServices(groupServices)
+	px.aiStore.GroupServices = groupServices
 
 	// Retention (spec §12): the nightly maintenance run archives and prunes
 	// every agent's iterations per its policy after the database backup.
@@ -683,7 +689,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail,
 		Deadlines: schedStore, Schedules: schedulerproto.Services{Call: pl.modules.gateway.CallService}, Emit: c.hub.Emit, Proxy: px.proxy,
 		ModuleRoutes:  pl.modules.gateway.ServeAgent,
-		GroupServices: groups.NewClient(pl.modules.gateway.CallService),
+		GroupServices: groupServices,
 		CodexApproval: func() string {
 			v, _, err := st.ConfigGet(harness.CodexApprovalConfigKey)
 			if err != nil {
@@ -761,7 +767,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
 		AgentPrograms: pl.bins.active,
 		Modules:       modData,
-		GroupServices: groups.NewClient(pl.modules.gateway.CallService),
+		GroupServices: groupServices,
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,

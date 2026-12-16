@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func testProxy(t *testing.T) *Proxy {
@@ -183,30 +184,42 @@ func TestProxyListenAtRejectsNonLoopbackAddress(t *testing.T) {
 
 func TestProxyGroupSnapshotIsCapturedOnceBeforeAsyncIngest(t *testing.T) {
 	t.Parallel()
-	s := newStore(t)
-	if _, err := s.db.Exec(`INSERT INTO groups(name, lead, settings) VALUES ('alpha', '', '{}'), ('beta', '', '{}')`); err != nil {
+	base, s := newAIStore(t)
+	team := budgetGroup(t, base, "alpha", "alice")
+	s.db.SetMaxOpenConns(1)
+	s.read.SetMaxOpenConns(1)
+	provider := testutil.GroupSnapshot(team)
+	lookups := 0
+	s.GroupServices.Call = func(ctx context.Context, module, service string, in, out any) error {
+		lookups++
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if err := s.db.PingContext(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.read.PingContext(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return provider.Call(ctx, module, service, in, out)
+	}
+	if err := s.SetBudget(Budget{Scope: "group:alpha", Mode: "block", LimitUSD: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO agents(name, image_ref, "group") VALUES ('alice', 'basic:latest', 'alpha')`); err != nil {
-		t.Fatal(err)
-	}
-
 	agentsDir := t.TempDir()
 	mkIter(t, agentsDir, "alice", "alice-1")
 	ingester := NewIngester(s, discardLogger())
-	lookups := 0
 	p := New(Config{
 		Tokens: NewTokenRegistry(nil), Pricing: &Pricing{table: DefaultPricing()}, Store: s,
 		AgentsDir: agentsDir, Ingest: ingester.Enqueue,
-		Clock: func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) },
-		Log:   discardLogger(),
-		GroupSnapshot: func(agent string) (string, string, error) {
-			lookups++
-			return s.CurrentGroup(agent)
-		},
+		Clock:         func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) },
+		Log:           discardLogger(),
+		Budget:        NewBudgetCache(s, s.clock),
+		GroupSnapshot: s.CurrentGroup,
 	})
 	p.forward = func(ex *Exchange) error {
 		ex.Status = "ok"
+		team.Name = "beta"
+		s.GroupServices = testutil.GroupSnapshot(team)
 		ex.W.WriteHeader(http.StatusOK)
 		return nil
 	}
@@ -225,17 +238,8 @@ func TestProxyGroupSnapshotIsCapturedOnceBeforeAsyncIngest(t *testing.T) {
 		t.Fatalf("group snapshot lookups = %d, want exactly 1", lookups)
 	}
 
-	// Mutate every live source after enqueue: rename and delete alpha, then move
-	// Alice to beta. The buffered row must retain the request-time alpha value.
-	if _, err := s.db.Exec(`UPDATE groups SET name='renamed-alpha' WHERE name='alpha'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DELETE FROM groups WHERE name='renamed-alpha'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE agents SET "group"='beta' WHERE name='alice'`); err != nil {
-		t.Fatal(err)
-	}
+	// Membership changed during forwarding and disappeared before ingest.
+	s.GroupServices = testutil.GroupSnapshot()
 	if err := ingester.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -256,14 +260,15 @@ func TestProxyGroupSnapshotLookupFailureRecordsUngroupedWithBoundedWarning(t *te
 	var logs bytes.Buffer
 	var rows []AIRequest
 	lookups := 0
+	s := newStore(t)
 	longError := strings.Repeat("x", 1024) + "unbounded-tail"
 	p := New(Config{
-		Tokens: NewTokenRegistry(nil), Pricing: &Pricing{table: DefaultPricing()}, Store: newStore(t),
+		Tokens: NewTokenRegistry(nil), Pricing: &Pricing{table: DefaultPricing()}, Store: s, Budget: NewBudgetCache(s, s.clock),
 		AgentsDir: agentsDir, Ingest: func(row AIRequest) { rows = append(rows, row) },
 		Log: slog.New(slog.NewTextHandler(&logs, nil)),
-		GroupSnapshot: func(string) (string, string, error) {
+		GroupSnapshot: func(context.Context, string) (*RequestGroup, error) {
 			lookups++
-			return "", "", errors.New(longError)
+			return nil, errors.New(longError)
 		},
 	})
 	p.forward = func(ex *Exchange) error {
@@ -283,11 +288,22 @@ func TestProxyGroupSnapshotLookupFailureRecordsUngroupedWithBoundedWarning(t *te
 	if lookups != 1 {
 		t.Fatalf("group snapshot lookups = %d, want exactly 1", lookups)
 	}
-	if len(rows) != 1 || rows[0].GroupID != "" || rows[0].GroupName != "" {
+	if rr.Code != 200 || len(rows) != 1 || rows[0].GroupID != "" || rows[0].GroupName != "" {
 		t.Fatalf("recorded rows = %+v, want one ungrouped row", rows)
 	}
 	if got := logs.String(); !strings.Contains(got, "group snapshot") || strings.Contains(got, "unbounded-tail") || len(got) > 700 {
 		t.Fatalf("group lookup warning was missing or unbounded: len=%d log=%q", len(got), got)
+	}
+	// A new hard limit must take effect even before the first cache refresh.
+	if err := s.SetBudget(Budget{Scope: "group:alpha", Mode: "block", LimitUSD: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/_tariboy/"+tok+"/v1/messages", strings.NewReader(`{"model":"claude-opus-4-8"}`))
+	req.Header.Set("x-api-key", "real-provider-key")
+	p.ServeHTTP(rr, req)
+	if rr.Code != 429 || !strings.Contains(rr.Body.String(), "group budget check unavailable") || len(rows) != 2 || rows[1].Status != "budget_block" || lookups != 2 {
+		t.Fatalf("group outage: %d %s rows=%+v lookups=%d", rr.Code, rr.Body, rows, lookups)
 	}
 }
 

@@ -249,22 +249,22 @@ func (s *Store) DeleteBudget(scope string) error {
 
 // Decision is the outcome of a budget check for one scope.
 type Decision struct {
-	Over      bool
-	Mode      string
-	Scope     string
-	LimitUSD  float64
-	SpentUSD  float64
-	Exhausted []string
+	Unavailable bool
+	Over        bool
+	Mode        string
+	Scope       string
+	LimitUSD    float64
+	SpentUSD    float64
+	Exhausted   []string
 }
 
-// BudgetCache holds pre-computed spend per scope, refreshed periodically so the
-// request path never scans ai_requests (spec §9).
+// BudgetCache caches rolling agent and global spend. Group membership and
+// limits can change between refreshes, so Check evaluates group spend live.
 type BudgetCache struct {
 	store   *Store
 	clock   func() time.Time
 	mu      sync.RWMutex
 	decided map[string]Decision // scope -> decision
-	groupOf map[string]string   // agent -> group (for Check)
 	agents  map[string]Decision // agent -> calendar budget decision
 }
 
@@ -272,12 +272,9 @@ func NewBudgetCache(s *Store, clock func() time.Time) *BudgetCache {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &BudgetCache{store: s, clock: clock, decided: map[string]Decision{}, groupOf: map[string]string{}, agents: map[string]Decision{}}
+	return &BudgetCache{store: s, clock: clock, decided: map[string]Decision{}, agents: map[string]Decision{}}
 }
 
-// Refresh recomputes each budget's spend over its rolling period. Group scopes
-// aggregate the spend of their members (agents.group), and the agent->group map
-// is cached so Check can fold a member's group decision in without a DB hit.
 func (c *BudgetCache) Refresh() error {
 	budgets, err := c.store.ListBudgets()
 	if err != nil {
@@ -286,14 +283,6 @@ func (c *BudgetCache) Refresh() error {
 	agentNames, err := c.store.ListAgentBudgetNames()
 	if err != nil {
 		return err
-	}
-	groupOf, err := c.store.AgentGroups()
-	if err != nil {
-		return err
-	}
-	membersByGroup := map[string][]string{}
-	for ag, g := range groupOf {
-		membersByGroup[g] = append(membersByGroup[g], ag)
 	}
 	now := c.clock()
 	next := map[string]Decision{}
@@ -306,8 +295,6 @@ func (c *BudgetCache) Refresh() error {
 			spent, err = c.store.CostSince("", since)
 		case len(b.Scope) > 6 && b.Scope[:6] == "agent:":
 			spent, err = c.store.CostSince(b.Scope[6:], since)
-		case len(b.Scope) > 6 && b.Scope[:6] == "group:":
-			spent, err = c.store.GroupCostSince(membersByGroup[b.Scope[6:]], since)
 		default:
 			continue
 		}
@@ -329,7 +316,6 @@ func (c *BudgetCache) Refresh() error {
 	}
 	c.mu.Lock()
 	c.decided = next
-	c.groupOf = groupOf
 	c.agents = nextAgents
 	c.mu.Unlock()
 	return nil
@@ -338,9 +324,9 @@ func (c *BudgetCache) Refresh() error {
 // Check returns the worst applicable decision for an agent across its agent,
 // group and global scopes. block beats warn. A non-over agent scope still
 // yields a group/global block if either is over.
-func (c *BudgetCache) Check(agent string) Decision {
+func (c *BudgetCache) Check(agent string, group *RequestGroup) Decision {
 	// Agent calendar limits must become effective as soon as costs or limits
-	// are persisted. Keep the periodic cache for legacy global/group budgets,
+	// are persisted. Keep the periodic cache for rolling global/agent budgets,
 	// but derive the agent-specific decision from durable accounting here.
 	liveAgent := Decision{}
 	liveAgentKnown := false
@@ -351,12 +337,9 @@ func (c *BudgetCache) Check(agent string) Decision {
 		}
 	}
 
+	groupDecision := c.checkGroup(group)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	scopes := []string{"agent:" + agent, "global"}
-	if g := c.groupOf[agent]; g != "" {
-		scopes = append(scopes, "group:"+g)
-	}
 	worst := Decision{}
 	if liveAgent.Over {
 		worst = liveAgent
@@ -367,13 +350,46 @@ func (c *BudgetCache) Check(agent string) Decision {
 			worst = d
 		}
 	}
-	for _, scope := range scopes {
-		if d, ok := c.decided[scope]; ok && d.Over {
-			// block beats warn.
-			if !worst.Over || (worst.Mode != "block" && d.Mode == "block") {
-				worst = d
-			}
+	for _, d := range []Decision{c.decided["agent:"+agent], c.decided["global"], groupDecision} {
+		if d.Over && (!worst.Over || worst.Mode != "block" && d.Mode == "block") {
+			worst = d
 		}
 	}
 	return worst
+}
+
+func (c *BudgetCache) checkGroup(group *RequestGroup) Decision {
+	if group != nil && group.ID == "" {
+		return Decision{}
+	}
+	unavailable := Decision{Over: true, Mode: "block", Unavailable: true, Scope: "group:*"}
+	if group == nil {
+		// Without membership, any configured hard group limit may apply.
+		var scope string
+		err := c.store.db.QueryRow(`SELECT scope FROM budgets WHERE scope GLOB 'group:*' AND mode='block' ORDER BY scope LIMIT 1`).Scan(&scope)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Decision{}
+		}
+		if err == nil {
+			unavailable.Scope = scope
+		}
+		return unavailable
+	}
+	scope := "group:" + group.ID
+	unavailable.Scope = scope
+	b, ok, err := c.store.GetBudget(scope)
+	if err != nil {
+		return unavailable
+	}
+	if !ok {
+		return Decision{}
+	}
+	spent, err := c.store.GroupCostSince(group.Members, c.clock().Add(-time.Duration(b.PeriodS)*time.Second))
+	if err != nil {
+		if b.Mode == "block" {
+			return unavailable
+		}
+		return Decision{}
+	}
+	return Decision{Scope: scope, Mode: b.Mode, LimitUSD: b.LimitUSD, SpentUSD: spent, Over: spent >= b.LimitUSD}
 }

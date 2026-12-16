@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 var updateUsageGolden = flag.Bool("update-usage-golden", false, "rewrite testdata/usage_responses.golden.json")
@@ -32,6 +33,7 @@ const usageTranscriptLine = `{"meta":{"TS":"2026-07-06T09:00:00Z","Provider":"an
 func usageFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	c, as, fc := ctxWithStore(t)
+	c.GroupServices = testutil.GroupSnapshot()
 	fc.extendResult = dispatch.IterationTimeoutExtension{TimeoutDeadline: "2026-07-06T10:00:00Z", HardTimeoutDeadline: "2026-07-06T11:00:00Z", TimeoutExtensions: 1, ShimSync: "pending"}
 	for _, name := range []string{"alice", "bob"} {
 		if err := as.Create(agent.Agent{Name: name, ImageRef: "basic:latest"}); err != nil {
