@@ -315,6 +315,7 @@ mod tests {
             "tariboy-module-assessments",
             "tariboy-module-stores",
             "tariboy-module-compose",
+            "tariboy-module-scheduler",
         ] {
             assert!(source_dir.join(module).is_file());
             assert!(std::fs::symlink_metadata(link_dir.join(module)).is_err());

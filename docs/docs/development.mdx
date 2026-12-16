@@ -411,7 +411,7 @@ prints the 30 most complex functions and the average, and it never fails.
 `backend-check` runs `fmt-check`, `imagekit-fmt-check` and `tbox-fmt-check`.
 Run `make fmt` yourself when any of them reports drift.
 
-`make build` produces all fourteen binaries, the core modules included. It is not
+`make build` produces all fifteen binaries, the core modules included. It is not
 part of `check`, which writes nothing into `bin/`, and it is the first build
 step of `full-check`. `make build-core` builds only the core: `tariboyd`,
 `tariboy`, `tariboy-shim` and `tariboy-mail`; see [Modules](#modules).
@@ -426,20 +426,21 @@ cross-compiles one archive for each server platform into
 `dist/server-archives/<version>/`:
 `tariboy_<version>_linux-x86_64.tar.gz`,
 `tariboy_<version>_linux-aarch64.tar.gz` and
-`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the thirteen
+`tariboy_<version>_darwin-arm64.tar.gz`. Each archive holds the fourteen
 binaries of the Desktop set (`DESKTOP_BINARIES`: every binary of `make build`
 except `tariboy-store`, including `tbox`, `tariboy-module-scripts`,
 `tariboy-scripts`, `tariboy-module-tasks`, `tariboy-tasks`,
-`tariboy-module-assessments`, `tariboy-module-stores` and `tariboy-module-compose`),
+`tariboy-module-assessments`, `tariboy-module-stores`, `tariboy-module-compose` and
+`tariboy-module-scheduler`),
 `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
-`make install` copies all fourteen programs directly to `$HOME/.local/bin`
+`make install` copies all fifteen programs directly to `$HOME/.local/bin`
 and creates the three aliases below. It stops on the first copy error
 and leaves files already copied in place. Unit tests need no installation.
 
-The Tasks mode E2E inside `backend-check` builds twelve programs in temporary
-directories, including all six modules and the Tasks and Scripts clients.
+The Tasks mode E2E inside `backend-check` builds thirteen programs in temporary
+directories, including all seven modules and the Tasks and Scripts clients.
 It checks that runtime `bin/ttasks` selects the versioned Tasks client. The Tasks,
 workflow and Compose suites wait with a deadline for a successful Tasks
 read before using the module, including after a workflow restart and on
@@ -450,12 +451,12 @@ quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
 `schedule --quiet-exit`, and that the runtime `bin/tscripts` link points to
 the `scripts` module's own program.
 
-`make server-install` builds all fourteen programs, including `tariboy-store`,
+`make server-install` builds all fifteen programs, including `tariboy-store`,
 stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
 twelve `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
 aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias. The daemon finds all six modules beside `tariboyd`.
+no alias. The daemon finds all seven modules beside `tariboyd`.
 Only `tariboy-plugin-telegram` has a managed link among them. The installer does not start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
@@ -605,7 +606,7 @@ flags only and exits 2 on extra positional arguments. See
 ### Modules
 
 Protocol 2 modules are described in [Core and
-modules](/docs/architecture/modules). Five shipped modules live under
+modules](/docs/architecture/modules). Six shipped modules live under
 `internal/modules/<name>/` with entry points in `cmd/tariboy-module-<name>/`.
 Telegram lives in `internal/telegramplugin` with its entry point in
 `cmd/tariboy-plugin-telegram/`. The shared protocol types live in
@@ -620,7 +621,7 @@ the event log in `internal/core/modevents`.
   `core_bin=$(mktemp -d)` then `make BINDIR="$core_bin" build-core`.
   A build leaves unrelated files in place. Test a full bundle with
   `--modules=off` separately. In both cases agents, mail and iterations run
-  without Tasks, Scripts, Assessments or Stores. Image builds with `--path`
+  without Tasks, Scripts, Assessments, Stores, Compose, Scheduler or Telegram. Image builds with `--path`
   need no module.
 
   Run `make core-only-e2e` to test the four programs in a fresh directory.
@@ -690,8 +691,9 @@ the event log in `internal/core/modevents`.
   `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
   `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
   `sdk/apischema`, `sdk/migrate`, `internal/version` and packages
-  under `internal/modules/`. Tasks, Stores and Compose keep their implementations
-  private. Compose also uses `internal/composefile`, `internal/imageref`,
+  under `internal/modules/`. Tasks, Stores, Compose and Scheduler keep their implementations
+  private. Only Scheduler may use `internal/schedulerproto` and `internal/recurrence`.
+  Compose also uses `internal/composefile`, `internal/imageref`,
   `internal/teamportable` and the YAML library. Only Stores can also import `internal/stores` and
   `internal/imageportable`.
 - **Module tests.** `go test ./internal/modules/... ./internal/modkit
@@ -702,7 +704,7 @@ the event log in `internal/core/modevents`.
   daemon.
 - **Rebuilt module, same version.** An installed version directory never
   changes. A different Scripts build can log `already exists with different bytes`
-  and continue with the installed copy. For Tasks, Assessments, Stores, Compose and Telegram the host
+  and continue with the installed copy. For Tasks, Assessments, Stores, Compose, Scheduler and Telegram the host
   compares the installed files with the programs beside the daemon on
   every launch and refuses to start the module on a mismatch. Test a
   rebuild of these modules in an empty, isolated installation. See
@@ -1785,9 +1787,9 @@ or `Cargo.toml` changes on `main`, weekly, and on manual dispatch. If the cache
 is missing or evicted, the release still succeeds and compiles every
 dependency.
 
-The tray action **Install/Update CLI** checks the thirteen Desktop programs
+The tray action **Install/Update CLI** checks the fourteen Desktop programs
 and atomically switches eleven links under `~/.local/bin`. These include
-`ttasks`, `tscripts` and `tmail`. The five `tariboy-module-*` executables have no links.
+`ttasks`, `tscripts` and `tmail`. The six `tariboy-module-*` executables have no links.
 It then restarts the bundled daemon even when the
 links already target the same app path. Its filesystem and lifecycle work must
 stay off the UI thread. Changes to

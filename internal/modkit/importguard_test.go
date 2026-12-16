@@ -80,13 +80,15 @@ func moduleDir(file string) string {
 // Each module keeps its implementation private.
 func importAllowedIn(dir, path string) bool {
 	switch path {
+	case modulePath + "internal/schedulerproto", modulePath + "internal/recurrence":
+		return dir == "scheduler"
 	case modulePath + "internal/composefile", modulePath + "internal/teamportable", modulePath + "internal/imageref", "gopkg.in/yaml.v3":
 		return dir == "compose"
 	}
 	if path == modulePath+"internal/stores" || path == modulePath+"internal/imageportable" {
 		return dir == "stores"
 	}
-	for _, name := range []string{"tasks", "stores", "compose"} {
+	for _, name := range []string{"tasks", "stores", "compose", "scheduler"} {
 		root := modulePath + "internal/modules/" + name
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return dir == name
@@ -193,6 +195,12 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/compose", modulePath + "internal/teamportable", true},
 		{"modules/compose", modulePath + "internal/compose", false},
 		{"modules/tasks", modulePath + "internal/modules/compose", false},
+		{"modules/scheduler", modulePath + "internal/schedulerproto", true},
+		{"modules/scheduler", modulePath + "internal/recurrence", true},
+		{"modules/tasks", modulePath + "internal/recurrence", false},
+		{"modules/tasks", modulePath + "internal/schedulerproto", false},
+		{"modules/tasks", modulePath + "internal/modules/scheduler", false},
+		{"modules/tasks", modulePath + "internal/modules/scheduler/sub", false},
 		{"modules/tasks", modulePath + "internal/tasks/x", false},
 		{"modules/tasks", modulePath + "internal/taskcli", false},
 		{"modules/tasks", modulePath + "internal/workflowimage", false},

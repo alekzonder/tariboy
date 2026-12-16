@@ -33,7 +33,7 @@ bundle rather than restarting the agent or killing its surviving tmux session.
 
 ## Plugins and modules
 
-Plugins and modules, including Tasks, Scripts, Assessments, Stores and Telegram,
+Plugins and modules, including Tasks, Scripts, Assessments, Stores, Compose, Scheduler and Telegram,
 run as separate processes. If one stops working, follow these steps.
 
 1. Run `tariboy plugin ls`. The state `running` confirms process health. The state `error`
@@ -74,6 +74,12 @@ Support bundles do not include plugin logs or module data under
   confirm `tariboy store list` succeeds before `tariboy onboarding retry`.
 - After a lost reply, check the catalog or destination image before retrying
   a change. Builds from directories and existing images remain available.
+
+## Scheduler
+
+For a calendar error, verify that `tariboy-module-scheduler` is executable
+beside the real `tariboyd` and that both report the same `--version`.
+After startup, check `tariboy schedule ls NAME` for an existing agent.
 
 ## Compose
 
