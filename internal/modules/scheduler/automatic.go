@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
+	"strings"
 
 	"github.com/alekzonder/tariboy/internal/recurrence"
 	p "github.com/alekzonder/tariboy/internal/schedulerproto"
@@ -15,6 +15,30 @@ import (
 type timer struct {
 	Rule
 	phase, held, attempt, at string
+}
+
+func (r timer) singleton() bool {
+	return strings.Contains(";"+r.Text+";", ";COUNT=1;")
+}
+
+// Check the original UTC attempt before a zone change can move a floating
+// singleton. A durable start consumes the rule in every zone.
+func (s *process) settleSingleton(ctx context.Context, r *timer) error {
+	if r.phase != "" || r.attempt == "" || !r.singleton() {
+		return nil
+	}
+	state, err := s.request(ctx, *r, "status")
+	if err != nil {
+		return err
+	}
+	if state == "armed" && r.at <= modkit.FormatTime(s.clock()) {
+		return errBusy
+	}
+	if state == "started" {
+		r.phase = "expired"
+		return s.finish(*r, r.phase)
+	}
+	return nil
 }
 
 const timerQuery = "SELECT agent,incarnation,spec,revision,phase,held_at,attempt,at FROM rules"
@@ -69,6 +93,9 @@ func (s *process) automatic(ctx context.Context, r timer, g *gate) error {
 			g.armed = r.attempt
 			return nil
 		}
+		if state == "started" && r.phase == "" && r.singleton() {
+			return s.finish(r, "expired")
+		}
 		if r.phase == "run" {
 			if state == "missed" && r.at > modkit.FormatTime(now) {
 				return s.arm(ctx, r, g)
@@ -80,7 +107,7 @@ func (s *process) automatic(ctx context.Context, r timer, g *gate) error {
 			return s.finish(r, phase)
 		}
 	}
-	next, ok := recurrence.NextRRule(r.Text, now, time.Local)
+	next, ok := recurrence.NextRRule(r.Text, now, s.location)
 	if !ok {
 		return s.finish(r, "expired")
 	}
@@ -107,7 +134,7 @@ func (s *process) finish(r timer, phase string) error {
 
 func (s *process) change(ctx context.Context, o p.Owner, text string) error {
 	if text != "" {
-		normalized, err := recurrence.NormalizeRRule(text, s.clock(), time.Local)
+		normalized, err := recurrence.NormalizeRRule(text, s.clock(), s.location)
 		if err != nil {
 			return modkit.Error{Status: 400, Code: "bad_schedule", Msg: err.Error()}
 		}

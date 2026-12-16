@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -71,7 +70,7 @@ func (s *process) reconcile(ctx context.Context) error {
 			return err
 		}
 		for _, period := range periods {
-			if err := s.disabled(period); err != nil {
+			if err := s.disabled(ctx, period); err != nil {
 				return err
 			}
 			after = period.ID
@@ -79,7 +78,7 @@ func (s *process) reconcile(ctx context.Context) error {
 	}
 }
 
-func (s *process) disabled(period api.DisabledPeriod) error {
+func (s *process) disabled(ctx context.Context, period api.DisabledPeriod) error {
 	due, err := s.query("WHERE enabled=1 AND phase IN ('','sending') AND next_fire_at>=? AND next_fire_at<?", period.DisabledAt, period.EnabledAt)
 	if err != nil {
 		return err
@@ -92,6 +91,27 @@ func (s *process) disabled(period api.DisabledPeriod) error {
 	if err != nil {
 		return err
 	}
+	end, err := modkit.ParseStoredTime(period.EnabledAt)
+	if err != nil {
+		return err
+	}
+	// Only settle attempts this interval would otherwise discard.
+	holds := map[string]string{}
+	for _, r := range rules {
+		if r.phase != "" || !r.singleton() {
+			continue
+		}
+		next, ok := recurrence.NextRRule(r.Text, start.Add(-time.Second), s.location)
+		if !ok || next.Before(start) || !next.Before(end) {
+			continue
+		}
+		if err := s.settleSingleton(ctx, &r); err != nil {
+			return err
+		}
+		if r.phase == "" {
+			holds[r.Revision] = modkit.FormatTime(next)
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -101,21 +121,16 @@ func (s *process) disabled(period api.DisabledPeriod) error {
 		if v.Kind == "oneshot" {
 			_, err = tx.Exec("UPDATE schedules SET enabled=0,phase='held' WHERE id=?", v.ID)
 		} else {
-			err = advance(tx, v, s.clock())
+			// Cron.Next is exclusive. A firing at re-enable belongs to normal recovery.
+			err = advance(tx, v, end.Add(-time.Nanosecond))
 		}
 		if err != nil {
 			return err
 		}
 	}
-	for _, r := range rules {
-		if r.phase != "" || !strings.Contains(";"+r.Text+";", ";COUNT=1;") {
-			continue
-		}
-		next, ok := recurrence.NextRRule(r.Text, start.Add(-time.Second), time.Local)
-		if ok && !next.Before(start) && modkit.FormatTime(next) < period.EnabledAt {
-			if _, err := tx.Exec("UPDATE rules SET phase='held',held_at=?,attempt='',at='' WHERE revision=?", modkit.FormatTime(next), r.Revision); err != nil {
-				return err
-			}
+	for revision, at := range holds {
+		if _, err := tx.Exec("UPDATE rules SET phase='held',held_at=?,attempt='',at='' WHERE revision=?", at, revision); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec("UPDATE reconciliation SET cursor=?", period.ID); err != nil {

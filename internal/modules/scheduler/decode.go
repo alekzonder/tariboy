@@ -133,7 +133,7 @@ func (a Archive) validateRule() error {
 		}
 	}
 	switch a.RulePhase {
-	case "":
+	case "", "expired":
 		if a.HeldAt != "" {
 			return errArchive
 		}
