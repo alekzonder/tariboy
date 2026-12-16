@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
+	"github.com/alekzonder/tariboy/internal/recurrence"
 )
 
 // agentSettingRoutes maps the route suffix of an agent setting to the field
@@ -86,7 +86,7 @@ func (f *fakeCaller) agentSettingCall(method, route string, body any) (raw json.
 	case method == "POST" && suffix == "/loop/schedule":
 		rule := ""
 		if m["clear"] != true {
-			if rule, err = schedule.NormalizeRRule(m["value"].(string), time.Now(), time.Local); err != nil {
+			if rule, err = recurrence.NormalizeRRule(m["value"].(string), time.Now(), time.Local); err != nil {
 				return nil, true, err
 			}
 		}
@@ -604,5 +604,22 @@ func TestScheduleWithDTSTARTComparesStart(t *testing.T) {
 		if got := strings.Contains(statusOutput(t, fc, f), "schedule drift"); got != drift {
 			t.Errorf("%s: drift = %t, want %t", yaml, got, drift)
 		}
+	}
+}
+
+func TestExplicitClearWhenCalendarUnavailable(t *testing.T) {
+	f, err := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    loop: {schedule: \"\"}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := f.Agents["dev"]
+	if changes, err := settingChanges("dev", spec, nil); err != nil || len(changes) != 1 || changes[0].kind != "schedule" {
+		t.Fatalf("new agent clear %v %v", changes, err)
+	}
+	if c := scheduleChange("dev", spec, liveAgentView{CalendarUnknown: true}); c == nil {
+		t.Fatal("explicit clear silently skipped")
+	}
+	if c := scheduleChange("dev", spec, liveAgentView{}); c != nil {
+		t.Fatal("already cleared")
 	}
 }

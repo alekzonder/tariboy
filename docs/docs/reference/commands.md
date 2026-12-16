@@ -202,6 +202,8 @@ Tariboy provides these command surfaces.
 | `tariboy retention get AGENT` | Show the effective retention policy for an agent, with its own override and the default (or 'default') |
 | `tariboy retention set AGENT` | Set the retention policy for an agent (0 = use the default) or 'default' (0 = unlimited) |
 | `tariboy schedule ls NAME` | List an agent's schedules (read-only) |
+| `tariboy schedule pending NAME` | List missed one-time schedules awaiting a decision |
+| `tariboy schedule resolve NAME ID` | Run or cancel a missed one-time schedule |
 | `tariboy script cancel NAME ID` | Cancel a script or one run |
 | `tariboy script logs NAME ID` | Read a bounded script run log tail |
 | `tariboy script ls NAME` | List an agent's local scripts |

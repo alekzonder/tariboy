@@ -7,12 +7,11 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// The engine clock in newEngine is 2026-07-06 10:00 UTC; this rule fires daily
-// at 10:05 UTC.
-const scheduleAt1005 = "DTSTART:20260706T000000Z\nRRULE:FREQ=DAILY;BYHOUR=10;BYMINUTE=5;BYSECOND=0"
+const scheduleAt1005 = 5 * time.Minute
 
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
@@ -22,18 +21,17 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func runScheduleEngine(t *testing.T, ag agent.Agent, rule string) (*Engine, *agent.Store, *fakeTimerFactory) {
-	e, as, f, _ := runScheduleEngineIdle(t, ag, rule)
+func runScheduleEngine(t *testing.T, ag agent.Agent, delay time.Duration) (*Engine, *agent.Store, *fakeTimerFactory) {
+	e, as, f, _ := runScheduleEngineIdle(t, ag, delay)
 	return e, as, f
 }
 
-func runScheduleEngineIdle(t *testing.T, ag agent.Agent, rule string) (*Engine, *agent.Store, *fakeTimerFactory, *idleTracker) {
+func runScheduleEngineIdle(t *testing.T, ag agent.Agent, delay time.Duration) (*Engine, *agent.Store, *fakeTimerFactory, *idleTracker) {
 	t.Helper()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	e, as := newEngine(t, ag, r)
-	if err := as.SetSchedule(ag.Name, rule); err != nil {
-		t.Fatal(err)
-	}
+	e.automatic = &automaticSlot{}
+	armSchedule(e, delay)
 	f := &fakeTimerFactory{}
 	e.newTimer = f.newTimer
 	idle := trackIdle(e)
@@ -115,13 +113,11 @@ func TestRunScheduleChangeRearmsTimer(t *testing.T) {
 	t.Parallel()
 	ag := baseAgent()
 	ag.IntervalS = 0
-	e, as, f, idle := runScheduleEngineIdle(t, ag, scheduleAt1005)
+	e, _, f, idle := runScheduleEngineIdle(t, ag, scheduleAt1005)
 	waitUntil(t, "schedule timer", func() bool { return f.createdCount() >= 1 })
 	first := f.lastTimer()
 
-	if err := as.SetSchedule("smoke", "DTSTART:20260706T000000Z\nRRULE:FREQ=DAILY;BYHOUR=11;BYMINUTE=0;BYSECOND=0"); err != nil {
-		t.Fatal(err)
-	}
+	armSchedule(e, time.Hour)
 	e.Wake(WakeConfig)
 	waitUntil(t, "re-armed timer", func() bool { return f.createdCount() >= 2 })
 	if d := f.lastDelay(); d != time.Hour {
@@ -132,9 +128,7 @@ func TestRunScheduleChangeRearmsTimer(t *testing.T) {
 	}
 
 	// A cleared schedule leaves a schedule-only agent with no timer at all.
-	if err := as.SetSchedule("smoke", ""); err != nil {
-		t.Fatal(err)
-	}
+	armSchedule(e, 0)
 	e.Wake(WakeConfig)
 	// Start and the two config wakes.
 	idle.wait(t, 3)
@@ -150,4 +144,15 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func armSchedule(e *Engine, delay time.Duration) {
+	slot := e.automatic
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	slot.current = nil
+	if delay != 0 {
+		slot.current = &automaticRequest{slot: slot, at: e.clock().Add(delay), valid: func() bool { return true },
+			effect: store.ModuleEffect{Publisher: "scheduler", Effect: "iteration", Incarnation: e.incarnation, Occurrence: delay.String(), Digest: "revision"}}
+	}
 }

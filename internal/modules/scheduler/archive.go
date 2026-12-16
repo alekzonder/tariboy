@@ -90,7 +90,7 @@ func (s *process) restore(ctx context.Context, req api.ImportRequest) error {
 func restoreLetter(tx *sql.Tx, o p.Owner, l Letter) error {
 	v := l.Schedule
 	if v.Recipient == "" {
-		v.Recipient = RecipientForChannel(v.Agent, v.Channel)
+		v.Recipient = p.RecipientForChannel(v.Agent, v.Channel)
 	}
 	if v.Recipient == "agent:"+v.Agent {
 		v.Recipient = "agent:" + o.Agent

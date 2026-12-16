@@ -68,9 +68,7 @@ func agentLoopFixture(t *testing.T) (*dispatch.Ctx, *fakeControl, string) {
 	if err := as.SetColor("alpha", "#4f8cff"); err != nil {
 		t.Fatal(err)
 	}
-	if err := as.SetSchedule("alpha", agentLoopSchedule); err != nil {
-		t.Fatal(err)
-	}
+	fakeCalendar(t, c, map[string]string{"alpha": agentLoopSchedule})
 	dir := func(name string) agentdir.Layout { return agentdir.New(agentsDir(c), name) }
 	write(dir("alpha").ContextPath(), "remember X")
 	write(filepath.Join(dir("alpha").ImageDir(), "PROMPT.md"), "# image prompt")
@@ -215,6 +213,8 @@ func agentLoopTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 		{"POST", "/api/agents/{name}/loop/on-error", "/api/agents/alpha/loop/on-error", map[string]any{}},
 		{"POST", "/api/agents/{name}/loop/schedule", "/api/agents/alpha/loop/schedule", map[string]any{}},
 		{"POST", "/api/agents/{name}/loop/schedule", "/api/agents/beta/loop/schedule", map[string]any{"clear": true}},
+		{"GET", "/api/agents/{name}/schedules/pending", "/api/agents/alpha/schedules/pending", nil},
+		{"POST", "/api/agents/{name}/schedules/{id}/resolve", "/api/agents/alpha/schedules/one/resolve", map[string]any{"action": "cancel"}},
 		{"GET", "/api/agents/{name}/user-prompt", "/api/agents/alpha/user-prompt", nil},
 		{"POST", "/api/agents/{name}/user-prompt", "/api/agents/alpha/user-prompt", map[string]any{"text": "p"}},
 		{"GET", "/api/agents/{name}/context", "/api/agents/alpha/context", nil},

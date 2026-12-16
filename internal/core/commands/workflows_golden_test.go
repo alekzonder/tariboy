@@ -6,12 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 )
 
 var updateWorkflowsGolden = flag.Bool("update-workflows-golden", false, "rewrite testdata/workflows_responses.golden.json")
@@ -122,10 +121,7 @@ func aliceFixture(t *testing.T) *dispatch.Ctx {
 // addGoldenSchedule stores one cron schedule for alice at a fixed clock.
 func addGoldenSchedule(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
-	fixed := func() time.Time { return time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC) }
-	if _, err := schedule.NewStore(c.Store, fixed).Add(schedule.Schedule{Agent: "alice", Kind: "cron", Spec: "0 9 * * *", Recipient: "agent:alice"}); err != nil {
-		t.Fatal(err)
-	}
+	fakeCalendar(t, c, nil, schedulerproto.Schedule{ID: "sch-alice-20260714100000-m000000001", Agent: "alice", Kind: "cron", Spec: "0 9 * * *", Recipient: "agent:alice", NextFireAt: "2026-07-15T09:00:00.000000000Z", Enabled: true})
 }
 
 // Catches a typed workflow or schedule response changing the JSON a client
@@ -164,6 +160,7 @@ func TestWorkflowsResponsesMatchGolden(t *testing.T) {
 	// The script.* answers are the scripts module's; its own golden test
 	// (internal/modules/scripts) keeps the entries this file had.
 	sc := aliceFixture(t)
+	fakeCalendar(t, sc, nil)
 	schedule := func(label string) {
 		t.Helper()
 		value, err := h(t, "schedule.ls")(sc, registry.Params{"name": "alice"})
@@ -185,6 +182,9 @@ func init() { typedModuleCallSets["workflows"] = workflowsTypedCalls }
 func workflowsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	c := workflowCtx(t)
 	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "nobody-else", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
 	addGoldenSchedule(t, c.Ctx)

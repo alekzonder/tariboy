@@ -65,6 +65,7 @@ func agentView(c *dispatch.Ctx, a agent.Agent, status dispatch.LiveStatus) (Agen
 	if err != nil {
 		return AgentView{}, err
 	}
+	summary, unavailable := scheduleSummary(c, a)
 	return AgentView{
 		Name: a.Name, Image: a.ImageRef, Digest: a.ImageDigest, State: state,
 		Cwd: a.Cwd, ConfiguredCwd: a.Cwd,
@@ -78,7 +79,7 @@ func agentView(c *dispatch.Ctx, a agent.Agent, status dispatch.LiveStatus) (Agen
 		Group:              a.Group, Alias: a.Alias, Notes: a.Notes, Color: a.Color,
 		MaxIdleIterations: a.MaxIdleIterations,
 		AIStallTimeoutS:   a.AIStallTimeoutS,
-		Schedule:          a.ScheduleRRule, ScheduleNextAt: scheduleNextAt(a),
+		Schedule:          summary.Schedule, ScheduleNextAt: summary.ScheduleNextAt, ScheduleUnavailable: unavailable,
 		Budget:    budget,
 		AgentHalt: agentHalt(a, status),
 	}, nil
@@ -526,8 +527,10 @@ func agentPs() dispatch.Command {
 			}
 			rows := make([]AgentRow, 0, len(list))
 			statuses := liveStatuses(c, list)
+			summaries := scheduleSummaries(p.Ctx, c, list)
 			for i, a := range list {
 				status := statuses[i]
+				summary := summaries[scheduleOwner(a)]
 				rows = append(rows, AgentRow{
 					Name: a.Name, Image: a.ImageRef, State: status.State,
 					Alias:   a.Alias,
@@ -540,7 +543,7 @@ func agentPs() dispatch.Command {
 					Env:               envView(a.Env),
 					GoalEnabled:       a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS, GoalDeliveryCooldownS: a.GoalDeliveryCooldownS,
 					CurrentGoalTaskKey: a.CurrentGoalTaskKey,
-					Schedule:           a.ScheduleRRule, ScheduleNextAt: scheduleNextAt(a),
+					Schedule:           summary.Schedule, ScheduleNextAt: summary.ScheduleNextAt,
 					Budget:                    budgetView(budgets[a.Name]),
 					CurrentIterationStartedAt: times[a.Name].Running,
 					LastIterationAt:           times[a.Name].Last,

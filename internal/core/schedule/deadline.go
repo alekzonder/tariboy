@@ -30,12 +30,15 @@ func (d Deadlines) ArmTx(tx *sql.Tx, request mail.Letter) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.Store.AddTx(tx, Schedule{Agent: agent, Kind: "oneshot", Spec: request.Deadline,
+	return d.Store.addDeadline(tx, Schedule{Agent: agent, Kind: "oneshot", Spec: request.Deadline,
 		Recipient: request.From, MessageTemplate: string(tmpl), CorrelationID: request.ID})
-	return err
 }
 
 // CancelTx cancels the deadline of request requestID, if one is armed.
 func (d Deadlines) CancelTx(tx *sql.Tx, requestID string) error {
-	return d.Store.CancelByCorrelationTx(tx, requestID)
+	if requestID == "" {
+		return nil
+	}
+	_, err := tx.Exec("DELETE FROM schedules WHERE correlation_id=?", requestID)
+	return err
 }

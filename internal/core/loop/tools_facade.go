@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 )
 
 // The tools facade reaches the manager only through these narrow interfaces.
@@ -67,7 +69,7 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	}
 	f.lifecycleDeps(&d)
 	f.mailDeps(&d)
-	f.scheduleDeps(&d)
+	f.scheduleDeps(&d, schedulerproto.Owner{Agent: ag.Name, Incarnation: ag.ModuleView().Incarnation})
 	f.groupDeps(&d)
 	if f.cfg.ModuleRoutes != nil {
 		d.ModuleRoute = func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
@@ -159,25 +161,21 @@ func (f toolsFacade) mailDeps(d *agentapi.Deps) {
 }
 
 // scheduleDeps wires the agent's own message schedules.
-func (f toolsFacade) scheduleDeps(d *agentapi.Deps) {
-	agName := f.agent
+func (f toolsFacade) scheduleDeps(d *agentapi.Deps, owner schedulerproto.Owner) {
 	d.AddSchedule = func(kind, spec, to, channel, tpl string) (map[string]any, error) {
-		if f.cfg.Schedules == nil {
-			return nil, fmt.Errorf("schedule store not configured")
-		}
 		// Without to, the schedule wakes the agent itself; the channel older
 		// skills send maps to a recipient by the 0072 migration rule.
 		recipient := to
 		if recipient == "" {
-			recipient = schedule.RecipientForChannel(agName, channel)
+			recipient = schedulerproto.RecipientForChannel(owner.Agent, channel)
 		}
 		if f.cfg.Mail != nil {
 			if err := f.cfg.Mail.ValidateRecipient(schedule.SenderSchedule, recipient); err != nil {
 				return nil, err
 			}
 		}
-		sch, err := f.cfg.Schedules.Add(schedule.Schedule{
-			Agent: agName, Kind: kind, Spec: spec, Recipient: recipient, MessageTemplate: tpl})
+		sch, err := f.cfg.Schedules.Add(context.Background(), schedulerproto.Schedule{
+			Agent: owner.Agent, Incarnation: owner.Incarnation, Kind: kind, Spec: spec, Recipient: recipient, MessageTemplate: tpl})
 		if err != nil {
 			return nil, err
 		}
@@ -185,10 +183,7 @@ func (f toolsFacade) scheduleDeps(d *agentapi.Deps) {
 			"next_fire_at": sch.NextFireAt}, nil
 	}
 	d.ListSchedules = func() ([]map[string]any, error) {
-		if f.cfg.Schedules == nil {
-			return nil, nil
-		}
-		list, err := f.cfg.Schedules.List(agName)
+		list, err := f.cfg.Deadlines.Combined(context.Background(), f.cfg.Schedules, owner)
 		if err != nil {
 			return nil, err
 		}
@@ -200,10 +195,7 @@ func (f toolsFacade) scheduleDeps(d *agentapi.Deps) {
 		return rows, nil
 	}
 	d.CancelSchedule = func(id string) error {
-		if f.cfg.Schedules == nil {
-			return fmt.Errorf("schedule store not configured")
-		}
-		return f.cfg.Schedules.Cancel(agName, id)
+		return f.cfg.Deadlines.Cancel(context.Background(), f.cfg.Schedules, owner, id)
 	}
 }
 

@@ -47,6 +47,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/supportbundle"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/core/userpath"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -661,7 +662,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		AgentsDir: p.AgentsDir(), RuntimeDir: p.RuntimeDir(),
 		ShimBin:  firstNonEmpty(os.Getenv("TARIBOY_SHIM_BIN"), filepath.Join(firstNonEmpty(proc.exeDir, "."), "tariboy-shim")),
 		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail,
-		Schedules: schedStore, Emit: c.hub.Emit, Proxy: px.proxy,
+		Deadlines: schedStore, Schedules: schedulerproto.Services{Call: pl.modules.gateway.CallService}, Emit: c.hub.Emit, Proxy: px.proxy,
 		ModuleRoutes: pl.modules.gateway.ServeAgent,
 		Groups:       groupProv,
 		CodexApproval: func() string {
@@ -745,6 +746,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
+		Schedules:     schedulerproto.Services{Call: pl.modules.gateway.CallService},
 		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
 		// Restore shares the manager's marker through the module import.
 		AgentReferences: c.removals,

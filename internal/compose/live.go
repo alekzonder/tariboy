@@ -58,6 +58,7 @@ type liveAgentView struct {
 	Alias              string   `json:"alias"`
 	Notes              string   `json:"notes"`
 	Color              string   `json:"color"`
+	CalendarUnknown    bool     `json:"schedule_unavailable"`
 	Schedule           string   `json:"schedule"`
 }
 

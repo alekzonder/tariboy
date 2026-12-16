@@ -41,6 +41,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -3140,7 +3141,7 @@ func buildBasic2(t *testing.T, st *image.Store) {
 func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, st := newManager(t, &fakeRunner{})
-	m.cfg.Schedules = schedule.NewStore(st, time.Now)
+	m.cfg.Deadlines = schedule.NewStore(st, time.Now)
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
@@ -3153,9 +3154,17 @@ func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
+	m.cfg.Schedules.Call = func(_ context.Context, module, service string, in, out any) error {
+		v := in.(schedulerproto.Schedule)
+		if module != "scheduler" || service != schedulerproto.AddService || v.Agent != name || v.Incarnation != ag.ModuleView().Incarnation || v.Incarnation == "" {
+			t.Fatal(v)
+		}
+		*out.(*schedulerproto.Schedule) = v
+		return nil
+	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/tools/schedule/add",
-		strings.NewReader(`{"kind":"cron","spec":"*/5 * * * *"}`))
+		strings.NewReader(`{"kind":"cron","spec":"*/5 * * * *","agent":"other","incarnation":"foreign"}`))
 	m.newToolsAPIServer(ag, agentdir.New(agentsDir, name)).Handler().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("schedule add status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -3170,7 +3179,13 @@ func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, st := newManager(t, &fakeRunner{})
-	m.cfg.Schedules = schedule.NewStore(st, time.Now)
+	m.cfg.Deadlines = schedule.NewStore(st, time.Now)
+	m.cfg.Schedules.Call = func(_ context.Context, _, service string, in, out any) error {
+		if service == schedulerproto.ListService {
+			return modproto.ModuleUnavailable("scheduler")
+		}
+		return &modproto.ServiceError{Code: "invalid_schedule", Status: 400, Msg: "bad cron"}
+	}
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
@@ -3189,6 +3204,7 @@ func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 		status             int
 		code, text         string
 	}{
+		{"GET", "/tools/schedule/ls", "", 503, "module_unavailable", "scheduler"},
 		{"POST", "/tools/schedule/add", `{"kind":"cron","spec":"not a cron"}`, 400, "invalid_schedule", "cron"},
 		{"GET", "/tools/group/info", "", 400, "group_failed", "is not assigned to a group"},
 	}

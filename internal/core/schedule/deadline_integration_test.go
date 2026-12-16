@@ -82,3 +82,15 @@ func TestRequestDeadlineReplyCancelsTimeout(t *testing.T) {
 		t.Fatalf("cancelled deadline still fired: %d", n)
 	}
 }
+
+func TestDeadlineIgnoresLegacyCalendar(t *testing.T) {
+	db := storetest.Open(t)
+	now := time.Now()
+	st := NewStore(db, nil)
+	if _, err := db.DB.Exec("INSERT INTO schedules(id,agent,kind,spec,recipient,message_template,next_fire_at,enabled,created_at) VALUES ('old','alice','oneshot','x','agent:alice','{}','2000',1,'2000')"); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := st.DueBefore(now); err != nil || len(rows) != 0 {
+		t.Fatalf("legacy calendar due %v %v", rows, err)
+	}
+}

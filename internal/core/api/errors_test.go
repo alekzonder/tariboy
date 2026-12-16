@@ -14,7 +14,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -32,8 +31,8 @@ func TestErrorResponseMapsDomainErrors(t *testing.T) {
 		{"wrapped user error", fmt.Errorf("ctx: %w", UserError{Code: "bad", Msg: "m"}), 400, "bad", "m"},
 		{"tasks error", &tasks.Error{Status: 409, Code: "stale", Msg: "revision changed"}, 409, "stale", "revision changed"},
 		{"param error", &registry.ParamError{Name: "x", Code: "missing_param", Msg: "missing required argument: x"}, 400, "missing_param", "missing required argument: x"},
-		{"schedule not found", schedule.ErrNotFound, 404, "not_found", "schedule not found"},
-		{"schedule invalid", fmt.Errorf("%w: bad cron", schedule.ErrInvalid), 400, "invalid_schedule", "invalid schedule: bad cron"},
+		{"schedule not found", &modproto.ServiceError{Code: "not_found", Status: 404, Msg: "schedule not found"}, 404, "not_found", "schedule not found"},
+		{"schedule invalid", &modproto.ServiceError{Code: "invalid_schedule", Status: 400, Msg: "invalid schedule: bad cron"}, 400, "invalid_schedule", "invalid schedule: bad cron"},
 		{"mail not found", fmt.Errorf("show: %w", &mail.Error{Status: 404, Code: "not_found", Msg: "letter m-1 not found"}), 404, "not_found", "letter m-1 not found"},
 		{"mail answer on task", &mail.Error{Status: 409, Code: "answer_on_task", Msg: "answer it on the task"}, 409, "answer_on_task", "answer it on the task"},
 	}

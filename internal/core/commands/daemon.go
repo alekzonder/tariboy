@@ -154,6 +154,8 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 		mustRegister(r, cmd)
 	}
 	mustRegister(r, scheduleLs())
+	mustRegister(r, schedulePending())
+	mustRegister(r, scheduleResolve())
 	mustRegister(r, logsCommand())
 	mustRegister(r, transcriptCommand())
 	mustRegister(r, usageCommand())

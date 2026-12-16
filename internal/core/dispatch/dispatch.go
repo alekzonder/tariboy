@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -58,6 +59,7 @@ type Ctx struct {
 	Retention    *retention.RetentionAPI
 	Maintenance  *maintenance.Service
 	TaskServices taskproto.Services
+	Schedules    schedulerproto.Services
 	// PrepareIteration calls the hook iteration.prepare
 	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
 	// run. handled is false when no module provides the hook; nil outside the

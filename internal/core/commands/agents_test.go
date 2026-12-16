@@ -797,9 +797,7 @@ func TestAgentScheduleInspectAndListProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := "DTSTART:20261018T000000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0"
-	if err := agents.SetSchedule("worker", rule); err != nil {
-		t.Fatal(err)
-	}
+	fakeCalendar(t, c, map[string]string{"worker": rule})
 	inspect, err := h(t, "agent.inspect")(c, registry.Params{"name": "worker"})
 	if err != nil {
 		t.Fatal(err)

@@ -57,9 +57,7 @@ func agentsFixture(t *testing.T) (*dispatch.Ctx, *fakeControl, image.Ref, image.
 	if err := as.SetError("alpha", "halted: boom"); err != nil {
 		t.Fatal(err)
 	}
-	if err := as.SetSchedule("alpha", "DTSTART:20261018T000000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0"); err != nil {
-		t.Fatal(err)
-	}
+	fakeCalendar(t, c, map[string]string{"alpha": agentLoopSchedule})
 	if err := as.CreateIteration(agent.Iteration{ID: "alpha-1", Agent: "alpha", Status: "running", StartedAt: "2026-07-14T10:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}

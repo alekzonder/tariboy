@@ -55,8 +55,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-// fireDue sends the letter of every schedule due at/before now and
-// advances/disables each.
+// fireDue sends the letter of each due deadline and disables it in the mail transaction.
 func (s *Scheduler) fireDue(now time.Time) (int, error) {
 	due, err := s.store.DueBefore(now)
 	if err != nil {
@@ -71,10 +70,6 @@ func (s *Scheduler) fireDue(now time.Time) (int, error) {
 			continue
 		}
 		fired++
-		s.advance(&sch, now)
-		if err := s.store.MarkFired(sch); err != nil {
-			s.log.Error("schedule mark fired", "id", sch.ID, "err", err)
-		}
 	}
 	return fired, nil
 }
@@ -83,28 +78,15 @@ func (s *Scheduler) fireDue(now time.Time) (int, error) {
 // enabled at the firing it was read for, so a cancel racing the tick wins.
 func scheduleGuard(sch Schedule) func(*sql.Tx) error {
 	return func(tx *sql.Tx) error {
-		var live int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM schedules WHERE id=? AND enabled=1 AND next_fire_at=?`, sch.ID, sch.NextFireAt).Scan(&live); err != nil {
+		res, err := tx.Exec(`UPDATE schedules SET enabled=0 WHERE id=? AND enabled=1 AND next_fire_at=? AND correlation_id<>'' AND correlation_id=?`, sch.ID, sch.NextFireAt, sch.CorrelationID)
+		if err != nil {
 			return err
 		}
-		if live == 0 {
+		n, err := res.RowsAffected()
+		if err == nil && n == 0 {
 			return mail.ErrGuardDenied
 		}
-		return nil
-	}
-}
-
-// advance recomputes a cron schedule's next firing; a oneshot is disabled.
-func (s *Scheduler) advance(sch *Schedule, now time.Time) {
-	if sch.Kind == "oneshot" {
-		sch.Enabled = false
-		return
-	}
-	if next, ok := NextAfter(sch.Spec, now); ok {
-		sch.NextFireAt = next
-		sch.Enabled = true
-	} else {
-		sch.Enabled = false
+		return err
 	}
 }
 

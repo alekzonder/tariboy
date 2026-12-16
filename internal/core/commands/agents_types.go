@@ -70,6 +70,7 @@ type AgentView struct {
 	MaxIdleIterations        int         `json:"max_idle_iterations"`
 	AIStallTimeoutS          int         `json:"ai_stall_timeout_s"`
 	Schedule                 string      `json:"schedule"`
+	ScheduleUnavailable      bool        `json:"schedule_unavailable,omitempty"`
 	ScheduleNextAt           string      `json:"schedule_next_at"`
 	Budget                   AgentBudget `json:"budget"`
 	AgentHalt

@@ -886,6 +886,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agents/{name}/schedules/pending": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List missed one-time schedules awaiting a decision */
+    get: operations["schedule.pending"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agents/{name}/schedules/{id}/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run or cancel a missed one-time schedule */
+    post: operations["schedule.resolve"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agents/{name}/screen": {
     parameters: {
       query?: never;
@@ -3680,6 +3714,7 @@ export interface components {
       plugins: string[];
       schedule: string;
       schedule_next_at: string;
+      schedule_unavailable?: boolean;
       state: string;
       state_reason?: string;
       timeout_s: number;
@@ -4511,6 +4546,15 @@ export interface components {
       requires?: string[];
       to: string;
     };
+    Pending: {
+      at: string;
+      id: string;
+      kind: string;
+      spec: string;
+    };
+    PendingResult: {
+      items: components["schemas"]["Pending"][];
+    };
     /** @description Plugin-defined action result; the plugin defines the shape, which may be any JSON value. */
     PluginActionResult: unknown;
     PluginContribution: {
@@ -4658,6 +4702,11 @@ export interface components {
       target_status: string;
       target_title: string;
       type: string;
+    };
+    Resolution: {
+      action: string;
+      id: string;
+      state: string;
     };
     RestoreResult: {
       agent: string;
@@ -5621,6 +5670,8 @@ export type OperationStarted = components["schemas"]["OperationStarted"];
 export type OperatorArg = components["schemas"]["OperatorArg"];
 export type OperatorCommand = components["schemas"]["OperatorCommand"];
 export type OutcomeView = components["schemas"]["OutcomeView"];
+export type Pending = components["schemas"]["Pending"];
+export type PendingResult = components["schemas"]["PendingResult"];
 export type PluginActionResult = components["schemas"]["PluginActionResult"];
 export type PluginContribution = components["schemas"]["PluginContribution"];
 export type PluginContributionList = components["schemas"]["PluginContributionList"];
@@ -5643,6 +5694,7 @@ export type QueueSource = components["schemas"]["QueueSource"];
 export type QueueWorkflow = components["schemas"]["QueueWorkflow"];
 export type QueueWorkflowTrigger = components["schemas"]["QueueWorkflowTrigger"];
 export type Relation = components["schemas"]["Relation"];
+export type Resolution = components["schemas"]["Resolution"];
 export type RestoreResult = components["schemas"]["RestoreResult"];
 export type RetentionPolicy = components["schemas"]["RetentionPolicy"];
 export type RetentionSetResult = components["schemas"]["RetentionSetResult"];
@@ -8801,6 +8853,98 @@ export interface operations {
           "application/json": {
             ok: boolean;
             result: components["schemas"]["AgentScheduleList"];
+          };
+        };
+      };
+      /** @description Typed error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              /** @description May include current_revision and current state for revision_conflict */
+              details?: Record<string, unknown>;
+              message: string;
+            };
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  "schedule.pending": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            result: components["schemas"]["PendingResult"];
+          };
+        };
+      };
+      /** @description Typed error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              /** @description May include current_revision and current state for revision_conflict */
+              details?: Record<string, unknown>;
+              message: string;
+            };
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  "schedule.resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description run or cancel */
+          action: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            result: components["schemas"]["Resolution"];
           };
         };
       };
