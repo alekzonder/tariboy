@@ -26,7 +26,7 @@ Task 3 also provides SDK `func (c *Client) composeCall(ctx context.Context, path
 
 ## Review Focus
 
-- Verify that only a trusted Compose process can call these services. The permission alone cannot authorize an arbitrary plugin.
+- Verify that only a trusted Compose process can call these services. The permission alone cannot authorize an arbitrary module.
 - Reuse the same core implementation for both paths wherever practical. Cover the same data used by the current handlers and no secrets or unneeded config. Preserve exact integer fields and empty values.
 - Preserve startup, manual retry, tool lookup, disabled Stores and removed registration behavior. Keep the synchronous build and registration waits separate from the quick status read.
 
@@ -37,7 +37,7 @@ Task 3 also provides SDK `func (c *Client) composeCall(ctx context.Context, path
 **Files** — New team files under `internal/{modproto,moduleapi,modkit,daemon}`, focused tests. Task 3 owns shared permission, routing and service wiring.
 
 - [ ] Pin the exchange in tests. Use `modkit.Client` agent and group lists for the existing names, group and image checks. For export, provide a group snapshot with its lead and the exact fields consumed by `teamCompose` in `internal/commands/team.go`. Check availability of explicit image refs, including tags. Use a bounded list and split large requests client-side.
-- [ ] Add typed create-group and run-agent calls. Delegate to the group provisioner and Control.Run with the same fields as `teamApplyYAML`. Keep group/image matching, reuse, partial per-agent results, cwd, harness, model, effort, interactive, plugins and timeout. Preserve the authoritative checks at apply. Return typed errors for invalid input and missing resources. Pass real core errors through the existing error mapper.
+- [ ] Add typed create-group and run-agent calls. Delegate to the group provisioner and Control.Run with the same fields as `teamApplyYAML`. Keep group/image matching, reuse, partial per-agent results, cwd, harness, model, effort, interactive, modules and timeout. Preserve the authoritative checks at apply. Return typed errors for invalid input and missing resources. Pass real core errors through the existing error mapper.
 - [ ] Test the SDK over an isolated socket, including missing images, an existing agent, invalid requests, canceled operations and a lost acknowledgement. Commit `Serve group and agent operations for Compose`.
 
 ### Task 2 — Supply first-run facts and actions
@@ -51,7 +51,7 @@ Task 3 also provides SDK `func (c *Client) composeCall(ctx context.Context, path
 
 ### Task 3 — Register and verify the private boundary
 
-**Files** — Shared files in `internal/{modproto,moduleapi,plugins,modkit,daemon}`, module API snapshot, tests and `docs/docs/architecture/modules.mdx`.
+**Files** — Shared files in `internal/{modproto,moduleapi,core/modulehost,modkit,daemon}`, module API snapshot, tests and `docs/docs/architecture/modules.mdx`.
 
 - [ ] Add one private Compose permission and enforce pinned bundled identity on each service. Reject another module, untrusted names, absent grants and inactive identities. Do not activate a provider in this PR. Reuse existing request, error and response helpers.
 - [ ] Define typed routes beneath the module API with the existing route table. Wire both service implementations from the daemon. Reuse current startup configuration and supervisor context. Keep the operator API and UI unchanged.

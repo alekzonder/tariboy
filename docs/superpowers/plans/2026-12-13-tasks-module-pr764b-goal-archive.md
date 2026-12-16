@@ -40,5 +40,5 @@
 
 ## Verification
 
-- [ ] Run `go test -p 2 -count=1 ./internal/{agent,store,backup,loop,modproto,modkit,moduleapi,plugins,commands,daemon} ./internal/modules/tasks/... ./internal/modules/scripts/...` and `go test -race -p 1 -count=3 ./internal/{store,backup,daemon} ./internal/modules/tasks/... -run 'RestoreMarker|GoalArchive|GoalImport|GoalRecovery|ModuleData'`. Load Rust with `. "$HOME/.cargo/env"` and run isolated `make check`.
+- [ ] Run `go test -p 2 -count=1 ./internal/{agent,store,backup,loop,modproto,modkit,moduleapi,core/modulehost,commands,daemon} ./internal/modules/tasks/... ./internal/modules/scripts/...` and `go test -race -p 1 -count=3 ./internal/{store,backup,daemon} ./internal/modules/tasks/... -run 'RestoreMarker|GoalArchive|GoalImport|GoalRecovery|ModuleData'`. Load Rust with `. "$HOME/.cargo/env"` and run isolated `make check`.
 - [ ] Inspect `git diff 1d450b10` and `git diff --check 1d450b10`. Resolve Important and Critical findings and repeat affected checks. Require both CI jobs on the reviewed commit before the authorized rebase merge.

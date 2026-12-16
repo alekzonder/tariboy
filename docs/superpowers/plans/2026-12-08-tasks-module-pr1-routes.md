@@ -4,7 +4,7 @@
 
 **Goal:** The 58 `tasks.*` operator commands, `GET /api/tasks/ws` and `POST /tools/tasks/{action}` are declared in a protocol 2 manifest and reached only through the module gateway, served by a module that still runs inside `tariboyd` (an "embedded module"), with every HTTP contract unchanged.
 
-**Architecture:** A new package `internal/modules/tasks` builds a `modkit.Module` over the existing `tasks.Service`. The plugin host learns an embedded module: a manifest, a real unix socket and a real module token, but no executable and no record. The daemon serves the module's handler on that socket with `modkit.Serve` and activates its manifest in the gateway through the same path a module process uses. The gateway learns stream raw routes (WebSocket upgrade, query token, origin check) and a per-command body limit.
+**Architecture:** A new package `internal/modules/tasks` builds a `modkit.Module` over the existing `tasks.Service`. The module host learns an embedded module: a manifest, a real unix socket and a real module token, but no executable and no record. The daemon serves the module's handler on that socket with `modkit.Serve` and activates its manifest in the gateway through the same path a module process uses. The gateway learns stream raw routes (WebSocket upgrade, query token, origin check) and a per-command body limit.
 
 **Tech Stack:** Go 1.26, `net/http`, `httputil.ReverseProxy`, `github.com/coder/websocket` (already a dependency), SQLite through the repository's driver.
 
@@ -18,9 +18,9 @@
 - The module API snapshot `internal/moduleapi/testdata/openapi.json` does not change in this PR (no module API route is added).
 - Component schema names are Go type names. Every result type that moves keeps its name: `TaskQueueList`, `TaskCommentList`, `TaskRelationList`, `TaskRelationDeleted`, `TaskEventList`, `TaskAgentPoolDeleted`, `TaskAgentPoolList`, `TaskTriggerList`, `TaskTriggerDeleted`, `TaskArtifactList`, `TaskArtifactHistory`, `TaskScriptRunList`, `TaskRunLog`, `TaskQueueWorkflowCleared`, `TaskQueueSecretSet`, `TaskQueueSecretList`, `TaskQueueValueRemoved`, `TaskQueueEnvSet`, `TaskQueueEnvList`, `TaskQueueSourceList`, `TaskActivityRow`, `TaskActivityTotals`, `TaskActivityAgent`, `TaskActivityReport`.
 - Error envelopes stay byte-identical: status, `code`, `message`, `details`. An unexpected error of a task command is `500`, code `internal`, message `internal error, see daemon log`, and is logged to the daemon logger with the command path as `scope`.
-- Fixed strings: module name `tasks`; capability `tasks`; agent route prefix `/tools/tasks/`; stream route `GET /api/tasks/ws`; manifest fields `stream` (raw route) and `max_body_bytes` (command HTTP route); refusal code `module_embedded` (409) with message `module <name> is part of the daemon in this version`; existing codes `module_unavailable` (503), `plugin_disabled` (404), `forbidden_origin` (403), `too_large` (413), `bad_json` (400).
+- Fixed strings: module name `tasks`; capability `tasks`; agent route prefix `/tools/tasks/`; stream route `GET /api/tasks/ws`; manifest fields `stream` (raw route) and `max_body_bytes` (command HTTP route); refusal code `module_embedded` (409) with message `module <name> is part of the daemon in this version`; existing codes `module_unavailable` (503), `capability_disabled` (404), `forbidden_origin` (403), `too_large` (413), `bad_json` (400).
 - Never call across the module boundary while holding a database transaction or the write connection: the daemon has one write connection and such a call blocks itself.
-- Protocol 1 plugins and the `scripts` module keep working unchanged.
+- Protocol 1 modules and the `scripts` module keep working unchanged.
 - Complexity gates apply (`gocyclo` 25, `gocognit` 65): split functions, never raise a limit.
 - Commit after every task with a message in the repository's style (`area: what changed`), written to a file and passed with `git commit -F`.
 - Run git commands one at a time as plain commands. Do not push.
@@ -31,7 +31,7 @@
 2. A task error with `details` (`tasks.Error.WithData`) from an operator command and from `/tools/tasks/{action}`: the envelope is byte-identical to today's, `details` included. (Tasks 2, 4, 5)
 3. Parameters after the JSON hop: an integer sent as a query string, a list sent as a comma-separated string or as a JSON array, an omitted optional value and a `revision` of `0` give the same result as before the move. (Tasks 2, 4)
 4. A browser page of a foreign origin opens the stream route without a token: `403 forbidden_origin` before the module is called; `?token=` on a module raw route that is not a stream route is not accepted as a credential. (Task 1)
-5. The daemon starts over a leftover `<plugins>/tasks/` directory, a stale `plugin.sock`, or an operator-installed plugin record named `tasks`: the embedded module still serves, and the leftover record does not start. (Tasks 3, 6)
+5. The daemon starts over a leftover `<modules>/tasks/` directory, a stale socket in the old layout, or an operator-installed module record named `tasks`: the embedded module still serves, and the leftover record does not start. (Tasks 3, 6)
 6. A body of 600 KiB to `tasks.queue.secret.set` is refused with `413 too_large` by the gateway. (Tasks 1, 6)
 
 ---
@@ -40,10 +40,10 @@
 
 **Files:**
 - Modify: `internal/modproto/api.go` (wire types)
-- Modify: `internal/plugins/manifest_v2.go` (validation)
+- Modify: `internal/core/modulehost/manifest_v2.go` (validation)
 - Modify: `internal/gateway/backend.go`, `internal/gateway/commands.go`, `internal/gateway/operator.go`
 - Modify: `internal/api/gateway.go`, `internal/api/listen.go`, `internal/api/server.go`
-- Test: `internal/gateway/stream_test.go` (new), `internal/gateway/commands_test.go`, `internal/plugins/manifest_v2_test.go`, `internal/api/authquery_test.go`, `internal/api/gateway_test.go`
+- Test: `internal/gateway/stream_test.go` (new), `internal/gateway/commands_test.go`, `internal/core/modulehost/manifest_v2_test.go`, `internal/api/authquery_test.go`, `internal/api/gateway_test.go`
 - Docs: `docs/docs/architecture/modules.mdx` (manifest fields, "Raw routes and agent routes"), `docs/docs/security-controls.mdx` (query token and origin check apply to module stream routes)
 
 **Interfaces:**
@@ -74,7 +74,7 @@ func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T)
 
 `internal/gateway/commands_test.go`: `TestCommandBodyLimitComesFromTheManifest`: a manifest command with `http.max_body_bytes: 16` and a 64-byte JSON body gives `413 too_large` and the module is not called; without the field a 64-byte body passes.
 
-`internal/plugins/manifest_v2_test.go`: a negative `max_body_bytes` is rejected; `stream: true` on a method other than `GET` is rejected; both fields round-trip through `ParseManifest`.
+`internal/core/modulehost/manifest_v2_test.go`: a negative `max_body_bytes` is rejected; `stream: true` on a method other than `GET` is rejected; both fields round-trip through `ParseManifest`.
 
 `internal/api/authquery_test.go`: with a gateway whose `StreamRoute` is true for `/api/demo/ws`, `?token=<token>` authenticates that path and does not authenticate `/api/demo/other`. The `/events`, `/terminal` and `/api/tasks/ws` cases stay as they are in this task (the core still serves the task stream until Task 6).
 
@@ -82,7 +82,7 @@ func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T)
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `go test ./internal/gateway ./internal/plugins ./internal/api -run 'Stream|BodyLimit|QueryToken|ManifestV2' -count=1`
+Run: `go test ./internal/gateway ./internal/core/modulehost ./internal/api -run 'Stream|BodyLimit|QueryToken|ManifestV2' -count=1`
 Expected: compile errors for the new fields and methods.
 
 - [ ] **Step 3: Implement**
@@ -95,7 +95,7 @@ Expected: compile errors for the new fields and methods.
 
 - [ ] **Step 4: Run the tests**
 
-Run: `go test ./internal/gateway ./internal/plugins ./internal/api ./internal/modproto -count=1`
+Run: `go test ./internal/gateway ./internal/core/modulehost ./internal/api ./internal/modproto -count=1`
 Expected: PASS.
 
 - [ ] **Step 5: Document and commit**
@@ -103,7 +103,7 @@ Expected: PASS.
 Update the manifest field table and the raw route section of `modules.mdx` (`stream`, `max_body_bytes`, what the core does for a stream route) and the modules section of `security-controls.mdx`.
 
 ```bash
-git add internal/modproto internal/plugins internal/gateway internal/api docs/docs
+git add internal/modproto internal/core/modulehost internal/gateway internal/api docs/docs
 git commit -F <message file>   # gateway: stream raw routes and a body limit per module command
 ```
 
@@ -164,12 +164,12 @@ git commit -F <message file>   # modkit: error details, parameter readers and Se
 
 ---
 
-### Task 3: Embedded modules in the plugin host
+### Task 3: Embedded modules in the module host
 
 **Files:**
-- Create: `internal/plugins/embedded.go`
-- Modify: `internal/plugins/host.go`, `internal/plugins/modules.go`, `internal/plugins/lifecycle.go`
-- Test: `internal/plugins/embedded_test.go`
+- Create: `internal/core/modulehost/embedded.go`
+- Modify: `internal/core/modulehost/host.go`, `internal/core/modulehost/modules.go`, `internal/core/modulehost/lifecycle.go`
+- Test: `internal/core/modulehost/embedded_test.go`
 
 **Interfaces:**
 - Consumes: `HostConfig.OnModuleState`, `HostConfig.Tokens`, `CheckPermissions(m, true)`, `Manifest.Validate`.
@@ -179,7 +179,7 @@ git commit -F <message file>   # modkit: error details, parameter readers and Se
   type EmbeddedEnv struct{ Name, Socket, Workdir, DaemonSocket, Token string }
 
   // AddEmbedded registers a module the daemon serves in its own process. It
-  // validates m as a core module's manifest, creates <plugins>/<name>/ and its
+  // validates m as a core module's manifest, creates <modules>/<name>/ and its
   // workdir with mode 0700, and mints the module token. The module is not
   // running yet.
   func (h *Host) AddEmbedded(m Manifest) (EmbeddedEnv, error)
@@ -207,11 +207,11 @@ git commit -F <message file>   # modkit: error details, parameter readers and Se
   - The embedded module is not affected by `ModulesOff`.
   - `AgentPrograms()`: an embedded module links none.
 
-- [ ] **Step 1: Write the failing tests** in `embedded_test.go` (host built as the other host tests build it; a temp plugins dir from `testutil.ShortDir`):
+- [ ] **Step 1: Write the failing tests** in `embedded_test.go` (host built as the other host tests build it; a temp modules dir from `testutil.ShortDir`):
 
 ```go
 func TestEmbeddedModuleServesThroughTheHost(t *testing.T)
-// AddEmbedded returns Socket == <plugins>/demo/plugin.sock, a Workdir that exists with mode 0700,
+// AddEmbedded returns Socket == <runtime>/module-sockets/demo.sock, a Workdir that exists with mode 0700,
 // a token that Tokens.Resolve maps to Identity{Name:"demo", Protocol:2, Bundled:true, Permissions: manifest's};
 // before ServeEmbedded RunningSocket is false; after it OnModuleState got (manifest, true) and
 // RunningSocket returns the socket; Hook reaches a handler listening there;
@@ -238,21 +238,21 @@ func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) // protocol 1 manifes
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `go test ./internal/plugins -run Embedded -count=1`
+Run: `go test ./internal/core/modulehost -run Embedded -count=1`
 Expected: compile errors.
 
 - [ ] **Step 3: Implement.** Keep the embedded table in the host under its own mutex or `h.mu`; build the token identity with the same fields `lifeManifest` fills for a protocol 2 record. Manifest validation for an embedded module skips only the executable checks (`exec` may be empty).
 
 - [ ] **Step 4: Run the tests**
 
-Run: `go test ./internal/plugins ./internal/daemon ./internal/commands -count=1`
+Run: `go test ./internal/core/modulehost ./internal/daemon ./internal/commands -count=1`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/plugins
-git commit -F <message file>   # plugins: a module the daemon serves in its own process
+git add internal/core/modulehost
+git commit -F <message file>   # modulehost: a module the daemon serves in its own process
 ```
 
 ---
@@ -312,7 +312,7 @@ func TestManifestCommandsEqualTheCoreDefinitions(t *testing.T)
 // For every command of commands.TaskOperatorCommands(): gateway.RegistryCommands(manifest) has a
 // command with the same Path whose Summary, Help, Args, HTTP.Method, HTTP.Path, HTTP.MaxBodyBytes,
 // CLIHidden, ResultSchema and Schemas are reflect.DeepEqual; and no extra command exists.
-// The manifest is parsed the way an installation reads it (json.Marshal -> plugins.ParseManifest -> Validate).
+// The manifest is parsed the way an installation reads it (json.Marshal -> modulehost.ParseManifest -> Validate).
 
 func TestManifestGroupsEqualTheCoreGroups(t *testing.T)
 // every "tasks" group of commands.BuildRegistry() with its summary is in api.groups, and no other.
@@ -427,7 +427,7 @@ git commit -F <message file>   # modules/tasks: the task event stream and the ag
 - Consumes: Tasks 1–5.
 - Produces:
   - `func gateway.CommandsOf(module string, cmds []modproto.Command) ([]registry.Command, error)`: `RegistryCommands` for a bare command list; `ttasks` builds its operator registry from `tasksmodule.Commands(version.Version)` with it.
-  - `internal/daemon/tasks_module.go`: `func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *taskParts, pl *pluginParts) (stop func(), err error)`. It builds `tasksmodule.New`, calls `pl.host.AddEmbedded`, runs `modkit.Serve` in a goroutine with `Handshake: nil` and `OnListening`, waits for listening, then `pl.host.ServeEmbedded`. An error is a daemon start error. `stop` calls `StopEmbedded`, ends `Serve` and waits for it.
+  - `internal/daemon/tasks_module.go`: `func startTasksModule(ctx context.Context, proc *process, c *coreParts, tk *taskParts, pl *moduleHostParts) (stop func(), err error)`. It builds `tasksmodule.New`, calls `pl.host.AddEmbedded`, runs `modkit.Serve` in a goroutine with `Handshake: nil` and `OnListening`, waits for listening, then `pl.host.ServeEmbedded`. An error is a daemon start error. `stop` calls `StopEmbedded`, ends `Serve` and waits for it.
   - Order in the daemon: after `api.NewServer` and `serverRoutes.set(srv)` (the gateway asks the server which routes are taken), before the listeners bind. On shutdown: after the listeners close, before the task workers and the store stop.
   - The gateway's operator principal comes from the core's customer login (`c.customerLogin`), not from the task service.
   - Test helper in `internal/commands`: `func tasksServer(t *testing.T, control tasksmodule.Control, opts ...) *api.Server`: `BuildRegistry()` + a gateway over `gateway.NewHandlerBackend` serving `tasksmodule.New(...).Handler()` + `Activate(tasksManifest(t))` + `server.SetGateway(gw)`. `defaultRegistry` adds the tasks manifest next to the scripts one. `typedCallSets["tasks"]` becomes `typedModuleCallSets["tasks"]`.
@@ -438,8 +438,8 @@ git commit -F <message file>   # modules/tasks: the task event stream and the ag
 
 ```go
 func TestDaemonServesTasksThroughTheEmbeddedModule(t *testing.T)
-// GET /api/task-queues answers 200 over the operator socket; plugin.ls lists "tasks" running;
-// <base>/plugins/tasks/plugin.sock exists with mode 0600; GET /health on that socket answers 200.
+// GET /api/task-queues answers 200 over the operator socket; module.ls lists "tasks" running;
+// <runtime>/module-sockets/tasks.sock exists with mode 0600; GET /health on that socket answers 200.
 
 func TestEmbeddedTasksModuleTokenIsAModuleIdentity(t *testing.T)
 // calling GET /api/module/v1/agents with the module's token answers 403 forbidden (no agents.read), not 401.
@@ -450,13 +450,13 @@ func TestTasksStreamWorksThroughTheOperatorAPI(t *testing.T)
 // websocket dial of /api/tasks/ws on the daemon; create a task; a hint with its key arrives.
 
 func TestAgentTaskToolGoesThroughTheGateway(t *testing.T)
-// agent with plugins [tasks]: POST /tools/tasks/mine on its tools socket -> 200;
-// agent without it -> 404 plugin_disabled "command not available: plugin 'tasks' not enabled for this agent".
+// agent with capabilities [tasks]: POST /tools/tasks/mine on its tools socket -> 200;
+// agent without it -> 404 capability_disabled "command not available: capability 'tasks' not enabled for this agent".
 
-func TestPluginCommandsRefuseTheEmbeddedModule(t *testing.T) // plugin.disable tasks -> 409 module_embedded
+func TestModuleCommandsRefuseTheEmbeddedModule(t *testing.T) // module.disable tasks -> 409 module_embedded
 
-func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T)
-// a stale <plugins>/tasks/plugin.sock file and a stored plugin record named "tasks": the daemon starts,
+func TestDaemonStartsOverLeftoverTasksModuleState(t *testing.T)
+// a stale socket left in <modules>/tasks/ and a stored module record named "tasks": the daemon starts,
 // tasks routes answer, the record's process is not started.
 ```
 
@@ -465,7 +465,7 @@ func TestDaemonStartsOverLeftoverTasksPluginState(t *testing.T)
 - [ ] **Step 2: Run them and see them fail**
 
 Run: `go test ./internal/daemon -run 'Tasks|Embedded' -count=1`
-Expected: FAIL (`plugin.ls` has no `tasks`, no socket).
+Expected: FAIL (`module.ls` has no `tasks`, no socket).
 
 - [ ] **Step 3: Implement the switch.** Wire the module, delete the core copies, move the tests onto `tasksServer` (a test that called a task command in process through `registry.Call` calls it over HTTP through `tasksServer`, or moves to `internal/modules/tasks` and calls the module handler; do not delete coverage). The other users of `registry.Ctx.Tasks` (`usage.go`, `promptapi.go`, `FollowQueueWorkflows`) and `loop.ManagerConfig.Tasks` stay.
 
@@ -525,7 +525,7 @@ git commit -F <message file>   # modules/tasks: tests that hold the task boundar
 
 **Files:**
 - Create: `internal/modules/tasks/bench_test.go`
-- Modify: `docs/docs/architecture/modules.mdx`, `docs/docs/architecture/index.mdx`, `docs/docs/architecture/web-ui.mdx` (if it names the task socket route's owner), `docs/docs/development.mdx`, `docs/docs/plugins/index.mdx` (if it lists module names), `docs/docs/security-controls.mdx`
+- Modify: `docs/docs/architecture/modules.mdx`, `docs/docs/architecture/index.mdx`, `docs/docs/architecture/web-ui.mdx` (if it names the task socket route's owner), `docs/docs/development.mdx`, `docs/docs/modules/index.mdx` (if it lists module names), `docs/docs/security-controls.mdx`
 
 - [ ] **Step 1: Benchmarks.** `BenchmarkTaskGetDirect` (the service method), `BenchmarkTaskGetThroughGateway` (operator HTTP → gateway → module handler on a real unix socket) and `BenchmarkTaskToolThroughGateway` (`POST /tools/tasks/show`). Run: `go test ./internal/modules/tasks -run xxx -bench TaskGet -benchtime 2000x -count 3`. Record the three numbers in the task report; they go into the pull request description.
 

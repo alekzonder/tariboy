@@ -51,14 +51,14 @@
 
 ### Task 2 — Let supervised image builds outlive the upload deadline
 
-**Files** — `internal/plugins/supervised.go`, `internal/gateway/{agent,socket_backend}.go`, `internal/daemon/modules.go` as needed, and all callers and tests of the internal admission function.
+**Files** — `internal/core/modulehost/supervised.go`, `internal/gateway/{agent,socket_backend}.go`, `internal/daemon/modules.go` as needed, and all callers and tests of the internal admission function.
 
 **Interfaces** — Expose the lifetime of the exact admitted activation along with its socket and release. Ordinary resolution, unavailable replies, previous release accounting and active tool callbacks stay intact. The call context can be cancelled before the host waits on the active tool count.
 
 - [ ] Exercise parent cancellation, withdrawal and replacement while one tool is active. Verify a later activation does not inherit the accepted call and admission does not increment a rejected request. Confirm previous agent deadlines and upload behavior without a Stores provider.
 - [ ] Keep pinning a source separate. Preserve the active-tools exception and shutdown order. Do not take a host lock across network I/O or waiting for the user.
 
-**Files** — `internal/gateway/agent.go`, related transport and tests, `internal/plugins/stores.go` for the pinned operator deadline list and its tests.
+**Files** — `internal/gateway/agent.go`, related transport and tests, `internal/core/modulehost/stores.go` for the pinned operator deadline list and its tests.
 
 **Interfaces** — For a successfully admitted supervised Stores process only, give POST /tools/image/build independent upload and reply deadlines and let computation run until caller cancellation or bounded withdrawal. Return a fresh host-only list of operator deadlines for the seven commands and three raw routes, modeled on Tasks.
 

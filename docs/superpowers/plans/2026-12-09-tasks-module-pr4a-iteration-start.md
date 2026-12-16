@@ -6,7 +6,7 @@
 
 **Architecture:** The core gets the notion of an *iteration focus*: an opaque key, a mode name and a flag "letters by focus". The hook `iteration.prepare` (core → module, over the module's socket) receives the agent, the iteration, the moment of preparation and the agent's open letters, and answers the focus, the lease labels and the texts of two prompt slots (`mode`, `goal`) that the core places inside its own "Task Processing Order" block. A second hook, `mail.tidy`, lets the module close letters that must not start an iteration before the core counts an agent's open letters. The prompt preview calls the same hook with `dry_run`. The end of an iteration, the Goal wake-ups and `/tools/goal/set` keep their direct calls until pull request 4b.
 
-**Tech Stack:** Go, SQLite (one write connection), `internal/loop`, `internal/mail`, `internal/modproto`, `internal/modkit`, `internal/plugins`, `internal/modules/tasks`, `internal/taskgoal`, `internal/tasks`, `internal/commands`, `internal/daemon`.
+**Tech Stack:** Go, SQLite (one write connection), `internal/loop`, `internal/mail`, `internal/modproto`, `internal/modkit`, `internal/core/modulehost`, `internal/modules/tasks`, `internal/taskgoal`, `internal/tasks`, `internal/commands`, `internal/daemon`.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — sections «Ограничения», «Что меняется в поведении» (decisions 3 and 4), «Встроенный модуль», «Итерация и промпт (PR 4a и 4b)», «Кому доступны новые права и хуки», «Решения плана PR 4» (items 19–30). Code maps the plan was written from: the loop side and the Tasks side, summarised in the task texts below.
 
@@ -41,8 +41,8 @@
 | --- | --- |
 | `internal/modproto/iteration.go` (new) | Wire types of the two hooks; slot and mode names |
 | `internal/modproto/consts.go` | Hook names and time limits |
-| `internal/plugins/hooks.go` (new) | Who provides a hook; `PrepareIteration`, `TidyMail` |
-| `internal/plugins/manifest_v2.go`, `permissions.go`, `lifecycle.go` | The hooks are known, shipped-only, one provider each |
+| `internal/core/modulehost/hooks.go` (new) | Who provides a hook; `PrepareIteration`, `TidyMail` |
+| `internal/core/modulehost/manifest_v2.go`, `permissions.go`, `lifecycle.go` | The hooks are known, shipped-only, one provider each |
 | `internal/modkit/hooks.go` (new) | Typed wrappers that turn a handler into a `HookFunc` |
 | `internal/modules/tasks/prepare.go` (new) | `Preparer`: the answer to `iteration.prepare` and `mail.tidy` |
 | `internal/modules/tasks/goal_prompt.go`, `goal_prompt_workflow.go` (new) | The Goal, workflow, letter-task and "no goal" texts; the mode texts |
@@ -61,12 +61,12 @@
 
 ### Task 1: The hooks `iteration.prepare` and `mail.tidy` in the platform
 
-The module platform has four hooks today (`agent.export`, `agent.import`, `data.snapshot`, `module.stop`): names in `internal/modproto/consts.go:58-68`, the manifest whitelist `knownHooks` in `internal/plugins/manifest_v2.go:36`, the module side `modkit.Module.Hooks map[string]HookFunc` served at `POST /hooks/<name>` (`internal/modkit/module.go:31,48,109,159`), the core side `plugins.(*Host).Hook(module, name, in, out, timeout)` (`internal/plugins/modules.go:93`) over `plugins.(*Client).Hook` (`client.go:133`), which turns a non-2xx answer into an error string. This task adds two hooks and the calls the loop will use. Nothing calls them yet.
+The module platform has four hooks today (`agent.export`, `agent.import`, `data.snapshot`, `module.stop`): names in `internal/modproto/consts.go:58-68`, the manifest whitelist `knownHooks` in `internal/core/modulehost/manifest_v2.go:36`, the module side `modkit.Module.Hooks map[string]HookFunc` served at `POST /hooks/<name>` (`internal/modkit/module.go:31,48,109,159`), the core side `modulehost.(*Host).Hook(module, name, in, out, timeout)` (`internal/core/modulehost/modules.go:93`) over `modulehost.(*Client).Hook` (`client.go:133`), which turns a non-2xx answer into an error string. This task adds two hooks and the calls the loop will use. Nothing calls them yet.
 
 **Files:**
-- Create: `internal/modproto/iteration.go`, `internal/plugins/hooks.go`, `internal/modkit/hooks.go`
-- Modify: `internal/modproto/consts.go`, `internal/plugins/manifest_v2.go`, `internal/plugins/permissions.go`, `internal/plugins/lifecycle.go`, `docs/docs/architecture/modules.mdx`, `docs/docs/security-controls.mdx`
-- Test: `internal/plugins/hooks_test.go`, `internal/plugins/manifest_v2_test.go`, `internal/modkit/hooks_test.go`
+- Create: `internal/modproto/iteration.go`, `internal/core/modulehost/hooks.go`, `internal/modkit/hooks.go`
+- Modify: `internal/modproto/consts.go`, `internal/core/modulehost/manifest_v2.go`, `internal/core/modulehost/permissions.go`, `internal/core/modulehost/lifecycle.go`, `docs/docs/architecture/modules.mdx`, `docs/docs/security-controls.mdx`
+- Test: `internal/core/modulehost/hooks_test.go`, `internal/core/modulehost/manifest_v2_test.go`, `internal/modkit/hooks_test.go`
 
 **Interfaces:**
 - Produces, in `internal/modproto`:
@@ -133,7 +133,7 @@ type MailTidyResponse struct {
 }
 ```
 
-- Produces, in `internal/plugins`:
+- Produces, in `internal/core/modulehost`:
 
 ```go
 // HookProvider is the module that provides hook name: an embedded module, or
@@ -148,7 +148,7 @@ func (h *Host) PrepareIteration(ctx context.Context, req modproto.IterationPrepa
 func (h *Host) TidyMail(ctx context.Context, agent string) (handled bool, err error)
 ```
 
-  An error of either call wraps the hook name and the module name (`module tasks hook iteration.prepare: …`). A provider that is not running gives `plugins.ErrNotRunning` with `handled == true`.
+  An error of either call wraps the hook name and the module name (`module tasks hook iteration.prepare: …`). A provider that is not running gives `modulehost.ErrNotRunning` with `handled == true`.
 
 - Produces, in `internal/modkit`:
 
@@ -159,14 +159,14 @@ func MailTidyHook(f func(context.Context, modproto.MailTidyRequest) (modproto.Ma
 
   A body that does not decode is `400 bad_request`.
 
-- [ ] **Step 1: Failing tests for the manifest rules.** In `internal/plugins/manifest_v2_test.go`: a bundled manifest with `hooks: ["iteration.prepare", "mail.tidy"]` validates; an external module's install with either hook is refused with `403 permission_denied` whose message names the hook (same shape as the test of the shipped-only permissions `ai.limits`).
-- [ ] **Step 2: Failing tests for the provider.** In `internal/plugins/hooks_test.go`: `HookProvider` answers the embedded module that declares the hook; answers nothing for a module that is installed but disabled, and nothing after `plugin rm`; it answers the embedded module with modules off too (`--modules=off` does not stop an embedded module); a second module declaring `iteration.prepare` is refused activation with `409 conflict` and a message naming the hook and the first module (follow how `checkCapabilities` in `lifecycle.go:229` refuses, and how `MailKindOwner` in `mailrules.go:53` keeps its snapshot).
+- [ ] **Step 1: Failing tests for the manifest rules.** In `internal/core/modulehost/manifest_v2_test.go`: a bundled manifest with `hooks: ["iteration.prepare", "mail.tidy"]` validates; an external module's install with either hook is refused with `403 permission_denied` whose message names the hook (same shape as the test of the shipped-only permissions `ai.limits`).
+- [ ] **Step 2: Failing tests for the provider.** In `internal/core/modulehost/hooks_test.go`: `HookProvider` answers the embedded module that declares the hook; answers nothing for a module that is installed but disabled, and nothing after `module rm`; it answers the embedded module with modules off too (`--modules=off` does not stop an embedded module); a second module declaring `iteration.prepare` is refused activation with `409 conflict` and a message naming the hook and the first module (follow how `checkCapabilities` in `lifecycle.go:229` refuses, and how `MailKindOwner` in `mailrules.go:53` keeps its snapshot).
 - [ ] **Step 3: Failing tests for the calls.** With a real embedded test module served by `modkit.Serve` on a socket under `testutil.ShortDir(t)`: `PrepareIteration` round-trips every field of the request and the response (a table with non-zero values in each field, so a missing JSON tag fails); `handled == false` and no error when nothing provides the hook; a handler that returns `modkit.Error{Status: 409, Code: "x", Msg: "boom"}` gives an error containing the hook name, the module name and `boom`; a handler that blocks gives an error after the limit (inject a short limit through an unexported field of `Host`'s config, as `HookTimeout` is injected at `host.go:126`); a cancelled `ctx` returns promptly; a stopped embedded module gives `ErrNotRunning`. The same for `TidyMail`.
-- [ ] **Step 4: Run them.** `go test ./internal/plugins ./internal/modkit -run 'Hook|Manifest' -count=1` — expected: FAIL (undefined names).
+- [ ] **Step 4: Run them.** `go test ./internal/core/modulehost ./internal/modkit -run 'Hook|Manifest' -count=1` — expected: FAIL (undefined names).
 - [ ] **Step 5: Implement** the constants and types, the whitelist entries, the shipped-only rule next to the one for `ai.limits` in `permissions.go`, the one-provider rule, `HookProvider`, the two calls (give `Host.Hook` a context-taking variant; do not change the four existing callers' behaviour), and the two `modkit` wrappers.
-- [ ] **Step 6: Run** `go test ./internal/plugins ./internal/modkit ./internal/modproto -count=1` — expected: PASS.
+- [ ] **Step 6: Run** `go test ./internal/core/modulehost ./internal/modkit ./internal/modproto -count=1` — expected: PASS.
 - [ ] **Step 7: Document.** `modules.mdx`: add both hooks to the hooks table with request, response, time limit, who may declare them and the one-provider rule; say that a hook is not part of the module API snapshot. `security-controls.mdx`: the two hooks in the list of what only shipped modules may declare, with the reason (`iteration.prepare` decides what an agent works on and can keep iterations from starting).
-- [ ] **Step 8: Commit** `plugins, modkit: the hooks iteration.prepare and mail.tidy`.
+- [ ] **Step 8: Commit** `modules, modkit: the hooks iteration.prepare and mail.tidy`.
 
 ---
 
@@ -243,7 +243,7 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 - [ ] **Step 6: Implement `Preparer.Prepare` and `Tidy`.** `Tidy` is `CloseStaleTaskLetters` with its count. Keep `Prepare` under the complexity gates by one function per item of the list at the top of this task.
 - [ ] **Step 7: More failing tests, then make them pass** (`prepare_test.go`): Review Focus 5 — a core that cannot be reached for the close: the hook answers, the letters stay in the choice, one Debug line, no Warn; a `Goals.Current` error is the hook's error with today's wording; a `Candidate` error is logged at Warn and the iteration is letter-only; a dry run calls neither `Current` nor any close and writes nothing (compare the `agents` row and the mail before and after); `LettersKnown == false` keeps the Goal and answers `LettersByFocus == false`; the module never calls the core while it holds the write connection.
 - [ ] **Step 8: Wire.** `module.go`: the hooks in `Module.Hooks` through the `modkit` wrappers when `Config.Prepare` is set; `manifest_test.go` expects them. `daemon/tasks_module.go`: build the `Preparer` from `tk.goalStore`, `tk.service`, `tk.workflowImages.Store`. Nothing calls the hooks yet.
-- [ ] **Step 9: Run** `go test ./internal/modules/tasks ./internal/taskgoal ./internal/tasks ./internal/daemon ./internal/plugins -count=1 -p 2` — expected: PASS. Run the boundary tests: the lists must not grow (the module package is in the family; its test files may import `internal/loop`).
+- [ ] **Step 9: Run** `go test ./internal/modules/tasks ./internal/taskgoal ./internal/tasks ./internal/daemon ./internal/core/modulehost -count=1 -p 2` — expected: PASS. Run the boundary tests: the lists must not grow (the module package is in the family; its test files may import `internal/loop`).
 - [ ] **Step 10: Commit** `tasks: the module answers iteration.prepare and mail.tidy; golden prompt blocks from the loop's code`.
 
 ---
@@ -256,7 +256,7 @@ func (p *Preparer) Tidy(ctx context.Context, req modproto.MailTidyRequest) (modp
 - Delete: `internal/loop/workflow_goal.go`, `workflow_goal_test.go`, `workflow_goal_adapter_test.go`; the tests of the deleted functions
 
 **Interfaces:**
-- Consumes: `plugins.(*Host).PrepareIteration`, `TidyMail` (Task 1); the module's hooks (Task 2).
+- Consumes: `modulehost.(*Host).PrepareIteration`, `TidyMail` (Task 1); the module's hooks (Task 2).
 - Produces:
 
 ```go
@@ -327,16 +327,16 @@ Goal     string // slot "goal"; "" means the core's default
 ### Task 5: Documentation, the boundary lists, the cost of the hop
 
 **Files:**
-- Modify: `docs/docs/architecture/iteration-loop.mdx`, `docs/docs/architecture/modules.mdx`, `docs/docs/tasks.mdx`, `docs/docs/plugins/built-in/goal.mdx`, `docs/docs/development.mdx`, `docs/docs/security-controls.mdx`, `internal/modules/tasks/testdata/boundary.json`, `docs/superpowers/specs/2026-12-08-tasks-module-design.md`
+- Modify: `docs/docs/architecture/iteration-loop.mdx`, `docs/docs/architecture/modules.mdx`, `docs/docs/tasks.mdx`, `docs/docs/modules/built-in/goal.mdx`, `docs/docs/development.mdx`, `docs/docs/security-controls.mdx`, `internal/modules/tasks/testdata/boundary.json`, `docs/superpowers/specs/2026-12-08-tasks-module-design.md`
 - Create: `internal/modules/tasks/prepare_bench_test.go`
 
 - [ ] **Step 1: The boundary lists.** `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -update-boundary`; expected: core imports 19 (the two entries named in Global Constraints gone), nothing added. If another entry disappeared or one would be added, stop and report.
-- [ ] **Step 2: The benchmark.** `BenchmarkIterationPrepare` with sub-benchmarks `direct/flexible`, `direct/workflow`, `hook/flexible`, `hook/workflow`: `direct` calls `Preparer.Prepare`; `hook` calls `plugins.Host.PrepareIteration` against the module served on a real socket. Ten open letters in the request. Report medians of `-benchtime=2s -count=5`.
+- [ ] **Step 2: The benchmark.** `BenchmarkIterationPrepare` with sub-benchmarks `direct/flexible`, `direct/workflow`, `hook/flexible`, `hook/workflow`: `direct` calls `Preparer.Prepare`; `hook` calls `modulehost.Host.PrepareIteration` against the module served on a real socket. Ten open letters in the request. Report medians of `-benchtime=2s -count=5`.
 - [ ] **Step 3: Product documentation.**
   - `iteration-loop.mdx`: the iteration focus; the hook in the preparation sequence and what its answer drives (letters, lease labels, the two slots); what happens when the module fails, is down, or does not exist; `mail.tidy` in the message peek; the time limits.
   - `modules.mdx`: the tasks module declares the two hooks; where the Goal and workflow texts are built now.
   - `tasks.mdx`: the prompt preview no longer stores the result of the Goal reconcile; the log lines an operator sees when the hook fails.
-  - `plugins/built-in/goal.mdx`: only if it describes who builds the Goal section.
+  - `modules/built-in/goal.mdx`: only if it describes who builds the Goal section.
   - `development.mdx`: the `Preparer`, the golden files and their update flag, the rule that a golden change changes agents' prompts, the boundary numbers.
 - [ ] **Step 4: The design.** Add a list «Решения, принятые при реализации PR 4a» after item 30 with every decision taken while building that the plan did not make (in Russian, same style).
 - [ ] **Step 5: Verify.** `cd docs && npm run doctor && npm run build`; `git diff --check`; then `make check` in the background with its output in a file — expected: `check ok`.

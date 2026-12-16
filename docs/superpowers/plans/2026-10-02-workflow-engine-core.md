@@ -69,7 +69,7 @@
 - Modify: `internal/daemon/daemon.go` (remove the workflow question reconciler; keep the ingress reconciler for triggers)
 - Modify: UI: `ui/src/pages/tasks/QueueSettings.tsx`, `TaskDetail.tsx`, `TaskDrawer.tsx`, `TasksWorkspace.tsx`, `ui/src/lib/tasks.ts`, and their tests (remove the workflow editor and execution panels that call removed routes; keep pools if the UI shows them)
 - Delete: `scripts/workflow-e2e.sh` and its `Makefile` target and `full-check` step (a new script arrives with the scripts plan)
-- Modify: docs: replace the body of `docs/docs/task-workflows.mdx` with a short page stating that queue workflows are being replaced by workflow images, linking to `/docs/workflow-images`; remove packet, lease, and observation text from `docs/docs/tasks.mdx`, `docs/docs/architecture/index.mdx`, `iteration-loop.mdx`, `state-model.mdx`, `docs/docs/plugins/built-in/tasks.mdx`, `docs/docs/binaries/agent-tools.mdx`, `compose.mdx`, `docs/docs/reference/commands.md`, `docs/docs/development.mdx`
+- Modify: docs: replace the body of `docs/docs/task-workflows.mdx` with a short page stating that queue workflows are being replaced by workflow images, linking to `/docs/workflow-images`; remove packet, lease, and observation text from `docs/docs/tasks.mdx`, `docs/docs/architecture/index.mdx`, `iteration-loop.mdx`, `state-model.mdx`, `docs/docs/modules/built-in/tasks.mdx`, `docs/docs/binaries/agent-tools.mdx`, `compose.mdx`, `docs/docs/reference/commands.md`, `docs/docs/development.mdx`
 
 **Interfaces:**
 - Consumes: nothing.
@@ -455,7 +455,7 @@ Agent mode goes through the identity-bound tools socket and `Service.AgentAction
 ### Task 8: Documentation and checks
 
 **Files:**
-- Modify: `docs/docs/task-workflows.mdx`, `docs/docs/tasks.mdx`, `docs/docs/workflow-images.mdx`, `docs/docs/architecture/state-model.mdx`, `docs/docs/plugins/built-in/tasks.mdx`, `docs/docs/binaries/agent-tools.mdx`, `docs/docs/reference/commands.md`
+- Modify: `docs/docs/task-workflows.mdx`, `docs/docs/tasks.mdx`, `docs/docs/workflow-images.mdx`, `docs/docs/architecture/state-model.mdx`, `docs/docs/modules/built-in/tasks.mdx`, `docs/docs/binaries/agent-tools.mdx`, `docs/docs/reference/commands.md`
 
 **Interfaces:**
 - Consumes: Tasks 1–7.

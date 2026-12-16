@@ -33,13 +33,13 @@ rollout decision, and a reliable rollback target.
 
 Agent image source may live in the Tariboy repository or in another registered
 Git repository. Improvements can also expose defects in shared Tariboy prompt
-fragments or plugin behavior, so the workflow must route changes to the correct
+fragments or module behavior, so the workflow must route changes to the correct
 repository without mutating an installed Store or a built image in place.
 
 ## Goals
 
 - Evaluate completed real tasks for one agent or a team.
-- Preserve the exact evidence, runtime image, prompt, skills, plugins, source,
+- Preserve the exact evidence, runtime image, prompt, skills, capabilities, source,
   Git commit, and task outcome used by every verdict.
 - Run a Judge group on an operator-defined recurring schedule.
 - Produce structured findings and a concrete, evidence-linked improvement
@@ -50,7 +50,7 @@ repository without mutating an installed Store or a built image in place.
 - Activate a single-agent image or a complete team revision at a safe boundary.
 - Keep the previous image or team revision as an immediate rollback target.
 - Support image repositories outside the Tariboy repository.
-- Route role-specific, shared instruction, and plugin implementation changes to
+- Route role-specific, shared instruction, and module implementation changes to
   their correct owners.
 
 ## Non-Goals
@@ -179,8 +179,8 @@ Every finding is classified before a proposal is accepted:
 | --- | --- |
 | Behavior unique to one role or team | Agent image repository |
 | Reusable task procedure | Shared Agent Skill repository or directory |
-| Generic guidance for a Tariboy plugin | Tariboy Store source |
-| Tool API, authorization, safety, or runtime semantics | Tariboy plugin or daemon code |
+| Generic guidance for a Tariboy module | Tariboy Store source |
+| Tool API, authorization, safety, or runtime semantics | Tariboy module or daemon code |
 | Judge rubric or Judge image | Separately governed Judge source and approval chain |
 
 A proposal may declare dependencies on another proposal, but one approved
@@ -209,13 +209,13 @@ reviewer-image/
 ```
 
 The image explicitly declares capabilities, packaged skills, and ordered prompt
-layers. A plugin declaration never implicitly contributes a legacy plugin
+layers. A module declaration never implicitly contributes a legacy module
 prompt in schema v2.
 
 ```yaml
 schema_version: 2
 
-plugins:
+capabilities:
   - name: messages
   - name: tasks
   - name: current-task
@@ -300,11 +300,11 @@ image tag. An urgent role-specific hotfix may use a temporary declared fork,
 but it does not mutate an installed Store and does not silently become the new
 global default.
 
-## Plugins, Skills, and Prompt Layers
+## Modules, Skills, and Prompt Layers
 
-Migration of current plugin prompt fragments follows these ownership rules:
+Migration of current module prompt fragments follows these ownership rules:
 
-- A plugin owns capability metadata, commands, routes, and authorization.
+- A module owns capability metadata, commands, routes, and authorization.
 - A Skill owns conditional procedures, detailed workflows, examples, and
   reusable operational knowledge.
 - The role prompt owns the agent's responsibility and mandatory behavioral
@@ -314,13 +314,13 @@ Migration of current plugin prompt fragments follows these ownership rules:
 - Security and data-integrity invariants are enforced by the daemon whenever
   possible and are not entrusted only to prose.
 
-Not every current plugin prompt becomes a Skill. Mandatory lifecycle rules such
+Not every current module prompt becomes a Skill. Mandatory lifecycle rules such
 as processing delivered work, respecting approval boundaries, and completing
 an iteration correctly must remain unconditional or become daemon enforcement.
 An on-demand Skill is unsuitable for a rule that must hold before the model
 chooses which Skill to read.
 
-The long-term standard prompt package for a plugin may be split into a minimal
+The long-term standard prompt package for a module may be split into a minimal
 contract and an optional Agent Skill:
 
 ```text
@@ -394,7 +394,7 @@ required to judge actual task execution and reconstruct its configuration:
     "skills": [
       {"name": "code-review", "tree_sha256": "sha256:..."}
     ],
-    "plugins": ["messages", "tasks", "current-task"]
+    "capabilities": ["messages", "tasks", "current-task"]
   }
 }
 ```
@@ -604,11 +604,11 @@ The Publisher accepts only a merged commit from the registered repository. It:
 2. validates repository and approved source paths;
 3. verifies `tariboy.lock.yaml` and every vendored prompt hash;
 4. validates `Tariboyfile.yaml` and all Agent Skills;
-5. resolves and records installed plugin capability versions;
+5. resolves and records installed module capability versions;
 6. assembles and hashes the ordered prompt template;
 7. builds an immutable image through the existing image builder;
 8. captures the immutable source snapshot;
-9. records proposal, repository, commit, lock, prompt, skills, plugins, source,
+9. records proposal, repository, commit, lock, prompt, skills, capabilities, source,
    image digest, checks, builder version, and build time;
 10. creates an inert release candidate.
 
@@ -659,7 +659,7 @@ team revision. It is an explicit operator action, is fully audited, and follows
 the same safe activation boundary. Emergency rollback does not require a new
 Judge proposal.
 
-## Commands, API, Events, and Plugins
+## Commands, API, Events, and Modules
 
 ### Judge and proposal commands
 
@@ -709,12 +709,12 @@ image.rollout.failed
 The existing message bus and inbox delivery are reused. No improvement-specific
 chat channel is required.
 
-### Plugin assignments
+### Capability assignments
 
 A Judge image normally has:
 
 ```yaml
-plugins:
+capabilities:
   - name: llm-as-judge
   - name: schedule
   - name: messages
@@ -724,7 +724,7 @@ plugins:
 It does not receive `image-creator` or image-assignment authority. An Improver
 image receives the repository and task tools required by the approved workflow
 but no Judge approval or rollout command. Publisher behavior is service code
-and is not packaged as an agent plugin.
+and is not packaged as an agent capability.
 
 ## Durable Data Model
 
@@ -766,7 +766,7 @@ Approval rows are append-only.
 
 - proposal ID, repository, merged commit, builder version;
 - image ref and digest;
-- source, lock, prompt template, skill tree, and plugin manifest digests;
+- source, lock, prompt template, skill tree, and module manifest digests;
 - validation result hash and creation time;
 - release status and prior release ID.
 
@@ -789,7 +789,7 @@ Approval rows are append-only.
 - The Improver cannot change files outside the approved path set.
 - The Publisher rejects unresolved dependencies, lock mismatches, symlinks,
   unsafe files, changed build inputs, mutable production tags, or unavailable
-  plugin capabilities.
+  module capabilities.
 - Approval of one proposal revision does not approve a later revision.
 - Approval of one image digest does not approve another build with the same
   human-readable tag.
@@ -859,7 +859,7 @@ revision is staged and activated as one unit at a task boundary.
 - Add repository and Git provenance to successful image-source snapshots.
 - Introduce execution subjects and Evidence Bundle v2.
 - Link task outcomes, messages, runtime image digests, source snapshots, skills,
-  plugins, prompt hashes, and lock hashes.
+  capabilities, prompt hashes, and lock hashes.
 - Preserve v1 evidence reading for existing Judge runs.
 
 Exit condition: an operator can reconstruct the exact task, runtime
@@ -912,7 +912,7 @@ Exit condition: no unapproved or partial release can become active.
 - Publish standard prompt dependencies with hashes for external image repos.
 - Migrate built-in images away from duplicated or ambiguous instructions.
 
-Exit condition: plugins provide capabilities, Skills provide reusable
+Exit condition: modules provide capabilities, Skills provide reusable
 procedures, and prompts provide only explicit mandatory and runtime contracts.
 
 ## Testing and Verification
@@ -926,7 +926,7 @@ Required coverage includes:
 - evidence v1 compatibility and v2 canonical hashing;
 - task-to-iteration grouping for single agents and teams;
 - redaction, truncation, completeness, stable locators, and corrupt evidence;
-- exact image, source, prompt, skill, plugin, lock, and Git provenance;
+- exact image, source, prompt, skill, module, lock, and Git provenance;
 - schedule watermarking and duplicate selection prevention;
 - proposal validation, citation validation, and repository routing;
 - approval hash binding, append-only decisions, and invalidation;
@@ -955,7 +955,7 @@ The design is implemented when all of the following are true:
 1. A scheduled Judge can select completed real tasks without creating test
    tasks or comparing agent architectures.
 2. A verdict identifies the exact task snapshot, participants, iterations,
-   images, prompts, skills, plugins, source digests, Git commits, and outcome
+   images, prompts, skills, capabilities, source digests, Git commits, and outcome
    artifacts it evaluated.
 3. Every actionable recommendation is a structured, evidence-linked proposal
    targeting one registered repository and exact base commit.

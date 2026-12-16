@@ -97,7 +97,7 @@ manifest = {
 
 Write through a temporary manifest and rename only after all validation/staging
 succeeds. Add archive/signature to checksums without dropping the existing DMG
-entry. Metadata checks complement the actual plugin signature verification.
+entry. Metadata checks complement the actual extension signature verification.
 
 - [ ] Enable Tauri updater artifacts and pin the supplied public key. Keep the existing app/DMG targets. Add signing Secrets only to the build step environment; missing values fail before publication without printing them.
 - [ ] After `make desktop-mac` in the workflow, find exactly one generated macOS updater archive/signature pair and stage through the generator. Build/publish into a draft release, upload all assets, then publish the draft; never expose a partial latest release. Preserve version checks and job-scoped permissions.
@@ -115,7 +115,7 @@ entry. Metadata checks complement the actual plugin signature verification.
 
 **Interfaces:**
 
-- Consumes: pinned updater configuration and official plugin.
+- Consumes: pinned updater configuration and official extension.
 - Produces argument-free IPC `desktop_update_state`, `desktop_update_download`, `desktop_update_install`.
 - Event: `desktop://update-state`.
 - Snapshot schema:
@@ -140,8 +140,8 @@ from the serializable view. Do not expose it through IPC.
 
 - [ ] Add native regression tests before production transition code: install without a package; repeated check during each busy/ready phase; failed verification cannot set ready; failed installation retains ready and retry; successful installation is the only restart path. Tests construct state with fake results, without network, daemon, or real installation.
 - [ ] Record that Rust RED/GREEN cannot be executed with the customer's `make check` restriction. Do not claim those tests ran.
-- [ ] Add the official v2 dependency and regenerate Cargo.lock with the Rust environment loaded. Read the selected plugin version's download/install implementation to verify API and signature/restart ordering.
-- [ ] Register the plugin and managed state alongside existing initialization, and add commands to `generate_handler!`. State reads are cheap; asynchronous commands perform network work outside the UI thread.
+- [ ] Add the official v2 dependency and regenerate Cargo.lock with the Rust environment loaded. Read the selected extension version's download/install implementation to verify API and signature/restart ordering.
+- [ ] Register the extension and managed state alongside existing initialization, and add commands to `generate_handler!`. State reads are cheap; asynchronous commands perform network work outside the UI thread.
 - [ ] Set checking atomically before yielding. Do not hold a standard Mutex guard across await. Reject prereleases and versions not greater than the installed version. Set a finite timeout. Progress updates snapshot bytes, but only successful `download().await` stores the package and changes to ready.
 - [ ] Run installation through `tauri::async_runtime::spawn_blocking`. Move the prepared package into that operation, restoring it if install fails. On success call Tauri restart. Keep existing ExitRequested tunnel cleanup and daemon ownership unchanged.
 - [ ] Use safe stage-specific error messages and make all failures leave a retryable state. Unsupported platforms report unavailable without attempting installation.
@@ -205,7 +205,7 @@ Use existing Testing Library and Vitest; no new dependencies.
 
 ## Plan review
 
-Release output feeds the configured native plugin; native snapshot names and
+Release output feeds the configured native extension; native snapshot names and
 IPC are identical to the UI contract. Release and native work share only the
 updater configuration. UI changes are Desktop entry-point only. The mandatory
 pre-implementation external input is the permanent public key; it must not be

@@ -68,7 +68,7 @@ The public shape is:
 func WithMutableRef() BuildOption
 func BuildV2Mutable(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref,
     store *Store, clock func() time.Time,
-    external plugincaps.ExternalResolver) (Manifest, error)
+    external modulecaps.ExternalResolver) (Manifest, error)
 func (s *Store) IsMutable(ref Ref) bool
 ```
 

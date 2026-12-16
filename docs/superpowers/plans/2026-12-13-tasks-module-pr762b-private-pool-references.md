@@ -89,5 +89,5 @@
 
 ## Integration and landing
 
-- [ ] Run `go test -p 2 -count=1 ./internal/{store,agent,backup,loop,plugins,moduleapi,modkit,daemon,commands,compose} ./internal/modules/tasks/...` and `go test -race -p 1 -count=1 ./internal/modules/tasks/... -run 'PoolReference|PoolIdentity|Handover|AgentRemoval'`. Load Rust with `. "$HOME/.cargo/env"` and run isolated `make check`. Follow AGENTS.md if scope reaches full verification. Verify embedded startup in both modes, 0/1/0, unchanged public and module artifacts.
+- [ ] Run `go test -p 2 -count=1 ./internal/{store,agent,backup,loop,core/modulehost,moduleapi,modkit,daemon,commands,compose} ./internal/modules/tasks/...` and `go test -race -p 1 -count=1 ./internal/modules/tasks/... -run 'PoolReference|PoolIdentity|Handover|AgentRemoval'`. Load Rust with `. "$HOME/.cargo/env"` and run isolated `make check`. Follow AGENTS.md if scope reaches full verification. Verify embedded startup in both modes, 0/1/0, unchanged public and module artifacts.
 - [ ] Run `git diff --check 96edee2f` and inspect the whole diff. Resolve Important and Critical findings, repeat affected checks, and submit the branch for review. Check both CI jobs on the reviewed SHA before rebase merge. Fast-forward main and compare tips.

@@ -28,12 +28,12 @@
 
 ### Task 2: Authorize one prepared environment in the core API
 
-**Files:** `internal/modproto` protocol and constants, `internal/plugins/{manifest_v2,permissions}.go`, `internal/moduleapi` endpoint and tests, its generated snapshot, and `internal/daemon/{modules,phases}.go`.
+**Files:** `internal/modproto` protocol and constants, `internal/core/modulehost/{manifest_v2,permissions}.go`, `internal/moduleapi` endpoint and tests, its generated snapshot, and `internal/daemon/{modules,phases}.go`.
 
 - [ ] RED — cover protocol, permission, on-disk manifest abuse, an external token with the permission, revoked identity, unknown identity, invalid selector and malformed input. Test incomplete, missing, duplicate, null, oversized and unknown fields. Prove the provider remains untouched. Hold the request body and revoke before completing it. Then revoke or stop during sourcing. Test early rejection and response deadlines.
 - [ ] Require bundled registration and active bundled identity with `runtime.environment`. Register `POST runtime/environment` on the shared module handler. Verify both operations stop and daemon cancellation even if projection reads still work over the private listener. Use strict decoding, pre-auth IO bounds and scope validation. Limit provider work and release core resources before sourcing. Recheck request cancellation, revocation and daemon stop before dispatch and immediately before sending a result. Return only confirmed missing-agent and sanitized setup errors as permanent under their specified codes.
 - [ ] Return a single canonical base64 string carrying a NUL-delimited working directory and environment as specified in the design. Cap the binary data at 8 MiB including the directory and cap the response at 12 MiB. Reject embedded NUL in any original directory or variable before joining, even without profiles. Bound variables to 65,536 on both sides before allocating a slice. Keep nonempty opaque names up to the first equals sign. Test exact and excessive limits, non-UTF8 round trips, filtering and absence of sensitive material from diagnostics. Generate the module snapshot from types. Confirm operator snapshot, UI types and unrelated module schema unchanged.
-- [ ] GREEN — run plugin permission, module API, daemon and contract tests, including Unix requests. Commit `Serve a bounded prepared environment to authorized bundled modules`.
+- [ ] GREEN — run module permission, module API, daemon and contract tests, including Unix requests. Commit `Serve a bounded prepared environment to authorized bundled modules`.
 
 ### Task 3: Decode prepared environments without losing bytes or cancellation
 

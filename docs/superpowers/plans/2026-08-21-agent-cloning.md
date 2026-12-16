@@ -4,7 +4,7 @@
 
 **Goal:** Add an accessible right-click **Clone** action that opens the complete agent-creation dialog with every persisted agent configuration field copied and editable, then creates the clone atomically on an explicit target host.
 
-**Architecture:** Extend `agent.run` and `registry.RunSpec` so one create request carries the complete agent-row configuration, with HTTP structured environment/plugin inputs and backward-compatible CLI scalar inputs. Build and persist one complete `agent.Agent`, expose the raw configured CWD and message limits on inspect, and make `CreateAgentDialog` own ordinary and clone drafts while `TerminalsPage` owns the source `{hostId, agentName}` and the sidebar owns only the context-menu gesture.
+**Architecture:** Extend `agent.run` and `registry.RunSpec` so one create request carries the complete agent-row configuration, with HTTP structured environment/capability inputs and backward-compatible CLI scalar inputs. Build and persist one complete `agent.Agent`, expose the raw configured CWD and message limits on inspect, and make `CreateAgentDialog` own ordinary and clone drafts while `TerminalsPage` owns the source `{hostId, agentName}` and the sidebar owns only the context-menu gesture.
 
 **Tech Stack:** Go 1.26, SQLite, React 19, TypeScript 6, Radix UI through the existing `radix-ui` umbrella, Vitest/Testing Library, Playwright, Tauri/WebKit through `tauri-driver`, Starlight MDX.
 
@@ -17,8 +17,8 @@
 - Preserve the raw empty configured CWD through `configured_cwd`; never clone the inspect response's effective `cwd` fallback.
 - A create request persists one complete row; the UI must not patch configuration after creation.
 - A created row remains stopped. **Start now** continues to use the separate retryable start request and defaults from source `enabled` in clone mode.
-- Bare images force Interactive on and Autopilot off. Schema-v2 images own their plugin list; schema-v1 plugin overrides remain editable.
-- Keep legacy CLI `--env`, `--plugins`, and `--timeout` forms compatible. Reject simultaneous `timeout` and `timeout_s`.
+- Bare images force Interactive on and Autopilot off. Schema-v2 images own their capability list; schema-v1 capability overrides remain editable.
+- Keep legacy CLI `--env`, `--capabilities`, and `--timeout` forms compatible. Reject simultaneous `timeout` and `timeout_s`.
 - Do not expose or prefill secret values.
 - Do not bump the product version.
 - Do not stage ignored `desktop/dist` or `desktop/src-tauri/resources/bin/` output.
@@ -36,7 +36,7 @@
 
 **Interfaces:**
 - Consumes: existing `registry.Arg.Schema`, `registry.Params`, `api.UserError`, `parseAgentTimeout`, and `agentView`.
-- Produces: `registry.RunSpec` fields `IntervalS`, `TimeoutS`, `HardTimeoutS`, `OnTimeout`, `OnError`, `MaxIdleIterations`, `UserPrompt`, `MessagesBatch`, `MessagesMaxQueue`, `Alias`, `Notes`, and `Color`; inspect keys `configured_cwd`, `messages_batch`, and `messages_max_queue`; structured HTTP parsing helpers for environment and plugins.
+- Produces: `registry.RunSpec` fields `IntervalS`, `TimeoutS`, `HardTimeoutS`, `OnTimeout`, `OnError`, `MaxIdleIterations`, `UserPrompt`, `MessagesBatch`, `MessagesMaxQueue`, `Alias`, `Notes`, and `Color`; inspect keys `configured_cwd`, `messages_batch`, and `messages_max_queue`; structured HTTP parsing helpers for environment and capabilities.
 
 - [ ] **Step 1: Add failing command tests for the full structured request and inspect projection**
 
@@ -55,7 +55,7 @@ func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 		"on_timeout": "stop", "on_error": "restart", "max_idle_iterations": float64(7),
 		"user_prompt": "keep commas, equals=a=b, and\nnewlines",
 		"env": map[string]any{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
-		"plugins": []any{"context", "custom"},
+		"capabilities": []any{"context", "custom"},
 		"messages_batch": float64(8), "messages_max_queue": float64(900),
 		"group": "reviewers", "alias": "Clone", "notes": "all fields", "color": "#123abc",
 	})
@@ -64,7 +64,7 @@ func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 		ImageRef: "basic:latest", Name: "clone", Cwd: "/srv/clone",
 		Harness: "codex", Model: "gpt-5", Effort: "high", Interactive: true,
 		Env: map[string]string{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
-		Plugins: []string{"context", "custom"}, Loop: false,
+		Capabilities: []string{"context", "custom"}, Loop: false,
 		IntervalS: 12, TimeoutS: 34, HardTimeoutS: 56,
 		OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 7,
 		UserPrompt: "keep commas, equals=a=b, and\nnewlines",
@@ -86,7 +86,7 @@ func TestAgentInspectReportsCloneProjection(t *testing.T) {
 }
 ```
 
-Cover these invalid inputs in a table and assert `fakeControl.Run` is not called: negative second/count fields, zero message limits, non-integral JSON numbers, policies outside `restart|stop`, malformed color, non-string environment values, non-string plugin array entries, and both `timeout` plus `timeout_s`. Assert codes `bad_interval`, `bad_timeout`, `bad_hard_timeout`, `bad_max_idle`, `bad_messages_batch`, `bad_messages_max_queue`, `bad_on_timeout`, `bad_on_error`, `bad_color`, `bad_env`, `bad_plugins`, and `ambiguous_timeout` respectively.
+Cover these invalid inputs in a table and assert `fakeControl.Run` is not called: negative second/count fields, zero message limits, non-integral JSON numbers, policies outside `restart|stop`, malformed color, non-string environment values, non-string capability array entries, and both `timeout` plus `timeout_s`. Assert codes `bad_interval`, `bad_timeout`, `bad_hard_timeout`, `bad_max_idle`, `bad_messages_batch`, `bad_messages_max_queue`, `bad_on_timeout`, `bad_on_error`, `bad_color`, `bad_env`, `bad_capabilities`, and `ambiguous_timeout` respectively.
 
 - [ ] **Step 2: Run focused command tests and observe the expected failures**
 
@@ -96,7 +96,7 @@ Run:
 go test ./internal/commands -run 'TestAgentRunMapsCompleteConfiguration|TestAgentRunRejectsCompleteConfiguration|TestAgentInspectReportsCloneProjection' -count=1
 ```
 
-Expected: FAIL because `RunSpec` and inspect do not expose the complete fields and `agent.run` still parses only scalar env/plugins and textual timeout.
+Expected: FAIL because `RunSpec` and inspect do not expose the complete fields and `agent.run` still parses only scalar env/capabilities and textual timeout.
 
 - [ ] **Step 3: Extend `RunSpec`, parsers, validation, and inspect projection**
 
@@ -107,7 +107,7 @@ type RunSpec struct {
 	ImageRef, Name, Cwd, Harness, Model, Effort string
 	Interactive bool
 	Env map[string]string
-	Plugins []string
+	Capabilities []string
 	Loop bool
 	IntervalS, TimeoutS, HardTimeoutS int
 	OnTimeout, OnError string
@@ -140,15 +140,15 @@ func parseAgentEnv(value any) (map[string]string, error) {
 	}
 }
 
-func parseAgentPlugins(value any) ([]string, error) {
+func parseAgentCapabilities(value any) ([]string, error) {
 	if text, ok := value.(string); ok { return parseList(text), nil }
-	plugins, ok := stringSlice(value)
-	if !ok { return nil, fmt.Errorf("plugins must be a comma list or string array") }
-	return plugins, nil
+	capabilities, ok := stringSlice(value)
+	if !ok { return nil, fmt.Errorf("capabilities must be a comma list or string array") }
+	return capabilities, nil
 }
 ```
 
-Give `env` and `plugins` `registry.Arg.Schema` values with OpenAPI `oneOf` branches for the legacy string and structured object/array. Add integer and string args for the remaining fields. Detect key presence before assigning defaults so `timeout` plus `timeout_s` is rejected explicitly. Accept only integral JSON numbers, validate all numeric bounds before CWD resolution or `Control.Run`, normalize color to lowercase after matching `^#[0-9a-fA-F]{6}$`, and return the stable `api.UserError` codes named in Step 1.
+Give `env` and `capabilities` `registry.Arg.Schema` values with OpenAPI `oneOf` branches for the legacy string and structured object/array. Add integer and string args for the remaining fields. Detect key presence before assigning defaults so `timeout` plus `timeout_s` is rejected explicitly. Accept only integral JSON numbers, validate all numeric bounds before CWD resolution or `Control.Run`, normalize color to lowercase after matching `^#[0-9a-fA-F]{6}$`, and return the stable `api.UserError` codes named in Step 1.
 
 Add the clone projection before `agentInspect` replaces `cwd` with the effective path:
 
@@ -168,7 +168,7 @@ body := operation["requestBody"].(map[string]any)
 schema := body["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 properties := schema["properties"].(map[string]any)
 if len(properties["env"].(map[string]any)["oneOf"].([]any)) != 2 { t.Fatal("env union missing") }
-if len(properties["plugins"].(map[string]any)["oneOf"].([]any)) != 2 { t.Fatal("plugins union missing") }
+if len(properties["capabilities"].(map[string]any)["oneOf"].([]any)) != 2 { t.Fatal("capabilities union missing") }
 if properties["messages_batch"].(map[string]any)["type"] != "integer" { t.Fatal("message limit is not integer") }
 ```
 
@@ -200,7 +200,7 @@ git commit -m "feat: complete agent creation contract"
 - Modify: `internal/agent/agent_test.go`
 
 **Interfaces:**
-- Consumes: the expanded `registry.RunSpec` from Task 1, existing image/plugin resolution, bare-image constraints, `agent.Store.Create`, and `agent.Agent` fields.
+- Consumes: the expanded `registry.RunSpec` from Task 1, existing image/capability resolution, bare-image constraints, `agent.Store.Create`, and `agent.Agent` fields.
 - Produces: a fully populated `agent.Agent` before provisioning and one insert that includes `max_idle_iterations`.
 
 - [ ] **Step 1: Add a failing manager persistence test for every requested field**
@@ -216,7 +216,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 		IntervalS: 12, TimeoutS: 34, HardTimeoutS: 56,
 		OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 7,
 		UserPrompt: "standing prompt", Env: map[string]string{"CSV": "a,b"},
-		Plugins: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
+		Capabilities: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
 		Alias: "Clone", Notes: "all fields", Color: "#123abc",
 	})
 	if err != nil { t.Fatal(err) }
@@ -229,7 +229,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 		IntervalS: 12, TimeoutS: 34, HardTimeoutS: 56,
 		OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 7,
 		UserPrompt: "standing prompt", Env: map[string]string{"CSV": "a,b"},
-		Plugins: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
+		Capabilities: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
 		Alias: "Clone", Notes: "all fields", Color: "#123abc",
 	}
 	if got.Cwd != want.Cwd || got.HarnessType != want.HarnessType || got.Model != want.Model ||
@@ -239,7 +239,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 		got.HardTimeoutS != want.HardTimeoutS || got.OnTimeout != want.OnTimeout ||
 		got.OnError != want.OnError || got.MaxIdleIterations != want.MaxIdleIterations ||
 		got.UserPrompt != want.UserPrompt || !reflect.DeepEqual(got.Env, want.Env) ||
-		!reflect.DeepEqual(got.Plugins, want.Plugins) ||
+		!reflect.DeepEqual(got.Capabilities, want.Capabilities) ||
 		got.MessagesBatch != want.MessagesBatch || got.MessagesMaxQueue != want.MessagesMaxQueue ||
 		got.Alias != want.Alias || got.Notes != want.Notes || got.Color != want.Color {
 		t.Fatalf("persisted agent mismatch:\nwant: %#v\n got: %#v", want, got)
@@ -247,7 +247,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 }
 ```
 
-Add `TestRunAppliesCreationDefaults` asserting omitted policies become `restart`, message limits become `10` and `1000`, and all second/count values stay zero. Extend a bare/schema-v2 test to prove the manager still forces Interactive/Autopilot and derives plugins from the image despite supplied overrides.
+Add `TestRunAppliesCreationDefaults` asserting omitted policies become `restart`, message limits become `10` and `1000`, and all second/count values stay zero. Extend a bare/schema-v2 test to prove the manager still forces Interactive/Autopilot and derives capabilities from the image despite supplied overrides.
 
 - [ ] **Step 2: Add a failing store test for `max_idle_iterations` on Create**
 
@@ -291,13 +291,13 @@ ag := agent.Agent{
 	Interactive: spec.Interactive, LoopEnabled: spec.Loop, Enabled: false,
 	IntervalS: spec.IntervalS, TimeoutS: spec.TimeoutS, HardTimeoutS: spec.HardTimeoutS,
 	OnTimeout: onTimeout, OnError: onError, MaxIdleIterations: spec.MaxIdleIterations,
-	UserPrompt: spec.UserPrompt, Env: env, Plugins: resolvedPlugins,
+	UserPrompt: spec.UserPrompt, Env: env, Capabilities: resolvedCapabilities,
 	MessagesBatch: messagesBatch, MessagesMaxQueue: messagesMaxQueue,
 	Alias: spec.Alias, Notes: spec.Notes, Color: spec.Color,
 }
 ```
 
-Keep image/plugin resolution before provisioning, keep `Enabled: false`, apply bare constraints after construction, and apply validated group membership to `ag.Group` before `agentdir.Provision` and `Store.Create`.
+Keep image/capability resolution before provisioning, keep `Enabled: false`, apply bare constraints after construction, and apply validated group membership to `ag.Group` before `agentdir.Provision` and `Store.Create`.
 
 - [ ] **Step 5: Include `max_idle_iterations` in the single insert**
 
@@ -345,7 +345,7 @@ git commit -m "feat: persist complete agent configuration on create"
 
 - [ ] **Step 1: Add failing pure draft-mapping tests**
 
-Define a source fixture with distinctive values for every included field, including empty `configured_cwd`, embedded commas/equals/newlines in env, and both schema-v1 plugin names. Assert exact mapping and ordinary defaults:
+Define a source fixture with distinctive values for every included field, including empty `configured_cwd`, embedded commas/equals/newlines in env, and both schema-v1 capability names. Assert exact mapping and ordinary defaults:
 
 ```ts
 expect(newAgentDraft()).toEqual({
@@ -353,7 +353,7 @@ expect(newAgentDraft()).toEqual({
   interactive: false, loop: true, startNow: true,
   intervalS: "0", timeoutS: "0", hardTimeoutS: "0",
   onTimeout: "restart", onError: "restart", maxIdleIterations: "0",
-  userPrompt: "", envText: "{}", plugins: [],
+  userPrompt: "", envText: "{}", capabilities: [],
   messagesBatch: "10", messagesMaxQueue: "1000",
   group: "", alias: "", notes: "", color: "",
 })
@@ -364,7 +364,7 @@ expect(cloneAgentDraft(source)).toMatchObject({
   intervalS: "12", timeoutS: "34", hardTimeoutS: "56",
   onTimeout: "stop", onError: "restart", maxIdleIterations: "7",
   userPrompt: "standing", envText: JSON.stringify(source.env, null, 2),
-  plugins: ["context", "custom"], messagesBatch: "8", messagesMaxQueue: "900",
+  capabilities: ["context", "custom"], messagesBatch: "8", messagesMaxQueue: "900",
   group: "reviewers", alias: "Clone", notes: "all fields", color: "#123abc",
 })
 ```
@@ -407,7 +407,7 @@ export interface CreateAgentSpec {
   interactive?: boolean;
   loop?: boolean;
   env?: string | Record<string, string>;
-  plugins?: string | string[];
+  capabilities?: string | string[];
   timeout?: string;
   interval_s?: number;
   timeout_s?: number;
@@ -442,7 +442,7 @@ Mock `agentGetOn` in `CreateAgentDialog.test.tsx`. Render with:
 />
 ```
 
-Assert the source request is exactly `agentGetOn(targetFor("d1"), "source", "")`, the title is **Clone agent**, the description names `source` and `prod`, the name is blank, every section has representative copied values, raw CWD stays empty, and **Start now** matches `enabled`. Submit and assert one `createAgent` call contains every create field with `env` as an object and `plugins` as an array. Assert source failure shows a **Retry source** action, incomplete old-daemon projections show the update-required message, and neither path calls `createAgent`. Add clone-mode cases proving a target-host change and an image change retain identity/runtime/autopilot drafts while closing the create gate until the new target manifest resolves. Assert schema-v1 plugins remain editable, schema-v2 plugins are the manifest-derived read-only list, and bare images force the rendered Interactive/Autopilot values without erasing the underlying clone draft.
+Assert the source request is exactly `agentGetOn(targetFor("d1"), "source", "")`, the title is **Clone agent**, the description names `source` and `prod`, the name is blank, every section has representative copied values, raw CWD stays empty, and **Start now** matches `enabled`. Submit and assert one `createAgent` call contains every create field with `env` as an object and `capabilities` as an array. Assert source failure shows a **Retry source** action, incomplete old-daemon projections show the update-required message, and neither path calls `createAgent`. Add clone-mode cases proving a target-host change and an image change retain identity/runtime/autopilot drafts while closing the create gate until the new target manifest resolves. Assert schema-v1 capabilities remain editable, schema-v2 capabilities are the manifest-derived read-only list, and bare images force the rendered Interactive/Autopilot values without erasing the underlying clone draft.
 
 Retain and update the existing ordinary defaults matrix, host switching, bare-image, runtime preset, create failure, and retry-start tests.
 
@@ -480,7 +480,7 @@ const loadSource = useCallback(async () => {
 
 Keep target image/manifest loading separate from source loading. Host or image changes must update only target readiness and image constraints; they must not reset the other draft fields. Disable create while source, host, image list, or manifest is unresolved.
 
-Render the scrollable sections **Target**, **Identity**, **Runtime**, **Autopilot**, and **Lifecycle**. Use text/number inputs with exact accessible labels, a textarea for notes and standing prompt, an environment JSON textarea, `restart|stop` selects, and the existing badge/input pattern for plugins. For schema v2 render manifest plugin names read-only; for schema v1 edit `draft.plugins`. For bare images render forced switches without erasing the stored draft values.
+Render the scrollable sections **Target**, **Identity**, **Runtime**, **Autopilot**, and **Lifecycle**. Use text/number inputs with exact accessible labels, a textarea for notes and standing prompt, an environment JSON textarea, `restart|stop` selects, and the existing badge/input pattern for capabilities. For schema v2 render manifest capability names read-only; for schema v1 edit `draft.capabilities`. For bare images render forced switches without erasing the stored draft values.
 
 Parse and validate environment JSON before submission:
 
@@ -492,7 +492,7 @@ if (!parsedEnv || Array.isArray(parsedEnv) || typeof parsedEnv !== "object" ||
 }
 ```
 
-Build one complete request using `Number(...)` for validated integer fields and omit schema-v2 `plugins` so the daemon derives them. Preserve current create success, `onCreated`, runtime-preset memory, separate start call, and retry-start behavior.
+Build one complete request using `Number(...)` for validated integer fields and omit schema-v2 `capabilities` so the daemon derives them. Preserve current create success, `onCreated`, runtime-preset memory, separate start call, and retry-start behavior.
 
 - [ ] **Step 7: Run all focused UI creation tests**
 
@@ -708,7 +708,7 @@ await desktop.execute(`
 `);
 ```
 
-Wait for the sidebar row, use W3C pointer actions with button `2` over it, choose **Clone**, and assert representative field values from Target, Identity, Runtime, Autopilot, and Lifecycle. Enter `clone-copy` as the blank name, submit with **Start now** off, and inspect `/api/agents/clone-copy` through the same `window.__cloneBaseURL`. Assert raw `configured_cwd`, structured environment, policies/counts, group/metadata, and schema-v2 image-owned plugins match the source.
+Wait for the sidebar row, use W3C pointer actions with button `2` over it, choose **Clone**, and assert representative field values from Target, Identity, Runtime, Autopilot, and Lifecycle. Enter `clone-copy` as the blank name, submit with **Start now** off, and inspect `/api/agents/clone-copy` through the same `window.__cloneBaseURL`. Assert raw `configured_cwd`, structured environment, policies/counts, group/metadata, and schema-v2 image-owned capabilities match the source.
 
 - [ ] **Step 2: Run the focused Desktop spec and observe the expected failure**
 
@@ -730,8 +730,8 @@ Replace the current abbreviated New agent paragraph with current behavior:
 The primary agent dialog has Target, Identity, Runtime, Autopilot, and Lifecycle
 sections. Ordinary creation starts with documented defaults and submits one
 complete create request; the daemon writes one complete stopped agent row.
-Environment is a string-valued JSON object, schema-v1 plugins remain editable,
-and schema-v2 plugins are image-owned and read-only.
+Environment is a string-valued JSON object, schema-v1 capabilities remain editable,
+and schema-v2 capabilities are image-owned and read-only.
 
 Right-clicking any grouped or individual sidebar agent exposes **Clone**. Clone
 loads the source inspect projection from that agent's explicit host, leaves the

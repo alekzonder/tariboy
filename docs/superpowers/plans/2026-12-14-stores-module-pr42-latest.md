@@ -46,13 +46,13 @@
 
 ### Task 3 — Serve the private read and declare the permission
 
-**Files** — `internal/plugins/{manifest_v2,permissions}.go`, `internal/moduleapi/{api,openapi,latest_images}.go`, adjacent tests including the route matrix and `service_test.go`, generated `internal/moduleapi/testdata/openapi.json`.
+**Files** — `internal/core/modulehost/{manifest_v2,permissions}.go`, `internal/moduleapi/{api,openapi,latest_images}.go`, adjacent tests including the route matrix and `service_test.go`, generated `internal/moduleapi/testdata/openapi.json`.
 
 **Interfaces** — Add a typed `Config.LatestImages` reader with the method from Task 2. Add private `POST images/latest` using `images.latest` and the existing trusted read path. No new grants to installed modules.
 
 - [ ] Extend the permission and private route tests. Exercise real request validation, order, reader errors, missing reader and revocation during upload. Accept 512 names. Reject 513, empty, duplicate or invalid names, unexpected fields and oversized requests.
 - [ ] Use existing `strictBody` (1 MiB), `imagecontract.ValidName`, `serveRead` and the request context. No SQL transaction. Register permission and OpenAPI like iterations/images.
-- [ ] Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{plugins,moduleapi} -run 'LatestImage|ModuleCall|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission'`. Expect exactly one new private path.
+- [ ] Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{core/modulehost,moduleapi} -run 'LatestImage|ModuleCall|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission'`. Expect exactly one new private path.
 - [ ] Commit `Expose latest image statuses to trusted module readers`.
 
 ### Task 4 — Add the SDK client

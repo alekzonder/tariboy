@@ -434,7 +434,7 @@ func FormatRuntimeGoal(task tasks.Task) string {
 }
 ```
 
-Add `goal` to `runtimePromptNames`, the runtime value map, and `runtimeSkills` as `tasks`. At iteration preparation and prompt preview, load `Current(agent, now)`; pass an empty Goal when disabled or absent. Place `runtime: goal` after identity in both image templates. Do not add a plugin or a new prompt file.
+Add `goal` to `runtimePromptNames`, the runtime value map, and `runtimeSkills` as `tasks`. At iteration preparation and prompt preview, load `Current(agent, now)`; pass an empty Goal when disabled or absent. Place `runtime: goal` after identity in both image templates. Do not add a module or a new prompt file.
 
 - [ ] **Step 4: Run image/prompt tests**
 

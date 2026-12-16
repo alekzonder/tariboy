@@ -240,7 +240,7 @@ Commit: `feat: configure judge automation in desktop`
 - Modify: `store/images/llm-as-judge/Tariboyfile.yaml`
 - Modify: `store/images/llm-as-judge/instructions.md`
 - Modify: `store/images/llm-as-judge/skills/llm-as-judge/SKILL.md`
-- Modify: `docs/docs/plugins/built-in/llm-as-judge.mdx`
+- Modify: `docs/docs/modules/built-in/llm-as-judge.mdx`
 - Modify: `docs/docs/reference/commands.md`
 - Modify: `docs/docs/reference/channels.md`
 - Modify: `docs/docs/tasks.mdx`

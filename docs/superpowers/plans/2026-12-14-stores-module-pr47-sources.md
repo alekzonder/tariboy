@@ -22,7 +22,7 @@
 
 - Verify preflight before installation, the exact source ID and phase at each step, partial installer output, ordered writes, held directories through Check and cleanup after cancellation. A successful confirm acknowledges a signal. Only the ready event indicates that files can be used.
 - Keep response buffering in one reader. A complete newline ends a message. Truncation, invalid fields, unexpected messages, EOF after ready or extra bytes invalidate the lease. Verify provider lifetime on return from short calls, including a replacement using the very same socket name.
-- No current supervised instance means Stores is unavailable. An ordinary plugin at the same path does not qualify. Source use cannot grant an active agent tool exception or block shutdown.
+- No current supervised instance means Stores is unavailable. An ordinary module at the same path does not qualify. Source use cannot grant an active agent tool exception or block shutdown.
 
 ---
 
@@ -46,19 +46,19 @@
 
 ### Task 2 — Pin the serving instance
 
-**Files** — `internal/plugins/supervised.go` and adjacent tests. A small peer file for the source connection is fine.
+**Files** — `internal/core/modulehost/supervised.go` and adjacent tests. A small peer file for the source connection is fine.
 
 **Interfaces** — Provide a small `Host` method for obtaining the supervised Stores socket and its lifetime. Return unavailable for a missing, stopped, ordinary or cancelled provider. Return a context tied to caller, activation and identity lifetimes with an idempotent release function. Permit a synchronous liveness check against the same instance.
 
 - [ ] Exercise the host before activation, after cancellation, during draining, on token replacement and on a second activation at the same path. Verify that an old pin cannot cross into the new life. Exercise both caller cancellation and explicit release. Test a host without any Stores registration.
 - [ ] Use the current supervised calls record under moduleMu and check its activation context as well as running process and token lifetime. Do not call AgentSocket or affect the active tool count. Avoid taking any host mutex through I/O. Reserve only the Unix dial while resolving and opening a connection, or drain pending source socket I/O before path reuse. A connected socket cannot be rebound to a different process. Account for source calls separately from active tools. Cancel them before draining. Never rely on the caller eventually releasing a forgotten handle. Stop any watchers on release. Keep Tasks and Assessments activation behavior.
-- [ ] Run `go test -race ./internal/plugins -run 'Supervised|StoreSource|AgentSocket|ActiveTools'`. Commit `Pin source calls to the current supervised Stores process`.
+- [ ] Run `go test -race ./internal/core/modulehost -run 'Supervised|StoreSource|AgentSocket|ActiveTools'`. Commit `Pin source calls to the current supervised Stores process`.
 
 ### Task 3 — Serve one held source
 
 **Files** — `internal/modules/stores/{sources,sources_test}.go`, `internal/stores/errors.go` and tests, existing error adapters in `internal/commands/{stores,image_autobuild}.go` as needed.
 
-**Interfaces** — Register the three POST handlers on a mux through modkit.Module.Routes. Construct with a catalog and the absolute plugins root. Use the existing module socket, without public exposure through the manifest. The same handler serves every request in one module instance.
+**Interfaces** — Register the three POST handlers on a mux through modkit.Module.Routes. Construct with a catalog and the absolute modules root. Use the existing module socket, without public exposure through the manifest. The same handler serves every request in one module instance.
 
 - [ ] Use a temporary catalog with local Git and a controlled installer. Cover auto, manual, workflow, malformed input, wrong caller, invalid selector and missing item. Verify that opening an image does not install. Cover partial and multi-frame output, preflight disconnect, cancellation during installation, wrong or expired IDs, repeated confirm, early checks, cleanup and another successful open.
 - [ ] Require the modproto.HeaderCaller value `core`, bounded complete JSON, the declared kind and exact fields. Keep catalog lock acquisition cancellable. Reuse OpenImageSource for images. Use PrepareWorkflowBuildContext with its 10-second lock wait for workflows. Return its explicit 409 store_busy before starting the stream. Preserve the existing precise Store errors and bad_imagefile diagnostics. Share the Store error classification instead of copying a second list. Return generic internal errors for unexpected failures.
@@ -70,7 +70,7 @@
 
 **Files** — `internal/storesource/{client,client_test}.go`, closely related transport and test files in the same package as needed.
 
-**Interfaces** — A concrete provider bound to the Task 2 host opens image, auto and workflow sources. Expose preflight metadata or the ready workflow path, `Prepare(ctx context.Context, out io.Writer) (string, error)` for image sources, `Check(ctx context.Context) error` after ready, and idempotent Close. The provider receives its plugins directory from its own configuration. No core path is sent to Stores.
+**Interfaces** — A concrete provider bound to the Task 2 host opens image, auto and workflow sources. Expose preflight metadata or the ready workflow path, `Prepare(ctx context.Context, out io.Writer) (string, error)` for image sources, `Check(ctx context.Context) error` after ready, and idempotent Close. The provider receives its modules directory from its own configuration. No core path is sent to Stores.
 
 - [ ] Use a temporary Unix server. Test strict framing, split and coalesced writes, exact limits, invalid events and IDs, malformed content type, partial acknowledgements, wrong ID on a control, trailing bytes, blocked wait cancellation, EOF and extra data after ready. Count requests on redirects and lost responses. Verify a fresh request only after a complete 409 store_busy at open. Deliver that error to the workflow caller for its existing retry policy.
 - [ ] Use only the admitted socket, no redirects, no replay, no stale pooled connection to a different life. Set the core identity header. Keep one pin through opening, confirmation and checks. Bound short controls with the existing service timeout. Cancel pending I/O on pin or caller loss. Keep the open request tied to the caller's operation context through Close. A shorter control call deadline must not expire a successfully held source.
@@ -79,13 +79,13 @@
 
 ### Task 5 — Exercise the complete exchange
 
-**Files** — External tests under `internal/storesource`, focused lifetime tests under `internal/plugins` as required.
+**Files** — External tests under `internal/storesource`, focused lifetime tests under `internal/core/modulehost` as required.
 
 **Interfaces** — Exercise the client and the actual modkit routes using a temporary Unix socket with the same production handler and catalog. Use local Git and a controlled local skills installer. Use test doubles only at process launch and installation.
 
 - [ ] Verify image metadata, manual working copy, automatic HEAD, inherited source assembly, workflow path, control errors, hook output before ready and final bytes without a newline. Keep temporary directories and lock until Close. Verify cleanup by acquiring a second source. Repeat with failed setup, lost confirm and disconnect during setup.
 - [ ] Cancel during acquisition, install, idle after ready and during Check. Stop and replace a life at the same path. A stale release must not affect a replacement. A stale opener or control must never reach the replacement. Ensure graceful drain finishes even when the caller fails to close. Test workflow contention with a short controlled wait. Avoid sleeps as synchronization.
-- [ ] Run `go test -race -count=3 ./internal/{storesource,modules/stores,plugins} -run 'StoreSource|HeldSource|Supervised'`. Commit `Exercise held Store sources across cancellation and process replacement`.
+- [ ] Run `go test -race -count=3 ./internal/{storesource,modules/stores,core/modulehost} -run 'StoreSource|HeldSource|Supervised'`. Commit `Exercise held Store sources across cancellation and process replacement`.
 
 ### Task 6 — Describe the private protocol
 

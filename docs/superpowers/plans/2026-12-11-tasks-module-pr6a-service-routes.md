@@ -6,7 +6,7 @@
 
 **Architecture:** A module declares schema-bearing `api.service_routes`, served by `modkit` at `POST /services/<name>` and called by the gateway with a trusted `core` identity. Tasks exposes three narrow read-only snapshots; neutral DTOs live in `internal/taskproto`. Existing core code keeps all metric calculations and assessment insertion, combining explicit core and Tasks snapshots rather than pretending a cross-domain transaction still exists.
 
-**Tech Stack:** Go 1.26, SQLite/WAL with one writer and a read pool, `internal/modproto`, `internal/modkit`, `internal/gateway`, `internal/plugins`, `internal/taskproto`, `internal/tasks`, `internal/metrics`, `internal/assessment`, `internal/commands`, `internal/daemon`.
+**Tech Stack:** Go 1.26, SQLite/WAL with one writer and a read pool, `internal/modproto`, `internal/modkit`, `internal/gateway`, `internal/core/modulehost`, `internal/taskproto`, `internal/tasks`, `internal/metrics`, `internal/assessment`, `internal/commands`, `internal/daemon`.
 
 **Spec:** `docs/superpowers/specs/2026-12-11-tasks-module-pr6a-service-routes-design.md`. The programme roadmap is `docs/superpowers/plans/2026-12-11-tasks-module-continuation.md`. Read both; this plan implements their chosen approach A and does not reopen it.
 
@@ -52,8 +52,8 @@
 
 **Files:**
 - Create: `internal/modkit/service.go`, `internal/modkit/service_test.go`, `internal/modproto/service_test.go`
-- Modify: `internal/modproto/api.go`, `internal/modkit/module.go`, `internal/plugins/manifest_v2.go`
-- Test: `internal/plugins/manifest_v2_test.go`, `internal/modkit/module_test.go`
+- Modify: `internal/modproto/api.go`, `internal/modkit/module.go`, `internal/core/modulehost/manifest_v2.go`
+- Test: `internal/core/modulehost/manifest_v2_test.go`, `internal/modkit/module_test.go`
 
 **Interfaces:**
 - Produces:
@@ -79,9 +79,9 @@ func ServiceOf[Req, Resp any](name, summary string,
 `ServiceOf` derives request and result components through `apischema.ResultSchemas`, rejects conflicting component names, and serves the typed handler through the existing panic-safe `modkit.Error` envelope. `Module.Services []Service` feeds `FullManifest` sorted by name and `Handler` at `POST /services/<name>`. Empty service lists stay omitted.
 
 - [x] **Step 1: Write failing manifest and SDK tests.** Cover a typed round trip; both schema `$ref`s and merged components; bad JSON as `400 bad_request`; handler status/code/message/details; panic as `500 internal`; sorted manifest parity; omitted empty list; external-module acceptance; protocol-1 rejection; duplicate names; invalid one-part/uppercase names; missing summary; and missing request/result `$ref`.
-- [x] **Step 2: Verify RED.** Run `go test ./internal/modproto ./internal/modkit ./internal/plugins -run 'Service|Manifest' -count=1`; expect unknown types/fields and missing validation.
+- [x] **Step 2: Verify RED.** Run `go test ./internal/modproto ./internal/modkit ./internal/core/modulehost -run 'Service|Manifest' -count=1`; expect unknown types/fields and missing validation.
 - [x] **Step 3: Implement declarations, validation and typed serving.** Reuse the `mail.kinds` name regexp. Add service routes to `hasV2Sections` and `validateV2API`; validate only per-manifest duplicates here. Use a 16 MiB service request limit and the existing `safely`/`WriteError` path.
-- [x] **Step 4: Verify GREEN.** Re-run the same packages, then `go test ./internal/modproto ./internal/modkit ./internal/plugins ./internal/modules/scripts -count=1 -p 2`; existing script manifests and goldens must remain unchanged.
+- [x] **Step 4: Verify GREEN.** Re-run the same packages, then `go test ./internal/modproto ./internal/modkit ./internal/core/modulehost ./internal/modules/scripts -count=1 -p 2`; existing script manifests and goldens must remain unchanged.
 - [x] **Step 5: Commit.**
 
 ```bash
@@ -327,7 +327,7 @@ EOF
 
 **Files:**
 - Create: no planned production files; add focused tests only if a preceding review exposes a gap.
-- Modify: `docs/docs/architecture/{modules,metrics,state-model,ai-proxy,index}.mdx`, `docs/docs/plugins/built-in/assessments.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx`, `docs/superpowers/specs/2026-12-08-tasks-module-design.md`
+- Modify: `docs/docs/architecture/{modules,metrics,state-model,ai-proxy,index}.mdx`, `docs/docs/modules/built-in/assessments.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx`, `docs/superpowers/specs/2026-12-08-tasks-module-design.md`
 - Modify only to fix stale behavior: owning production/test files from Tasks 1–7; do not expand scope.
 
 - [x] **Step 1: Mechanical contract and boundary proof.** Run `go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -count=1` and require 21/16/7. Inspect all three service declarations and the generated service snapshot. `rg -n '\b(tasks|task_events|task_key_aliases|task_status_visits|task_waiting_for|task_workflow_images)\b' internal/metrics internal/assessment --glob '*.go' --glob '!**/*_test.go'` returns only prose/no relevant SQL; the seven maintenance entries remain untouched.
@@ -336,7 +336,7 @@ EOF
 - [x] **Step 4: Run focused and race verification.** Run:
 
 ```bash
-go test ./internal/modproto ./internal/modkit ./internal/plugins ./internal/gateway ./internal/api ./internal/taskproto ./internal/tasks ./internal/metrics ./internal/assessment ./internal/commands ./internal/modules/tasks ./internal/daemon -count=1 -p 2
+go test ./internal/modproto ./internal/modkit ./internal/core/modulehost ./internal/gateway ./internal/api ./internal/taskproto ./internal/tasks ./internal/metrics ./internal/assessment ./internal/commands ./internal/modules/tasks ./internal/daemon -count=1 -p 2
 go test -race ./internal/gateway ./internal/modkit ./internal/taskproto ./internal/metrics ./internal/assessment ./internal/modules/tasks -count=1
 cd docs && npm run doctor && npm run build
 ```

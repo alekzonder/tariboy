@@ -1,4 +1,4 @@
-"""Check the staged removal of old extension names in the working tree."""
+"""Reject old Tariboy extension names in the working tree."""
 from __future__ import annotations
 
 from collections import Counter
@@ -77,21 +77,15 @@ def read_budget():
         path, kind, token, count, owner, stage, hashes = fields
         if not (path and path != TABLE and TOKEN.fullmatch(token) and STEM.search(token)):
             raise ValueError(error)
-        if path in SELF:
-            valid = owner == "scanner" and stage == "-"
-        elif owner.startswith("external:"):
-            valid = re.fullmatch("external:[a-z0-9-]+", owner) and stage == "-" and kind == "text"
-        else:
-            valid = re.fullmatch("[a-z][a-z0-9-]*", owner) and re.fullmatch("[2-9]|10", stage)
+        valid = owner == "scanner" if path in SELF else re.fullmatch("external:[a-z0-9-]+", owner)
+        if not valid or stage != "-" or kind != "text":
+            raise ValueError(error)
         digests = hashes.split(",")
-        if not valid or count != str(len(digests)) or digests != sorted(digests):
+        if count != str(len(digests)) or digests != sorted(digests):
             raise ValueError(error)
         for digest, amount in Counter(digests).items():
             key = path, kind, token, digest
-            if key in budget or not (
-                (kind == "path" and digest == "-") or
-                (kind == "text" and re.fullmatch("[0-9a-f]{16}", digest))
-            ):
+            if key in budget or not re.fullmatch("[0-9a-f]{16}", digest):
                 raise ValueError(error)
             owners[key] = owner, stage
             budget[key] = amount
@@ -111,12 +105,12 @@ def main(argv: list[str]) -> int:
             owner, stage = owners.get(key, ("unassigned", "?"))
             if mode == "--report":
                 print(f"{path}:{location}", token, owner, stage, digest, sep="\t")
-            elif remaining[key] <= 0 or (mode == "--final" and stage != "-"):
+            elif remaining[key] <= 0:
                 if violations < 20 or mode == "--check":
                     print(f"{path}:{location}: unexpected {token} ({owner}, {digest})", file=sys.stderr)
                 violations += 1
             remaining[key] -= 1
-        if mode == "--check":
+        if mode != "--report":
             for (path, kind, token, digest), count in (+remaining).items():
                 print(f"{path}: stale {kind} {token} x{count} ({digest})", file=sys.stderr)
                 violations += 1
@@ -124,7 +118,7 @@ def main(argv: list[str]) -> int:
         print(error, file=sys.stderr)
         return 2
     if mode == "--final" and violations:
-        print(f"{violations} unexpected names. Use --report for the inventory.", file=sys.stderr)
+        print(f"{violations} name violations. Use --report for the inventory.", file=sys.stderr)
     return int(violations > 0)
 
 

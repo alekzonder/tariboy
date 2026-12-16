@@ -68,7 +68,7 @@
 - Produces: exact prerequisites and commands for maintaining and building the Store.
 
 - [ ] Document root layout, Git/local Store registration, refresh, versioned image build, `make check`, and the required Tariboy/Node/Python/Git tools.
-- [ ] State that runnable images contain static prompt and skill bytes, while plugins and runtime placeholders must exist on the target daemon.
+- [ ] State that runnable images contain static prompt and skill bytes, while capabilities and runtime placeholders must exist on the target daemon.
 - [ ] Run `make check`, `git diff --check`, inspect the complete diff, and resolve Important/Critical review findings.
 - [ ] Commit only intended files, push `improve-45-store-content`, create one PR with `github-pr-workflow ensure`, and start one durable monitor.
 - [ ] After observed merge, refresh `main`, rerun `make check`, remove the monitor/worktree/branch, post the consolidated task result, and complete `IMPROVE-45`.

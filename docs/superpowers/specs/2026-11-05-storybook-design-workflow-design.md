@@ -243,11 +243,11 @@ oxlint -c syn.json src/fixtures
 ```
 
 Result: `Failed to parse oxlint configuration file.` and
-`x Rule 'no-restricted-syntax' not found in plugin 'eslint'`. A selector rule
+the eslint extension reports that it cannot find `no-restricted-syntax`. A selector rule
 for string literals is not available.
 
 Command 6: `grep -o '"jsPlugins"' ui/node_modules/oxlint/configuration_schema.json`
-finds the key. oxlint can load JavaScript plugins, but none is installed.
+finds the key. oxlint can load JavaScript extensions, but none is installed.
 
 ### 3.2 Implementation
 
@@ -297,7 +297,7 @@ That is deliberate. A search of the current 55 previews finds only
 `SendFilesButton.tsx` lines 17 and 18 (`var(--color-zinc-950, #09090b)` and
 `#d4d4d8`). Section 9 says how the migration removes them.
 
-`jsPlugins` is not used. A plugin is a new dependency surface for one rule,
+`jsPlugins` is not used. An extension is a new dependency surface for one rule,
 and the policy test covers the rule without it.
 
 ### 3.3 What the rules do not cover
@@ -321,7 +321,7 @@ and the policy test covers the rule without it.
 - One file for each domain module of `ui/src/lib/api/` that re-exports types:
   `agents.ts`, `audit.ts`, `daemon.ts`, `files.ts`, `groups.ts`,
   `harnesses.ts`, `imageSources.ts`, `images.ts`, `iterations.ts`, `mail.ts`,
-  `metrics.ts`, `onboarding.ts`, `operations.ts`, `plugins.ts`, `scripts.ts`,
+  `metrics.ts`, `onboarding.ts`, `operations.ts`, `modules.ts`, `scripts.ts`,
   `stores.ts`, `tasks.ts`, `usage.ts`, `workflows.ts` (19 files). `client.ts`,
   `hosts.ts` and `index.ts` have no domain types.
 - `ui/src/types/index.ts` re-exports all 19 files with `export type * from
@@ -701,7 +701,7 @@ and `ui-test`, `ui-branding`, `ui-bundle-budget`, `docs`.
 | Story types | `ui-typecheck` already covers stories, mockups and fixtures: `tsconfig.app.json` includes `src`. `ui/tsconfig.storybook.json` (extends `tsconfig.app.json`, includes `.storybook`) is added to the `references` of `ui/tsconfig.json`. Stage 4 removes `tsconfig.design-sync.json` from them |
 | Lint | `oxlint .` covers `.storybook/` and stories. The six thresholds apply to stories. The 55 previews have at most 352 lines (`AuditRow.tsx`), under `max-lines` 400. `storybook-static` and `.story-shots` go to `ignorePatterns` |
 | Format | `fmt` and `fmt:check` get `.storybook` in place of `.design-sync` |
-| Knip | Knip 6.40.0 has a Storybook plugin (`ui/node_modules/knip/dist/plugins/storybook/index.js`). It turns on when a dependency matches `^@storybook/`, reads `.storybook/main.ts`, and makes `.storybook/{manager,preview}.{ts,tsx}` and `**/*.stories.tsx` entries in the second pass. The first pass (`--production`) does not use them, so `project` gets `!src/**/*.stories.tsx!`, `!src/mockups/**!`, `!src/fixtures/**!`, `!src/storybook/**!`, the same form as `!src/test/**!` |
+| Knip | Knip 6.40.0 has a Storybook extension. It turns on when a dependency matches `^@storybook/`, reads `.storybook/main.ts`, and makes `.storybook/{manager,preview}.{ts,tsx}` and `**/*.stories.tsx` entries in the second pass. The first pass (`--production`) does not use them, so `project` gets `!src/**/*.stories.tsx!`, `!src/mockups/**!`, `!src/fixtures/**!`, `!src/storybook/**!`, the same form as `!src/test/**!` |
 | `bundle:budget` | No change. The app entry does not import stories, mockups, fixtures or Storybook, and Vite builds only what the entry imports. Stage 3 runs `npm run bundle:budget` before and after and expects the same three numbers |
 | CSS | Tailwind already scans `src`, and today it also scans the previews. Stories in `src` keep that state. A class used only in a story gets into the app CSS. The JS budget does not count CSS |
 | `ui-test` | Vitest does not collect `*.stories.tsx` (it collects `*.test.*`). New tests: section 3 and section 4 |
@@ -709,7 +709,7 @@ and `ui-test`, `ui-branding`, `ui-bundle-budget`, `docs`.
 
 Time and memory. Stage 1 cannot run `build-storybook` because Storybook is
 not installed yet. The estimate uses the production build of the app, which
-uses the same Vite, plugins and sources:
+uses the same Vite, extensions and sources:
 
 ```bash
 cd ui
@@ -777,7 +777,7 @@ The mechanism:
 
 - Storybook has its own Vite configuration file,
   `ui/vite.storybook.config.ts`, set with the builder option
-  `viteConfigPath` in `ui/.storybook/main.ts`. The file has the plugins
+  `viteConfigPath` in `ui/.storybook/main.ts`. The file has the extensions
   `react()` and `tailwindcss()`, the alias `@` → `src` and `server.fs.allow`
   from `vite.fsAllow`. It has no `server.proxy`. The other option was a
   `viteFinal` that deletes `server.proxy` from the inherited
@@ -957,7 +957,7 @@ this pull request, the two files of this pull request also match.
 | `docs/docs/development.mdx` | 742 | Replace: "only a test or a story imports" | 4 |
 | `docs/docs/development.mdx` | 744 | Replace: the second pass checks stories and `.storybook/` | 4 |
 | `docs/docs/development.mdx` | 745 | Replace (same sentence) | 4 |
-| `docs/docs/development.mdx` | 753 | Replace: `entry` has only `tests/**`; the Storybook plugin finds the stories | 4 |
+| `docs/docs/development.mdx` | 753 | Replace: `entry` has only `tests/**`; the Storybook extension finds the stories | 4 |
 | `docs/docs/development.mdx` | 782 | Replace: the kit stays complete for the Storybook catalog | 4 (text), 7 (full section) |
 | `docs/docs/development.mdx` | 786 | Replace: the paragraph describes the Storybook checks (`tsc -b`, `ui-storybook`) | 4 (text), 7 (full section) |
 | `docs/docs/development.mdx` | 787 | Replace (same paragraph) | 4 |
@@ -1020,7 +1020,7 @@ Result: 7 lines in `ui/src/index.css` (21, 133, 152, 156, 157, 202, 203:
 `ui/design_handoff_console_slice/PROMPT.md`. Inside `ui/.design-sync/`, the
 names are in `make-tokens.mjs`, `annotate-tokens.mjs`, `config.json`,
 `NOTES.md`, `overrides/css.mjs` and `prepare-css.sh`. No script, test,
-Makefile target or Vite plugin outside `ui/.design-sync/` reads the scripts
+Makefile target or Vite extension outside `ui/.design-sync/` reads the scripts
 or the annotations. Tailwind and the browser ignore CSS comments.
 
 Decision: delete both scripts with `ui/.design-sync/` in stage 4, and delete

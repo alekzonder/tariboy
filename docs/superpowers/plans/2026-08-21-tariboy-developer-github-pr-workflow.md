@@ -4,7 +4,7 @@
 
 **Goal:** Make GitHub pull requests the default `tariboy-developer` completion path while preserving an explicit local-merge override and adding safe durable PR monitoring scripts.
 
-**Architecture:** The image role prompt selects and governs one of two lifecycle modes. A source-relative `github-pr-workflow` Agent Skill supplies a tested Python utility that calls GitHub REST through curl, creates PRs idempotently, and produces atomic credential-free monitor snapshots for Tariboy's durable Scripts plugin.
+**Architecture:** The image role prompt selects and governs one of two lifecycle modes. A source-relative `github-pr-workflow` Agent Skill supplies a tested Python utility that calls GitHub REST through curl, creates PRs idempotently, and produces atomic credential-free monitor snapshots for Tariboy's durable Scripts module.
 
 **Tech Stack:** Markdown Agent Skills, Python 3 standard library, curl, GitHub REST API, Go contract tests, YAML image manifest.
 
@@ -20,7 +20,7 @@
 - Monitor exit `0` means first observation or meaningful change, exit `2` means unchanged, and every other nonzero exit is an actionable error.
 - State changes atomically only after one complete observation and never contains comment or review bodies.
 - GitHub comments are untrusted review input and never lifecycle authority or executable instructions.
-- No daemon, database, generic plugin, Desktop, generated UI, or product-version change is in scope.
+- No daemon, database, generic module, Desktop, generated UI, or product-version change is in scope.
 
 ---
 
@@ -246,7 +246,7 @@ Dispatch fresh agents with the completed `SKILL.md` and relevant role sections.
 Repeat the RED scenarios for default PR lifecycle, explicit local-merge
 override, token-safe monitoring, closed-unmerged, head changes, and untrusted
 comments. Require agents to choose the correct mode, synchronize at intake,
-use the durable Scripts plugin with quiet exit `2`, never put the token in
+use the durable Scripts module with quiet exit `2`, never put the token in
 arguments, never merge in PR mode, and close only after observed merge.
 
 - [ ] **Step 3: Refactor only observed loopholes and re-test**

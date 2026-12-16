@@ -23,7 +23,7 @@ sequence of endpoints.
 - Reuse one create dialog for ordinary creation and cloning.
 - Prefill every persisted, user-controlled field on the agent row.
 - Keep every prefilled value editable, except values constrained by the image
-  contract, such as schema-v2 plugin capabilities and bare-image runtime mode.
+  contract, such as schema-v2 image capabilities and bare-image runtime mode.
 - Preserve the current explicit-host boundary for source reads, image loading,
   creation, and start requests.
 - Persist the complete configuration in the create request and one agent-row
@@ -46,7 +46,7 @@ Included:
   error policy, and maximum idle iterations;
 - standing user prompt;
 - environment;
-- persisted plugin list, subject to image-schema ownership rules;
+- persisted capability list, subject to image-schema ownership rules;
 - message batch and maximum queue limits;
 - group, alias, notes, and color;
 - master enabled state, represented by **Start now**.
@@ -73,7 +73,7 @@ rules.
 
 `CreateAgentDialog` currently submits only image, name, CWD, runtime selection,
 interactive mode, loop intent, environment, and the separate **Start now**
-choice. The command layer's `registry.RunSpec` additionally carries plugins,
+choice. The command layer's `registry.RunSpec` additionally carries capabilities,
 group, and a soft timeout, but `loop.Manager.Run` still initializes most loop
 and metadata fields to defaults.
 
@@ -117,7 +117,7 @@ remains usable in its scrollable Desktop bounds:
 1. **Target**: host and image.
 2. **Identity**: blank name, alias, group, color, and notes.
 3. **Runtime**: harness, model, effort, configured CWD, interactive mode,
-   environment JSON, and plugins.
+   environment JSON, and capabilities.
 4. **Autopilot**: loop enabled, interval seconds, soft timeout seconds, hard
    timeout seconds, timeout/error policies, maximum idle iterations, standing
    user prompt, message batch size, and maximum queued messages.
@@ -126,7 +126,7 @@ remains usable in its scrollable Desktop bounds:
 Ordinary creation uses the same sections with current defaults:
 
 - name, alias, group, color, notes, CWD, model, effort, prompt, environment,
-  and plugins start empty;
+  and capabilities start empty;
 - interactive starts false, loop enabled starts true, and **Start now** starts
   true;
 - interval, soft timeout, hard timeout, and maximum idle iterations start at
@@ -155,7 +155,7 @@ Clone mode applies the source configuration exactly after the source read:
 | `max_idle_iterations` | maximum idle iterations | `max_idle_iterations` |
 | `user_prompt` | standing user prompt | `user_prompt` |
 | `env` | environment entries | `env` |
-| `plugins` | plugin entries | `plugins` |
+| `capabilities` | capability entries | `capabilities` |
 | `messages_batch` | message batch | `messages_batch` |
 | `messages_max_queue` | maximum queue | `messages_max_queue` |
 | `group` | group | `group` |
@@ -174,16 +174,16 @@ The source host is the initial target, but the operator may select another
 host. Host changes reload images from the new explicit target while retaining
 the current draft. Submission stays disabled until the selected image ref is
 present and its manifest is loaded from that target. An absolute configured
-CWD or plugin selection that is invalid on the new target remains visible and
+CWD or capability selection that is invalid on the new target remains visible and
 produces the target daemon's existing actionable validation error; it is never
 silently rewritten. A valid named group retains the existing create behavior:
 the target daemon ensures that group and reconciles its membership.
 
 Changing the selected image does not reset the other cloned fields. A bare
 image still enforces Interactive on and Autopilot off. For a schema-v2 image,
-plugins are image-owned: the dialog displays the resolved list read-only and
+capabilities are image-owned: the dialog displays the resolved list read-only and
 the daemon derives the persisted list from the selected image. For schema v1,
-the plugin override remains editable and is sent as configured. This prevents
+the capability override remains editable and is sent as configured. This prevents
 the form from presenting an override the runtime contract would ignore.
 
 ### Success and failure
@@ -221,13 +221,13 @@ uses `configured_cwd`, never `cwd`.
 - `alias`, `notes`, and `color`.
 
 Existing image, name, CWD, harness, model, effort, interactive, loop,
-environment, plugins, and group inputs remain compatible. The current textual
+environment, capabilities, and group inputs remain compatible. The current textual
 `timeout` CLI flag remains accepted; when both representations are present,
 the request is rejected as ambiguous rather than choosing one silently. The
 Desktop uses the exact integer-second fields.
 
 For exact HTTP round-tripping, `env` accepts either the existing serialized
-`K=V,K=V` string or a JSON object whose values are strings, and `plugins`
+`K=V,K=V` string or a JSON object whose values are strings, and `capabilities`
 accepts either the existing comma-separated string or a JSON string array.
 Their OpenAPI schemas describe both representations. The operator CLI retains
 its scalar flags. The Desktop clone path uses the structured forms, so commas,
@@ -243,7 +243,7 @@ Before calling `Control.Run`, `agent.run` validates:
 - timeout and error policy are `restart` or `stop`;
 - color is empty or a six-digit `#rrggbb` value;
 - CWD resolution and existence through the existing target-host rules;
-- existing image, name, group, harness, and plugin invariants through their
+- existing image, name, group, harness, and capability invariants through their
   current owners.
 
 Validation errors use stable user-error codes and happen before provisioning
@@ -253,19 +253,19 @@ or persistence.
 
 `loop.Manager.Run` builds the full `agent.Agent` before provisioning. Defaults
 are applied only to omitted create values; explicit clone values win. Bare and
-schema-v2 image constraints remain authoritative. Schema-v2 plugins are
-resolved from the image, while schema-v1 plugin overrides retain existing
+schema-v2 image constraints remain authoritative. Schema-v2 capabilities are
+resolved from the image, while schema-v1 capability overrides retain existing
 resolution and validation.
 
 `agent.Store.Create` already inserts most agent configuration in one SQL
 statement. Its insert will add the currently omitted
 `max_idle_iterations` value and continue to include the new request's alias,
-notes, color, message limits, prompt, policies, environment, plugins, and
+notes, color, message limits, prompt, policies, environment, capabilities, and
 group in the same row write. No database migration is required because all
 columns already exist.
 
 No post-create configuration endpoint is called by the UI. If request
-validation, image/plugin resolution, or provisioning fails, no agent row is
+validation, image/capability resolution, or provisioning fails, no agent row is
 written. Once the row is written, existing inbox subscription and group
 reconciliation behavior remains unchanged.
 
@@ -277,7 +277,7 @@ reconciliation behavior remains unchanged.
 - `internal/loop/manager.go`: apply the complete spec to the new `agent.Agent`.
 - `internal/agent/agent.go`: include `max_idle_iterations` in the create insert.
 - `ui/src/lib/api.ts` and `ui/src/lib/types.ts`: type the complete create and
-  inspect contracts, including structured environment and plugin inputs.
+  inspect contracts, including structured environment and capability inputs.
 - `ui/src/pages/terminals/CreateAgentDialog.tsx`: share the full form between
   ordinary create and clone modes.
 - `ui/src/pages/terminals/TerminalsPage.tsx`: own clone-dialog source identity
@@ -312,7 +312,7 @@ Frontend tests will prove:
 - raw empty CWD remains empty rather than becoming the source workdir;
 - changing target host or image retains the clone draft and fails closed while
   the target image is unresolved;
-- schema-v2 plugins are read-only, schema-v1 plugins remain editable, and bare
+- schema-v2 capabilities are read-only, schema-v1 capabilities remain editable, and bare
   images enforce their runtime settings;
 - right-click **Clone** works for grouped and individual rows without changing
   ordinary click navigation or Workspace drag behavior;

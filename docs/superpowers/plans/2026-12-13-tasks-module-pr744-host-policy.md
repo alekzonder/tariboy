@@ -6,7 +6,7 @@
 
 **Architecture:** Expose one authenticated redelivery audit attempt through the module API. Keep authority over the output event in core. Bind absolute user-selected data paths at embedded startup and retain the current exceptional deadline map exclusively in host code.
 
-**Tech Stack:** Go, modkit, moduleapi, existing audit registry, gateway, plugins and OpenAPI.
+**Tech Stack:** Go, modkit, moduleapi, existing audit registry, gateway, modules and OpenAPI.
 
 **Spec:** [design](../specs/2026-12-13-tasks-module-pr744-host-policy-design.md), [stage 2](../specs/2026-12-08-tasks-module-design.md) and [roadmap](2026-12-11-tasks-module-continuation.md).
 
@@ -20,11 +20,11 @@
 
 ### Task 1: Restrict the audit route to approved redeliveries
 
-**Files:** `internal/modproto` protocol, `internal/plugins/{manifest_v2,permissions,embedded}.go`, `internal/moduleapi` endpoint and tests, its generated module snapshot, the plugin token identity and tests, and `internal/daemon/modules.go` and tests.
+**Files:** `internal/modproto` protocol, `internal/core/modulehost/{manifest_v2,permissions,embedded}.go`, `internal/moduleapi` endpoint and tests, its generated module snapshot, the module token identity and tests, and `internal/daemon/modules.go` and tests.
 
 - [ ] RED — prove that valid submissions append a single existing audit record between core writes to the same agent. Assert sequence, agent, type, source, iteration ID, exact keys and no extra SSE. Cover a non-bundled identity and a wrong module with the same right, a bundled disk-backed identity of the same name and right, token revoked before or during a request, daemon stop and a missing agent. Cover malformed, missing, duplicate, oversized and invalid fields including invalid statuses and numeric overflows. Accept nonempty subject and iteration ID up to 256 bytes each without rewriting or imposing a generated-key grammar. Exercise T-1, punctuation, embedded whitespace, escaped characters, imported Unicode keys and cooldowns over 600 seconds. Preserve the existing request cap.
 - [ ] Register `audit.redelivery` for approved embedded Tasks only. Check manifest policy before the blanket bundled allowance. At request time require the active v2 identity, permission, approved name, bundled flag and host-issued provenance from embedded token minting. A disk-backed life can set the same bundled flag. Keep the route and protocol reusable. Use the existing guarded endpoint patterns for deadlines, decoding, lifetime and agent validation. Keep the approved mapping between identity, event and field names in host policy. The handler never accepts a path, arbitrary event or free-form metadata. Use `c.audit.For(name).Record` and acknowledge only the attempt with HTTP 200 and a typed `{"attempted":true}` result. Do not infer success from the returned sequence. Test an unwritable log. Regenerate the module snapshot only.
-- [ ] GREEN — verify plugin permission, module API, audit and daemon packages and focused race suites. Commit `Limit redelivery audit attempts to host-approved module identities`.
+- [ ] GREEN — verify module permission, module API, audit and daemon packages and focused race suites. Commit `Limit redelivery audit attempts to host-approved module identities`.
 
 ### Task 2: Replace the direct Goal audit callback
 
@@ -44,11 +44,11 @@
 
 ### Task 4: Own the seven approved exceptions in host code
 
-**Files:** `internal/plugins` host policy, `internal/daemon/tasks_module.go`, `internal/modules/tasks/module.go`, test fixtures for gateway, daemon, Tasks, metrics, commands and API, product documentation and the roadmap.
+**Files:** `internal/core/modulehost` host policy, `internal/daemon/tasks_module.go`, `internal/modules/tasks/module.go`, test fixtures for gateway, daemon, Tasks, metrics, commands and API, product documentation and the roadmap.
 
 - [ ] RED — pin the exact seven methods, patterns and limits at activation. Include normal requests, missing or false wait, wait spoofing, lack of operations permission, a second activation, a disk-supplied policy, and `--modules=off`. Assert the standard 30-second fallback over the full command reply and raw headers only, stream exclusion and current caller deadline propagation. Preserve binding of the string `"true"` for a declared schema-free boolean wait.
 - [ ] Move the existing fresh map to host policy and apply it at embedded activation. Keep it out of serialized manifests, the SDK and the gateway's generic dispatch logic. Preserve method-specific conditions and independent map copies. Move the manifest parity test to the host side against the five real commands and two raw routes. Update all test consumers. No new shipping process yet.
-- [ ] Document audit attempt semantics and failure window, root selection, deadline authority, permissions, actual limitations and order of future cutover. Verify gateway, plugin, daemon, module and contract suites and focused race tests. Commit `Keep Tasks operator deadline exceptions in host policy`.
+- [ ] Document audit attempt semantics and failure window, root selection, deadline authority, permissions, actual limitations and order of future cutover. Verify gateway, module, daemon, module and contract suites and focused race tests. Commit `Keep Tasks operator deadline exceptions in host policy`.
 
 ## Integration and landing
 

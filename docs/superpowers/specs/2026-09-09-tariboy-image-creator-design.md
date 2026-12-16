@@ -49,11 +49,11 @@ its authoring workflow in a domain skill.
 
 ## Authoring behavior
 
-An image is a built artifact containing explicit plugin names, packaged Agent
+An image is a built artifact containing explicit capability names, packaged Agent
 Skills and an ordered prompt template. Schema v2 accepts only `schema_version`,
-`image_version`, `plugins`, `skills`, and `prompts`. Harness, model, CWD,
-environment and runtime evals belong to agent/compose configuration. A plugin
-grants a capability but inserts neither a skill nor a prompt. A built digest
+`image_version`, `capabilities`, `skills`, and `prompts`. Harness, model, CWD,
+environment and runtime evals belong to agent/compose configuration. Declaring a capability
+adds neither a skill nor a prompt. A built digest
 is immutable, while ordinary build refs can be moved by rebuilding.
 
 Investigate source, consumers and supplied logs before choosing a change.

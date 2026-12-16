@@ -27,13 +27,13 @@
 
 ### Task 1 — Build, supervise and package the Stores program
 
-**Files** — `cmd/tariboy-module-stores/main.go`, `internal/modules/stores` manifest test, `internal/plugins/{stores,supervised,host}.go`, embedded manifest and host tests.
+**Files** — `cmd/tariboy-module-stores/main.go`, `internal/modules/stores` manifest test, `internal/core/modulehost/{stores,supervised,host}.go`, embedded manifest and host tests.
 
-**Interfaces** — Follow Assessments. Use New with version.Version and the absolute plugins directory supplied by the supervisor via TARIBOY_STORES_PLUGINS_DIR. Keep version and manifest inspection free of I/O. Register a fixed host manifest and prepare via the existing supervised host. Return whether a child is expected. Do not activate from daemon startup in this task.
+**Interfaces** — Follow Assessments. Use New with version.Version and the absolute modules directory supplied by the supervisor via TARIBOY_STORES_MODULES_DIR. Keep version and manifest inspection free of I/O. Register a fixed host manifest and prepare via the existing supervised host. Return whether a child is expected. Do not activate from daemon startup in this task.
 
 - [ ] Generate the committed declaration from code with version blanked in the fixture. Verify exact commands, group, routes, image-creator, permissions, setup services and snapshot hook. Verify installed metadata, grants, checks and deadlines on the real sibling. Version or manifest mismatch must behave as it does for the other supervised modules.
-- [ ] Use the actual absolute installed plugins path only for the selected Stores process. Use existing shared supervisor tests for lifecycle behavior. Add focused tests for the new manifest and launch path. Prepare the sibling once. Keep agent capability ownership coordinated with Task 3.
-- [ ] Run `go test -race ./cmd/tariboy-module-stores ./internal/{plugins,modules/stores} -run 'Store|Manifest|Bundled|Supervised'`.
+- [ ] Use the actual absolute installed modules path only for the selected Stores process. Use existing shared supervisor tests for lifecycle behavior. Add focused tests for the new manifest and launch path. Prepare the sibling once. Keep agent capability ownership coordinated with Task 3.
+- [ ] Run `go test -race ./cmd/tariboy-module-stores ./internal/{core/modulehost,modules/stores} -run 'Store|Manifest|Bundled|Supervised'`.
 
 **Files** — `Makefile`, `desktop/src-tauri` bundle and remote installation, `internal/selfupdate`, `scripts` package, install and artifact contracts and corresponding tests.
 
@@ -75,15 +75,15 @@
 - [ ] Bind the lease to its owner and held source. Cancel on either lifetime ending. Compare the lease before clearing it. Check the source outside the mutex and compare again before returning success. A stale release must have no effect on a newer lease.
 - [ ] Run `go test -race ./internal/{moduleapi,modkit,modules/tasks,daemon} -run 'WorkflowSource|WorkflowImage|StoreSource'`.
 
-**Files** — `internal/{api,agentapi,loop,imagecontract,plugins}`, archive and tool tests, module gateway fixtures, `ui/src/types/images.ts` comment if necessary.
+**Files** — `internal/{api,agentapi,loop,imagecontract,core/modulehost}`, archive and tool tests, module gateway fixtures, `ui/src/types/images.ts` comment if necessary.
 
-**Interfaces** — Remove the core archive routes and direct agent build tool registration. Assign the image-creator route prefix to Stores, retaining the existing built-in skill and the manager's build callback. Keep the image artifact service and core plugin checks.
+**Interfaces** — Remove the core archive routes and direct agent build tool registration. Assign the image-creator route prefix to Stores, retaining the existing built-in skill and the manager's build callback. Keep the image artifact service and core module checks.
 
 - [ ] Verify raw route ownership and capability checks with a real gateway and the pinned declaration. Check manifest validation, installation, disable and re-enable, optional skill handling and stale module route withdrawal. Remove obsolete direct tool plumbing. Retain the agent callback and verify current-agent identity at the point of use.
-- [ ] Keep Team upload and other core endpoints intact. Exercise export, renamed and reused import, absent plugins, validation and lost reply. Retain or port the public behavior checks for agent tools, image directories and inheritance. Use the module tests from PR 4.9 for coverage of handler behavior.
-- [ ] Run `go test -race ./internal/{api,agentapi,loop,imagecontract,plugins,modules/stores} -run 'Image|Archive|Route|Gateway|Capability|Manifest'`.
+- [ ] Keep Team upload and other core endpoints intact. Exercise export, renamed and reused import, absent modules, validation and lost reply. Retain or port the public behavior checks for agent tools, image directories and inheritance. Use the module tests from PR 4.9 for coverage of handler behavior.
+- [ ] Run `go test -race ./internal/{api,agentapi,loop,imagecontract,core/modulehost,modules/stores} -run 'Image|Archive|Route|Gateway|Capability|Manifest'`.
 
-- [ ] Remove the external plugin setter call in `internal/daemon/phases.go`. Leave plugin supervisor and packaging files to Task 1. Adapt the PR 4.9 gateway fixture including its old command comparisons using the new manifest and retained golden responses.
+- [ ] Remove the external module setter call in `internal/daemon/phases.go`. Leave module supervisor and packaging files to Task 1. Adapt the PR 4.9 gateway fixture including its old command comparisons using the new manifest and retained golden responses.
 - [ ] Commit `Route workflow sources, image transfers and agent builds through Stores`.
 
 ### Task 4 — Start Stores, remove core catalog state and exercise both installations
@@ -108,7 +108,7 @@
 
 ### Task 5 — Document the installed boundary
 
-**Files** — `README.md`, `docs/docs/development.mdx`, architecture and affected operator, plugin, image, workflow, onboarding and packaging pages.
+**Files** — `README.md`, `docs/docs/development.mdx`, architecture and affected operator, module, image, workflow, onboarding and packaging pages.
 
 **Interfaces** — Explain responsibilities, installed programs, paths and snapshots, setup behavior, stable commands, disabling and removing the module, recovery after a failed provider, directory builds and registry client independence. Update the roadmap for the next stage.
 

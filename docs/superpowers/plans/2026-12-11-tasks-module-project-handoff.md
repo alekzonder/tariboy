@@ -317,16 +317,16 @@ Implemented exactly:
 
 Eight files changed: `internal/modproto/{api.go,service_test.go}`,
 `internal/modkit/{service.go,service_test.go,module.go,module_test.go}`, and
-`internal/plugins/{manifest_v2.go,manifest_v2_test.go}`.
+`internal/core/modulehost/{manifest_v2.go,manifest_v2_test.go}`.
 
 TDD evidence:
 
-- RED: `go test ./internal/modproto ./internal/modkit ./internal/plugins -run
+- RED: `go test ./internal/modproto ./internal/modkit ./internal/core/modulehost -run
   'Service|Manifest' -count=1` failed because `ServiceRoute`, `Service`,
   `ServiceOf` and `Module.Services` did not exist.
 - GREEN: the same command passed all three packages.
 - Affected packages: `go test ./internal/modproto ./internal/modkit
-  ./internal/plugins ./internal/modules/scripts -count=1 -p 2` passed.
+  ./internal/core/modulehost ./internal/modules/scripts -count=1 -p 2` passed.
 - `make backend-check` passed every step: fmt, vet, staticcheck, gocyclo,
   gocognit, Go tests (116s), tbox (14s), desktop Rust (8s), Tasks E2E (32s) and
   smoke contracts (17s).
@@ -470,7 +470,7 @@ Commit: `usage: resolve task titles through bounded module batches`.
 ### Task 8 — documentation, final proof and PR
 
 Update `docs/docs/architecture/{modules,metrics,state-model,ai-proxy,index}.mdx`,
-`docs/docs/plugins/built-in/assessments.mdx`, `docs/docs/security-controls.mdx`,
+`docs/docs/modules/built-in/assessments.mdx`, `docs/docs/security-controls.mdx`,
 `docs/docs/development.mdx`, and the Russian stage-2 spec with actual decisions,
 benchmark results and review rulings. Update development to 21/16/7 and document
 service snapshot regeneration. Do not claim a separate Tasks process/database.
@@ -478,7 +478,7 @@ service snapshot regeneration. Do not claim a separate Tasks process/database.
 Run:
 
 ```bash
-go test ./internal/modproto ./internal/modkit ./internal/plugins ./internal/gateway ./internal/api ./internal/taskproto ./internal/tasks ./internal/metrics ./internal/assessment ./internal/commands ./internal/modules/tasks ./internal/daemon -count=1 -p 2
+go test ./internal/modproto ./internal/modkit ./internal/core/modulehost ./internal/gateway ./internal/api ./internal/taskproto ./internal/tasks ./internal/metrics ./internal/assessment ./internal/commands ./internal/modules/tasks ./internal/daemon -count=1 -p 2
 go test -race ./internal/gateway ./internal/modkit ./internal/taskproto ./internal/metrics ./internal/assessment ./internal/modules/tasks -count=1
 cd docs && npm run doctor && npm run build
 make tariboy-tasks-e2e

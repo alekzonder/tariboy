@@ -339,7 +339,7 @@ can use more memory.
   files than found. It reads the ledger of the vitest reporter
   `scripts/vitest-file-ledger.mjs`. Bun has no such reporter API. The check
   would need a new source, for example the JUnit file of Bun.
-- The Vite transform: the React and Tailwind plugins, `import.meta.glob`, and
+- The Vite transform: the React and Tailwind extensions, `import.meta.glob`, and
   the `?raw` and `?url` imports.
 
 ## Other JavaScript steps

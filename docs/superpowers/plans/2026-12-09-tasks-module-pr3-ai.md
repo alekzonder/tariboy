@@ -6,7 +6,7 @@
 
 **Architecture:** The core gets a small store of *AI limits* owned by a module (`ai_limits`, `ai_limit_values`): a limit is an amount in USD over a set of values of a lease label (`task_id`). The proxy's task-budget step asks that store instead of a callback into Tasks, and on a refusal writes the event `ai.limit.exhausted` off the request path. Tasks keeps the limits in step with its task tree by replacing its whole set (`PUT ai/limits`) from the notification worker's pass, follows the event log to pause or block the task whose request was refused, and reads spending with `POST ai/usage/sum` and `GET ai/usage/by-label`, always before it opens a transaction.
 
-**Tech Stack:** Go, SQLite (one write connection), `internal/aiproxy`, `internal/ailimits` (new), `internal/modevents`, `internal/moduleapi`, `internal/modkit`, `internal/modproto`, `internal/plugins`, `internal/tasks`, `internal/tasknotify`, `internal/modules/tasks`, `internal/daemon`.
+**Tech Stack:** Go, SQLite (one write connection), `internal/aiproxy`, `internal/ailimits` (new), `internal/modevents`, `internal/moduleapi`, `internal/modkit`, `internal/modproto`, `internal/core/modulehost`, `internal/tasks`, `internal/tasknotify`, `internal/modules/tasks`, `internal/daemon`.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — sections «Ограничения», «Что меняется в поведении» (decision 2), «AI proxy (PR 3)», «Кому доступны новые права и хуки», «Как измеряется прогресс», «Порядок PR» (row 3), and «Решения автора» → «Решения плана PR 3».
 
@@ -53,7 +53,7 @@
 | `internal/tasks/budget.go` | Spending read through the `Ledger` before each transaction; no SQL on `ai_requests` |
 | `internal/modules/tasks/budget_events.go` | Following `ai.limit.exhausted` |
 | `internal/daemon/task_budget.go` | Deleted |
-| `internal/plugins/startup_sweep.go`, `internal/moduleapi/mail.go`, `internal/plugins/api.go` | Follow-ups of pull request 2 (Task 1) |
+| `internal/core/modulehost/startup_sweep.go`, `internal/moduleapi/mail.go`, `internal/core/modulehost/api.go` | Follow-ups of pull request 2 (Task 1) |
 
 ---
 
@@ -62,29 +62,29 @@
 Two of the four items the pull request left open are fixed here; the other two stay (see Decisions).
 
 **Files:**
-- Modify: `internal/plugins/mailrules.go`, `internal/moduleapi/api.go`, `internal/moduleapi/mail.go`, `internal/plugins/api.go`, `internal/daemon/modules.go`, `internal/daemon/phases.go`
-- Create: `internal/plugins/startup_sweep.go`
-- Test: `internal/moduleapi/mail_test.go`, `internal/plugins/api_test.go` (or the file that tests the protocol 1 `mail/send`), `internal/plugins/mailkinds_core_test.go`, `internal/daemon/tasks_queue_mail_test.go`
+- Modify: `internal/core/modulehost/mailrules.go`, `internal/moduleapi/api.go`, `internal/moduleapi/mail.go`, `internal/core/modulehost/api.go`, `internal/daemon/modules.go`, `internal/daemon/phases.go`
+- Create: `internal/core/modulehost/startup_sweep.go`
+- Test: `internal/moduleapi/mail_test.go`, `internal/core/modulehost/api_test.go` (or the file that tests the protocol 1 `mail/send`), `internal/core/modulehost/mailkinds_core_test.go`, `internal/daemon/tasks_queue_mail_test.go`
 - Docs: `docs/docs/architecture/modules.mdx`, `docs/docs/security-controls.mdx`
 
 **Interfaces:**
-- Produces: `func (h *Host) MailKindOwner(kind string) (module string, ok bool)` — the owner of a declared kind, from the same in-memory snapshot as `MailKindRule`; `plugins.CoreMailKinds` answers `("core", true)`.
-- Produces: `moduleapi.Config.KindOwner func(kind string) (string, bool)`; the protocol 1 plugin API takes the same function.
+- Produces: `func (h *Host) MailKindOwner(kind string) (module string, ok bool)` — the owner of a declared kind, from the same in-memory snapshot as `MailKindRule`; `modulehost.CoreMailKinds` answers `("core", true)`.
+- Produces: `moduleapi.Config.KindOwner func(kind string) (string, bool)`; the protocol 1 module API takes the same function.
 - Produces: `func (h *Host) SweepOwnerless(owners []string, remove func(module string)) []string` — calls `remove` for each owner that is neither an installed record (enabled or disabled) nor an embedded module, and returns those names.
 
-- [ ] **Step 1: Failing tests for the kind check on send.** `TestMailSendRefusesAKindOfAnotherModule`: a module without kinds sends `kind: "task.question"` while `tasks` declares it → `403 forbidden`, message `module <name> may not send letters of kind task.question: it belongs to tasks`; the same for `budget.warn` (`it belongs to the core`); the owner itself, a kind nobody declares, and an empty kind are accepted. The same three cases for the protocol 1 `mail/send` of `internal/plugins/api.go`.
-- [ ] **Step 2: Implement the check** in both send handlers, before `Mail.Send`. Extend `TestSentMailKindsAreCoreOrDeclaredByAShippedModule` so it also fails when a shipped module or plugin sends a kind another one owns (the Telegram plugin: confirm with `rg` what kinds it sends and state the result in the report).
+- [ ] **Step 1: Failing tests for the kind check on send.** `TestMailSendRefusesAKindOfAnotherModule`: a module without kinds sends `kind: "task.question"` while `tasks` declares it → `403 forbidden`, message `module <name> may not send letters of kind task.question: it belongs to tasks`; the same for `budget.warn` (`it belongs to the core`); the owner itself, a kind nobody declares, and an empty kind are accepted. The same three cases for the protocol 1 `mail/send` of `internal/core/modulehost/api.go`.
+- [ ] **Step 2: Implement the check** in both send handlers, before `Mail.Send`. Extend `TestSentMailKindsAreCoreOrDeclaredByAShippedModule` so it also fails when a shipped module of either protocol sends a kind another one owns (the Telegram module: confirm with `rg` what kinds it sends and state the result in the report).
 - [ ] **Step 3: Failing test for the sweep.** `TestStartDropsMailAddressesOfAModuleThatIsGone` (daemon): insert an address and a cursor of a module with no record, and an undelivered letter to it; start the daemon; the address and the cursor are gone, the letter is dead with `module_removed`; the addresses of `tasks` and of a disabled installed module are untouched.
 - [ ] **Step 4: Implement the sweep.** In daemon start, after the embedded module is added and before address delivery starts: `mail.AddressOwners()` (new, lists the distinct modules of `mail_addresses` and `mail_address_cursors`) → `host.SweepOwnerless(owners, removeModuleMail)`. It runs with modules off too: it reads records, not running state. Task 2 adds the limits to the same call.
 - [ ] **Step 5: Docs.** `modules.mdx`: the send rule under `mail/send` and in "Letter kinds"; "Current limitations": replace the sentence on a half-failed removal with the sweep. `security-controls.mdx`: a module sends only kinds it declared or nobody declared.
-- [ ] **Step 6:** Run `go test -count=1 -p 2 ./internal/moduleapi ./internal/plugins ./internal/daemon ./internal/mail`. Commit `mail, plugins, daemon: a module sends only its own kinds; ownerless addresses are dropped at start`.
+- [ ] **Step 6:** Run `go test -count=1 -p 2 ./internal/moduleapi ./internal/core/modulehost ./internal/daemon ./internal/mail`. Commit `mail, modules, daemon: a module sends only its own kinds; ownerless addresses are dropped at start`.
 
 ### Task 2: AI limits in the core
 
 **Files:**
 - Create: `internal/store/migrations/0086_ai_limits.sql`, `internal/ailimits/ailimits.go`, `internal/ailimits/ailimits_test.go`
-- Modify: `internal/modproto/consts.go`, `internal/modproto/ai.go` (new), `internal/plugins/manifest_v2.go`, `internal/plugins/permissions.go`, `internal/daemon/modules.go`, `internal/daemon/phases.go`
-- Test: `internal/plugins/manifest_ai_test.go`, `internal/store` migration test in the style of `task_queue_addresses_migration_test.go`
+- Modify: `internal/modproto/consts.go`, `internal/modproto/ai.go` (new), `internal/core/modulehost/manifest_v2.go`, `internal/core/modulehost/permissions.go`, `internal/daemon/modules.go`, `internal/daemon/phases.go`
+- Test: `internal/core/modulehost/manifest_ai_test.go`, `internal/store` migration test in the style of `task_queue_addresses_migration_test.go`
 
 **Interfaces:**
 - Produces (`modproto`): `PermAILimits = "ai.limits"`, `PermAIUsage = "ai.usage"`, `EventAILimitExhausted = "ai.limit.exhausted"`, and
@@ -122,8 +122,8 @@ func (s *Store) Owners() ([]string, error)
 - [ ] **Step 2: Failing tests of the store.** `Replace` twice with the same set changes nothing the second time; a limit left out is deleted with its values; `Check` on a tree of three nested limits returns the innermost exhausted one and its `SpentUSD`; a sum exactly equal to the limit is a hit and one micro-dollar below is not (`round6`); a value in no limit → no hit; `epic_id` sums the `epic_id` column; `RemoveModule` leaves the other module's limits; values over the bounds and a non-finite `limit_usd` are refused by `Validate`.
 - [ ] **Step 3: Implement** `internal/ailimits`. `Check` reads `ai_limits` joined to `ai_limit_values` by value, ordered by `n_values`, then sums `ai_requests` for each candidate with `r.<label> IN (SELECT value FROM ai_limit_values WHERE module=? AND limit_id=?)`; confirm with `EXPLAIN QUERY PLAN` in a test that the sum searches `idx_ai_requests_task_cost` and the lookup searches `idx_ai_limit_values_value`. No cache: the sum runs on every request, as today.
 - [ ] **Step 4: Manifest.** `ai.limits` and `ai.usage` join the known permissions; `ai.limit.exhausted` joins `knownEvents`. `CheckPermissions` refuses both permissions for a module that is not bundled, and refuses the event type unless the module holds `ai.limits`. Tests: an external manifest with each → `403 permission_denied` naming it.
-- [ ] **Step 5: Lifecycle.** `plugin rm` drops the module's limits (the `OnModuleRemoved` hook, next to `removeModuleMail`); `plugin disable` keeps them. The start sweep of Task 1 also takes `ailimits.Owners()`.
-- [ ] **Step 6:** Run `go test -count=1 -p 2 ./internal/ailimits ./internal/plugins ./internal/store/... ./internal/daemon`. Commit `ailimits, plugins: spending limits a module registers in the core`.
+- [ ] **Step 5: Lifecycle.** `module rm` drops the module's limits (the `OnModuleRemoved` hook, next to `removeModuleMail`); `module disable` keeps them. The start sweep of Task 1 also takes `ailimits.Owners()`.
+- [ ] **Step 6:** Run `go test -count=1 -p 2 ./internal/ailimits ./internal/core/modulehost ./internal/store/... ./internal/daemon`. Commit `ailimits, modules: spending limits a module registers in the core`.
 
 ### Task 3: Module API and SDK for limits and usage
 
@@ -236,7 +236,7 @@ LimitExhausted func(agent, value string, hit ailimits.Hit)
 ### Task 7: Documentation and the numbers
 
 **Files:**
-- Modify: `docs/docs/architecture/modules.mdx` (permissions `ai.limits`, `ai.usage`; the three routes; the event; the limits of the tasks module; what `plugin disable` and `plugin rm` do to limits), `docs/docs/architecture/ai-proxy.mdx` (the task-budget step, the event, the stale-subtree window), `docs/docs/security-controls.mdx`, `docs/docs/architecture/state-model.mdx` (the new tables), `docs/docs/tasks.mdx` if it describes budgets, `docs/docs/development.mdx` ("The tasks module": the ledger, the pass order, the parity test), `docs/superpowers/specs/2026-12-08-tasks-module-design.md` (decisions taken while building)
+- Modify: `docs/docs/architecture/modules.mdx` (permissions `ai.limits`, `ai.usage`; the three routes; the event; the limits of the tasks module; what `module disable` and `module rm` do to limits), `docs/docs/architecture/ai-proxy.mdx` (the task-budget step, the event, the stale-subtree window), `docs/docs/security-controls.mdx`, `docs/docs/architecture/state-model.mdx` (the new tables), `docs/docs/tasks.mdx` if it describes budgets, `docs/docs/development.mdx` ("The tasks module": the ledger, the pass order, the parity test), `docs/superpowers/specs/2026-12-08-tasks-module-design.md` (decisions taken while building)
 - Create: `internal/aiproxy/limit_bench_test.go`
 
 - [ ] **Step 1: Benchmark** `BenchmarkTaskBudgetCheck`: one check of a labelled request for a task three levels under a limit with 200 keys in its subtree — `before` runs the statement pair of `exhaustedBudget` as of the merge base, `now` runs `ailimits.Check`. Medians of `-benchtime=2s -count=5` go to the report for the pull request description, with the reruns of `BenchmarkNotificationSend` and `BenchmarkTaskGet*`.

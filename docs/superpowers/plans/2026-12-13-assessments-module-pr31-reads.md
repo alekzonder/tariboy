@@ -28,7 +28,7 @@
 
 ### Task 1 — Share service decoding and route calls by caller
 
-**Files** — `internal/modproto/{api,service}.go`, `internal/gateway/{backend,service}.go`, `internal/modules/tasks/services.go`, adjacent tests, generated `internal/plugins/tasks-manifest.json`.
+**Files** — `internal/modproto/{api,service}.go`, `internal/gateway/{backend,service}.go`, `internal/modules/tasks/services.go`, adjacent tests, generated `internal/core/modulehost/tasks-manifest.json`.
 
 **Interfaces** — Produce `(*gateway.Gateway).CallModuleService(ctx context.Context, caller, module, name string, in, out any) error` for Task 3. Produce `modproto.DecodeServiceResult(raw []byte, out any) error`, `modproto.DecodeServiceError(raw []byte, status int) error` and byte constants `MaxServiceRequestBody`, `MaxServiceResponseBody`, `MaxServiceErrorBody` for Tasks 3–4.
 
@@ -53,15 +53,15 @@
 
 ### Task 3 — Serve the three reads in the module API
 
-**Files** — `internal/plugins/{manifest_v2,permissions}.go`, `internal/modproto/consts.go`, `internal/moduleapi/{api,openapi,service,iteration_projections}.go`, `internal/daemon/modules.go`, adjacent tests, generated `internal/moduleapi/testdata/openapi.json`.
+**Files** — `internal/core/modulehost/{manifest_v2,permissions}.go`, `internal/modproto/consts.go`, `internal/moduleapi/{api,openapi,service,iteration_projections}.go`, `internal/daemon/modules.go`, adjacent tests, generated `internal/moduleapi/testdata/openapi.json`.
 
 **Interfaces** — Consume Tasks 1 and 2. Add `moduleapi.Config.CallModuleService` with Task 1 method signature, and `Reader *sql.DB` from `c.st.Reader()`. Register the three POST paths from the spec exactly. Use `modules.call:{module}` in x-permission, and `iterations.images` and `ai.usage` for the two projections. A service uses JSON objects described by its provider. Support `json.RawMessage` as an object in module OpenAPI only for this dynamic request and result.
 
 - [ ] Add `TestModuleCalls` and `TestIterationProjections` using host-issued identities via AddEmbedded. Assert 401 invalid or revoked token, 403 protocol 1, missing/wrong grant or disk-only provenance, including revocation during upload. Check no dispatch before authorization, caller derived from token, typed service errors including numeric details, unavailable dependencies, oversize 413, malformed or trailing JSON 400, read connection released before network response. Pin permissions in `TestEveryRouteHasPermission`.
-- [ ] Run `go test ./internal/{plugins,moduleapi} -run 'ModuleCall|IterationProjection|EveryRouteHasPermission'`. Expect missing grants or routes.
-- [ ] Validate exact non-self target using `plugins.ValidName`, refuse wildcard/empty grants. Require trusted, bundled V2 for these three reads, including host validation of the new grants before the bundled early return. Leave existing uses of ai.usage unchanged. Resolve the dynamic permission against the current request without changing shared route state. Check original token lifetime after reading. Forward only a validated JSON object and derived identity to the gateway. Preserve typed errors and prevent oversized or invalid result envelopes. Reset any short upload deadline for the actual service call.
+- [ ] Run `go test ./internal/{core/modulehost,moduleapi} -run 'ModuleCall|IterationProjection|EveryRouteHasPermission'`. Expect missing grants or routes.
+- [ ] Validate exact non-self target using `modulehost.ValidName`, refuse wildcard/empty grants. Require trusted, bundled V2 for these three reads, including host validation of the new grants before the bundled early return. Leave existing uses of ai.usage unchanged. Resolve the dynamic permission against the current request without changing shared route state. Check original token lifetime after reading. Forward only a validated JSON object and derived identity to the gateway. Preserve typed errors and prevent oversized or invalid result envelopes. Reset any short upload deadline for the actual service call.
 - [ ] Validate one or two distinct nonempty IDs. Usage requires just one selector, ordered UTC stored timestamps or nonempty exact keys, never mixed. Decode complete bodies up to 1 MiB for images and 16 MiB for other requests. Run each store query in one read-only transaction. Limit successful output to 64 MiB with no partial result. Wire both dependencies in `newModuleAPI`.
-- [ ] Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{plugins,moduleapi,daemon} -run 'ModuleCall|IterationProjection|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission|ModuleAPI'`. Expect green and precisely three additional paths.
+- [ ] Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{core/modulehost,moduleapi,daemon} -run 'ModuleCall|IterationProjection|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission|ModuleAPI'`. Expect green and precisely three additional paths.
 - [ ] Commit `Serve module calls and iteration snapshots on the private API`.
 
 ### Task 4 — Wire the SDK and verify both directions over sockets
@@ -79,5 +79,5 @@
 
 ## Verification
 
-- [ ] Run `go test -race -p 1 -count=3 ./internal/{plugins,gateway,modproto,moduleapi,modkit,store,metrics,assessment} -run 'CallModuleService|ModuleCallable|ModuleCall|ServiceClient|IterationProjection|IterationImages|AIUsageByIteration|SnapshotOrder'`. Check the generated Tasks manifest and module API snapshot and verify no diff in operator OpenAPI and UI generated types. Compare the operator CLI and HTTP behavior with and without Tasks.
+- [ ] Run `go test -race -p 1 -count=3 ./internal/{core/modulehost,gateway,modproto,moduleapi,modkit,store,metrics,assessment} -run 'CallModuleService|ModuleCallable|ModuleCall|ServiceClient|IterationProjection|IterationImages|AIUsageByIteration|SnapshotOrder'`. Check the generated Tasks manifest and module API snapshot and verify no diff in operator OpenAPI and UI generated types. Compare the operator CLI and HTTP behavior with and without Tasks.
 - [ ] Run `make check`, inspect the full branch diff, run `git diff --check`, resolve blocking findings, push and verify both checks on the final commit before the authorized rebase merge.

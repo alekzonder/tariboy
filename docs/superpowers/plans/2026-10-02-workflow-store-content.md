@@ -254,7 +254,7 @@ Update `images/tariboy-developer/evals/` so that no eval expects the removed tab
 ### Task 6: Tariboy documentation follows the Store
 
 **Files (tariboy):**
-- Modify: `docs/docs/images/agent-skills.mdx`, `docs/docs/images/index.mdx`, `docs/docs/workflow-images.mdx`, `docs/docs/task-workflows.mdx`, `docs/docs/plugins/built-in/scripts.mdx`
+- Modify: `docs/docs/images/agent-skills.mdx`, `docs/docs/images/index.mdx`, `docs/docs/workflow-images.mdx`, `docs/docs/task-workflows.mdx`, `docs/docs/modules/built-in/scripts.mdx`
 
 **Interfaces:**
 - Consumes: the Store content of Tasks 1–5.

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Use branch `tasks-module-core-projections` from `b400ac3a`. Follow AGENTS.md. Add a failing behavioral test before changing production code. Inspect all staged hunks and run `git diff --cached --check` before committing each task without trailers. Use temporary `TARIBOY_BASE_DIR` and `TARIBOY_RUNTIME_DIR` with `TARIBOY_HTTP_ADDR=127.0.0.1:0`. Never run or probe a live daemon. Use bounded barriers, no sleeps for ordering. Join servers and workers on failures too.
-- Keep 0/1/0, version, database schema, rights, snapshots, workflow contract, CLI, prompts and public routes unchanged. Preserve existing Scripts and plugin configuration and host deadlines. Use only a module token and the standard module handler. Never include a token in diagnostics. Do not mount operator routes on the private socket. No module name special cases in shared code.
+- Keep 0/1/0, version, database schema, rights, snapshots, workflow contract, CLI, prompts and public routes unchanged. Preserve existing Scripts and module configuration and host deadlines. Use only a module token and the standard module handler. Never include a token in diagnostics. Do not mount operator routes on the private socket. No module name special cases in shared code.
 - No network calls from a write transaction or a dry-run preview. No client shared across daemon instances. An unavailable projection does not authorize an empty-registry cleanup. Shutdown must keep answering already accepted agent calls through manager close. Embedded Tasks must keep working with `--modules=off`.
 - Controller owns aggregate checks. Each task runs its focus, affected package tests with `go test -p 2 -count=1` and focused race tests with `-race -p 1`. Source `. "$HOME/.cargo/env"` before Cargo.
 
@@ -48,10 +48,10 @@
 
 **Files:** `internal/daemon/{daemon,phases,modules,tasks_module}.go`, focused listener code and tests under `internal/daemon`, `tasks_module_test.go`, `tasks_module_stop_test.go` and `lifecycle_test.go`.
 
-- [ ] RED — on a real daemon capture `plugins.EmbeddedEnv` in `onTasksModule` and call `modkit.NewClient(env.DaemonSocket, env.Token).Agents` there, while serving and during the manager stop step. Test all three and rejection after shutdown. The existing public Unix path fails the first and third probes. Repeat with custom operator Unix, loopback TCP at a temporary address and `--modules=off`.
+- [ ] RED — on a real daemon capture `modulehost.EmbeddedEnv` in `onTasksModule` and call `modkit.NewClient(env.DaemonSocket, env.Token).Agents` there, while serving and during the manager stop step. Test all three and rejection after shutdown. The existing public Unix path fails the first and third probes. Repeat with custom operator Unix, loopback TCP at a temporary address and `--modules=off`.
 - [ ] Create a fresh private directory inside the runtime directory, a short checked Unix path and an owner-only socket. No unlink of an existing address. Use `api.NewHTTPServer` with `pl.modules.api` directly. Start before Tasks binds its client. Provide that address in both client and ServeConfig. Leave all host configuration for other modules unchanged. Refuse operator calls, missing or invalid tokens, lack of rights and revoked tokens. Verify distinct instances, cleanup on failed start and a runtime directory where `/modules/tasks.sock` just fits `paths.MaxSockPath`. Keep the entire private suffix within the same 19 bytes, including separators.
 - [ ] Keep the listener serving until Tasks stops after manager shutdown. Report unexpected listener exit on startup and during service. Unwind in reverse order, revoke the token and stop the module. Bound graceful listener shutdown, close stalled connections, join handlers and remove only the owned directory before the store closes. Exercise API and module serve failure, shutdown with a held request and restart.
-- [ ] GREEN — `go test -p 2 -count=1 ./internal/{api,daemon,moduleapi,plugins}` plus focused race tests. Commit `Serve the core module API for the full lifetime of embedded Tasks`.
+- [ ] GREEN — `go test -p 2 -count=1 ./internal/{api,daemon,moduleapi,core/modulehost}` plus focused race tests. Commit `Serve the core module API for the full lifetime of embedded Tasks`.
 
 ### Task 4: Load Tasks projections through the authenticated client
 

@@ -20,7 +20,7 @@
 ## Review Focus
 
 - Metadata must describe exactly the exported bytes even when another build moves the tag. A slow destination must not keep an image lock.
-- Preview and apply both check destination plugins. A staged replacement must not change what is installed. Renaming never reads a source ref from the destination.
+- Preview and apply both check destination capabilities. A staged replacement must not change what is installed. Renaming never reads a source ref from the destination.
 - A failed attempt can be retried explicitly. A successful apply consumes its own preview, even for an already present image. Preserve unrelated previews, old pinned generations and existing version conflicts.
 
 ---
@@ -29,10 +29,10 @@
 
 **Files** — `internal/modproto/image_artifact.go`, `internal/imageartifact/{service,export,export_test}.go`, adjacent contract tests if needed.
 
-**Interfaces** — Use `modproto.ImageArtifact{Ref, Digest, SHA256 string, Size int64, Plugins []string}` and `modproto.ImageInstallResult{Ref, Digest string, Reused bool}` with lowercase JSON keys. Core `imageartifact.Service{Images *image.Store, Provenance imageprovenance.Store, ExternalPlugins plugincaps.ExternalResolver}` has `OpenImageArtifact(ctx context.Context, ref string) (modproto.ImageArtifact, io.ReadCloser, error)`.
+**Interfaces** — Use `modproto.ImageArtifact{Ref, Digest, SHA256 string, Size int64, Capabilities []string}` and `modproto.ImageInstallResult{Ref, Digest string, Reused bool}` with lowercase JSON keys. Core `imageartifact.Service{Images *image.Store, Provenance imageprovenance.Store, ExternalCapabilities modulecaps.ExternalResolver}` has `OpenImageArtifact(ctx context.Context, ref string) (modproto.ImageArtifact, io.ReadCloser, error)`.
 
-- [ ] Verify a correct versioned and unversioned export with ordered plugin names, a non-null empty list, missing and malformed refs, cancellation, oversize and concurrent tag replacement. Test the name lock is released before anyone reads the stream.
-- [ ] Normalize the ref, acquire the name lock for one snapshot and read at most `image.MaxPortableImageCompressed + 1` bytes via ArchivePath. Derive the manifest from exactly those bytes with ValidatePortableArchive. Compute the transport SHA-256 separately. Export does not need destination plugins. Return a closable reader over the snapshot.
+- [ ] Verify a correct versioned and unversioned export with ordered capability names, a non-null empty list, missing and malformed refs, cancellation, oversize and concurrent tag replacement. Test the name lock is released before anyone reads the stream.
+- [ ] Normalize the ref, acquire the name lock for one snapshot and read at most `image.MaxPortableImageCompressed + 1` bytes via ArchivePath. Derive the manifest from exactly those bytes with ValidatePortableArchive. Compute the transport SHA-256 separately. Export does not need destination capabilities. Return a closable reader over the snapshot.
 - [ ] Run `go test ./internal/modproto ./internal/imageartifact`. Commit `Capture a coherent published image for portable export`.
 
 ### Task 2 — Validate and publish under the destination lock
@@ -41,8 +41,8 @@
 
 **Interfaces** — Add `ValidateImageArtifact(ctx context.Context, artifact modproto.ImageArtifact, body io.Reader) error` and `InstallImageArtifact(ctx context.Context, artifact modproto.ImageArtifact, target string, body io.Reader) (modproto.ImageInstallResult, error)` on the same core service.
 
-- [ ] Pin metadata mismatch, swapped valid bytes, exact length, cancellation, unavailable plugin, conflicting version, changed name and renamed reuse. Cover same content with an already present equivalent version. Check stale provenance behavior and an immutable pinned prior generation via existing tests when the service is wired.
-- [ ] Read and check bounded bytes before acquiring the target lock. Require matching transport length and SHA-256. Parse the source and reject reserved refs as in the current Preview. Validate the runnable contract against destination plugins and compare digest and ordered plugin names at preview and apply. Preserve the useful errors and wrapped causes.
+- [ ] Pin metadata mismatch, swapped valid bytes, exact length, cancellation, unavailable capability, conflicting version, changed name and renamed reuse. Cover same content with an already present equivalent version. Check stale provenance behavior and an immutable pinned prior generation via existing tests when the service is wired.
+- [ ] Read and check bounded bytes before acquiring the target lock. Require matching transport length and SHA-256. Parse the source and reject reserved refs as in the current Preview. Validate the runnable contract against destination capabilities and compare digest and ordered capability names at preview and apply. Preserve the useful errors and wrapped causes.
 - [ ] Apply to the original ref or the requested override. Serialize on target name and recheck cancellation before writing. Retag only for a new name. Reuse an identical published ref after checking the artifact. Preserve the existing provenance rule, unforced publication and version conflicts. Report the actual published digest and reuse decision. Keep packaging and preview lifetime outside this provider.
 - [ ] Run `go test -race ./internal/imageartifact` and the affected image tests. Commit `Validate and install portable artifacts in the core image store`.
 
@@ -54,7 +54,7 @@
 
 - [ ] Test restart across service instances, two applies of one ID to different names, a failed install followed by an explicit retry, cleanup after malformed input, staging replacement, and an export with a failing or short reader. Add a dependency guard excluding core image, database and provenance packages from the production packaging code.
 - [ ] Keep outer metadata and version, destination staging permissions, strict JSON and single-file checks. Write the inner export to a temporary file under the service workspace, verify length and SHA-256 and always close the supplied reader. Use portablearchive.Write for the envelope and Stage for preview. Keep the public preview fields separate from the persisted descriptor.
-- [ ] Read only generated IDs in the staging root. Coordinate concurrent applies across requests within one process. Do not consume a preview on error. Keep it after a restart. Pass file streams and descriptors to the provider and remove all direct core image, provenance, path and plugin dependencies from the package.
+- [ ] Read only generated IDs in the staging root. Coordinate concurrent applies across requests within one process. Do not consume a preview on error. Keep it after a restart. Pass file streams and descriptors to the provider and remove all direct core image, provenance, path and capability dependencies from the package.
 - [ ] Run `go test ./internal/{imageportable,api,commands,loop} -run 'Artifact|Portable|Tbox|ImageArchive|ImageImport|ImageActivation'`, then `go test -race ./internal/imageportable`. Commit `Delegate runnable image work from the portable packaging service`.
 
 ### Task 4 — Verify and describe operator behavior
