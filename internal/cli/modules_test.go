@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // moduleManifest is a protocol 2 manifest with one command, name.ls, in the

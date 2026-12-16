@@ -22,10 +22,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func workflowSourceDir(t *testing.T, version string) string {

@@ -3,7 +3,7 @@ package daemon
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // observedPrepare is prepare, with before called before each call and

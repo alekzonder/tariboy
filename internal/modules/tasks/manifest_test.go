@@ -17,8 +17,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // parsedManifest reads the module's manifest the way an installation reads

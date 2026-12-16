@@ -9,12 +9,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func TestMetricsSnapshotOverModuleSocket(t *testing.T) {

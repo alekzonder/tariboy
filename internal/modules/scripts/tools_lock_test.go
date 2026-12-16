@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // TestStalledAgentUploadDoesNotHoldTheState: an agent route reads its body

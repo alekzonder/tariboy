@@ -3,7 +3,7 @@ package operations
 import (
 	"encoding/json"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // View converts a stored operation to its API representation.

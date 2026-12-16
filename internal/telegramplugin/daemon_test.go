@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestDaemonClientUsesPrivateModuleAPI(t *testing.T) {

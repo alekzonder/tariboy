@@ -71,11 +71,12 @@ same transaction as the change it describes, and the module applies it later.
 The daemon implementation lives in `internal/core`. The six shipped module
 executables use the module protocol and cannot link any core package.
 Within the repository, `cmd/tariboyd` and the packages in `internal/core`
-can depend only on core and the following shared packages under `internal/`.
+can depend on core, the shared image engine, `sdk/apischema`, `sdk/migrate`,
+`sdk/protocol` and the following shared packages under `internal/`.
 
-- `apischema`, `modproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
+- `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
 - `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
-- `migrate`, `recurrence`, `refstore`, `safefs`, `tidy` and `version`
+- `recurrence`, `refstore`, `safefs`, `tidy` and `version`
 
 Each entry permits just that package. Subpackages need their own entry.
 The [dependency tests](/development#modules) check direct and indirect
@@ -84,19 +85,22 @@ production imports. Tests can use both sides through helpers such as
 
 ### The Go SDK
 
-The repository has an internal Go package, `internal/modkit`, that the core
-modules are written with. It serves the module protocol (health, commands,
+The Go module `github.com/alekzonder/tariboy/sdk` provides the same SDK to
+external authors and shipped modules. Its `protocol` package defines the wire
+types and the daemon access variables excluded from restricted environments.
+The host and SDK share `apischema` and `migrate` for schemas and migrations.
+
+The `modkit` package serves the module protocol (health, commands,
 routes, hooks), takes a single-instance lock on `<workdir>/module.lock`, prints
 the handshake, refuses a socket directory that group or other can access,
 creates the socket with mode `0600`, and has a client of the module API,
-including an event follower that handles `410 cursor_expired`. It is internal
-to this repository: an external module, in Go or any other language,
-implements the wire protocol on this page directly. A test in
+including an event follower that handles `410 cursor_expired`. Modules written in
+other languages can implement the wire protocol directly. A test in
 `internal/modkit` limits what a package under `internal/modules/` may import
-from the repository to `internal/modproto`, `internal/modkit`,
+from the repository to `sdk/protocol`, `sdk/modkit`,
 `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
 `internal/workflowproto/workflowfile`,
-`internal/workflowproto/workflowarchive`, `internal/apischema`, `internal/migrate`,
+`internal/workflowproto/workflowarchive`, `sdk/apischema`, `sdk/migrate`,
 `internal/version` and other packages under `internal/modules/`. The guard
 keeps the implementations under `internal/modules/tasks`,
 `internal/modules/stores` and `internal/modules/compose` private to their respective modules. Among modules
@@ -111,7 +115,7 @@ uses the SDK's time, SQLite and cleanup helpers.
 
 The manifest is `plugin.json` in the version directory of the module,
 `<base-dir>/plugins/<name>/<version>/plugin.json`, as for every plugin. The
-wire types are in `internal/modproto`; the validation is in
+wire types are in `sdk/protocol`; the validation is in
 `internal/core/plugins/manifest.go` and `manifest_v2.go`.
 
 ### Example: the scripts module
@@ -347,7 +351,7 @@ seconds. A life that stayed `running` for at least 30 seconds resets the
 pause; a shorter one, such as a module that answers `/health` and then fails
 its own start, keeps doubling it.
 
-A module built on the module SDK (`internal/modkit`) runs its start-up work
+A module built on the module SDK (`sdk/modkit`) runs its start-up work
 after the handshake. When that work calls the module API and the daemon
 socket cannot be reached yet, it tries again with a growing pause of 50
 milliseconds up to 1 second, for at most 60 seconds, and then fails its start
@@ -1323,7 +1327,7 @@ A recipient missing during initial address resolution still gives
 A letter in an answer of `mail/send`, `mail/letters` and `error.details.letter`
 is the whole letter of the operator mail API (`id`, `seq`, `from`, `to`,
 `subject`, `body`, `kind`, `data`, `needs_reply`, `created_at`, `answered_at`,
-`close_note`, `dead_at`, `dead_reason` and the rest). `modproto.Letter` is the
+`close_note`, `dead_at`, `dead_reason` and the rest). `protocol.Letter` is the
 part a module reads; it ignores the other fields.
 
 **`POST mail/close`.** Closes the open letters (not closed, not dead) that the
@@ -1676,7 +1680,7 @@ provider or shutdown gives `503 unavailable`. Typical refusals are
 `404 image_not_exportable`, `400 bad_archive` and `409 image_import_failed`.
 The SDK accepts JSON replies up to 64 MiB for success and 64 KiB for
 errors. A complete HTTP 4xx or 5xx error envelope becomes a
-`*modproto.ServiceError` with status, code, message and optional details.
+`*protocol.ServiceError` with status, code, message and optional details.
 
 The SDK makes one attempt and follows no redirects. A lost, truncated
 or malformed reply after sending apply leaves the outcome unknown
@@ -1785,7 +1789,7 @@ a committed write.
 The SDK makes one attempt and follows no redirects. It accepts up to
 64 MiB for success and 64 KiB for errors. A complete HTTP 4xx or 5xx
 error envelope preserves the status, code, message and optional details
-in `*modproto.ServiceError`. A lost or invalid reply or cancellation
+in `*protocol.ServiceError`. A lost or invalid reply or cancellation
 after dispatch leaves the outcome unknown (`modkit.ErrStoreCallbackUnknown`).
 Check the image, operation history or onboarding state before taking
 further action. Never replay an unconfirmed request automatically.
@@ -2267,7 +2271,7 @@ core calls a hook only when the manifest declares it.
 | `agent.import` | Agent restore, after the core rows are committed and the files unpacked | `{"agent", "old_name", "agent_dir", "data", "legacy_tables", "incarnation"}` | Ignored | 60 s | The restore fails |
 | `data.snapshot` | Nightly database backup | `{"dir"}` | Ignored | 5 min | A warning; the core backup stays |
 | `maintenance.nightly` | Scheduled or manual cleanup with general retention enabled | `{"retention_days", "cutoff"}` | `deleted` and optional `error` | 5 min per provider | The run records the error and continues |
-| `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `modproto.IterationPrepareRequest` | `modproto.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
+| `iteration.prepare` | Preparation of an iteration, and the prompt preview (`dry_run`) | `protocol.IterationPrepareRequest` | `protocol.IterationPrepareResponse` | 30 s | The preparation of the iteration fails |
 | `mail.tidy` | Before the core counts an agent's open letters to decide whether the letters need an iteration | `{"agent"}` | `{"closed"}` | 10 s | Logged; the check of the letters goes on |
 | `agent.remove.check` | Before the core tears down an agent on `remove` or `purge` | `{"agent", "mode"}` | `{"allow", "message"}` | 10 s per provider | Fail-closed: a down or failing provider refuses the removal with `503 module_unavailable` |
 
@@ -2833,7 +2837,6 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   [removal evidence](#install-enable-disable-and-remove) above.
 - `requires.modules` is checked by name at install only; the core does not
   order the start of dependent modules.
-- `internal/modkit` is not a public SDK.
 
 ## Related reference
 

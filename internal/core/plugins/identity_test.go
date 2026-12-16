@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestIdentityForModuleReadsManifest(t *testing.T) {

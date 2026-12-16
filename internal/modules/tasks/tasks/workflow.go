@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func validStatus(status string) bool {

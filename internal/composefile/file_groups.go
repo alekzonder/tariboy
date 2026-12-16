@@ -3,7 +3,7 @@ package compose
 import (
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type GroupSpec struct {

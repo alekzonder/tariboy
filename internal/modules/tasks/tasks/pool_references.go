@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // PoolReferenceClient reads the complete set and conditionally updates it

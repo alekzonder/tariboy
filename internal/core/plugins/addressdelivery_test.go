@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // addressManifest is the embedded module tickets with the address scheme

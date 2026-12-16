@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // OpenImageArtifact captures one generation of refText. The caller owns the

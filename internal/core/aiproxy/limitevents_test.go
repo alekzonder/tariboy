@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // stepClock is a clock a test moves by hand.

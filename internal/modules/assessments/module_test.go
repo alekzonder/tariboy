@@ -15,11 +15,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var updateManifest = flag.Bool("update-assessments-manifest", false, "refresh the daemon's trusted assessments declaration")

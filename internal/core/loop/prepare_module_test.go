@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // A letter whose data.task_key is the number 12, answered by the tasks

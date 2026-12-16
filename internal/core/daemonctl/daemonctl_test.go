@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // TestMain lets the test binary double as a fake tariboyd: when

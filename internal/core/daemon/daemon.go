@@ -21,8 +21,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/userpath"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type Options struct {

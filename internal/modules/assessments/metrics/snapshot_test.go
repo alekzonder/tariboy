@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type metricsSnapshotFunc func(context.Context, taskproto.MetricsSnapshotRequest) (taskproto.MetricsSnapshotResponse, error)

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // callHook posts a hook as the daemon does and returns the status and envelope.

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // UnknownVersion is the image version of an iteration whose version no

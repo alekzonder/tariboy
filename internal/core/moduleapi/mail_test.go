@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // kindsModule is module() with the mail kinds script.result and script.notice.

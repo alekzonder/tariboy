@@ -13,9 +13,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
-	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestWorkflowShellProfiles(t *testing.T) {
@@ -41,7 +40,7 @@ func TestWorkflowShellProfiles(t *testing.T) {
 	t.Setenv("AAA_KEEP", "first")
 	t.Setenv("SHARED", "base")
 	var exports string
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		t.Setenv(name, "daemon")
 		exports += `[[ -z "${` + name + `+set}" ]] || exit 4` + "\nexport " + name + "=profile\n"
 	}
@@ -79,7 +78,7 @@ func checkProfileExports(t *testing.T, env []string, initial, shared string) {
 	seen := map[string]bool{}
 	for _, entry := range env {
 		name, _, ok := strings.Cut(entry, "=")
-		if !ok || seen[name] || name == "FAKE" || slices.Contains(scriptproto.DaemonAccessEnv, name) {
+		if !ok || seen[name] || name == "FAKE" || slices.Contains(modproto.DaemonAccessEnv, name) {
 			t.Error("malformed, duplicate, spurious or reserved export")
 			return
 		}

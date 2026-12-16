@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"embed"
 
-	"github.com/alekzonder/tariboy/internal/migrate"
+	"github.com/alekzonder/tariboy/sdk/migrate"
 )
 
 //go:embed migrations/*.sql

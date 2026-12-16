@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // workflowActor is the principal the engine acts as: it authors assignments,

@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/apischema"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/apischema"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var wildcard = regexp.MustCompile(`\{([^}]+)\}`)

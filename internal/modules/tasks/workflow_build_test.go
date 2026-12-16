@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func (f *workflowFixture) completed(t *testing.T, id int64) operations.Record {

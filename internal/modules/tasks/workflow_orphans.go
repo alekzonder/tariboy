@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // orphanPoll is how often the worker checks whether a terminated orphan's

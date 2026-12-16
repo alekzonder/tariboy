@@ -2,16 +2,13 @@ package modkit
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,8 +21,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // fakeSender keeps the letters it is given and the matches it is asked for;
@@ -84,7 +82,7 @@ func (fakeAgents) TerminalIterations(string) ([]modproto.IterationView, error) {
 // coreFixture is a real moduleapi.API with a real event log behind a unix
 // socket, and a Client of it.
 type coreFixture struct {
-	client *Client
+	client *modkit.Client
 	store  *store.Store
 	log    *modevents.Log
 	sender *fakeSender
@@ -126,7 +124,7 @@ func newCoreFixture(t *testing.T) *coreFixture {
 	api := moduleapi.New(moduleapi.Config{Tokens: reg, Mail: f.sender, Agents: fakeAgents{}, Events: log,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	f.socket = serveUnix(t, api)
-	f.client = NewClient(f.socket, tok)
+	f.client = modkit.NewClient(f.socket, tok)
 	return f
 }
 
@@ -156,8 +154,8 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 		t.Fatalf("Agent = %v, %v", one, err)
 	}
 	_, err = f.client.Agent(ctx, "ghost")
-	var ce *CoreError
-	if !errors.As(err, &ce) || ce.Status != 404 || IsUnreachable(err) {
+	var ce *modkit.CoreError
+	if !errors.As(err, &ce) || ce.Status != 404 || modkit.IsUnreachable(err) {
 		t.Fatalf("Agent(ghost) = %v, want a 404 CoreError", err)
 	}
 	if _, err := f.client.SendMail(ctx, modproto.MailSendRequest{From: "system:scripts", To: "alice", Subject: "s", Text: "t", Kind: "script.result"}); err != nil {
@@ -170,82 +168,9 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 	if _, err := f.client.Runtime(ctx, "alice", modproto.RuntimeRequest{Argv: []string{"true"}}); !errors.As(err, &ce) || ce.Status != 403 || ce.Code != "forbidden" {
 		t.Fatalf("Runtime = %v, want 403 forbidden", err)
 	}
-	bad := NewClient(f.socket, "wrong")
+	bad := modkit.NewClient(f.socket, "wrong")
 	if _, err := bad.Agents(ctx); !errors.As(err, &ce) || ce.Status != 401 {
 		t.Fatalf("bad token = %v, want 401", err)
-	}
-}
-
-func TestClientProjectionLists(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, reply string }{
-		{"missing ok", `{"result":[]}`},
-		{"failed", `{"ok":false,"result":[]}`},
-		{"wrong ok type", `{"ok":"true","result":[]}`},
-		{"mixed error", `{"ok":true,"result":[],"error":{}}`},
-		{"null error", `{"ok":true,"result":[],"ERROR":null}`},
-		{"duplicate ok", `{"ok":true,"result":[],"ok":true}`},
-		{"conflicting ok", `{"OK":false,"ok":true,"result":[]}`},
-		{"duplicate result", `{"ok":true,"result":[{"name":"a"}],"result":[]}`},
-		{"conflicting result", `{"ok":true,"result":null,"Result":[]}`},
-		{"trailing object", `{"ok":true,"result":[]}{}`},
-		{"trailing junk", `{"ok":true,"result":[]}!`},
-		{"missing result", `{"ok":true}`},
-		{"null result", `{"ok":true,"result":null}`},
-		{"null entry", `{"ok":true,"result":[{"name":"a"},null]}`},
-		{"missing name", `{"ok":true,"result":[{}]}`},
-		{"empty name", `{"ok":true,"result":[{"name":""}]}`},
-		{"duplicate name", `{"ok":true,"result":[{"name":"a"},{"name":"b"},{"name":"a"}]}`},
-		{"wrong type", `{"ok":true,"result":[{"name":"a"},{"name":42}]}`},
-		{"malformed", `{"ok":true,"result":[`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, tc.reply)
-			}))
-			client := NewClient(sock, "t")
-			if got, err := client.Agents(t.Context()); err == nil || got != nil {
-				t.Errorf("Agents = %#v, %v, want nil and an error", got, err)
-			}
-			if got, err := client.Groups(t.Context()); err == nil || got != nil {
-				t.Errorf("Groups = %#v, %v, want nil and an error", got, err)
-			}
-		})
-	}
-}
-
-func TestClientProjectionListAgentIdentity(t *testing.T) {
-	t.Parallel()
-	for _, fields := range []string{
-		`"Name":"worker"`,
-		`"name":"worker","na\u006de":"other"`,
-		`"name":"worker","NAME":"other"`,
-		`"name":"worker","incarnation":"old","incarnation":"new"`,
-		`"name":"worker","Incarnation":"new"`,
-		`"name":"worker","event_after":42,"Event_After":0`,
-	} {
-		t.Run(fields, func(t *testing.T) {
-			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, `{"ok":true,"result":[{`+fields+`}]}`)
-			}))
-			if got, err := NewClient(sock, "t").Agents(t.Context()); err == nil || got != nil {
-				t.Fatalf("ambiguous agent identity accepted: %+v, %v", got, err)
-			}
-		})
-	}
-}
-
-func TestClientProjectionListExtraFields(t *testing.T) {
-	t.Parallel()
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"result":[{"name":"a","future":{"error":true}}],"ok":true}`)
-	}))
-	client := NewClient(sock, "t")
-	if got, err := client.Agents(t.Context()); err != nil || len(got) != 1 || got[0].Name != "a" {
-		t.Errorf("Agents = %#v, %v", got, err)
-	}
-	if got, err := client.Groups(t.Context()); err != nil || len(got) != 1 || got[0].Name != "a" {
-		t.Errorf("Groups = %#v, %v", got, err)
 	}
 }
 
@@ -257,30 +182,6 @@ func TestClientEmptyProjectionLists(t *testing.T) {
 	}
 	if got, err := client.Groups(t.Context()); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("Groups = %#v, %v, want an empty list", got, err)
-	}
-}
-
-func TestClientProjectionListErrors(t *testing.T) {
-	t.Parallel()
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"forbidden","message":"denied"}}`)
-	}))
-	client := NewClient(sock, "t")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, agentsErr := client.Agents(ctx)
-	_, groupsErr := client.Groups(ctx)
-	if !errors.Is(agentsErr, context.Canceled) || !errors.Is(groupsErr, context.Canceled) {
-		t.Fatalf("Agents = %v, Groups = %v, want cancellation", agentsErr, groupsErr)
-	}
-	_, agentsErr = client.Agents(t.Context())
-	_, groupsErr = client.Groups(t.Context())
-	for _, err := range []error{agentsErr, groupsErr} {
-		var ce *CoreError
-		if !errors.As(err, &ce) || ce.Status != http.StatusForbidden || ce.Code != "forbidden" {
-			t.Errorf("got %v, want 403 forbidden", err)
-		}
 	}
 }
 
@@ -312,7 +213,7 @@ func TestClientProjectAgentFieldIncarnation(t *testing.T) {
 		Tokens: tokens, Fields: as, Agents: moduleapi.NewStoreReader(as, nil),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	client := NewClient(serveUnix(t, a), tok)
+	client := modkit.NewClient(serveUnix(t, a), tok)
 	one, err := client.Agent(t.Context(), "alice")
 	if err != nil || one.Incarnation != id || one.EventAfter != boundary {
 		t.Fatalf("Agent = %+v, %v, want incarnation %q after %d", one, err, id, boundary)
@@ -374,7 +275,7 @@ func TestClientProjectAgentFieldIncarnation(t *testing.T) {
 		}
 		stale.Incarnation = one.Incarnation
 		got, err := client.ProjectAgentField(t.Context(), "alice", field, stale)
-		var conflict *CoreError
+		var conflict *modkit.CoreError
 		if !errors.As(err, &conflict) || conflict.Status != http.StatusConflict || conflict.Code != "projection_conflict" ||
 			conflict.Msg != "agent alice Goal configuration changed; reload and retry" || got != (modproto.AgentView{}) {
 			t.Errorf("stale projection %+v = %+v, %v", stale, got, err)
@@ -401,8 +302,8 @@ func TestClientEventsAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = f.client.Events(ctx, 0, nil, 0)
-	var ce *CoreError
-	if !IsCursorExpired(err) || !errors.As(err, &ce) || ce.FirstSeq != 3 || IsUnreachable(err) {
+	var ce *modkit.CoreError
+	if !modkit.IsCursorExpired(err) || !errors.As(err, &ce) || ce.FirstSeq != 3 || modkit.IsUnreachable(err) {
 		t.Fatalf("Events(0) = %v, want cursor_expired with first_seq 3", err)
 	}
 	if _, err := f.client.Events(ctx, 2, []string{"nope"}, 0); !errors.As(err, &ce) || ce.Status != 403 {
@@ -421,155 +322,6 @@ func TestClientEventsLongPollWakes(t *testing.T) {
 	evs, err := f.client.Events(context.Background(), 0, nil, 20*time.Second)
 	if err != nil || len(evs) != 1 || time.Since(start) > 5*time.Second {
 		t.Fatalf("Events = %v, %v after %s", evs, err, time.Since(start))
-	}
-}
-
-func TestIsUnreachable(t *testing.T) {
-	t.Parallel()
-	dir := testutil.ShortDir(t)
-	closed := NewClient(filepath.Join(dir, "none.sock"), "t")
-	if _, err := closed.Agents(context.Background()); !IsUnreachable(err) || IsCursorExpired(err) {
-		t.Fatalf("closed socket = %v, want unreachable", err)
-	}
-	failing := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
-	}))
-	_, err := NewClient(failing, "t").Agents(context.Background())
-	var ce *CoreError
-	if IsUnreachable(err) || !errors.As(err, &ce) || ce.Status != 500 {
-		t.Fatalf("500 = %v, want a CoreError that is not unreachable", err)
-	}
-	if IsUnreachable(nil) || IsUnreachable(errors.New("x")) {
-		t.Fatal("IsUnreachable true for a non-transport error")
-	}
-	// A core client that has no connection yet is unreachable too, also
-	// wrapped.
-	if !IsUnreachable(ErrCoreNotReady) || !IsUnreachable(fmt.Errorf("send: %w", ErrCoreNotReady)) {
-		t.Fatal("IsUnreachable false for ErrCoreNotReady")
-	}
-}
-
-// The Tasks mailroom classifies an error by its CoreUnreachable and
-// CoreMessage methods. Check agreement with IsUnreachable for a core that
-// is not ready, a dial failure, a cancelled call and an answer.
-func TestUnreachableByBehaviour(t *testing.T) {
-	t.Parallel()
-	byMethod := func(err error) bool {
-		var u interface{ CoreUnreachable() bool }
-		return errors.As(err, &u) && u.CoreUnreachable()
-	}
-	dir := testutil.ShortDir(t)
-	_, dialErr := NewClient(filepath.Join(dir, "none.sock"), "t").Agents(context.Background())
-	hanging := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, cancelErr := NewClient(hanging, "t").Agents(ctx)
-	failing := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
-	}))
-	_, answerErr := NewClient(failing, "t").Agents(context.Background())
-	for _, c := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"not ready", ErrCoreNotReady, true},
-		{"wrapped not ready", fmt.Errorf("send: %w", ErrCoreNotReady), true},
-		{"dial", dialErr, true},
-		{"cancelled", cancelErr, false},
-		{"answer", answerErr, false},
-		{"plain", errors.New("x"), false},
-	} {
-		if got := IsUnreachable(c.err); got != c.want {
-			t.Errorf("%s: IsUnreachable(%v) = %v; want %v", c.name, c.err, got, c.want)
-		}
-		if got := byMethod(c.err); got != c.want {
-			t.Errorf("%s: CoreUnreachable(%v) = %v; want %v", c.name, c.err, got, c.want)
-		}
-	}
-	if !errors.Is(fmt.Errorf("x: %w", ErrCoreNotReady), ErrCoreNotReady) {
-		t.Fatal("errors.Is no longer finds ErrCoreNotReady")
-	}
-	var m interface{ CoreMessage() string }
-	if !errors.As(answerErr, &m) || !strings.Contains(m.CoreMessage(), "boom") {
-		t.Fatalf("answer %v has no CoreMessage with the core's message", answerErr)
-	}
-}
-
-// error.details of an answer reaches CoreError.Details; first_seq stays in
-// FirstSeq too.
-func TestCoreErrorCarriesDetails(t *testing.T) {
-	t.Parallel()
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"launch_failed","message":"load agent secrets: x","details":{"agent_dir":"/a","first_seq":4}}}`)
-	}))
-	_, err := NewClient(sock, "t").Runtime(context.Background(), "alice", modproto.RuntimeRequest{Argv: []string{"true"}})
-	var ce *CoreError
-	if !errors.As(err, &ce) || ce.Status != 422 || ce.Code != modproto.CodeLaunchFailed || ce.Msg != "load agent secrets: x" ||
-		ce.Details["agent_dir"] != "/a" || ce.FirstSeq != 4 {
-		t.Fatalf("err = %#v", err)
-	}
-}
-
-// Handover asks for a page with the cursor and the limit as query values and
-// decodes next and more.
-func TestClientHandoverSendsCursorAndLimit(t *testing.T) {
-	t.Parallel()
-	got := make(chan string, 1)
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got <- r.URL.Path + "?" + r.URL.RawQuery
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"ok":true,"result":{"rows":[{"id":"a"}],"done":false,"next":7,"more":true}}`)
-	}))
-	page, err := NewClient(sock, "t").Handover(context.Background(), "script_runs", 3, 500)
-	if err != nil || len(page.Rows) != 1 || page.Next != 7 || !page.More {
-		t.Fatalf("page = %+v, %v", page, err)
-	}
-	if q := <-got; q != "/api/module/v1/handover/script_runs?after=3&limit=500" {
-		t.Fatalf("request = %s", q)
-	}
-}
-
-// A 409 handover_restarted answer is told apart from other errors.
-func TestClientHandoverRestarted(t *testing.T) {
-	t.Parallel()
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"ok":false,"error":{"code":"handover_restarted","message":"table script_runs changed its row order since the first page; read it again from the first page"}}`)
-	}))
-	_, err := NewClient(sock, "t").Handover(context.Background(), "script_runs", 3, 500)
-	if !IsHandoverRestarted(err) || IsCursorExpired(err) || IsUnreachable(err) {
-		t.Fatalf("err = %v, want handover_restarted", err)
-	}
-	other := &CoreError{Status: http.StatusConflict, Code: "inbox_full"}
-	if IsHandoverRestarted(other) || IsHandoverRestarted(nil) {
-		t.Fatal("another 409 or no error counts as handover_restarted")
-	}
-}
-
-// A 404 not_found answer is told apart by status and code together: the
-// same status with another code, the same code with another status, a
-// lookalike message and no error are none of it.
-func TestIsNotFound(t *testing.T) {
-	t.Parallel()
-	notFound := &CoreError{Status: http.StatusNotFound, Code: "not_found", Msg: "agent gone does not exist"}
-	wrapped := fmt.Errorf("get agent for task goals: %w", notFound)
-	if !IsNotFound(notFound) || !IsNotFound(wrapped) {
-		t.Fatalf("IsNotFound(%v) = false; want true for the 404 not_found answer and its wrapping", wrapped)
-	}
-	for _, err := range []error{
-		nil,
-		&CoreError{Status: http.StatusNotFound, Code: "plugin_disabled", Msg: "nope"},
-		&CoreError{Status: http.StatusConflict, Code: "not_found", Msg: "nope"},
-		errors.New("core answered 404 not_found: agent gone does not exist"),
-		ErrCoreNotReady,
-	} {
-		if IsNotFound(err) {
-			t.Fatalf("IsNotFound(%v) = true; want false", err)
-		}
 	}
 }
 
@@ -600,17 +352,17 @@ func TestInboxFullLetter(t *testing.T) {
 		api.WriteErrData(w, http.StatusConflict, modproto.CodeInboxFull, "the inbox of agent:alice is full; the letter is stored dead",
 			map[string]any{"letter": dead})
 	}))
-	_, err := NewClient(sock, "t").SendMail(context.Background(), modproto.MailSendRequest{To: "agent:alice"})
-	got, ok := InboxFullLetter(err)
+	_, err := modkit.NewClient(sock, "t").SendMail(context.Background(), modproto.MailSendRequest{To: "agent:alice"})
+	got, ok := modkit.InboxFullLetter(err)
 	want := modproto.Letter{ID: "m-9", Seq: 9, From: "system:scripts", To: "agent:alice", Kind: "script.result",
 		Data: map[string]any{"run": "r-1"}, NeedsReply: true, CreatedAt: "c", AnsweredAt: "c", DeadAt: "c",
 		DeadReason: mail.DeadQueueLimit}
 	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("InboxFullLetter = %+v, %v; want %+v", got, ok, want)
 	}
-	for _, other := range []error{nil, errors.New("x"), &CoreError{Status: http.StatusConflict, Code: "handover_restarted"},
-		&CoreError{Status: http.StatusConflict, Code: modproto.CodeInboxFull}} {
-		if _, ok := InboxFullLetter(other); ok {
+	for _, other := range []error{nil, errors.New("x"), &modkit.CoreError{Status: http.StatusConflict, Code: "handover_restarted"},
+		&modkit.CoreError{Status: http.StatusConflict, Code: modproto.CodeInboxFull}} {
+		if _, ok := modkit.InboxFullLetter(other); ok {
 			t.Errorf("InboxFullLetter(%v) = true", other)
 		}
 	}
@@ -655,170 +407,5 @@ func TestClientCloseAndLetters(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.sender.lists, wantLists) {
 		t.Fatalf("lists = %+v; want %+v", f.sender.lists, wantLists)
-	}
-}
-
-// TestSetAILimitsReturnsZeroWithAnError: an answer of PUT ai/limits that
-// cannot be read returns 0 changed together with the error, not the part
-// of the answer that was read.
-func TestSetAILimitsReturnsZeroWithAnError(t *testing.T) {
-	t.Parallel()
-	sock := filepath.Join(testutil.ShortDir(t), "core.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"result":{"changed":3,"limits":"many"}}`)
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	changed, err := NewClient(sock, "tok").SetAILimits(context.Background(), nil)
-	if err == nil || changed != 0 {
-		t.Fatalf("SetAILimits = %d, %v; want 0 with an error", changed, err)
-	}
-}
-
-// SetIterationFocus posts the request to iterations/focus and decodes the
-// answer.
-func TestClientSetIterationFocus(t *testing.T) {
-	t.Parallel()
-	got := make(chan string, 1)
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		got <- r.Method + " " + r.URL.Path + " " + string(body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"ok":true,"result":{"leases":1,"set":{"key":false,"labels":true}}}`)
-	}))
-	req := modproto.IterationFocusRequest{Agent: "alice", Iteration: "alice-1", Key: "DEV-2",
-		Labels: modproto.IterationLabels{TaskID: "DEV-2", EpicID: "DEV-1"}}
-	res, err := NewClient(sock, "t").SetIterationFocus(context.Background(), req)
-	if err != nil || res != (modproto.IterationFocusResponse{Leases: 1, Set: modproto.IterationFocusParts{Labels: true}}) {
-		t.Fatalf("SetIterationFocus = %+v, %v", res, err)
-	}
-	want := `POST /api/module/v1/iterations/focus {"agent":"alice","iteration":"alice-1","key":"DEV-2","labels":{"task_id":"DEV-2","epic_id":"DEV-1"}}`
-	if q := <-got; q != want {
-		t.Fatalf("request = %s; want %s", q, want)
-	}
-}
-
-func TestClientHandoverNumbers(t *testing.T) {
-	t.Parallel()
-	sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if q.Get("after") != "0" || q.Get("include_sequence") != "1" {
-			t.Errorf("first page query = %s", r.URL.RawQuery)
-		}
-		_, _ = io.WriteString(w, `{"ok":true,"result":{"rows":[{"id":9007199254740993,"fraction":-1.25,"text":"123","missing":null}],"next":9007199254740993,"sequence":9007199254740993}}`)
-	}))
-	page, err := NewClient(sock, "t").Handover(t.Context(), "scripts", 0, 1)
-	want := []map[string]any{{"id": json.Number("9007199254740993"), "fraction": json.Number("-1.25"), "text": "123", "missing": nil}}
-	if err != nil || !reflect.DeepEqual(page.Rows, want) || page.Next != 9007199254740993 || page.Sequence == nil || *page.Sequence != 9007199254740993 {
-		t.Fatalf("page = %#v, %v", page, err)
-	}
-}
-
-func TestClientHandoverResult(t *testing.T) {
-	t.Parallel()
-	fetch := func(t *testing.T, status int, body string) (modproto.HandoverResponse, error) {
-		t.Helper()
-		sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, body)
-		}))
-		return NewClient(sock, "t").Handover(t.Context(), "scripts", 0, 1)
-	}
-	empty := []map[string]any{}
-	zero := int64(0)
-	for _, tc := range []struct {
-		name, body string
-		want       modproto.HandoverResponse
-	}{
-		{"old core", `{"ok":true,"result":{"rows":[{"id":"a"}],"next":1}}`, modproto.HandoverResponse{Rows: []map[string]any{{"id": "a"}}, Next: 1}},
-		{"zero", `{"ok":true,"result":{"rows":[],"sequence":0}}`, modproto.HandoverResponse{Rows: empty, Sequence: &zero}},
-		{"done", `{"ok":true,"result":{"rows":[],"done":true,"next":0,"more":false}}`, modproto.HandoverResponse{Rows: empty, Done: true}},
-		{"empty", `{"ok":true,"result":{"rows":[]}}`, modproto.HandoverResponse{Rows: empty}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			page, err := fetch(t, http.StatusOK, tc.body)
-			if err != nil || !reflect.DeepEqual(page, tc.want) {
-				t.Fatalf("page = %#v, %v", page, err)
-			}
-		})
-	}
-	for name, body := range map[string]string{
-		"missing result": `{"ok":true}`,
-		"null result":    `{"ok":true,"result":null}`,
-		"missing rows":   `{"ok":true,"result":{"next":42}}`,
-		"null rows":      `{"ok":true,"result":{"rows":null,"done":true}}`,
-		"object rows":    `{"ok":true,"result":{"rows":{"id":"sentinel"}}}`,
-		"bad sequence":   `{"ok":true,"result":{"rows":[{"id":"sentinel"}],"sequence":"sentinel"}}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			page, err := fetch(t, http.StatusOK, body)
-			if err == nil || strings.Contains(err.Error(), "sentinel") || !reflect.DeepEqual(page, modproto.HandoverResponse{}) {
-				t.Fatal("expected a zero page and an error without payload data")
-			}
-		})
-	}
-	t.Run("forbidden", func(t *testing.T) {
-		_, err := fetch(t, http.StatusForbidden, `{"ok":false,"error":{"code":"forbidden","message":"denied"}}`)
-		var ce *CoreError
-		if !errors.As(err, &ce) || ce.Status != http.StatusForbidden || ce.Code != "forbidden" {
-			t.Fatalf("err = %#v", err)
-		}
-	})
-}
-
-func TestRegistrationConfirmation(t *testing.T) {
-	t.Parallel()
-	for _, path := range []string{"mail/addresses", "ai/limits"} {
-		t.Run(path, func(t *testing.T) {
-			result := `{"addresses":0}`
-			bad := []string{`{"addresses":1}`, `{"addresses":null}`, `{"addresses":0,"addresses":0}`}
-			if path == "ai/limits" {
-				result = `{"limits":0,"changed":0}`
-				bad = []string{`{"limits":1,"changed":0}`, `{"limits":0}`, `{"limits":0,"changed":null}`, `{"limits":0,"changed":-1}`, `{"limits":null,"changed":0}`}
-			}
-			replies := make(chan string, 1)
-			sock := serveUnix(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != "PUT" || r.URL.Path != modproto.APIPrefix+path {
-					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-				}
-				reply := <-replies
-				if reply == "201" {
-					w.WriteHeader(201)
-					reply = `{"ok":true,"result":` + result + `}`
-				}
-				_, _ = io.WriteString(w, reply)
-			}))
-			client := NewClient(sock, "token")
-			call := func(reply string) error {
-				replies <- reply
-				if path == "mail/addresses" {
-					return client.SetMailAddresses(t.Context(), nil)
-				}
-				_, err := client.SetAILimits(t.Context(), nil)
-				return err
-			}
-			ok := `{"ok":true,"result":` + result + `}`
-			if err := call(ok); err != nil {
-				t.Fatal(err)
-			}
-			for _, reply := range []string{"201", ok + "{}", `{"result":` + result + `}`, `{"ok":false,"result":` + result + `}`, `{"ok":true,"result":{}}`} {
-				if err := call(reply); err == nil {
-					t.Errorf("accepted %s", reply)
-				}
-			}
-			for _, fields := range bad {
-				if err := call(`{"ok":true,"result":` + fields + `}`); err == nil {
-					t.Errorf("accepted %s", fields)
-				}
-			}
-			if err := call(ok[:len(ok)-1]); !IsUnreachable(err) {
-				t.Errorf("lost reply = %v", err)
-			}
-		})
 	}
 }

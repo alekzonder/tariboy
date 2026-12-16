@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // ActivityFilter selects task events in [Since, Until). Both bounds are

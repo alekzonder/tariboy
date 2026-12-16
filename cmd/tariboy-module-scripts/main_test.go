@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // runMainEnv makes the test binary run main with the arguments after the

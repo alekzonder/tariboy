@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Mailroom is the mail service of the core as Tasks uses it. modkit.Core

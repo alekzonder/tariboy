@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestStoreCatalogProductionDependencies(t *testing.T) {

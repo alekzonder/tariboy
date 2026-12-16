@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // Pause reasons, stored in tasks.workflow_paused_reason, and the decisions

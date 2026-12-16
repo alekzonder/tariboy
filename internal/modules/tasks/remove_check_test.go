@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type fakePools struct {

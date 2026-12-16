@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestDispatchPendingAssignsOnceAMemberBecomesEligible(t *testing.T) {

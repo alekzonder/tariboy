@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // legacyTables are the daemon tables this module takes over, in import order:

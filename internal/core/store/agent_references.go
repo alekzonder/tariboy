@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var (

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // The Goal block of a workflow task and its adapter over the task service.

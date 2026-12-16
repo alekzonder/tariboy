@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestSupervisedTasksOperatorDeadlines(t *testing.T) {

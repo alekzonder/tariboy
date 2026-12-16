@@ -13,10 +13,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func newAgentProjectionClient(t *testing.T) (*Client, *agent.Store, *groups.Store) {
+func newAgentProjectionClient(t *testing.T) (*modkit.Client, *agent.Store, *groups.Store) {
 	t.Helper()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
@@ -29,7 +30,7 @@ func newAgentProjectionClient(t *testing.T) (*Client, *agent.Store, *groups.Stor
 	}
 	a := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(as, gs),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	return NewClient(serveUnix(t, a), tok), as, gs
+	return modkit.NewClient(serveUnix(t, a), tok), as, gs
 }
 
 func TestClientGroupsProjection(t *testing.T) {

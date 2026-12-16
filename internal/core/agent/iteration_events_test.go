@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // eventsOfType returns the logged events of one type.

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // singleProviderHooks are the hooks at most one module declares: the core

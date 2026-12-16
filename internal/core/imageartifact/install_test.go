@@ -14,7 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func installFixture(t *testing.T, version string, plugins ...string) (modproto.ImageArtifact, []byte) {

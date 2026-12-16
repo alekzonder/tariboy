@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // LimitsRefusedRetry is how long after the core refused the set of limits

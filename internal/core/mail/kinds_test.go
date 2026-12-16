@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // kindRules is a rule set of fixed kinds, as a module manifest declares them.

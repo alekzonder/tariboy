@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const buildPath = "/tools/image/build"

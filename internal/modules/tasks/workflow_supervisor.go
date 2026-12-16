@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Defaults of a Supervisor that leaves a field zero.
@@ -436,7 +436,7 @@ func (w *worker) prepare(ctx context.Context, job tasks.RunJob) (Spec, error) {
 
 // mergeEnv joins environment lists so that a later value replaces an earlier
 // one of the same name, keeping the order of first appearance, and drops the
-// variables in scriptproto.DaemonAccessEnv: a run never receives them, whatever its
+// variables in modproto.DaemonAccessEnv: a run never receives them, whatever its
 // baseline holds.
 func mergeEnv(lists ...[]string) []string {
 	values := map[string]string{}
@@ -455,7 +455,7 @@ func mergeEnv(lists ...[]string) []string {
 	}
 	out := make([]string, 0, len(order))
 	for _, name := range order {
-		if !contains(scriptproto.DaemonAccessEnv, name) {
+		if !contains(modproto.DaemonAccessEnv, name) {
 			out = append(out, name+"="+values[name])
 		}
 	}

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // deliver posts one letter to the module's POST /deliver as the plugin host

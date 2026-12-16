@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestAgentViewIncludesGoalProjection(t *testing.T) {

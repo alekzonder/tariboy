@@ -15,14 +15,14 @@ const modulePath = "github.com/alekzonder/tariboy/"
 
 // allowedInternal are the repository packages a module (and modkit) may import.
 var allowedInternal = map[string]bool{
-	"internal/modproto":      true,
-	"internal/modkit":        true,
+	"sdk/protocol":           true,
+	"sdk/modkit":             true,
 	"internal/scriptproto":   true,
 	"internal/storeproto":    true,
 	"internal/taskproto":     true,
 	"internal/telegramproto": true,
-	"internal/apischema":     true,
-	"internal/migrate":       true,
+	"sdk/apischema":          true,
+	"sdk/migrate":            true,
 	"internal/version":       true,
 
 	"internal/workflowproto/workflowfile":    true,
@@ -113,7 +113,7 @@ func importAllowed(path string) bool {
 
 func TestModuleImportsStayInTheAllowList(t *testing.T) {
 	t.Parallel()
-	for _, subtree := range []string{"internal/modkit", "internal/modules", "internal/telegramplugin"} {
+	for _, subtree := range []string{"sdk/modkit", "internal/modules", "internal/telegramplugin"} {
 		for _, b := range checkImports(t, "../..", subtree) {
 			t.Error(b)
 		}
@@ -132,8 +132,8 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 
 		"fmt":                                 true,
 		"net/http":                            true,
-		modulePath + "internal/modproto":      true,
-		modulePath + "internal/modkit":        true,
+		modulePath + "sdk/protocol":           true,
+		modulePath + "sdk/modkit":             true,
 		modulePath + "internal/taskproto":     true,
 		modulePath + "internal/modules/foo":   true,
 		modulePath + "internal/core/store":    false,
@@ -149,7 +149,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		"github.com/invopop/jsonschema":       false,
 		"github.com/spf13/cobra":              false,
 		"golang.org/x/sys/unix":               false,
-		modulePath + "internal/modkitx":       false,
+		modulePath + "sdk/modkitx":            false,
 		modulePath + "internal/modules":       false,
 		modulePath + "tbox":                   false,
 		modulePath + "internal/scriptproto/x": false,
@@ -176,7 +176,7 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		"internal/modules/scripts/commands.go":  "scripts",
 		"internal/modules/scripts/sub/x.go":     "scripts",
 		"internal/modules/x.go":                 "",
-		"internal/modkit/module.go":             "",
+		"sdk/modkit/module.go":                  "",
 	} {
 		if got := moduleDir(file); got != want {
 			t.Errorf("moduleDir(%q) = %q, want %q", file, got, want)
@@ -197,7 +197,7 @@ func TestImportGuardTasksBoundary(t *testing.T) {
 		{"modules/tasks", modulePath + "internal/workflowimage", false},
 		{"modules/tasks", modulePath + "internal/core/store", false},
 		{"modules/tasks/tasks", "github.com/invopop/jsonschema", false},
-		{"modules/tasks", modulePath + "internal/modkit", true},
+		{"modules/tasks", modulePath + "sdk/modkit", true},
 		{"modules/scripts", modulePath + "internal/tasks", false},
 		{"modules/other", modulePath + "internal/tasks", false},
 		{"modules/tasks/sub", modulePath + "internal/tasks", false},
@@ -242,7 +242,7 @@ func TestImportGuardStoresBoundary(t *testing.T) {
 		"internal/imageportable/service.go",
 		"internal/modules/scripts/internal/modules/stores/x.go",
 		"internal/modules/tasks/module.go",
-		"internal/modkit/module.go",
+		"sdk/modkit/module.go",
 	} {
 		own := strings.HasPrefix(file, "internal/modules/stores/")
 		for path, want := range map[string]bool{

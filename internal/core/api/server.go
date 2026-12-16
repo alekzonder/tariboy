@@ -23,8 +23,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/auditexport"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	"github.com/coder/websocket"
 )
 

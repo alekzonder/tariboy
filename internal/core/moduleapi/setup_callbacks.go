@@ -3,7 +3,7 @@ package moduleapi
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // SetupCallbacks exposes first-run host facts and actions to Compose.

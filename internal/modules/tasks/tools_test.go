@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // toolRequest builds a request of the agent route as the gateway forwards it

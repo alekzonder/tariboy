@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const (

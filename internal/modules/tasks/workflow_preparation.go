@@ -6,8 +6,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // A source has no run ID yet. A replacement script request has a new ID

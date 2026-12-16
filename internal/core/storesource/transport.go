@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Match the gateway's service timeout for short calls only.

@@ -1,6 +1,6 @@
 package commands
 
-import "github.com/alekzonder/tariboy/internal/modproto"
+import modproto "github.com/alekzonder/tariboy/sdk/protocol"
 
 type Operation = modproto.Operation
 type OperationStarted = modproto.OperationStarted

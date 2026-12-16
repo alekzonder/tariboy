@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // ModuleInfo is one installed protocol 2 module: its active manifest, read

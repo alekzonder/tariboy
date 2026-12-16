@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // seedReassessed writes n assessments, n/10 tasks DEV-N with ten each: two

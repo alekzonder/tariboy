@@ -75,7 +75,7 @@ func TestLinkedModulesRejectsAllModulePackages(t *testing.T) {
 		repo + "internal/modules/tasksx",
 		repo + "internal/modules/scripts",
 		repo + "internal/modules",
-		repo + "internal/modkit",
+		repo + "sdk/modkit",
 		"example.org/internal/modules/tasks",
 	}
 	want := []string{
@@ -110,8 +110,8 @@ func allowedCoreDependency(pkg string) bool {
 		"libs/imagekit/paths", "libs/imagekit/skill", "libs/imagekit/skillslock", "libs/imagekit/source",
 		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
-	case "internal/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
-		"internal/migrate", "internal/modproto", "internal/portablearchive", "internal/recurrence",
+	case "sdk/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
+		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
 		"internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
 		"internal/version", "internal/workflowproto/workflowfile":
@@ -123,7 +123,7 @@ func allowedCoreDependency(pkg string) bool {
 func TestAllowedCoreDependency(t *testing.T) {
 	t.Parallel()
 	const repo = "github.com/alekzonder/tariboy"
-	for _, path := range []string{"", "/internal/corex", "/internal/version/sub", "/internal/modproto2",
+	for _, path := range []string{"", "/internal/corex", "/internal/version/sub", "/sdk/protocol2",
 		"/internal/workflowproto/workflowarchive", "/cmd/tariboyd/sub", "/tbox/imagekit", "/tbox/internal/archive", "/tbox/internal/cli", "/tbox/internal/harness", "/libs/imagekit/other", "/other"} {
 		if allowedCoreDependency(repo + path) {
 			t.Errorf("unexpectedly allowed %s", repo+path)

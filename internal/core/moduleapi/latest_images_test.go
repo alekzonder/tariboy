@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type latestImageReader struct {

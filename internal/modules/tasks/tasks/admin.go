@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func (c *core) requireCustomer(actor Actor) error {

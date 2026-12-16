@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func TestTeamArchiveExportAndUploadPreview(t *testing.T) {

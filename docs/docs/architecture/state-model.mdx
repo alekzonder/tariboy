@@ -57,7 +57,7 @@ The core uses these `store` helpers.
   defaults use it. SQLite has millisecond precision, so the last six digits of
   a default value are zero.
 
-Tasks, Scripts, Assessments and Stores use `internal/modkit` for the same format.
+Tasks, Scripts, Assessments and Stores use `sdk/modkit` for the same format.
 `FormatTime` writes it, `ParseStoredTime` reads it and `ParseInputTime` accepts RFC 3339
 offsets. `NormalizeTimeValue` preserves an invalid input and returns `false`.
 Tests check nanosecond precision against the core.
@@ -96,7 +96,7 @@ the channel bus and chat tables without moving their rows: mail started empty.
 ## Schema migrations
 
 The daemon database and the Store service database use one migration runner,
-`internal/migrate`. It applies each `*.sql` file once, in name order, in its
+`sdk/migrate`. It applies each `*.sql` file once, in name order, in its
 own transaction, and records the file name in `schema_migrations`. A file
 sets flags with header lines at its very top:
 

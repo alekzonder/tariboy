@@ -25,8 +25,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type ArgType string

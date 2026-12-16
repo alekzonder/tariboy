@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // Reasons CloseOrphanWaits gives for closing a wait.

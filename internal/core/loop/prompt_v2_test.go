@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func imageSHA(body string) string {

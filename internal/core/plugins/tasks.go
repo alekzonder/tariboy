@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // The sibling may only request the privileges and API compiled into the

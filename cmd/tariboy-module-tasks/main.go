@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func main() {

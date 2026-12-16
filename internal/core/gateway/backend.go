@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Backend delivers a request to a running module. The request's URL path is

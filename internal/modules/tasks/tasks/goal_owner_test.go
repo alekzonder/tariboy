@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // The local workflow fixture isolates the epoch check. Socket tests exercise

@@ -3,9 +3,9 @@ package tasksmodule
 import (
 	"encoding/json"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Response types of the workflow image commands.

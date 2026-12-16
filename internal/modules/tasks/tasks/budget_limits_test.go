@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // budgetLimits is svc.BudgetLimits, failing the test on an error.

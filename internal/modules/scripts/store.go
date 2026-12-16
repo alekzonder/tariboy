@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 //go:embed migrations/*.sql

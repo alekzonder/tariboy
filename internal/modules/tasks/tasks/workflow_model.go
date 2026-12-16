@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // StatusVisit is one stay of a task in a workflow status.

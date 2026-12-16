@@ -48,7 +48,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-.PHONY: build build-core install uninstall setup check module-names-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+.PHONY: build build-core install uninstall setup check module-names-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
 
 build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
@@ -157,6 +157,7 @@ fmt:
 	$(GO) fmt ./...
 	cd tbox && $(GO) fmt ./...
 	cd libs/imagekit && $(GO) fmt ./...
+	cd sdk && $(GO) fmt ./...
 
 # Report gofmt drift without rewriting anything. `fmt` above rewrites, which
 # makes it unsafe to run mid-task: it silently reformats files unrelated to the
@@ -238,9 +239,9 @@ gocognit-report:
 	@$(GOTOOL) gocognit -top 30 -avg -ignore '$(GOCOGNIT_IGNORE)' . || true
 
 # Root package patterns skip nested Go modules. Run each tool from its module.
-NESTED_DIR = $(if $(filter imagekit-%,$@),libs/imagekit,tbox)
+NESTED_DIR = $(if $(filter imagekit-%,$@),libs/imagekit,$(firstword $(subst -, ,$@)))
 
-tbox-fmt-check imagekit-fmt-check:
+tbox-fmt-check imagekit-fmt-check sdk-fmt-check:
 	@files=$$(cd $(NESTED_DIR) && $$($(GO) env GOROOT)/bin/gofmt -l .) || exit $$?; \
 	if [ -n "$$files" ]; then \
 		echo "gofmt drift in $(NESTED_DIR), these files are not formatted:"; \
@@ -249,20 +250,20 @@ tbox-fmt-check imagekit-fmt-check:
 	fi; \
 	echo "$(NESTED_DIR) gofmt clean"
 
-tbox-vet imagekit-vet:
+tbox-vet imagekit-vet sdk-vet:
 	cd $(NESTED_DIR) && $(GO) vet ./...
 
-tbox-staticcheck imagekit-staticcheck:
+tbox-staticcheck imagekit-staticcheck sdk-staticcheck:
 	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" staticcheck ./...
 
-tbox-complexity imagekit-complexity:
+tbox-complexity imagekit-complexity sdk-complexity:
 	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" gocyclo -over $(GOCYCLO_OVER) -ignore '$(GOCYCLO_IGNORE)' .
 	cd $(NESTED_DIR) && $(GO) tool -modfile="$(abspath tools.mod)" gocognit -over $(GOCOGNIT_OVER) -ignore '$(GOCOGNIT_IGNORE)' .
 
-tbox-test imagekit-test:
+tbox-test imagekit-test sdk-test:
 	cd $(NESTED_DIR) && $(GO) test ./...
 
-tbox-check imagekit-check:
+tbox-check imagekit-check sdk-check:
 	@$(STEP_RUNNER); \
 	run_step "$(@:-check=)-fmt-check"   '$(SUBMAKE) $(@:-check=)-fmt-check'; \
 	run_step "$(@:-check=)-vet"         '$(SUBMAKE) $(@:-check=)-vet'; \
@@ -798,6 +799,7 @@ backend-check:
 	$(GO) mod download -modfile=tools.mod
 	cd tbox && $(GO) mod download
 	cd libs/imagekit && $(GO) mod download
+	cd sdk && $(GO) mod download
 	@$(STEP_RUNNER); \
 	run_step "fmt-check"    '$(SUBMAKE) fmt-check'; \
 	run_step "vet"          '$(SUBMAKE) vet'; \
@@ -806,6 +808,7 @@ backend-check:
 	run_step "gocognit"     '$(SUBMAKE) gocognit'; \
 	run_step "test"         '$(SUBMAKE) test'; \
 	run_step "module-names-check" '$(SUBMAKE) module-names-check'; \
+	run_step "sdk-check"    '$(SUBMAKE) sdk-check'; \
 	run_step "imagekit-check" '$(SUBMAKE) imagekit-check'; \
 	run_step "tbox-check"   '$(SUBMAKE) tbox-check'; \
 	run_step "desktop-rust-check" '$(SUBMAKE) desktop-rust-check'; \

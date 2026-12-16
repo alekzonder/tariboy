@@ -7,8 +7,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type moduleCallbacks struct {

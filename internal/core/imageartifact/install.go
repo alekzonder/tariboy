@@ -8,7 +8,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // ValidateImageArtifact checks the transported image against this host without publishing it.

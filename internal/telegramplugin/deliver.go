@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {

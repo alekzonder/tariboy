@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // SourceJobs is the part of the task service that runs workflow sources.

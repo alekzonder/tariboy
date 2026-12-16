@@ -1,8 +1,8 @@
 package tasks
 
 import (
-	"github.com/alekzonder/tariboy/internal/apischema"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	"github.com/alekzonder/tariboy/sdk/apischema"
 )
 
 // The JSONSchemaExtend methods below complete the OpenAPI schemas the command

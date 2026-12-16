@@ -41,9 +41,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestManagerPassesPrepareIterationToRunner(t *testing.T) {
@@ -119,7 +118,7 @@ func TestShutdownDoesNotHoldManagerLockWhileDrainingHTTP(t *testing.T) {
 
 func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		t.Setenv(name, "/baseline/"+name)
 	}
 	t.Setenv("SCRIPT_RUNTIME_BASELINE", "base")
@@ -159,7 +158,7 @@ func TestScriptRuntimeIsTheAgentScriptEnvironmentWithoutToolsSocket(t *testing.T
 			t.Fatalf("%s = %q, want %q", name, values[name], want)
 		}
 	}
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		if _, ok := values[name]; ok {
 			t.Fatalf("%s is present in the script runtime environment", name)
 		}
@@ -3357,7 +3356,7 @@ func TestGlobalShellEnvStopsAHangingScript(t *testing.T) {
 
 func TestGlobalShellEnvHidesDaemonAccessFromTheScript(t *testing.T) {
 	base := t.TempDir()
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		t.Setenv(name, "/daemon/"+name)
 	}
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"),

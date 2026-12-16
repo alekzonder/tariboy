@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"reflect"
 	"testing"
+
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestProtocolConstants(t *testing.T) {
@@ -42,8 +44,8 @@ func shellExit(t *testing.T, command string) int {
 
 func TestDaemonAccessEnvNamesEverySocketAndToken(t *testing.T) {
 	want := []string{"TARIBOY_TOOLS_SOCKET", "TARIBOY_DAEMON_SOCKET", "TARIBOY_PLUGIN_SOCKET", "TARIBOY_PLUGIN_TOKEN"}
-	if !reflect.DeepEqual(DaemonAccessEnv, want) {
-		t.Fatalf("DaemonAccessEnv = %v, want %v", DaemonAccessEnv, want)
+	if !reflect.DeepEqual(modproto.DaemonAccessEnv, want) {
+		t.Fatalf("modproto.DaemonAccessEnv = %v, want %v", modproto.DaemonAccessEnv, want)
 	}
 }
 

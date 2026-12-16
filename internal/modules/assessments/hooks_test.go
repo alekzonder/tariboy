@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestAssessmentSnapshot(t *testing.T) {

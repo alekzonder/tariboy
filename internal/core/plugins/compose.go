@@ -3,7 +3,7 @@ package plugins
 import (
 	_ "embed"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 //go:embed compose-manifest.json

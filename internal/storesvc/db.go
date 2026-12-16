@@ -6,7 +6,7 @@ import (
 	"net/url"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/migrate"
+	"github.com/alekzonder/tariboy/sdk/migrate"
 	_ "modernc.org/sqlite"
 )
 
