@@ -121,7 +121,7 @@ printf 'go:%s\n' "$*" >>events
 case "$*" in
   'list -f {{.Dir}} ./...') printf '%s\n' "$PWD/empty-go" ;;
   'env GOROOT') printf '%s\n' "$PWD/fake-goroot" ;;
-  'list ./...') printf '%s\n' example.invalid/pkg ;;
+  'list ./...') printf '%s\n' example.invalid/pkg example.invalid/cmd/tariboyd ;;
 esac
 EOF
 cat >"$fixture/fake-goroot/bin/gofmt" <<'EOF'
@@ -182,9 +182,12 @@ printf 'docs:cached-build\n' >>events
 EOF
 chmod +x "$fixture/scripts/check-output-contract-test.sh" "$fixture/scripts/docs-build-contract-test.sh" "$fixture/scripts/ui-test-memory-gate.sh" "$fixture/scripts/docs-build-cached.sh"
 
+ln -s go "$fixture/bin/tmux"
 : >"$fixture/events"
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" GO=go backend-check
 test "$(sed -n '1p' "$fixture/events")" = 'go:mod download'
+test "$(grep '^go:test .*cmd/tariboyd' "$fixture/events")" = 'go:test -tags=tmux -count=1 ./cmd/tariboyd'
+grep -Fxq 'go:test -tags=tmux example.invalid/pkg' "$fixture/events"
 test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--check'
 test "$(grep -cx core-only-e2e "$fixture/events")" = 1
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"

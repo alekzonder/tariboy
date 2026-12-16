@@ -125,12 +125,15 @@ uninstall:
 # make test adds -tags tmux when tmux is installed, so the shim tests that
 # drive a real tmux run there and stay out of a plain go test. The plugin
 # tests keep /tmp: their socket paths do not fit under a make check TMPDIR.
+# The daemon dependency guard inspects other commands outside Go's test cache.
 test:
 	@test_tmp=$$(cd "$${TMPDIR:-/tmp}" && pwd -P) || exit $$?; \
 	packages=$$($(GO) list ./...) || exit $$?; \
 	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/core\/plugins$$/d'); \
+	packages=$$(printf '%s\n' "$$packages" | sed '/\/cmd\/tariboyd$$/d'); \
 	tags=; if command -v tmux >/dev/null 2>&1; then tags=-tags=tmux; fi; \
 	TMPDIR="$$test_tmp" $(GO) test $$tags $$packages && \
+	TMPDIR="$$test_tmp" $(GO) test $$tags -count=1 ./cmd/tariboyd && \
 	TMPDIR="$$test_tmp" $(GO) test ./internal/cli && \
 	TMPDIR=/tmp $(GO) test ./internal/core/plugins -skip '^($(LONG_SOCKET_TESTS))$$' && \
 	TMPDIR=. $(GO) test ./internal/core/plugins -run '^($(LONG_SOCKET_TESTS))$$'
