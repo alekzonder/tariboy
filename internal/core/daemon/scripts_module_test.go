@@ -110,7 +110,7 @@ func TestModuleRestartKeepsRun(t *testing.T) {
 
 	runID := d.runScript(t, "scripter", `echo before; while [ ! -e "`+release+`" ]; do sleep 0.05; done; echo after; exit 5`)
 	d.waitLog(t, "scripter", runID, "before")
-	if _, err := d.cl.Call("POST", "/api/plugins/scripts/restart", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/scripts/restart", nil); err != nil {
 		t.Fatal(err)
 	}
 	d.waitScriptsServed(t, "scripter")

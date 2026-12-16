@@ -27,9 +27,8 @@ operator runs modules.
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module declares `protocol_version: 2`.
-There is one extension mechanism: modules use the plugin host, the plugin
-install directory, the plugin commands (`tariboy plugin …`) and the plugin
-state. A protocol 1 plugin works as described in
+Both protocols share a host, install directory, management commands
+(`tariboy module …`) and state. Protocol 1 works as described in
 [Plugins](/docs/plugins#external-plugins). Everything that this page says about
 a module applies only to protocol 2.
 
@@ -266,7 +265,7 @@ Route paths may not contain a `..` segment. The other protocol 1 fields
 (`commands`, `operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
 protocol 1 meaning.
 
-`tariboy plugin inspect` shows only the `send` and `receive` flags of the
+`tariboy module inspect` shows only the `send` and `receive` flags of the
 `mail` section; the senders, key prefixes, kinds and address schemes are in
 the manifest.
 
@@ -402,7 +401,7 @@ Readiness:
    restart the module.
 
 The rest of stdout and all of stderr go, with a timestamp on each line, to
-`<base-dir>/plugins/<name>/logs/plugin.log` (`tariboy plugin logs NAME`).
+`<base-dir>/plugins/<name>/logs/plugin.log` (`tariboy module logs NAME`).
 
 Before installing or updating, the host checks the proposed dependency graph,
 including the constraints of installed consumers. A self-reference or a cycle
@@ -465,9 +464,9 @@ is refused when the manifest has:
 - a `GET` or `DELETE` command with a `token` argument.
 
 A refused module is stopped with the state `error` and the detail
-`activation: <reason>` in `tariboy plugin ls` and `tariboy plugin inspect`, and
+`activation: <reason>` in `tariboy module ls` and `tariboy module inspect`, and
 it is not restarted. Install does not run these checks, so
-`tariboy plugin install` can report success while the module then ends in this
+`tariboy module install` can report success while the module then ends in this
 state. A new version replaces the active one only when the new manifest is
 accepted; when it is refused, the module stops serving.
 
@@ -477,7 +476,7 @@ accepted; when it is refused, the module stops serving.
 Before the first start, the operator prepares an empty data directory.
 There is no import, conversion or automatic reset. The module opens
 [`assessments.db`](/architecture/state-model#assessments) under its
-own workdir lock. A daemon restart, `tariboy plugin restart assessments`
+own workdir lock. A daemon restart, `tariboy module restart assessments`
 or disabling and re-enabling the module reopens the same database.
 
 The host declares an installed, enabled provider before agent reattachment.
@@ -2326,12 +2325,12 @@ module registered is `400 unknown_recipient`.
   the core resumes at the first unacknowledged letter, even if the module
   already committed its effects. Handlers must make retries idempotent.
 - **Stopped module.** While the module is not running (crashed, restarting,
-  `plugin disable` or modules off), its letters
+  `module disable` or modules off), its letters
   are accepted and wait; it gets them in order when it runs again.
 - **Removed address.** When a module removes an address, or a `PUT` drops it,
   the letters to it that the module has not received are marked dead with
   reason `address_removed` in the same transaction.
-- **Removed module.** `plugin rm` deletes the module's addresses and its
+- **Removed module.** `module rm` deletes the module's addresses and its
   cursor and marks the letters it has not received dead with reason
   `module_removed`. A later letter to such an address is
   `unknown_recipient`.
@@ -2374,8 +2373,8 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `operations.write` | Opening, logging and finishing [workflow build operations](#workflow-build-operations) for the current token lifetime. Bundled modules only |
 
 The core checks the permission on every module API call and shows a module's
-permissions and capabilities in `tariboy plugin inspect` and
-`tariboy plugin ls`. Permissions are a declared contract, not a sandbox: a
+permissions and capabilities in `tariboy module inspect` and
+`tariboy module ls`. Permissions are a declared contract, not a sandbox: a
 module runs under the daemon's account. See
 [Security and controls](/docs/security-controls#modules).
 
@@ -2601,9 +2600,9 @@ after a crash. The reason says what comes next:
 
 | Reason | Sent by |
 | --- | --- |
-| `handoff` | A daemon stop while the handoff marker exists (`tariboy update`, `tariboy daemon restart`), `tariboy plugin restart`, a version switch, and a restart after failed health checks. The process will start again. |
+| `handoff` | A daemon stop while the handoff marker exists (`tariboy update`, `tariboy daemon restart`), `tariboy module restart`, a version switch, and a restart after failed health checks. The process will start again. |
 | `stop` | A plain daemon stop (`tariboy daemon stop`, a Desktop stop), and a module whose activation was refused. |
-| `disable` | `tariboy plugin disable` and `tariboy plugin rm`. |
+| `disable` | `tariboy module disable` and `tariboy module rm`. |
 
 A module that runs work of its own decides from the reason whether to leave it
 running for the next process or to end it.
@@ -2806,15 +2805,19 @@ Before teardown, [agent removal checks](#agentremovecheck) and
 
 ## Operating modules
 
+Use `tariboy module ls` to list installed modules and `tariboy module inspect NAME`
+to check one module. The operator API uses `/api/modules` for management and
+`GET /api/module-contributions` for the CLI and settings contributions.
+
 ### Install, enable, disable and remove
 
 | Command | Effect |
 | --- | --- |
-| `tariboy plugin install DIR` | Installs and starts an external module from a directory with `module.json` and its executable |
-| `tariboy plugin disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
-| `tariboy plugin enable NAME` | Removes the marker and starts the module |
-| `tariboy plugin restart NAME` | Stops with reason `handoff` and starts again |
-| `tariboy plugin rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
+| `tariboy module install DIR` | Installs and starts an external module from a directory with `module.json` and its executable |
+| `tariboy module disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
+| `tariboy module enable NAME` | Removes the marker and starts the module |
+| `tariboy module restart NAME` | Stops with reason `handoff` and starts again |
+| `tariboy module rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
 
 When two lifecycle commands overlap for the same external module, the host
 rejects the second with `lifecycle change in progress`. Retry it after the
@@ -2830,34 +2833,34 @@ requests before stopping.
 
 Removing a core module writes a tombstone in `plugin_tombstones`, so the next
 daemon start does not install it again, and an operator install of that name
-is `409 name_reserved`. `tariboy plugin enable NAME` installs it again from the
-executable beside the daemon and clears the tombstone. Use `plugin disable` to
-keep a module's data: `plugin rm` deletes it.
+is `409 name_reserved`. `tariboy module enable NAME` installs it again from the
+executable beside the daemon and clears the tombstone. Use `module disable` to
+keep a module's data: `module rm` deletes it.
 
-`plugin disable` keeps the module's AI limits in the core, and the AI proxy
+`module disable` keeps the module's AI limits in the core, and the AI proxy
 goes on refusing the requests under them; nothing updates them while the
-module is off, and nobody reacts to the refusals. `plugin rm` drops them.
+module is off, and nobody reacts to the refusals. `module rm` drops them.
 
 **Removing Stores deletes the catalog, managed clones and import previews.**
-Use `tariboy plugin disable stores` to preserve the workdir and
-`tariboy plugin enable stores` to reopen it. To delete the workdir, disable
-Stores first, then run `tariboy plugin rm stores`. While the supervisor is
+Use `tariboy module disable stores` to preserve the workdir and
+`tariboy module enable stores` to reopen it. To delete the workdir, disable
+Stores first, then run `tariboy module rm stores`. While the supervisor is
 active, removal requires `--force`. Enabling after removal creates an empty
 catalog. External local directories and published images survive either
 action. Core directory builds still work.
 
 **Removing Assessments deletes its private database.** Use
-`tariboy plugin disable assessments` to preserve history. While the
+`tariboy module disable assessments` to preserve history. While the
 supervisor is active, removal requires `--force`. The host still checks
 the installation, waits for accepted calls and process exit, and requires
 a free SDK lock. If removal is interrupted, fix the reported problem and
 repeat the removal. Re-enabling after removal starts with empty history.
 
 **Removing Tasks deletes its private database.** Use
-`tariboy plugin disable tasks` to preserve tasks, Goal choices, queue
+`tariboy module disable tasks` to preserve tasks, Goal choices, queue
 secrets, mail registrations, limits and pool references. Disabling
 interrupts active workflow scripts. To remove an installation deliberately,
-run `tariboy plugin rm tasks`. While the supervisor is active,
+run `tariboy module rm tasks`. While the supervisor is active,
 including during startup and restart attempts, removal requires `--force`.
 The flag still requires a successful drain, process exit and a free SDK lock.
 
@@ -2876,7 +2879,7 @@ The flag still requires a successful drain, process exit and a free SDK lock.
    cleanup failure blocks reinstallation. A retry or daemon start can
    complete this cleanup without touching files.
 
-`tariboy plugin enable tasks` after successful removal installs a fresh
+`tariboy module enable tasks` after successful removal installs a fresh
 module from the bundled pair and clears the marker. It cannot restore
 deleted tasks.
 
@@ -2973,8 +2976,8 @@ error; the flag wins over the variable. With modules off:
 
 - no plugin or module process starts, protocol 1 plugins
   included, and no bundled plugin is installed;
-- installed versions and enabled states do not change. `plugin enable` and
-  `plugin install` record their change but start nothing;
+- installed versions and enabled states do not change. `module enable` and
+  `module install` record their change but start nothing;
 - the gateway and module API are mounted with no active module. Tasks,
   workflow, Scripts, assessment, metrics, Store and image transfer routes
   return 404. Image builds with `--path` and published images remain available.
@@ -3042,7 +3045,7 @@ version with the `scripts` module:
 4. The core's own `tscripts` link in `<runtime-dir>/bin` is removed, and the
    module links its copy.
 
-Until the module has started once, scripts do not run; `tariboy plugin ls`
+Until the module has started once, scripts do not run; `tariboy module ls`
 shows its state. An earlier daemon version started after the handover does
 not see scripts or runs created since.
 
@@ -3057,17 +3060,17 @@ module's database cannot be written:
   core keeps its rows; tables imported before it stay imported.
 - The module's start fails and the process exits. The core starts it again
   after a pause that doubles up to 30 seconds, and each start tries the import
-  again. `tariboy plugin ls` shows `scripts` as `unhealthy` with
+  again. `tariboy module ls` shows `scripts` as `unhealthy` with
   `process exited` between the starts and `running` while a start tries.
 - Agent and operator script routes answer `503 module_unavailable`
   (`scripts are not available` while a start tries).
 - The plugin log `<base-dir>/plugins/scripts/logs/plugin.log`
-  (`tariboy plugin logs scripts`) names the table and the row, for example
+  (`tariboy module logs scripts`) names the table and the row, for example
   `module: import script_runs: row 12: ...`.
 
-Correct the cause the log names, then run `tariboy plugin restart scripts` to
+Correct the cause the log names, then run `tariboy module restart scripts` to
 try again without waiting for the pause. To run the daemon without scripts in
-the meantime, run `tariboy plugin disable scripts`; the rows stay in
+the meantime, run `tariboy module disable scripts`; the rows stay in
 `tariboyd.db` and are imported at the module's next start.
 
 ## Current limitations
@@ -3098,7 +3101,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   or the reserved `customer.renamed`.
 - The delivery cursor is kept per module, not per address. An upgrade that
   drops an address scheme does not remove the module's addresses of that
-  scheme; only `plugin rm` and the module's own address calls do. If address cleanup fails, the addresses may still accept
+  scheme; only `module rm` and the module's own address calls do. If address cleanup fails, the addresses may still accept
   letters until cleanup completes. Tasks requires the
   [removal evidence](#install-enable-disable-and-remove) above.
 

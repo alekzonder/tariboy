@@ -107,7 +107,7 @@ func (h *Host) EnsureBundled(executable string, manifest Manifest) (bool, error)
 }
 
 // ensureBundled is EnsureBundled; enable installs a tombstoned name too and
-// turns a disabled record on (plugin enable).
+// turns a disabled record on (module enable).
 func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Manifest, enable bool) (bool, error) {
 	if !enable {
 		tombstoned, err := h.cfg.Store.HasTombstone(manifest.Name)

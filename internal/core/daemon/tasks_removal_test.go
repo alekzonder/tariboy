@@ -73,11 +73,11 @@ func TestTasksPoolRestore(t *testing.T) {
 	held("agent pool readers in queue TASK, agent pool writers in queue TASK")
 	setWorkerPool(t, d, "readers", false)
 	held("agent pool writers in queue TASK")
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	held(owner)
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
@@ -115,7 +115,7 @@ func TestTasksRemovalRequiresForceWithInvalidPlugin(t *testing.T) {
 	d := startTasksDaemon(t, base, Options{})
 	addInvalidPlugin(t, st)
 	sock := d.p.Socket()
-	code, body := unixCall(t, sock, "DELETE", "/api/plugins/tasks", "")
+	code, body := unixCall(t, sock, "DELETE", "/api/modules/tasks", "")
 	if code != 400 || !strings.Contains(body, `"code":"running"`) || !strings.Contains(body, "use --force") {
 		t.Fatalf("remove running Tasks = %d %s", code, body)
 	}
@@ -137,7 +137,7 @@ func TestTasksRemovalFailedTombstone(t *testing.T) {
 		t.Fatal(err)
 	}
 	sock := d.p.Socket()
-	code, body := unixCall(t, sock, "DELETE", "/api/plugins/tasks?force=true", "")
+	code, body := unixCall(t, sock, "DELETE", "/api/modules/tasks?force=true", "")
 	if code != 400 || !strings.Contains(body, "blocked") {
 		t.Fatalf("expected tombstone rejection, got %d %s", code, body)
 	}
@@ -153,14 +153,14 @@ func TestTasksRemovalFailedTombstone(t *testing.T) {
 	if _, err := st.DB.Exec("DROP TRIGGER reject"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.cl.Call("DELETE", "/api/plugins/tasks?force=true", nil); err != nil {
+	if _, err := d.cl.Call("DELETE", "/api/modules/tasks?force=true", nil); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 404 {
 		t.Fatalf("removed = %d %s", code, body)
 	}
 	checkTaskLink(t, d.p, false)
-	if _, err := d.cl.Call("DELETE", "/api/plugins/tasks", nil); err != nil {
+	if _, err := d.cl.Call("DELETE", "/api/modules/tasks", nil); err != nil {
 		t.Fatal("retry after committed removal", err)
 	}
 }
@@ -200,7 +200,7 @@ func TestTasksRemoval(t *testing.T) {
 				INSERT INTO module_agent_reference_versions VALUES ('other','0123456789abcdef0123456789abcdef')`)
 			call := func(method, suffix string, want bool) {
 				t.Helper()
-				code, body := unixCall(t, d.p.Socket(), method, "/api/plugins/tasks"+suffix, "")
+				code, body := unixCall(t, d.p.Socket(), method, "/api/modules/tasks"+suffix, "")
 				if (code == 200) != want || code == 0 {
 					t.Fatalf("%s tasks%s = %d %s, want success %t", method, suffix, code, body, want)
 				}

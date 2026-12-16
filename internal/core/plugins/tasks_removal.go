@@ -32,7 +32,7 @@ func (h *Host) checkRemovalPending(name string) error {
 		return err
 	}
 	if removed {
-		return fmt.Errorf("%s removal pending; retry plugin rm %s", name, name)
+		return fmt.Errorf("%s removal pending; retry module rm %s", name, name)
 	}
 	return nil
 }

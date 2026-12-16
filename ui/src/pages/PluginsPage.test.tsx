@@ -9,7 +9,7 @@ it("lists plugins and fetches logs on demand", async () => {
     "fetch",
     vi.fn().mockImplementation((path: string) => {
       let body: unknown = { ok: true, result: {} };
-      if (path === "/api/plugins")
+      if (path === "/api/modules")
         body = {
           ok: true,
           result: {
@@ -38,7 +38,7 @@ it("lists plugins and fetches logs on demand", async () => {
 it("restarts a plugin via the Restart button", async () => {
   const fetchMock = vi.fn().mockImplementation((path: string, init?: RequestInit) => {
     let body: unknown = { ok: true, result: {} };
-    if (path === "/api/plugins" && (!init || init.method === undefined || init.method === "GET"))
+    if (path === "/api/modules" && (!init || init.method === undefined || init.method === "GET"))
       body = {
         ok: true,
         result: {
@@ -54,7 +54,7 @@ it("restarts a plugin via the Restart button", async () => {
           count: 1,
         },
       };
-    else if (path === "/api/plugins/messenger/restart")
+    else if (path === "/api/modules/messenger/restart")
       body = { ok: true, result: { restarted: "messenger" } };
     return Promise.resolve({
       ok: true,
@@ -69,7 +69,7 @@ it("restarts a plugin via the Restart button", async () => {
   fireEvent.click(screen.getByText("Restart"));
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/plugins/messenger/restart",
+      "/api/modules/messenger/restart",
       expect.objectContaining({ method: "POST" }),
     ),
   );
@@ -80,7 +80,7 @@ it("does not expose plugin-specific route management", async () => {
     "fetch",
     vi.fn().mockImplementation((url: string) => {
       let result: unknown = {};
-      if (url === "/api/plugins")
+      if (url === "/api/modules")
         result = {
           plugins: [
             {

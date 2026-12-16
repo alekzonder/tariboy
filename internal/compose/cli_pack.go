@@ -390,7 +390,7 @@ func archiveVersionProblems(call Caller, p *packed, file string, daemon bool) []
 // pluginProblems names each external plugin an image needs that the daemon
 // has not installed.
 func pluginProblems(call Caller, p *packed) []error {
-	raw, err := call.Call("GET", "/api/plugins", map[string]string{})
+	raw, err := call.Call("GET", "/api/modules", map[string]string{})
 	if err != nil {
 		return []error{fmt.Errorf("read plugins: %w", err)}
 	}

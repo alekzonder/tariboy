@@ -13,7 +13,7 @@ import (
 )
 
 func LoadPluginCommands(reg *dispatch.Registry, call Caller, stdin io.Reader) error {
-	raw, err := call.Call("GET", "/api/plugin-contributions", map[string]string{})
+	raw, err := call.Call("GET", "/api/module-contributions", map[string]string{})
 	if err != nil {
 		return err
 	}
@@ -21,7 +21,7 @@ func LoadPluginCommands(reg *dispatch.Registry, call Caller, stdin io.Reader) er
 		Plugins []modulemanifest.Contribution `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return fmt.Errorf("decode plugin contributions: %w", err)
+		return fmt.Errorf("decode module contributions: %w", err)
 	}
 	return MergePluginCommands(reg, response.Plugins, call, stdin)
 }
@@ -83,7 +83,7 @@ func MergePluginCommands(reg *dispatch.Registry, contributions []modulemanifest.
 					if err != nil {
 						return nil, err
 					}
-					raw, err := call.Call("POST", "/api/plugins/"+pluginName+"/action", map[string]any{
+					raw, err := call.Call("POST", "/api/modules/"+pluginName+"/action", map[string]any{
 						"name": pluginName, "action": action, "data": string(encoded),
 					})
 					if err != nil {

@@ -223,7 +223,7 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 	mustGroup(r, "secret", "Manage agent secrets")
 	mustGroup(r, "schedule", "Manage agent schedules")
 	mustGroup(r, "budget", "Manage token budgets")
-	mustGroup(r, "plugin", "Install and manage external plugins")
+	mustGroup(r, "module", "Install and manage modules")
 	mustGroup(r, "agent.image", "Select an agent image")
 	mustGroup(r, "group", "Manage agent groups")
 	mustGroup(r, "group.lead", "Manage a group's lead")

@@ -130,6 +130,6 @@ func TestTelegramBundledStatus(t *testing.T) {
 	}
 	d := startTasksAtReady(t, newModuleBase(t), bin, Options{})
 	defer d.stop()
-	waitAnswer(t, d.p.Socket(), "GET", "/api/plugins/telegram/routes", 200, `"token_configured":false`)
-	waitAnswer(t, d.p.Socket(), "GET", "/api/plugin-contributions", 200, `"chat.setup"`)
+	waitAnswer(t, d.p.Socket(), "GET", "/api/modules/telegram/routes", 200, `"token_configured":false`)
+	waitAnswer(t, d.p.Socket(), "GET", "/api/module-contributions", 200, `"chat.setup"`)
 }

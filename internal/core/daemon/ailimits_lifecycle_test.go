@@ -68,7 +68,7 @@ func seedAILimits(t *testing.T, base string) {
 
 // TestAILimitsFollowModuleLifecycle: at start the daemon drops the AI limits
 // of a module that is gone and keeps those of a disabled installed module and
-// of the installed Tasks module; plugin rm then drops the removed module's limits. It
+// of the installed Tasks module; module rm then drops the removed module's limits. It
 // does so with modules off too.
 func TestAILimitsFollowModuleLifecycle(t *testing.T) {
 	for _, modules := range []string{"", "off"} {
@@ -77,8 +77,8 @@ func TestAILimitsFollowModuleLifecycle(t *testing.T) {
 			p := paths.New(base)
 			seedAILimits(t, base)
 			d := startTasksAtReady(t, base, tasksModuleBinaries(t), Options{Modules: modules})
-			if _, err := d.cl.Call("DELETE", "/api/plugins/parked", nil); err != nil {
-				t.Fatalf("plugin rm parked: %v", err)
+			if _, err := d.cl.Call("DELETE", "/api/modules/parked", nil); err != nil {
+				t.Fatalf("module rm parked: %v", err)
 			}
 			d.stop()
 			if owners := aiLimitOwners(t, p.DB()); !reflect.DeepEqual(owners, []string{"tasks"}) {

@@ -274,7 +274,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	trigger("TASK")
 	trigger("TASK")
 	trigger("ALT")
-	post("plugins/tasks/disable", nil)
+	post("modules/tasks/disable", nil)
 	a := d.sendToQueue(t, "TASK", "A")
 	b := d.sendToQueue(t, "ALT", "B")
 	d.stop()
@@ -338,7 +338,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	}
 	ok := func(l mail.Letter) string { return fmt.Sprintf("%d:200", l.Seq) }
 	d = start()
-	post("plugins/tasks/enable", nil)
+	post("modules/tasks/enable", nil)
 	idle()
 	check(first.Seq, fmt.Sprintf("%d:500", a.Seq))
 	trigger("TASK") // Activation after A prevents the new trigger from processing the retry.

@@ -486,7 +486,7 @@ func (f *handoffFixture) interruptRecovery(o Options, mode string) {
 		return
 	}
 	if mode == "disable" || mode == "seed" {
-		if _, err := f.d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+		if _, err := f.d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 			t.Fatal(err)
 		}
 		return

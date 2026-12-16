@@ -12,7 +12,7 @@ import (
 // Response types of the plugin, harness and secret commands. Each command declares its type with registry.WithResult, which
 // derives the OpenAPI result schema from it.
 
-// PluginInstallResult reports the plugin version plugin.install activated.
+// PluginInstallResult reports the version activated by module.install.
 type PluginInstallResult struct {
 	Name      string   `json:"name"`
 	Version   string   `json:"version"`
@@ -20,8 +20,8 @@ type PluginInstallResult struct {
 	Installed bool     `json:"installed"`
 }
 
-// PluginSummary is one installed plugin in the plugin.ls list. Health is the
-// plugin's last health report, a JSON object.
+// PluginSummary is one installed module in the module.ls list. Health is the
+// module's last health report, a JSON object.
 type PluginSummary struct {
 	Name    string          `json:"name"`
 	Version string          `json:"version"`
@@ -31,7 +31,7 @@ type PluginSummary struct {
 	Health  json.RawMessage `json:"health"`
 }
 
-// PluginList is the plugin.ls result.
+// PluginList is the module.ls result.
 type PluginList struct {
 	Plugins []PluginSummary `json:"plugins"`
 	Count   int             `json:"count"`
@@ -42,7 +42,7 @@ type PluginList struct {
 // component name.
 type PluginContribution plugins.Contribution
 
-// PluginContributionList is the plugin.contributions result: the operator
+// PluginContributionList is the module.contributions result: the operator
 // commands and settings of every enabled plugin that declares any.
 type PluginContributionList struct {
 	Plugins []PluginContribution `json:"plugins"`
@@ -68,7 +68,7 @@ type PluginMail struct {
 }
 
 // PluginView is one plugin's stored record, live state and socket
-// (plugin.inspect, plugin.enable, plugin.disable).
+// (module.inspect, module.enable, module.disable).
 type PluginView struct {
 	Name            string     `json:"name"`
 	Version         string     `json:"version"`
@@ -89,12 +89,12 @@ type PluginView struct {
 	Bundled bool `json:"bundled,omitempty"`
 }
 
-// PluginRemoved names the plugin plugin.rm removed.
+// PluginRemoved names the module removed by module.rm.
 type PluginRemoved struct {
 	Removed string `json:"removed"`
 }
 
-// PluginRestarted names the plugin plugin.restart restarted.
+// PluginRestarted names the module restarted by module.restart.
 type PluginRestarted struct {
 	Restarted string `json:"restarted"`
 }
@@ -182,7 +182,7 @@ type SecretRemoved struct {
 	Removed string `json:"removed"`
 }
 
-// PluginRoutes is the plugin.routes result: the body the running plugin
+// PluginRoutes is the module.routes result: the body the running module
 // answers on GET /routes, encoded unchanged. The host guarantees only a JSON
 // object, or null when the plugin sends an empty or unparsable body.
 type PluginRoutes struct {
@@ -201,7 +201,7 @@ func (PluginRoutes) JSONSchema() *jsonschema.Schema {
 	}
 }
 
-// PluginActionResult is the plugin.action result: the result value of the
+// PluginActionResult is the module.action result: the result value of the
 // action response when the plugin sends one, otherwise the response without
 // its subscriptions. The plugin defines the value, which may be any JSON value.
 type PluginActionResult struct {

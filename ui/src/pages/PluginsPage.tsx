@@ -51,7 +51,7 @@ function PluginRow({
           onClick={() =>
             guard(
               "restart",
-              () => api.post(`/api/plugins/${encodeURIComponent(pl.name)}/restart`),
+              () => api.post(`/api/modules/${encodeURIComponent(pl.name)}/restart`),
               { verb: "ok", after: onChanged },
             )
           }
@@ -75,7 +75,7 @@ function PluginRow({
                 onClick={() =>
                   guard(
                     "remove",
-                    () => api.delete(`/api/plugins/${encodeURIComponent(pl.name)}?force=true`),
+                    () => api.delete(`/api/modules/${encodeURIComponent(pl.name)}?force=true`),
                     { verb: "ok", after: onChanged },
                   )
                 }
@@ -99,14 +99,14 @@ export default function PluginsPage() {
   const load = useCallback(
     () =>
       api
-        .get<PluginList>("/api/plugins")
+        .get<PluginList>("/api/modules")
         .then((r) => setPlugins(r.plugins))
         .catch(() => setPlugins([])),
     [api],
   );
   const showLogs = (name: string) =>
     api
-      .get<PluginLogs>(`/api/plugins/${encodeURIComponent(name)}/logs`)
+      .get<PluginLogs>(`/api/modules/${encodeURIComponent(name)}/logs`)
       .then((r) => setLogs({ name, lines: r.lines ?? [] }))
       .catch(() => setLogs({ name, lines: [] }));
   useEffect(() => {
@@ -130,7 +130,7 @@ export default function PluginsPage() {
           <Button
             size="sm"
             onClick={() =>
-              guard("install", () => api.post("/api/plugins", { path }), {
+              guard("install", () => api.post("/api/modules", { path }), {
                 verb: "ok",
                 after: () => {
                   setPath("");

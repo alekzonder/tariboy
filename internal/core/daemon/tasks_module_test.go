@@ -62,14 +62,14 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 
-	_, body := unixCall(t, d.p.Socket(), "GET", "/api/plugins", "")
+	_, body := unixCall(t, d.p.Socket(), "GET", "/api/modules", "")
 	var listed struct {
 		Result struct {
 			Plugins []map[string]any `json:"plugins"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(body), &listed); err != nil {
-		t.Fatalf("plugin.ls = %s: %v", body, err)
+		t.Fatalf("module.ls = %s: %v", body, err)
 	}
 	found := false
 	for _, p := range listed.Result.Plugins {
@@ -78,7 +78,7 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("plugin.ls has no running tasks module: %s", body)
+		t.Fatalf("module.ls has no running tasks module: %s", body)
 	}
 
 	sock := tasksSocket(d.p)
@@ -349,16 +349,16 @@ func TestOperatorCannotReplaceSupervisedTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, body := unixCall(t, d.p.Socket(), "POST", "/api/plugins", string(install)); code != 409 || !strings.Contains(body, "name_reserved") {
+	if code, body := unixCall(t, d.p.Socket(), "POST", "/api/modules", string(install)); code != 409 || !strings.Contains(body, "name_reserved") {
 		t.Fatalf("install over Tasks = %d %s", code, body)
 	}
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/restart", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/restart", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
-	if code, body := unixCall(t, d.p.Socket(), "GET", "/api/plugins/tasks", ""); code != http.StatusOK ||
+	if code, body := unixCall(t, d.p.Socket(), "GET", "/api/modules/tasks", ""); code != http.StatusOK ||
 		!strings.Contains(body, `"name":"tasks"`) || !strings.Contains(body, `"state":"running"`) {
-		t.Fatalf("plugin inspect tasks = %d %s", code, body)
+		t.Fatalf("module inspect tasks = %d %s", code, body)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
 }

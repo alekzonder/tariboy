@@ -113,7 +113,7 @@ func TestPluginCommands(t *testing.T) {
 	c.Plugins = fp
 
 	grants := []string{"services.call:data:report.read", "services.call:data:report.list", " ", " padded "}
-	if _, err := h(t, "plugin.install")(c, registry.Params{"path": "/tmp/echo", "grant": grants}); err != nil {
+	if _, err := h(t, "module.install")(c, registry.Params{"path": "/tmp/echo", "grant": grants}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(fp.grants, grants) {
@@ -122,21 +122,21 @@ func TestPluginCommands(t *testing.T) {
 	if fp.installed != "/tmp/echo" {
 		t.Fatalf("install path = %q", fp.installed)
 	}
-	ls, err := h(t, "plugin.ls")(c, registry.Params{})
+	ls, err := h(t, "module.ls")(c, registry.Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ls.(PluginList).Count != 1 {
 		t.Fatalf("ls = %v", ls)
 	}
-	if _, err := h(t, "plugin.inspect")(c, registry.Params{"name": "echo"}); err != nil {
+	if _, err := h(t, "module.inspect")(c, registry.Params{"name": "echo"}); err != nil {
 		t.Fatal(err)
 	}
-	logs, _ := h(t, "plugin.logs")(c, registry.Params{"name": "echo", "tail": 50})
+	logs, _ := h(t, "module.logs")(c, registry.Params{"name": "echo", "tail": 50})
 	if len(logs.(PluginLogs).Lines) != 2 {
 		t.Fatalf("logs = %v", logs)
 	}
-	if _, err := h(t, "plugin.rm")(c, registry.Params{"name": "echo"}); err != nil {
+	if _, err := h(t, "module.rm")(c, registry.Params{"name": "echo"}); err != nil {
 		t.Fatal(err)
 	}
 	if fp.removed != "echo" {
@@ -166,11 +166,11 @@ func TestPluginTraversalNameRejected(t *testing.T) {
 	c.Plugins = fp
 
 	for _, name := range []string{"../victim", "..", "a/b", "/etc", ""} {
-		_, err := h(t, "plugin.rm")(c, registry.Params{"name": name})
+		_, err := h(t, "module.rm")(c, registry.Params{"name": name})
 		wantUserErr(t, err, "bad_name")
-		_, err = h(t, "plugin.logs")(c, registry.Params{"name": name})
+		_, err = h(t, "module.logs")(c, registry.Params{"name": name})
 		wantUserErr(t, err, "bad_name")
-		_, err = h(t, "plugin.inspect")(c, registry.Params{"name": name})
+		_, err = h(t, "module.inspect")(c, registry.Params{"name": name})
 		wantUserErr(t, err, "bad_name")
 	}
 	if fp.removed != "" {
@@ -198,13 +198,13 @@ func TestPluginRmForce(t *testing.T) {
 	rp := &runningPlugins{}
 	c.Plugins = rp
 
-	_, err := h(t, "plugin.rm")(c, registry.Params{"name": "echo"})
+	_, err := h(t, "module.rm")(c, registry.Params{"name": "echo"})
 	wantUserErr(t, err, "running")
 	if rp.removed != "" {
 		t.Fatalf("running plugin removed without --force: %q", rp.removed)
 	}
 
-	if _, err := h(t, "plugin.rm")(c, registry.Params{"name": "echo", "force": true}); err != nil {
+	if _, err := h(t, "module.rm")(c, registry.Params{"name": "echo", "force": true}); err != nil {
 		t.Fatal(err)
 	}
 	if rp.removed != "echo" {
@@ -221,7 +221,7 @@ func TestPluginRestart(t *testing.T) {
 	fp := &fakePlugins{}
 	c.Plugins = fp
 
-	res, err := h(t, "plugin.restart")(c, registry.Params{"name": "echo"})
+	res, err := h(t, "module.restart")(c, registry.Params{"name": "echo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestPluginRestart(t *testing.T) {
 
 	// A traversing name is refused at the CLI guard, never reaching the host.
 	fp.restarted = ""
-	_, err = h(t, "plugin.restart")(c, registry.Params{"name": "../victim"})
+	_, err = h(t, "module.restart")(c, registry.Params{"name": "../victim"})
 	wantUserErr(t, err, "bad_name")
 	if fp.restarted != "" {
 		t.Fatalf("host Restart reached with a traversing name: %q", fp.restarted)
@@ -242,12 +242,12 @@ func TestPluginRestart(t *testing.T) {
 
 	// ErrNotFound from the host becomes a clean not_found UserError.
 	c.Plugins = &fakePlugins{restartErr: plugins.ErrNotFound}
-	_, err = h(t, "plugin.restart")(c, registry.Params{"name": "ghost"})
+	_, err = h(t, "module.restart")(c, registry.Params{"name": "ghost"})
 	wantUserErr(t, err, "not_found")
 
 	// Any other host error becomes restart_failed.
 	c.Plugins = &fakePlugins{restartErr: errors.New("boom")}
-	_, err = h(t, "plugin.restart")(c, registry.Params{"name": "echo"})
+	_, err = h(t, "module.restart")(c, registry.Params{"name": "echo"})
 	wantUserErr(t, err, "restart_failed")
 }
 
@@ -259,7 +259,7 @@ func TestPluginEnableDisable(t *testing.T) {
 	fp := &fakePlugins{}
 	c.Plugins = fp
 
-	res, err := h(t, "plugin.enable")(c, registry.Params{"name": "scripts"})
+	res, err := h(t, "module.enable")(c, registry.Params{"name": "scripts"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,26 +267,26 @@ func TestPluginEnableDisable(t *testing.T) {
 	if fp.enabled != "scripts" || !view.Enabled || !view.Bundled || len(view.Capabilities) != 1 {
 		t.Fatalf("enable forwarded %q, view %+v", fp.enabled, view)
 	}
-	res, err = h(t, "plugin.disable")(c, registry.Params{"name": "scripts"})
+	res, err = h(t, "module.disable")(c, registry.Params{"name": "scripts"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fp.disabled != "scripts" || res.(PluginView).Enabled {
 		t.Fatalf("disable forwarded %q, view %+v", fp.disabled, res)
 	}
-	for _, path := range []string{"plugin.enable", "plugin.disable"} {
+	for _, path := range []string{"module.enable", "module.disable"} {
 		_, err = h(t, path)(c, registry.Params{"name": "../victim"})
 		wantUserErr(t, err, "bad_name")
 	}
 	c.Plugins = &fakePlugins{toggleErr: plugins.ErrNotFound}
-	for _, path := range []string{"plugin.enable", "plugin.disable"} {
+	for _, path := range []string{"module.enable", "module.disable"} {
 		_, err = h(t, path)(c, registry.Params{"name": "ghost"})
 		wantUserErr(t, err, "not_found")
 	}
 	c.Plugins = &fakePlugins{toggleErr: errors.New("boom")}
-	_, err = h(t, "plugin.enable")(c, registry.Params{"name": "echo"})
+	_, err = h(t, "module.enable")(c, registry.Params{"name": "echo"})
 	wantUserErr(t, err, "enable_failed")
-	_, err = h(t, "plugin.disable")(c, registry.Params{"name": "echo"})
+	_, err = h(t, "module.disable")(c, registry.Params{"name": "echo"})
 	wantUserErr(t, err, "disable_failed")
 }
 
@@ -296,13 +296,13 @@ func TestPluginInstallKeepsCheckErrors(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
 	c.Plugins = &fakePlugins{installErr: api.UserError{Code: "permission_denied", Status: 403, Msg: "no"}}
-	_, err := h(t, "plugin.install")(c, registry.Params{"path": "/tmp/x"})
+	_, err := h(t, "module.install")(c, registry.Params{"path": "/tmp/x"})
 	var ue api.UserError
 	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != 403 {
 		t.Fatalf("err = %#v, want permission_denied 403", err)
 	}
 	c.Plugins = &fakePlugins{installErr: errors.New("boom")}
-	_, err = h(t, "plugin.install")(c, registry.Params{"path": "/tmp/x"})
+	_, err = h(t, "module.install")(c, registry.Params{"path": "/tmp/x"})
 	wantUserErr(t, err, "install_failed")
 }
 
@@ -313,7 +313,7 @@ func TestPluginInstallRejectsExternalAgentsRuntime(t *testing.T) {
 	f := newPluginsMiscFixture(t)
 	src := filepath.Join(t.TempDir(), "ext")
 	writePluginPackage(t, src, `{"name":"ext","version":"1.0.0","protocol_version":2,"exec":"run.sh","permissions":["agents.runtime"]}`)
-	_, err := h(t, "plugin.install")(f.c, registry.Params{"path": src})
+	_, err := h(t, "module.install")(f.c, registry.Params{"path": src})
 	var ue api.UserError
 	if !errors.As(err, &ue) || ue.Code != "permission_denied" || ue.Status != http.StatusForbidden {
 		t.Fatalf("err = %#v, want permission_denied 403", err)
@@ -338,7 +338,7 @@ func TestPluginActionForwards(t *testing.T) {
 			}, nil
 		},
 	}
-	res, err := h(t, "plugin.action")(c, registry.Params{
+	res, err := h(t, "module.action")(c, registry.Params{
 		"name": "messenger-provider", "action": "bind",
 		"data": `{"channel":"chat:orders","external_id":"c-1"}`,
 	})
@@ -359,7 +359,7 @@ func TestPluginActionRejectsMalformedDataBeforeCallingPlugin(t *testing.T) {
 	fp := &fakePlugins{}
 	c.Plugins = fp
 	for _, data := range []string{`{`, `[]`, `{"action":"override"}`} {
-		_, err := h(t, "plugin.action")(c, registry.Params{
+		_, err := h(t, "module.action")(c, registry.Params{
 			"name": "messenger-provider", "action": "bind", "data": data,
 		})
 		wantUserErr(t, err, "bad_data")
@@ -379,7 +379,7 @@ func TestPluginActionRejectsManifestInvalidDataBeforeCallingPlugin(t *testing.T)
 		return nil
 	}}
 	c.Plugins = fp
-	_, err := h(t, "plugin.action")(c, registry.Params{
+	_, err := h(t, "module.action")(c, registry.Params{
 		"name": "telegram", "action": "configure", "data": `{"admin":true}`,
 	})
 	wantUserErr(t, err, "bad_action_data")
@@ -396,13 +396,13 @@ func TestPluginActionMapsErrors(t *testing.T) {
 	c.Plugins = &fakePlugins{actionFn: func(string, map[string]any) (map[string]any, error) {
 		return nil, plugins.ErrNotRunning
 	}}
-	_, err := h(t, "plugin.action")(c, registry.Params{"name": "messenger", "action": "bind"})
+	_, err := h(t, "module.action")(c, registry.Params{"name": "messenger", "action": "bind"})
 	wantUserErr(t, err, "not_running")
 
 	c.Plugins = &fakePlugins{actionFn: func(string, map[string]any) (map[string]any, error) {
 		return nil, &plugins.ActionError{Status: 409, Code: "no_token"}
 	}}
-	_, err = h(t, "plugin.action")(c, registry.Params{"name": "messenger", "action": "create"})
+	_, err = h(t, "module.action")(c, registry.Params{"name": "messenger", "action": "create"})
 	wantUserErr(t, err, "no_token")
 }
 
@@ -413,7 +413,7 @@ func TestPluginRoutesForwards(t *testing.T) {
 	c.Plugins = &fakePlugins{routesFn: func(name string) (map[string]any, error) {
 		return map[string]any{"routes": map[string]any{"c1": "chat:orders"}, "has_token": false}, nil
 	}}
-	res, err := h(t, "plugin.routes")(c, registry.Params{"name": "messenger"})
+	res, err := h(t, "module.routes")(c, registry.Params{"name": "messenger"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestPluginContributionsForwardsSafeManifestData(t *testing.T) {
 		Commands: []plugins.OperatorCommand{{Path: "status", Summary: "Show status", Action: "status"}},
 		Settings: &plugins.SettingsContribution{Title: "Telegram"},
 	}}}
-	res, err := h(t, "plugin.contributions")(c, registry.Params{})
+	res, err := h(t, "module.contributions")(c, registry.Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
