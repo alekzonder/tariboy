@@ -17,14 +17,23 @@ import (
 
 func TestCalendar(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s, err := Open(t.TempDir(), func() time.Time { return now })
+	dir := t.TempDir()
+	clock := func() time.Time { return now }
+	s, err := Open(dir, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { s.Close() }()
+	const prefix = "sch-alice-20260101000000-"
+	// The core retains the original row and allocates the next numeric ID for a deadline.
+	const migrated = prefix + "000000001"
+	const deadline = prefix + "000000002"
+	if _, err := s.db.Exec(`INSERT INTO schedules (`+columns+`) VALUES ('alice','one',?,'oneshot','2026-01-01T00:00:00Z','agent:bob','{}',?,0,?)`, migrated, modkit.FormatTime(now), modkit.FormatTime(now)); err != nil {
+		t.Fatal(err)
+	}
 	sch := Schedule{Agent: "alice", Incarnation: "one", Recipient: RecipientForChannel("alice", "agent:bob:inbox"), Kind: "cron", Spec: "*/5 * * * *"}
 	first, err := s.Add(sch)
-	if err != nil || first.Recipient != "agent:bob" || first.NextFireAt != modkit.FormatTime(now.Add(5*time.Minute)) || first.ID != "sch-alice-20260101000000-000000001" {
+	if err != nil || first.Recipient != "agent:bob" || first.NextFireAt != modkit.FormatTime(now.Add(5*time.Minute)) || first.ID == deadline || first.ID != prefix+"m000000001" {
 		t.Fatalf("first: %+v %v", first, err)
 	}
 	if err := s.Cancel("alice", "two", first.ID); !errors.Is(err, ErrNotFound) {
@@ -33,9 +42,21 @@ func TestCalendar(t *testing.T) {
 	if err := s.Cancel("alice", "one", first.ID); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = reopened
+	rows, err := s.List("alice", "one")
+	if err != nil || len(rows) != 1 || rows[0].ID != migrated {
+		t.Fatalf("migrated row: %+v %v", rows, err)
+	}
 	sch.Kind, sch.Spec = "oneshot", "2026-01-01T04:00:00+04:00"
 	second, err := s.Add(sch)
-	if err != nil || second.ID == first.ID {
+	if err != nil || second.ID == first.ID || second.ID != prefix+"m000000002" {
 		t.Fatalf("second: %+v %v", second, err)
 	}
 	due, err := s.DueBefore(now)
