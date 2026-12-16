@@ -41,7 +41,7 @@ suffix=${staging#.stage-}
 switched=
 release_created=false
 committed=false
-managed_links="tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox"
+managed_links="tariboyd:tariboyd tariboy:tariboy tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-shim:tariboy-shim tbox:tbox"
 
 # Compute the manifest from the required names. Checking only the digests
 # listed in SHA256SUMS would accept a release that omitted an entire entry.

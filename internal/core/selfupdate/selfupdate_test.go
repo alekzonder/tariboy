@@ -141,31 +141,22 @@ func TestRunInstallsRelease(t *testing.T) {
 		t.Fatalf("Run: %v\n%s", err, out.String())
 	}
 
-	for name, payload := range map[string]string{
-		"tariboyd":        "tariboyd",
-		"tariboy-tasks":   "tariboy-tasks",
-		"ttasks":          "tariboy-tasks",
-		"tariboy-scripts": "tariboy-scripts",
-		"tscripts":        "tariboy-scripts",
-		"tbox":            "tbox",
-	} {
-		link, err := os.Readlink(filepath.Join(home, ".local", "bin", name))
-		if err != nil {
-			t.Fatalf("read %s link: %v", name, err)
-		}
-		want := filepath.Join(home, ".local", "lib", "tariboy", testVersion, payload)
-		if link != want {
-			t.Fatalf("%s -> %q, want %q", name, link, want)
+	bin := filepath.Join(home, ".local", "bin")
+	release := filepath.Join(home, ".local", "lib", "tariboy", testVersion)
+	for _, name := range payloadBinaries {
+		path := filepath.Join(release, name)
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			t.Fatalf("release executable %s: %v", path, err)
 		}
 	}
-	// The daemon discovers modules beside itself without managed links.
-	for _, name := range []string{"tariboy-module-scripts", "tariboy-module-tasks", "tariboy-module-assessments", "tariboy-module-stores", "tariboy-module-compose", "tariboy-module-scheduler", "tariboy-module-groups"} {
-		module := filepath.Join(home, ".local", "lib", "tariboy", testVersion, name)
-		if info, err := os.Lstat(module); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-			t.Fatalf("module executable %s: %v", module, err)
-		}
-		if _, err := os.Lstat(filepath.Join(home, ".local", "bin", name)); !os.IsNotExist(err) {
-			t.Fatalf("%s must have no managed link, Lstat error: %v", name, err)
+	links, err := os.ReadDir(bin)
+	if err != nil || len(links) != len(managedLinks) {
+		t.Fatalf("installed links: %v, error: %v", links, err)
+	}
+	for name, payload := range managedLinks {
+		link, err := os.Readlink(filepath.Join(bin, name))
+		if want := filepath.Join(release, payload); err != nil || link != want {
+			t.Fatalf("%s -> %q, want %q: %v", name, link, want, err)
 		}
 	}
 	installed, err := os.ReadFile(filepath.Join(home, ".local", "lib", "tariboy", testVersion, "VERSION"))
@@ -331,6 +322,11 @@ func testOptions(t *testing.T, home, baseURL, version, goos, goarch string) Opti
 	}
 }
 
+var managedLinks = map[string]string{
+	"tariboyd": "tariboyd", "tariboy": "tariboy", "tariboy-shim": "tariboy-shim",
+	"tariboy-mail": "tariboy-mail", "tmail": "tariboy-mail", "tbox": "tbox",
+}
+
 // managedHome builds the installer-managed layout Run requires: a published
 // release directory plus the managed symlinks in ~/.local/bin.
 func managedHome(t *testing.T, version string) string {
@@ -351,21 +347,11 @@ func managedHome(t *testing.T, version string) string {
 		if err := os.WriteFile(filepath.Join(release, name), []byte("#!/bin/sh\necho "+version+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if strings.HasPrefix(name, "tariboy-module-") {
-			continue // a module has no managed link
-		}
-		if err := os.Symlink(filepath.Join(release, name), filepath.Join(bin, name)); err != nil {
+	}
+	for name, payload := range managedLinks {
+		if err := os.Symlink(filepath.Join(release, payload), filepath.Join(bin, name)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.Symlink(filepath.Join(release, "tariboy-tasks"), filepath.Join(bin, "ttasks")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(release, "tariboy-mail"), filepath.Join(bin, "tmail")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(release, "tariboy-scripts"), filepath.Join(bin, "tscripts")); err != nil {
-		t.Fatal(err)
 	}
 	writeSums(t, release)
 	return home

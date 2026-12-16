@@ -48,7 +48,7 @@ Install only the toolchains needed for the area you are changing:
   `make full-smoke`; the latter adds the interactive terminal cases.
 - **Documentation:** Node.js and npm.
 - **Daemon host:** `tmux`, `bash`, `python3`, `git`, the
-  `tariboy` and `ttasks` links in `~/.local/bin`, and at least one harness.
+  `tariboy` and `tmail` links in `~/.local/bin`, and at least one harness.
   `GET /api/daemon/status` reports `state: error` with the missing tools; see
   [Daemon host tools](/docs/remote-hosts#daemon-host-tools).
 
@@ -437,9 +437,12 @@ except `tariboy-store`, including `tbox`, `tariboy-module-scripts`,
 `VERSION`, `SHA256SUMS` and `remote-install.sh` at its root. Both
 targets build `tbox` from inside `tbox/` and the other binaries from the root
 module. The release packager copies the archives into the release.
-`make install` copies all sixteen programs directly to `$HOME/.local/bin`
-and creates the three aliases below. It stops on the first copy error
-and leaves files already copied in place. Unit tests need no installation.
+`make install` copies all sixteen programs to `$PREFIX/libexec/tariboy`
+and creates seven links in `$PREFIX/bin`. The default prefix is `$HOME/.local`.
+It refuses unrelated files or links at those seven paths and leaves existing
+module commands alone. A copy failure stops installation and leaves files
+already copied in place. `make uninstall` removes the private payload and
+links that still point to it. Unit tests need no installation.
 
 The Tasks mode E2E inside `backend-check` builds fourteen programs in temporary
 directories, including all eight modules and the Tasks and Scripts clients.
@@ -456,10 +459,10 @@ the `scripts` module's own program.
 `make server-install` builds all sixteen programs, including `tariboy-store`,
 stages and verifies their checksums, publishes a versioned release under
 `$HOME/.local/lib/tariboy/<version>`, and transactionally switches the matching
-twelve `$HOME/.local/bin` links. `ttasks`, `tmail` and `tscripts` are additional
-aliases for `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`; `tbox` has
-no alias. The daemon finds all eight modules beside `tariboyd`.
-Only `tariboy-plugin-telegram` has a managed link among them. The installer does not start or restart the daemon.
+seven `$HOME/.local/bin` links. Both source installers expose `tariboyd`,
+`tariboy`, `tariboy-shim`, `tariboy-mail`, its alias `tmail`, `tariboy-store`
+and `tbox`. The daemon finds all eight modules beside `tariboyd`.
+The installer does not start or restart the daemon.
 `scripts/server-install-contract-test.sh` runs `make install` and
 `make server-install` with a fake `go` in a temporary `HOME` and checks every
 link, `tbox` included.
@@ -1851,8 +1854,8 @@ is missing or evicted, the release still succeeds and compiles every
 dependency.
 
 The tray action **Install/Update CLI** checks the fifteen Desktop programs
-and atomically switches eleven links under `~/.local/bin`. These include
-`ttasks`, `tscripts` and `tmail`. The seven `tariboy-module-*` executables have no links.
+and atomically switches six links under `~/.local/bin`, the same commands
+as the source installers except `tariboy-store`.
 It then restarts the bundled daemon even when the
 links already target the same app path. Its filesystem and lifecycle work must
 stay off the UI thread. Changes to

@@ -6,7 +6,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 home="$tmp/home"
 tools="$tmp/tools"
-prefix="$tmp/prefix"
+prefix="$tmp/test prefix"
 mkdir -p "$home/.local/lib/tariboy/old" "$home/.local/bin" "$tools"
 
 cat >"$tools/go" <<'SH'
@@ -56,15 +56,10 @@ binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram ta
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
-  tariboy-tasks:tariboy-tasks
-  ttasks:tariboy-tasks
   tariboy-mail:tariboy-mail
   tmail:tariboy-mail
-  tariboy-scripts:tariboy-scripts
-  tscripts:tariboy-scripts
   tbox:tbox
   tariboy-shim:tariboy-shim
-  tariboy-plugin-telegram:tariboy-plugin-telegram
   tariboy-store:tariboy-store
 )
 
@@ -101,11 +96,11 @@ assert_old_links() {
   done
 }
 
-assert_old_links_except_ttasks() {
+assert_old_links_except_tmail() {
   for pair in "${links[@]}"; do
     name=${pair%%:*}
     source=${pair#*:}
-    test "$name" = ttasks || test "$(readlink "$home/.local/bin/$name")" = "$home/.local/lib/tariboy/old/$source"
+    test "$name" = tmail || test "$(readlink "$home/.local/bin/$name")" = "$home/.local/lib/tariboy/old/$source"
   done
 }
 
@@ -172,6 +167,15 @@ for mode in stage reuse activate; do
   done
 done
 
+# A pre-existing private directory belongs to another installation.
+payload="$prefix/libexec/tariboy"
+mkdir -p "$payload"
+printf 'foreign\n' >"$payload/tariboyd"
+if install_ordinary; then exit 1; fi
+HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
+test "$(cat "$payload/tariboyd")" = foreign
+mv "$payload" "$tmp/foreign-payload"
+
 # An earlier copy failure must reach make even if subsequent copies would work.
 cat >"$tools/install" <<'SH'
 #!/bin/sh
@@ -193,27 +197,37 @@ done
 rm "$tools/install"
 test ! -L "$prefix/bin/ttasks"
 
-mkdir -p "$prefix/bin" "$tmp/foreign-ttasks"
-ln -s "$tmp/foreign-ttasks" "$prefix/bin/ttasks"
+mkdir -p "$prefix/bin"
+printf 'foreign\n' >"$prefix/bin/tmail"
+if install_ordinary; then exit 1; fi
+test "$(cat "$prefix/bin/tmail")" = foreign
+test ! -e "$prefix/bin/tariboyd"
+rm "$prefix/bin/tmail"
 install_ordinary
-test "$(readlink "$prefix/bin/ttasks")" = tariboy-tasks
-# tbox is a regular payload with no alias: installed as a file, never a link.
-test -f "$prefix/bin/tbox" && test ! -L "$prefix/bin/tbox"
-test "$("$prefix/bin/tbox" --version)" = "$version"
-test ! -e "$tmp/foreign-ttasks/tariboy-tasks"
-# Plain installs put all executable files beside each other.
-for name in "${binaries[@]}"; do
-  test -f "$prefix/bin/$name"
-  test -x "$prefix/bin/$name"
-  test ! -L "$prefix/bin/$name"
+test "$(ls -A "$prefix/bin" | wc -l)" -eq "${#links[@]}"
+for pair in "${links[@]}"; do
+  test "$(readlink "$prefix/bin/${pair%%:*}")" = "$payload/${pair#*:}"
 done
-echo "before uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
+for name in "${binaries[@]}"; do
+  test -x "$payload/$name"
+  test ! -L "$payload/$name"
+done
+ln -s "$tmp/foreign-ttasks" "$prefix/bin/ttasks"
+printf 'foreign\n' >"$prefix/bin/tariboy-scripts"
+install_ordinary
+rm "$prefix/bin/tbox"
+ln -s "$tmp/other" "$prefix/bin/tbox"
+if install_ordinary; then exit 1; fi
 HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
-echo "after uninstall: $(ls "$prefix/bin" | tr '\n' ' ')"
-test -z "$(ls -A "$prefix/bin")"
+test "$(readlink "$prefix/bin/ttasks")" = "$tmp/foreign-ttasks"
+test "$(readlink "$prefix/bin/tbox")" = "$tmp/other"
+test "$(cat "$prefix/bin/tariboy-scripts")" = foreign
+test "$(ls -A "$prefix/bin" | wc -l)" -eq 3
+for name in "${binaries[@]}"; do test ! -e "$payload/$name"; done
 
 seed_old
 install_server
+test "$(ls -A "$home/.local/bin" | wc -l)" -eq "${#links[@]}"
 
 for pair in "${links[@]}"; do
   name=${pair%%:*}
@@ -274,13 +288,11 @@ for name in tariboy-tasks ttasks tariboy-mail tmail tariboy-scripts tscripts tbo
     exit 1
   fi
 done
-for name in tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-shim tariboy-store; do
   test "$(readlink "$home/.local/bin/$name")" = "$old_release/$name"
 done
 HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
-test "$("$home/.local/bin/ttasks" --version)" = "$version"
 test "$("$home/.local/bin/tmail" --version)" = "$version"
-test "$("$home/.local/bin/tscripts" --version)" = "$version"
 test "$("$home/.local/bin/tbox" --version)" = "$version"
 
 # An incomplete checksum list must not allow absent mandatory payloads.
@@ -295,29 +307,36 @@ for pair in "${links[@]}"; do
 done
 
 seed_old
-rm "$home/.local/bin/ttasks"
 printf 'foreign\n' >"$home/.local/bin/ttasks"
-if install_server; then
-  echo "foreign ttasks regular file was accepted" >&2
-  exit 1
-fi
-assert_old_links_except_ttasks
+ln -s "$tmp/other" "$home/.local/bin/tscripts"
+install_server
 test "$(cat "$home/.local/bin/ttasks")" = foreign
+test "$(readlink "$home/.local/bin/tscripts")" = "$tmp/other"
 
 seed_old
-rm "$home/.local/bin/ttasks"
-printf 'foreign\n' >"$home/.local/lib/tariboy/old/ttasks"
-ln -s "$home/.local/lib/tariboy/old/ttasks" "$home/.local/bin/ttasks"
+rm "$home/.local/bin/tmail"
+printf 'foreign\n' >"$home/.local/bin/tmail"
 if install_server; then
-  echo "foreign ttasks symlink was accepted" >&2
+  echo "foreign tmail regular file was accepted" >&2
   exit 1
 fi
-assert_old_links_except_ttasks
-test "$(readlink "$home/.local/bin/ttasks")" = "$home/.local/lib/tariboy/old/ttasks"
+assert_old_links_except_tmail
+test "$(cat "$home/.local/bin/tmail")" = foreign
 
 seed_old
-if TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/ttasks" install_server; then
-  echo "forced ttasks switch failure was accepted" >&2
+rm "$home/.local/bin/tmail"
+printf 'foreign\n' >"$home/.local/lib/tariboy/old/tmail"
+ln -s "$home/.local/lib/tariboy/old/tmail" "$home/.local/bin/tmail"
+if install_server; then
+  echo "foreign tmail symlink was accepted" >&2
+  exit 1
+fi
+assert_old_links_except_tmail
+test "$(readlink "$home/.local/bin/tmail")" = "$home/.local/lib/tariboy/old/tmail"
+
+seed_old
+if TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/tmail" install_server; then
+  echo "forced tmail switch failure was accepted" >&2
   exit 1
 fi
 assert_old_links

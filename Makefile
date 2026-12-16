@@ -3,10 +3,8 @@ BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-store tariboy-plugin-telegram tbox
-MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-store:tariboy-store tariboy-plugin-telegram:tariboy-plugin-telegram tbox:tbox
-# Payload files `install` copies that have no managed link (the module
-# executables the daemon discovers beside itself). `uninstall` removes them too.
-UNLINKED_BINARIES := $(filter-out $(foreach link,$(MANAGED_LINKS),$(word 2,$(subst :, ,$(link)))),$(BINARIES))
+MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-shim:tariboy-shim tariboy-store:tariboy-store tbox:tbox
+PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 SA := $(BINDIR)/tariboy
 LONG_SOCKET_TESTS := TestHostInstallDrainTimeoutRestartsRolledBackActiveVersion|TestStartupRefreshReadsCurrentWatchesAtDeliveryBoundary
 # Desktop E2E specs receive separate owner-only state from their fixture, so
@@ -80,17 +78,22 @@ build-core:
 
 install:
 	$(MAKE) build
-	mkdir -p $(INSTALLDIR)
+	mkdir -p "$(INSTALLDIR)" "$(PREFIX)/libexec"
+	@set -e; for link in $(MANAGED_LINKS); do \
+		target="$(INSTALLDIR)/$${link%%:*}"; \
+		if test -e "$$target" || test -L "$$target"; then \
+			test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}" || { echo "refusing to replace $$target" >&2; exit 1; }; \
+		fi; \
+	done
+	@set -e; test ! -L "$(PAYLOADDIR)"; if test ! -f "$(PAYLOADDIR)/.make-install"; then \
+		mkdir "$(PAYLOADDIR)"; touch "$(PAYLOADDIR)/.make-install"; \
+	fi
 	@set -e; for b in $(BINARIES); do \
-		echo "install $(BINDIR)/$$b -> $(INSTALLDIR)/$$b"; \
-		install -m 0755 $(BINDIR)/$$b $(INSTALLDIR)/$$b; \
+		install -m 0755 "$(BINDIR)/$$b" "$(PAYLOADDIR)/$$b"; \
 	done
 	@set -e; for link in $(MANAGED_LINKS); do \
-		name=$${link%%:*}; source=$${link#*:}; \
-		test "$$name" != "$$source" || continue; \
-		echo "ln -s $$source -> $(INSTALLDIR)/$$name"; \
-		rm -f "$(INSTALLDIR)/$$name"; \
-		ln -s "$$source" "$(INSTALLDIR)/$$name"; \
+		target="$(INSTALLDIR)/$${link%%:*}"; \
+		test -L "$$target" || ln -s "$(PAYLOADDIR)/$${link#*:}" "$$target"; \
 	done
 
 server-install: build
@@ -114,15 +117,13 @@ setup:
 	./scripts/setup.sh
 
 uninstall:
-	@for link in $(MANAGED_LINKS); do \
-		name=$${link%%:*}; \
-		echo "rm -f $(INSTALLDIR)/$$name"; \
-		rm -f $(INSTALLDIR)/$$name; \
-	done
-	@for name in $(UNLINKED_BINARIES); do \
-		echo "rm -f $(INSTALLDIR)/$$name"; \
-		rm -f $(INSTALLDIR)/$$name; \
-	done
+	@set -e; test ! -L "$(PAYLOADDIR)"; test -f "$(PAYLOADDIR)/.make-install" || exit 0; \
+	for link in $(MANAGED_LINKS); do \
+		target="$(INSTALLDIR)/$${link%%:*}"; \
+		if test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}"; then rm "$$target"; fi; \
+	done; \
+	for b in $(BINARIES) .make-install; do rm -f "$(PAYLOADDIR)/$$b"; done; \
+	rmdir "$(PAYLOADDIR)" || true
 
 # make test adds -tags tmux when tmux is installed, so the shim tests that
 # drive a real tmux run there and stay out of a plain go test. The plugin
