@@ -8,8 +8,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // logsCommand's non-follow path is a REMOTE command: the handler runs in the

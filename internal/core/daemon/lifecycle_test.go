@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // startDaemon runs the daemon and returns once Options.Ready fired. done

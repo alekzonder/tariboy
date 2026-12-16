@@ -15,9 +15,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/fsbrowser"
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // resolveCwd expands a user-supplied agent cwd to an absolute path before

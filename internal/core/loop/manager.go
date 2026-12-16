@@ -28,7 +28,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/proctree"
@@ -38,6 +37,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )

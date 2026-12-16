@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )

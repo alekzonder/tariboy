@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/paths"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 func TestAuditExportRouteDownloadsIterationZIP(t *testing.T) {

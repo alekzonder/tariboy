@@ -3,8 +3,8 @@ package commands
 import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy/session"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // transcriptCommand serves the AI proxy transcript for one iteration, parsed

@@ -52,49 +52,6 @@ const (
 	BoxAll = "all"
 )
 
-// Letter is one row of the mail table. The JSON field names are the fixed
-// Letter JSON every API route, tool route and `tmail --json` returns.
-//
-// On Send, To may hold several principals separated by commas, and NeedsReply
-// selects a request (true) or a notice (false). Deadline accepts a Go duration
-// such as 5m or an RFC 3339 time and is stored as the absolute time.
-type Letter struct {
-	ID                  string         `json:"id"`
-	Seq                 int64          `json:"seq"`
-	From                string         `json:"from"`
-	To                  string         `json:"to"`
-	Subject             string         `json:"subject"`
-	Body                string         `json:"body"`
-	Kind                string         `json:"kind"`
-	Data                map[string]any `json:"data"`
-	NeedsReply          bool           `json:"needs_reply"`
-	InReplyTo           string         `json:"in_reply_to"`
-	Deadline            string         `json:"deadline"`
-	CreatedAt           string         `json:"created_at"`
-	ReadAt              string         `json:"read_at"`
-	AnsweredAt          string         `json:"answered_at"`
-	AnswerID            string         `json:"answer_id"`
-	CloseNote           string         `json:"close_note"`
-	Attempts            int            `json:"attempts"`
-	DeadAt              string         `json:"dead_at"`
-	DeadReason          string         `json:"dead_reason"`
-	ProducedInIteration string         `json:"produced_in_iteration"`
-	// Instant asks for delivery into the recipient's running iteration at the
-	// next tool call. InstantState is one of the Instant* states, "" without
-	// the flag; InstantIteration and InstantAt are the iteration and the time
-	// of the delivery or of the prompt render.
-	Instant          bool   `json:"instant"`
-	InstantState     string `json:"instant_state"`
-	InstantIteration string `json:"instant_iteration"`
-	InstantAt        string `json:"instant_at"`
-	// IdempotencyKey is the producer retry guard, unique per recipient. It is
-	// not part of the Letter JSON.
-	IdempotencyKey string `json:"-"`
-}
-
-// Open reports whether the letter is still in its recipient's inbox.
-func (l Letter) Open() bool { return l.AnsweredAt == "" && l.DeadAt == "" }
-
 // ReplyRequest is one Reply. As must be the recipient of letter ID. Ask makes
 // the reply a request instead of a notice. OnBehalf marks a reply the operator
 // writes as another principal (data.on_behalf = "operator").
@@ -117,23 +74,6 @@ type Hint struct {
 	To   string `json:"to"`
 	Kind string `json:"kind"`
 	TS   string `json:"ts"`
-}
-
-// MailUnread counts the open letters of one principal: Unread is the open
-// letters not read yet, and BySender groups every open letter by sender and
-// kind, which is what the Desktop badges count.
-type MailUnread struct {
-	As       string        `json:"as"`
-	Open     int           `json:"open"`
-	Unread   int           `json:"unread"`
-	BySender []SenderCount `json:"by_sender"`
-}
-
-// SenderCount is one group of Unread.BySender.
-type SenderCount struct {
-	Sender string `json:"sender"`
-	Kind   string `json:"kind"`
-	Count  int    `json:"count"`
 }
 
 // Directory answers the recipient and sender questions mail cannot answer

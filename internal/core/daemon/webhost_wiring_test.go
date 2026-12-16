@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // A request with a spoofed Host is rejected (421) by the web listener; a request

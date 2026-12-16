@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/paths"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // privateAPI serves only module callbacks, including while operator listeners

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -80,7 +80,7 @@ func TestRunFollowMode(t *testing.T) {
 func TestRunFollowFailure(t *testing.T) {
 	t.Parallel()
 	r := followRegistry(t, func(context.Context, string, registry.Params, io.Writer) error {
-		return api.UserError{Code: "gone", Msg: "stream ended"}
+		return apierror.UserError{Code: "gone", Msg: "stream ended"}
 	})
 	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "-f"}, &fakeCaller{}, &dispatch.Ctx{Socket: "/s"}),
 		dispatchOutcome{code: 1, errOut: "error (gone): stream ended\n"})

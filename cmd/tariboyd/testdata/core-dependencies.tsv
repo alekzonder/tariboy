@@ -1,14 +1,10 @@
-github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/api	8
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/commands	8
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/dispatch	8
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/image	8
-github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/paths	8
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/plugins	8
 github.com/alekzonder/tariboy/internal/assessmentcli	github.com/alekzonder/tariboy/internal/core/dispatch	8
-github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/api	8
 github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/dispatch	8
 github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/gateway	8
-github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/paths	8
 github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/plugins	8
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/dispatch	8
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/image	8
@@ -16,8 +12,4 @@ github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tarib
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/composecmd	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/daemonctl	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/selfupdate	8
-github.com/alekzonder/tariboy/internal/core/daemonctl	github.com/alekzonder/tariboy/internal/core/logrotate	8
-github.com/alekzonder/tariboy/internal/core/daemonctl	github.com/alekzonder/tariboy/internal/core/paths	8
-github.com/alekzonder/tariboy/internal/mailcli	github.com/alekzonder/tariboy/internal/core/mail	8
-github.com/alekzonder/tariboy/internal/mailcli	github.com/alekzonder/tariboy/internal/core/paths	8
 github.com/alekzonder/tariboy/internal/regclient	github.com/alekzonder/tariboy/internal/core/image	8

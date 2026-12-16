@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/paths"
+	"github.com/alekzonder/tariboy/internal/paths"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 

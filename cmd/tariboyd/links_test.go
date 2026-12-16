@@ -110,7 +110,8 @@ func allowedCoreDependency(pkg string) bool {
 		"libs/imagekit/paths", "libs/imagekit/skill", "libs/imagekit/skillslock", "libs/imagekit/source",
 		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
-	case "internal/bundled", "sdk/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
+	case "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto",
+		"internal/bundled", "sdk/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
 		"internal/groupproto", "internal/schedulerproto", "internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
@@ -148,6 +149,17 @@ func TestRegistryDependencies(t *testing.T) {
 	for _, dep := range deps {
 		if inTree(dep, project) && !inTree(dep, registry) && dep != project+"/sdk/apischema" {
 			t.Errorf("registry depends on %s", dep)
+		}
+	}
+}
+
+func TestSharedClientDependencies(t *testing.T) {
+	t.Parallel()
+	packages := []string{project + "/internal/paths", project + "/internal/logrotate", project + "/internal/mailproto", project + "/internal/apierror"}
+	deps := strings.Fields(string(goList(t, "../..", append([]string{"-deps"}, packages...)...)))
+	for _, dep := range deps {
+		if inTree(dep, project) && dep != project+"/internal/tidy" && !slices.Contains(packages, dep) {
+			t.Errorf("shared client packages depend on %s", dep)
 		}
 	}
 }

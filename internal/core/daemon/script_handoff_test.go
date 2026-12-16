@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // startIsolatedDaemon runs the daemon on base with no HTTP listener and

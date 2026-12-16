@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/daemon"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // TestHTTPAPIEndToEnd boots the real daemon with a loopback listener and drives

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/version"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
