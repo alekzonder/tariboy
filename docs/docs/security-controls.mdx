@@ -282,7 +282,7 @@ limit what it gets from the core and what reaches it.
   unavailable module grants no group rights. A shared directory belongs
   to the same host account as the daemon and provides no account isolation.
 - **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram at
-  `<runtime-dir>/module-sockets/<name>.sock`
+  `<runtime-dir>/modsock/<name>.sock`
   (mode `0600`, directory `0700`).
   This keeps the path short even with a long base directory. For
   `GET /api/tasks/ws` the core accepts the query token and checks the
@@ -290,7 +290,7 @@ limit what it gets from the core and what reaches it.
   and identity checks below.
 - **Private module API.** For calls from Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
   the daemon creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
-  `0600` Unix socket fits within the path budget for `/module-sockets/tasks.sock`.
+  `0600` Unix socket fits within the path budget for `/modsock/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
   Only the seven verified processes receive this address. Other modules keep their existing configuration. The daemon
@@ -566,7 +566,7 @@ limit what it gets from the core and what reaches it.
 - **Provider keys.** The module process environment has no
   `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
 - **Socket directory.** Ordinary modules, including Scripts, listen on
-  `<runtime-dir>/module-sockets/<name>.op.sock`. The socket directory is
+  `<runtime-dir>/modsock/<name>.op.sock`. The socket directory is
   private (`0700`) and separate from the version directories and logs.
   The `modkit` SDK of the core modules refuses to listen when that directory
   is open to group or other or owned by another user, and creates the socket

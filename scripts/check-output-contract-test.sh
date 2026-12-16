@@ -196,7 +196,7 @@ for module in libs/imagekit tbox sdk; do
 done
 test "$(grep '^go:test .*cmd/tariboyd' "$fixture/events")" = 'go:test -tags=tmux -count=1 ./cmd/tariboyd'
 grep -Fxq 'go:test -tags=tmux example.invalid/pkg' "$fixture/events"
-test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--check'
+test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--final'
 test "$(grep -cx core-only-e2e "$fixture/events")" = 1
 test "$(grep -cx sdk-consumer "$fixture/events")" = 1
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"

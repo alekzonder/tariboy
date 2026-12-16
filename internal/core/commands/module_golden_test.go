@@ -65,7 +65,7 @@ func newModulesMiscFixture(t *testing.T) modulesMiscFixture {
 	modulesDir := filepath.Join(c.BaseDir, "modules")
 	host := modulehost.NewHost(modulehost.HostConfig{
 		Store: ps, Mail: c.Mail, Tokens: modulehost.NewTokenRegistry(nil),
-		ModulesDir: modulesDir, EmbeddedSocketDir: filepath.Join(c.BaseDir, "module-sockets"), DaemonSocket: filepath.Join(c.BaseDir, "d.sock"),
+		ModulesDir: modulesDir, EmbeddedSocketDir: filepath.Join(c.BaseDir, "modsock"), DaemonSocket: filepath.Join(c.BaseDir, "d.sock"),
 		Runner: silentModuleRunner{}, Clock: clock, Log: c.Log,
 	})
 	t.Cleanup(host.StopAll)

@@ -42,7 +42,7 @@ func TestTasksModuleStopReason(t *testing.T) {
 // tasksSocket is the socket the daemon serves the supervised tasks module on:
 // it lives in the runtime directory, the socket directory.
 func tasksSocket(p paths.Paths) string {
-	return filepath.Join(p.RuntimeDir(), "module-sockets", "tasks.sock")
+	return filepath.Join(p.RuntimeDir(), "modsock", "tasks.sock")
 }
 
 // unixClient is an HTTP client whose every request goes to sock.
@@ -122,7 +122,7 @@ func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
 		t.Fatalf("runtime directory = %s, want %s", d.p.RuntimeDir(), runtime)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
-	if code, body := unixCall(t, filepath.Join(runtime, "module-sockets", "tasks.sock"), "GET", "/health", ""); code != 200 {
+	if code, body := unixCall(t, filepath.Join(runtime, "modsock", "tasks.sock"), "GET", "/health", ""); code != 200 {
 		t.Fatalf("module /health = %d %s", code, body)
 	}
 }

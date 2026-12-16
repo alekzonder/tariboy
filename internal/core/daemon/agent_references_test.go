@@ -55,7 +55,7 @@ func TestAgentReferenceHost(t *testing.T) {
 	refs := store.NewAgentReferences(s)
 	tokens := modulehost.NewTokenRegistry(nil)
 	host := modulehost.NewHost(modulehost.HostConfig{Store: modulehost.NewStore(s, nil), Tokens: tokens,
-		ModulesDir: filepath.Join(base, "modules"), EmbeddedSocketDir: filepath.Join(run, "module-sockets"), ModulesOff: true})
+		ModulesDir: filepath.Join(base, "modules"), EmbeddedSocketDir: filepath.Join(run, "modsock"), ModulesOff: true})
 	defer host.StopAll()
 	env, err := host.AddEmbedded(modulehost.Manifest{Name: "owner", Version: "1.0", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsReferences}, Hooks: []string{modproto.HookAgentRemoveCheck}})

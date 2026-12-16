@@ -149,7 +149,7 @@
     },
     "name": "echo",
     "protocol_version": 1,
-    "socket": "$BASE/module-sockets/echo.op.sock",
+    "socket": "$BASE/modsock/echo.op.sock",
     "source_path": "/src/echo",
     "state": "stopped",
     "types": [
@@ -168,7 +168,7 @@
     },
     "name": "echo",
     "protocol_version": 1,
-    "socket": "$BASE/module-sockets/echo.op.sock",
+    "socket": "$BASE/modsock/echo.op.sock",
     "source_path": "/src/echo",
     "state": "starting",
     "types": [
@@ -187,7 +187,7 @@
     },
     "name": "echo",
     "protocol_version": 1,
-    "socket": "$BASE/module-sockets/echo.op.sock",
+    "socket": "$BASE/modsock/echo.op.sock",
     "source_path": "/src/echo",
     "state": "installed",
     "types": [
@@ -206,7 +206,7 @@
     },
     "name": "quiet",
     "protocol_version": 1,
-    "socket": "$BASE/module-sockets/quiet.op.sock",
+    "socket": "$BASE/modsock/quiet.op.sock",
     "source_path": "/src/quiet",
     "state": "installed",
     "types": null,

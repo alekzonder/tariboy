@@ -33,7 +33,7 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 			o := phaseOptions(t)
 			o.exeDir = tasksModuleBinaries(t)
 			dir := testutil.ShortDir(t)
-			o.runtimeDir = filepath.Join(dir, strings.Repeat("r", paths.MaxSockPath-len(dir)-1-len("/modules/tasks.sock")))
+			o.runtimeDir = filepath.Join(dir, strings.Repeat("r", paths.MaxSockPath-len(dir)-1-len("/modsock/tasks.sock")))
 			switch name {
 			case "custom":
 				o.Listen = "unix:" + filepath.Join(dir, "operator.sock")
@@ -230,7 +230,7 @@ func TestPrivateAPIFailure(t *testing.T) {
 				}
 			}
 			if phase == "tasks-serve" {
-				path := filepath.Join(o.runtimeDir, "module-sockets", "tasks.sock")
+				path := filepath.Join(o.runtimeDir, "modsock", "tasks.sock")
 				if err := os.MkdirAll(path, 0700); err != nil {
 					t.Fatal(err)
 				}
