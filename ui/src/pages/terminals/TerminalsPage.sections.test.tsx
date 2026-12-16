@@ -248,6 +248,6 @@ it("keeps the agent available and explains the Groups outage", async () => {
   ]);
   renderAt("/agents/local/teams/red");
   expect(await screen.findByRole("button", { name: "Open solo" })).toBeEnabled();
-  expect(screen.getByRole("alert")).toHaveTextContent(/Groups unavailable.*module offline/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Groups unavailable.*module offline/);
   expect(screen.queryByText("No members are currently assigned.")).toBeNull();
 });

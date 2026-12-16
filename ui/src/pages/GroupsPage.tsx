@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GroupRow, GroupView } from "@/types";
 import { errorText } from "@/lib/errors";
 import { useApi } from "@/components/apiContext";
@@ -24,30 +24,38 @@ export default function GroupsPage() {
   const [wizard, setWizard] = useState(false);
   const [rename, setRename] = useState("");
 
-  const load = useCallback(
-    () =>
-      api.groups
-        .listGroups()
-        .then((r) => {
-          setGroupError("");
-          setGroups(r.groups);
-        })
-        .catch((error) => setGroupError(errorText(error))),
-    [api],
-  );
+  const listRequest = useRef(0);
+  const inspectRequest = useRef(0);
+  const load = useCallback(() => {
+    const request = ++listRequest.current;
+    return api.groups
+      .listGroups()
+      .then((r) => {
+        if (request !== listRequest.current) return;
+        setGroupError("");
+        setGroups(r.groups);
+      })
+      .catch((error) => {
+        if (request === listRequest.current) setGroupError(errorText(error));
+      });
+  }, [api]);
   const inspect = useCallback(
-    (name: string) =>
-      api.groups
+    (name: string) => {
+      const request = ++inspectRequest.current;
+      return api.groups
         .getTeam(name)
         .then((group) => {
+          if (request !== inspectRequest.current) return;
           setInspectError(undefined);
           setSel(group);
           setRename(group.name);
         })
         .catch((error) => {
+          if (request !== inspectRequest.current) return;
           setSel(null);
           setInspectError({ name, message: errorText(error) });
-        }),
+        });
+    },
     [api],
   );
   const refreshSelected = (team = sel?.name) => {

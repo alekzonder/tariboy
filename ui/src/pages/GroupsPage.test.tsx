@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@/test/queryRender";
+import { act, render, screen, fireEvent, waitFor } from "@/test/queryRender";
 import GroupsPage from "./GroupsPage";
 import { MemoryRouter } from "react-router-dom";
 
@@ -378,3 +378,56 @@ it("retries the manually selected team after a failed inspection", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByLabelText("team lead")).toBeEnabled();
 });
+
+it.each(["list", "inspection"])(
+  "ignores an older %s failure after a successful retry",
+  async (slow) => {
+    let reject!: (error: Error) => void;
+    const pending = new Promise<Response>((_, fail) => {
+      reject = fail;
+    });
+    let lists = 0;
+    let inspections = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/groups") {
+          lists++;
+          if (lists === 2 && slow === "list") return pending;
+          return Response.json({
+            ok: true,
+            result: {
+              groups: [
+                { name: "red", members: 0 },
+                { name: "blue", members: 0 },
+              ],
+            },
+          });
+        }
+        if (path === "/api/groups/red") {
+          inspections++;
+          if (inspections === 1) throw new Error("offline");
+          if (slow === "inspection") return pending;
+        }
+        return Response.json({
+          ok: true,
+          result: { name: path.split("/").pop(), lead: "", members: [] },
+        });
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <GroupsPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("red"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    if (slow === "list") fireEvent.click(retry);
+    fireEvent.click(screen.getByText("blue"));
+    await waitFor(() => expect(screen.getByLabelText("team name")).toHaveValue("blue"));
+    await act(async () => reject(new Error("late failure")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("team name")).toHaveValue("blue");
+  },
+);
