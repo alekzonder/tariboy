@@ -2369,7 +2369,9 @@ Keep secrets and other agents' data out of public payloads.
 
 Send `{"id":"job-42","type":"module.data.ready","data":{"key":"42"}}` to
 `POST /api/module/v1/events` or call `PublishEvent` on the SDK client
-(`env.Core.(modkit.EventPublisher)`). The request is limited to 64 KiB.
+(`env.Core.(modkit.EventPublisher)`). The request is limited to 64 KiB. The data object
+can nest up to 9,996 levels including itself, leaving four levels for the
+delivery envelope.
 Use a nonblank ID of at most 256 bytes, unique across the publisher's event
 types and versions. Save the request in a local outbox in the transaction
 that changes the publisher's state. Retry the identical request until the
