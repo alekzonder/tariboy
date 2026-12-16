@@ -73,7 +73,7 @@ flowchart LR
 | --- | --- | --- |
 | Operator API | Desktop, CLI, automation | Unix socket by default; a TCP listener requires the configured bearer-token policy. The optional HTTP/WebSocket listener accepts loopback addresses only. |
 | Agent capability socket | Skill-local scripts plus the legacy `tasks` and `i-am-done` compatibility shims | One Unix socket per agent. The daemon derives the agent and current iteration, so request JSON cannot impersonate another caller. |
-| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks, Assessments and Stores. The module token lasts for one start and grants only the manifest's permissions. |
+| Module API | A running module | `/api/module/v1/` on the daemon socket or the private socket for Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram. The token lasts for one start. Private operations require a verified provider and the corresponding permission. |
 | AI proxy | Harness or plugin making an LLM request | Loopback listener plus a short-lived iteration- or plugin-scoped token. Upstream provider keys remain in the daemon. |
 
 The Android app has no daemon of its own. It reaches a daemon through a port
@@ -174,7 +174,7 @@ sequenceDiagram
   D->>S: replace managed price rows when the cache is valid
   D->>P: bind proxy and prepare plugin host
   D->>D: build manager and API, then serve the private module API
-  D->>D: declare enabled Tasks, Assessments and Stores before link and registration cleanup
+  D->>D: declare enabled providers selected by the daemon before link and registration cleanup
   D->>M: refresh shims and reconcile live iterations
   D->>P: start enabled plugins and modules unless modules are off
   D->>D: refresh stale prices without blocking clients; run background workers
@@ -532,8 +532,8 @@ Every operator command of the core is one `dispatch.Command` in
 `internal/core/commands`. A module's commands come from its manifest and are
 registered through the gateway. The host declares
 [Tasks](/architecture/modules#the-tasks-module),
-[Assessments](/architecture/modules#the-assessments-module) and
-[Stores](/architecture/modules#the-stores-module) before
+[Assessments](/architecture/modules#the-assessments-module),
+[Stores](/architecture/modules#the-stores-module), Compose, Scheduler, Groups and Telegram before
 agent reattachment when installed and enabled. The CLI parser, the daemon
 HTTP router, `--help-json` and `/api/openapi.json` all use the registry.
 [Service routes](/docs/architecture/modules#service-routes) use the

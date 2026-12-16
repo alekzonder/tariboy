@@ -606,7 +606,7 @@ flags only and exits 2 on extra positional arguments. See
 ### Modules
 
 Protocol 2 modules are described in [Core and
-modules](/docs/architecture/modules). Six shipped modules live under
+modules](/docs/architecture/modules). Seven shipped modules live under
 `internal/modules/<name>/` with entry points in `cmd/tariboy-module-<name>/`.
 Telegram lives in `internal/telegramplugin` with its entry point in
 `cmd/tariboy-plugin-telegram/`. The shared protocol types live in
@@ -640,7 +640,15 @@ the event log in `internal/core/modevents`.
   `go list -deps -json` without test imports. A missing executable or failed
   listing fails the check. Follow the reported shortest import chain to
   remove any dependency from the SDK or a module to core, or from core to a
-  module implementation. These paths have no exceptions.
+  module implementation. The daemon supplies its launch settings and
+  private grants through `internal/bundled`. This package cannot depend
+  on core or module implementations. Modules and the SDK cannot depend
+  on it. These paths have no exceptions.
+
+  Keep direct imports of `internal/taskproto`, `internal/telegramproto`
+  and `internal/scriptproto` out of core and `cmd/tariboyd`. Within core
+  only `daemon`, `onboarding` and `storesource` import `internal/storeproto`.
+  Bind catalog calls in the daemon and deadline rules in `internal/bundled`.
 
   `cmd/tariboyd/testdata/core-dependencies.tsv` tracks temporary direct
   imports, one tab-separated row per pair with the importing package,
@@ -747,7 +755,7 @@ the event log in `internal/core/modevents`.
 #### The Stores module
 
 `cmd/tariboy-module-stores` runs the [catalog and scheduler](/architecture/modules#the-stores-module).
-The host and CLI use `internal/core/plugins/stores-manifest.json` with the build
+The host and CLI use `internal/bundled/stores-manifest.json` with the build
 version. After changing the declaration, regenerate it with
 `go test ./internal/modules/stores -run TestStoresManifestHostContract -update-stores-manifest`
 and review the diff. Keep the seven Store commands in the operator snapshot.
@@ -763,7 +771,7 @@ Use a fresh installation for Groups. Keep prior data directories separate.
 The host and Groups share `internal/groupproto`. Other modules cannot import it.
 Regenerate the pinned private declaration after a service change with
 `go test ./internal/modules/groups -run TestGroupsManifestHostContract -update-groups-manifest`
-and review `internal/core/daemon/groups-manifest.json`.
+and review `internal/bundled/groups-manifest.json`.
 
 Run `go test ./internal/modules/groups ./internal/core/groups` for storage,
 restart, volume recovery and identity checks. Run
@@ -775,7 +783,7 @@ and explicit rollback. Run `make core-only-e2e` to verify independence.
 #### The Scheduler module
 
 `cmd/tariboy-module-scheduler` runs the [calendar services](/architecture/modules#the-scheduler-module).
-After a declaration change regenerate `internal/core/daemon/scheduler-manifest.json`
+After a declaration change regenerate `internal/bundled/scheduler-manifest.json`
 with `go test ./internal/modules/scheduler -run TestSchedulerManifestHostContract -update-scheduler-manifest`.
 Review grants, private services and handover tables. Operator contract changes
 also follow the OpenAPI and CLI generation steps.
@@ -790,7 +798,7 @@ clocks. Run its full suite with `go test ./internal/modules/scheduler/...`.
 #### The Compose module
 
 `cmd/tariboy-module-compose` runs the [team and onboarding handlers](/architecture/modules#the-compose-module).
-After editing their declarations, update the pinned host manifest with
+After editing their declarations, update `internal/bundled/compose-manifest.json` with
 `go test ./internal/modules/compose -run TestComposeManifestHostContract -update-compose-manifest`.
 Review its diff before regenerating the operator contract. Local Compose verbs
 remain in the CLI and share only file types and validation with team import.
@@ -805,7 +813,7 @@ SQLite schema and latest-record selection. The `metrics` subpackage uses
 the same selection for quality. Keep core, Tasks and Assessments test
 databases separate and release SQL connections before any remote call.
 
-The host embeds `internal/core/plugins/assessments-manifest.json` and fills in
+The host embeds `internal/bundled/assessments-manifest.json` and fills in
 the version at runtime. After a declaration change, regenerate the file,
 inspect the diff and verify it against the handlers.
 
@@ -831,7 +839,7 @@ are defined in
 [supervised Tasks module](/docs/architecture/modules#the-tasks-module).
 
 - **Trusted manifest.** The host reads a compiled copy of
-  `internal/core/plugins/tasks-manifest.json` to declare Tasks even when an
+  `internal/bundled/tasks-manifest.json` to declare Tasks even when an
   installed provider cannot start. It supplies the current version for the
   empty version in the file. A version bump alone needs no regeneration.
   If `ProcessManifest` changes, regenerate the
@@ -884,7 +892,7 @@ are defined in
   The static CLI registration applies `DecorateWorkflowCLI` for
   absolute paths, validation exit codes and build log following or detach.
   The host assigns the seven rules from
-  `plugins.TasksOperatorDeadlines()`. Test fixtures that activate the
+  `bundled.TasksOperatorDeadlines()`. Test fixtures that activate the
   gateway directly use the same helper. Keep these
   [exceptions](/docs/architecture/modules#timeouts-and-errors) out of
   serialized manifests.

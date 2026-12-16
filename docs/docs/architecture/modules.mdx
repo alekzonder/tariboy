@@ -74,9 +74,16 @@ Within the repository, `cmd/tariboyd` and the packages in `internal/core`
 can depend on core, the shared image engine, `sdk/apischema`, `sdk/migrate`,
 `sdk/protocol` and the following shared packages under `internal/`.
 
-- `groupproto`, `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
+- `bundled`, `groupproto`, `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
 - `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
 - `recurrence`, `refstore`, `safefs`, `tidy` and `version`
+
+`internal/bundled` holds the pinned declarations, launch settings and
+private grants. It uses shared contracts and stays independent of core
+and module implementations. The daemon selects providers and supplies
+their settings to the host. A manifest cannot select a private grant,
+change a deadline or redefine the Goal field, letter focus path or budget
+labels.
 
 Each entry permits just that package. Subpackages need their own entry.
 The [dependency tests](/development#modules) check direct and indirect
@@ -354,9 +361,17 @@ session and process group:
 | `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_MODULE_WORKDIR` | The working directory |
 | `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use the private listener |
+| `TARIBOY_TASKS_CUSTOMER_LOGIN`, `TARIBOY_TASKS_INSTALLATION_ID` | Customer login and installation ID for verified Tasks only |
+| `TARIBOY_TASKS_BASE_DIR`, `TARIBOY_TASKS_WORKFLOWS_DIR` | Absolute base and workflows directories for verified Tasks only |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_MODULE_TOKEN` | The module token, new for every start |
-| Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
+| Other variables | The daemon's environment after the exclusions below |
+
+Before manifest inspection and process launch, the host removes
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `TARIBOY_TOOLS_SOCKET`,
+`TARIBOY_DAEMON_SOCKET`, both spellings of the four module variables
+and the five Tasks and Stores variables above. Only at launch does it
+supply fresh settings for the selected process.
 
 The host also supplies the previous names for all four `TARIBOY_MODULE_`
 variables. The SDK accepts either spelling and rejects conflicting values
@@ -480,6 +495,11 @@ A missing executable on a fresh installation, removal, disable or
 keeps its routes while starting, down or missing its executable and returns
 `503 module_unavailable`. The [agent tools](/plugins/built-in/assessments)
 also return 503 for reads and authorized writes when no provider is active.
+
+Only the verified Assessments declaration opens `GET /tools/assessment/ls`
+and `GET /tools/assessment/show/{id}` to every agent. The host checks the
+exact route and capability. HEAD, writes and broader patterns still require
+the ordinary capability check.
 
 The module requests only `iterations.images`, `ai.usage` and
 `modules.call:tasks` for its [reads](#module-reads). It starts independently
@@ -1018,6 +1038,14 @@ in the core database. It checks the manifest before each process launch.
 Even whitespace changes invalidate the approval. A failed activation restores
 the previous approval. Disabling revokes the live token and keeps the approval
 for re-enable. Removal deletes it.
+
+For Usage titles and setup catalog calls, the gateway selects a verified
+process and checks its registration again after connecting and before
+accepting a read result. A replacement invalidates the read. Usage keeps
+bare keys for missing titles and stops requesting batches on cancellation.
+A confirmed catalog registration remains successful after withdrawal.
+Setup reads and registration use the worker's deadline. Catalog status
+reads keep the default timeout.
 
 For public calls the gateway opens a fresh socket connection and checks that
 the provider registration and process lifetime are still current before
@@ -1843,8 +1871,11 @@ The daemon verifies `tariboy-plugin-telegram` against the declaration in
 offset in its workdir. It publishes plugin actions and a mail sink.
 [Forum commands](/docs/plugins#bundled-telegram-plugin) use
 `POST telegram/command` on the private listener. The host checks the
-command name and its supported fields before dispatch. Agent operations
-run in core. Task operations use the active Tasks gateway and return
+live Telegram grant, command allowlist, field names and JSON types before
+dispatch. Agent and loop commands require a core handler. For task commands
+the gateway checks the verified Tasks owner again after connecting and
+rejects stale reads. A confirmed change survives provider withdrawal.
+Task commands return
 `503 module_unavailable` when Tasks is offline. Agent commands and mail
 remain available. Telegram waits up to 20 seconds for a command and reads
 up to 4 MiB of reply data. A lost reply can follow a completed operation.
@@ -1854,7 +1885,10 @@ up to 4 MiB of reply data. A lost reply can follow a completed operation.
 The private Unix socket accepts these requests from the trusted bundled
 `compose` module with `compose.callbacks`. The operator socket does
 not expose them. The [Compose process](#the-compose-module) uses these
-calls for import, export and first-run setup.
+calls for import, export and first-run setup. The host rejects unknown fields
+and rechecks the caller and grant after decoding and before returning a
+read or error. Withdrawal cancels outstanding work. A successful write
+still receives its acknowledgement if the connection remains open.
 
 Each request is one JSON object of at most 1 MiB. Send
 `Content-Type: application/json` without compression or query parameters.
@@ -2854,12 +2888,12 @@ At each start, unless modules are off, the daemon:
    discovery considers regular, executable files named `tariboy-module-*`
    outside the separately selected providers. For each ordinary module it runs
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
-   the provider keys removed from the environment, and validates the manifest
+   the same environment exclusions as at launch, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
 3. starts every enabled plugin and module that is installed and not running
    yet.
 
-The host selects [Tasks](#supervised-tasks-startup),
+Scripts uses ordinary discovery. The daemon selects [Tasks](#supervised-tasks-startup),
 [Assessments](#the-assessments-module), [Stores](#the-stores-module),
 [Compose](#the-compose-module), Scheduler, Groups and [Telegram](#telegram-commands) before
 agent reattachment and excludes their names and files from ordinary discovery. A bundled
