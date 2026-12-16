@@ -60,11 +60,13 @@ test("opens an agent customer question from the production Desktop notification 
     };
   `);
   const socket = join(desktopWorker.runtimeDir, "question-requester.sock");
+  const tasks = join(desktopWorker.runtimeDir, "agent-programs", "question-requester", "ttasks");
   await expect
     .poll(
       async () => {
         try {
           await access(socket);
+          await access(tasks);
           return true;
         } catch {
           return false;
@@ -73,7 +75,6 @@ test("opens an agent customer question from the production Desktop notification 
       { timeout: 30_000 },
     )
     .toBe(true);
-  const tasks = join(desktopWorker.runtimeDir, "bin", "ttasks");
   const commented = spawnSync(
     tasks,
     ["--json", "comment", setup.taskKey, `Need a decision from @${setup.customer}`],
