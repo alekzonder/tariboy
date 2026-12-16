@@ -1314,7 +1314,7 @@ adds `withSurface` and `withWidth` in its own `decorators` list:
 | --- | --- |
 | `withTheme` | Sets the `.dark` class when the toolbar theme is `dark` |
 | `withAppProviders` | Adds `TooltipProvider`, and a `MemoryRouter` unless the story sets a route |
-| `withQueryClient` | Adds a react-query client when `parameters.tariboy.query` is `true` |
+| `withQueryClient` | Adds an isolated react-query client when `parameters.tariboy.query` or `parameters.tariboy.daemon` is `true` |
 | `withDaemon` | Adds a host registry with one host on `storybook.invalid` when `parameters.tariboy.daemon` is `true`, and restores the real keys after the story |
 | `withRoute` | Mounts the story on `parameters.tariboy.route` for a component that reads `useParams()` |
 | `withSurface(kind, width?)` | Wraps the story in a frame: `sidebar` (288 px), `panel` (480 px), `card` (360 px) or `row` (720 px) |

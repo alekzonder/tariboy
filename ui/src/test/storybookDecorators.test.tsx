@@ -40,7 +40,7 @@ it("gives each story render its own query client", () => {
     seen.push(useQueryClient());
     return null;
   };
-  render(decorate(withQueryClient, Probe, { query: true }));
+  render(decorate(withQueryClient, Probe, { daemon: true }));
   render(decorate(withQueryClient, Probe, { query: true }));
   expect(seen).toHaveLength(2);
   expect(seen[0]).not.toBe(seen[1]);

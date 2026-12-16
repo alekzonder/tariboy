@@ -24,7 +24,11 @@ export function useModuleCatalog() {
   const api = useApi();
   const query = useApiQuery({
     queryKey: [...apiServerKey(api.target), "module-ui"],
-    queryFn: ({ signal }) => api.moduleUI.list(signal),
+    queryFn: async ({ signal }) => {
+      const catalog = await api.moduleUI.list(signal);
+      if (!Array.isArray(catalog)) throw new Error("Invalid module catalog");
+      return catalog;
+    },
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
