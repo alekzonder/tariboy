@@ -2,6 +2,7 @@ package commands
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"flag"
@@ -16,10 +17,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 )
 
@@ -28,7 +29,7 @@ var updateGroupsGolden = flag.Bool("update-groups-golden", false, "rewrite testd
 // groupsGoldenVolatile names keys whose values depend on the wall clock.
 var groupsGoldenVolatile = map[string]bool{"updated_at": true}
 
-// groupsFixture serves groups from a real provisioner and stores the built
+// groupsFixture serves groups from the Groups module and stores the built
 // image worker:latest and the ungrouped agents lead1, dev1 and dev2.
 func groupsFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
@@ -44,10 +45,6 @@ func groupsFixture(t *testing.T) *dispatch.Ctx {
 		t.Fatal(err)
 	}
 	c.GroupServices = groupstest.Start(t, as, filepath.Join(c.BaseDir, "groups"))
-	c.Groups = groups.NewProvisioner(groups.ProvisionerConfig{
-		Groups: groups.NewStore(c.Store, time.Now), Agents: as,
-		GroupsDir: filepath.Join(c.BaseDir, "groups"), Clock: time.Now,
-	})
 	for _, name := range []string{"lead1", "dev1", "dev2"} {
 		if err := as.Create(agent.Agent{
 			Name: name, ImageRef: ref.String(), Cwd: "/srv/" + name, HarnessType: "stub", Model: "m1",
@@ -206,5 +203,27 @@ func groupsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 		{"POST", "/api/team-imports/{id}/apply", "/api/team-imports/" + id + "/apply", map[string]any{"refs": map[string]any{"ghost:1": "worker:latest"}}},
 		{"GET", "/api/team-imports/{id}", "/api/team-imports/" + id, nil},
 		{"DELETE", "/api/groups/{name}", "/api/groups/crew?volumes=true", nil},
+	}
+}
+
+func TestTeamArchiveGroupsUnavailable(t *testing.T) {
+	t.Parallel()
+	var archive bytes.Buffer
+	service := teamportable.Service{StagingRoot: t.TempDir()}
+	yaml := []byte("version: 1\ngroups:\n  core: {}\nagents:\n  worker: {image: worker, group: core}\n")
+	if err := service.Export(t.Context(), "core", yaml, &archive); err != nil {
+		t.Fatal(err)
+	}
+	offline, _, _ := ctxWithStore(t)
+	srv := startCompose(t, offline)
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/api/groups/core/export", nil),
+		httptest.NewRequest(http.MethodPost, "/api/team-imports", &archive),
+	} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "module_unavailable") {
+			t.Errorf("%s: %d %s", req.URL, w.Code, w.Body)
+		}
 	}
 }

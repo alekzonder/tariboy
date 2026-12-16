@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
+	"slices"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -23,22 +24,31 @@ func (c TeamCallbacks) TeamSnapshot(ctx context.Context, req modproto.TeamSnapsh
 	if !agent.ValidName(req.Name) {
 		return out, &modproto.ServiceError{Status: http.StatusBadRequest, Code: "bad_name", Msg: "invalid group name " + req.Name}
 	}
-	group, ok, err := groups.NewStore(c.Ctx.Store, time.Now).Get(req.Name)
+	snapshot, err := c.Ctx.GroupServices.Snapshot(ctx)
 	if err != nil {
 		return out, err
 	}
-	if !ok {
+	index := slices.IndexFunc(snapshot.Groups, func(g groupproto.Group) bool { return g.Name == req.Name })
+	if index < 0 {
 		return out, &modproto.ServiceError{Status: http.StatusNotFound, Code: "not_found", Msg: fmt.Sprintf("group %q not found", req.Name)}
 	}
-	members, err := agent.NewStore(c.Ctx.Store).ListByGroup(req.Name)
-	if err != nil {
-		return out, err
-	}
+	group := snapshot.Groups[index]
 	out.Lead = group.Lead
-	out.Members = make([]modproto.TeamMember, 0, len(members))
-	for _, a := range members {
+	out.Members = make([]modproto.TeamMember, 0, len(group.Members))
+	agents := agentStore(c.Ctx)
+	for _, member := range group.Members {
 		if err := ctx.Err(); err != nil {
 			return modproto.TeamSnapshotResult{}, err
+		}
+		a, err := agents.ModuleAgent(member.Name)
+		if errors.Is(err, agent.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return modproto.TeamSnapshotResult{}, err
+		}
+		if a.ModuleView().Incarnation != member.Incarnation {
+			continue
 		}
 		out.Members = append(out.Members, modproto.TeamMember{Enabled: a.Enabled, TeamAgentSpec: modproto.TeamAgentSpec{
 			Name: a.Name, Image: a.ImageRef, Cwd: a.Cwd, Harness: a.HarnessType, Model: a.Model, Effort: a.Effort,
@@ -75,7 +85,7 @@ func (c TeamCallbacks) TeamCreateGroup(ctx context.Context, req modproto.TeamCre
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if _, err := c.Ctx.Groups.Create(req.Name, req.Lead); err != nil {
+	if _, err := c.Ctx.GroupServices.Create(ctx, req.Name, req.Lead); err != nil {
 		return out, err
 	}
 	return modproto.TeamCreateGroupResult{Name: req.Name}, nil
@@ -95,7 +105,11 @@ func (c TeamCallbacks) TeamRunAgent(ctx context.Context, req modproto.TeamRunAge
 	}
 	existing, err := agent.NewStore(c.Ctx.Store).Get(req.Name)
 	if err == nil {
-		if existing.Group != req.Group || existing.ImageRef != req.Image {
+		snapshot, err := c.Ctx.GroupServices.Snapshot(ctx)
+		if err != nil {
+			return out, err
+		}
+		if groups.Membership(snapshot, existing.Name, existing.ModuleView().Incarnation).Name != req.Group || existing.ImageRef != req.Image {
 			return modproto.TeamRunAgentResult{Name: req.Name, Status: "failed", Error: "existing agent has different group or image"}, nil
 		}
 		return modproto.TeamRunAgentResult{Name: req.Name, Status: "reused"}, nil
@@ -111,6 +125,10 @@ func (c TeamCallbacks) TeamRunAgent(ctx context.Context, req modproto.TeamRunAge
 		Harness: req.Harness, Model: req.Model, Effort: req.Effort, Interactive: req.Interactive,
 		Plugins: req.Plugins, TimeoutS: req.TimeoutS,
 	})
+	if service, ok := errors.AsType[*modproto.ServiceError](err); ok && name != "" {
+		// Keep the recovery instructions when assignment failed after creation.
+		return out, &modproto.ServiceError{Status: service.Status, Code: service.Code, Msg: err.Error(), Data: service.Data}
+	}
 	if err != nil {
 		return out, err
 	}

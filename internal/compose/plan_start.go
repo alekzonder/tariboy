@@ -42,12 +42,12 @@ func (startPhase) plan(p *planner, f File, live *liveState) error {
 			// them, so the restarted iteration starts with every new setting.
 			stop := p.add(Action{Resource: id, Kind: "restart", Note: fmt.Sprintf("restarting agent %s to apply harness %s", name, a.Harness.Type),
 				Fail: "stop agent " + name, Fields: []Field{{Name: "harness", From: cur.Harness, To: a.Harness.Type}},
-				Call: Call{"POST", "/api/agents/" + name + "/stop", nil}}, p.needs("settings:"+name)...)
+				Call: Call{"POST", "/api/agents/" + name + "/stop", nil}}, p.needs("settings:"+name, "member:"+name)...)
 			start("restart", nil, stop)
 		case !cur.Enabled && a.Loop != nil && a.Loop.Enabled != nil && *a.Loop.Enabled:
 			p.add(Action{Resource: id, Kind: "start", Note: fmt.Sprintf("start agent %s (loop.enabled=true)", name), Fail: "start agent " + name,
 				Fields: []Field{{Name: "loop.enabled", From: "false", To: "true"}},
-				Call:   Call{"POST", "/api/agents/" + name + "/start", nil}}, p.needs("settings:"+name)...)
+				Call:   Call{"POST", "/api/agents/" + name + "/start", nil}}, p.needs("settings:"+name, "member:"+name)...)
 		}
 	}
 	return nil

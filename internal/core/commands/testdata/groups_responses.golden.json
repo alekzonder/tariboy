@@ -16,7 +16,7 @@
     "lead": "",
     "members": [],
     "name": "core",
-    "shared_dir": "$BASE/groups/core/shared"
+    "shared_dir": "$BASE/groups/volumes/core/shared"
   },
   "group.create core lead": {
     "broadcast": "group:core",
@@ -27,14 +27,14 @@
       "lead1"
     ],
     "name": "core",
-    "shared_dir": "$BASE/groups/core/shared"
+    "shared_dir": "$BASE/groups/volumes/core/shared"
   },
   "group.create empty": {
     "broadcast": "group:empty",
     "lead": "",
     "members": [],
     "name": "empty",
-    "shared_dir": "$BASE/groups/empty/shared"
+    "shared_dir": "$BASE/groups/volumes/empty/shared"
   },
   "group.inspect core": {
     "broadcast": "group:core",
@@ -45,14 +45,14 @@
       "lead1"
     ],
     "name": "core",
-    "shared_dir": "$BASE/groups/core/shared"
+    "shared_dir": "$BASE/groups/volumes/core/shared"
   },
   "group.inspect empty": {
     "broadcast": "group:empty",
     "lead": "",
     "members": [],
     "name": "empty",
-    "shared_dir": "$BASE/groups/empty/shared"
+    "shared_dir": "$BASE/groups/volumes/empty/shared"
   },
   "group.lead.set core": {
     "broadcast": "group:core",
@@ -63,7 +63,7 @@
       "lead1"
     ],
     "name": "core",
-    "shared_dir": "$BASE/groups/core/shared"
+    "shared_dir": "$BASE/groups/volumes/core/shared"
   },
   "group.ls": {
     "count": 2,
@@ -92,7 +92,7 @@
       "lead1"
     ],
     "name": "crew",
-    "shared_dir": "$BASE/groups/crew/shared"
+    "shared_dir": "$BASE/groups/volumes/crew/shared"
   },
   "group.rm crew volumes": {
     "removed": "crew",

@@ -105,7 +105,7 @@ func (s *state) applyTeam(ctx context.Context, file compose.File, op *teamportab
 	for name, group := range file.Groups {
 		_, err := s.core.TeamCreateGroup(ctx, modproto.TeamCreateGroupRequest{Name: name, Lead: group.Lead})
 		if err != nil {
-			if e, ok := errors.AsType[*modproto.ServiceError](err); ok {
+			if e, ok := errors.AsType[*modproto.ServiceError](err); ok && e.Code != "module_unavailable" {
 				return out, modkit.Error{Code: "create_failed", Msg: e.Msg}
 			}
 			return out, err
@@ -144,7 +144,7 @@ func (s *state) applyTeamAgent(ctx context.Context, name string, spec compose.Ag
 	result, err := s.core.TeamRunAgent(ctx, req)
 	if err != nil {
 		// A definite refusal is one failed agent. A lost reply stops the import.
-		if e, ok := errors.AsType[*modproto.ServiceError](err); ok {
+		if e, ok := errors.AsType[*modproto.ServiceError](err); ok && e.Code != "module_unavailable" {
 			return TeamApplyAgent{Name: name, Status: "failed", Error: e.Msg}, nil
 		}
 		return TeamApplyAgent{}, err

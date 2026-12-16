@@ -226,7 +226,6 @@ type coreParts struct {
 	metrics           *telemetry.Metrics
 	agents            *agent.Store
 	removals          *store.AgentReferences
-	groups            *groups.Store
 	mail              *mail.Mail
 	hub               *events.Hub
 	audit             *audit.Registry
@@ -279,7 +278,6 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	}
 
 	as := agent.NewStore(st)
-	gs := groups.NewStore(st, time.Now)
 	configured, err := resolveCustomerLogin(st)
 	if err != nil {
 		return nil, fmt.Errorf("resolve customer login: %w", err)
@@ -297,7 +295,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 	mailbox.SetAuditHook(rec.Record)
 
 	return &coreParts{
-		st: st, metrics: metrics, agents: as, groups: gs, mail: mailbox, hub: hub, audit: auditReg,
+		st: st, metrics: metrics, agents: as, mail: mailbox, hub: hub, audit: auditReg,
 		rec: rec, customerLogin: customerLogin, customerPrincipal: principal,
 		limits: ailimits.New(st), events: modevents.New(st), removals: store.NewAgentReferences(st),
 	}, nil
@@ -631,12 +629,6 @@ type managerParts struct {
 func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, pl *pluginParts) *managerParts {
 	log, p, st := proc.log, proc.paths, c.st
 	schedStore := schedule.NewStore(st, time.Now)
-	groupProv := groups.NewProvisioner(groups.ProvisionerConfig{
-		Groups:    c.groups,
-		Agents:    c.agents,
-		GroupsDir: filepath.Join(p.Base, "groups"),
-		Clock:     time.Now,
-	})
 	c.mail.SetDeadlines(schedule.Deadlines{Store: schedStore})
 	// The registry is built first: the module gateway registers module
 	// commands in it, and the manager serves module agent routes through the
@@ -768,7 +760,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
 		AgentPrograms: pl.bins.active,
 		Modules:       modData,
-		Groups:        groupProv,
 		GroupServices: groups.NewClient(pl.modules.gateway.CallService),
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},

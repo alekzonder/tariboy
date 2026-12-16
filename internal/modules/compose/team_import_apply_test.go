@@ -9,7 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/teamportable"
+	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -275,4 +277,28 @@ func TestTeamImportLostReplyStopsApply(t *testing.T) {
 		t.Fatalf("error %v, runs %d", err, calls.Load())
 	}
 	assertNoImportLease(t, c, id)
+}
+
+func TestTeamImportGroupsUnavailable(t *testing.T) {
+	t.Parallel()
+	c := teamFixture(t)
+	id := stageTeamImport(t, c, importFreshWorker)
+	core := testTeamCore{}
+	c.core = moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: core, TeamCallbacks: core})
+	_, err := c.teamApply(t.Context(), modkit.Params{"id": id})
+	if e := callbackError(err); e.Status != 503 || e.Code != "module_unavailable" {
+		t.Errorf("error: %+v", e)
+	}
+	if got := importOperation(t, c, id); got.Status != "pending" || got.ComposeYAML != "" {
+		t.Fatalf("operation: %+v", got)
+	}
+	assertNoImportLease(t, c, id)
+	_, err = c.teamApply(t.Context(), modkit.Params{"id": id, "yaml": "version: 1\nagents:\n  dev1: {image: 'worker:latest'}\n"})
+	if err == nil || callbackError(err).Code != "module_unavailable" || importOperation(t, c, id).Status != "pending" {
+		t.Errorf("unverified reuse: %v", err)
+	}
+	value, err := c.teamApply(t.Context(), modkit.Params{"id": id, "yaml": "version: 1\nagents:\n  newbie: {image: 'worker:latest'}\n"})
+	if err != nil || !value.(TeamImportApplyResult).Complete {
+		t.Fatalf("independent apply: %v %v", value, err)
+	}
 }

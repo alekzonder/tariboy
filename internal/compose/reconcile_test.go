@@ -1219,3 +1219,66 @@ agents:
 		t.Fatalf("parse = %v; want an unknown field error naming subscribe", err)
 	}
 }
+
+func TestComposeWithoutGroups(t *testing.T) {
+	t.Parallel()
+	fc := newFake()
+	outage := &client.APIError{Code: "module_unavailable", Msg: "groups unavailable"}
+	fc.fail = map[string]error{"GET /api/groups": outage}
+	r := NewRunner(fc, "", io.Discard)
+	f := File{Version: 1, Agents: map[string]AgentSpec{"a": {Image: "i"}}}
+	if err := r.Up(f); err != nil {
+		t.Fatal(err)
+	}
+	fc.calls = nil
+	f.Groups = map[string]GroupSpec{"red": {}}
+	if err := r.Up(f); err != outage {
+		t.Fatalf("up: %v", err)
+	}
+	if err := r.Down(f, true); err != outage {
+		t.Fatalf("down: %v", err)
+	}
+	for _, call := range fc.calls {
+		if !strings.HasPrefix(call, "GET ") {
+			t.Fatalf("mutated before check: %v", fc.calls)
+		}
+	}
+	f.Groups = nil
+	if err := r.Down(f, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestComposeAssignmentBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		state         string
+		kept, enabled bool
+	}{{"stopped", true, false}, {"running", false, true}, {"running", false, false}} {
+		fc := newFake()
+		fc.agents["a"] = map[string]any{"name": "a", "state": tc.state, "image_removed": tc.kept, "enabled": tc.enabled, "image": "i:latest", "harness": "claude"}
+		fc.fail = map[string]error{"POST /api/groups/red/assign": fmt.Errorf("assignment failed")}
+		f := File{Version: 1, Groups: map[string]GroupSpec{"red": {}}, Agents: map[string]AgentSpec{"a": {Image: "i", Group: "red", Harness: &HarnessSpec{Type: "codex"}, Loop: &LoopSpec{Enabled: new(true)}}}}
+		if err := NewRunner(fc, "", io.Discard).Up(f); err == nil || countCalls(fc, "POST /api/groups/red/assign") != 1 {
+			t.Fatalf("assignment: %v %v", err, fc.calls)
+		}
+		for _, verb := range []string{"stop", "start", "reprovision"} {
+			if countCalls(fc, "POST /api/agents/a/"+verb) != 0 {
+				t.Errorf("launch crossed failed assignment: %v", fc.calls)
+			}
+		}
+	}
+}
+
+func TestDownReportsPendingGroupCleanup(t *testing.T) {
+	t.Parallel()
+	fc := newFake()
+	fc.groups["red"] = map[string]any{"name": "red"}
+	const remove = "DELETE /api/groups/red"
+	fc.fail = map[string]error{remove: &client.APIError{Code: "volume_cleanup_failed"}}
+	r := NewRunner(fc, "", io.Discard)
+	f := File{Version: 1, Groups: map[string]GroupSpec{"red": {}}}
+	if err := r.Down(f, true); !isAPIError(err, "volume_cleanup_failed") || !strings.Contains(err.Error(), "group rm red --volumes") {
+		t.Fatalf("cleanup: %v %v", err, fc.calls)
+	}
+}

@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,11 +15,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -31,30 +33,32 @@ type teamRunControl struct {
 
 func (c teamRunControl) Run(spec dispatch.RunSpec) (string, error) {
 	c.runs <- spec
+	if spec.Name == "partial" {
+		return spec.Name, fmt.Errorf("agent partial created stopped: %w", modproto.ModuleUnavailable("groups"))
+	}
 	if spec.Name == "broken" {
 		return "", api.UserError{Code: "bad_model", Msg: "model unavailable"}
 	}
 	return spec.Name, nil
 }
 
-func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan dispatch.RunSpec) {
+func teamClient(t *testing.T) (*modkit.Client, *agent.Store, groupproto.Services, <-chan dispatch.RunSpec) {
 	t.Helper()
 	p := paths.Paths{Base: t.TempDir()}
 	if err := image.EnsureBare(&image.Store{Dir: p.ImagesDir()}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	st := storetest.Open(t)
-	agents, gs := agent.NewStore(st), groups.NewStore(st, time.Now)
+	agents := agent.NewStore(st)
 	control := teamRunControl{runs: make(chan dispatch.RunSpec, 10)}
-	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control, GroupServices: groupstest.Start(t, agents, t.TempDir()),
-		Groups: groups.NewProvisioner(groups.ProvisionerConfig{Groups: gs, Agents: agents, GroupsDir: t.TempDir()})}
+	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control, GroupServices: groupstest.Start(t, agents, t.TempDir())}
 	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{GroupServices: cctx.GroupServices, Agents: moduleapi.NewStoreReader(agents), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
-	return cl, agents, control.runs
+	return cl, agents, cctx.GroupServices, control.runs
 }
 
 func TestComposeTeamExportAndApply(t *testing.T) {
 	t.Parallel()
-	c, agents, runs := teamClient(t)
+	c, agents, services, runs := teamClient(t)
 	ctx := t.Context()
 	if out, err := c.TeamCreateGroup(ctx, modproto.TeamCreateGroupRequest{Name: "red", Lead: "lead"}); err != nil || out.Name != "red" {
 		t.Fatalf("group %+v, %v", out, err)
@@ -64,10 +68,17 @@ func TestComposeTeamExportAndApply(t *testing.T) {
 		Model: "m", Effort: "high", Interactive: true, Plugins: []string{"mail"}, TimeoutS: 123,
 	}
 	if err := agents.Create(agent.Agent{
-		Name: spec.Name, Group: "red", ImageRef: spec.Image, Cwd: spec.Cwd,
+		Name: spec.Name, ImageRef: spec.Image, Cwd: spec.Cwd,
 		HarnessType: spec.Harness, Model: spec.Model, Effort: spec.Effort, Interactive: true,
 		Plugins: spec.Plugins, TimeoutS: spec.TimeoutS, Enabled: true,
 	}); err != nil {
+		t.Fatal(err)
+	}
+	lead, err := agents.Get(spec.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := services.Assign(ctx, "red", groupproto.Member{Name: lead.Name, Incarnation: lead.ModuleView().Incarnation}); err != nil {
 		t.Fatal(err)
 	}
 	names, err := c.Groups(ctx)
@@ -124,7 +135,7 @@ func checkTeamError(t *testing.T, err error, code string) {
 
 func TestComposeTeamChecks(t *testing.T) {
 	t.Parallel()
-	c, _, runs := teamClient(t)
+	c, _, _, runs := teamClient(t)
 	ctx := t.Context()
 	refs := make([]string, modproto.MaxTeamImageRefs+1)
 	for i := range refs {
@@ -165,5 +176,15 @@ func TestComposeTeamLostAcknowledgement(t *testing.T) {
 	_, err := c.TeamCreateGroup(ctx, modproto.TeamCreateGroupRequest{Name: "red"})
 	if !errors.Is(err, modkit.ErrComposeCallbackUnknown) || calls.Load() != 1 {
 		t.Fatalf("%v after %d calls", err, calls.Load())
+	}
+}
+
+func TestComposeTeamAssignmentInterrupted(t *testing.T) {
+	t.Parallel()
+	c, _, _, _ := teamClient(t)
+	_, err := c.TeamRunAgent(t.Context(), modproto.TeamRunAgentRequest{TeamAgentSpec: modproto.TeamAgentSpec{Name: "partial", Image: "bare"}, Group: "red"})
+	checkTeamError(t, err, "module_unavailable")
+	if !strings.Contains(err.Error(), "partial created stopped") {
+		t.Fatalf("missing recovery details: %v", err)
 	}
 }

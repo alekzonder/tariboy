@@ -70,7 +70,7 @@ func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboardin
 func startSetup(t *testing.T, s *onboarding.Host) func(context.Context, bool) compose.OnboardingStatus {
 	t.Helper()
 	core := moduleapitest.NewComposeClient(t, moduleapi.Config{
-		GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agent.NewStore(s.DB)),
+		Agents:         moduleapi.NewStoreReader(agent.NewStore(s.DB)),
 		SetupCallbacks: &moduleSetupCallbacks{host: s},
 	})
 	m := compose.New("1.2.3")
