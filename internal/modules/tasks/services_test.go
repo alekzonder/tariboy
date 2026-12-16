@@ -81,7 +81,7 @@ func startMetricsSnapshotSocket(t *testing.T, m *tasksmodule.Module) *gateway.Ga
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	manifest.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
-package tasks
+// Package taskwire defines native Tasks requests shared by the client and service.
+package taskwire
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"reflect"
@@ -42,34 +42,33 @@ type Spec struct {
 	// Via names the action whose route the operator client calls instead.
 	Via          string
 	OperatorOnly bool
-	agent        agentRun
 }
 
 // New returns a pointer to a new zero request of the command.
 func (s Spec) New() any { return reflect.New(reflect.TypeOf(s.Request).Elem()).Interface() }
 
 var specs = []Spec{
-	{Action: "list", Words: []string{"list"}, Request: &ListRequest{}, Method: "GET", Path: "/api/tasks", agent: onAgent((*TaskService).agentList)},
-	{Action: "mine", Words: []string{"mine"}, Request: &ListRequest{}, Via: "list", agent: onAgent((*TaskService).agentList)},
-	{Action: "ready", Words: []string{"ready"}, Request: &ReadyRequest{}, agent: onAgent((*TaskService).agentReady)},
-	{Action: "show", Words: []string{"show"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}", agent: onAgent((*TaskService).agentShow)},
-	{Action: "create", Words: []string{"create"}, Request: &CreateRequest{}, Method: "POST", Path: "/api/tasks", agent: onAgent((*TaskService).agentCreate)},
-	{Action: "update", Words: []string{"update"}, Request: &UpdateRequest{}, Method: "PATCH", Path: "/api/tasks/{key}", agent: onAgent((*TaskService).agentUpdate)},
-	{Action: "assign", Words: []string{"assign"}, Request: &AssignRequest{}, Via: "update", agent: onAgent((*TaskService).agentAssign)},
-	{Action: "comment", Words: []string{"comment"}, Request: &CommentRequest{}, Method: "POST", Path: "/api/tasks/{key}/comments", agent: onAgent((*TaskService).agentComment)},
-	{Action: "ask", Words: []string{"ask"}, Request: &AskRequest{}, Via: "comment", agent: onAgent((*TaskService).agentAsk)},
-	{Action: "move", Words: []string{"move"}, Request: &MoveRequest{}, Method: "POST", Path: "/api/tasks/{key}/move", agent: onAgent((*TaskService).agentMove)},
-	{Action: "relate", Words: []string{"relate"}, Request: &RelateRequest{}, Method: "POST", Path: "/api/tasks/{key}/relations", agent: onAgent((*TaskService).agentRelate)},
-	{Action: "block", Words: []string{"block"}, Request: &BlockRequest{}, Via: "relate", agent: onAgent((*TaskService).agentBlock)},
-	{Action: "done", Words: []string{"done"}, Request: &DoneRequest{}, Method: "POST", Path: "/api/tasks/{key}/complete", agent: onAgent((*TaskService).agentDone)},
-	{Action: "advance", Words: []string{"advance"}, Request: &AdvanceRequest{}, Method: "POST", Path: "/api/tasks/{key}/advance", agent: onAgent((*TaskService).agentAdvance)},
-	{Action: "artifact_set", Words: []string{"artifacts", "set"}, Request: &ArtifactSetRequest{}, Method: "PUT", Path: "/api/tasks/{key}/artifacts/{name}", agent: onAgent((*TaskService).agentArtifactSet)},
-	{Action: "artifact_ls", Words: []string{"artifacts", "ls"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/artifacts", agent: onAgent((*TaskService).agentArtifactList)},
-	{Action: "artifact_show", Words: []string{"artifacts", "show"}, Request: &ArtifactRequest{}, Method: "GET", Path: "/api/tasks/{key}/artifacts/{name}", agent: onAgent((*TaskService).agentArtifactShow)},
-	{Action: "workflow_get", Words: []string{"workflow", "get"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow", agent: onAgent((*TaskService).agentWorkflowGet)},
-	{Action: "workflow_runs", Words: []string{"workflow", "runs"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow/runs", agent: onAgent((*TaskService).agentRuns)},
-	{Action: "workflow_run_log", Words: []string{"workflow", "log"}, Request: &RunLogRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow/runs/{id}/log", agent: onAgent((*TaskService).agentRunLog)},
-	{Action: "request_get", Request: &RequestRef{}, Method: "GET", Path: "/api/tasks/{key}/workflow/requests/{id}", agent: onAgent((*TaskService).agentRequestGet)},
+	{Action: "list", Words: []string{"list"}, Request: &ListRequest{}, Method: "GET", Path: "/api/tasks"},
+	{Action: "mine", Words: []string{"mine"}, Request: &ListRequest{}, Via: "list"},
+	{Action: "ready", Words: []string{"ready"}, Request: &ReadyRequest{}},
+	{Action: "show", Words: []string{"show"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}"},
+	{Action: "create", Words: []string{"create"}, Request: &CreateRequest{}, Method: "POST", Path: "/api/tasks"},
+	{Action: "update", Words: []string{"update"}, Request: &UpdateRequest{}, Method: "PATCH", Path: "/api/tasks/{key}"},
+	{Action: "assign", Words: []string{"assign"}, Request: &AssignRequest{}, Via: "update"},
+	{Action: "comment", Words: []string{"comment"}, Request: &CommentRequest{}, Method: "POST", Path: "/api/tasks/{key}/comments"},
+	{Action: "ask", Words: []string{"ask"}, Request: &AskRequest{}, Via: "comment"},
+	{Action: "move", Words: []string{"move"}, Request: &MoveRequest{}, Method: "POST", Path: "/api/tasks/{key}/move"},
+	{Action: "relate", Words: []string{"relate"}, Request: &RelateRequest{}, Method: "POST", Path: "/api/tasks/{key}/relations"},
+	{Action: "block", Words: []string{"block"}, Request: &BlockRequest{}, Via: "relate"},
+	{Action: "done", Words: []string{"done"}, Request: &DoneRequest{}, Method: "POST", Path: "/api/tasks/{key}/complete"},
+	{Action: "advance", Words: []string{"advance"}, Request: &AdvanceRequest{}, Method: "POST", Path: "/api/tasks/{key}/advance"},
+	{Action: "artifact_set", Words: []string{"artifacts", "set"}, Request: &ArtifactSetRequest{}, Method: "PUT", Path: "/api/tasks/{key}/artifacts/{name}"},
+	{Action: "artifact_ls", Words: []string{"artifacts", "ls"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/artifacts"},
+	{Action: "artifact_show", Words: []string{"artifacts", "show"}, Request: &ArtifactRequest{}, Method: "GET", Path: "/api/tasks/{key}/artifacts/{name}"},
+	{Action: "workflow_get", Words: []string{"workflow", "get"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow"},
+	{Action: "workflow_runs", Words: []string{"workflow", "runs"}, Request: &KeyRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow/runs"},
+	{Action: "workflow_run_log", Words: []string{"workflow", "log"}, Request: &RunLogRequest{}, Method: "GET", Path: "/api/tasks/{key}/workflow/runs/{id}/log"},
+	{Action: "request_get", Request: &RequestRef{}, Method: "GET", Path: "/api/tasks/{key}/workflow/requests/{id}"},
 	{Action: "workflow_move", Words: []string{"workflow", "move"}, Request: &WorkflowMoveRequest{}, Method: "POST", Path: "/api/tasks/{key}/workflow/move", OperatorOnly: true},
 	{Action: "workflow_upgrade", Words: []string{"workflow", "upgrade"}, Request: &WorkflowUpgradeRequest{}, Method: "POST", Path: "/api/tasks/{key}/workflow/upgrade", OperatorOnly: true},
 	{Action: "workflow_resume", Words: []string{"workflow", "resume"}, Request: &ResumeRequest{}, Method: "POST", Path: "/api/tasks/{key}/workflow/resume", OperatorOnly: true},
@@ -407,13 +406,4 @@ func boolValue(raw any) (bool, bool) {
 		}
 	}
 	return false, false
-}
-
-// agentRun runs a decoded request of the agent tools socket.
-type agentRun func(context.Context, *TaskService, Actor, any) (any, error)
-
-func onAgent[T any](run func(*TaskService, context.Context, Actor, *T) (any, error)) agentRun {
-	return func(ctx context.Context, s *TaskService, actor Actor, request any) (any, error) {
-		return run(s, ctx, actor, request.(*T))
-	}
 }

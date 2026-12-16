@@ -3,11 +3,11 @@ package commands
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 )
 
 // crossStub records the advance input as JSON too.
@@ -43,7 +43,7 @@ func TestTaskPayloadDecodesAlikeOverHTTPAndTheSocket(t *testing.T) {
 		if err := json.Unmarshal([]byte(tt.payload), &body); err != nil {
 			t.Fatal(err)
 		}
-		spec, _ := tasks.SpecFor(tt.action)
+		spec, _ := taskwire.SpecFor(tt.action)
 		route := strings.ReplaceAll(spec.Path, "{key}", "DEV-1")
 		var httpBody any = body
 		if spec.Method == "GET" {
@@ -63,12 +63,29 @@ func TestTaskPayloadDecodesAlikeOverHTTPAndTheSocket(t *testing.T) {
 		fromHTTP := strings.SplitN(stub.calls[0], " ", 3)[2]
 
 		request := spec.New()
-		tasks.Decode(body, request)
-		method := "Input"
-		if tt.action == "list" {
-			method = "Filter"
+		taskwire.Decode(body, request)
+		var input any
+		switch r := request.(type) {
+		case *taskwire.ListRequest:
+			input = tasks.ListFilterFromRequest(r)
+		case *taskwire.CreateRequest:
+			input = tasks.CreateInputFromRequest(r)
+		case *taskwire.UpdateRequest:
+			input = tasks.UpdateInputFromRequest(r)
+		case *taskwire.CommentRequest:
+			input = tasks.CommentInputFromRequest(r)
+		case *taskwire.MoveRequest:
+			input = tasks.MoveInputFromRequest(r)
+		case *taskwire.RelateRequest:
+			input = tasks.RelateInputFromRequest(r)
+		case *taskwire.DoneRequest:
+			input = tasks.DoneInputFromRequest(r)
+		case *taskwire.AdvanceRequest:
+			input = tasks.AdvanceInputFromRequest(r)
+		default:
+			t.Fatalf("unhandled request %T", request)
 		}
-		fromSocket, _ := json.Marshal(reflect.ValueOf(request).MethodByName(method).Call(nil)[0].Interface())
+		fromSocket, _ := json.Marshal(input)
 		if tt.action == "list" {
 			// The list query above carries only the text filters.
 			var filter tasks.ListFilter

@@ -13,7 +13,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/sdk/modkit"
-	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type Caller = modkit.CLICaller
@@ -23,7 +22,7 @@ type Host interface {
 	Socket(getenv func(string) string) (string, error)
 	NewCaller(socket string) modkit.CLICaller
 	IsDaemonDown(err error) bool
-	Commands(module string, commands []modproto.Command, roots map[string]bool, help map[string]string) (modkit.CLICommands, error)
+	BundledCommands(module string, roots map[string]bool, help map[string]string) (modkit.CLICommands, error)
 }
 
 type Runner struct{ Host }

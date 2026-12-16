@@ -12,14 +12,12 @@ import (
 	"strconv"
 	"strings"
 
-	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
-	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // runOperator calls the operator HTTP route of a command, taken from the
-// tasks.Specs table: the path parameters come from the payload and the rest is
+// taskwire.Specs table: the path parameters come from the payload and the rest is
 // the body, or the query of a GET.
 func (r Runner) runOperator(ctx context.Context, parsed request, caller Caller, jsonOut bool, stdout, stderr io.Writer) int {
 	if parsed.action == "ready" {
@@ -31,7 +29,7 @@ func (r Runner) runOperator(ctx context.Context, parsed request, caller Caller, 
 	}
 	route := parsed.spec
 	if route.Via != "" {
-		route, _ = tasks.SpecFor(route.Via)
+		route, _ = taskwire.SpecFor(route.Via)
 	}
 	key, _ := parsed.payload["key"].(string)
 	body := operatorBody(parsed)
@@ -104,7 +102,7 @@ func (r Runner) fillOperatorBody(parsed request, caller Caller, body map[string]
 	if err != nil {
 		return r.operatorErrorFor(err, key, stderr)
 	}
-	var view tasks.WorkflowView
+	var view workflowView
 	if json.Unmarshal(raw, &view) != nil || view.LastRequest == nil {
 		fmt.Fprintf(stderr, "tasks workflow retry: %s has no transition request\n", key)
 		return 1
@@ -114,8 +112,8 @@ func (r Runner) fillOperatorBody(parsed request, caller Caller, body map[string]
 }
 
 // hasRevision reports whether a command takes the expected task revision.
-func hasRevision(spec tasks.Spec) bool {
-	for _, f := range tasks.Fields(spec.Request) {
+func hasRevision(spec taskwire.Spec) bool {
+	for _, f := range taskwire.Fields(spec.Request) {
 		if f.Name == "revision" {
 			return true
 		}
@@ -254,7 +252,7 @@ func (r Runner) runHelpJSON(stdout, stderr io.Writer) int {
 		entry := entries[command.Path]
 		node["summary"], node["help"], node["usage"], node["examples"] = entry.summary, entry.help, entry.usage, strings.Split(entry.examples, "\n")
 	}
-	for _, spec := range tasks.Specs() {
+	for _, spec := range taskwire.Specs() {
 		if len(spec.Words) > 0 {
 			insertSharedHelp(tree, spec.Words, commandFlags(spec), sharedHelp[spec.Action])
 		}
@@ -269,7 +267,7 @@ func (r Runner) runHelpJSON(stdout, stderr io.Writer) int {
 }
 
 func sharedHelpPath(action string) []string {
-	if spec, ok := tasks.SpecFor(action); ok && len(spec.Words) > 0 {
+	if spec, ok := taskwire.SpecFor(action); ok && len(spec.Words) > 0 {
 		return spec.Words
 	}
 	return []string{action}
@@ -303,5 +301,5 @@ func insertSharedHelp(tree map[string]any, path []string, flags map[string]bool,
 // activity, without the "tasks." prefix. Only their definitions are used: a
 // command is sent to its HTTP route, never run in process.
 func (r Runner) taskOperatorRegistry() (modkit.CLICommands, error) {
-	return r.Commands(tasksmodule.Name, tasksmodule.Commands(version.Version), operatorRoots, helpGroups)
+	return r.BundledCommands("tasks", operatorRoots, helpGroups)
 }

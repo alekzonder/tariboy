@@ -3,6 +3,8 @@ package tasks
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 )
 
 // Bounds and quoting for untrusted text the daemon shows an agent or the
@@ -11,27 +13,11 @@ import (
 // CutMarker ends a value that was cut to its bound.
 const CutMarker = "… (cut)"
 
-// FenceFor returns a run of backticks longer than any backtick run in text and
-// at least minLen long: a code fence (minLen 3) or a code span delimiter
-// (minLen 1) that nothing inside text can close.
-func FenceFor(text string, minLen int) string {
-	longest, run := 0, 0
-	for _, r := range text {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	return strings.Repeat("`", max(minLen, longest+1))
-}
-
 // CodeSpan renders one line of untrusted text as a Markdown code span. Text
 // that starts or ends with a backtick is padded with a space on both sides,
 // which Markdown strips again; empty text becomes a span of one space.
 func CodeSpan(text string) string {
-	fence := FenceFor(text, 1)
+	fence := taskwire.FenceFor(text, 1)
 	switch {
 	case text == "":
 		text = " "

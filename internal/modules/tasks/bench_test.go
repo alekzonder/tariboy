@@ -97,7 +97,7 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *dispatch
 	if err != nil {
 		b.Fatal(err)
 	}
-	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	manifest.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		b.Fatal(err)

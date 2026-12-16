@@ -1,10 +1,20 @@
-package tasks
+package taskwire
 
 import (
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+)
+
+const (
+	StatusOpen         = "open"
+	StatusInProgress   = "in_progress"
+	StatusWaitCustomer = "wait_customer"
+	StatusDone         = "done"
+	StatusCancelled    = "cancelled"
+	ResumeContinue     = "continue"
+	ResumeRelease      = "release"
 )
 
 // The request structs of the native task commands. Their tags are described
@@ -76,21 +86,6 @@ func oneOf(flag string, values []string, allowed ...string) error {
 	return nil
 }
 
-// Filter is the ListTasks filter of an operator request.
-func (r *ListRequest) Filter() ListFilter {
-	filter := ListFilter{
-		Queue: r.Queue, Statuses: r.Status, Categories: r.Category, StatusView: r.View,
-		Assignee: r.Assignee, Author: r.Author, Customer: r.Customer, Group: r.Group,
-		Text: r.Text, WaitingFor: r.WaitingFor, ScopeAgent: r.ScopeAgent,
-		ParentKey: r.Parent, SubtreeKey: r.Subtree, Sort: r.Sort, Blocked: r.Blocked,
-		Limit: r.Limit, AfterKey: r.After,
-	}
-	for _, priority := range r.Priority {
-		filter.Priorities = append(filter.Priorities, Priority(priority))
-	}
-	return filter
-}
-
 // ReadyRequest lists or claims eligible flexible tasks.
 type ReadyRequest struct {
 	Queue          string `json:"queue" flag:"queue"`
@@ -119,14 +114,6 @@ func (r *CreateRequest) Validate() error {
 	return nil
 }
 
-func (r *CreateRequest) Input() CreateTaskInput {
-	return CreateTaskInput{
-		Queue: r.Queue, ParentKey: r.ParentKey, Title: r.Title, Description: r.Description,
-		PullRequest: r.PullRequest, Assignee: r.Assignee, Group: r.Group,
-		Priority: Priority(r.Priority), IdempotencyKey: r.IdempotencyKey,
-	}
-}
-
 // UpdateRequest changes the supplied fields of a task. The operator client
 // and the agent socket read the revision when it is not given.
 type UpdateRequest struct {
@@ -140,14 +127,6 @@ type UpdateRequest struct {
 	Priority          *string  `json:"priority" flag:"priority" help:"Task priority"`
 	BudgetUSD         *float64 `json:"budget_usd" flag:"budget-usd" help:"AI spending limit in USD for the task and its subtree, customer only (0 removes it)"`
 	Revision          int64    `json:"revision" flag:"revision" required:"http" help:"Expected current revision"`
-}
-
-func (r *UpdateRequest) Input() UpdateTaskInput {
-	return UpdateTaskInput{
-		Title: r.Title, Description: r.Description, Status: r.Status, PullRequest: r.PullRequest,
-		Assignee: r.Assignee, ManualBlockReason: r.ManualBlockReason,
-		Priority: (*Priority)(r.Priority), BudgetUSD: r.BudgetUSD, Revision: r.Revision,
-	}
 }
 
 // AssignRequest assigns a flexible task to an agent.
@@ -183,10 +162,6 @@ func (r *CommentRequest) Validate() error {
 		return errors.New("comment text is required")
 	}
 	return nil
-}
-
-func (r *CommentRequest) Input() AddCommentInput {
-	return AddCommentInput{Body: r.Body, IdempotencyKey: r.IdempotencyKey}
 }
 
 // AskRequest asks a principal a question as a comment that mentions it. The
@@ -234,14 +209,6 @@ func (r *MoveRequest) Validate() error {
 	return nil
 }
 
-func (r *MoveRequest) Input() MoveInput {
-	in := MoveInput{BeforeKey: r.BeforeKey, Revision: r.Revision}
-	if r.ParentKey != nil {
-		in.ParentKey = *r.ParentKey
-	}
-	return in
-}
-
 // RelateRequest links two related tasks. Over HTTP it adds a relation of any
 // type; the operator client sends related, and the agent action ignores it.
 type RelateRequest struct {
@@ -250,10 +217,6 @@ type RelateRequest struct {
 	Type           string `json:"type" help:"Relation type: blocks or related"`
 	Revision       int64  `json:"revision" flag:"revision" help:"Expected current revision"`
 	IdempotencyKey string `json:"idempotency_key" flag:"idempotency-key" help:"Stable retry key"`
-}
-
-func (r *RelateRequest) Input() RelationInput {
-	return RelationInput{TargetKey: r.TargetKey, Type: r.Type, Revision: r.Revision, IdempotencyKey: r.IdempotencyKey}
 }
 
 // BlockRequest makes the task Key wait for BlockerKey. The relation and its
@@ -272,10 +235,6 @@ type DoneRequest struct {
 	CompleteAnyway bool   `json:"complete_anyway" flag:"complete-anyway" help:"Complete despite active descendants"`
 }
 
-func (r *DoneRequest) Input() CompleteInput {
-	return CompleteInput{Revision: r.Revision, CompleteAnyway: r.CompleteAnyway}
-}
-
 // AdvanceRequest declares an outcome for a workflow task. NoWait is a client
 // option and never part of the payload.
 type AdvanceRequest struct {
@@ -284,10 +243,6 @@ type AdvanceRequest struct {
 	Message string `json:"message" flag:"message" raw:"true" help:"Message recorded with the transition"`
 	From    string `json:"from" flag:"from" help:"Status the caller believes the task is in; a different current status is refused with status_changed"`
 	NoWait  bool   `json:"-" flag:"no-wait"`
-}
-
-func (r *AdvanceRequest) Input() AdvanceInput {
-	return AdvanceInput{Outcome: r.Outcome, Message: r.Message, From: r.From}
 }
 
 // ArtifactSetRequest stores an artifact value. Without VALUE the client
@@ -332,10 +287,6 @@ type RequeueRequest struct {
 	Key      string `json:"key" pos:"0" label:"task key" required:"cli"`
 	Queue    string `json:"queue" flag:"queue" required:"true" help:"Target queue prefix"`
 	Revision int64  `json:"revision" flag:"revision" help:"Expected current revision"`
-}
-
-func (r *RequeueRequest) Input() RequeueInput {
-	return RequeueInput{Queue: r.Queue, Revision: r.Revision}
 }
 
 // RequestRef names one transition request of a task.

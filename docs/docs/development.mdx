@@ -872,8 +872,11 @@ are defined in
 - **CLI.** `cmd/tariboy-tasks` and `cmd/tariboy` pass `cli.ModuleHost` to
   `taskcli.Runner` in `internal/modules/tasks/taskcli`. The host supplies
   socket resolution, transport and the command registry. The runner selects
-  the mode and exposes operator commands from the `tasks.*` subset of
-  `tasksmodule.Commands`. Dynamic discovery skips these static registrations.
+  the mode and exposes operator commands from the embedded Tasks manifest
+  in `internal/bundled`. The client and service share native request types,
+  field tags and routes in `internal/modules/tasks/taskwire`. Agent handlers
+  and service input conversions stay in `internal/modules/tasks/tasks`.
+  Dynamic discovery skips these static registrations.
   `ttasks` handles help and version locally. A nonempty `TARIBOY_TOOLS_SOCKET`
   selects the agent socket even if it is unreachable. `tariboy tasks`
   resolves paths before help and always uses the operator socket for calls.

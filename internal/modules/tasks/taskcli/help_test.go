@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 )
 
 // Losing help dispatch must fail before any transport can be constructed.
@@ -114,9 +114,9 @@ func TestHelpExplainsTaskFormsAndFlags(t *testing.T) {
 }
 
 // cliSpecs are the task commands ttasks parses.
-func cliSpecs() []tasks.Spec {
-	var out []tasks.Spec
-	for _, spec := range tasks.Specs() {
+func cliSpecs() []taskwire.Spec {
+	var out []taskwire.Spec
+	for _, spec := range taskwire.Specs() {
 		if len(spec.Words) > 0 {
 			out = append(out, spec)
 		}

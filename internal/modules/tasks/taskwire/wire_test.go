@@ -1,4 +1,4 @@
-package tasks
+package taskwire
 
 import (
 	"strings"
@@ -33,9 +33,6 @@ func TestEveryTaskSpecBuilds(t *testing.T) {
 		}
 		if via, ok := SpecFor(spec.Via); spec.Via != "" && (!ok || via.Path == "") {
 			t.Errorf("%s: via %q has no route", spec.Action, spec.Via)
-		}
-		if (spec.agent == nil) != spec.OperatorOnly {
-			t.Errorf("%s: an agent action exactly when not operator-only", spec.Action)
 		}
 	}
 }
