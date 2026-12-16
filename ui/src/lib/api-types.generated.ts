@@ -3720,6 +3720,18 @@ export interface components {
       timeout_s: number;
       user_prompt: string;
     };
+    Arg: {
+      default?: unknown;
+      flag?: string;
+      help?: string;
+      name: string;
+      repeatable?: boolean;
+      required?: boolean;
+      rest?: boolean;
+      schema?: Record<string, unknown>;
+      short?: string;
+      type: string;
+    };
     Artifact: {
       author: string;
       created_at: string;
@@ -3854,6 +3866,23 @@ export interface components {
       /** @description The effective timeout as a duration, for example 1m0s */
       timeout: string;
     };
+    Command: {
+      args?: components["schemas"]["Arg"][];
+      cli_hidden?: boolean;
+      help?: string;
+      http?: components["schemas"]["HTTPRoute"];
+      path: string;
+      result_schema?: Record<string, unknown>;
+      schemas?: {
+        [key: string]: Record<string, unknown>;
+      };
+      summary: string;
+    };
+    CommandSet: {
+      commands?: components["schemas"]["Command"][];
+      groups?: components["schemas"]["Group"][];
+      name: string;
+    };
     Comment: {
       author: string;
       body: string;
@@ -3931,6 +3960,10 @@ export interface components {
       parent: string;
       path: string;
     };
+    Group: {
+      path: string;
+      summary: string;
+    };
     GroupAssignment: {
       agent: string;
       group: string;
@@ -3954,6 +3987,11 @@ export interface components {
       members: string[];
       name: string;
       shared_dir: string;
+    };
+    HTTPRoute: {
+      max_body_bytes?: number;
+      method: string;
+      path: string;
     };
     HarnessCodexApproval: {
       /** @enum {string} */
@@ -4564,6 +4602,7 @@ export interface components {
       settings?: components["schemas"]["SettingsContribution"];
     };
     PluginContributionList: {
+      command_sets?: components["schemas"]["CommandSet"][];
       count: number;
       plugins: components["schemas"]["PluginContribution"][];
     };
@@ -5545,6 +5584,7 @@ export type AgentUsageRow = components["schemas"]["AgentUsageRow"];
 export type AgentUsageTotals = components["schemas"]["AgentUsageTotals"];
 export type AgentUserPromptResult = components["schemas"]["AgentUserPromptResult"];
 export type AgentView = components["schemas"]["AgentView"];
+export type Arg = components["schemas"]["Arg"];
 export type Artifact = components["schemas"]["Artifact"];
 export type Assessment = components["schemas"]["Assessment"];
 export type AssessmentAxis = components["schemas"]["AssessmentAxis"];
@@ -5562,6 +5602,8 @@ export type BudgetList = components["schemas"]["BudgetList"];
 export type BudgetSpend = components["schemas"]["BudgetSpend"];
 export type BudgetStatusList = components["schemas"]["BudgetStatusList"];
 export type CheckView = components["schemas"]["CheckView"];
+export type Command = components["schemas"]["Command"];
+export type CommandSet = components["schemas"]["CommandSet"];
 export type Comment = components["schemas"]["Comment"];
 export type CommentResult = components["schemas"]["CommentResult"];
 export type DaemonConfig = components["schemas"]["DaemonConfig"];
@@ -5575,11 +5617,13 @@ export type Event = components["schemas"]["Event"];
 export type FileUploadResult = components["schemas"]["FileUploadResult"];
 export type FsEntry = components["schemas"]["FsEntry"];
 export type FsListing = components["schemas"]["FsListing"];
+export type Group = components["schemas"]["Group"];
 export type GroupAssignment = components["schemas"]["GroupAssignment"];
 export type GroupList = components["schemas"]["GroupList"];
 export type GroupRemoveResult = components["schemas"]["GroupRemoveResult"];
 export type GroupRow = components["schemas"]["GroupRow"];
 export type GroupView = components["schemas"]["GroupView"];
+export type HttpRoute = components["schemas"]["HTTPRoute"];
 export type HarnessCodexApproval = components["schemas"]["HarnessCodexApproval"];
 export type HarnessModel = components["schemas"]["HarnessModel"];
 export type HarnessModelCatalog = components["schemas"]["HarnessModelCatalog"];

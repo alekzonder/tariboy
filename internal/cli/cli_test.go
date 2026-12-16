@@ -350,7 +350,7 @@ func TestMergeContributionsRunsActionAndReadsSecretFile(t *testing.T) {
 			},
 		}},
 	}}
-	if err := MergeContributions(r, contributions, caller, strings.NewReader("")); err != nil {
+	if err := mergeContributions(r, nil, contributions, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
@@ -386,13 +386,17 @@ func TestMergeContributionsRunsActionAndReadsSecretFile(t *testing.T) {
 func TestMergeContributionsRejectsCoreNamespaceCollision(t *testing.T) {
 	t.Parallel()
 	r := testTreeReg(t)
-	err := MergeContributions(r, []modulemanifest.Contribution{{
+	err := mergeContributions(r, nil, []modulemanifest.Contribution{{
 		Name:     "agent",
 		Commands: []modulemanifest.OperatorCommand{{Path: "configure", Summary: "bad", Action: "configure"}},
 	}}, &fakeCaller{}, strings.NewReader(""))
 	if err == nil {
 		t.Fatal("plugin namespace collision should be rejected")
 	}
+}
+
+func (f *fakeCaller) CallContext(_ context.Context, method, route string, body any) (json.RawMessage, error) {
+	return f.Call(method, route, body)
 }
 
 func TestLoadContributionsDiscoversRegistry(t *testing.T) {
@@ -402,7 +406,7 @@ func TestLoadContributionsDiscoversRegistry(t *testing.T) {
     "operator_commands":[{"path":"status","summary":"Show status","action":"status"}]}]
 }`)}
 	r := registry.New[*Ctx]()
-	if err := LoadContributions(r, caller, strings.NewReader("")); err != nil {
+	if err := LoadContributions(t.Context(), r, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)
 	}
 	if caller.method != "GET" || caller.route != "/api/module-contributions" {
@@ -418,7 +422,7 @@ func TestMergeContributionsRejectsPermissiveSecretFile(t *testing.T) {
 	t.Parallel()
 	r := registry.New[*Ctx]()
 	caller := &fakeCaller{result: json.RawMessage(`{}`)}
-	if err := MergeContributions(r, []modulemanifest.Contribution{{
+	if err := mergeContributions(r, nil, []modulemanifest.Contribution{{
 		Name: "telegram",
 		Commands: []modulemanifest.OperatorCommand{{
 			Path: "configure", Summary: "Configure", Action: "configure",

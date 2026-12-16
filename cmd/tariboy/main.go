@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/assessmentcli"
 	"github.com/alekzonder/tariboy/internal/bundled"
@@ -16,7 +17,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/mailcli"
-	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -85,20 +85,17 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	// Keep bundled operator commands available for offline help before first install.
 	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
 	registered := registerBundledModules(reg, errOut)
-	// Discover other modules from disk so help works with the daemon down.
-	if os.Getenv("TARIBOY_MODULES") != "off" {
-		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), registered...); err != nil {
-			fmt.Fprintln(errOut, "tariboy: warning:", err)
-		}
-	}
 	caller := client.New(sock)
-	// Plugin discovery is best-effort so core help and local commands still work
-	// while the daemon is down. A contributed command itself necessarily needs
-	// the daemon that supplied its schema. A core command skips it: plugins
-	// cannot claim a core name, and `daemon stop` must not wait on a wedged
-	// daemon.
-	if !isCoreCommand(reg, rest) {
-		_ = cli.LoadContributions(reg, caller, os.Stdin)
+	// Local verbs such as daemon stop must not wait on a wedged daemon.
+	if os.Getenv("TARIBOY_MODULES") != "off" && !isCoreCommand(reg, rest) {
+		discovery, cancel := context.WithTimeout(ctx, time.Second)
+		err := cli.LoadContributions(discovery, reg, caller, os.Stdin, registered...)
+		cancel()
+		if sock == p.Socket() && client.IsDaemonDown(err) {
+			if err := cli.LoadModuleCommands(reg, p.PluginsDir(), registered...); err != nil {
+				fmt.Fprintln(errOut, "tariboy: warning:", err)
+			}
+		}
 	}
 	return cli.Run(ctx, reg, rest, caller, local, out, errOut)
 }
@@ -108,23 +105,18 @@ func registerBundledModules(reg *cli.Registry, errOut io.Writer) []string {
 		"tasks":       cli.DecorateWorkflowCLI,
 		"assessments": assessmentcli.DecorateMetricsCLI,
 	}
-	var registered []string
-	for _, raw := range bundled.OperatorDeclarations() {
-		m, err := modulemanifest.Parse[struct{}]([]byte(raw))
-		if err == nil {
-			m.Version = version.Version
-			err = m.Validate()
-		}
+	var reserved []string
+	for _, decl := range bundled.OperatorDeclarations() {
+		reserved = append(reserved, decl.Name)
+		m, err := cli.BundledManifest(decl)
 		if err == nil {
 			err = cli.RegisterModule(reg, m, decorators[m.Name])
 		}
 		if err != nil {
 			fmt.Fprintln(errOut, "tariboy: warning:", err)
-			continue
 		}
-		registered = append(registered, m.Name)
 	}
-	return registered
+	return reserved
 }
 
 // tasksArgs reports whether argv's first word is tasks and returns argv
@@ -150,16 +142,26 @@ func clientArgs(argv []string, group string) ([]string, bool) {
 	return nil, false
 }
 
-// isCoreCommand reports whether argv's first word names a core group or
-// command.
+// A module may add a new verb to an existing group.
 func isCoreCommand(reg *cli.Registry, argv []string) bool {
+	var path string
 	for _, a := range argv {
-		if strings.HasPrefix(a, "-") || a == "help" {
+		if a == "--json" {
 			continue
 		}
-		_, group := reg.Group(a)
-		_, command := reg.Get(a)
-		return group || command
+		if strings.HasPrefix(a, "-") || a == "help" {
+			break
+		}
+		if path != "" {
+			path += "."
+		}
+		path += a
+		if _, ok := reg.Get(path); ok {
+			return true
+		}
+		if _, ok := reg.Group(path); !ok {
+			return false
+		}
 	}
-	return false
+	return path != ""
 }

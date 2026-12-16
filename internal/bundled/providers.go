@@ -29,8 +29,12 @@ var scheduler string
 //go:embed groups-manifest.json
 var groups string
 
+type OperatorDeclaration struct{ Name, Manifest string }
+
 // OperatorDeclarations supplies offline command metadata without launch policy.
-func OperatorDeclarations() []string { return []string{tasks, assessments, stores, compose} }
+func OperatorDeclarations() []OperatorDeclaration {
+	return []OperatorDeclaration{{"tasks", tasks}, {"assessments", assessments}, {"stores", stores}, {"compose", compose}}
+}
 
 const (
 	tasksLogin        = "TARIBOY_TASKS_CUSTOMER_LOGIN"

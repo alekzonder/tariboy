@@ -53,6 +53,10 @@ func New(sock string) *Client {
 }
 
 func (c *Client) Call(method, route string, body any) (json.RawMessage, error) {
+	return c.CallContext(context.Background(), method, route, body)
+}
+
+func (c *Client) CallContext(ctx context.Context, method, route string, body any) (json.RawMessage, error) {
 	u := "http://unix" + route
 	var reqBody *bytes.Reader
 	if method == http.MethodGet || method == http.MethodDelete {
@@ -74,7 +78,7 @@ func (c *Client) Call(method, route string, body any) (json.RawMessage, error) {
 		}
 		reqBody = bytes.NewReader(b)
 	}
-	req, err := http.NewRequest(method, u, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, u, reqBody)
 	if err != nil {
 		return nil, err
 	}

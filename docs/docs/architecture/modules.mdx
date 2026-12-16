@@ -2991,8 +2991,14 @@ error; the flag wins over the variable. With modules off:
 - an agent backup fails with `module_unavailable` when an installed module
   declares the `agent.export` hook (see [Backup and restore](#backup-and-restore)).
 
-The CLI reads module commands from installed manifests even when the
-daemon is down. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
+The CLI asks the selected operator socket for `GET /api/module-contributions`.
+The optional `command_sets` array lists the gateway's registered groups and
+commands by module, excluding the four bundled declarations the CLI already
+has. Disabling a module removes its entry. Re-enabling it restores the entry
+when the gateway accepts the declaration. Discovery waits up to one second
+and skips known commands, including `daemon stop`. If the default daemon
+is down, the CLI reads active, enabled manifests from disk for offline help.
+Another `--socket` never uses local installations for discovery. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
 discovery. Static help for Tasks, workflows, assessments, metrics and Stores
 stays available. `tariboy tasks …`
 uses the same client as `ttasks` in operator mode.
