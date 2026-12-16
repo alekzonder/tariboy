@@ -80,7 +80,7 @@ func (r *Runner) Down(f File, volumes bool) error {
 	if err != nil {
 		return err
 	}
-	groups, err := r.liveGroups()
+	groups, err := r.liveGroups(f)
 	if err != nil {
 		return err
 	}
@@ -116,6 +116,9 @@ func (r *Runner) Down(f File, volumes bool) error {
 			q["volumes"] = "true"
 		}
 		if _, err := r.call.Call("DELETE", "/api/groups/"+name, q); err != nil {
+			if isAPIError(err, "volume_cleanup_failed") {
+				return fmt.Errorf("remove group %s: %w; retry with tariboy group rm %s --volumes", name, err, name)
+			}
 			return fmt.Errorf("remove group %s: %w", name, err)
 		}
 	}

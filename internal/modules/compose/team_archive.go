@@ -16,10 +16,18 @@ func teamRoutes() []modproto.Route {
 	}
 }
 
+func writeTeamArchiveError(w http.ResponseWriter, code string, err error) {
+	e := callbackError(err)
+	if e.Code != "module_unavailable" {
+		e = modkit.Error{Code: code, Msg: e.Error()}
+	}
+	modkit.WriteError(w, e)
+}
+
 func (s *state) exportTeam(w http.ResponseWriter, r *http.Request) {
 	team, err := s.renderTeam(r.Context(), r.PathValue("name"))
 	if err != nil {
-		modkit.WriteError(w, modkit.Error{Code: "team_export_failed", Msg: callbackError(err).Error()})
+		writeTeamArchiveError(w, "team_export_failed", err)
 		return
 	}
 	if err := os.MkdirAll(s.imports.StagingRoot, 0o700); err != nil {
@@ -60,7 +68,7 @@ func (s *state) previewTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	plan, err := s.planPreview(r.Context(), preview)
 	if err != nil {
-		modkit.WriteError(w, modkit.Error{Code: "bad_compose", Msg: callbackError(err).Error()})
+		writeTeamArchiveError(w, "bad_compose", err)
 		return
 	}
 	modkit.WriteOK(w, plan)

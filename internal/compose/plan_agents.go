@@ -124,6 +124,11 @@ func (p *planner) planExistingAgent(f File, name string, a AgentSpec, cur liveAg
 	image := p.needs(p.imageKey(f, a.Image))
 	base := []int(nil)
 	if kept {
+		// Reprovision starts immediately. Assign can create the group on demand.
+		if a.Group != "" {
+			p.planMember(name, cur.Group, a.Group)
+			image = append(image, p.needs("member:"+name)...)
+		}
 		reprovision := p.add(Action{Resource: id, Kind: "reprovision", Note: fmt.Sprintf("reprovisioning stopped agent %s (image %s)", name, a.Image),
 			Fail: "reprovision agent " + name, Fields: []Field{{Name: "reprovision", To: "image " + a.Image + ", starts the loop"}},
 			Call: Call{"POST", "/api/agents/" + name + "/reprovision", map[string]any{"image": a.Image}}}, image...)

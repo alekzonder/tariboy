@@ -140,6 +140,9 @@ func callbackError(err error) modkit.Error {
 	if e, ok := errors.AsType[*modproto.ServiceError](err); ok {
 		return modkit.Error{Status: e.Status, Code: e.Code, Msg: e.Msg, Data: e.Data}
 	}
+	if e, ok := errors.AsType[*modkit.CoreError](err); ok && e.Code == "module_unavailable" {
+		return modkit.Error{Status: e.Status, Code: e.Code, Msg: e.Msg}
+	}
 	slog.Error("Compose command failed", "err", err)
 	return modkit.Error{Status: 500, Code: "internal", Msg: "internal error, see daemon log"}
 }

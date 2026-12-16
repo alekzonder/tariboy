@@ -190,7 +190,10 @@ func (r *Runner) liveAgents() (map[string]liveAgent, error) {
 }
 
 // liveGroups returns name -> row for every group the daemon knows.
-func (r *Runner) liveGroups() (map[string]liveGroup, error) {
+func (r *Runner) liveGroups(f File) (map[string]liveGroup, error) {
+	if len(f.Groups) == 0 {
+		return nil, nil
+	}
 	var env struct {
 		Groups []liveGroup `json:"groups"`
 	}

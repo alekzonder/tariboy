@@ -55,7 +55,6 @@ type Ctx struct {
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules       ModuleData
-	Groups        GroupControl
 	Operator      string
 	Retention     *retention.RetentionAPI
 	Maintenance   *maintenance.Service
@@ -224,9 +223,4 @@ type PluginControl interface {
 	Logs(name string, tail int) ([]string, error)
 	PluginRoutes(name string) (map[string]any, error)
 	PluginAction(name string, body map[string]any) (map[string]any, error)
-}
-
-// GroupControl creates groups for Compose.
-type GroupControl interface {
-	Create(name, lead string) (map[string]any, error)
 }

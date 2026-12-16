@@ -107,11 +107,11 @@ func TestUpBuildsAVersion1ContextImageAsBefore(t *testing.T) {
 	if err := NewRunner(fc, "/work", &strings.Builder{}).Up(f); err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	want := []string{"GET /api/groups", "GET /api/agents", "GET /api/budgets", "GET /api/images/dev:latest", "POST /api/images/build", "GET /api/images/dev:latest"}
+	want := []string{"GET /api/agents", "GET /api/budgets", "GET /api/images/dev:latest", "POST /api/images/build", "GET /api/images/dev:latest"}
 	if !slices.Equal(fc.calls, want) {
 		t.Fatalf("calls = %v, want %v", fc.calls, want)
 	}
-	body := fc.bodies[4].(map[string]any)
+	body := bodyFor(fc, "POST /api/images/build").(map[string]any)
 	if !reflect.DeepEqual(body, map[string]any{"name": "dev", "tag": "latest", "path": "/work/dev", "wait": true, "initiator": "compose"}) {
 		t.Fatalf("build body = %v", body)
 	}

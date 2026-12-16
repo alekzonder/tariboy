@@ -86,13 +86,21 @@ func (s *state) planTeamImport(ctx context.Context, preview teamportable.Preview
 	if err != nil {
 		return TeamImportPlan{}, file, err
 	}
-	groups, err := s.core.Groups(ctx)
-	if err != nil {
-		return TeamImportPlan{}, file, err
-	}
+	// Reuse also requires confirming an empty membership.
+	needsGroups := len(file.Groups) > 0
 	known := make(map[string]modproto.AgentView, len(agents))
 	for _, a := range agents {
 		known[a.Name] = a
+		if _, ok := file.Agents[a.Name]; ok {
+			needsGroups = true
+		}
+	}
+	var groups []modproto.GroupView
+	if needsGroups {
+		groups, err = s.core.Groups(ctx)
+		if err != nil {
+			return TeamImportPlan{}, file, err
+		}
 	}
 	existingGroups := make(map[string]bool, len(groups))
 	for _, g := range groups {

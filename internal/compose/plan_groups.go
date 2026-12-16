@@ -51,19 +51,19 @@ func (groupsPhase) plan(p *planner, f File, live *liveState) error {
 // group. An agent the file leaves without a group keeps the one it has.
 func (p *planner) planMembers(group string, f File, live *liveState) {
 	for _, name := range groupMembers(f, group) {
-		if cur, ok := live.agents[name]; ok && cur.Group == group {
-			continue
-		}
-		from := ""
-		if cur, ok := live.agents[name]; ok {
-			from = cur.Group
-		}
-		id := "agent:" + name
-		p.provide("member:"+name, p.add(Action{Resource: id, Kind: "assign", Note: fmt.Sprintf("assigning agent %s to group %s", name, group),
-			Fail: "assign agent " + name, Fields: []Field{{Name: "group", From: from, To: group}},
-			Call: Call{"POST", "/api/groups/" + group + "/assign", map[string]any{"agent": name}}},
-			p.needs("group:"+group, id)...))
+		p.planMember(name, live.agents[name].Group, group)
 	}
+}
+
+func (p *planner) planMember(name, from, group string) {
+	if from == group || len(p.keys["member:"+name]) != 0 {
+		return
+	}
+	id := "agent:" + name
+	p.provide("member:"+name, p.add(Action{Resource: id, Kind: "assign", Note: fmt.Sprintf("assigning agent %s to group %s", name, group),
+		Fail: "assign agent " + name, Fields: []Field{{Name: "group", From: from, To: group}},
+		Call: Call{"POST", "/api/groups/" + group + "/assign", map[string]any{"agent": name}}},
+		p.needs("group:"+group, id)...))
 }
 
 // groupMembers returns the file's agents of a group, sorted.

@@ -43,7 +43,7 @@ func (r *Runner) readLive(f File) (*liveState, error) {
 	if live.sources, err = r.readSources(f); err != nil {
 		return nil, err
 	}
-	if live.groups, err = r.liveGroups(); err != nil {
+	if live.groups, err = r.liveGroups(f); err != nil {
 		return nil, err
 	}
 	if live.agents, err = r.liveAgents(); err != nil {
