@@ -1,4 +1,4 @@
-//! Local tariboyd lifecycle, mirroring internal/core/daemonctl.
+//! Local tariboyd lifecycle, mirroring internal/daemonctl.
 //!
 //! The daemon is a shared background service: the CLI, the desktop app and any
 //! `tariboy` invocation all talk to the SAME process over the same control
@@ -41,7 +41,7 @@ pub enum Probe {
 
 /// probe issues GET /api/daemon/status over the unix control socket.
 ///
-/// Mirrors internal/core/daemonctl.alive: ONLY a failed connect means down. Once the
+/// Mirrors internal/daemonctl.alive: ONLY a failed connect means down. Once the
 /// socket accepts the connection, any later failure (timeout, truncated read,
 /// error envelope) still proves a process is listening — and starting a second
 /// daemon on a shared base dir is the one outcome that must never happen.
@@ -109,7 +109,7 @@ pub struct Config {
     pub daemon_bin: PathBuf,
     pub ready_timeout: Duration,
     /// How long stop waits after SIGTERM before SIGKILL. Mirrors
-    /// internal/core/daemonctl.StopTimeout: it covers a module's module.stop hook
+    /// internal/daemonctl.StopTimeout: it covers a module's module.stop hook
     /// and SIGTERM grace, so a stopping daemon is not killed before it has
     /// stopped its modules, which would survive it in their own session.
     pub stop_timeout: Duration,
@@ -261,7 +261,7 @@ fn pick_port_preferring(preferred: u16) -> u16 {
 }
 
 /// spawn starts tariboyd detached, appending stdout+stderr to the daemon log —
-/// the same contract as internal/core/daemonctl.EnsureUp, so `tariboy daemon logs`
+/// the same contract as internal/daemonctl.EnsureUp, so `tariboy daemon logs`
 /// keeps working against a daemon this app started.
 pub fn spawn(
     bin: &Path,
@@ -455,7 +455,7 @@ pub fn ensure_up(cfg: &Config) -> Result<Ready, String> {
     }
 }
 
-/// LOG_MAX_BYTES mirrors internal/core/daemonctl.LogMaxBytes: a daemon start moves
+/// LOG_MAX_BYTES mirrors internal/daemonctl.LogMaxBytes: a daemon start moves
 /// a larger tariboyd.log to tariboyd.log.1, replacing the previous copy.
 const LOG_MAX_BYTES: u64 = 50 << 20;
 
@@ -473,7 +473,7 @@ fn rotate_if_larger(path: &Path, max: u64) -> std::io::Result<()> {
 }
 
 /// log_tail returns the last `n` lines of the daemon log, empty on any error.
-/// Mirrors internal/core/daemonctl.tail, which is what a failed start prints.
+/// Mirrors internal/daemonctl.tail, which is what a failed start prints.
 pub fn log_tail(path: &Path, n: usize) -> String {
     let Ok(s) = std::fs::read_to_string(path) else {
         return String::new();
@@ -499,7 +499,7 @@ pub fn pid_alive(pid: i32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
-/// stop mirrors internal/core/daemonctl.Down: SIGTERM, poll, escalate to SIGKILL after
+/// stop mirrors internal/daemonctl.Down: SIGTERM, poll, escalate to SIGKILL after
 /// the stop timeout, then clear the pidfile.
 ///
 /// A daemon that ANSWERS but has no pidfile is refused rather than guessed at:
@@ -550,7 +550,7 @@ fn wait_pid_gone(pid: i32, timeout: Duration, poll: Duration) -> bool {
 /// SIGKILL path the dying daemon's socket can still answer for a moment, and
 /// ensure_up gates on exactly that socket — so without the wait, restart could
 /// "adopt" the corpse and report success while leaving nothing running. This is
-/// the same hazard internal/core/daemonctl.Restart documents.
+/// the same hazard internal/daemonctl.Restart documents.
 pub fn restart(cfg: &Config) -> Result<Ready, String> {
     let old = read_pid(&cfg.pid_file);
     stop(cfg)?;
@@ -567,7 +567,7 @@ pub fn restart(cfg: &Config) -> Result<Ready, String> {
 /// ZOMBIE, and `kill(pid, 0)` succeeds on a zombie — so `stop` would poll a
 /// corpse for the entire escalation budget and then SIGKILL it every single
 /// time, erasing the graceful/forced distinction and freezing the caller for the
-/// full timeout. internal/core/daemonctl never hits this because it calls
+/// full timeout. internal/daemonctl never hits this because it calls
 /// Process.Release() and does not hold the daemon as a child; we keep the handle
 /// so we can notice the daemon dying, which means we must reap it ourselves.
 ///

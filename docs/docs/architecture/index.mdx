@@ -684,14 +684,10 @@ reaction to a mismatch belongs to the client, see
 
 Provisioning writes only the compatibility shims enabled by the image into
 `<data dir>/agents/<name>/bin`: `i-am-done` and the legacy `tasks` shim. The
-real `tariboy-tasks` executable is installed globally as `ttasks`. The daemon
-prepends its shared runtime `bin` directory
-to the resolved account `PATH`. The Tasks module registers `ttasks` as
-an agent program. Its runtime link targets
-`<base-dir>/plugins/tasks/<version>/tariboy-tasks`, so fresh Desktop agents
-can use it before optional CLI installation. It survives restart handoff
-and disappears on disable, removal or a start with modules off.
-An explicit agent `PATH` override must retain a Tasks command location. When
+daemon prepends `<runtime-dir>/agent-programs/<name>` for verified module
+programs such as `ttasks` and `tscripts`, even for bare iterations. The
+daemon's baseline `PATH` includes `<runtime-dir>/core-bin` for `tmail`.
+Operators use `tariboy tasks`. Agents use `ttasks`. When
 `TARIBOY_TOOLS_SOCKET` is non-empty, it uses that identity-bound socket and
 fails closed; when absent, it uses the host Unix daemon socket as the customer
 actor. Each compatibility shim `exec`s its owning skill script by an **absolute

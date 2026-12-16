@@ -114,7 +114,7 @@ builds an image from a directory or a Store and starts it in an ordinary
 Claude Code, Codex or OpenCode session. By default it shares the local daemon’s
 images, Stores and source cache under `~/.tariboy`. Set `TARIBOY_BASE_DIR` to
 move them together or `TBOX_HOME` to isolate tbox. It ships with each release at the same
-version and is installed on servers together with `tariboy`, `ttasks` and
+version and is installed on servers together with `tariboy` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
 The core runs agents, iterations, mail and the AI proxy. The full build
@@ -136,7 +136,7 @@ The core can build from a directory and run published images on its own.
 For native Desktop packages, follow the
 [Desktop build instructions](https://alekzonder.github.io/tariboy/development#rust-desktop-host).
 The [CLI reference](https://alekzonder.github.io/tariboy/reference/commands) covers automation and
-advanced operations, including the `ttasks` Native Tasks client.
+advanced operations, including `tariboy tasks` for Native Tasks.
 
 ## Documentation
 

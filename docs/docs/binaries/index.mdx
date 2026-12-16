@@ -79,7 +79,7 @@ The authoritative operator command list is generated from the binary
 (`tariboy --help-json`) and documented in the
 [command reference](/docs/reference/commands).
 
-Queue agent pools and triggers are configured with the operator `ttasks` client
+Queue agent pools and triggers are configured with the operator command `tariboy tasks`
 or operator REST, and pools also through [`tariboy compose`](/docs/binaries/compose).
 Workflow images are built and stored with `tariboy workflow`; see
 [Workflow images](/docs/workflow-images) and
@@ -95,6 +95,6 @@ Workflow images are built and stored with `tariboy workflow`; see
     Packaged skill-local scripts — run *inside* an agent over its per-agent socket.
   </Card>
   <Card title="Native Tasks" href="/docs/tasks" icon="list-tree">
-    `ttasks <verb>` — Native Tasks for operators and identity-bound agents.
+    `tariboy tasks <verb>` for operators and `ttasks <verb>` inside agents.
   </Card>
 </CardGroup>

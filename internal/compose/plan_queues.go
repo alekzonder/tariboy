@@ -227,7 +227,7 @@ func bindWorkflowError(queue string, ref WorkflowRef, err error) error {
 	if len(names) > 0 {
 		key = names[0]
 	}
-	return fmt.Errorf("bind workflow %s to task queue %s: %w\nmissing secrets: %s\nset one with the value on standard input, for example:\n  printf '%%s' \"$VALUE\" | ttasks queue secret set %s %s",
+	return fmt.Errorf("bind workflow %s to task queue %s: %w\nmissing secrets: %s\nset one with the value on standard input, for example:\n  printf '%%s' \"$VALUE\" | tariboy tasks queue secret set %s %s",
 		ref.Ref(), queue, err, strings.Join(names, ", "), queue, key)
 }
 

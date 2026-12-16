@@ -102,8 +102,8 @@ stopped because it stalled (too many idle iterations, rejected requests, or
 script failures, or a holder that cannot work): it keeps its status and
 assignee, shows for the customer as a task in `wait_customer` with an open wait
 and a comment that names the reason and the three commands to decide, and
-resumes only with `ttasks workflow resume KEY --decision continue|release` or
-ends with `ttasks cancel`; a plain reply does not resume it. See
+resumes only with `tariboy tasks workflow resume KEY --decision continue|release` or
+ends with `tariboy tasks cancel`; a plain reply does not resume it. See
 [Pauses](/docs/task-workflows#pauses). Tasks assigns the task, so `ttasks done`,
 `ttasks update --status`, `ttasks assign`, and `ttasks ready --claim` are
 refused with `workflow_managed`. The agent or customer that owns the status
@@ -198,7 +198,7 @@ ttasks move DEV-ab12 --parent TARILEAD-cd34
 ```
 
 A move changes only the parent. The task keeps its queue, key, workflow, and
-status. To change the queue of a task, use `ttasks requeue`, which creates a new
+status. To change the queue of a task, use `tariboy tasks requeue`, which creates a new
 task (see [Moving a task to another queue](#moving-a-task-to-another-queue)).
 These rules apply to the move:
 
@@ -606,7 +606,7 @@ A task budget is a USD limit on the AI spending of a task and all of its
 subtasks. The field `budget_usd` holds it. The value `0` means no limit, and
 every task starts with `0`.
 
-Only the customer sets the limit, with `ttasks update KEY --budget-usd 5`, with
+Only the customer sets the limit, with `tariboy tasks update KEY --budget-usd 5`, with
 `tariboy tasks update`, or in the **Budget, USD** field of the task panel. An
 agent that sends `--budget-usd` gets `forbidden`. An agent sees the limit in
 `ttasks show`. The panel shows under the field what the task and its subtasks
@@ -628,8 +628,8 @@ refusal's event `ai.limit.exhausted`, usually within a second (see
 
 | Task | Reaction | How the customer lifts it |
 | --- | --- | --- |
-| A workflow task | The task pauses with the reason `budget_exhausted`. The pause question names the task with the limit, the spending and the limit. | Raise the limit or set `0`, then resume with `ttasks workflow resume KEY --decision continue` or `release`. While the limit is still spent, the resume fails with `budget_exhausted`. |
-| A flexible task | The task gets the block reason `budget exhausted: task KEY spent $X of $Y`, and a comment by `system:budget` mentions the customer. A blocked task is not a Goal, so the agent takes other work. | Raise the limit above the spending or set `0`. Tasks then lifts, in the same write, each block in the subtree that names this task. A block with other text stays. The customer can also clear a block with `ttasks update KEY --manual-block-reason ""`. An agent cannot clear a budget block. |
+| A workflow task | The task pauses with the reason `budget_exhausted`. The pause question names the task with the limit, the spending and the limit. | Raise the limit or set `0`, then resume with `tariboy tasks workflow resume KEY --decision continue` or `release`. While the limit is still spent, the resume fails with `budget_exhausted`. |
+| A flexible task | The task gets the block reason `budget exhausted: task KEY spent $X of $Y`, and a comment by `system:budget` mentions the customer. A blocked task is not a Goal, so the agent takes other work. | Raise the limit above the spending or set `0`. Tasks then lifts, in the same write, each block in the subtree that names this task. A block with other text stays. The customer can also clear a block with `tariboy tasks update KEY --manual-block-reason ""`. An agent cannot clear a budget block. |
 
 A task that is already paused, blocked or closed does not change. A parent with
 a limit is not blocked itself: each task of the subtree is paused or blocked at
@@ -662,13 +662,13 @@ A task key names its queue, so a task that belongs in another queue of the same
 host is moved as a new task. In the task panel, the header actions menu opens **Move to queue…** for any open task, workflow or not. The dialog
 lists the other queues of this host and says what happens; for a workflow task
 it says that the current workflow stops. After the move the Tasks workspace
-opens the new task. The same move is `ttasks requeue KEY --queue QUEUE` for the
+opens the new task. The same move is `tariboy tasks requeue KEY --queue QUEUE` for the
 operator; agents cannot move tasks between queues.
 
 Tasks does the whole move in one transaction: it creates the new task in
 the target queue with the same title, description, priority, pull request,
 group, and comments, and cancels the old task. If the old task followed a
-workflow, its scripts stop and its questions close, as with `ttasks cancel`. If
+workflow, its scripts stop and its questions close, as with `tariboy tasks cancel`. If
 the target queue has a workflow, the new task enters it like any new task
 there; if not, the new task is a flexible `open` task. The two tasks are
 related and each has a comment that names the other. A task with open subtasks
@@ -715,7 +715,7 @@ plugins:
   - name: tasks
 ```
 
-`tariboy-tasks` is installed globally as `ttasks`; it uses identity-bound agent
+The daemon provides `tariboy-tasks` as `ttasks` on each agent’s `PATH`. It uses identity-bound agent
 mode only when `TARIBOY_TOOLS_SOCKET` is non-empty and otherwise uses the host
 Unix daemon socket as the customer actor. Agent mode fails closed rather than
 falling back to operator access. `tariboy tasks …` runs the same client and
@@ -731,7 +731,7 @@ cannot forge the author, customer, or acting principal.
 
 ### Command help
 
-`ttasks` and `tariboy-tasks` provide the same local help. Run either without
+Use `ttasks` inside agents and `tariboy tasks` as an operator. Run either without
 arguments or with `--help` / `-h` for the command list and mode descriptions.
 Every command and nested group accepts those help flags; a bare group lists
 its subcommands. Command help explains its purpose, syntax, arguments, flags,
@@ -741,14 +741,14 @@ required fields, and examples:
 ttasks --help
 ttasks create --help
 ttasks ask -h
-ttasks queue trigger --help
-ttasks queue pool --help
-tariboy-tasks workflow get --help
-ttasks --help-json
+tariboy tasks queue trigger --help
+tariboy tasks queue pool --help
+tariboy tasks workflow get --help
+tariboy tasks --help-json
 ```
 
-Help never executes the command, resolves a daemon socket, or requires a
-running daemon. It lists both modes and labels operator-only administration
+Help never executes the command or requires a running daemon.
+It lists both modes and labels operator-only administration
 and agent-only operations; showing help does not grant execution access.
 
 Root `--help-json` returns the complete command tree with descriptions and

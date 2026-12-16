@@ -286,8 +286,8 @@ func TestQueueSecretOutcomes(t *testing.T) {
 			if n := countCalls(fc.fakeCaller, "PUT /api/task-queues/DEV/secrets/GH_TOKEN"); n != tc.puts {
 				t.Fatalf("secret PUT calls = %d; want %d", n, tc.puts)
 			}
-			if tc.outcome == OutcomeFailed && !strings.Contains(rep.Err().Error(), "ttasks queue secret set DEV GH_TOKEN") {
-				t.Fatalf("error = %v; want the ttasks command", rep.Err())
+			if tc.outcome == OutcomeFailed && !strings.Contains(rep.Err().Error(), "tariboy tasks queue secret set DEV GH_TOKEN") {
+				t.Fatalf("error = %v; want the tariboy tasks command", rep.Err())
 			}
 		})
 	}

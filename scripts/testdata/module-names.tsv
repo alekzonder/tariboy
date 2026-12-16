@@ -61,7 +61,7 @@ docs/docs/architecture/index.mdx	text	Plugin	3	docs	9	4478c578d5b617dd,ac75e0bfd
 docs/docs/architecture/index.mdx	text	Plugins	2	docs	9	1a946fa9b451de12,ffdff35be2032bfe
 docs/docs/architecture/index.mdx	text	plugin	14	docs	9	33fec79e5cd24d17,4cc93556e248095e,627b9d71df23f765,7077d7193c7025b5,78ae8c194bcea164,8f3d9cb398705ada,95f221dd6e376379,9db61d200b7da85e,a8ba21857e81d65d,ac75e0bfd6948cee,ac75e0bfd6948cee,ac75e0bfd6948cee,bfe7add1f0e469d5,cca9aa267d8bcf0a
 docs/docs/architecture/index.mdx	text	plugin-scoped	1	docs	9	bfe7add1f0e469d5
-docs/docs/architecture/index.mdx	text	plugins	16	docs	9	25872634f55c0fd4,30d94e2cdb3eeae8,34033680976ae5e7,3f2f786000b3807f,44447bcdc0457c6e,4478c578d5b617dd,4cc93556e248095e,62fada425f5cfd5e,7077d7193c7025b5,823b275633f339ba,86a7b553c4a9009c,a161ab82a46392a9,af96627c95d08693,b16f06884642c1ae,dbdc686734ee358f,f2bb09a0bcb6d0d9
+docs/docs/architecture/index.mdx	text	plugins	15	docs	9	25872634f55c0fd4,34033680976ae5e7,3f2f786000b3807f,44447bcdc0457c6e,4478c578d5b617dd,4cc93556e248095e,62fada425f5cfd5e,7077d7193c7025b5,823b275633f339ba,86a7b553c4a9009c,a161ab82a46392a9,af96627c95d08693,b16f06884642c1ae,dbdc686734ee358f,f2bb09a0bcb6d0d9
 docs/docs/architecture/iteration-loop.mdx	text	--plugin-dir	2	external:claude-code	-	58010d9fb965cae3,ddef4d924a6d3171
 docs/docs/architecture/iteration-loop.mdx	text	plugin	17	docs	9	4c14d3a6da7ec918,4c14d3a6da7ec918,5513f97c5c2e5aa0,56056f174080b65b,5c3d9b100bf628ff,67cc7b1d0c9d9e83,6b942d2d1e3f6d95,6b942d2d1e3f6d95,70ca0a308976a99e,75119276dff9e606,837f5d3f78dd1a80,86a5dfdf7b6adba0,9e3a46fda8e03404,9e724ffbfdd19745,f4165565b29ed6c5,f6c1255b97509995,f75b348954118510
 docs/docs/architecture/iteration-loop.mdx	text	plugins	8	docs	9	48deded7e32283f2,48deded7e32283f2,5f6923c612f0dcd3,93301933a5fc05e6,b01b89cee78a1e53,ef667841238e58f2,fe8fc1fe0cf75127,fe8fc1fe0cf75127
@@ -79,7 +79,7 @@ docs/docs/architecture/modules.mdx	text	external-plugins	1	docs	9	a5ce716f436639
 docs/docs/architecture/modules.mdx	text	plugin	39	docs	9	0b4a9b9a4d5ce79b,0d9880356b07d0b7,15b81aa650e5b6e5,18a87a3c3fff9b82,1bd5466dd48bcc86,1bd5466dd48bcc86,1ff72eaab44cd59e,23a87256fa0787fc,2e00dbce5d869af3,2e00dbce5d869af3,380fa7407f633b6b,3c8d149ec3e0538e,3f4d479df26144c2,44758994034dba95,458ef110433da16a,45f2f83942bafaad,4945296ae2d9d4f5,4d4f7ad52fe063d0,4fc148bdd1351ed8,53d6940901d6f95e,74f8b7b63e334886,7793f750710ce405,7793f750710ce405,869083e38815fe49,869083e38815fe49,a5e69a8837daa8ca,aace6a825aca9462,ad479c8d054f04d5,bcb5f4898d668606,c542d08f60c90a8d,c82f34320e6e8bf0,c85a857415626522,cb24b44ed822351b,d74e4924836d0360,db41ad4e09176141,e214a0566d91bf23,f10463595f5acaf6,f8badc7e2c05a0fc,fb70bbcd97a2d93a
 docs/docs/architecture/modules.mdx	text	plugin_disabled	3	docs	9	88c9c4a40159f86d,d55cd369f68036d3,d74e4924836d0360
 docs/docs/architecture/modules.mdx	text	plugin_tombstones	1	docs	9	e10a93c268ba55c4
-docs/docs/architecture/modules.mdx	text	plugins	35	docs	9	18a87a3c3fff9b82,18a87a3c3fff9b82,1bd5466dd48bcc86,1ff72eaab44cd59e,298e523709f183ae,2d1ff1ba0eb5a806,2fa50dc0ac464c51,2ff0f2f3ca3bbae7,3708d2cfa352b71d,3c8d149ec3e0538e,45f2f83942bafaad,7b792c95d0aa8cfa,8b4eb64c20011038,93fc508364f6b791,96fb9344ed70ad9d,97e96c67eecb5aa3,a0519e2fe39baf83,a0519e2fe39baf83,a5ce716f43663936,af25a3f44573fd62,b043dae69eababeb,b258fc0669b0abed,b4631047034d29f0,bcb5f4898d668606,c82f34320e6e8bf0,d224c48894f736e1,d9099b7e34f04b53,db41ad4e09176141,dc25b5e259a8ab66,e429bfcd1dc0d55f,e8642876414d3c96,eb3c0347510138ce,fb53563fc1bb9f0c,fb9cefe13b632db8,fe88f2e01eaaf9e9
+docs/docs/architecture/modules.mdx	text	plugins	34	docs	9	18a87a3c3fff9b82,18a87a3c3fff9b82,1bd5466dd48bcc86,1ff72eaab44cd59e,298e523709f183ae,2d1ff1ba0eb5a806,2fa50dc0ac464c51,2ff0f2f3ca3bbae7,3708d2cfa352b71d,3c8d149ec3e0538e,45f2f83942bafaad,7b792c95d0aa8cfa,8b4eb64c20011038,93fc508364f6b791,96fb9344ed70ad9d,97e96c67eecb5aa3,a0519e2fe39baf83,a0519e2fe39baf83,a5ce716f43663936,af25a3f44573fd62,b043dae69eababeb,b258fc0669b0abed,b4631047034d29f0,bcb5f4898d668606,c82f34320e6e8bf0,d224c48894f736e1,d9099b7e34f04b53,db41ad4e09176141,dc25b5e259a8ab66,e429bfcd1dc0d55f,e8642876414d3c96,fb53563fc1bb9f0c,fb9cefe13b632db8,fe88f2e01eaaf9e9
 docs/docs/architecture/modules.mdx	text	tariboy-plugin-telegram	1	docs	9	384a3ad084aa164c
 docs/docs/architecture/shim.mdx	text	plugin	2	docs	9	82beb3145e1645bf,c5e75ca23fa80085
 docs/docs/architecture/state-model.mdx	text	plugin	3	docs	9	3ac9fe35b9e6f45e,54d35cbb0c599da9,a8643be7d5da86b0
@@ -90,7 +90,7 @@ docs/docs/architecture/web-ui.mdx	text	plugin	8	docs	9	400161e9e9b1fdc1,400161e9
 docs/docs/architecture/web-ui.mdx	text	plugin-provided	1	docs	9	836b5dc6a04053f7
 docs/docs/architecture/web-ui.mdx	text	plugins	9	docs	9	16b213d4829bfe17,5852a876dd2961dd,6368c0932af6c79c,6fde8bcd9bb323cc,84f8b7048d76f70e,9b3bb8e660ac5c26,a3f6c8b7802ad84d,dc193a65a4b9176b,f9b9493377fcbe5e
 docs/docs/autopilot.mdx	text	plugins	2	docs	9	d0fbafbe907fcf84,eef77f5bdf9844ac
-docs/docs/binaries/agent-tools.mdx	text	plugins	5	docs	9	4b46a7c6d0db6c56,5a8c274111fddd2a,69bef8801bba777d,7b53a39ab704b62b,dffaaadae38c09ad
+docs/docs/binaries/agent-tools.mdx	text	plugins	4	docs	9	4b46a7c6d0db6c56,5a8c274111fddd2a,7b53a39ab704b62b,dffaaadae38c09ad
 docs/docs/binaries/compose-reference.mdx	text	Plugin	1	docs	9	038d4abf17682f25
 docs/docs/binaries/compose-reference.mdx	text	plugin	3	docs	9	3ea6def00005c8af,3ea6def00005c8af,bbb7933015fc112a
 docs/docs/binaries/compose-reference.mdx	text	plugins	3	docs	9	038d4abf17682f25,038d4abf17682f25,c77769a8b86b233d
@@ -210,7 +210,7 @@ docs/docs/support.mdx	text	Plugins	2	docs	9	be087c18bf7c6e7e,e19abbb8a18d855d
 docs/docs/support.mdx	text	plugin	3	docs	9	258c868a430be3c7,957b552a65315a9e,d75c4842a6827af2
 docs/docs/support.mdx	text	plugin_disabled	2	docs	9	66e8b144f1ad354a,8c763144e23bce33
 docs/docs/support.mdx	text	plugins	4	docs	9	2b4d57100adf6000,957b552a65315a9e,9d1889eae8fa84d3,c188925b5cc34db4
-docs/docs/task-workflows.mdx	text	plugin	10	docs	9	06f0410ae3aee865,1f7618886f6bd343,4bcd381289211db7,62ead9022a7d36f9,8309141d1004dacf,acf0240b31f1acf3,b0b6f24f6a50e2f5,bcd9509423a249bd,bcd9509423a249bd,f04af6b40cfaa19c
+docs/docs/task-workflows.mdx	text	plugin	8	docs	9	4bcd381289211db7,62ead9022a7d36f9,8309141d1004dacf,acf0240b31f1acf3,b0b6f24f6a50e2f5,bcd9509423a249bd,bcd9509423a249bd,f04af6b40cfaa19c
 docs/docs/task-workflows.mdx	text	plugins	1	docs	9	c441232385411480
 docs/docs/tasks.mdx	text	plugin	1	docs	9	9e4ad0d687db6b8a
 docs/docs/tasks.mdx	text	plugins	5	docs	9	250ef463fc5ebb41,76170a7b6a0ef2fa,dbac1e32b7d1e389,e8f47598d7190b9f,f6146e9aa23c3e76

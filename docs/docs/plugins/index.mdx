@@ -61,7 +61,8 @@ complete manifest contract.
 
 For schema-v1 images, `tariboy agent run IMAGE --capabilities loop,mail`
 sets the initial list. Send `capabilities` as a comma-separated string or an
-array of strings to `POST /api/agents`. Schema-v2 images supply their own
+array of strings to `POST /api/agents`. An empty list at creation falls back
+to the schema-v1 image defaults. Schema-v2 images supply their own
 initial list. Use the command below to narrow it before starting the agent.
 
 `tariboy agent capabilities NAME` shows the capability list of an agent.
@@ -81,7 +82,8 @@ For a schema-v1 image, the list joins the core capabilities.
 A new image replaces the list with the plugins of that image. This occurs
 after `agent image set` and also after a rebuild of the agent's image ref.
 Run `agent capabilities` again after the new image is active if you need a smaller
-list. An empty list is allowed, but an agent without `loop` has no
+list. To start with no capabilities, send `{"value":[]}` to the update endpoint
+after creation and before starting. An agent without `loop` has no
 `i-am-done` and cannot finish an iteration itself.
 
 Prompt assets and Agent Skills are separate declarations. A plugin directory

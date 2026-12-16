@@ -1,6 +1,6 @@
 ---
 title: tasks
-description: Use Native Tasks through the globally installed ttasks client.
+description: Use Native Tasks through ttasks inside an agent.
 sidebar:
   label: Tasks
   icon: list-tree
@@ -8,7 +8,7 @@ sidebar:
 
 The daemon supervises `tariboy-module-tasks`. This process serves Native
 Tasks, [Goal](/docs/plugins/built-in/goal) and workflows. Its client is
-`tariboy-tasks`, installed as `ttasks`. The module also provides the
+`tariboy-tasks`. The module provides `ttasks` as the
 [agent's runtime link](/docs/binaries/agent-tools) through `agent_bins`.
 
 ## Command and identity boundary
@@ -79,8 +79,8 @@ advance only while it holds the task in a pool status. When the outcome
 declares checks, `advance` waits for Tasks to run them: a rejection prints
 `rejected:` with the check's message, which says what to fix before repeating
 the advance; a failure prints `failed:` with the run to read with
-`workflow log`. A holder of the task may read run logs. `ttasks workflow move`,
-`ttasks cancel`, `ttasks requeue`, `ttasks queue workflow`, and `ttasks queue secret` are
+`workflow log`. A holder of the task may read run logs. `tariboy tasks workflow move`,
+`tariboy tasks cancel`, `tariboy tasks requeue`, `tariboy tasks queue workflow`, and `tariboy tasks queue secret` are
 operator-only and unavailable to an agent.
 
 ## Durable state and notifications
