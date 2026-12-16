@@ -27,17 +27,25 @@ export function useModuleCatalog() {
     queryFn: async ({ signal }) => {
       const catalog = await api.moduleUI.list(signal);
       if (!Array.isArray(catalog)) throw new Error("Invalid module catalog");
-      return catalog;
+      return catalog.flatMap((entry) => {
+        if (entry?.ui?.version !== 1 || !Array.isArray(entry.ui.screens)) return [];
+        const { module, revision, ui } = entry;
+        if (typeof module !== "string" || typeof revision !== "string") return [];
+        return ui.screens
+          .filter(
+            (screen) =>
+              typeof screen?.id === "string" &&
+              typeof screen.title === "string" &&
+              Array.isArray(screen.actions),
+          )
+          .map((screen) => ({ module, revision, screen }));
+      });
     },
     refetchInterval: 5000,
     refetchOnReconnect: true,
   });
   const error = !api.ready || query.isError ? moduleError(query.error) : null;
-  const screens: ModuleScreenEntry[] = error
-    ? []
-    : (query.data ?? []).flatMap(({ module, revision, ui }) =>
-        ui.version === 1 ? ui.screens.map((screen) => ({ module, revision, screen })) : [],
-      );
+  const screens: ModuleScreenEntry[] = error ? [] : (query.data ?? []);
   return { screens, loading: api.ready && query.isPending, error };
 }
 
