@@ -831,6 +831,15 @@ func coreCommands() []Command {
 		{Path: "module.routes", Summary: "Show a module's external routes, such as its chat bindings", Args: []registry.Arg{
 			{Name: "name", Type: "string", Required: true, Help: "module name"},
 		}, HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/modules/{name}/routes", MaxBodyBytes: 0}},
+		{Path: "module.ui-action", Summary: "Run a declared module screen action", Args: []registry.Arg{
+			{Name: "module", Type: "string", Required: true, Help: "module name"},
+			{Name: "revision", Type: "string", Required: true, Help: "registration revision"},
+			{Name: "screen", Type: "string", Required: true, Help: "screen ID"},
+			{Name: "action", Type: "string", Required: true, Help: "action ID"},
+			{Name: "agent", Type: "string", Help: "selected agent"},
+			{Name: "fields", Type: "json-object", Help: "form values", Schema: map[string]interface{}{"additionalProperties": map[string]interface{}{"type": "string"}, "type": "object"}},
+		}, HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/module-ui/actions", MaxBodyBytes: 0}, CLIHidden: true},
+		{Path: "module.ui-list", Summary: "List approved module screens", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/module-ui", MaxBodyBytes: 0}, CLIHidden: true},
 		{Path: "operation.log", Summary: "Read the log of a background operation", Args: []registry.Arg{
 			{Name: "id", Type: "string", Required: true, Help: "operation id"},
 			{Name: "offset", Flag: "offset", Type: "int", Help: "byte offset to read from"},

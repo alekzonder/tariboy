@@ -915,6 +915,21 @@ The module answers in the envelope of the operator API, `{"ok": true,
 "result": ...}` or `{"ok": false, "error": {"code": ..., "message": ...}}`, with
 a result that matches its `result_schema`.
 
+### Module screens
+
+The operator API returns approved, active screens from `GET /api/module-ui`.
+Each entry contains the `module` name, an opaque registration `revision` and
+the versioned `ui` declaration. An empty catalog is an empty array.
+
+After the operator chooses an action, send `module`, `revision`, `screen` and
+`action` to `POST /api/module-ui/actions`. Use the screen and action IDs.
+Supply `agent` separately for an agent tab and put text inputs in the
+`fields` object. The daemon checks the agent, resolves the declared command
+on the approved registration and returns a message with optional labeled
+values. A restart invalidates the revision. Refresh the catalog before
+using a new registration. A failed request may have reached the module,
+so never retry automatically.
+
 ### Raw routes and agent routes
 
 A raw route is reverse-proxied with the same method, path and query (without

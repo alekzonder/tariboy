@@ -30,6 +30,11 @@ type HandlerFunc = registry.HandlerFunc[*Ctx]
 
 func New() *Registry { return registry.New[*Ctx]() }
 
+type ModuleUI interface {
+	UICatalog() []modulemanifest.UIRegistration
+	CallUI(context.Context, modulemanifest.UIRequest) (modproto.UIResult, error)
+}
+
 type Ctx struct {
 	Store   *store.Store
 	Log     *slog.Logger
@@ -52,6 +57,7 @@ type Ctx struct {
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules       ModuleData
 	CommandSets   func() []modulemanifest.CommandSet
+	ModuleUI      ModuleUI
 	Operator      string
 	Retention     *retention.RetentionAPI
 	Maintenance   *maintenance.Service

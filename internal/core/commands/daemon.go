@@ -155,6 +155,8 @@ func BuildRegistry() *dispatch.Registry {
 	mustRegister(r, pluginInstall())
 	mustRegister(r, pluginLs())
 	mustRegister(r, pluginContributions())
+	mustRegister(r, moduleUIList())
+	mustRegister(r, moduleUIAction())
 	mustRegister(r, pluginInspect())
 	mustRegister(r, pluginRm())
 	mustRegister(r, pluginRestart())

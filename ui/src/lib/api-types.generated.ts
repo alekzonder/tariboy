@@ -2075,6 +2075,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/module-ui": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List approved module screens */
+    get: operations["module.ui-list"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/module-ui/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a declared module screen action */
+    post: operations["module.ui-action"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/modules": {
     parameters: {
       query?: never;
@@ -5283,6 +5317,41 @@ export interface components {
       requires?: string[];
       to: string;
     };
+    UI: {
+      screens: components["schemas"]["UIScreen"][];
+      version: number;
+    };
+    UIAction: {
+      command: string;
+      fields?: components["schemas"]["UIField"][];
+      id: string;
+      label: string;
+    };
+    UIField: {
+      label: string;
+      name: string;
+      required?: boolean;
+    };
+    UIItem: {
+      label: string;
+      value: string;
+    };
+    UIRegistration: {
+      module: string;
+      revision: string;
+      ui: components["schemas"]["UI"];
+    };
+    UIResult: {
+      items?: components["schemas"]["UIItem"][];
+      message: string;
+    };
+    UIScreen: {
+      actions: components["schemas"]["UIAction"][];
+      description?: string;
+      id: string;
+      slot: string;
+      title: string;
+    };
     UsageReport: {
       count: number;
       requests: components["schemas"]["UsageRequest"][];
@@ -5810,6 +5879,13 @@ export type TransferRelation = components["schemas"]["TransferRelation"];
 export type TransferTask = components["schemas"]["TransferTask"];
 export type TransitionRequest = components["schemas"]["TransitionRequest"];
 export type TransitionView = components["schemas"]["TransitionView"];
+export type Ui = components["schemas"]["UI"];
+export type UiAction = components["schemas"]["UIAction"];
+export type UiField = components["schemas"]["UIField"];
+export type UiItem = components["schemas"]["UIItem"];
+export type UiRegistration = components["schemas"]["UIRegistration"];
+export type UiResult = components["schemas"]["UIResult"];
+export type UiScreen = components["schemas"]["UIScreen"];
 export type UsageReport = components["schemas"]["UsageReport"];
 export type UsageRequest = components["schemas"]["UsageRequest"];
 export type UsageRow = components["schemas"]["UsageRow"];
@@ -12792,6 +12868,104 @@ export interface operations {
           "application/json": {
             ok: boolean;
             result: components["schemas"]["PluginContributionList"];
+          };
+        };
+      };
+      /** @description Typed error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              /** @description May include current_revision and current state for revision_conflict */
+              details?: Record<string, unknown>;
+              message: string;
+            };
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  "module.ui-list": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            result: components["schemas"]["UIRegistration"][];
+          };
+        };
+      };
+      /** @description Typed error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              /** @description May include current_revision and current state for revision_conflict */
+              details?: Record<string, unknown>;
+              message: string;
+            };
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  "module.ui-action": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description action ID */
+          action: string;
+          /** @description selected agent */
+          agent?: string;
+          fields?: {
+            [key: string]: string;
+          };
+          /** @description module name */
+          module: string;
+          /** @description registration revision */
+          revision: string;
+          /** @description screen ID */
+          screen: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+            result: components["schemas"]["UIResult"];
           };
         };
       };
