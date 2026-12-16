@@ -33,6 +33,9 @@ type Contribution = modulemanifest.Contribution
 
 type Manifest = modulemanifest.Declaration[hostState]
 type hostState struct {
+	// UIActive is set only for a process with a verified operator grant.
+	UIActive func() bool `json:"-"`
+
 	// ServiceLife closes when the serving process loses its token. Only the host sets it.
 	ServiceLife    <-chan struct{} `json:"-"`
 	TrustedService bool            `json:"-"`

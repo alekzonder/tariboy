@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -67,6 +68,7 @@ type Gateway struct {
 
 // module is the registered surface of one active module.
 type module struct {
+	revision string
 	manifest plugins.Manifest
 	commands []dispatch.Command
 	groups   []registry.Group
@@ -161,6 +163,9 @@ func (g *Gateway) Activate(m plugins.Manifest) error {
 	}
 	m.State.OperatorDeadlines = maps.Clone(m.State.OperatorDeadlines)
 	next := &module{manifest: m, commands: cmds, groups: groups}
+	if m.State.UIActive != nil {
+		next.revision = rand.Text()
+	}
 	if err := g.register(next); err != nil {
 		if old != nil && g.register(old) == nil {
 			g.active[m.Name] = old
@@ -368,6 +373,7 @@ func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cm
 type commandTarget struct {
 	current  func() bool
 	mutation bool
+	maxReply int64
 }
 
 // DispatchBundledCommand takes the command and its binding from the same
@@ -380,7 +386,7 @@ func (g *Gateway) DispatchBundledCommand(w http.ResponseWriter, ctx context.Cont
 	if m != nil && m.manifest.State.TrustedService && m.manifest.State.ServiceLife != nil && current() {
 		for _, cmd := range m.commands {
 			if cmd.Path == path && cmd.Module == policy.Owner {
-				g.dispatchCommand(w, ctx, cmd, raw, "", commandTarget{current, policy.Mutation})
+				g.dispatchCommand(w, ctx, cmd, raw, "", commandTarget{current: current, mutation: policy.Mutation})
 				return
 			}
 		}
@@ -443,7 +449,14 @@ func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byt
 		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(resp.Body)
+	var reader io.Reader = resp.Body
+	if dest.maxReply > 0 {
+		reader = io.LimitReader(reader, dest.maxReply+1)
+	}
+	out, err := io.ReadAll(reader)
+	if dest.maxReply > 0 && int64(len(out)) > dest.maxReply {
+		return 0, nil, nil, unavailable(name)
+	}
 	if err != nil {
 		return 0, nil, nil, err
 	}

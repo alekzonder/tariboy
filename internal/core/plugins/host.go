@@ -817,6 +817,9 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 					return "", err
 				}
 			}
+			if identity.Approved(modproto.PermUIDisplay) && !h.currentUIApproval(rp.rec) {
+				return "", approvalError(name)
+			}
 			tok, err := h.cfg.Tokens.mint(identity, trusted)
 			if err == nil {
 				rp.mu.Lock()
@@ -849,7 +852,20 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		}
 		cfg.OnRunning = h.supervisedActivation(rp, manifest, packageDir)
 	} else if manifest.IsModule() {
-		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
+		var exit <-chan struct{}
+		if identity.Approved(modproto.PermUIDisplay) {
+			cfg.onSpawn = func(done <-chan struct{}) { exit = done }
+		}
+		cfg.OnRunning = func(running bool) error {
+			m := manifest
+			if running && exit != nil {
+				m.State.UIActive = h.uiRegistration(rp.rec, exit)
+				if m.State.UIActive == nil {
+					return ErrNotRunning
+				}
+			}
+			return h.moduleServing(rp, m, packageDir, running)
+		}
 	}
 	if register := cfg.OnRunning; register != nil {
 		cfg.OnRunning = func(running bool) error {
