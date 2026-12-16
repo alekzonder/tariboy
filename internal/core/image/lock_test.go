@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 // acquired runs lock in a goroutine and reports when it returns. The caller

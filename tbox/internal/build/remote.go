@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/lock"
-	srcpkg "github.com/alekzonder/tariboy/tbox/internal/source"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	srcpkg "github.com/alekzonder/tariboy/libs/imagekit/source"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 // errUnknown means the fingerprint cannot be computed without the network:

@@ -122,10 +122,12 @@ entries. They may not override `HOME`, `CODEX_HOME`, or `XDG_CONFIG_HOME`.
 
 ## Repository map
 
-The root Go module uses the local `tbox` module through `tbox/imagekit`.
-Both builders use its skill resolver, pinned file reader, archive assembly,
-content digest and file locks. Keep the two Go modules together when building
-from source. The standalone binary does not need a daemon process.
+The root Go module and the standalone runner in `tbox/` both use
+`libs/imagekit/` through relative `replace` directives. Keep the three modules
+together when building from source. They build with `GOWORK=off`.
+The shared library resolves skills, reads pinned files, assembles archives,
+computes content digests and manages file locks. The daemon owns activation
+and protects images in use. The standalone runner needs no daemon process.
 
 | Path | Responsibility |
 | --- | --- |
@@ -182,7 +184,7 @@ make full-check      # heavy, tens of minutes, includes check
 Run `make backend-check` for backend-only changes and `make frontend-check` for
 frontend- or documentation-only changes. Run `make check` for mixed changes or
 when ownership is unclear. The backend target runs `fmt-check`, `vet`,
-`staticcheck`, `gocyclo`, `gocognit`, `test`, `tbox-check`, Go unit tests, `desktop-rust-check` and
+`staticcheck`, `gocyclo`, `gocognit`, `test`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
 smoke contracts. Its
 `test` and `tariboy-tasks-e2e` steps also check the HTTP API against the
 committed OpenAPI snapshot; see [Go control plane and plugins](#go-control-plane-and-plugins). The
@@ -191,7 +193,7 @@ typecheck, lint with the complexity and size thresholds, the unused-code check, 
 which fail when Vitest finishes fewer test files than it found, the Storybook build (`ui-storybook`), branding, the bundle budget, and the documentation checks. The documentation
 step restores the last build from a host cache when no input of the site
 changed; see [Documentation build cache](#documentation-build-cache). Before checking, `backend-check` runs `go mod download`
-for the module, for `tools.mod` and for the `tbox/` module. `frontend-check` uses
+for the root module, `tools.mod`, `libs/imagekit/` and `tbox/`. `frontend-check` uses
 `scripts/npm-ci-locked.sh` for locked installs under `ui/`, `ui/tools/api-types/`
 and `docs/`.
 They do not write into
@@ -405,9 +407,9 @@ lower the limit in the same change. Test files, `node_modules` and hidden
 directories such as `.worktrees` are not measured. `make gocognit-report`
 prints the 30 most complex functions and the average, and it never fails.
 
-`make fmt` is not a check: it rewrites files, in the root module and in
-`tbox/`. Only `fmt-check` and `tbox-fmt-check` are part of `backend-check`;
-run `make fmt` yourself when either reports drift.
+`make fmt` is not a check: it rewrites files, in all three Go modules.
+`backend-check` runs `fmt-check`, `imagekit-fmt-check` and `tbox-fmt-check`.
+Run `make fmt` yourself when any of them reports drift.
 
 `make build` produces all fourteen binaries, the core modules included. It is not
 part of `check`, which writes nothing into `bin/`, and it is the first build
@@ -636,11 +638,13 @@ the event log in `internal/core/modevents`.
 
   `cmd/tariboyd/testdata/core-dependencies.tsv` tracks temporary direct
   imports, one tab-separated row per pair with the importing package,
-  imported package and removal stage. Stage 2 removes imports of `tbox`,
-  stage 3 separates the registry from server subsystems and stage 8
+  imported package and removal stage. Stage 3 separates the registry from server subsystems and stage 8
   separates CLI and server packages. Fix a `new import` in the code.
   Delete a `stale entry` in the same change that removes its import.
-  Run `(cd tbox && go test ./...)` for the standalone module. When adding
+  The root application cannot depend on `tbox`, even indirectly.
+  `TestImagekitDependencies` runs `go list -deps ./...` inside `libs/imagekit/`
+  and rejects dependencies on any other package in this repository.
+  Run `make imagekit-check tbox-check` to check both nested modules. When adding
   another Go module, include a `go list` check from its own directory in
   the same pull request. Root package patterns skip nested Go modules.
 - **Module names.** From the repository root, `make module-names-check`
@@ -1068,14 +1072,14 @@ like `tariboy-mail`: `BINARIES`, `MANAGED_LINKS` and `DESKTOP_BINARIES` in the
 product version, `scripts/set-version.sh` moves it with the other pinned files,
 and `TestTboxVersionMatchesCanonicalVersion` in `scripts/` fails when it differs
 from `internal/version.Version`. The root `go list ./...` does not
-descend into it, and no file under `tbox/` may import a tariboy package
-outside `tbox/`; `TestNoTariboyImports` enforces this. `make tbox-check`
-runs `tbox-fmt-check`, `tbox-vet`, `tbox-staticcheck`, `tbox-complexity` (the
-same `gocyclo` and `gocognit` limits as the root) and `tbox-test` inside
-`tbox/`, using the linters pinned in the root `tools.mod`. Like the other
-aggregate targets it runs every sub-step, prints a summary table and fails at
-the end if any sub-step failed. `backend-check` runs it as the `tbox-check`
-step.
+descend into either nested module. `TestNoTariboyImports` limits repository
+imports in `tbox/` to its own tree and `libs/imagekit/`.
+
+`backend-check` runs `make tbox-check` and `make imagekit-check`. Each runs
+format checks, vet, staticcheck, the root complexity limits and
+`go test ./...` from its own module with linters pinned in the root
+`tools.mod`. Each target runs every step and reports failures together.
+The archive and digest tests use the shared fixtures in `tbox/testdata/compat/`.
 
 ### Image skill bridge development
 

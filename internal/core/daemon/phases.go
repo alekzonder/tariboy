@@ -49,7 +49,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
-	"github.com/alekzonder/tariboy/tbox/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 
 	"go.opentelemetry.io/otel"
 )

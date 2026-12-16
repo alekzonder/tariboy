@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/tbox/internal/portable"
 	"github.com/alekzonder/tariboy/tbox/internal/version"
 )

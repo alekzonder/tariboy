@@ -13,8 +13,8 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/agentmode"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
 )
 

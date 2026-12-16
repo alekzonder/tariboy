@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 )
 
 var updateCompat = flag.Bool("update-compat", false, "regenerate testdata/compat/v3-marked.tariboy-image.tar.gz")

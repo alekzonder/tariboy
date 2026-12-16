@@ -8,9 +8,9 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/harness"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
 

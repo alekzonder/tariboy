@@ -122,18 +122,17 @@ func TestBoundaryEdges(t *testing.T) {
 	t.Parallel()
 	const registry = core + "/registry"
 	const cli = project + "/internal/cli"
-	const kit = project + "/tbox/imagekit"
+	const kit = project + "/libs/imagekit"
 	g := dependencyGraph{
 		registry:           {core + "/mail"},
 		cli:                {core + "/api", core + "x", core + "/client"},
 		core + "/commands": {core + "/client", kit},
-		kit:                {project + "/tbox/internal/archive"},
+		kit:                {kit + "/archive"},
 		sdk:                {core + "/store"},
 	}
 	want := []string{
 		cli + "\t" + core + "/api\t8",
 		core + "/commands\t" + core + "/client\t8",
-		core + "/commands\t" + kit + "\t2",
 		registry + "\t" + core + "/mail\t3",
 	}
 	if got := boundaryEdges(g); !slices.Equal(got, want) {
@@ -165,17 +164,14 @@ func serverPackage(pkg string) bool {
 }
 
 func boundaryEdges(g dependencyGraph) []string {
-	const tbox = project + "/tbox"
 	var edges []string
 	for from, imports := range g {
-		if !inTree(from, project) || inTree(from, tbox) {
+		if !inTree(from, project) {
 			continue
 		}
 		for _, to := range imports {
 			var stage string
 			switch {
-			case inTree(to, tbox):
-				stage = "2"
 			case inTree(from, core+"/registry") && serverPackage(to) && !inTree(to, core+"/registry"):
 				stage = "3"
 			case clientPackage(from) && serverPackage(to), serverPackage(from) && clientPackage(to):
@@ -208,10 +204,10 @@ func compareEdges(got, want []string) error {
 	return nil
 }
 
-func goList(t *testing.T, args ...string) []byte {
+func goList(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
 	cmd := exec.Command("go", append([]string{"list"}, args...)...)
-	cmd.Dir = "../.."
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -223,7 +219,7 @@ func goList(t *testing.T, args ...string) []byte {
 
 func TestCoreDependencyBoundaries(t *testing.T) {
 	t.Parallel()
-	mains := strings.Fields(string(goList(t, "-f", `{{if eq .Name "main"}}{{.ImportPath}}{{end}}`, "./cmd/...")))
+	mains := strings.Fields(string(goList(t, "../..", "-f", `{{if eq .Name "main"}}{{.ImportPath}}{{end}}`, "./cmd/...")))
 	// Keep the shipped module roots in sync with TestModuleDoesNotLinkTheDaemon.
 	for _, name := range []string{
 		"tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "tariboy-scripts", "tariboy-tasks", "tariboy-store",
@@ -234,9 +230,9 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 			t.Fatalf("missing executable cmd/%s", name)
 		}
 	}
-	patterns := []string{"./cmd/...", "./internal/core/...", "./internal/modkit", "./internal/modules/..."}
-	roots := strings.Fields(string(goList(t, patterns...)))
-	data := goList(t, append([]string{"-deps", "-json"}, patterns...)...)
+	patterns := []string{"./cmd/...", "./internal/..."}
+	roots := strings.Fields(string(goList(t, "../..", patterns...)))
+	data := goList(t, "../..", append([]string{"-deps", "-json"}, patterns...)...)
 	g, err := readDependencies(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +244,9 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	const modules = project + "/internal/modules"
 	const telegram = project + "/internal/telegramplugin"
 	for _, from := range slices.Sorted(maps.Keys(g)) {
+		if inTree(from, project+"/tbox") {
+			t.Errorf("root module depends on %s", from)
+		}
 		var forbidden []string
 		switch {
 		case inTree(from, sdk), inTree(from, modules), inTree(from, telegram),
@@ -275,5 +274,19 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	}
 	if err := compareEdges(got, want); err != nil {
 		t.Errorf("%s: %v", baseline, err)
+	}
+}
+
+func TestImagekitDependencies(t *testing.T) {
+	t.Parallel()
+	const kit = project + "/libs/imagekit"
+	deps := strings.Fields(string(goList(t, "../../libs/imagekit", "-deps", "./...")))
+	if !slices.Contains(deps, kit) {
+		t.Fatal("go list missed imagekit")
+	}
+	for _, dep := range deps {
+		if inTree(dep, project) && !inTree(dep, kit) {
+			t.Errorf("imagekit depends on %s", dep)
+		}
 	}
 }

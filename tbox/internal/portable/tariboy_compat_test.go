@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
 )
 

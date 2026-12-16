@@ -10,12 +10,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/flock"
-	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/flock"
+	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 )
 
 const (

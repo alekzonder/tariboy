@@ -15,13 +15,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/flock"
-	"github.com/alekzonder/tariboy/tbox/internal/fsafe"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/flock"
+	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 const staleAge = time.Hour

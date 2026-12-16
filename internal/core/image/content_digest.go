@@ -1,6 +1,6 @@
 package image
 
-import "github.com/alekzonder/tariboy/tbox/imagekit"
+import "github.com/alekzonder/tariboy/libs/imagekit"
 
 func contentDigest(members map[string]portableImageMember) (string, error) {
 	files := make([]imagekit.Member, 0, len(members))

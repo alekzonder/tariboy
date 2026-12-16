@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/alekzonder/tariboy/tbox/internal/fetch"
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
+	"github.com/alekzonder/tariboy/libs/imagekit/fetch"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
 

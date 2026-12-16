@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/archive"
-	"github.com/alekzonder/tariboy/tbox/internal/fetch"
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/lock"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	srcpkg "github.com/alekzonder/tariboy/tbox/internal/source"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/fetch"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	srcpkg "github.com/alekzonder/tariboy/libs/imagekit/source"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {

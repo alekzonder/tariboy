@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/internal/fetch"
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/stores"
-	"github.com/alekzonder/tariboy/tbox/internal/tfile"
+	"github.com/alekzonder/tariboy/libs/imagekit/fetch"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
 func skillDoc(name string) string {

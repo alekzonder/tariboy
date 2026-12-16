@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
-	"github.com/alekzonder/tariboy/tbox/internal/skill"
 )
 
 // fakeHost answers LookPath from a set of installed names and Output from a

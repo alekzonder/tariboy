@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/tbox/imagekit"
-	"github.com/alekzonder/tariboy/tbox/internal/gitx"
-	"github.com/alekzonder/tariboy/tbox/internal/imgstore"
-	"github.com/alekzonder/tariboy/tbox/internal/lock"
-	"github.com/alekzonder/tariboy/tbox/internal/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/skillslock"
-	srcpkg "github.com/alekzonder/tariboy/tbox/internal/source"
+	"github.com/alekzonder/tariboy/libs/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit/gitx"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/libs/imagekit/skillslock"
+	srcpkg "github.com/alekzonder/tariboy/libs/imagekit/source"
 )
 
 const v2Image = `schema_version: 2
