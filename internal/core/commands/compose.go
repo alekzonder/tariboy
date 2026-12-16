@@ -55,7 +55,7 @@ func composeFlags() []registry.Arg {
 		{Name: "no_build", Flag: "no-build", Type: registry.Bool, Help: "pack: take the images and workflows already built"},
 		{Name: "archive", Flag: "archive", Type: registry.String, Help: "unpack: archive file; validate: check this compose archive instead of a file"},
 		{Name: "yes", Flag: "yes", Type: registry.Bool, Help: "unpack: apply without asking"},
-		{Name: "daemon", Flag: "daemon", Type: registry.Bool, Help: "validate: also check the daemon version, and for an archive its plugins (read-only)"},
+		{Name: "daemon", Flag: "daemon", Type: registry.Bool, Help: "validate: check the daemon version and any modules required by the archive (read-only)"},
 	}
 }
 

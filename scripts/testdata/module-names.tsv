@@ -609,7 +609,6 @@ internal/core/commands/agents_test.go	text	plugins	2	api	8	56b427b71fadcc63,e168
 internal/core/commands/agents_types.go	text	Plugins	1	api	8	1a3f35854148438c
 internal/core/commands/agents_types.go	text	plugins	1	api	8	1a3f35854148438c
 internal/core/commands/assessments_test.go	text	plugins	3	api	8	6595bef5fdf8344f,863090480672028d,b91844fd51dda18a
-internal/core/commands/compose.go	text	plugins	1	api	8	643ae8c07f59c2ba
 internal/core/commands/compose_module_test.go	text	plugins	3	api	8	236d3f1868877ced,52766dbc66ded723,b91844fd51dda18a
 internal/core/commands/config.go	text	AgentPluginsResult	2	api	8	52700610d1e9e129,89a7d1980e4da70b
 internal/core/commands/config.go	text	Plugins	4	api	8	40a73cb7c3585ac9,52700610d1e9e129,52700610d1e9e129,5d71f5450f66e2b1
