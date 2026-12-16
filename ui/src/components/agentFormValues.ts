@@ -14,10 +14,10 @@ export function serializeEnv(rows: EnvRow[]): string {
     .join(",");
 }
 
-// commaFieldError guards the env/plugins wire format. The daemon parses both the
-// `K=V,K=V` env string and the comma-list of plugins by splitting on ',' with no
+// commaFieldError guards the env/capabilities wire format. The daemon parses both the
+// `K=V,K=V` env string and the comma-list of capabilities by splitting on ',' with no
 // escaping (parseKV / parseList in internal/core/commands/agents.go, shared with the
-// CLI --env/--plugins flags). A comma inside an env key/value or a plugin name
+// CLI --env/--capabilities flags). A comma inside an env key/value or a capability name
 // would therefore be mis-split into extra bogus pairs. The format simply cannot
 // represent it, so the create forms reject such input up front with a clear
 // message instead of serializing a string the daemon silently corrupts. Returns

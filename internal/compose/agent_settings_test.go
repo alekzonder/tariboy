@@ -19,7 +19,7 @@ import (
 var agentSettingRoutes = map[string][2]string{
 	"/model":                    {"model", "value"},
 	"/effort":                   {"effort", "value"},
-	"/plugins":                  {"plugins", "value"},
+	"/capabilities":             {"plugins", "value"},
 	"/loop/hard-timeout":        {"hard_timeout_s", "value"},
 	"/loop/ai-stall-timeout":    {"ai_stall_timeout_s", "value"},
 	"/user-prompt":              {"user_prompt", "text"},
@@ -201,7 +201,7 @@ func TestUpCreatesAgentWithEverySetting(t *testing.T) {
 			body = fc.bodies[i].(map[string]any)
 		}
 	}
-	want := map[string]any{"model": "opus", "effort": "high", "plugins": "loop,mail", "hard_timeout_s": 5400, "ai_stall_timeout_s": 1800,
+	want := map[string]any{"model": "opus", "effort": "high", "capabilities": "loop,mail", "hard_timeout_s": 5400, "ai_stall_timeout_s": 1800,
 		"user_prompt": "Work only in your branch.\n", "messages_batch": 10, "messages_max_queue": 100, "alias": "Dev",
 		"notes": "Project developer", "color": "#3366FF", "create_cwd": true, "cwd": "/work/project"}
 	for key, value := range want {
@@ -270,7 +270,7 @@ func TestUpConvergesEachSettingOfExistingAgent(t *testing.T) {
 	for _, tc := range []settingCase{
 		{"model", func(a map[string]any) { a["model"] = "sonnet" }, "/model", "value", "opus", "model drift: have=sonnet want=opus"},
 		{"effort", func(a map[string]any) { a["effort"] = "low" }, "/effort", "value", "high", "effort drift: have=low want=high"},
-		{"plugins", func(a map[string]any) { a["plugins"] = []string{"mail"} }, "/plugins", "value", "[loop mail]", "plugins drift: have=[mail] want=[loop,mail]"},
+		{"plugins", func(a map[string]any) { a["plugins"] = []string{"mail"} }, "/capabilities", "value", "[loop mail]", "plugins drift: have=[mail] want=[loop,mail]"},
 		{"hard_timeout", func(a map[string]any) { a["hard_timeout_s"] = 60 }, "/loop/hard-timeout", "value", "5400", "hard_timeout drift: have=60s want=5400s"},
 		{"ai_stall_timeout", func(a map[string]any) { a["ai_stall_timeout_s"] = 60 }, "/loop/ai-stall-timeout", "value", "1800", "ai_stall_timeout drift: have=60s want=1800s"},
 		{"user_prompt", func(a map[string]any) { a["user_prompt"] = "old prompt" }, "/user-prompt", "text", "Work only in your branch.\n", "user_prompt drift"},
@@ -466,7 +466,7 @@ func TestPluginsWaitForImageAdoption(t *testing.T) {
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "enabled": true, "image": "old:latest", "harness": "claude", "plugins": []string{"x"}}
 	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    plugins: [loop, mail]\n"))
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
-	if countCalls(fc, "POST /api/agents/dev/image") != 1 || countCalls(fc, "POST /api/agents/dev/plugins") != 0 {
+	if countCalls(fc, "POST /api/agents/dev/image") != 1 || countCalls(fc, "POST /api/agents/dev/capabilities") != 0 {
 		t.Fatalf("calls: %v", fc.calls)
 	}
 	status := statusOutput(t, fc, f)
@@ -478,7 +478,7 @@ func TestPluginsWaitForImageAdoption(t *testing.T) {
 	dev["image"], dev["plugins"] = "basic:latest", []string{"loop", "mail", "extra"}
 	delete(dev, "pending_image")
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
-	if got := fmt.Sprint(bodyFor(fc, "POST /api/agents/dev/plugins").(map[string]any)["value"]); got != "[loop mail]" {
+	if got := fmt.Sprint(bodyFor(fc, "POST /api/agents/dev/capabilities").(map[string]any)["value"]); got != "[loop mail]" {
 		t.Fatalf("plugins body = %s: %v", got, fc.calls)
 	}
 	if status := statusOutput(t, fc, f); !strings.Contains(status, "drift: 0") {
@@ -493,7 +493,7 @@ func TestPluginsSetAfterReprovision(t *testing.T) {
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "stopped", "image_removed": true, "image": "basic:latest", "harness": "claude", "plugins": []string{"loop"}}
 	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    plugins: [loop]\n"))
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
-	re, plugins := callIndex(fc.calls, "POST /api/agents/dev/reprovision"), callIndex(fc.calls, "POST /api/agents/dev/plugins")
+	re, plugins := callIndex(fc.calls, "POST /api/agents/dev/reprovision"), callIndex(fc.calls, "POST /api/agents/dev/capabilities")
 	if re < 0 || plugins < re {
 		t.Fatalf("plugins %d not after reprovision %d: %v", plugins, re, fc.calls)
 	}

@@ -335,7 +335,7 @@ func TestCoreOnlyDaemon(t *testing.T) {
 	}
 
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
-		"name": "solo", "image": "basic:latest", "harness": "stub", "plugins": "context,scripts,schedule", "loop": true,
+		"name": "solo", "image": "basic:latest", "harness": "stub", "capabilities": "context,scripts,schedule", "loop": true,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -82,7 +82,7 @@ func (p *planner) planNewAgent(f File, name string, a AgentSpec) error {
 // body except env, of which it prints the keys only.
 func createFields(a AgentSpec, body map[string]any) []Field {
 	var out []Field
-	for _, key := range []string{"image", "harness", "model", "effort", "cwd", "plugins"} {
+	for _, key := range []string{"image", "harness", "model", "effort", "cwd", "capabilities"} {
 		if v, ok := body[key].(string); ok && v != "" {
 			out = append(out, Field{Name: key, To: v})
 		}
@@ -417,7 +417,7 @@ func (r *Runner) createBody(name string, a AgentSpec) (map[string]any, error) {
 		body["env"] = kvList(a.Env)
 	}
 	if len(a.Plugins) > 0 {
-		body["plugins"] = strings.Join(a.Plugins, ",")
+		body["capabilities"] = strings.Join(a.Plugins, ",")
 	}
 	if cwd := effectiveCwd(a.Cwd, r.workdir); cwd != "" {
 		body["cwd"] = cwd

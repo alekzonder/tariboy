@@ -102,7 +102,7 @@ export const completeOrdinarySpec = (overrides: Record<string, unknown> = {}) =>
   effort: "high",
   interactive: true,
   env: {},
-  plugins: [],
+  capabilities: [],
   interval_s: 0,
   timeout_s: 7200,
   hard_timeout_s: 10800,

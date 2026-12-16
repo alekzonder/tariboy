@@ -137,7 +137,7 @@ func pluginsChange(name string, a AgentSpec, cur *liveAgent) *change {
 	}
 	return &change{kind: "plugins", issue: fmt.Sprintf("plugins drift: have=%s want=%s", nameList(have), nameList(a.Plugins)),
 		note: fmt.Sprintf("setting plugins for agent %s (applied from the next iteration)", name), fail: "set plugins " + name,
-		call:   Call{"POST", "/api/agents/" + name + "/plugins", map[string]any{"value": a.Plugins}},
+		call:   Call{"POST", "/api/agents/" + name + "/capabilities", map[string]any{"value": a.Plugins}},
 		fields: []Field{{Name: "plugins", From: nameList(have), To: nameList(a.Plugins)}}}
 }
 

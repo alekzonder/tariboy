@@ -110,7 +110,7 @@ describe("specFor", () => {
       harness: "claude",
       interactive: true,
       env: "A=1",
-      plugins: undefined,
+      capabilities: undefined,
       timeout: "60m",
       group: "team",
     });
@@ -119,7 +119,7 @@ describe("specFor", () => {
   it("uses the row cwd on override and joins allowed plugins", () => {
     const spec = specFor({ ...full, override: true }, "/base", "team", true);
     expect(spec.cwd).toBe("/own");
-    expect(spec.plugins).toBe("p1,p2");
+    expect(spec.capabilities).toBe("p1,p2");
   });
 
   it("leaves blank optional fields undefined", () => {
@@ -132,7 +132,7 @@ describe("specFor", () => {
       harness: undefined,
       interactive: false,
       env: undefined,
-      plugins: undefined,
+      capabilities: undefined,
       timeout: undefined,
       group: "team",
     });

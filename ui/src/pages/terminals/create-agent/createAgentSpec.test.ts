@@ -22,8 +22,8 @@ describe("buildCreateAgentSpec", () => {
       interval_s: 0,
       messages_batch: 10,
     });
-    expect(specModule.buildCreateAgentSpec(draft, true, true)).not.toHaveProperty("plugins");
-    expect(specModule.buildCreateAgentSpec(draft, false, false).plugins).toEqual(["git"]);
+    expect(specModule.buildCreateAgentSpec(draft, true, true)).not.toHaveProperty("capabilities");
+    expect(specModule.buildCreateAgentSpec(draft, false, false).capabilities).toEqual(["git"]);
   });
 
   it("sends an empty cwd for a managed folder", () => {

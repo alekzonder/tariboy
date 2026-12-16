@@ -141,7 +141,7 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 	mustRegister(r, agentCwd())
 	mustRegister(r, agentInteractive())
 	mustRegister(r, agentEnv())
-	mustRegister(r, agentPlugins())
+	mustRegister(r, agentCapabilities())
 	mustRegister(r, agentHarness())
 	mustRegister(r, agentAlias())
 	mustRegister(r, agentAliasGet())

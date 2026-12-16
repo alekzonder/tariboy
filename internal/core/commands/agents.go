@@ -259,7 +259,7 @@ func envView(env map[string]string) map[string]string {
 	return env
 }
 
-func parseAgentPlugins(value any) ([]string, error) {
+func parseAgentCapabilities(value any) ([]string, error) {
 	switch list := value.(type) {
 	case string:
 		return parseList(list), nil
@@ -268,17 +268,17 @@ func parseAgentPlugins(value any) ([]string, error) {
 	}
 	items, ok := value.([]any)
 	if value != nil && !ok {
-		return nil, fmt.Errorf("plugins must be a comma list or string array")
+		return nil, fmt.Errorf("capabilities must be a comma list or string array")
 	}
-	plugins := make([]string, 0, len(items))
+	capabilities := make([]string, 0, len(items))
 	for _, item := range items {
 		name, ok := item.(string)
 		if !ok {
-			return nil, fmt.Errorf("plugins must be a comma list or string array")
+			return nil, fmt.Errorf("capabilities must be a comma list or string array")
 		}
-		plugins = append(plugins, name)
+		capabilities = append(capabilities, name)
 	}
-	return plugins, nil
+	return capabilities, nil
 }
 
 // intAtLeast reads a bound whole-number argument and enforces its minimum.
@@ -320,7 +320,7 @@ func agentRun() dispatch.Command {
 				map[string]any{"type": "string"},
 				map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 			}}},
-			{Name: "plugins", Flag: "plugins", Type: registry.String, Help: "comma-separated plugin override", Schema: map[string]any{"oneOf": []any{
+			{Name: "capabilities", Flag: "capabilities", Type: registry.String, Help: "comma-separated capability override for schema-v1 images", Schema: map[string]any{"oneOf": []any{
 				map[string]any{"type": "string"},
 				map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			}}},
@@ -438,7 +438,7 @@ func applyAgentRunGoal(p registry.Request, spec *dispatch.RunSpec) error {
 	return nil
 }
 
-// applyAgentRunEnvironment reads env, plugins and the duration timeout, which a
+// applyAgentRunEnvironment reads env, capabilities and the duration timeout, which a
 // later timeout_s replaces.
 func applyAgentRunEnvironment(p registry.Request, spec *dispatch.RunSpec) error {
 	if p.Has("timeout") && p.Has("timeout_s") {
@@ -448,15 +448,18 @@ func applyAgentRunEnvironment(p registry.Request, spec *dispatch.RunSpec) error 
 	if envErr != nil {
 		return api.UserError{Code: "bad_env", Msg: envErr.Error()}
 	}
-	pluginList, pluginsErr := parseAgentPlugins(p.Params["plugins"])
-	if pluginsErr != nil {
-		return api.UserError{Code: "bad_plugins", Msg: pluginsErr.Error()}
+	if _, obsolete := p.Params["plugins"]; obsolete {
+		return api.UserError{Code: "invalid_param", Msg: "use capabilities for the agent override", Status: http.StatusBadRequest}
+	}
+	capabilities, capabilitiesErr := parseAgentCapabilities(p.Params["capabilities"])
+	if capabilitiesErr != nil {
+		return api.UserError{Code: "bad_plugins", Msg: capabilitiesErr.Error()}
 	}
 	timeoutS, timeoutErr := parseAgentTimeout(p.String("timeout"))
 	if timeoutErr != nil {
 		return api.UserError{Code: "bad_timeout", Msg: timeoutErr.Error()}
 	}
-	spec.Env, spec.Plugins, spec.TimeoutS = env, pluginList, timeoutS
+	spec.Env, spec.Plugins, spec.TimeoutS = env, capabilities, timeoutS
 	return nil
 }
 

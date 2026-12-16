@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagefile"
 )
 
-// Catches a plugin list changed between iterations (agent.plugins) that the
+// Catches a capability list changed between iterations (agent.capabilities) that the
 // next launch does not apply to the daemon-owned shims.
 func TestLaunchGateRewritesShimsForChangedPlugins(t *testing.T) {
 	t.Parallel()

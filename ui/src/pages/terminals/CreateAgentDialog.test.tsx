@@ -158,7 +158,7 @@ it("loads a complete clone draft from the explicit source host and submits every
       effort: "high",
       interactive: true,
       env: { CSV: "a,b", EQ: "a=b", LINES: "one\ntwo" },
-      plugins: ["context", "custom"],
+      capabilities: ["context", "custom"],
       interval_s: 12,
       timeout_s: 34,
       hard_timeout_s: 56,
@@ -307,7 +307,7 @@ it("keeps schema-v1 plugins editable and makes schema-v2 plugins image-owned", a
   fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
   await waitFor(() => expect(createAgent).toHaveBeenCalledOnce());
   expect(createAgent).toHaveBeenCalledWith(
-    expect.not.objectContaining({ plugins: expect.anything() }),
+    expect.not.objectContaining({ capabilities: expect.anything() }),
     targetFor("d1"),
   );
 });

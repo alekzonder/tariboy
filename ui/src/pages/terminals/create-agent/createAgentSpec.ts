@@ -79,7 +79,7 @@ export function buildCreateAgentSpec(
   };
   if (draft.name.trim()) spec.name = draft.name.trim();
   if (spec.cwd && draft.createCwd) spec.create_cwd = true;
-  if (!schemaV2) spec.plugins = [...draft.plugins];
+  if (!schemaV2) spec.capabilities = [...draft.plugins];
 
   return spec;
 }

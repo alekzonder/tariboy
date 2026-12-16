@@ -64,7 +64,7 @@ func startGoalSetDaemon(t *testing.T) *goalSetDaemon {
 func (d *goalSetDaemon) agent(t *testing.T, name, image, capabilities string) {
 	t.Helper()
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
-		"name": name, "image": image, "harness": "stub", "plugins": capabilities, "interactive": false,
+		"name": name, "image": image, "harness": "stub", "capabilities": capabilities, "interactive": false,
 	}); err != nil {
 		t.Fatalf("create agent %s: %v", name, err)
 	}

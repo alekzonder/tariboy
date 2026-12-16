@@ -57,7 +57,7 @@ func pluginsAgentCtx(t *testing.T) (*dispatch.Ctx, *agent.Store) {
 func TestAgentPluginsReadsAndReplacesList(t *testing.T) {
 	t.Parallel()
 	c, as := pluginsAgentCtx(t)
-	read, err := h(t, "agent.plugins")(c, registry.Params{"name": "a1"})
+	read, err := h(t, "agent.capabilities")(c, registry.Params{"name": "a1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestAgentPluginsReadsAndReplacesList(t *testing.T) {
 		t.Fatalf("read = %#v, want %#v", read, want)
 	}
 	for _, value := range []any{"loop,mail", []any{"loop", "mail"}} {
-		set, err := h(t, "agent.plugins")(c, registry.Params{"name": "a1", "value": value})
+		set, err := h(t, "agent.capabilities")(c, registry.Params{"name": "a1", "value": value})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestAgentPluginsReadsAndReplacesList(t *testing.T) {
 			t.Fatalf("stored plugins = %v, %v", a.Plugins, err)
 		}
 	}
-	empty, err := h(t, "agent.plugins")(c, registry.Params{"name": "a1", "value": ""})
+	empty, err := h(t, "agent.capabilities")(c, registry.Params{"name": "a1", "value": ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestAgentPluginsRejectsUnknownAndForeignPlugins(t *testing.T) {
 		{"loop,loop", "bad_plugins"},
 		{"loop,schedule", "plugin_not_in_image"},
 	} {
-		_, err := h(t, "agent.plugins")(c, registry.Params{"name": "a1", "value": test.value})
+		_, err := h(t, "agent.capabilities")(c, registry.Params{"name": "a1", "value": test.value})
 		userErr, ok := err.(api.UserError)
 		if !ok || userErr.Code != test.code || userErr.Status != http.StatusBadRequest {
 			t.Fatalf("value %q = %#v, want %s", test.value, err, test.code)
@@ -102,7 +102,7 @@ func TestAgentPluginsRejectsUnknownAndForeignPlugins(t *testing.T) {
 	if a, err := as.Get("a1"); err != nil || !reflect.DeepEqual(a.Plugins, []string{"loop", "mail", "tasks"}) {
 		t.Fatalf("plugins after rejected values = %v, %v", a.Plugins, err)
 	}
-	if _, err := h(t, "agent.plugins")(c, registry.Params{"name": "ghost"}); err == nil {
+	if _, err := h(t, "agent.capabilities")(c, registry.Params{"name": "ghost"}); err == nil {
 		t.Fatal("unknown agent accepted")
 	}
 }

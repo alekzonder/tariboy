@@ -359,7 +359,7 @@ func TestDaemonRestartPreservesShimIterationAndProxyLease(t *testing.T) {
 	first, stopFirst := startDaemon()
 	raw, err := first.Call("POST", "/api/agents", map[string]any{
 		"name": "restart-agent", "image": "basic:latest", "harness": "stub",
-		"plugins": "context", "loop": true,
+		"capabilities": "context", "loop": true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -500,7 +500,7 @@ func TestProxyWiredIntoIteration(t *testing.T) {
 
 	// Create + start a message-triggered agent.
 	raw, err := c.Call("POST", "/api/agents", map[string]any{
-		"image": "basic:latest", "harness": "stub", "plugins": "context", "loop": true})
+		"image": "basic:latest", "harness": "stub", "capabilities": "context", "loop": true})
 	if err != nil {
 		t.Fatalf("run agent: %v", err)
 	}
@@ -631,7 +631,7 @@ func TestCodexChatGPTProxyWiring(t *testing.T) {
 	waitDaemonReady(t, base)
 
 	raw, err := c.Call("POST", "/api/agents", map[string]any{
-		"image": "basic:latest", "harness": "codex", "plugins": "context", "loop": true,
+		"image": "basic:latest", "harness": "codex", "capabilities": "context", "loop": true,
 		"model": "gpt-5.6-terra",
 	})
 	if err != nil {
@@ -843,7 +843,7 @@ func TestProviderKeysFromAgentEnvAndSecretsReachHarness(t *testing.T) {
 		{
 			name: "agent-env",
 			body: map[string]any{
-				"image": "basic:latest", "harness": "stub", "plugins": "context", "loop": true,
+				"image": "basic:latest", "harness": "stub", "capabilities": "context", "loop": true,
 				"env": "ANTHROPIC_API_KEY=agent-env-key",
 			},
 			want: "agent-env-key",
@@ -851,7 +851,7 @@ func TestProviderKeysFromAgentEnvAndSecretsReachHarness(t *testing.T) {
 		{
 			name: "secret-env",
 			body: map[string]any{
-				"image": "basic:latest", "harness": "stub", "plugins": "context", "loop": true,
+				"image": "basic:latest", "harness": "stub", "capabilities": "context", "loop": true,
 			},
 			seed: func(t *testing.T, c *client.Client, agent string) {
 				t.Helper()

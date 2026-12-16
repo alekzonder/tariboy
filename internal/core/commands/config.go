@@ -414,30 +414,27 @@ func agentEnv() dispatch.Command {
 	})
 }
 
-// agentPlugins gets or replaces the agent's plugin list. The loop reads it
-// before each iteration, so a new value applies from the next iteration and
-// the running one keeps its plugins. A schema-v2 image carries the skills of
-// its plugins, so the list may only hold plugins of the agent's active image;
-// a new image (agent.image.set or a rebuild of its ref) resets the list.
-func agentPlugins() dispatch.Command {
+// agentCapabilities changes the list for subsequent iterations. A schema-v2
+// image limits the list to its own capabilities. A new image resets it.
+func agentCapabilities() dispatch.Command {
 	return registry.WithResult[AgentPluginsResult](dispatch.Command{
-		Path:    "agent.plugins",
-		Summary: "Get or replace the agent plugin list (omit value to read); applies from the next iteration",
+		Path:    "agent.capabilities",
+		Summary: "Get agent capabilities or replace them for the next iteration",
 		Args: []registry.Arg{
 			{Name: "name", Type: registry.String, Required: true, Help: "agent name"},
-			{Name: "value", Type: registry.String, Help: "comma-separated plugins that replace the list, each a plugin of the agent's image (omit to read)", Schema: map[string]any{"oneOf": []any{
+			{Name: "value", Type: registry.String, Help: "comma-separated capabilities of the active image (omit to read)", Schema: map[string]any{"oneOf": []any{
 				map[string]any{"type": "string"},
 				map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			}}},
 		},
-		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/plugins"},
+		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/capabilities"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
 			}
 			if p.Has("value") {
-				requested, err := parseAgentPlugins(p.Params["value"])
+				requested, err := parseAgentCapabilities(p.Params["value"])
 				if err != nil {
 					return nil, api.UserError{Code: "bad_plugins", Msg: err.Error(), Status: http.StatusBadRequest}
 				}

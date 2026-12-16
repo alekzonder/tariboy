@@ -303,7 +303,7 @@ func checkAgentTaskTool(t *testing.T, opts Options) {
 	}
 	d.createAgent(t, "tasker", "context,tasks")
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
-		"name": "plain", "image": "plain:latest", "harness": "stub", "plugins": "context",
+		"name": "plain", "image": "plain:latest", "harness": "stub", "capabilities": "context",
 	}); err != nil {
 		t.Fatal(err)
 	}

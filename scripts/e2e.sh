@@ -192,7 +192,7 @@ sa agent rm bob --force --purge >/dev/null || { echo "FAIL: rm bob"; exit 1; }
 if [ -n "${E2E_SLOW:-}" ]; then
   echo "--- schedule: agent arms a one-shot that wakes it (E2E_SLOW)"
   sa agent run basic-example:latest --name sched --harness stub --interactive false \
-    --plugins context,status,schedule \
+    --capabilities context,status,schedule \
     --env "STUB_SCHEDULE=2,STUB_CALL_DONE=1" | matches "name: sched" \
     || { echo "FAIL: run sched"; exit 1; }
   sa agent start sched >/dev/null || { echo "FAIL: start sched"; exit 1; }

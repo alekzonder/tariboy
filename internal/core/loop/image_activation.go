@@ -170,7 +170,7 @@ func (m *Manager) activateCurrentImage(ag *agent.Agent, l agentdir.Layout, curre
 			return activatedImage{}, err
 		}
 	}
-	// Shims follow the agent's plugin list, which agent.plugins can change
+	// Shims follow the agent's capabilities, which agent.capabilities can change
 	// between iterations; WriteShims leaves unchanged files alone.
 	if err := agentdir.WriteShims(l, *ag); err != nil {
 		if recoveredSwap {

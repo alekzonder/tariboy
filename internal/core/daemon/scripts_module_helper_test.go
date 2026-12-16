@@ -110,7 +110,7 @@ func startModuleDaemon(t *testing.T, base, exeDir string, opts Options) *moduleD
 func (d *moduleDaemon) createAgent(t *testing.T, name, capabilities string) {
 	t.Helper()
 	if _, err := d.cl.Call("POST", "/api/agents", map[string]any{
-		"name": name, "image": "basic:latest", "harness": "stub", "plugins": capabilities,
+		"name": name, "image": "basic:latest", "harness": "stub", "capabilities": capabilities,
 	}); err != nil {
 		t.Fatalf("create agent %s: %v", name, err)
 	}
