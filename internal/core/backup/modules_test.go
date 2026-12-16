@@ -21,6 +21,7 @@ import (
 type fakeModules struct {
 	export    map[string]json.RawMessage
 	exportErr error
+	onExport  func()
 	available map[string]bool
 	importErr map[string]error
 	imports   map[string]modproto.ImportRequest
@@ -30,6 +31,9 @@ type fakeModules struct {
 }
 
 func (f *fakeModules) Export(string) (map[string]json.RawMessage, error) {
+	if f.onExport != nil {
+		f.onExport()
+	}
 	return f.export, f.exportErr
 }
 

@@ -90,8 +90,11 @@ func TestPrivate(t *testing.T) {
 func TestRestore(t *testing.T) {
 	s, h, _ := setup(t)
 	ctx := t.Context()
-	add(t, s, "oneshot", "2026-01-01T01:00:00Z")
-	_, err := s.SetRule(alice.Agent, alice.Incarnation, "FREQ=DAILY")
+	const recipients = "agent:alice2, agent:alice ,agent:carol,agent:alice"
+	const renamed = "agent:alice2,agent:bob,agent:carol,agent:bob"
+	_, err := s.Add(Schedule{Agent: alice.Agent, Incarnation: alice.Incarnation, Kind: "oneshot", Spec: "2026-01-01T01:00:00Z", Recipient: recipients, MessageTemplate: "{}"})
+	check(t, err)
+	_, err = s.SetRule(alice.Agent, alice.Incarnation, "FREQ=DAILY")
 	check(t, err)
 	data, err := s.export(ctx, alice.Agent)
 	check(t, err)
@@ -100,7 +103,7 @@ func TestRestore(t *testing.T) {
 	check(t, s.restore(ctx, req))
 	rows, err := s.List("bob", h.owner.Incarnation)
 	check(t, err)
-	if len(rows) != 1 || rows[0].Recipient != "agent:bob" || rows[0].ID != "sch-bob-20260101000000-m000000001" {
+	if len(rows) != 1 || rows[0].Recipient != renamed || rows[0].ID != "sch-bob-20260101000000-m000000001" {
 		t.Fatal(rows)
 	}
 	rule, err := s.Rule("bob", h.owner.Incarnation)
@@ -108,7 +111,7 @@ func TestRestore(t *testing.T) {
 	if rule.Text == "" {
 		t.Fatal(rule)
 	}
-	row := map[string]any{"id": "alice-a", "agent": "alice", "kind": "oneshot", "spec": "2026-01-01T01:00:00Z", "recipient": "agent:alice", "message_template": "{}", "next_fire_at": "2026-01-01T02:00:00+01:00", "created_at": "2026-01-01T00:00:00Z", "enabled": 1, "correlation_id": ""}
+	row := map[string]any{"id": "alice-a", "agent": "alice", "kind": "oneshot", "spec": "2026-01-01T01:00:00Z", "recipient": recipients, "message_template": "{}", "next_fire_at": "2026-01-01T02:00:00+01:00", "created_at": "2026-01-01T00:00:00Z", "enabled": 1, "correlation_id": ""}
 	req.LegacyTables = map[string][]map[string]any{"schedules": {row}}
 	check(t, s.restore(ctx, req))
 	req.Data = nil
@@ -120,7 +123,7 @@ func TestRestore(t *testing.T) {
 	check(t, s.restore(ctx, req))
 	rows, err = s.List("bob", h.owner.Incarnation)
 	check(t, err)
-	if len(rows) != 1 || rows[0].ID != "bob-a" || rows[0].NextFireAt != "2026-01-01T01:00:00.000000000Z" {
+	if len(rows) != 1 || rows[0].Recipient != renamed || rows[0].ID != "bob-a" || rows[0].NextFireAt != "2026-01-01T01:00:00.000000000Z" {
 		t.Fatal(rows)
 	}
 	req.Incarnation = alice.Incarnation
