@@ -59,7 +59,7 @@ type Manifest struct {
 type Requires struct {
 	// Core is the constraint on the daemon version, for example ">=0.117.0".
 	Core string `json:"core"`
-	// Modules maps a module name to a version constraint.
+	// Modules maps a required module to "", "*", "X.Y.Z" or ">=X.Y.Z".
 	Modules map[string]string `json:"modules"`
 }
 

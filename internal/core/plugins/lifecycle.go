@@ -91,6 +91,9 @@ func (h *Host) enable(name string) (map[string]any, error) {
 	if err := h.checkRemovalPending(name); err != nil {
 		return nil, err
 	}
+	if err := h.checkInstalledRequirements(rec); err != nil {
+		return nil, err
+	}
 	if err := h.removeDisabledMarker(name); err != nil {
 		return nil, err
 	}
@@ -196,7 +199,7 @@ func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 
 // checkInstall runs the install-time checks of a manifest: permissions, the
 // reserved names of bundled modules (operator installs only), capability
-// conflicts and requires.
+// conflicts. reserveChange checks the dependency graph.
 func (h *Host) checkInstall(m Manifest, opts installOptions) error {
 	if err := checkPermissions(m, opts.bundled, opts.supervised != nil); err != nil {
 		return err
@@ -206,10 +209,7 @@ func (h *Host) checkInstall(m Manifest, opts installOptions) error {
 			return err
 		}
 	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	return h.checkRequires(m)
+	return h.checkCapabilities(m)
 }
 
 // checkNameFree rejects an operator install that would take the name of a
@@ -302,8 +302,8 @@ func ownershipConflict(m Manifest, owner string, other Manifest) error {
 
 // declaringModules returns the manifest of each installed protocol 2 plugin
 // (enabled or not) and each embedded module, by name. An embedded module
-// replaces a record of its name; a protocol 1 record or an unreadable
-// manifest declares nothing.
+// replaces a record of its name; a protocol 1 record supplies only
+// its recorded identity. An unreadable manifest declares nothing.
 func (h *Host) declaringModules() (map[string]Manifest, error) {
 	recs, err := h.cfg.Store.List()
 	if err != nil {
@@ -311,7 +311,11 @@ func (h *Host) declaringModules() (map[string]Manifest, error) {
 	}
 	out := map[string]Manifest{}
 	for _, rec := range recs {
-		out[rec.Name], _ = h.moduleManifest(rec)
+		if rec.ProtocolVersion == ProtocolVersion {
+			out[rec.Name] = Manifest{Name: rec.Name, Version: rec.Version}
+		} else {
+			out[rec.Name], _ = h.moduleManifest(rec)
+		}
 	}
 	for _, e := range h.embeddedModules() {
 		out[e.manifest.Name] = e.manifest
@@ -319,32 +323,115 @@ func (h *Host) declaringModules() (map[string]Manifest, error) {
 	return out, nil
 }
 
-// checkRequires rejects a manifest whose requires.core floor is above the
-// running version or whose requires.modules names a plugin that is not
-// installed (enabled or not).
-func (h *Host) checkRequires(m Manifest) error {
-	var missing []string
+// A change reserves the module and pins its transitive providers until
+// activation or rollback. Independent changes can proceed during a drain.
+func (h *Host) reserveChange(m Manifest) (func(), error) {
+	h.graphMu.Lock()
+	defer h.graphMu.Unlock()
+	order, err := h.changeOrder(m)
+	if err != nil {
+		return nil, err
+	}
+	for name, dependencies := range h.changes {
+		if slices.Contains(order, name) || slices.Contains(dependencies, m.Name) {
+			return nil, fmt.Errorf("module %s lifecycle change in progress", name)
+		}
+	}
+	h.changes[m.Name] = order
+	return func() {
+		h.graphMu.Lock()
+		delete(h.changes, m.Name)
+		h.graphMu.Unlock()
+	}, nil
+}
+
+func (h *Host) changeOrder(m Manifest) ([]string, error) {
+	if m.Version == "" { // Removal must work even with an unreadable declaration.
+		return []string{m.Name}, nil
+	}
+	graph, err := h.declaringModules()
+	if err != nil {
+		return nil, err
+	}
+	graph[m.Name] = m
+	order, err := h.dependencyOrder(graph, m.Name)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(graph)) {
+		if required, ok := graph[name].Requires.Modules[m.Name]; ok {
+			if err := checkProvider(name, m.Name, required, m); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return order, nil
+}
+
+func (h *Host) checkInstalledRequirements(rec Record) error {
+	if rec.ProtocolVersion != modproto.ProtocolV2 {
+		return nil
+	}
+	m, err := h.declaredManifest(rec)
+	if err != nil {
+		return err
+	}
+	return h.checkRequirements(m)
+}
+
+func (h *Host) checkRequirements(m Manifest) error {
+	if len(m.Requires.Modules) == 0 && m.Requires.Core == "" {
+		return nil
+	}
+	graph, err := h.declaringModules()
+	if err != nil {
+		return err
+	}
+	graph[m.Name] = m
+	_, err = h.dependencyOrder(graph, m.Name)
+	return err
+}
+
+func unmet(format string, args ...any) error {
+	return api.UserError{Code: "requires_unmet", Status: http.StatusConflict, Msg: fmt.Sprintf(format, args...)}
+}
+
+// dependencyOrder visits only the requested component. A broken declaration
+// elsewhere must not prevent startup or repair.
+func (h *Host) dependencyOrder(graph map[string]Manifest, root string) ([]string, error) {
 	running := h.cfg.CoreVersion
 	if running == "" {
 		running = version.Version
 	}
-	if m.Requires.Core != "" && !coreSatisfies(m.Requires.Core, running) {
-		missing = append(missing, fmt.Sprintf("core %s (running %s)", m.Requires.Core, running))
-	}
-	for _, name := range slices.Sorted(maps.Keys(m.Requires.Modules)) {
-		_, ok, err := h.cfg.Store.Get(name)
-		if err != nil {
-			return err
+	var order []string
+	visited := map[string]bool{}
+	var visit func(string) error
+	visit = func(name string) error {
+		if done, seen := visited[name]; seen {
+			if !done {
+				return unmet("module dependency cycle at %s", name)
+			}
+			return nil
 		}
-		if !ok && !h.isEmbedded(name) {
-			missing = append(missing, "module "+name)
+		visited[name] = false
+		req := graph[name].Requires
+		if req.Core != "" && !coreSatisfies(req.Core, running) {
+			return unmet("module %s requires core %s (running %s)", name, req.Core, running)
 		}
-	}
-	if len(missing) == 0 {
+		for _, provider := range slices.Sorted(maps.Keys(req.Modules)) {
+			if err := checkProvider(name, provider, req.Modules[provider], graph[provider]); err != nil {
+				return err
+			}
+			if err := visit(provider); err != nil {
+				return err
+			}
+		}
+		visited[name] = true
+		order = append(order, name)
 		return nil
 	}
-	return api.UserError{Code: "requires_unmet", Status: http.StatusConflict,
-		Msg: fmt.Sprintf("module %s requires %s", m.Name, strings.Join(missing, ", "))}
+	err := visit(root)
+	return order, err
 }
 
 // coreSatisfies reports whether the running version meets floor (">=X.Y.Z").

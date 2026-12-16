@@ -512,3 +512,149 @@ func TestRestartWaitsDrainGrace(t *testing.T) {
 		t.Fatalf("drain waits = %v, want at least hook timeout plus stop grace", asked)
 	}
 }
+
+func dependencySource(t *testing.T, name, version, requires string) string {
+	t.Helper()
+	return writeModuleSource(t, fmt.Sprintf(`{"name":%q,"version":%q,"protocol_version":2,"exec":"run.sh","requires":{"modules":%s}}`, name, version, requires))
+}
+
+func TestDependencyInstall(t *testing.T) {
+	h, _, ps := newHost(t, nameRunner{})
+	t.Cleanup(h.StopAll)
+	provider := dependencySource(t, "provider", "1.10.0", "{}")
+	for _, src := range []string{
+		provider, provider,
+		dependencySource(t, "consumer", "1", `{"provider":">=1.9.0"}`),
+		dependencySource(t, "unknown", "dev", "{}"),
+		dependencySource(t, "any", "1", `{"unknown":"*"}`),
+	} {
+		if _, err := h.Install(src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, version, requires string }{
+		{"provider", "1.11.0", `{"consumer":""}`},
+		{"provider", "1.8.0", "{}"},
+		{"self", "1", `{"self":"*"}`},
+		{"exact", "1", `{"provider":"1.9.0"}`},
+		{"floor", "1", `{"unknown":">=0.0.0"}`},
+		{"historic", "1", `{"provider":"latest"}`},
+		{"missing", "1", `{"absent":"*"}`},
+	} {
+		_, err := h.Install(dependencySource(t, tc.name, tc.version, tc.requires))
+		ue := wantUserError(t, err, "requires_unmet", 409)
+		if (tc.name == "self" || tc.version == "1.11.0") && !strings.Contains(ue.Msg, "cycle") {
+			t.Errorf("want cycle error, got %v", ue)
+		}
+		if _, err := os.Stat(h.versionDir(tc.name, tc.version)); !os.IsNotExist(err) {
+			t.Errorf("wrote rejected version %+v", tc)
+		}
+	}
+	if _, err := h.Install(dependencySource(t, "pinned", "1", `{"provider":"1.10.0"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok, err := ps.Get("provider"); err != nil || !ok || rec.Version != "1.10.0" || !isRunning(h, "provider") {
+		t.Fatalf("provider changed: %+v %v", rec, err)
+	}
+}
+
+func TestDependencyStartup(t *testing.T) {
+	h := moduleHost(t, func(cfg *HostConfig) { cfg.ModulesOff = true })
+	dir := t.TempDir()
+	for _, name := range []string{"zulu", "alpha", "free", "broken"} {
+		src := fakeModuleSource(t, name, "1.0.0", filepath.Join(dir, name), nil)
+		if name == "alpha" || name == "broken" {
+			path := filepath.Join(src, legacyManifestFile)
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append([]byte(`{"requires":{"modules":{"zulu":"*"}},`), body[1:]...), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := installCoreModule(h, src); err != nil {
+			t.Fatal(err)
+		}
+		if isRunning(h, name) {
+			t.Fatal("started with modules off")
+		}
+	}
+	path := filepath.Join(h.versionDir("broken", "1.0.0"), legacyManifestFile)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	historic := strings.Replace(string(body), `"zulu":"*"`, `"zulu":"latest"`, 1)
+	if err := os.WriteFile(path, []byte(historic), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	registered := make(chan struct{})
+	release := sync.OnceFunc(func() { close(registered) })
+	defer release()
+	h.cfg.ModulesOff = false
+	h.cfg.OnModuleState = func(m Manifest, running bool) error {
+		if running && m.Name == "zulu" {
+			<-registered
+		}
+		return nil
+	}
+	again := reopenHost(t, h)
+	if err := again.StartAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitModuleState(t, again, "zulu", "running")
+	waitLog(t, filepath.Join(dir, "free"), "start_")
+	if startCount(t, filepath.Join(dir, "alpha")) != 0 {
+		t.Error("consumer started before registration")
+	}
+	if isRunning(again, "broken") {
+		t.Error("started invalid historic declaration")
+	}
+	if rec, _, err := again.cfg.Store.Get("broken"); err != nil || rec.State != "error" || !strings.Contains(rec.Health, "latest") {
+		t.Errorf("no constraint diagnostic: %+v %v", rec, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != historic {
+		t.Fatal("historic data changed")
+	}
+	release()
+	waitModuleState(t, again, "alpha", "running")
+	if _, err := again.Disable("zulu"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := again.RunningSocket("zulu"); ok {
+		t.Fatal("disabled provider available")
+	}
+	if _, err := again.Enable("zulu"); err != nil {
+		t.Fatal(err)
+	}
+	waitModuleState(t, again, "zulu", "running")
+	if startCount(t, filepath.Join(dir, "alpha")) != 1 {
+		t.Error("restarted consumer")
+	}
+}
+
+func TestDependencyReservation(t *testing.T) {
+	h, _, _ := newHost(t, nameRunner{})
+	t.Cleanup(h.StopAll)
+	if _, err := h.Install(dependencySource(t, "provider", "1.0.0", "{}")); err != nil {
+		t.Fatal(err)
+	}
+	m := Manifest{Name: "consumer", Version: "1.0.0"}
+	m.Requires.Modules = map[string]string{"provider": "*"}
+	release, err := h.reserveChange(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := h.Install(dependencySource(t, "provider", "2.0.0", "{}")); err == nil {
+		t.Error("concurrent provider change")
+	}
+	if err := h.RemoveForOperator("provider", true); err == nil {
+		t.Error("concurrent provider removal")
+	}
+	if _, err := h.Install(dependencySource(t, "free", "1", "{}")); err != nil {
+		t.Fatal(err)
+	}
+}

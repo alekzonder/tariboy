@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,6 +143,8 @@ type HostConfig struct {
 // plugin, tracks them concurrency-safely, and drains them all (cancel + wait)
 // before the daemon closes the store.
 type Host struct {
+	graphMu    sync.Mutex
+	changes    map[string][]string
 	cfg        HostConfig
 	supervised map[string]*supervisedModule // fixed before agent or plugin startup
 	mu         sync.Mutex
@@ -210,7 +213,8 @@ type runningPlugin struct {
 	// (process stopped, token revoked). Restart waits on it so a fresh instance
 	// never contends with the old one for the same socket. Nil until the
 	// supervisor goroutine is spawned (a setup-failure path never starts it).
-	done chan struct{}
+	done    chan struct{}
+	initial chan struct{} // first registration or failed attempt
 	// stopReason is the module.stop reason of the stop that cancelled this
 	// life; "" takes HostConfig.StopReason. Under mu.
 	stopReason string
@@ -258,6 +262,7 @@ func NewHost(cfg HostConfig) *Host {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	h := &Host{
 		cfg:        cfg,
+		changes:    map[string][]string{},
 		supervised: map[string]*supervisedModule{},
 		rootCtx:    rootCtx,
 		rootCancel: rootCancel,
@@ -425,6 +430,11 @@ func (h *Host) StartAll(ctx context.Context) error {
 	if err != nil || recs == nil {
 		return err
 	}
+	graph, err := h.declaringModules()
+	if err != nil {
+		return err
+	}
+	pending := map[string]Record{}
 	for _, rec := range recs {
 		if !rec.Enabled {
 			continue
@@ -434,8 +444,24 @@ func (h *Host) StartAll(ctx context.Context) error {
 				"plugin", rec.Name)
 			continue
 		}
-		if err := h.Start(rec); err != nil {
-			h.cfg.Log.Warn("plugin start failed", "plugin", rec.Name, "err", err)
+		pending[rec.Name] = rec
+	}
+	for _, root := range slices.Sorted(maps.Keys(pending)) {
+		order, err := h.dependencyOrder(graph, root)
+		if err != nil {
+			h.cfg.Log.Warn("module dependency check failed", "module", root, "err", err)
+			h.onState(root, "error", map[string]any{"detail": err.Error()})
+			continue
+		}
+		for _, name := range order {
+			rec, ok := pending[name]
+			if !ok {
+				continue
+			}
+			delete(pending, name)
+			if err := h.Start(rec); err != nil {
+				h.cfg.Log.Warn("module start failed", "module", rec.Name, "err", err)
+			}
 		}
 	}
 	return nil
@@ -588,6 +614,7 @@ func (h *Host) start(rec Record) error {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	rp := &runningPlugin{rec: rec, ctx: ctx, cancel: cancel, state: "starting", health: map[string]any{}, done: make(chan struct{})}
+	rp.initial = make(chan struct{})
 	h.running[name] = rp
 	// The reservation holds h.wg from here, under mu, so StopAll's Wait can
 	// never miss this life; the supervisor goroutine (or fail) releases it.
@@ -634,6 +661,9 @@ func (h *Host) start(rec Record) error {
 		return fail(err)
 	}
 
+	if err := h.checkRequirements(manifest); err != nil {
+		return fail(err)
+	}
 	logf, err := os.OpenFile(h.logPath(name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fail(err)
@@ -699,6 +729,7 @@ func (h *Host) start(rec Record) error {
 				})
 			}
 		}()
+		h.awaitProviders(ctx, manifest)
 		sup.Run(ctx)
 	}()
 	return nil
@@ -738,17 +769,42 @@ func (h *Host) launchManifest(rec Record, packageDir string) (string, Manifest, 
 	return resolved, manifest, identity, nil
 }
 
+// Only the dependent supervisor waits. A failed or disabled provider
+// leaves its services unavailable until it returns.
+func (h *Host) awaitProviders(ctx context.Context, m Manifest) {
+	for name := range m.Requires.Modules {
+		h.mu.Lock()
+		provider := h.running[name]
+		h.mu.Unlock()
+		if provider == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-provider.done:
+		case <-provider.initial:
+		}
+	}
+}
+
 // supervisorConfig is the supervisor configuration of one life of rp. A
 // protocol 2 module also gets the stop reason and the serving callback.
 func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity Identity, spec SpawnSpec, packageDir string, logw io.Writer) SupervisorConfig {
 	name := spec.Name
 	p := h.supervised[name]
 	trusted := p != nil
+	settled := sync.OnceFunc(func() { close(rp.initial) })
 	cfg := SupervisorConfig{
 		Name: name, Manifest: manifest, Spec: spec,
 		Runner: h.cfg.Runner, Client: NewClient(spec.Socket), LogWriter: logw,
 		Clock: h.cfg.Clock, After: h.cfg.After, Log: h.cfg.Log,
-		OnState: func(state string, health map[string]any) { h.onState(name, state, health) },
+		OnState: func(state string, health map[string]any) {
+			h.onState(name, state, health)
+			if state != "running" || !manifest.IsModule() {
+				settled()
+			}
+		},
 		MintToken: func() (string, error) {
 			if trusted {
 				if err := h.processExited(name); err != nil {
@@ -786,6 +842,12 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 		cfg.OnRunning = h.supervisedActivation(rp, manifest, packageDir)
 	} else if manifest.IsModule() {
 		cfg.OnRunning = func(running bool) error { return h.moduleServing(rp, manifest, packageDir, running) }
+	}
+	if register := cfg.OnRunning; register != nil {
+		cfg.OnRunning = func(running bool) error {
+			defer settled()
+			return register(running)
+		}
 	}
 	return cfg
 }
@@ -1084,6 +1146,9 @@ func (h *Host) Restart(name string) error {
 	if !rec.Enabled {
 		return fmt.Errorf("plugin %q is disabled; enable it before restart", name)
 	}
+	if err := h.checkInstalledRequirements(rec); err != nil {
+		return err
+	}
 	// Capture the live instance (if any) BEFORE Stop removes it from the map, so
 	// we can wait on its done channel. Stop cancels the supervisor ctx, which
 	// unwinds sup.Run (graceful process-group stop + token revoke) and closes done.
@@ -1175,6 +1240,11 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if opts.supervised != nil && (opts.supervised != h.supervised[m.Name] || !sameManifest(m, opts.supervised.source.Manifest)) {
 		return nil, fmt.Errorf("%s manifest changed during installation", m.Name)
 	}
+	release, err := h.reserveChange(m)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	if err := h.checkInstall(m, opts); err != nil {
 		return nil, err
 	}
@@ -1450,6 +1520,11 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 // OnModuleRemoved once the row is gone. Removing a bundled plugin writes its
 // tombstone, so EnsureBundled does not install it again.
 func (h *Host) RemoveForOperator(name string, force bool) error {
+	release, err := h.reserveChange(Manifest{Name: name})
+	if err != nil {
+		return err
+	}
+	defer release()
 	if h.supervised[name] != nil {
 		return h.removeSupervised(name, force)
 	}
