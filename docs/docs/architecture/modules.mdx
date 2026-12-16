@@ -131,7 +131,8 @@ bash scripts/sdk-consumer-test.sh
 ```
 
 The last command packages the local SDK and tests, builds and prints the
-manifest of each example (echo, counter and mirror) in a separate Go project. It uses a temporary
+manifest of each example (echo, counter, mirror and greeter) in a separate
+Go project. It uses a temporary
 file proxy, no workspace or replacements, and the downloaded third-party
 dependencies. This is the `sdk-consumer` step of `make backend-check`.
 
@@ -140,7 +141,7 @@ From a checkout of a published commit, run
 SDK by commit with `go get`. The [SDK guide](https://github.com/alekzonder/tariboy/blob/main/sdk/README.md)
 shows how to start your own project and pin that revision.
 
-The example saves the last operator message in its workdir. Its agent
+Echo saves the last operator message in its workdir. Its agent
 tool requires the `echo` capability and only returns the agent's own input.
 The `echo.last` service stays private. Echo requests no core permissions.
 The `modtest` host runs the actual module handler with a temporary workdir
@@ -241,7 +242,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `scheduler.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `scheduler.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`, `ui.display`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -260,7 +261,7 @@ shortened.
 | `events` | Event types the module reads, including approved public events and these core types: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
-| `ui` | Reserved and ignored. |
+| `ui` | Optional [module screens](#module-screens). Version 1 requires `ui.display`. |
 
 Route paths may not contain a `..` segment. The other protocol 1 fields
 (`commands`, `operator_commands`, `settings`, `prompt`, `mail.receive`) keep their
@@ -917,6 +918,28 @@ a result that matches its `result_schema`.
 
 ### Module screens
 
+A protocol 2 module can add a page under **Modules**, a tab in an agent's
+workspace or a form under **Settings → Modules**. The client shows the
+module name beside the title and checks the selected host every five seconds.
+Installing, disabling or enabling a module updates the open client without a
+rebuild or restart. If a screen disappears, its open link shows
+**Module unavailable.** until it returns.
+
+Review the executable and manifest before installing. The executable runs as
+the daemon user. Supply `--grant ui.display` on each install or upgrade that
+requests it. Approval covers the exact manifest and confers no additional
+data access. The client renders plain text and runs an action only when the
+operator submits it. Never enter secrets. Switching hosts, agents or module
+registrations clears form values and results. The module owns any saved
+settings.
+
+The `ui.version` field versions the screen format separately from the module
+protocol. The host rejects malformed version 1 declarations. A missing,
+null or empty `ui` object contributes no screens. An unsupported positive
+version also contributes no screens and leaves ordinary commands available.
+See the [SDK guide](https://github.com/alekzonder/tariboy/blob/main/sdk/README.md#add-module-screens)
+to build and test all three placements with Greeter.
+
 The operator API returns approved, active screens from `GET /api/module-ui`.
 Each entry contains the `module` name, an opaque registration `revision` and
 the versioned `ui` declaration. An empty catalog is an empty array.
@@ -1050,7 +1073,8 @@ Each service needs a separate grant. For a consumer that also calls
 ```
 
 The HTTP install body takes a `grant` array of strings. On every installation,
-including upgrades, supply the exact set of requested service permissions.
+including upgrades, supply the exact set of requested service permissions
+and `ui.display` if requested.
 Duplicates, wildcards, self-calls, missing grants and extra grants fail.
 The host records approvals with the name, version and SHA-256 of the manifest
 in the core database. It checks the manifest before each process launch.
@@ -2359,6 +2383,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 
 | Permission | Grants |
 | --- | --- |
+| `ui.display` | Showing approved [module screens](#module-screens) and invoking their actions as an operator |
 | `mail.send` | Sending letters from `plugin:<name>` and, for a core module, from the names in `mail.senders` |
 | `mail.send_as` | Sending as any `agent:<name>` or `user:<login>`, with `mail.send`. Core modules only |
 | `mail.close` | Closing open letters of the module's own `mail.kinds` |
@@ -3099,8 +3124,8 @@ the meantime, run `tariboy module disable scripts`; the rows stay in
 
 ## Current limitations
 
-- Modules have no frontend of their own. The Desktop UI is one bundle and the
-  manifest's `ui` section is ignored. The **Scripts** tab calls the same HTTP
+- Desktop renders [module screens](#module-screens) with built-in controls.
+  Modules cannot ship frontend code. The **Scripts** tab calls the same HTTP
   routes, which answer `404` on a host where the module is not active
   (disabled, removed or modules off) and `503` while it crashed or restarts.
 - The Tasks UI shares the Desktop bundle and requires a running Tasks
