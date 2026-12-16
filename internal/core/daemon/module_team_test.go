@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -45,9 +46,9 @@ func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan dispatch.Run
 	st := storetest.Open(t)
 	agents, gs := agent.NewStore(st), groups.NewStore(st, time.Now)
 	control := teamRunControl{runs: make(chan dispatch.RunSpec, 10)}
-	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control,
+	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control, GroupServices: groupstest.Start(t, agents, t.TempDir()),
 		Groups: groups.NewProvisioner(groups.ProvisionerConfig{Groups: gs, Agents: agents, GroupsDir: t.TempDir()})}
-	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: moduleapi.NewStoreReader(agents, gs), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
+	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{GroupServices: cctx.GroupServices, Agents: moduleapi.NewStoreReader(agents), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
 	return cl, agents, control.runs
 }
 

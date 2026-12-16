@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/teamportable"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -19,11 +21,7 @@ type testTeamCore struct {
 }
 
 func (c testTeamCore) ListAgents() ([]modproto.AgentView, error) {
-	return []modproto.AgentView{{Name: "lead1", Group: "crew", Image: "worker:latest"}, {Name: "dev1", Image: "worker:latest"}}, nil
-}
-
-func (c testTeamCore) ListGroups() ([]modproto.GroupView, error) {
-	return []modproto.GroupView{{Name: "crew"}}, nil
+	return []modproto.AgentView{{Name: "lead1", Incarnation: "lead-id", Image: "worker:latest"}, {Name: "dev1", Image: "worker:latest"}}, nil
 }
 
 func (c testTeamCore) TeamSnapshot(_ context.Context, req modproto.TeamSnapshotRequest) (modproto.TeamSnapshotResult, error) {
@@ -65,7 +63,7 @@ func (c testTeamCore) TeamRunAgent(_ context.Context, req modproto.TeamRunAgentR
 
 func (c testTeamCore) client(t *testing.T) *modkit.Client {
 	t.Helper()
-	return moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: c, TeamCallbacks: c})
+	return moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: c, GroupServices: testutil.GroupSnapshot(groupproto.Group{Name: "crew", Members: []groupproto.Member{{Name: "lead1", Incarnation: "lead-id"}}}), TeamCallbacks: c})
 }
 
 func teamFixture(t *testing.T) *state {

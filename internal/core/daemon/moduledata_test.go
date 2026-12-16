@@ -308,6 +308,9 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 	scheduler.Bundled = true
 	scheduler.Manifest.Permissions = []string{modproto.PermSchedulerCallbacks}
 	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal, moduleInfo("scripts", true, true, modproto.HookAgentImport)}}
+	groups := moduleInfo("groups", true, true, modproto.HookAgentImport)
+	groups.Bundled = true
+	host.modules = append(host.modules, groups)
 	host.modules = append(host.modules, scheduler)
 	md := newModuleData(host)
 	const original = `{"agent":"clone","old_name":"bot","agent_dir":"/abs/clone","data":{"tables":{}}}`
@@ -327,6 +330,9 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 	}
 	check("scripts", original)
 	check("goal", bound)
+	check("groups", bound)
+	host.modules[len(host.modules)-2].Bundled = false
+	check("groups", original)
 	check("scheduler", bound)
 	provider := &host.modules[len(host.modules)-1]
 	provider.Bundled = false

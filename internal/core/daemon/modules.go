@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/mail"
@@ -70,7 +71,8 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Tokens:            pl.tokens,
 		Mail:              c.mail,
 		Addresses:         c.mail,
-		Agents:            moduleapi.NewStoreReader(c.agents, c.groups),
+		Agents:            moduleapi.NewStoreReader(c.agents),
+		GroupServices:     groups.NewClient(mods.gateway.CallService),
 		Fields:            c.agents,
 		Runtime:           runtime,
 		Environment:       environment,

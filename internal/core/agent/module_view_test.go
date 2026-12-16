@@ -14,7 +14,7 @@ func TestAgentViewIncludesGoalProjection(t *testing.T) {
 		CurrentGoalTaskKey: "TASK-a1", LastGoalDeliveryAt: "2026-12-11T10:00:00.000000000Z",
 	}
 	want := modproto.AgentView{
-		Name: "alice", Enabled: true, Group: "team", Image: "basic:1",
+		Name: "alice", Enabled: true, Image: "basic:1",
 		GoalEnabled: true, GoalWaitCustomerTimeoutS: 123, GoalDeliveryCooldownS: 45,
 		CurrentGoalTaskKey: "TASK-a1", LastGoalDeliveryAt: "2026-12-11T10:00:00.000000000Z",
 	}

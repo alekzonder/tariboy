@@ -6,41 +6,36 @@ import (
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func newAgentProjectionClient(t *testing.T) (*modkit.Client, *agent.Store, *groups.Store) {
+func newAgentProjectionClient(t *testing.T, groups ...groupproto.Group) (*modkit.Client, *agent.Store) {
 	t.Helper()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	gs := groups.NewStore(st, time.Now)
+
 	tokens := plugins.NewTokenRegistry(nil)
 	tok, err := tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsRead}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(as, gs),
+	a := moduleapi.New(moduleapi.Config{Tokens: tokens, GroupServices: testutil.GroupSnapshot(groups...), Agents: moduleapi.NewStoreReader(as),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	return modkit.NewClient(serveUnix(t, a), tok), as, gs
+	return modkit.NewClient(serveUnix(t, a), tok), as
 }
 
 func TestClientGroupsProjection(t *testing.T) {
 	t.Parallel()
-	client, _, gs := newAgentProjectionClient(t)
-	for _, name := range []string{"zeta", "alpha", "empty"} {
-		if err := gs.Upsert(groups.Group{Name: name}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	client, _ := newAgentProjectionClient(t, groupproto.Group{Name: "alpha"}, groupproto.Group{Name: "empty"}, groupproto.Group{Name: "zeta"})
 	got, err := client.Groups(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +53,7 @@ func TestClientGroupsProjection(t *testing.T) {
 
 func TestClientRecentAndTerminalAgentIterationsAreDistinct(t *testing.T) {
 	t.Parallel()
-	client, as, _ := newAgentProjectionClient(t)
+	client, as := newAgentProjectionClient(t)
 	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}

@@ -391,14 +391,27 @@ func prepareCompose(ctx context.Context, proc *process, host *plugins.Host, core
 //go:embed scheduler-manifest.json
 var schedulerManifest []byte
 
-func prepareScheduler(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
-	m, err := plugins.ParseManifest(schedulerManifest)
-	if err != nil {
-		return err
+//go:embed groups-manifest.json
+var groupsManifest []byte
+
+func prepareServices(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
+	for _, data := range [][]byte{schedulerManifest, groupsManifest} {
+		m, err := plugins.ParseManifest(data)
+		if err != nil {
+			return err
+		}
+		m.Version = version.Version
+		m.Requires.Core = ">=" + version.Version
+		if m.Name == "scheduler" {
+			err = host.PrepareScheduler(ctx, proc.sibling(m), coreSocket)
+		} else {
+			err = host.PrepareGroups(ctx, proc.sibling(m), coreSocket)
+		}
+		if err != nil {
+			return fmt.Errorf("prepare %s provider: %w", m.Name, err)
+		}
 	}
-	m.Version = version.Version
-	m.Requires.Core = ">=" + version.Version
-	return host.PrepareScheduler(ctx, proc.sibling(m), coreSocket)
+	return nil
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -757,6 +770,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		AgentPrograms: pl.bins.active,
 		Modules:       modData,
 		Groups:        groupProv,
+		GroupServices: groups.NewClient(pl.modules.gateway.CallService),
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
@@ -865,9 +879,9 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	const prefix = plugins.BundledModulePrefix
 	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
 		prefix+"tasks", prefix+"assessments", prefix+"stores",
-		prefix+"compose", prefix+"scheduler", prefix+"telegram") {
+		prefix+"compose", prefix+"scheduler", prefix+"groups", prefix+"telegram") {
 		switch src.Manifest.Name {
-		case "tasks", "assessments", "stores", "compose", "scheduler", "telegram":
+		case "tasks", "assessments", "stores", "compose", "scheduler", "groups", "telegram":
 			continue
 		default:
 			sources = append(sources, src)

@@ -2,16 +2,6 @@ package commands
 
 import "testing"
 
-type fakeGroups struct{}
-
-func (*fakeGroups) Create(string, string) (map[string]any, error) { return nil, nil }
-func (*fakeGroups) List() ([]map[string]any, error)               { return nil, nil }
-func (*fakeGroups) Inspect(string) (map[string]any, error)        { return nil, nil }
-func (*fakeGroups) Remove(string, bool) error                     { return nil }
-func (*fakeGroups) Assign(string, string) error                   { return nil }
-func (*fakeGroups) Rename(string, string) error                   { return nil }
-func (*fakeGroups) ChangeLead(string, string) error               { return nil }
-
 func TestTeamEditRoutesRegistered(t *testing.T) {
 	t.Parallel()
 	r := startCompose(t, groupsFixture(t)).reg

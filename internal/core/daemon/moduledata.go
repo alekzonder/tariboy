@@ -114,6 +114,7 @@ func (d *moduleData) Import(module string, req modproto.ImportRequest) error {
 	// Preserve the existing hook body for Scripts and all other providers.
 	if !slices.ContainsFunc(d.host.Modules(), func(m plugins.ModuleInfo) bool {
 		return m.Name == module && (slices.Contains(m.Manifest.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) ||
+			m.Name == "groups" && m.Bundled ||
 			m.Name == "scheduler" && m.Bundled && m.Manifest.HasPermission(modproto.PermSchedulerCallbacks))
 	}) {
 		req.Incarnation = ""

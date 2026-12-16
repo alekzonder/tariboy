@@ -15,17 +15,6 @@ type GroupView struct {
 	SharedDir string   `json:"shared_dir"`
 }
 
-// groupViewFrom reads the map the group control returns.
-func groupViewFrom(m map[string]any) GroupView {
-	view := GroupView{}
-	view.Name, _ = m["name"].(string)
-	view.Lead, _ = m["lead"].(string)
-	view.Members, _ = m["members"].([]string)
-	view.Broadcast, _ = m["broadcast"].(string)
-	view.SharedDir, _ = m["shared_dir"].(string)
-	return view
-}
-
 // GroupRow is one group in the group.ls list; Members counts its agents.
 type GroupRow struct {
 	Name    string `json:"name"`

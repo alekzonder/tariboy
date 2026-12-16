@@ -13,13 +13,13 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -113,7 +113,7 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, coregroups.NewStore(st, time.Now))})
+			api := moduleapi.New(moduleapi.Config{Tokens: tokens, GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agents)})
 			t.Cleanup(api.StopOperations)
 			core := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				switch {

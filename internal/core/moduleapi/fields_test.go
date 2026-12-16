@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -48,7 +47,7 @@ func newAgentFieldAPI(t *testing.T) (*API, *agent.Store, map[string]string) {
 	}
 	a := New(Config{
 		Tokens: tokens,
-		Agents: NewStoreReader(as, groups.NewStore(st, time.Now)),
+		Agents: NewStoreReader(as),
 		Fields: as,
 		Log:    quiet(),
 	})

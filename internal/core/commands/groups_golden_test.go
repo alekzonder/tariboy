@@ -20,6 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 )
 
 var updateGroupsGolden = flag.Bool("update-groups-golden", false, "rewrite testdata/groups_responses.golden.json")
@@ -42,6 +43,7 @@ func groupsFixture(t *testing.T) *dispatch.Ctx {
 	if _, err := image.BuildV2(spec, imagefile.ResolveRoots{}, ref, imageStore(c), func() time.Time { return fixed }, nil); err != nil {
 		t.Fatal(err)
 	}
+	c.GroupServices = groupstest.Start(t, as, filepath.Join(c.BaseDir, "groups"))
 	c.Groups = groups.NewProvisioner(groups.ProvisionerConfig{
 		Groups: groups.NewStore(c.Store, time.Now), Agents: as,
 		GroupsDir: filepath.Join(c.BaseDir, "groups"), Clock: time.Now,

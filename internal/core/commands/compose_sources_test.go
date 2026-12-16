@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // countingCaller counts the requests compose sends, by "METHOD route".
@@ -31,7 +32,7 @@ func (c *countingCaller) Call(method, route string, body any) (json.RawMessage, 
 func composeSourcesDaemon(t *testing.T) *countingCaller {
 	t.Helper()
 	c := workflowCtx(t)
-	c.Groups = &fakeGroups{} // compose reads the group list; these files declare no group
+	c.GroupServices = testutil.GroupSnapshot() // compose reads the group list; these files declare no group
 	sockDir, err := os.MkdirTemp("", "cs")
 	if err != nil {
 		t.Fatal(err)

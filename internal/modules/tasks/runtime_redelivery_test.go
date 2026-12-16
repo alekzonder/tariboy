@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -49,7 +49,7 @@ func testRuntimeRedeliveryAudit(t *testing.T, mode string) {
 	var requests, attempts atomic.Int32
 	api := moduleapi.New(moduleapi.Config{
 		Removing: store.NewAgentReferences(st).Removing,
-		Tokens:   tokens, Mail: m, Agents: moduleapi.NewStoreReader(agent.NewStore(st), coregroups.NewStore(st, time.Now)),
+		Tokens:   tokens, Mail: m, GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agent.NewStore(st)),
 		AuditRedelivery: func(name string, req modproto.RedeliveryAuditRequest) {
 			attempts.Add(1)
 			want := modproto.RedeliveryAuditRequest{IterationID: "latest", Subject: "T-1", Failures: 2, PauseS: 901, LastStatus: "harness_error"}

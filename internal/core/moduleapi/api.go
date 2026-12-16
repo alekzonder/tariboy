@@ -22,6 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -39,7 +40,6 @@ type AgentReader interface {
 	ListAgents() ([]modproto.AgentView, error)
 	// GetAgent returns false, with a nil error, for an unknown agent.
 	GetAgent(name string) (modproto.AgentView, bool, error)
-	ListGroups() ([]modproto.GroupView, error)
 	RecentIterations(name string) ([]modproto.IterationView, error)
 	TerminalIterations(name string) ([]modproto.IterationView, error)
 }
@@ -78,6 +78,7 @@ type Config struct {
 	// daemon fills it with the mail service, as Mail.
 	Addresses       Addresses
 	Agents          AgentReader
+	GroupServices   groupproto.Services
 	Fields          AgentFieldWriter
 	References      AgentReferences
 	Runtime         RuntimeFunc

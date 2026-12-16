@@ -22,7 +22,7 @@ func TestGoalRegistryCompleteStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, nil), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	t.Cleanup(api.StopOperations)
 	client, err := modkit.NewStrictGoalReader(modkit.NewClient(serveUnix(t, api), token))
 	if err != nil {

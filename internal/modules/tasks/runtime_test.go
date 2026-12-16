@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
@@ -24,6 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -296,19 +296,20 @@ func TestRuntimeAuthenticatedRegistry(t *testing.T) {
 	r := openTestRuntime(t, runtimeTestConfig(t))
 	remote := storetest.Open(t)
 	agents := agent.NewStore(remote)
-	if err := agents.Create(agent.Agent{Name: "worker", Group: "team"}); err != nil {
+	if err := agents.Create(agent.Agent{Name: "worker"}); err != nil {
 		t.Fatal(err)
 	}
-	gs := coregroups.NewStore(remote, time.Now)
-	if err := gs.Upsert(coregroups.Group{Name: "vacant"}); err != nil {
+	current, err := agents.ModuleAgent("worker")
+	if err != nil {
 		t.Fatal(err)
 	}
+	gs := testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: "worker", Incarnation: current.ModuleView().Incarnation}}}, groupproto.Group{Name: "vacant"})
 	tokens := plugins.NewTokenRegistry(nil)
 	token, err := tokens.Mint(moduleapitest.TasksIdentity())
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, gs)})
+	api := moduleapi.New(moduleapi.Config{Tokens: tokens, GroupServices: gs, Agents: moduleapi.NewStoreReader(agents)})
 	defer api.StopOperations()
 	core := moduleapitest.Serve(t, api, token)
 	r.Bind(ctx, ctx, core)
@@ -763,7 +764,7 @@ func TestRuntimeAuthenticatedWorkflowScripts(t *testing.T) {
 	}
 	workdir := t.TempDir()
 	core := moduleapitest.NewClient(t, moduleapi.Config{
-		Agents: moduleapi.NewStoreReader(agents, coregroups.NewStore(st, time.Now)),
+		GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agents),
 		Events: modevents.New(st),
 		Environment: func(ctx context.Context, name string) (string, []string, error) {
 			probe, release := context.WithTimeout(ctx, time.Second)

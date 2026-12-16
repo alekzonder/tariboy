@@ -13,7 +13,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -71,7 +70,7 @@ func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboardin
 func startSetup(t *testing.T, s *onboarding.Host) func(context.Context, bool) compose.OnboardingStatus {
 	t.Helper()
 	core := moduleapitest.NewComposeClient(t, moduleapi.Config{
-		Agents:         moduleapi.NewStoreReader(agent.NewStore(s.DB), groups.NewStore(s.DB, time.Now)),
+		GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agent.NewStore(s.DB)),
 		SetupCallbacks: &moduleSetupCallbacks{host: s},
 	})
 	m := compose.New("1.2.3")

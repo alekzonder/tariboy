@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	coregroups "github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	basestore "github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -344,7 +344,7 @@ func testRedeliveryLongCooldown(t *testing.T, laterDelivery bool) {
 	f := newRedeliveryFixture(t)
 	tokens, token := embeddedTasksToken(t)
 	api := moduleapi.New(moduleapi.Config{
-		Tokens: tokens, Agents: moduleapi.NewStoreReader(agent.NewStore(f.base), coregroups.NewStore(f.base, time.Now)),
+		Tokens: tokens, GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agent.NewStore(f.base)),
 		AuditRedelivery: func(name string, req modproto.RedeliveryAuditRequest) {
 			_ = f.audit.record(t.Context(), name, req)
 		},

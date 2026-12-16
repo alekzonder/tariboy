@@ -7,10 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	agentgroups "github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -138,7 +136,7 @@ func (h *privateFixture) apiConfig() moduleapi.Config {
 	return moduleapi.Config{
 		Tokens: h.tokens, References: h.refs, Events: modevents.New(h.core),
 		RestoreRevision: h.refs.RestoreRevision,
-		Agents:          privateFixtureAgents{moduleapi.NewStoreReader(agent.NewStore(h.core), agentgroups.NewStore(h.core, time.Now)), h},
+		GroupServices:   testutil.GroupSnapshot(), Agents: privateFixtureAgents{moduleapi.NewStoreReader(agent.NewStore(h.core)), h},
 	}
 }
 

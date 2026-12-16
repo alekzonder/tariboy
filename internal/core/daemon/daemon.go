@@ -199,8 +199,8 @@ func Run(ctx context.Context, o Options) error {
 	if err := prepareCompose(ctx, proc, pl.host, coreSocket); err != nil {
 		return fmt.Errorf("prepare Compose provider: %w", err)
 	}
-	if err := prepareScheduler(ctx, proc, pl.host, coreSocket); err != nil {
-		return fmt.Errorf("prepare Scheduler provider: %w", err)
+	if err := prepareServices(ctx, proc, pl.host, coreSocket); err != nil {
+		return err
 	}
 	if err := pl.host.PrepareTelegram(ctx, proc.sibling(plugins.TelegramManifest(version.Version)), coreSocket); err != nil {
 		return fmt.Errorf("prepare Telegram provider: %w", err)
