@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
 import {
   access,
@@ -25,7 +25,7 @@ interface DesktopFixtures {
   desktop: W3CClient;
   desktopWorker: DesktopWorker;
   tasksCapability: boolean;
-  /** Optional request/group snapshots written to the fixture database before
+  /** Optional current groups and historical requests seeded before
    * the Desktop-owned daemon starts. */
   usageSeed: UsageSeed | undefined;
 }
@@ -427,8 +427,8 @@ async function stopIsolatedDaemon(
 
 async function seedUsageDatabase(
   seed: UsageSeed,
-  baseDir: string,
-  runtimeDir: string,
+  tasksCapability: boolean,
+  { baseDir, runtimeDir }: WorkerDirs,
   environment: NodeJS.ProcessEnv,
   log: TailBuffer,
 ): Promise<void> {
@@ -442,7 +442,8 @@ async function seedUsageDatabase(
     log.append(`usage seed bootstrap exited code=${String(code)} signal=${String(signal)}\n`);
   });
   try {
-    await waitFor("usage seed bootstrap daemon", 30_000, async () => {
+    const options = { env: environment, timeout: 10_000, stdio: "pipe" as const };
+    await waitFor("usage seed bootstrap daemon and Groups", 30_000, async () => {
       if (bootstrap.exitCode !== null) {
         throw new Error(`usage seed bootstrap exited with code ${bootstrap.exitCode}`);
       }
@@ -450,8 +451,18 @@ async function seedUsageDatabase(
         access(join(runtimeDir, "tariboyd.sock")),
         access(join(baseDir, "tariboyd.db")),
       ]);
+      execFileSync(cli, ["group", "ls"], options);
       return true;
     });
+    await seedBasicImage(baseDir, environment, log, tasksCapability);
+    for (const { name, lead, agent } of seed.groups) {
+      execFileSync(cli, ["group", "create", name, "--lead", lead], options);
+      execFileSync(
+        cli,
+        ["agent", "run", "basic:latest", "--name", agent, "--harness", "stub", "--group", name],
+        options,
+      );
+    }
     await stopIsolatedDaemon(runtimeDir, environment, log);
     await waitFor("usage seed bootstrap process", 10_000, async () => bootstrap.exitCode !== null);
   } catch (error) {
@@ -471,10 +482,6 @@ db = sqlite3.connect(sys.argv[1], timeout=10)
 try:
     db.execute("PRAGMA foreign_keys=ON")
     with db:
-        for group in payload["groups"]:
-            db.execute("INSERT INTO groups(name, lead) VALUES(?, ?)", (group["name"], group["lead"]))
-            db.execute('INSERT INTO agents(name, image_ref, harness_type, "group") VALUES(?, ?, ?, ?)',
-                       (group["agent"], "basic:latest", "stub", group["name"]))
         for request in payload["requests"]:
             group = request.get("group")
             db.execute("""INSERT INTO ai_requests(
@@ -757,10 +764,10 @@ export const test = base.extend<DesktopFixtures>({
 
       try {
         if (usageSeed) {
-          await seedUsageDatabase(usageSeed, baseDir, runtimeDir, environment, log);
+          await seedUsageDatabase(usageSeed, tasksCapability, dirs, environment, log);
         }
         const session = await startDesktopSession(processes, drivers, environment, log);
-        await seedBasicImage(baseDir, environment, log, tasksCapability);
+        if (!usageSeed) await seedBasicImage(baseDir, environment, log, tasksCapability);
         await provide({
           client: session,
           log,
