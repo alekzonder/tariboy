@@ -41,7 +41,7 @@ func (g *Gateway) rebuildAgent() {
 		for _, rt := range m.API.AgentRoutes {
 			p := rt.Method + " " + rt.Path
 			patterns = append(patterns, p)
-			t.targets[p] = moduleAgentRoute{Module: name, Route: rt, pinned: m.Pinned()}
+			t.targets[p] = moduleAgentRoute{Module: name, Route: rt, pinned: m.State.Pinned(m.Name, m.ProtocolVersion)}
 		}
 	}
 	mux, err := buildMux(patterns, nil)

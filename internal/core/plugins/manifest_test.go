@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 )
 
 const goodManifest = `{
@@ -309,11 +311,29 @@ func TestReservedDirNamesCoverHostPaths(t *testing.T) {
 			t.Errorf("host path %q is not a reserved entry of the plugin directory", path)
 		}
 	}
-	for _, name := range reservedDirNames {
+	for _, name := range modulemanifest.ReservedDirNames {
 		m, _ := ParseManifest([]byte(goodManifest))
 		m.Version = name
 		if err := m.Validate(); err == nil {
 			t.Errorf("version %q accepted, want reserved-name rejection", name)
 		}
+	}
+}
+
+func TestManifestCannotClaimHostState(t *testing.T) {
+	t.Parallel()
+	m, err := validatedManifest([]byte(`{"name":"tasks","version":"1","protocol_version":2,"exec":"run","State":{"TrustedService":true,"pinnedProvider":"tasks","OperatorDeadlines":{"GET /api/tasks":"caller"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.State.Pinned(m.Name, m.ProtocolVersion) || m.State.TrustedService || m.State.OperatorDeadlines != nil || m.State.ServiceLife != nil {
+		t.Fatal("disk declaration acquired host state")
+	}
+	pinned, err := TasksManifest("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pinned.State.Pinned(pinned.Name, pinned.ProtocolVersion) || pinned.State.Pinned("other", pinned.ProtocolVersion) {
+		t.Fatal("pinned identity must match its owner")
 	}
 }

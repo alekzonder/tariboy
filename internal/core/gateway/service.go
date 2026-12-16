@@ -58,7 +58,7 @@ type serviceCaller struct {
 
 func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any) error {
 	provider := g.serviceProvider(caller, module, name)
-	if provider == nil || caller.bundledOnly && (!provider.manifest.TrustedService || provider.manifest.ServiceLife == nil) {
+	if provider == nil || caller.bundledOnly && (!provider.manifest.State.TrustedService || provider.manifest.State.ServiceLife == nil) {
 		return modproto.ModuleUnavailable(module)
 	}
 	body, err := json.Marshal(in)
@@ -125,7 +125,7 @@ func (g *Gateway) currentService(provider *module) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	select {
-	case <-provider.manifest.ServiceLife:
+	case <-provider.manifest.State.ServiceLife:
 		return false
 	default:
 		return provider == g.active[provider.manifest.Name]

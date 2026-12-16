@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -81,7 +82,7 @@ func TestCommandsOfConvertsABareCommandList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := CommandsOf("mod", m.API.Commands)
+	got, err := modulemanifest.CommandsOf("mod", m.API.Commands, unavailableHandler("mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestCommandsOfConvertsABareCommandList(t *testing.T) {
 	if got[1].HTTP.MaxBodyBytes != 16 || got[0].Module != "mod" {
 		t.Fatalf("converted = %+v %+v", got[0], got[1].HTTP)
 	}
-	if _, err := CommandsOf("mod", []modproto.Command{{Path: "x", Args: []modproto.Arg{{Name: "x", Type: "float"}}}}); err == nil {
+	if _, err := modulemanifest.CommandsOf("mod", []modproto.Command{{Path: "x", Args: []modproto.Arg{{Name: "x", Type: "float"}}}}, unavailableHandler("mod")); err == nil {
 		t.Fatal("unknown argument type accepted")
 	}
 }

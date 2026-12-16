@@ -103,9 +103,9 @@ func (h *Host) declareSupervised(m Manifest) error {
 
 func (p *supervisedModule) manifest() Manifest {
 	m := p.source.Manifest
-	m.OperatorDeadlines = nil
+	m.State.OperatorDeadlines = nil
 	if p.provider.Deadlines != nil {
-		m.OperatorDeadlines = p.provider.Deadlines()
+		m.State.OperatorDeadlines = p.provider.Deadlines()
 	}
 	return m
 }

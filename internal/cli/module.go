@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -29,7 +29,7 @@ func (ModuleHost) IsDaemonDown(err error) bool { return client.IsDaemonDown(err)
 // Commands validates the complete manifest before selecting the roots exposed
 // under short names in the module's own CLI.
 func (ModuleHost) Commands(module string, commands []modproto.Command, roots map[string]bool, help map[string]string) (modkit.CLICommands, error) {
-	converted, err := gateway.CommandsOf(module, commands)
+	converted, err := modulemanifest.CommandsOf(module, commands, moduleHTTP)
 	if err != nil {
 		return nil, err
 	}

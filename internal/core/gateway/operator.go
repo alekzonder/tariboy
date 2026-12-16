@@ -159,7 +159,7 @@ func (g *Gateway) Activate(m plugins.Manifest) error {
 		g.unregister(old)
 		delete(g.active, m.Name)
 	}
-	m.OperatorDeadlines = maps.Clone(m.OperatorDeadlines)
+	m.State.OperatorDeadlines = maps.Clone(m.State.OperatorDeadlines)
 	next := &module{manifest: m, commands: cmds, groups: groups}
 	if err := g.register(next); err != nil {
 		if old != nil && g.register(old) == nil {
@@ -239,7 +239,7 @@ func (g *Gateway) rebuild() {
 			}
 			for _, rt := range m.API.RawRoutes {
 				pattern := rt.Method + " " + rt.Path
-				caller := !rt.Stream && m.OperatorDeadlines[pattern] == modproto.DeadlineCaller
+				caller := !rt.Stream && m.State.OperatorDeadlines[pattern] == modproto.DeadlineCaller
 				handle(pattern, &routeHandler{Handler: g.serveRaw(name, caller), stream: rt.Stream})
 				if rt.Stream {
 					stream[pattern] = true
@@ -331,7 +331,7 @@ func (g *Gateway) principal() string {
 }
 
 func commandDeadline(m plugins.Manifest, pattern string, cmd dispatch.Command) modproto.OperatorDeadline {
-	policy := m.OperatorDeadlines[pattern]
+	policy := m.State.OperatorDeadlines[pattern]
 	if policy != modproto.DeadlineWait {
 		return policy
 	}
@@ -377,7 +377,7 @@ func (g *Gateway) DispatchBundledCommand(w http.ResponseWriter, ctx context.Cont
 	m := g.active[policy.Owner]
 	g.mu.Unlock()
 	current := func() bool { return ctx.Err() == nil && g.currentService(m) }
-	if m != nil && m.manifest.TrustedService && m.manifest.ServiceLife != nil && current() {
+	if m != nil && m.manifest.State.TrustedService && m.manifest.State.ServiceLife != nil && current() {
 		for _, cmd := range m.commands {
 			if cmd.Path == path && cmd.Module == policy.Owner {
 				g.dispatchCommand(w, ctx, cmd, raw, "", commandTarget{current, policy.Mutation})

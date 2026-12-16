@@ -19,7 +19,7 @@ func TestSupervisedComposeOperatorDeadlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.OperatorDeadlines != nil || len(m.API.Commands) != 7 || len(m.API.RawRoutes) != 2 ||
+	if m.State.OperatorDeadlines != nil || len(m.API.Commands) != 7 || len(m.API.RawRoutes) != 2 ||
 		len(m.API.AgentRoutes) != 0 || len(m.AgentBins) != 0 || len(m.Capabilities) != 0 {
 		t.Fatal("unexpected Compose declaration")
 	}
@@ -41,7 +41,7 @@ func TestSupervisedComposeOperatorDeadlines(t *testing.T) {
 	}
 	p := supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Compose()}
 	for range 2 {
-		got := p.manifest().OperatorDeadlines
+		got := p.manifest().State.OperatorDeadlines
 		if !maps.Equal(got, want) {
 			t.Fatalf("deadlines = %v, want %v", got, want)
 		}

@@ -10,11 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/version"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -306,7 +306,7 @@ func ownershipConflict(m Manifest, owner string, other Manifest) error {
 		mine, theirs []string
 	}{
 		{"capability", "provides", m.Capabilities, other.Capabilities},
-		{"mail kind", "declares", m.Mail.kindNames(), other.Mail.kindNames()},
+		{"mail kind", "declares", m.Mail.KindNames(), other.Mail.KindNames()},
 		{"address scheme", "declares", m.Mail.AddressSchemes, other.Mail.AddressSchemes},
 		{"hook", "provides", oneProviderHooks(m), other.Hooks},
 	} {
@@ -477,7 +477,7 @@ func (h *Host) dependencyOrder(graph map[string]Manifest, root string) ([]string
 // ignored; a running version that does not parse, such as a dev build string,
 // passes.
 func coreSatisfies(floor, running string) bool {
-	want, ok := parseCoreFloor(floor)
+	want, ok := modulemanifest.ParseCoreFloor(floor)
 	if !ok {
 		return false
 	}
@@ -485,7 +485,7 @@ func coreSatisfies(floor, running string) bool {
 	if i := strings.IndexAny(running, "-+"); i >= 0 {
 		running = running[:i]
 	}
-	have, ok := parseVersionTriple(running)
+	have, ok := modulemanifest.ParseVersionTriple(running)
 	if !ok {
 		return true
 	}
@@ -495,33 +495,4 @@ func coreSatisfies(floor, running string) bool {
 		}
 	}
 	return true
-}
-
-// parseCoreFloor parses a requires.core value, which is exactly ">=X.Y.Z".
-func parseCoreFloor(s string) ([3]int, bool) {
-	rest, ok := strings.CutPrefix(s, ">=")
-	if !ok {
-		return [3]int{}, false
-	}
-	return parseVersionTriple(rest)
-}
-
-// parseVersionTriple parses "X.Y.Z" of decimal digits.
-func parseVersionTriple(s string) ([3]int, bool) {
-	var out [3]int
-	parts := strings.Split(s, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, part := range parts {
-		if part == "" || strings.Trim(part, "0123456789") != "" {
-			return out, false
-		}
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
 }

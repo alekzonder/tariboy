@@ -564,11 +564,11 @@ func TestPublicEventSchemaNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pubs, err := m.compilePublications()
+	pubs, err := m.CompilePublications()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pubs["module.one.ready"].schema.Validate(map[string]any{"n": json.Number("9007199254740993")}); err != nil {
+	if err := pubs["module.one.ready"].Schema.Validate(map[string]any{"n": json.Number("9007199254740993")}); err != nil {
 		t.Error(err)
 	}
 	if _, err := validatedManifest([]byte(strings.Replace(raw, `"type":"object"`, `"type":"string","type":"object"`, 1))); err == nil {

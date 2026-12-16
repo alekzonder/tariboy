@@ -17,7 +17,7 @@ func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.OperatorDeadlines != nil {
+	if m.State.OperatorDeadlines != nil {
 		t.Fatal("deadline rules came from the module")
 	}
 	want := map[string]modproto.OperatorDeadline{
@@ -34,7 +34,7 @@ func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 	h := moduleHost(t, func(cfg *HostConfig) {
 		cfg.OnModuleState = func(m Manifest, running bool) error {
 			if running {
-				announced = m.OperatorDeadlines
+				announced = m.State.OperatorDeadlines
 			}
 			return nil
 		}
@@ -42,16 +42,16 @@ func TestSupervisedTasksOperatorDeadlines(t *testing.T) {
 	h.supervised["tasks"] = &supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Tasks(bundled.TaskConfig{})}
 	for i := range 2 {
 		if i == 1 {
-			h.supervised["tasks"].source.Manifest.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
+			h.supervised["tasks"].source.Manifest.State.OperatorDeadlines = map[string]modproto.OperatorDeadline{"GET /api/tasks": modproto.DeadlineCaller}
 		}
 		_, activated, _, err := h.launchManifest(Record{Name: m.Name}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !maps.Equal(announced, want) || !maps.Equal(activated.OperatorDeadlines, want) {
-			t.Fatalf("activation %d: announced %v, launched %v, want %v", i+1, announced, activated.OperatorDeadlines, want)
+		if !maps.Equal(announced, want) || !maps.Equal(activated.State.OperatorDeadlines, want) {
+			t.Fatalf("activation %d: announced %v, launched %v, want %v", i+1, announced, activated.State.OperatorDeadlines, want)
 		}
-		clear(activated.OperatorDeadlines) // A subsequent activation must have its own rules.
+		clear(activated.State.OperatorDeadlines) // A subsequent activation must have its own rules.
 	}
 }
 

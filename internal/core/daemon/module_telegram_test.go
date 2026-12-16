@@ -48,7 +48,7 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 			replace()
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if replace != nil || !tasks.TrustedService {
+			if replace != nil || !tasks.State.TrustedService {
 				t.Error("request reached an unverified or replaced handler")
 			}
 			var body struct {
@@ -73,12 +73,12 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	if w := call(); w.Code != 503 {
 		t.Errorf("unverified owner: %d %s", w.Code, w.Body)
 	}
-	tasks.TrustedService, tasks.ServiceLife = true, t.Context().Done()
+	tasks.State.TrustedService, tasks.State.ServiceLife = true, t.Context().Done()
 	if err := gw.Activate(tasks); err != nil {
 		t.Fatal(err)
 	}
 	replace = func() {
-		tasks.ServiceLife = make(chan struct{})
+		tasks.State.ServiceLife = make(chan struct{})
 		if err := gw.Activate(tasks); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 			{"tasks.update", map[string]any{"key": "K-1", "revision": int64(1), "status": "done"}, 200},
 		} {
 			life := make(chan struct{})
-			tasks.TrustedService, tasks.ServiceLife = true, life
+			tasks.State.TrustedService, tasks.State.ServiceLife = true, life
 			backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					close(life)

@@ -65,7 +65,7 @@ func setupCatalogModule(t *testing.T, wrap func(http.Handler) http.Handler, trus
 	if err != nil {
 		t.Fatal(err)
 	}
-	mf.TrustedService, mf.ServiceLife = trusted, make(chan struct{})
+	mf.State.TrustedService, mf.State.ServiceLife = trusted, make(chan struct{})
 	s.Catalog = moduleSetupCatalog{g}
 	return s, g, func() {
 		if err := g.Activate(mf); err != nil {

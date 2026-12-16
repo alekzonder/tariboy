@@ -208,7 +208,7 @@ func TestPublicSocketChecksLifeBeforeSending(t *testing.T) {
 	provider.Services[0].Public = true
 	declaration := serviceManifest(t, provider)
 	life := make(chan struct{})
-	declaration.ServiceLife = life
+	declaration.State.ServiceLife = life
 	must(t, g.Activate(declaration))
 	call := func() error {
 		return g.CallPublicService(t.Context(), "consumer", "data", testService, servicePayload{}, &servicePayload{})

@@ -401,7 +401,7 @@ func deadlineManifest() plugins.Manifest {
 	add := &m.API.Commands[1]
 	add.Args = append(add.Args, modproto.Arg{Name: "wait", Type: modproto.ArgBool})
 	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "POST", Path: "/api/mod/upload"})
-	m.OperatorDeadlines = map[string]modproto.OperatorDeadline{
+	m.State.OperatorDeadlines = map[string]modproto.OperatorDeadline{
 		"GET /api/mod/{name}/items":    modproto.DeadlineCaller,
 		"POST /api/mod/items":          modproto.DeadlineWait,
 		"GET /api/mod/{name}/download": modproto.DeadlineCaller,
@@ -483,11 +483,11 @@ func TestOperatorDeadlines(t *testing.T) {
 		{"undeclared", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args = m.API.Commands[1].Args[:1] }, 503},
 		{"string", add, `{"count":1,"wait":"true"}`, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Type = modproto.ArgString }, 503},
 		{"schema", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Schema = map[string]any{"type": "boolean"} }, 503},
-		{"unknown", add, wait, func(m *plugins.Manifest) { m.OperatorDeadlines[add] = "other" }, 503},
-		{"ordinary command body", add, wait, func(m *plugins.Manifest) { delete(m.OperatorDeadlines, add) }, 503},
+		{"unknown", add, wait, func(m *plugins.Manifest) { m.State.OperatorDeadlines[add] = "other" }, 503},
+		{"ordinary command body", add, wait, func(m *plugins.Manifest) { delete(m.State.OperatorDeadlines, add) }, 503},
 		{"staging", download, "", nil, 202},
 		{"stream", download, "", func(m *plugins.Manifest) { m.API.RawRoutes[0].Stream = true }, 503},
-		{"ordinary raw headers", download, "", func(m *plugins.Manifest) { delete(m.OperatorDeadlines, raw) }, 503},
+		{"ordinary raw headers", download, "", func(m *plugins.Manifest) { delete(m.State.OperatorDeadlines, raw) }, 503},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -570,7 +570,7 @@ func TestOperatorDeadlinesAreHostOnly(t *testing.T) {
 		if bytes.Contains(raw, []byte("OperatorDeadlines")) || bytes.Contains(raw, []byte("operator_deadlines")) {
 			t.Fatal("host policy serialized")
 		}
-		policy, err := json.Marshal(m.OperatorDeadlines)
+		policy, err := json.Marshal(m.State.OperatorDeadlines)
 		must(t, err)
 		for _, key := range []string{"", "OperatorDeadlines", "operator_deadlines"} {
 			input := raw
@@ -579,13 +579,13 @@ func TestOperatorDeadlinesAreHostOnly(t *testing.T) {
 			}
 			parsed, err := plugins.ParseManifest(input)
 			must(t, err)
-			if parsed.OperatorDeadlines != nil {
+			if parsed.State.OperatorDeadlines != nil {
 				t.Fatalf("%q accepted", key)
 			}
 			hs := newHarness(t)
 			m := deadlineManifest()
 			hs.activate(t, m)
-			clear(m.OperatorDeadlines)
+			clear(m.State.OperatorDeadlines)
 			hs.activate(t, testManifest("other")) // Force another table rebuild.
 			checkSlowRequest(t, hs, "POST /api/mod/items", `{"count":1,"wait":true}`, false, 202)
 			hs.activate(t, parsed)
