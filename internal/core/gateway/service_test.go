@@ -586,3 +586,31 @@ func TestPublicService(t *testing.T) {
 		t.Fatalf("backend calls %d", calls)
 	}
 }
+
+func TestPublicServiceReplacementDuringResolution(t *testing.T) {
+	sock, _ := unixModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("replacement received request for previous public service")
+		modkit.WriteOK(w, servicePayload{})
+	}))
+	resolving, resume := make(chan struct{}), make(chan struct{})
+	g := serviceGateway(t, NewSocketBackend(func(string) (string, bool) {
+		close(resolving)
+		<-resume
+		return sock, true
+	}))
+	provider := serviceModule("data")
+	provider.Services[0].Public = true
+	must(t, g.Activate(serviceManifest(t, provider)))
+	result := make(chan error, 1)
+	go func() {
+		result <- g.CallPublicService(t.Context(), "consumer", "data", testService, servicePayload{}, &servicePayload{})
+	}()
+	select {
+	case <-resolving:
+	case <-time.After(time.Second):
+		t.Fatal("socket was not resolved")
+	}
+	must(t, g.Activate(serviceManifest(t, serviceModule("data"))))
+	close(resume)
+	requireServiceUnavailable(t, <-result, "data")
+}

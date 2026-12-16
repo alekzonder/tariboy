@@ -1009,6 +1009,12 @@ Even whitespace changes invalidate the approval. A failed activation restores
 the previous approval. Disabling revokes the live token and keeps the approval
 for re-enable. Removal deletes it.
 
+For public calls the gateway opens a fresh socket connection and checks that
+the provider registration and process lifetime are still current before
+sending the request. A replacement during resolution fails the call with
+`503 module_unavailable`. Handoff revokes the consumer's token even if the
+old process takes longer than the drain deadline to stop.
+
 The default 30-second deadline covers the entire response, including the body.
 The gateway makes one attempt and caps the request at 16 MiB, a successful
 response at 64 MiB and an error response at 64 KiB. A missing or inactive

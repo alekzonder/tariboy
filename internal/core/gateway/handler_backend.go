@@ -21,8 +21,12 @@ type handlerBackend struct {
 }
 
 func (b handlerBackend) Do(module string, r *http.Request) (*http.Response, error) {
+	return b.doPublic(module, r, nil)
+}
+
+func (b handlerBackend) doPublic(module string, r *http.Request, current func() bool) (*http.Response, error) {
 	h, ok := b.handlers(module)
-	if !ok {
+	if !ok || current != nil && !current() {
 		return nil, fmt.Errorf("module %s is not running", module)
 	}
 	pr, pw := io.Pipe()

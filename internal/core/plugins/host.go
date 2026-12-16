@@ -890,6 +890,12 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 	defer h.moduleMu.Unlock()
 	prev := h.serving[m.Name]
 	if running {
+		if slices.ContainsFunc(m.API.ServiceRoutes, func(route modproto.ServiceRoute) bool { return route.Public }) {
+			m.ServiceLife = h.servingLifetime(m.Name)
+			if m.ServiceLife == nil {
+				return ErrNotRunning
+			}
+		}
 		if h.cfg.OnModuleState != nil {
 			if err := h.cfg.OnModuleState(m, true); err != nil {
 				// The daemon withdrew the module; so do its programs.
@@ -1061,7 +1067,7 @@ func (h *Host) stopLife(name, reason string, keepAnnounced bool) *runningPlugin 
 		rp.setStopReason(reason)
 		rp.cancel()
 		// An approved consumer can outlive the drain deadline.
-		if rp.rec.grants != "" && reason == modproto.StopReasonDisable {
+		if rp.rec.grants != "" {
 			rp.mu.Lock()
 			h.cfg.Tokens.Revoke(rp.token)
 			rp.mu.Unlock()

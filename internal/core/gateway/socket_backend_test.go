@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -193,5 +194,29 @@ func TestTasksStartupToolDrain(t *testing.T) {
 				t.Fatal("request did not drain")
 			}
 		})
+	}
+}
+
+func TestPublicSocketChecksLifeBeforeSending(t *testing.T) {
+	var calls atomic.Int32
+	sock, _ := unixModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.WriteString(w, `{"ok":true,"result":{}}`)
+	}))
+	g := serviceGateway(t, NewSocketBackend(func(string) (string, bool) { return sock, true }))
+	provider := serviceModule("data")
+	provider.Services[0].Public = true
+	declaration := serviceManifest(t, provider)
+	life := make(chan struct{})
+	declaration.ServiceLife = life
+	must(t, g.Activate(declaration))
+	call := func() error {
+		return g.CallPublicService(t.Context(), "consumer", "data", testService, servicePayload{}, &servicePayload{})
+	}
+	must(t, call())
+	close(life)
+	requireServiceUnavailable(t, call(), "data")
+	if calls.Load() != 1 {
+		t.Fatalf("requests sent %d, want one", calls.Load())
 	}
 }
