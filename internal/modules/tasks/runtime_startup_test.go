@@ -89,7 +89,7 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 	}{
 		{"registered", []string{"agent:ghost", "agent:worker-.", "user:previous"}},
 		{"empty", []string{"agent:worker", "agent:ghost", "agent:worker-.", "user:previous"}},
-		{"agents unavailable", nil}, {"incomplete groups", nil}, {"canceled", nil},
+		{"agents unavailable", nil}, {"groups unavailable", nil}, {"incomplete groups", nil}, {"canceled", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := openTestRuntime(t, privateStartupConfig(t))
@@ -113,7 +113,11 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			api := moduleapi.New(moduleapi.Config{Tokens: tokens, GroupServices: testutil.GroupSnapshot(), Agents: moduleapi.NewStoreReader(agents)})
+			cfg := moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents)}
+			if tc.name != "groups unavailable" {
+				cfg.GroupServices = testutil.GroupSnapshot()
+			}
+			api := moduleapi.New(cfg)
 			t.Cleanup(api.StopOperations)
 			core := moduleapitest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				switch {
@@ -129,6 +133,11 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 				cancel()
 			}
 			r.Bind(ctx, t.Context(), core)
+			if tc.name == "groups unavailable" {
+				if _, err := r.service.Principals(ctx, tasks.CustomerActor(r.cfg.CustomerLogin)); err != nil {
+					t.Errorf("principals without Groups: %v", err)
+				}
+			}
 			for _, principal := range waits {
 				var closed bool
 				if err := r.cfg.Read.QueryRow("SELECT resolved_at<>'' FROM task_waiting_for WHERE expected_principal=?", principal).Scan(&closed); err != nil {

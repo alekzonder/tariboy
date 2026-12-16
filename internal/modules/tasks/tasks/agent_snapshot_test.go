@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -19,6 +21,7 @@ type fakeAgentSource struct {
 	groups      []modproto.GroupView
 	agentsCalls int
 	groupsCalls int
+	groupsErr   error
 }
 
 func (f *fakeAgentSource) Agents(context.Context) ([]modproto.AgentView, error) {
@@ -28,7 +31,7 @@ func (f *fakeAgentSource) Agents(context.Context) ([]modproto.AgentView, error) 
 
 func (f *fakeAgentSource) Groups(context.Context) ([]modproto.GroupView, error) {
 	f.groupsCalls++
-	return f.groups, nil
+	return f.groups, f.groupsErr
 }
 
 // dbAgentSource reads the projection from the agents and groups tables over
@@ -216,6 +219,48 @@ func TestSnapshotPoolRebindReportsMissingAgent(t *testing.T) {
 	}
 	if _, err := svc.RebindAgentPool(ctx, customer, "DEV", "devs", []string{"dev-1"}, 0, "pool-snap-ok"); err != nil {
 		t.Fatalf("rebind with member = %v; want nil", err)
+	}
+}
+
+func TestSnapshotGroupsUnavailable(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	src := &fakeAgentSource{
+		agents: []modproto.AgentView{{Name: "worker", Group: "dev-team"}},
+		groups: []modproto.GroupView{{Name: "dev-team"}},
+	}
+	svc.SetAgentSource(src)
+	ctx := t.Context()
+	customer, worker := CustomerActor("customer"), AgentActor("worker")
+	if _, err := svc.CreateQueue(ctx, customer, CreateQueueInput{Prefix: "GRP", Name: "Group"}); err != nil {
+		t.Fatal(err)
+	}
+	grouped, err := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "GRP", Title: "grouped", Group: "dev-team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.groupsErr = &modkit.CoreError{Status: http.StatusServiceUnavailable, Code: modproto.CodeModuleUnavailable}
+	info, err := svc.Principals(ctx, customer)
+	if err != nil || len(info.Groups) != 0 || !reflect.DeepEqual(info.Agents, []string{"worker"}) {
+		t.Fatalf("principals during outage = %+v, %v", info, err)
+	}
+	if _, err := svc.GetTask(ctx, worker, grouped.Key); ErrorCode(err) != "not_found" {
+		t.Fatalf("group access during outage = %v", err)
+	}
+	direct, err := svc.CreateTask(ctx, customer, CreateTaskInput{Queue: "GRP", Title: "assigned", Assignee: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail, err := svc.GetTask(ctx, worker, direct.Key); err != nil || detail.Task.Access != "write" {
+		t.Fatalf("direct assignment = %q, %v", detail.Task.Access, err)
+	}
+	src.groupsErr = &modkit.CoreError{Status: http.StatusServiceUnavailable, Code: "other"}
+	if _, err := svc.GetTask(ctx, worker, direct.Key); !errors.Is(err, src.groupsErr) {
+		t.Fatalf("other error = %v", err)
+	}
+	src.groupsErr = nil
+	if detail, err := svc.GetTask(ctx, worker, grouped.Key); err != nil || detail.Task.Access != "write" {
+		t.Fatalf("restored group access = %q, %v", detail.Task.Access, err)
 	}
 }
 

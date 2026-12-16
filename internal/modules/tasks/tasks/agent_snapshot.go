@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -155,7 +158,16 @@ func (c *core) snapshot(ctx context.Context) (AgentSnapshot, error) {
 	}
 	groups, err := c.agentSource.Groups(ctx)
 	if err != nil {
-		return AgentSnapshot{}, err
+		var ce *modkit.CoreError
+		if !errors.As(err, &ce) || ce.Status != http.StatusServiceUnavailable || ce.Code != modproto.CodeModuleUnavailable {
+			return AgentSnapshot{}, err
+		}
+		// Groups can go offline after Agents supplied memberships. Keep only direct access.
+		groups = nil
+		agents = slices.Clone(agents)
+		for i := range agents {
+			agents[i].Group = ""
+		}
 	}
 	return NewAgentSnapshot(agents, groups), nil
 }
