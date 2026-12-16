@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// Run next to the bundled Tasks, Stores, Compose and Scheduler programs for ordinary discovery.
+// Run next to the bundled Tasks, Stores, Compose, Scheduler and Groups programs for ordinary discovery.
 // TestMain removes the isolated home at exit.
 var composeDaemonBinary = sync.OnceValues(func() (string, error) {
 	dir, err := os.MkdirTemp(os.Getenv("HOME"), "compose-bins-")
@@ -116,14 +116,12 @@ func startIsolatedDaemon(t *testing.T) (string, *client.Client) {
 			return
 		}
 		if testutil.WaitFor(10*time.Second, func() bool {
-			if _, err := c.Call("GET", "/api/task-queues", nil); err != nil {
-				return false
+			for _, route := range []string{"/api/task-queues", "/api/stores", "/api/onboarding", "/api/groups"} {
+				if _, err := c.Call("GET", route, nil); err != nil {
+					return false
+				}
 			}
-			if _, err := c.Call("GET", "/api/stores", nil); err != nil {
-				return false
-			}
-			_, err := c.Call("GET", "/api/onboarding", nil)
-			return err == nil
+			return true
 		}) {
 			close(ready)
 		} else {
