@@ -76,6 +76,16 @@ build-core:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-shim ./cmd/tariboy-shim
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
 
+payload_owned = test ! -L "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)/.make-install" && test -f "$(PAYLOADDIR)/.make-install"
+define check_payload_targets
+for b in $(BINARIES); do \
+	target="$(PAYLOADDIR)/$$b"; \
+	if test -L "$$target" || { test -e "$$target" && test ! -f "$$target"; }; then \
+		echo "unexpected payload entry: $$target" >&2; exit 1; \
+	fi; \
+done
+endef
+
 install:
 	$(MAKE) build
 	mkdir -p "$(INSTALLDIR)" "$(PREFIX)/libexec"
@@ -85,9 +95,11 @@ install:
 			test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}" || { echo "refusing to replace $$target" >&2; exit 1; }; \
 		fi; \
 	done
-	@set -e; test ! -L "$(PAYLOADDIR)"; if test ! -f "$(PAYLOADDIR)/.make-install"; then \
+	@set -e; if test ! -e "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)"; then \
 		mkdir "$(PAYLOADDIR)"; touch "$(PAYLOADDIR)/.make-install"; \
 	fi
+	@$(payload_owned) || { echo "unmanaged payload directory: $(PAYLOADDIR)" >&2; exit 1; }
+	@$(check_payload_targets)
 	@set -e; for b in $(BINARIES); do \
 		install -m 0755 "$(BINDIR)/$$b" "$(PAYLOADDIR)/$$b"; \
 	done
@@ -117,7 +129,8 @@ setup:
 	./scripts/setup.sh
 
 uninstall:
-	@set -e; test ! -L "$(PAYLOADDIR)"; test -f "$(PAYLOADDIR)/.make-install" || exit 0; \
+	@set -e; $(payload_owned) || exit 0; \
+	$(check_payload_targets); \
 	for link in $(MANAGED_LINKS); do \
 		target="$(INSTALLDIR)/$${link%%:*}"; \
 		if test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}"; then rm "$$target"; fi; \
