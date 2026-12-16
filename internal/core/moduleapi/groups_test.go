@@ -1,16 +1,19 @@
 package moduleapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -22,8 +25,8 @@ func newAgentProjectionAPI(t *testing.T, st *store.Store) (*API, string) {
 		t.Fatal(err)
 	}
 	a := New(Config{
-		Tokens: tokens,
-		Agents: NewStoreReader(agent.NewStore(st), groups.NewStore(st, time.Now)),
+		Tokens: tokens, GroupServices: testutil.GroupSnapshot(),
+		Agents: NewStoreReader(agent.NewStore(st)),
 		Log:    quiet(),
 	})
 	return a, tok
@@ -32,13 +35,8 @@ func newAgentProjectionAPI(t *testing.T, st *store.Store) (*API, string) {
 func TestGroupsProjectionListsStoredGroupsInOrder(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	gs := groups.NewStore(st, time.Now)
-	for _, name := range []string{"zeta", "empty", "alpha"} {
-		if err := gs.Upsert(groups.Group{Name: name}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	a, tok := newAgentProjectionAPI(t, st)
+	a.cfg.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "alpha"}, groupproto.Group{Name: "empty"}, groupproto.Group{Name: "zeta"})
 	rr := call(a, http.MethodGet, "/api/module/v1/groups", tok, "")
 	var out struct {
 		Result []modproto.GroupView `json:"result"`
@@ -79,9 +77,7 @@ func TestAgentAndGroupReadsUseReadPool(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "alice", Group: "team"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := groups.NewStore(st, time.Now).Upsert(groups.Group{Name: "team"}); err != nil {
-		t.Fatal(err)
-	}
+
 	insertIterationRow(t, st, "running", "alice", "running", "")
 	a, tok := newAgentProjectionAPI(t, st)
 
@@ -114,5 +110,57 @@ func TestAgentAndGroupReadsUseReadPool(t *testing.T) {
 			<-done
 			t.Errorf("GET %s waited for the writer connection", path)
 		}
+	}
+}
+
+func TestGroupProjectionMatchesIncarnation(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	as := agent.NewStore(st)
+	if err := as.Create(agent.Agent{Name: "alice", Group: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	a, tok := newAgentProjectionAPI(t, st)
+	view, _, err := a.cfg.Agents.GetAgent("alice")
+	if err != nil || view.Group != "" {
+		t.Fatal(view, err)
+	}
+	member := groupproto.Member{Name: "alice", Incarnation: view.Incarnation}
+	calls := 0
+	a.cfg.GroupServices.Call = func(ctx context.Context, module, service string, in, out any) error {
+		calls++
+		out.(*groupproto.Snapshot).Groups = []groupproto.Group{{Name: "team", Members: []groupproto.Member{member}}}
+		return nil
+	}
+	for _, suffix := range []string{"", "/alice"} {
+		for _, live := range []bool{true, false} {
+			member.Incarnation = view.Incarnation
+			if !live {
+				member.Incarnation = "old"
+			}
+			calls = 0
+			rr := call(a, "GET", "/api/module/v1/agents"+suffix, tok, "")
+			if calls != 1 || rr.Code != 200 || strings.Contains(rr.Body.String(), `"group":"team"`) != live {
+				t.Fatal(rr.Body, calls)
+			}
+		}
+	}
+}
+
+func TestGroupProjectionUnavailable(t *testing.T) {
+	t.Parallel()
+	st := storetest.Open(t)
+	if err := agent.NewStore(st).Create(agent.Agent{Name: "alice", Group: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	a, tok := newAgentProjectionAPI(t, st)
+	a.cfg.GroupServices = groupproto.Services{}
+	rr := call(a, "GET", "/api/module/v1/groups", tok, "")
+	if rr.Code != 503 || errCode(t, rr) != "module_unavailable" {
+		t.Fatal(rr.Body)
+	}
+	rr = call(a, "GET", "/api/module/v1/agents", tok, "")
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "alice") || strings.Contains(rr.Body.String(), "stale") {
+		t.Fatal(rr.Body)
 	}
 }

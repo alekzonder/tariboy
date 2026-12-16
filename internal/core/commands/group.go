@@ -1,21 +1,40 @@
 package commands
 
 import (
+	"errors"
+
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 )
 
-// compile-time: the daemon's provisioner satisfies the control interface.
-var _ dispatch.GroupControl = (*groups.Provisioner)(nil)
-
-func requireGroups(c *dispatch.Ctx) (dispatch.GroupControl, error) {
-	if c.Groups == nil {
-		return nil, api.UserError{Code: "no_group_control", Msg: "group control is not available"}
+func groupMember(c *dispatch.Ctx, name string) (groupproto.Member, error) {
+	a, err := agentStore(c).ModuleAgent(name)
+	if errors.Is(err, agent.ErrNotFound) {
+		return groupproto.Member{}, api.UserError{Status: 404, Code: "not_found", Msg: "agent " + name + " not found"}
 	}
-	return c.Groups, nil
+	if err != nil {
+		return groupproto.Member{}, err
+	}
+	return groupproto.Member{Name: name, Incarnation: a.ModuleView().Incarnation}, nil
+}
+
+func groupView(s groupproto.Snapshot, name string, err error) (GroupView, error) {
+	if err != nil {
+		return GroupView{}, err
+	}
+	for _, g := range s.Groups {
+		if g.Name == name {
+			members := make([]string, 0, len(g.Members))
+			for _, m := range g.Members {
+				members = append(members, m.Name)
+			}
+			return GroupView{Name: name, Lead: g.Lead, Members: members, Broadcast: "group:" + name, SharedDir: g.SharedDir}, nil
+		}
+	}
+	return GroupView{}, api.UserError{Status: 404, Code: "not_found", Msg: "group " + name + " not found"}
 }
 
 func checkGroupName(name string) error {
@@ -35,19 +54,12 @@ func groupCreate() dispatch.Command {
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/groups"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name := p.String("name")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
 			}
-			res, err := gc.Create(name, p.String("lead"))
-			if err != nil {
-				return nil, api.UserError{Code: "create_failed", Msg: err.Error()}
-			}
-			return groupViewFrom(res), nil
+			s, err := c.GroupServices.Create(p.Ctx, name, p.String("lead"))
+			return groupView(s, name, err)
 		},
 	})
 }
@@ -58,20 +70,13 @@ func groupLs() dispatch.Command {
 		Summary: "List groups (name/lead/member count)",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/groups"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
+			s, err := c.GroupServices.Snapshot(p.Ctx)
 			if err != nil {
 				return nil, err
 			}
-			list, err := gc.List()
-			if err != nil {
-				return nil, err
-			}
-			rows := make([]GroupRow, 0, len(list))
-			for _, row := range list {
-				name, _ := row["name"].(string)
-				lead, _ := row["lead"].(string)
-				members, _ := row["members"].(int)
-				rows = append(rows, GroupRow{Name: name, Lead: lead, Members: members})
+			rows := make([]GroupRow, 0, len(s.Groups))
+			for _, g := range s.Groups {
+				rows = append(rows, GroupRow{Name: g.Name, Lead: g.Lead, Members: len(g.Members)})
 			}
 			return GroupList{Groups: rows, Count: len(rows)}, nil
 		},
@@ -85,19 +90,12 @@ func groupInspect() dispatch.Command {
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "group name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/groups/{name}"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name := p.String("name")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
 			}
-			res, err := gc.Inspect(name)
-			if err != nil {
-				return nil, api.UserError{Code: "not_found", Msg: "group " + name + " not found"}
-			}
-			return groupViewFrom(res), nil
+			s, err := c.GroupServices.Snapshot(p.Ctx)
+			return groupView(s, name, err)
 		},
 	})
 }
@@ -112,16 +110,12 @@ func groupRm() dispatch.Command {
 		},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/groups/{name}"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name := p.String("name")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
 			}
-			if err := gc.Remove(name, p.Bool("volumes")); err != nil {
-				return nil, api.UserError{Code: "rm_failed", Msg: err.Error()}
+			if _, err := c.GroupServices.Remove(p.Ctx, name, p.Bool("volumes")); err != nil {
+				return nil, err
 			}
 			return GroupRemoveResult{Removed: name, Volumes: p.Bool("volumes")}, nil
 		},
@@ -138,16 +132,16 @@ func groupAssign() dispatch.Command {
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/groups/{name}/assign"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name := p.String("name")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
 			}
-			if err := gc.Assign(p.String("agent"), name); err != nil {
-				return nil, api.UserError{Code: "assign_failed", Msg: err.Error()}
+			member, err := groupMember(c, p.String("agent"))
+			if err != nil {
+				return nil, err
+			}
+			if _, err := c.GroupServices.Assign(p.Ctx, name, member); err != nil {
+				return nil, err
 			}
 			return GroupAssignment{Agent: p.String("agent"), Group: name}, nil
 		},
@@ -160,10 +154,6 @@ func groupRename() dispatch.Command {
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "new_name", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "PATCH", Path: "/api/groups/{name}/name"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			oldName, newName := p.String("name"), p.String("new_name")
 			if err := checkGroupName(oldName); err != nil {
 				return nil, err
@@ -171,10 +161,8 @@ func groupRename() dispatch.Command {
 			if err := checkGroupName(newName); err != nil {
 				return nil, err
 			}
-			if err := gc.Rename(oldName, newName); err != nil {
-				return nil, api.UserError{Code: "rename_failed", Msg: err.Error()}
-			}
-			return inspectGroupView(gc, newName)
+			s, err := c.GroupServices.Rename(p.Ctx, oldName, newName)
+			return groupView(s, newName, err)
 		},
 	})
 }
@@ -185,10 +173,6 @@ func groupLeadSet() dispatch.Command {
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "lead", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "PATCH", Path: "/api/groups/{name}/lead"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name, lead := p.String("name"), p.String("lead")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
@@ -196,10 +180,12 @@ func groupLeadSet() dispatch.Command {
 			if !agent.ValidName(lead) {
 				return nil, api.UserError{Code: "bad_lead", Msg: "invalid lead name"}
 			}
-			if err := gc.ChangeLead(name, lead); err != nil {
-				return nil, api.UserError{Code: "lead_failed", Msg: err.Error()}
+			member, err := groupMember(c, lead)
+			if err != nil {
+				return nil, err
 			}
-			return inspectGroupView(gc, name)
+			s, err := c.GroupServices.SetLead(p.Ctx, name, member)
+			return groupView(s, name, err)
 		},
 	})
 }
@@ -210,44 +196,18 @@ func groupMemberRm() dispatch.Command {
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "agent", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/groups/{name}/members/{agent}"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			gc, err := requireGroups(c)
-			if err != nil {
-				return nil, err
-			}
 			name, agentName := p.String("name"), p.String("agent")
 			if err := checkGroupName(name); err != nil {
 				return nil, err
 			}
-			view, err := gc.Inspect(name)
+			member, err := groupMember(c, agentName)
 			if err != nil {
-				return nil, api.UserError{Code: "not_found", Msg: err.Error()}
+				return nil, err
 			}
-			member := false
-			if members, ok := view["members"].([]string); ok {
-				for _, candidate := range members {
-					if candidate == agentName {
-						member = true
-						break
-					}
-				}
-			}
-			if !member {
-				return nil, api.UserError{Code: "not_member", Msg: agentName + " is not a member of " + name}
-			}
-			if err := gc.Assign(agentName, ""); err != nil {
-				return nil, api.UserError{Code: "remove_member_failed", Msg: err.Error()}
+			if _, err := c.GroupServices.Leave(p.Ctx, name, member); err != nil {
+				return nil, err
 			}
 			return GroupAssignment{Agent: agentName, Group: ""}, nil
 		},
 	})
-}
-
-// inspectGroupView returns the group's view after a change; an inspect
-// failure is returned as it is.
-func inspectGroupView(gc dispatch.GroupControl, name string) (GroupView, error) {
-	view, err := gc.Inspect(name)
-	if err != nil {
-		return GroupView{}, err
-	}
-	return groupViewFrom(view), nil
 }

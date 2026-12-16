@@ -156,3 +156,17 @@ func TestSchedulerDiskRecord(t *testing.T) {
 	}
 	wantPermissionDenied(t, h.checkCurrentRecord(r), "scheduler")
 }
+
+func TestGroupsProviderTrust(t *testing.T) {
+	t.Parallel()
+	m := Manifest{Name: "groups", ProtocolVersion: 2}
+	for _, bundled := range []bool{false, true} {
+		wantPermissionDenied(t, CheckPermissions(m, bundled), "groups")
+	}
+	h := moduleHost(t, nil)
+	r := sampleRecord("groups")
+	if err := h.cfg.Store.Upsert(r); err != nil {
+		t.Fatal(err)
+	}
+	wantPermissionDenied(t, h.checkCurrentRecord(r), "groups")
+}

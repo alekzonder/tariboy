@@ -71,7 +71,6 @@ func (fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
 	}
 	return modproto.AgentView{Name: "alice", Enabled: true, Group: "g", Image: "img"}, true, nil
 }
-func (fakeAgents) ListGroups() ([]modproto.GroupView, error) { return nil, nil }
 func (fakeAgents) RecentIterations(string) ([]modproto.IterationView, error) {
 	return nil, nil
 }
@@ -121,7 +120,7 @@ func newCoreFixture(t *testing.T) *coreFixture {
 		t.Fatal(err)
 	}
 	f := &coreFixture{store: st, log: log, sender: &fakeSender{}}
-	api := moduleapi.New(moduleapi.Config{Tokens: reg, Mail: f.sender, Agents: fakeAgents{}, Events: log,
+	api := moduleapi.New(moduleapi.Config{Tokens: reg, Mail: f.sender, GroupServices: testutil.GroupSnapshot(), Agents: fakeAgents{}, Events: log,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	f.socket = serveUnix(t, api)
 	f.client = modkit.NewClient(f.socket, tok)
@@ -176,7 +175,7 @@ func TestClientAgainstModuleAPI(t *testing.T) {
 
 func TestClientEmptyProjectionLists(t *testing.T) {
 	t.Parallel()
-	client, _, _ := newAgentProjectionClient(t)
+	client, _ := newAgentProjectionClient(t)
 	if got, err := client.Agents(t.Context()); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("Agents = %#v, %v, want an empty list", got, err)
 	}
@@ -210,7 +209,7 @@ func TestClientProjectAgentFieldIncarnation(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := moduleapi.New(moduleapi.Config{
-		Tokens: tokens, Fields: as, Agents: moduleapi.NewStoreReader(as, nil),
+		Tokens: tokens, Fields: as, Agents: moduleapi.NewStoreReader(as),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	client := modkit.NewClient(serveUnix(t, a), tok)

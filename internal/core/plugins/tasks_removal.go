@@ -39,8 +39,8 @@ func (h *Host) checkRemovalPending(name string) error {
 // The record can predate our lifecycle reservation. Recheck before writing
 // a marker or starting a supervisor on behalf of this installation.
 func (h *Host) checkCurrentRecord(rec Record) error {
-	if rec.Name == "scheduler" && h.supervised[rec.Name] == nil {
-		return permissionDenied(rec.Name, "reserved scheduler name")
+	if (rec.Name == "scheduler" || rec.Name == "groups") && h.supervised[rec.Name] == nil {
+		return permissionDenied(rec.Name, "reserved "+rec.Name+" name")
 	}
 	if err := h.checkRemovalPending(rec.Name); err != nil {
 		return err

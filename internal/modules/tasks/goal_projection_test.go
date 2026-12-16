@@ -461,7 +461,7 @@ func TestProjectionRejectsReplacementDuringDrain(t *testing.T) {
 			old := testGoalView(t, base, "worker")
 			agents := agent.NewStore(base)
 			tokens, token := embeddedTasksToken(t)
-			api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents, nil), Fields: agents})
+			api := moduleapi.New(moduleapi.Config{Tokens: tokens, Agents: moduleapi.NewStoreReader(agents), Fields: agents})
 			t.Cleanup(api.StopOperations)
 			var reads atomic.Int32
 			core := &lateCore{}

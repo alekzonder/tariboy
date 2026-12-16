@@ -631,7 +631,7 @@ func (a *Agent) HaltReason() (kind, reason string) {
 func (a Agent) ModuleView() modproto.AgentView {
 	haltKind, _ := a.HaltReason()
 	return modproto.AgentView{
-		Name: a.Name, Enabled: a.Enabled, Group: a.Group, Image: a.ImageRef,
+		Name: a.Name, Enabled: a.Enabled, Image: a.ImageRef,
 		Incarnation: a.incarnation, EventAfter: a.eventAfter,
 		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS,
 		GoalDeliveryCooldownS: a.GoalDeliveryCooldownS, CurrentGoalTaskKey: a.CurrentGoalTaskKey,

@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -22,6 +23,7 @@ func (a *API) listAgents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 		api.WriteError(w, a.cfg.Log, "module "+id.Name+" agents", err)
 		return
 	}
+	a.projectGroups(r, id, views)
 	if views == nil {
 		views = []modproto.AgentView{}
 	}
@@ -52,19 +54,14 @@ func (a *API) getAgent(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	if a.cfg.RestoreRevision != nil {
 		view.RestoreRevision = a.cfg.RestoreRevision(view.Name, view.Incarnation)
 	}
-	api.WriteOK(w, view)
+	views := []modproto.AgentView{view}
+	a.projectGroups(r, id, views)
+	api.WriteOK(w, views[0])
 }
 
-// storeReader adapts the agent and group stores to AgentReader.
-type storeReader struct {
-	agents *agent.Store
-	groups *groups.Store
-}
+type storeReader struct{ agents *agent.Store }
 
-// NewStoreReader returns the AgentReader over the agent and group stores.
-func NewStoreReader(agents *agent.Store, groups *groups.Store) AgentReader {
-	return storeReader{agents: agents, groups: groups}
-}
+func NewStoreReader(agents *agent.Store) AgentReader { return storeReader{agents: agents} }
 
 func (s storeReader) ListAgents() ([]modproto.AgentView, error) {
 	list, err := s.agents.List()
@@ -89,22 +86,25 @@ func (s storeReader) GetAgent(name string) (modproto.AgentView, bool, error) {
 	return a.ModuleView(), true, nil
 }
 
-func (s storeReader) ListGroups() ([]modproto.GroupView, error) {
-	list, err := s.groups.List()
-	if err != nil {
-		return nil, err
-	}
-	views := make([]modproto.GroupView, 0, len(list))
-	for _, group := range list {
-		views = append(views, modproto.GroupView{Name: group.Name})
-	}
-	return views, nil
-}
-
 func (s storeReader) RecentIterations(name string) ([]modproto.IterationView, error) {
 	return s.agents.RecentModuleIterations(name)
 }
 
 func (s storeReader) TerminalIterations(name string) ([]modproto.IterationView, error) {
 	return s.agents.TerminalModuleIterations(name)
+}
+
+// Groups reconciles through this endpoint. Scheduler also needs only raw identities.
+func (a *API) projectGroups(r *http.Request, id moduleIdentity, views []modproto.AgentView) {
+	if len(views) == 0 || id.TrustedModule() && (id.Name == "groups" || id.Name == "scheduler") {
+		return
+	}
+	snapshot, err := a.cfg.GroupServices.Snapshot(r.Context())
+	var index map[groupproto.Member]string
+	if err == nil {
+		index = groups.Memberships(snapshot)
+	}
+	for i, v := range views {
+		views[i].Group = index[groupproto.Member{Name: v.Name, Incarnation: v.Incarnation}]
+	}
 }

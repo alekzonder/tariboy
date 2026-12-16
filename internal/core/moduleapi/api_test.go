@@ -61,7 +61,6 @@ func (f fakeAgents) GetAgent(name string) (modproto.AgentView, bool, error) {
 	}
 	return modproto.AgentView{}, false, f.err
 }
-func (f fakeAgents) ListGroups() ([]modproto.GroupView, error) { return nil, f.err }
 func (f fakeAgents) RecentIterations(string) ([]modproto.IterationView, error) {
 	return nil, f.err
 }
@@ -304,7 +303,7 @@ func TestAgentsIncludeIncarnationAndZeroBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(Config{Tokens: reg, Agents: NewStoreReader(as, nil), Log: quiet()})
+	a := New(Config{Tokens: reg, Agents: NewStoreReader(as), Log: quiet()})
 	get := func(path string) *httptest.ResponseRecorder {
 		return call(a, "GET", "/api/module/v1/agents"+path, tok, "")
 	}

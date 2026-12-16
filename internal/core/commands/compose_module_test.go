@@ -7,13 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -59,7 +57,8 @@ func startCompose(t *testing.T, c *dispatch.Ctx) composeFixture {
 	t.Helper()
 	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	client := moduleapitest.NewComposeClient(t, moduleapi.Config{
-		Agents:        moduleapi.NewStoreReader(agent.NewStore(c.Store), groups.NewStore(c.Store, time.Now)),
+		GroupServices: c.GroupServices,
+		Agents:        moduleapi.NewStoreReader(agent.NewStore(c.Store)),
 		TeamCallbacks: TeamCallbacks{Ctx: c}, SetupCallbacks: setupFixture{},
 	})
 	m := compose.New(version.Version)

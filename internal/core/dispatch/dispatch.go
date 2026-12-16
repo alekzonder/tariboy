@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -53,13 +54,14 @@ type Ctx struct {
 	BeginRestore    func(context.Context, string) (backup.RestoreGuard, error)
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
-	Modules      ModuleData
-	Groups       GroupControl
-	Operator     string
-	Retention    *retention.RetentionAPI
-	Maintenance  *maintenance.Service
-	TaskServices taskproto.Services
-	Schedules    schedulerproto.Services
+	Modules       ModuleData
+	Groups        GroupControl
+	Operator      string
+	Retention     *retention.RetentionAPI
+	Maintenance   *maintenance.Service
+	TaskServices  taskproto.Services
+	GroupServices groupproto.Services
+	Schedules     schedulerproto.Services
 	// PrepareIteration calls the hook iteration.prepare
 	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
 	// run. handled is false when no module provides the hook; nil outside the
@@ -224,14 +226,7 @@ type PluginControl interface {
 	PluginAction(name string, body map[string]any) (map[string]any, error)
 }
 
-// GroupControl is the daemon-side group lifecycle, implemented by
-// groups.Provisioner and consumed by the group.* command handlers.
+// GroupControl creates groups for Compose.
 type GroupControl interface {
 	Create(name, lead string) (map[string]any, error)
-	List() ([]map[string]any, error)
-	Inspect(name string) (map[string]any, error)
-	Remove(name string, volumes bool) error
-	Assign(agent, group string) error
-	Rename(oldName, newName string) error
-	ChangeLead(name, lead string) error
 }
