@@ -94,6 +94,9 @@ type Config struct {
 	AI AI
 	// Reader supplies the core's read-only pool for iteration snapshots.
 	Reader *sql.DB
+
+	// AutomaticIteration submits a timer to the loop manager.
+	AutomaticIteration automaticIteration
 	// LatestImages reads published tags directly from the core image store.
 	LatestImages LatestImageReader
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
@@ -211,6 +214,9 @@ const publishPermission = modproto.PermEventsPublishPrefix + "{type}"
 
 // routes is the route table of module API version 1.
 var routes = slices.Concat([]route{
+	{method: http.MethodPost, path: "scheduler/iteration", permission: modproto.PermSchedulerCallbacks,
+		summary: "Arm, check or cancel one automatic iteration", operation: "scheduler.iteration",
+		handler: (*API).postAutomaticIteration, request: modproto.AutomaticIterationRequest{}, result: modproto.AutomaticIterationResult{}},
 	{method: http.MethodPost, path: "scheduler/mail", permission: modproto.PermSchedulerCallbacks,
 		summary: "Deliver one scheduled letter or confirm its committed occurrence", operation: "scheduler.mail",
 		handler: (*API).postScheduledMail, request: modproto.ScheduledMailRequest{}, result: modproto.ScheduledMailResult{}},

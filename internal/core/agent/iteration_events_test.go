@@ -222,3 +222,27 @@ func TestIterationOwnerRemovedOrRecreated(t *testing.T) {
 		})
 	}
 }
+
+func TestAutomaticIterationReceipt(t *testing.T) {
+	s, st, _ := eventStore(t)
+	it, owner := runningIteration(t, s)
+	effect := store.ModuleEffect{Publisher: "scheduler", Incarnation: owner, Effect: "iteration", Occurrence: "one", Digest: "digest"}
+	valid := func(Agent) bool { return true }
+	if s.CreateAutomaticIteration(it, effect, valid) == nil {
+		t.Fatal("duplicate id accepted")
+	}
+	if done, err := effect.Recorded(st.Reader()); done || err != nil {
+		t.Fatal(done, err)
+	}
+	it.ID = "alice-2"
+	if err := s.CreateAutomaticIteration(it, effect, valid); err != nil {
+		t.Fatal(err)
+	}
+	it.ID = "alice-3"
+	if s.CreateAutomaticIteration(it, effect, valid) == nil {
+		t.Fatal("repeat accepted")
+	}
+	if done, err := effect.Recorded(st.Reader()); !done || err != nil {
+		t.Fatal(done, err)
+	}
+}

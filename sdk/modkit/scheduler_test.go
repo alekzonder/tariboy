@@ -14,3 +14,11 @@ func TestScheduledMailReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticIterationResult(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"state":"done"}`, `{"state":"started","state":"missed"}`} {
+		if json.Unmarshal([]byte(raw), new(modproto.AutomaticIterationResult)) == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}

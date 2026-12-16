@@ -38,6 +38,7 @@ type agentRuntimes struct {
 }
 
 type agentLocks struct {
+	automatic automaticSlot
 	// Protected by the registry mutex. An iteration worker counts as active
 	// even before or after it has a current iteration ID. A restore reserves
 	// the idle name until the channel closes, without holding the gate.

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -221,4 +223,51 @@ func TestScheduledMailCanonicalTime(t *testing.T) {
 		t.Errorf("alternate timestamp: %v", err)
 	}
 	f.checkMail(t, 1, 1)
+}
+
+func TestAutomaticIterationPrivate(t *testing.T) {
+	f, _ := scheduled(t)
+	m := loop.NewManager(loop.ManagerConfig{Store: agent.NewStore(f.st)})
+	f.cfg.AutomaticIteration = m.AutomaticIteration
+	h := moduleapi.New(f.cfg).PrivateHandler()
+	req := modproto.AutomaticIterationRequest{Agent: "worker", Incarnation: f.incarnation, Revision: "r1", Occurrence: "one", At: "2099-01-01T10:00:00.000000000Z", Action: "arm"}
+	external, _ := f.tokens.Resolve(f.token)
+	external.Name, external.Bundled = "scheduler", true
+	tok, err := f.tokens.Mint(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := moduleapitest.Serve(t, h, tok)
+	if _, err := c.AutomaticIteration(t.Context(), req); err == nil {
+		t.Fatal("external provider accepted")
+	}
+	c = moduleapitest.Serve(t, h, f.token)
+	if got, err := c.AutomaticIteration(t.Context(), req); err != nil || got.State != "armed" {
+		t.Fatal(got, err)
+	}
+	req.Revision = "r2"
+	if _, err := c.AutomaticIteration(t.Context(), req); err == nil {
+		t.Fatal("reused occurrence accepted")
+	}
+	req.Revision = "r1"
+	req.Action = "cancel"
+	if got, err := c.AutomaticIteration(t.Context(), req); err != nil || got.State != "missed" {
+		t.Fatal(got, err)
+	}
+	req.Action = "arm"
+	if _, err := c.AutomaticIteration(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	original := req
+	req.Action = "status"
+	req.At = strings.Replace(req.At, ".", ",", 1)
+	if _, err := c.AutomaticIteration(t.Context(), req); err == nil {
+		t.Fatal("alternate timestamp accepted")
+	}
+	req = original
+	f.exec(t, "DELETE FROM agents;"+addWorker)
+	if _, err := c.AutomaticIteration(t.Context(), req); err == nil {
+		t.Fatal("wrong incarnation accepted")
+	}
+
 }

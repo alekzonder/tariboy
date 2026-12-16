@@ -43,3 +43,26 @@ type DisabledPeriod struct {
 type DisabledPeriodsResult struct {
 	Periods []DisabledPeriod `json:"periods"`
 }
+
+// AutomaticIterationRequest addresses one immutable timer. Only Action changes
+// between arm, status and cancel. At is a canonical UTC time in the future at arm.
+type AutomaticIterationRequest struct {
+	Agent       string `json:"agent"`
+	Incarnation string `json:"incarnation"`
+	Revision    string `json:"revision"`
+	Occurrence  string `json:"occurrence"`
+	At          string `json:"at"`
+	Action      string `json:"action"`
+}
+
+type AutomaticIterationResult struct {
+	State string `json:"state"`
+}
+
+func (r *AutomaticIterationResult) UnmarshalJSON(data []byte) error {
+	type result AutomaticIterationResult
+	if decodeProjectionFields(data, (*result)(r), "state") != nil || (r.State != "armed" && r.State != "started" && r.State != "missed") {
+		return errors.New("invalid automatic iteration state")
+	}
+	return nil
+}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -20,12 +21,16 @@ func badSchedulerCallback(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid Scheduler callback")
 }
 
+func schedulerGranted(id moduleIdentity) bool {
+	return id.Name == "scheduler" && id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermSchedulerCallbacks)
+}
+
 func (a *API) schedulerLive(r *http.Request, id moduleIdentity) error {
 	current, err := a.liveIdentity(r, id)
 	if err != nil {
 		return err
 	}
-	if current.Name != "scheduler" || !current.TrustedModule() || !slices.Contains(current.Permissions, modproto.PermSchedulerCallbacks) {
+	if !schedulerGranted(current) {
 		return mailGuardForbidden
 	}
 	if a.stopping(r) {
@@ -149,4 +154,63 @@ func (a *API) sendScheduledMail(r *http.Request, id moduleIdentity, req modproto
 		return nil
 	}
 	return err
+}
+
+type automaticIteration func(modproto.AutomaticIterationRequest, store.ModuleEffect, <-chan struct{}, func() bool) (string, error)
+
+func invalidAutomaticIteration(req modproto.AutomaticIterationRequest) bool {
+	at, err := store.ParseTime(req.At)
+	return err != nil || store.FormatTime(at) != req.At || !modproto.ValidAgentName(req.Agent) ||
+		strings.TrimSpace(req.Incarnation) == "" || strings.TrimSpace(req.Occurrence) == "" || len(req.Occurrence) > maxKeyBytes ||
+		strings.TrimSpace(req.Revision) == "" || len(req.Revision) > maxKeyBytes ||
+		(req.Action != "arm" && req.Action != "status" && req.Action != "cancel")
+}
+
+func (a *API) postAutomaticIteration(w http.ResponseWriter, r *http.Request, id moduleIdentity) {
+	var req modproto.AutomaticIterationRequest
+	if strictBody(w, r, &req, badSchedulerCallback, "agent", "incarnation", "revision", "occurrence", "at", "action") == nil {
+		return
+	}
+	if r.URL.RawQuery != "" || invalidAutomaticIteration(req) {
+		badSchedulerCallback(w)
+		return
+	}
+	if a.cfg.AutomaticIteration == nil || a.cfg.Removing == nil {
+		unavailable(w, "automatic iteration")
+		return
+	}
+	if err := a.schedulerLive(r, id); err != nil {
+		api.WriteError(w, a.cfg.Log, "automatic iteration", err)
+		return
+	}
+	// Keep the process identity, never the HTTP request or its cancellation.
+	key := token(r)
+	valid := func() bool {
+		select {
+		case <-a.operationsStopped:
+			return false
+		case <-a.cfg.DaemonDone:
+			return false
+		default:
+		}
+		current, ok := a.cfg.Tokens.Resolve(key)
+		return ok && current.Lifetime() == id.Lifetime() && schedulerGranted(current) && !a.cfg.Removing(req.Agent)
+	}
+	payload := req
+	payload.Action = ""
+	body, _ := json.Marshal(payload)
+	effect := store.ModuleEffect{Publisher: id.Name, Incarnation: req.Incarnation, Occurrence: req.Occurrence, Effect: "iteration", Digest: fmt.Sprintf("%x", sha256.Sum256(body))}
+	state, err := a.cfg.AutomaticIteration(req, effect, id.Lifetime(), valid)
+	switch {
+	case errors.Is(err, store.ErrEffectConflict):
+		api.WriteErr(w, http.StatusConflict, "occurrence_conflict", err.Error())
+	case errors.Is(err, store.ErrAgentChanged), errors.Is(err, agent.ErrNotFound):
+		api.WriteErr(w, http.StatusConflict, "agent_changed", "automatic iteration owner changed")
+	case errors.Is(err, store.ErrModuleDisabled):
+		unavailable(w, "automatic iteration")
+	case err != nil:
+		api.WriteError(w, a.cfg.Log, "automatic iteration", err)
+	default:
+		api.WriteOK(w, modproto.AutomaticIterationResult{State: state})
+	}
 }
