@@ -148,8 +148,11 @@ func checkImageTransferError(t *testing.T, err error, status int, code, detail s
 
 func installImageModule(t *testing.T, dir, name string) {
 	t.Helper()
-	root := filepath.Join(dir, name)
+	root := filepath.Join(dir, name, "1")
 	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name, "active-version"), []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	manifest := fmt.Sprintf(`{"name":%q,"version":"1","protocol_version":2,"exec":"run.sh"}`, name)

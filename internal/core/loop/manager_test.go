@@ -1347,20 +1347,27 @@ func TestRunRejectsContractInvalidImageBeforeProvisioning(t *testing.T) {
 	}
 }
 
-func TestRunV2UsesEnabledExternalCapabilityResolver(t *testing.T) {
-	t.Parallel()
-	m, _, _, _ := newManager(t, &fakeRunner{})
-	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
+func installWidget(t *testing.T, m *Manager, manifest string) {
+	t.Helper()
+	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget", "1.0.0")
 	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`
+	if err := os.WriteFile(filepath.Join(filepath.Dir(capabilityDir), "active-version"), []byte("1.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRunV2UsesEnabledExternalCapabilityResolver(t *testing.T) {
+	t.Parallel()
+	m, _, _, _ := newManager(t, &fakeRunner{})
+	installWidget(t, m, `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`)
 	ref := image.Ref{Name: "external-v2", Tag: "latest"}
 	_, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2,
@@ -1383,17 +1390,7 @@ func TestRunV2UsesEnabledExternalCapabilityResolver(t *testing.T) {
 func TestRunV2DoesNotReadLegacyExternalCapabilityPrompt(t *testing.T) {
 	t.Parallel()
 	m, as, _, _ := newManager(t, &fakeRunner{})
-	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
-	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","prompt":"missing.md","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	installWidget(t, m, `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","prompt":"missing.md","channels":{"publish":[],"subscribe":[]}}`)
 	ref := image.Ref{Name: "metadata-v2", Tag: "latest"}
 	_, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2,
@@ -2504,17 +2501,7 @@ func TestAgentAuthoredImageRejectsDisabledExternalCapability(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities:\n  - name: widget\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
-	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	installWidget(t, m, `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`)
 	m.cfg.ExternalCapabilities = func(string) (modulecaps.ResolvedCapability, error) { return modulecaps.ResolvedCapability{}, nil }
 
 	_, err = m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: "authored", Path: "authored"})

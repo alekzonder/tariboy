@@ -193,13 +193,18 @@ func (m Declaration[S]) validate(needExec bool) error {
 	return nil
 }
 
+// ValidVersion reports whether version can name a module version directory.
+func ValidVersion(version string) bool {
+	return version != "" && !strings.ContainsAny(version, `/\`) && version != "." && version != ".." && !ReservedDirName(version)
+}
+
 // validateIdentity checks the name, the version, the protocol and the
 // declared types, in that order.
 func (m Declaration[S]) validateIdentity() error {
 	if !ValidName(m.Name) {
 		return fmt.Errorf("invalid module name %q (want ^[a-z0-9][a-z0-9_-]*$)", m.Name)
 	}
-	if m.Version == "" || strings.ContainsAny(m.Version, `/\\`) || m.Version == "." || m.Version == ".." || ReservedDirName(m.Version) {
+	if !ValidVersion(m.Version) {
 		return fmt.Errorf("module %s has invalid version %q", m.Name, m.Version)
 	}
 	switch m.ProtocolVersion {

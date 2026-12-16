@@ -241,10 +241,57 @@ func TestLoadPrompt(t *testing.T) {
 	}
 }
 
+func TestResolveInstalledRequiresActiveVersion(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, "echo")
+	for version, manifest := range map[string]string{
+		"":              goodManifest, // A copied manifest at the root must never be selected.
+		"wrong-version": goodManifest,
+		"0.1.0":         promptManifest, // Right version, wrong name.
+	} {
+		path := filepath.Join(dir, version)
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, manifestFile), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(marker string, wantErr bool) {
+		t.Helper()
+		for kind, resolve := range map[string]func(string) (ResolvedCapability, error){
+			"prompt": ResolveInstalled(root), "metadata": ResolveInstalledMetadata(root),
+		} {
+			if got, err := resolve("echo"); got.Installed || (err != nil) != wantErr {
+				t.Errorf("%s with marker %q = %+v, err=%v", kind, marker, got, err)
+			}
+		}
+	}
+	check("missing", false)
+	for _, marker := range []string{"", ".", "..", "logs", "wrong-version", "0.1.0"} {
+		if err := writeActiveVersion(dir, marker); err != nil {
+			t.Fatal(err)
+		}
+		check(marker, true)
+	}
+	marker := filepath.Join(dir, activeVersionFile)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(marker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check("directory", true)
+}
+
 func TestResolveInstalledReadsDeclaredPrompt(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	pdir := filepath.Join(root, "sample-module")
+	pdir := filepath.Join(root, "sample-module", "0.1.0")
+	if err := writeActiveVersion(filepath.Dir(pdir), "0.1.0"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(pdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +320,10 @@ func TestResolveInstalledReadsDeclaredPrompt(t *testing.T) {
 func TestResolveInstalledDistinguishesPromptlessModuleFromMissing(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	dir := filepath.Join(root, "issue-provider")
+	dir := filepath.Join(root, "issue-provider", "1.0.0")
+	if err := writeActiveVersion(filepath.Dir(dir), "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -282,7 +282,8 @@ for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessmen
   test ! -L "$home/.local/bin/$name"
 done
 
-# Only explicit rollback can restore a release predating Groups, Scheduler, Compose, Stores or Assessments.
+# These rollback fixtures cover only variants of the current release layout.
+# Only explicit rollback can restore a variant missing optional module binaries.
 old_release="$home/.local/lib/tariboy/old"
 printf 'old\n' >"$old_release/VERSION"
 for module in groups scheduler compose stores assessments; do
@@ -298,7 +299,7 @@ for module in groups scheduler compose stores assessments; do
   HOME="$home" sh "$installer" "$version" .stage-reactivate activate old
 done
 
-# A pre-Tasks release also has no Tasks, mail, scripts or tbox payloads.
+# This variant also omits Tasks, mail, scripts and tbox payloads.
 # Reactivation removes their aliases and selecting the new release restores them.
 rm "$old_release/tariboy-module-tasks" "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
 (cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-module-telegram >SHA256SUMS)
