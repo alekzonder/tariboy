@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // DefaultAgentTimeout bounds the wait for the response headers of one proxied

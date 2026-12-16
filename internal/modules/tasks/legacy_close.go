@@ -3,9 +3,9 @@ package tasksmodule
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // The shared outbox predates iteration.finished. Even one exact match could

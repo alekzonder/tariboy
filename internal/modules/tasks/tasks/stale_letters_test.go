@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // staleMail sends letters to agent:dev-1 at the given minutes after

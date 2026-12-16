@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/toolcheck"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type moduleSetupCallbacks struct {

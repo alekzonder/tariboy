@@ -5,7 +5,7 @@ import (
 	"embed"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // DatabaseName is the private database in the module workdir.

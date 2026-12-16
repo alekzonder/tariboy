@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var senderRE = regexp.MustCompile(`^system:[a-z][a-z0-9-]*$`)

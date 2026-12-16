@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // legacyRuns returns n finished runs of script, shaped like the daemon's rows.

@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // taskLetterRunner is a proxy-test runner with a mailbox, a fake

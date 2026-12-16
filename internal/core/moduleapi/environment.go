@@ -14,8 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func badEnvironment(w http.ResponseWriter) {
@@ -117,7 +116,7 @@ func encodeEnvironment(global bool, cwd string, env []string) []byte {
 			return nil
 		}
 		name, _, ok := strings.Cut(kv, "=")
-		if !ok || name == "" || slices.Contains(scriptproto.DaemonAccessEnv, name) {
+		if !ok || name == "" || slices.Contains(modproto.DaemonAccessEnv, name) {
 			return nil
 		}
 		size += len(kv) + 1

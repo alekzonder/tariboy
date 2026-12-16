@@ -6,7 +6,7 @@ import (
 	"embed"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // DatabaseName names both the catalog and its nightly snapshot.

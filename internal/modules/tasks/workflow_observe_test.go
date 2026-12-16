@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func holdWorkflow(t *testing.T, base string, id workflowIdentity) *os.File {

@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var goalSetNow = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)

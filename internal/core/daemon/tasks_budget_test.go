@@ -21,9 +21,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // These tests run sequentially because each daemon and child get their own

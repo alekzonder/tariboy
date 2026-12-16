@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestSupervisedStoresOperatorDeadlines(t *testing.T) {

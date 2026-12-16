@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // unixModule serves h on a fresh unix socket and returns its path and a

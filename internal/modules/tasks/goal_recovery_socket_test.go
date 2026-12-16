@@ -18,9 +18,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const recoveryFinish = `INSERT INTO module_events(type,agent,ts,data) VALUES

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestSupervisedComposeOperatorDeadlines(t *testing.T) {

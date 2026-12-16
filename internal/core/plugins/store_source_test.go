@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/storesource"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func storeSourceToken(t *testing.T, h *Host) string {

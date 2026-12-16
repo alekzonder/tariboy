@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/apischema"
+	"github.com/alekzonder/tariboy/sdk/apischema"
 )
 
 // Error is a metrics request error with its HTTP status.

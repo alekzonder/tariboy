@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // roundCost rounds a USD cost sum to 6 decimal places to avoid float64

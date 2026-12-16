@@ -21,10 +21,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestTasksCoreAPILifetime(t *testing.T) {
@@ -478,7 +477,7 @@ export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
 		}
 		for _, kv := range fields[1:] {
 			k, _, _ := strings.Cut(kv, "=")
-			if slices.Contains(scriptproto.DaemonAccessEnv, k) {
+			if slices.Contains(modproto.DaemonAccessEnv, k) {
 				t.Error("reserved name reached the module")
 			}
 		}

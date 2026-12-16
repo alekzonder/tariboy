@@ -3,7 +3,7 @@ package tasks
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Ledger is the AI accounting of the core as Tasks uses it. modkit.Core

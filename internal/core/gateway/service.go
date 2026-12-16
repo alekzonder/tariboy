@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // DefaultServiceTimeout bounds a service call through the end of the body.

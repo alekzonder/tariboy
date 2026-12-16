@@ -24,9 +24,9 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/libs/imagekit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var (

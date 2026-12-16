@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // ProtocolVersion is the protocol 1 plugin protocol. Protocol 2 is

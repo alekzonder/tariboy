@@ -8,9 +8,9 @@ import (
 	"time"
 
 	compose "github.com/alekzonder/tariboy/internal/composefile"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/teamportable"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	"gopkg.in/yaml.v3"
 )
 

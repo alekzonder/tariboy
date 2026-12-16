@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // A recurring script is due exactly at next_run_at, compared by time: 10ns is

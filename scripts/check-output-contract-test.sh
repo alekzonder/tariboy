@@ -154,10 +154,11 @@ cat >"$fixture/bin/node" <<'EOF'
 printf '%s\n' "${TEST_NODE_VERSION:-v22.0.0}"
 EOF
 printf '#!/bin/sh\nprintf "cargo:%%s\\n" "$*" >>%s/events\n' "$fixture" >"$fixture/bin/cargo"
-mkdir -p "$fixture/desktop/src-tauri" "$fixture/tbox" "$fixture/libs/imagekit"
+mkdir -p "$fixture/desktop/src-tauri" "$fixture/tbox" "$fixture/libs/imagekit" "$fixture/sdk"
 # Nested targets run inside their modules, where the fake `go env GOROOT` resolves $PWD.
 ln -s ../../fake-goroot "$fixture/libs/imagekit/fake-goroot"
 ln -s ../fake-goroot "$fixture/tbox/fake-goroot"
+ln -s ../fake-goroot "$fixture/sdk/fake-goroot"
 chmod +x "$fixture/bin/go" "$fixture/fake-goroot/bin/gofmt" "$fixture/bin/npm" "$fixture/bin/npx" "$fixture/bin/node" "$fixture/bin/cargo"
 for script in tariboy-tasks-e2e.sh tariboy-smoke-contract-test.sh package-alpha-contract-test.sh tariboy-branding-contract-test.sh make-clean-contract-test.sh server-install-contract-test.sh publish-docs-contract-test.sh ui-test-memory-gate-test.sh docs-build-cache-test.sh designer-check-contract-test.sh; do
   printf '#!/bin/sh\nexit 0\n' >"$fixture/scripts/$script"
@@ -187,7 +188,7 @@ ln -s go "$fixture/bin/tmux"
 : >"$fixture/events"
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" GO=go backend-check
 test "$(sed -n '1p' "$fixture/events")" = 'go:mod download'
-for module in libs/imagekit tbox; do
+for module in libs/imagekit tbox sdk; do
   test "$(head -1 "$fixture/$module/events")" = 'go:mod download'
   grep -Fxq 'go:test ./...' "$fixture/$module/events"
 done

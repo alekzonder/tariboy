@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/teamportable"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func TestSaveImportOperationStopsWithImportStateUnsaved(t *testing.T) {

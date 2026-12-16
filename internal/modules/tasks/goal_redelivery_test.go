@@ -16,9 +16,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	basestore "github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // seedIteration appends an iteration of worker that ended at ended ("" while

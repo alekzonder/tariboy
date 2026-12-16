@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func openDB(t testing.TB) *sql.DB {

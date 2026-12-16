@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type testTeamCore struct {

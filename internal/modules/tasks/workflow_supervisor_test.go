@@ -17,12 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const supervisorManifest = `schema_version: 1
@@ -447,7 +446,7 @@ func envFile(t *testing.T, path string) map[string]string {
 
 func noToolsSocket(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		if _, ok := env[name]; ok {
 			t.Fatalf("%s reached the script", name)
 		}

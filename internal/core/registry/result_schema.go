@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/alekzonder/tariboy/internal/apischema"
+	"github.com/alekzonder/tariboy/sdk/apischema"
 )
 
 // WithResult declares the named struct T, or a slice of one, as c's result

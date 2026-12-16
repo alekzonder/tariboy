@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // failingControl answers tasks.queue.get with err; every other method is

@@ -19,11 +19,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func storeCallbackClient(t *testing.T, loseReply bool) (*image.Store, *managerParts, *modkit.Client) {

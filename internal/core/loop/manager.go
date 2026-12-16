@@ -36,7 +36,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // GroupProvisioner is the subset of groups.Provisioner the manager needs to

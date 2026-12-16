@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // StartWorkers adds each worker to the process shutdown group after registration.

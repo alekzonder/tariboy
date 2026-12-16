@@ -17,7 +17,7 @@ import (
 const (
 	project = "github.com/alekzonder/tariboy"
 	core    = project + "/internal/core"
-	sdk     = project + "/internal/modkit"
+	sdk     = project + "/sdk/modkit"
 )
 
 func TestDependencyPath(t *testing.T) {
@@ -287,6 +287,22 @@ func TestImagekitDependencies(t *testing.T) {
 	for _, dep := range deps {
 		if inTree(dep, project) && !inTree(dep, kit) {
 			t.Errorf("imagekit depends on %s", dep)
+		}
+	}
+}
+
+func TestSDKDependencies(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	const root = project + "/sdk"
+	deps := strings.Split(string(goList(t, "../../sdk", "-deps", "-test", "./...")), "\n")
+	for _, pkg := range []string{"modkit", "protocol", "apischema", "migrate"} {
+		if !slices.Contains(deps, root+"/"+pkg) {
+			t.Errorf("go list missed sdk/%s", pkg)
+		}
+	}
+	for _, dep := range deps {
+		if inTree(dep, project) && !inTree(dep, root) {
+			t.Errorf("SDK depends on %s", dep)
 		}
 	}
 }

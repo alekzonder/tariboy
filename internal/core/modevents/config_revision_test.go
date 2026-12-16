@@ -13,8 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 const insertConfig = `INSERT INTO module_events(seq,type,agent,ts,data)

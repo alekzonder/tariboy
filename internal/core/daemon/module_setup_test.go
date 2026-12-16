@@ -17,11 +17,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/compose"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // Keep activation under test control and use the real private Store callbacks.

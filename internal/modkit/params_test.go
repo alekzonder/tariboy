@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func TestParamsMatchRegistryParams(t *testing.T) {
@@ -12,7 +13,7 @@ func TestParamsMatchRegistryParams(t *testing.T) {
 	values := []any{float64(3), 3, int64(3), "3", " 3 ", 3.5, true, "a, b,,c", []any{"a", " b ", 1},
 		[]string{"x", " "}, nil, map[string]any{}, map[string]any{"k": "v"}, "", float64(1e300)}
 	for _, v := range values {
-		mp := Params{"k": v}
+		mp := modkit.Params{"k": v}
 		rp := registry.Params{"k": v}
 		for _, key := range []string{"k", "absent"} {
 			if got, want := mp.String(key), rp.String(key); got != want {

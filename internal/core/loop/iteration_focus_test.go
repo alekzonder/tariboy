@@ -6,7 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // focusFixture is a manager whose agent alice runs iteration alice-1, with a

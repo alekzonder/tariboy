@@ -61,12 +61,12 @@ const tasksDir = "internal/modules/tasks"
 // allow-list of internal/modkit/importguard_test.go. Any package under
 // internal/modules is allowed as well, as in that guard.
 var allowedForFamily = map[string]bool{
-	"internal/modproto":    true,
-	"internal/modkit":      true,
+	"sdk/protocol":         true,
+	"sdk/modkit":           true,
 	"internal/scriptproto": true,
 	"internal/taskproto":   true,
-	"internal/apischema":   true,
-	"internal/migrate":     true,
+	"sdk/apischema":        true,
+	"sdk/migrate":          true,
 	"internal/version":     true,
 
 	"internal/workflowproto/workflowfile":    true,

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // internalErrorMsg is the only text an unmapped error sends to a caller, the

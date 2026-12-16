@@ -12,7 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	basestore "github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // mailRoom is the Mailroom of the in-package tests: it answers close and

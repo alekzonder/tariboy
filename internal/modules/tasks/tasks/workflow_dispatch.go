@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // Why a pool member cannot work, exactly as unavailableCause returns them.

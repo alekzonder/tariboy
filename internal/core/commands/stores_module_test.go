@@ -15,8 +15,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	storesmodule "github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -25,6 +23,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func storesManifest(t *testing.T) plugins.Manifest {

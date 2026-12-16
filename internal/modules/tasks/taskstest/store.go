@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/migrations"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // Store supplies the private writer and a separate read-only pool.

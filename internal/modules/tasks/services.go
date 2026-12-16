@@ -3,8 +3,8 @@ package tasksmodule
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func (m *Module) services() []modkit.Service {

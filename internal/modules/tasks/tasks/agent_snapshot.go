@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // AgentSnapshot is an immutable, pure projection of the agents and groups

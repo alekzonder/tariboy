@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 // preparePoolReferences runs under the SDK workdir lock before

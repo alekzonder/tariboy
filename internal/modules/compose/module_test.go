@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 func TestComposeLifetime(t *testing.T) {

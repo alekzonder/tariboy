@@ -4,6 +4,7 @@ go 1.26.3
 
 require (
 	github.com/alekzonder/tariboy/libs/imagekit v0.0.0
+	github.com/alekzonder/tariboy/sdk v0.0.0
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
@@ -51,3 +52,5 @@ require (
 )
 
 replace github.com/alekzonder/tariboy/libs/imagekit => ./libs/imagekit
+
+replace github.com/alekzonder/tariboy/sdk => ./sdk

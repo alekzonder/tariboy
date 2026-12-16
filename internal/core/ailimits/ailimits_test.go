@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func newStore(t *testing.T) (*Store, *store.Store) {

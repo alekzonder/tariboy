@@ -13,8 +13,8 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/migrations"
+	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
 type database struct {

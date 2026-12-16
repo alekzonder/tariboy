@@ -11,8 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var updateMailGolden = flag.Bool("update-mail-golden", false, "rewrite testdata/mail_responses.golden.json")

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // The gateway binds the declared arguments before forwarding the command.

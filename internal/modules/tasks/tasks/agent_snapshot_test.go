@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // fakeAgentSource is a recording agentSnapshotSource over a fixed projection.

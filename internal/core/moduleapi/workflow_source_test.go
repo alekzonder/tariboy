@@ -22,10 +22,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
 	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const sourcePath = modproto.APIPrefix + "stores/workflow-source"

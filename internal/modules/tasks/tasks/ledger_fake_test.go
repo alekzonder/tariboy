@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	basestore "github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // sumLedger is the Ledger of the in-package tests: it answers AIUsageSum

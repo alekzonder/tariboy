@@ -184,7 +184,7 @@ make full-check      # heavy, tens of minutes, includes check
 Run `make backend-check` for backend-only changes and `make frontend-check` for
 frontend- or documentation-only changes. Run `make check` for mixed changes or
 when ownership is unclear. The backend target runs `fmt-check`, `vet`,
-`staticcheck`, `gocyclo`, `gocognit`, `test`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
+`staticcheck`, `gocyclo`, `gocognit`, `test`, `sdk-check`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
 smoke contracts. Its
 `test` and `tariboy-tasks-e2e` steps also check the HTTP API against the
 committed OpenAPI snapshot; see [Go control plane and plugins](#go-control-plane-and-plugins). The
@@ -604,7 +604,7 @@ modules](/docs/architecture/modules). Five shipped modules live under
 `internal/modules/<name>/` with entry points in `cmd/tariboy-module-<name>/`.
 Telegram lives in `internal/telegramplugin` with its entry point in
 `cmd/tariboy-plugin-telegram/`. The shared protocol types live in
-`internal/modproto` and the module SDK in `internal/modkit`.
+`sdk/protocol` and the module SDK in `sdk/modkit`.
 The daemon implements the host in `internal/core/plugins`, the gateway in
 `internal/core/gateway`, the module API in `internal/core/moduleapi` and
 the event log in `internal/core/modevents`.
@@ -644,7 +644,12 @@ the event log in `internal/core/modevents`.
   The root application cannot depend on `tbox`, even indirectly.
   `TestImagekitDependencies` runs `go list -deps ./...` inside `libs/imagekit/`
   and rejects dependencies on any other package in this repository.
-  Run `make imagekit-check tbox-check` to check both nested modules. When adding
+  `TestSDKDependencies` runs `GOWORK=off go list -deps -test ./...` in `sdk/`.
+  The SDK and its tests must build without imports from the rest of the
+  repository. Keep host integration tests and import guards in the root module.
+  The root `go.mod` replaces `github.com/alekzonder/tariboy/sdk` with `./sdk`.
+  Keep `sdk/go.mod` free of replacements.
+  Run `make sdk-check imagekit-check tbox-check` for the nested modules. When adding
   another Go module, include a `go list` check from its own directory in
   the same pull request. Root package patterns skip nested Go modules.
 - **Module names.** From the repository root, `make module-names-check`
@@ -672,11 +677,11 @@ the event log in `internal/core/modevents`.
   rejects product matches even if budgeted. Exit status 1 reports a
   violation. Status 2 means the scan or table could not be read.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
-  non-test Go files in `internal/modules`, `internal/telegramplugin` and `internal/modkit`. Allowed
-  repository imports are `internal/modproto`, `internal/modkit`,
+  non-test Go files in `internal/modules`, `internal/telegramplugin` and `sdk/modkit`. Allowed
+  repository imports are `sdk/protocol`, `sdk/modkit`,
   `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
   `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
-  `internal/apischema`, `internal/migrate`, `internal/version` and packages
+  `sdk/apischema`, `sdk/migrate`, `internal/version` and packages
   under `internal/modules/`. Tasks, Stores and Compose keep their implementations
   private. Compose also uses `internal/composefile`, `internal/imageref`,
   `internal/teamportable` and the YAML library. Only Stores can also import `internal/stores` and
@@ -806,7 +811,7 @@ are defined in
   selects the agent socket even if it is unreachable. `tariboy tasks`
   resolves paths before help and always uses the operator socket for calls.
 - **SDK.** Tasks, Scripts, Assessments and Stores share the time and SQLite helpers in
-  `internal/modkit/db.go`. Use `IsUniqueViolation` for wrapped UNIQUE and
+  `sdk/modkit/db.go`. Use `IsUniqueViolation` for wrapped UNIQUE and
   PRIMARY KEY errors and `WarnCleanup` for unexpected cleanup errors.
 - **Runtime.** `cmd/tariboy-module-tasks` uses `tasksmodule.NewProcess`.
   Hold the SDK lock from before opening `tasks.db` until after close.
@@ -1072,10 +1077,10 @@ like `tariboy-mail`: `BINARIES`, `MANAGED_LINKS` and `DESKTOP_BINARIES` in the
 product version, `scripts/set-version.sh` moves it with the other pinned files,
 and `TestTboxVersionMatchesCanonicalVersion` in `scripts/` fails when it differs
 from `internal/version.Version`. The root `go list ./...` does not
-descend into either nested module. `TestNoTariboyImports` limits repository
+descend into nested modules. `TestNoTariboyImports` limits repository
 imports in `tbox/` to its own tree and `libs/imagekit/`.
 
-`backend-check` runs `make tbox-check` and `make imagekit-check`. Each runs
+`backend-check` runs `make tbox-check`, `make imagekit-check` and `make sdk-check`. Each runs
 format checks, vet, staticcheck, the root complexity limits and
 `go test ./...` from its own module with linters pinned in the root
 `tools.mod`. Each target runs every step and reports failures together.

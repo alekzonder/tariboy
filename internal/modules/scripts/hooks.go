@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // exportData is the module's data of one agent in an agent archive: the rows

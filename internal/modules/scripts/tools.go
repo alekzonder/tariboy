@@ -7,8 +7,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/alekzonder/tariboy/internal/modkit"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // The eight agent tool routes of internal/core/agentapi, served for the agent the

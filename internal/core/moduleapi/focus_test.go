@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // fakeFocus records the calls of the route and answers fixed results.

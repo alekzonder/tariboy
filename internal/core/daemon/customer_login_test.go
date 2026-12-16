@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestResolveCustomerLogin(t *testing.T) {

@@ -3,7 +3,7 @@ package compose
 import (
 	"fmt"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // ImageSpec is an images entry. Context is the version 1 build directory;

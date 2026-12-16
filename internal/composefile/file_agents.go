@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/imageref"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/recurrence"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type AgentSpec struct {

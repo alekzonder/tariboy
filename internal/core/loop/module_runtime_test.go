@@ -10,8 +10,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/scriptproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
@@ -71,7 +71,7 @@ func TestModuleRuntimeEqualsTheScriptLaunch(t *testing.T) {
 
 func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
 	m, as, _, _ := newManager(t, &fakeRunner{})
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		t.Setenv(name, "/baseline/"+name)
 	}
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest"}); err != nil {
@@ -84,7 +84,7 @@ func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range scriptproto.DaemonAccessEnv {
+	for _, name := range modproto.DaemonAccessEnv {
 		if has(off.Env, name) {
 			t.Errorf("%s present without the tools socket", name)
 		}

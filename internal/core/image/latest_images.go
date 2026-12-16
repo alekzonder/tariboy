@@ -3,7 +3,7 @@ package image
 import (
 	"context"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // LatestImages reads a validated batch in request order. Each name is locked

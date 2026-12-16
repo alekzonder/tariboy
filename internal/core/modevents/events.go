@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // ErrCursorExpired means the cursor is older than the oldest kept event, or

@@ -21,9 +21,9 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/store"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/safefs"
 	"github.com/alekzonder/tariboy/internal/tidy"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // providerKeyEnv lists the real upstream provider API keys the daemon holds in

@@ -17,8 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/harness"
-	"github.com/alekzonder/tariboy/internal/modproto"
-	"github.com/alekzonder/tariboy/internal/scriptproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // shellEnvTimeout bounds sourcing the shell scripts for a script environment:
@@ -139,7 +138,7 @@ func agentScriptEnv(base []string, ag agent.Agent, l agentdir.Layout, secrets ma
 func withoutDaemonAccess(env []string) []string {
 	return slices.DeleteFunc(env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(scriptproto.DaemonAccessEnv, name)
+		return slices.Contains(modproto.DaemonAccessEnv, name)
 	})
 }
 

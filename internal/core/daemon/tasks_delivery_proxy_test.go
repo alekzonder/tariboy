@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Put a test proxy between the host and the unmodified executable. Forward

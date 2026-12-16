@@ -22,8 +22,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/logrotate"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/modproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // LogMaxBytes is the size from which a new daemon start moves tariboyd.log to

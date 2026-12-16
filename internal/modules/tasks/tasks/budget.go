@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // PauseBudgetExhausted is the pause reason of a workflow task whose budget,

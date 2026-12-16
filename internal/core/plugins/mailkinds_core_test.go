@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modproto"
 	scriptsmodule "github.com/alekzonder/tariboy/internal/modules/scripts"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/version"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // sentKindRE finds a dotted letter kind spelled out as the value of a kind
