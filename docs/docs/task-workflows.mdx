@@ -1202,11 +1202,11 @@ Sources poll; for events pushed by a plugin, use a
 ## Operator move, retry, and cancel
 
 The operator (acting as the customer) can override a workflow. These commands
-are operator-only. An agent that tries `ttasks workflow move`,
-`ttasks workflow upgrade`, `ttasks workflow retry`, `ttasks cancel`, or
-`ttasks requeue` gets the CLI's "unknown command",
-because no agent action exists for them; a caller of the REST route that is not
-the customer receives `forbidden` (403).
+are operator-only. In agent mode, `ttasks` returns "unknown command" for
+`workflow move`, `workflow upgrade`, `workflow retry`, `cancel` and `requeue`.
+The REST route returns `forbidden` (403) unless the caller is the customer.
+`tariboy tasks` always uses the operator socket and acts as the customer,
+even when launched by an agent with access to that socket.
 
 ```bash
 tariboy tasks workflow move DEV-ab12 --to implement --reason 'review found a regression'
@@ -1585,9 +1585,8 @@ comment, including one that mentions the customer, leaves the task paused and
 the wait open. Only a decision, an operator move, or a cancel ends a pause.
 
 **The decisions.** The customer resolves a pause with exactly one of these.
-Resume is operator-only: an agent has no command for it (the CLI answers
-"unknown command"), and a caller of the route that is not the customer receives
-`forbidden`.
+In agent mode, `ttasks` returns "unknown command" for `workflow resume`.
+The route returns `forbidden` unless the caller is the customer.
 
 ```bash
 tariboy tasks workflow resume DEV-ab12 --decision continue
@@ -1845,11 +1844,11 @@ pending request.
 | A check or source reports `cannot prepare` | Check the global profile and, for an agent check, the holder's profile and working directory. Look for an error, early `exit`, timeout or oversized exports. The error omits shell output. Global profile failures also affect binding, secret removal and `secret ls`. |
 | A new task stays in category `open` | No pool member is eligible: enable the agent, its loop, and Goal, clear a halt, or finish its other assigned task. Tasks retries every minute. |
 | `advance` prints `rejected:` | A check says the condition does not hold. Fix what its message says, then repeat the advance. |
-| `advance` prints `failed:` | A check could not run or broke the protocol. Read the log it names with `ttasks workflow log KEY RUN`. A check that failed with `the daemon restarted during check ...` was interrupted; repeat the advance. Once the cause is fixed, the operator can run the checks again with `ttasks workflow retry KEY` or **Retry** in Desktop. |
-| `advance` says the request is still pending | The checks run longer than `wait_seconds` allows the CLI to wait. They keep running; follow them with `ttasks workflow get KEY`. |
+| `advance` prints `failed:` | A check could not run or broke the protocol. Read the log it names with `tariboy tasks workflow log KEY RUN`. A check that failed with `the daemon restarted during check ...` was interrupted; repeat the advance. Once the cause is fixed, the operator can run the checks again with `tariboy tasks workflow retry KEY` or **Retry** in Desktop. |
+| `advance` says the request is still pending | The checks run longer than `wait_seconds` allows the CLI to wait. They keep running; follow them with `tariboy tasks workflow get KEY`. |
 | `advance` fails with `script_running` | A watch or check of the previous status is still being killed. Retry in a few seconds. |
-| A task is `wait_customer` with `waiting_on: pause` | Tasks paused it; `ttasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `tariboy tasks workflow resume KEY --decision continue` or `--decision release`. |
-| A script status never moves | Read `ttasks workflow runs KEY`. A run of `quiet` verdicts means the condition has not happened; `failure` verdicts mean a broken script: read its log. The operator can always `ttasks workflow move` the task. |
+| A task is `wait_customer` with `waiting_on: pause` | Tasks paused it; `tariboy tasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `tariboy tasks workflow resume KEY --decision continue` or `--decision release`. |
+| A script status never moves | Read `tariboy tasks workflow runs KEY`. A run of `quiet` verdicts means the condition has not happened; `failure` verdicts mean a broken script: read its log. The operator can move the task with `tariboy tasks workflow move KEY --to STATUS`. |
 | `workflow log` returns `forbidden` | The caller is neither the customer nor a holder of the task, or the run is a `run_as: agent` check of another holder. |
 | A source creates no task | Read `tariboy tasks queue source ls QUEUE`. No `last_run` and no `next_run_at` in the past means the worker has not reached it yet; `quiet` means the script found nothing; `failure` means read the run with `tariboy tasks queue source log QUEUE RUN`, or with **Log** under **Sources** in the queue settings. An item whose key was reported before never creates a second task. |
 | A secret value shows in a log | It was rotated or removed after the run, or it was printed encoded. Rotate the secret and fix the script. |

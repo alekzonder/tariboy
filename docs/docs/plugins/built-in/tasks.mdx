@@ -17,9 +17,9 @@ Tasks, [Goal](/docs/plugins/built-in/goal) and workflows. Its client is
 output. With a non-empty `TARIBOY_TOOLS_SOCKET`, `ttasks` uses only that
 identity-bound agent socket and fails closed when it is unavailable. With no
 such variable, it uses the host Unix daemon socket as the customer actor.
-`tariboy tasks …` is the same client in operator mode only: it ignores
-`TARIBOY_TOOLS_SOCKET`, so an agent that runs it sees and changes every task as
-the customer.
+`tariboy tasks …` ignores `TARIBOY_TOOLS_SOCKET` and always uses the operator
+socket. Any process with access to that socket, including an agent, can
+read and change tasks as the customer.
 
 The bare `tasks` command is a legacy, capability-controlled compatibility shim:
 when the image enables `tasks`, provisioning writes it into the agent bin
@@ -79,9 +79,10 @@ advance only while it holds the task in a pool status. When the outcome
 declares checks, `advance` waits for Tasks to run them: a rejection prints
 `rejected:` with the check's message, which says what to fix before repeating
 the advance; a failure prints `failed:` with the run to read with
-`workflow log`. A holder of the task may read run logs. `tariboy tasks workflow move`,
-`tariboy tasks cancel`, `tariboy tasks requeue`, `tariboy tasks queue workflow`, and `tariboy tasks queue secret` are
-operator-only and unavailable to an agent.
+`workflow log`. A holder of the task may read run logs.
+In agent mode, `ttasks` rejects `workflow move`, `cancel`, `requeue`,
+`queue workflow` and `queue secret`. Use `tariboy tasks` for these
+operations as the customer.
 
 ## Durable state and notifications
 
