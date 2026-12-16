@@ -137,6 +137,14 @@ func TestSchedulerPeriods(t *testing.T) {
 	if count != 3 {
 		t.Fatalf("got %d periods", count)
 	}
+	must(s.SetEnabled(r.Name, false))
+	now = now.Add(-time.Hour)
+	must(s.SetEnabled(r.Name, true))
+	var start, end string
+	must(s.db.QueryRow("SELECT disabled_at,enabled_at FROM module_disabled_periods WHERE module=? ORDER BY id DESC LIMIT 1", r.Name).Scan(&start, &end))
+	if end != start {
+		t.Fatalf("clock rollback: %s to %s", start, end)
+	}
 }
 
 func TestSchedulerDiskRecord(t *testing.T) {

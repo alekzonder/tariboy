@@ -76,8 +76,8 @@ func (a *API) postScheduledMail(w http.ResponseWriter, r *http.Request, id modul
 		return
 	}
 	key := "schedule:" + req.ScheduleID + ":" + req.NextFireAt
-	_, err := store.ParseTime(req.NextFireAt)
-	if err != nil || r.URL.RawQuery != "" || !modproto.ValidAgentName(req.Agent) ||
+	at, err := store.ParseTime(req.NextFireAt)
+	if err != nil || store.FormatTime(at) != req.NextFireAt || r.URL.RawQuery != "" || !modproto.ValidAgentName(req.Agent) ||
 		strings.TrimSpace(req.Incarnation) == "" || strings.TrimSpace(req.ScheduleID) == "" || len(key) > maxKeyBytes ||
 		strings.TrimSpace(req.To) == "" || req.Kind == "" || fields["notice"] == nil || fields["subject"] == nil || fields["text"] == nil {
 		badSchedulerCallback(w)
