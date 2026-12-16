@@ -4,7 +4,7 @@
 
 **Goal:** Replace the Claude Design catalog in `ui/.design-sync/` with Storybook stories next to the components, typed against `@/types`, with lint boundaries for the view layer, designer tools to see a story and check a change, one pilot view/container split and one page mockup with `handoff.md`.
 
-**Architecture:** `ui/src/types/` holds type-only re-exports of the generated API types. Storybook (`@storybook/react-vite`) builds the stories from `ui/src` with its own Vite file `ui/vite.storybook.config.ts` (the app's plugins and alias, no `/api` proxy). View files (`*.view.tsx`), stories, mockups and fixtures get an oxlint override and a policy test that keep data access out of them. `story:shot` and `make designer-check` are the designer's tools.
+**Architecture:** `ui/src/types/` holds type-only re-exports of the generated API types. Storybook (`@storybook/react-vite`) builds the stories from `ui/src` with its own Vite file `ui/vite.storybook.config.ts` (the app's extensions and alias, no `/api` proxy). View files (`*.view.tsx`), stories, mockups and fixtures get an oxlint override and a policy test that keep data access out of them. `story:shot` and `make designer-check` are the designer's tools.
 
 **Tech Stack:** React 19, Vite 8, Tailwind CSS 4.3.0, TypeScript, Vitest, Playwright 1.60, oxlint 1.81.0, Knip 6.40.0, Storybook 10.6.5 (`storybook`, `@storybook/react-vite`).
 
@@ -41,7 +41,7 @@
 ### Task 1: Type-only directory `ui/src/types/`
 
 **Files:**
-- Create: `ui/src/types/{agents,audit,daemon,files,groups,harnesses,imageSources,images,iterations,mail,metrics,onboarding,operations,plugins,scripts,stores,tasks,usage,workflows}.ts`, `ui/src/types/index.ts`
+- Create: `ui/src/types/{agents,audit,daemon,files,groups,harnesses,imageSources,images,iterations,mail,metrics,onboarding,operations,modules,scripts,stores,tasks,usage,workflows}.ts`, `ui/src/types/index.ts`
 - Modify: the 19 matching modules in `ui/src/lib/api/`
 - Test: `ui/src/test/typesOnly.test.ts`
 

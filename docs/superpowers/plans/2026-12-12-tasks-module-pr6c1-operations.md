@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Start `tasks-module-operations` from fresh `origin/main` containing [merged #384](https://github.com/alekzonder/tariboy/pull/384). Check `git status -sb` and the base before editing. Preserve unrelated work, linear history and the current version. No attribution trailers.
-- Read `AGENTS.md`, `README.md`, `CLAUDE.md`, `docs/docs/development.mdx`, `docs/docs/architecture/{index,state-model,modules}.mdx`, `docs/docs/plugins/index.mdx`, `docs/docs/security-controls.mdx` and the API sections of `docs/docs/architecture/web-ui.mdx`. Follow all additional matching routing rows.
+- Read `AGENTS.md`, `README.md`, `CLAUDE.md`, `docs/docs/development.mdx`, `docs/docs/architecture/{index,state-model,modules}.mdx`, `docs/docs/modules/index.mdx`, `docs/docs/security-controls.mdx` and the API sections of `docs/docs/architecture/web-ui.mdx`. Follow all additional matching routing rows.
 - Isolate every daemon and agent with separate temporary `TARIBOY_BASE_DIR` and `TARIBOY_RUNTIME_DIR` and a private socket or isolated listener. Never use live state or port 9990. Use `storetest`, `testutil.ShortDir`, `testutil.WaitFor` and channel barriers. Parallelize independent tests.
 - Keep 19 family imports / 11 core imports / 0 SQL crossings. No new import exemptions, database changes or calls across a transaction or held writer. Only the module API snapshot grows.
 - Leave the Tasks manifest, `moduleapitest.TasksIdentity`, `modkit.Core`, operator routes, CLI, Compose, gateway deadlines, browser authentication and all goldens unchanged. PR 6c.2 activates the permission and moves workflow builds, archive routes and Store access. PR 6c.3 owns composition. PR 7 owns the process and database.
@@ -34,7 +34,7 @@
 | Task | Owner | Deliverable |
 | --- | --- | --- |
 | 1 | `internal/modproto`, `internal/operations`, `internal/commands` | One wire representation and one record conversion |
-| 2 | `internal/plugins`, `internal/modproto` | Per-start lifetime and bundled permission |
+| 2 | `internal/core/modulehost`, `internal/modproto` | Per-start lifetime and bundled permission |
 | 3 | `internal/moduleapi`, `internal/api`, `internal/operations` | Three authenticated POST routes, interruption and additive snapshot |
 | 4 | `internal/modkit` | An operation lease on the concrete Unix client |
 | 5 | `internal/daemon`, `docs/docs` | Shared runner, shutdown signal, current documentation and integrated verification |
@@ -65,16 +65,16 @@ if op.ImageResult != nil || op.WorkflowResult == nil || op.WorkflowResult.Tags =
 
 ### Task 2: Bind privileged operation access to a token lifetime
 
-**Files:** Modify `internal/modproto/consts.go` and `internal/plugins/{tokens,manifest_v2,permissions,tokens_test,embedded_test,permissions_test}.go`.
+**Files:** Modify `internal/modproto/consts.go` and `internal/core/modulehost/{tokens,manifest_v2,permissions,tokens_test,embedded_test,permissions_test}.go`.
 
 **Interfaces:** Add `modproto.PermOperationsWrite = "operations.write"` and `func (id Identity) Lifetime() <-chan struct{}`. Retain the current signatures of `TokenRegistry.Mint`, `Resolve` and `Revoke`.
 
 - [ ] Add `TestOperationTokenLifetime`. Mint twice with the same name, including minting from a resolved identity. Assert repeated resolve returns the same non-nil channel, each mint has a different channel, and concurrent duplicate revokes close only the first. Its token stops resolving and the second stays live.
 - [ ] Extend `TestCheckPermissionsRejectsPrivilegedFieldsOfExternalModules` with `operations.write`. Validate a protocol 2 `specModule(t)` with that permission. Require acceptance when bundled and `403 permission_denied` naming the permission on external install.
-- [ ] RED — `go test ./internal/plugins -run 'OperationTokenLifetime|CheckPermissionsRejectsPrivileged' -count=1` fails on the missing accessor or permission.
+- [ ] RED — `go test ./internal/core/modulehost -run 'OperationTokenLifetime|CheckPermissionsRejectsPrivileged' -count=1` fails on the missing accessor or permission.
 - [ ] In `tokens.go` set a fresh private `chan struct{}` on the registry copy on every mint. Under the existing write lock delete and close only a present token on revoke. Expose only its receive end. In `TestEmbeddedModuleServesThroughTheHost` assert the new lifetime is live, then compare the remaining fields as strictly as before.
 - [ ] Extend `knownPermissions` and the privileged switch in `CheckPermissions` using `permissionDenied`. Do not grant the permission to a shipped manifest.
-- [ ] GREEN — rerun the focus and `go test -race -p 2 -count=1 ./internal/plugins ./internal/modproto ./internal/modules/tasks -run 'Token|Permission|Embedded|IdentityMatchesManifest'`. Run `go test -p 2 -count=1 ./internal/plugins ./internal/modproto`.
+- [ ] GREEN — rerun the focus and `go test -race -p 2 -count=1 ./internal/core/modulehost ./internal/modproto ./internal/modules/tasks -run 'Token|Permission|Embedded|IdentityMatchesManifest'`. Run `go test -p 2 -count=1 ./internal/core/modulehost ./internal/modproto`.
 - [ ] Commit `Scope operation write permission to bundled module lifetimes`.
 
 ### Task 3: Implement operation leases on the module API
@@ -117,7 +117,7 @@ type OperationFinishRequest struct {
 - [ ] In `TestOperationFinishPersistence` use a SQLite trigger rejecting the final UPDATE. Assert masked 500, no false acknowledgement or resubmission, remove the trigger and require `MarkInterrupted` to recover the running row. Exercise a missing or mismatched row too. In `TestRunnerExplicitInterruption` return the sentinel while the runner parent is live and assert `interrupted` plus the existing code and message. In `TestStatusWriterFlushError` require a failing underlying flush to reach the controller.
 - [ ] RED — `go test -p 2 -count=1 ./internal/api ./internal/operations ./internal/moduleapi -run 'Operation|EveryRouteHasPermission|ExplicitInterruption|StatusWriterFlushError'` fails on missing types, permissions or behavior.
 - [ ] Extend the interruption branch of `Runner.run` to recognize `errors.Is(err, ErrInterrupted)` alongside runner cancellation. Preserve existing panic handling, log truncation, event publication and core success behavior. Have `(*statusWriter).FlushError() error` delegate to `http.NewResponseController(w.ResponseWriter).Flush()` and preserve `http.Flusher`.
-- [ ] Register the routes in `api.go` with `PermOperationsWrite` and the listed methods on `*API`, each taking `(w http.ResponseWriter, r *http.Request, id plugins.Identity)` and returning nothing. Require `id.Bundled` as well as normal protocol and permission checks. Return 503 for an absent runner or an API already stopping. Use fixed, credential-free errors throughout.
+- [ ] Register the routes in `api.go` with `PermOperationsWrite` and the listed methods on `*API`, each taking `(w http.ResponseWriter, r *http.Request, id modulehost.Identity)` and returning nothing. Require `id.Bundled` as well as normal protocol and permission checks. Return 503 for an absent runner or an API already stopping. Use fixed, credential-free errors throughout.
 - [ ] In `operations.go` limit the entire body with `http.MaxBytesReader` and `maxBodyBytes`, handle declared oversize and `*http.MaxBytesError` as `413 too_large`. Require exactly one object with strict field decoding and EOF. Check presence and nulls explicitly where Go zero values would hide them, especially `created`. Use fixed `400 bad_json` for malformed input and `400 bad_request` for invalid fields. Keep this policy local to these routes.
 - [ ] Scope server read and write deadlines to the three operation handlers. Give body reads and response writes four seconds each via `http.ResponseController`. Clear the opening write deadline after the successful flush. Keep quiet leases alive. Allow test recorders without deadline support. Recheck lifetime, request cancellation and API stop just before starting after decoding. Mark only successful opening POSTs as long-lived in the access log.
 - [ ] Build `operations.Spec` with exact kind `workflow.build`, unmodified initiator and exactly one trimmed, nonempty target. Derive `workflow build <target>` and the single-entry params map. Treat the target as metadata. Parse path IDs as positive int64 values. Return the same `404 not_found` for a missing, closed or foreign lease without consulting stored IDs for authority.
@@ -157,7 +157,7 @@ func (l *OperationLease) Finish(ctx context.Context, req modproto.OperationFinis
 
 **Files:** Modify `internal/daemon/{modules,phases,module_ai_wiring_test,module_shutdown_test}.go`. Use `internal/daemon/{module_helper_test,lifecycle_test}.go` as fixture references. Update `docs/docs/architecture/{modules,state-model,index}.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx` and the [roadmap](2026-12-11-tasks-module-continuation.md).
 
-**Interfaces:** Pass the runner from `buildManager` to `newModuleAPI(c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, log *slog.Logger) *moduleapi.API`. Store the concrete API on `moduleParts.api` so the existing `stopAPI` closure can call Task 3's `StopOperations()`.
+**Interfaces:** Pass the runner from `buildManager` to `newModuleAPI(c *coreParts, pl *moduleHostParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, focus moduleapi.Focus, runner *operations.Runner, log *slog.Logger) *moduleapi.API`. Store the concrete API on `moduleParts.api` so the existing `stopAPI` closure can call Task 3's `StopOperations()`.
 
 - [ ] Write `TestModuleOperationDaemon` using `writeBundledFakeModule` with a copy of `fakeModuleManifest` declaring only `operations.write` in its permissions. Use a short isolated base/runtime, `storetest.Seed`, `startDaemon`, `Options.exeDir` and the fixture's owner-only token file. Wait for readiness and the fake ping. Never print the token. Use Task 4's client on the Unix socket. Assert operator GET and log reads see the same ID, running state, appended line and finished result.
 - [ ] Write `TestModuleOperationShutdown` with another lease still open. Cover parent cancellation and a simulated web listener failure via `serveHook` after readiness while the parent remains live. Assert prompt lease release before the 10-second API shutdown timeout, the original listener error, and persisted `interrupted` after reopening the isolated database. Check a previously completed row remains intact. Keep `TestRunShutdownOrder` and `TestStopAPIServersEndsModuleLongPoll` passing.
@@ -170,7 +170,7 @@ func (l *OperationLease) Finish(ctx context.Context, req modproto.OperationFinis
 
 ```sh
 . "$HOME/.cargo/env"
-go test -race -p 2 -count=1 ./internal/api ./internal/operations ./internal/plugins ./internal/moduleapi ./internal/modkit
+go test -race -p 2 -count=1 ./internal/api ./internal/operations ./internal/core/modulehost ./internal/moduleapi ./internal/modkit
 go test -race -p 2 -count=1 ./internal/daemon -run 'ModuleOperation|RunShutdownOrder|StopAPIServers|ListenerFailure|WebServeFailure'
 go test -count=1 ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross|ContractDependencies|IdentityMatchesManifest|ServiceOpenAPISnapshot'
 go test -count=1 ./internal/commands -run 'OpenAPISnapshot|TypedResponsesMatchOpenAPI|WorkflowsResponsesMatchGolden|WorkflowBuildLogsValidationErrors|BuildLocal'

@@ -43,7 +43,7 @@ explicit server navigation. List supports name/source creation. Detail shows
 source, images and versions, individual errors, Refresh, Remove, Build, and
 pending/failure states. All requests retain the route-selected host.
 Built results appear in Images. Label current content Images; future skills
-and plugins do not get placeholder buttons.
+and modules do not get placeholder buttons.
 
 ## Boundaries
 

@@ -808,7 +808,7 @@ endef
 
 module-names-check:
 	python3 scripts/module_names_test.py
-	python3 scripts/module_names.py --check
+	python3 scripts/module_names.py --final
 
 backend-check:
 	$(GO) mod download

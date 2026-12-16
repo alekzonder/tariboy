@@ -87,7 +87,7 @@ registry.
 ```sql
 CREATE TABLE chats (
     id           TEXT PRIMARY KEY,          -- slug: dm:worker, tasks:worker, team-alpha
-    kind         TEXT NOT NULL,             -- direct | group | tasks | service | plugin
+    kind         TEXT NOT NULL,             -- direct | group | tasks | service | module
     title        TEXT NOT NULL DEFAULT '',
     channel      TEXT NOT NULL UNIQUE,      -- the chat's transport channel: chat:<id>
     legacy_agent TEXT,                      -- agent name for reading pre-migration history
@@ -150,9 +150,9 @@ Shared:
   conversation; the `group:<g>:broadcast` channel itself and the
   `group:<g>:direct:<agent>` feed stay transport channels and do not become
   chats.
-- `telegram:<agent>` — kind `plugin`, channel `chat:telegram:<agent>`. This is
+- `telegram:<agent>` — kind `module`, channel `chat:telegram:<agent>`. This is
   the existing channel of the Telegram bundle: it becomes a `chats` row without
-  a rename and without changing the plugin's external contract.
+  a rename and without changing the module's external contract.
 - An arbitrary slug — a multi-agent chat created by the operator.
 
 A chat slug must be a valid continuation of a channel name (every segment

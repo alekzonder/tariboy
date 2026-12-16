@@ -250,7 +250,7 @@
   tariboy-tasks:tariboy-tasks
   ttasks:tariboy-tasks
   tariboy-shim:tariboy-shim
-  tariboy-plugin-telegram:tariboy-plugin-telegram
+  tariboy-module-telegram:tariboy-module-telegram
   ```
 
   Validate every destination before mutation, checksum only source files, stage `.$link.new-$suffix`, back up `.$link.old-$suffix`, and restore by link name. A managed old `ttasks` link is valid only when its target is `$root/$old_version/tariboy-tasks`; a same-basename target is foreign.
@@ -310,7 +310,7 @@
       ManagedLink { name: "tariboy-tasks", source: "tariboy-tasks" },
       ManagedLink { name: "ttasks", source: "tariboy-tasks" },
       ManagedLink { name: "tariboy-shim", source: "tariboy-shim" },
-      ManagedLink { name: "tariboy-plugin-telegram", source: "tariboy-plugin-telegram" },
+      ManagedLink { name: "tariboy-module-telegram", source: "tariboy-module-telegram" },
   ];
   ```
 
@@ -350,7 +350,7 @@
 - Modify: `docs/docs/architecture/index.mdx`
 - Modify: `docs/docs/tasks.mdx`
 - Modify: `docs/docs/task-workflows.mdx`
-- Modify: `docs/docs/plugins/built-in/tasks.mdx`
+- Modify: `docs/docs/modules/built-in/tasks.mdx`
 - Modify: `docs/docs/binaries/index.mdx`
 - Modify: `docs/docs/binaries/agent-tools.mdx`
 - Modify: `docs/docs/reference/commands.md`

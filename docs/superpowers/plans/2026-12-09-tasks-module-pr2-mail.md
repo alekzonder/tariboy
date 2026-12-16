@@ -6,7 +6,7 @@
 
 **Architecture:** The manifest of the embedded `tasks` module declares its mail senders, its letter kinds (with the reply rule of `task.question`) and the address scheme `queue`. Tasks sends, closes and reads letters with a `modkit` client over the daemon socket; a close that used to share a transaction with a task write becomes an intent row written in that transaction and executed by the notification worker. The core keeps the list of module addresses and a delivery cursor for each module, and delivers a letter to a module address at the module's `POST /deliver`.
 
-**Tech Stack:** Go, SQLite (one write connection), `internal/moduleapi`, `internal/modkit`, `internal/modproto`, `internal/plugins`, `internal/mail`, `internal/tasks`, `internal/tasknotify`, `internal/taskgoal`, `internal/modules/tasks`.
+**Tech Stack:** Go, SQLite (one write connection), `internal/moduleapi`, `internal/modkit`, `internal/modproto`, `internal/core/modulehost`, `internal/mail`, `internal/tasks`, `internal/tasknotify`, `internal/taskgoal`, `internal/modules/tasks`.
 
 **Spec:** `docs/superpowers/specs/2026-12-08-tasks-module-design.md` — sections «Ограничения», «Что меняется в поведении» (decisions 1, 3, 4), «Почта (PR 2)», «Кому доступны новые права и хуки», «Как измеряется прогресс», «Порядок PR» (row 2).
 
@@ -39,8 +39,8 @@
 | File | Responsibility |
 | --- | --- |
 | `internal/modproto/manifest.go`, `api.go`, `consts.go` | Wire types: `MailKind`, `address_schemes`, the new permissions, `Letter`, close, read and address requests |
-| `internal/plugins/manifest_v2.go`, `permissions.go`, `mailrules.go` (new) | Validation, core-only checks, ownership conflicts, kind rules of active modules |
-| `internal/plugins/addressdelivery.go` (new) | Delivery of letters to module addresses at `/deliver` |
+| `internal/core/modulehost/manifest_v2.go`, `permissions.go`, `mailrules.go` (new) | Validation, core-only checks, ownership conflicts, kind rules of active modules |
+| `internal/core/modulehost/addressdelivery.go` (new) | Delivery of letters to module addresses at `/deliver` |
 | `internal/mail/kinds.go` (new) | Reply rule and prompt hint lookup, placeholder rendering |
 | `internal/mail/match.go` (new) | `CloseMatching`, `ListMatching` |
 | `internal/mail/addresses.go` (new) | Address registry, delivery cursor, undelivered letters, removal of a module |
@@ -62,7 +62,7 @@
 
 - [ ] **Step 1:** In `tasks_module_stop_test.go`, every connection opened by `holdCall` and read by `finalResponse` gets `conn.SetDeadline(time.Now().Add(20 * time.Second))` after the dial. When `d.stop` does not finish, the test calls `t.Fatalf` before it reads `steps` or `held`; both are guarded by one mutex.
 - [ ] **Step 2:** In `TestEmbeddedModuleMarkedDownAnswersUnavailable`, add a case: `GET` of a stream route with `Connection: Upgrade` and `Upgrade: websocket` after `MarkEmbeddedDown` answers `503 module_unavailable` and the connection is not hijacked.
-- [ ] **Step 3:** In `modules.mdx`, the paragraph on a leftover operator plugin says its record goes through preparation "at start, unless modules are off".
+- [ ] **Step 3:** In `modules.mdx`, the paragraph on a leftover operator module says its record goes through preparation "at start, unless modules are off".
 - [ ] **Step 4:** Run `go test ./internal/daemon -run TestGracefulStopKeepsAgentTaskCallsAnswered -count=20` and `go test ./internal/gateway -run TestEmbeddedModuleMarkedDown -count=1`. Expected: PASS. Run `cd docs && npm run doctor && npm run build`.
 - [ ] **Step 5:** Commit: `daemon, gateway, docs: deadlines in the stop test, a stream route after the module is down`.
 
@@ -72,9 +72,9 @@
 
 **Files:**
 - Modify: `internal/modproto/manifest.go`, `internal/modproto/consts.go`
-- Modify: `internal/plugins/manifest.go`, `manifest_v2.go`, `permissions.go`, `tokens.go`, `host.go` (`moduleIdentity`)
-- Create: `internal/plugins/mailrules.go`
-- Test: `internal/plugins/manifest_v2_test.go`, `permissions_test.go`, `mailrules_test.go`
+- Modify: `internal/core/modulehost/manifest.go`, `manifest_v2.go`, `permissions.go`, `tokens.go`, `host.go` (`moduleIdentity`)
+- Create: `internal/core/modulehost/mailrules.go`
+- Test: `internal/core/modulehost/manifest_v2_test.go`, `permissions_test.go`, `mailrules_test.go`
 
 **Interfaces:**
 - Produces:
@@ -108,15 +108,15 @@ const (
 	PermMailAddresses = "mail.addresses"
 )
 
-// internal/plugins/tokens.go: Identity gains
+// internal/core/modulehost/tokens.go: Identity gains
 //   Kinds          []string // kinds of mail.kinds
 //   AddressSchemes []string
 
-// internal/plugins/permissions.go
+// internal/core/modulehost/permissions.go
 var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
-var CoreAddressSchemes = []string{"agent", "group", "plugin", "queue", "system", "user"}
+var CoreAddressSchemes = []string{"agent", "group", "module", "queue", "system", "user"}
 
-// internal/plugins/mailrules.go
+// internal/core/modulehost/mailrules.go
 // MailKindRule returns the rule a running or enabled module declares for kind.
 func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool)
 ```
@@ -130,14 +130,14 @@ func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool)
   - permission `mail.close` or `mail.read` without `mail.kinds`: error.
   - a legacy key prefix ending in `-` (`tn-`): valid; a prefix ending in neither `:` nor `-`: error.
   - a protocol 1 manifest with `mail.kinds`: refused (add both fields to `hasV2Sections`).
-- [ ] **Step 2:** Run `go test ./internal/plugins -run TestValidateV2MailKindsAndSchemes -count=1`. Expected: FAIL (unknown fields, unknown permissions).
-- [ ] **Step 3:** Implement the types, add the four permissions to `knownPermissions`, extend `validateV2Mail` with the rules of Step 1, mirror the fields in `plugins.MailCaps` and in `Identity` (`moduleIdentity` fills them).
+- [ ] **Step 2:** Run `go test ./internal/core/modulehost -run TestValidateV2MailKindsAndSchemes -count=1`. Expected: FAIL (unknown fields, unknown permissions).
+- [ ] **Step 3:** Implement the types, add the four permissions to `knownPermissions`, extend `validateV2Mail` with the rules of Step 1, mirror the fields in `modulehost.MailCaps` and in `Identity` (`moduleIdentity` fills them).
 - [ ] **Step 4: Write the failing permission tests.** `CheckPermissions(m, false)` returns `403 permission_denied` naming `mail.send_as` and naming `mail.read`; `CheckPermissions(m, true)` accepts both; `mail.close`, `mail.addresses`, `mail.kinds` and `mail.address_schemes` are accepted for an external module.
 - [ ] **Step 5:** Implement in `CheckPermissions`.
-- [ ] **Step 6: Write the failing ownership tests** (`mailrules_test.go`): two modules that declare the same kind, or the same address scheme, cannot both be active — the second is refused by the same check and with the same error shape as a capability another installed plugin already declares (`checkCapabilities`); an embedded module takes part in the check. `MailKindRule("task.question")` returns the rule of an enabled module and `false` after `Disable`.
+- [ ] **Step 6: Write the failing ownership tests** (`mailrules_test.go`): two modules that declare the same kind, or the same address scheme, cannot both be active — the second is refused by the same check and with the same error shape as a capability another installed module already declares (`checkCapabilities`); an embedded module takes part in the check. `MailKindRule("task.question")` returns the rule of an enabled module and `false` after `Disable`.
 - [ ] **Step 7:** Implement the ownership check and `MailKindRule`. The rule set is read from the manifests of enabled modules and of embedded modules; no table stores it.
-- [ ] **Step 8:** Run `go test ./internal/plugins ./internal/modproto -count=1`. Expected: PASS.
-- [ ] **Step 9:** Commit: `plugins, modproto: mail kinds, address schemes and four mail permissions in the manifest`.
+- [ ] **Step 8:** Run `go test ./internal/core/modulehost ./internal/modproto -count=1`. Expected: PASS.
+- [ ] **Step 9:** Commit: `modulehost, modproto: mail kinds, address schemes and four mail permissions in the manifest`.
 
 ---
 
@@ -150,7 +150,7 @@ func (h *Host) MailKindRule(kind string) (modproto.MailKind, bool)
 - Test: `internal/mail/kinds_test.go`, `internal/mail/reply_test.go`, `internal/loop` prompt tests, `internal/modules/tasks/manifest_mail_test.go` (new)
 
 **Interfaces:**
-- Consumes: `(*plugins.Host).MailKindRule` from Task 2.
+- Consumes: `(*modulehost.Host).MailKindRule` from Task 2.
 - Produces:
 
 ```go
@@ -308,7 +308,7 @@ Rules:
 **Files:**
 - Create: `internal/tasks/mailroom.go`
 - Modify: `internal/tasknotify/publisher.go`, `internal/taskgoal/reconciler.go`, `redelivery.go`, `store.go`
-- Modify: `internal/modules/tasks/module.go` (manifest), `internal/plugins/permissions.go` (`CoreMailSenders`)
+- Modify: `internal/modules/tasks/module.go` (manifest), `internal/core/modulehost/permissions.go` (`CoreMailSenders`)
 - Modify: `internal/daemon/tasks_module.go`, `phases.go`
 - Test: `internal/tasknotify/publisher_test.go`, `internal/taskgoal/*_test.go`, `internal/daemon/tasks_mail_test.go` (new), `internal/modules/tasks/manifest_mail_test.go`
 
@@ -351,7 +351,7 @@ Mail: modproto.MailV2{
 },
 ```
 
-`plugins.CoreMailSenders` becomes `system:proxy`, `system:schedule`, `system:tariboyd`.
+`modulehost.CoreMailSenders` becomes `system:proxy`, `system:schedule`, `system:tariboyd`.
 
 Rules:
 - `tasknotify.New` and `taskgoal.NewReconciler` take a `tasks.Mailroom` in place of the `Sender`. The daemon passes one `lateCore`; `startTasksModule` binds it to `modkit.NewClient(env.DaemonSocket, env.Token)` right after `AddEmbedded`.
@@ -361,16 +361,16 @@ Rules:
 - `GoalDeliveryAllowed` keeps its `agents` query and takes the two mail facts from `Letters`: "an open `task.goal` letter exists" is `Letters({To, Kinds: ["task.goal"], State: "open", Limit: 1})`; the fallback for an empty `last_goal_delivery_at` is `created_at` of `Letters({To, Kinds: ["task.goal"], State: "any", Newest: true, Limit: 1})`. `letterSent` is `Letters({To, Kinds: ["task.goal"], State: "any", IdempotencyKey: key, Limit: 1})`.
 - Neither package imports `internal/mail` after this task.
 
-- [ ] **Step 1: Test harness.** Tests of `internal/tasks`, `internal/tasknotify` and `internal/taskgoal` need a real `tasks.Mailroom`: add `internal/moduleapi/moduleapitest` with `func NewCore(t *testing.T, st *store.Store, m *mail.Mail, id plugins.Identity) modkit.Core`, which serves `moduleapi.New` on a unix socket under `testutil.ShortDir(t)` with a token for `id`, and `func TasksIdentity() plugins.Identity`, the identity of the manifest above. `TestTasksIdentityMatchesManifest` in `internal/modules/tasks` compares `TasksIdentity()` with the identity the host derives from the module's manifest.
+- [ ] **Step 1: Test harness.** Tests of `internal/tasks`, `internal/tasknotify` and `internal/taskgoal` need a real `tasks.Mailroom`: add `internal/moduleapi/moduleapitest` with `func NewCore(t *testing.T, st *store.Store, m *mail.Mail, id modulehost.Identity) modkit.Core`, which serves `moduleapi.New` on a unix socket under `testutil.ShortDir(t)` with a token for `id`, and `func TasksIdentity() modulehost.Identity`, the identity of the manifest above. `TestTasksIdentityMatchesManifest` in `internal/modules/tasks` compares `TasksIdentity()` with the identity the host derives from the module's manifest.
 - [ ] **Step 2: Write the failing publisher tests.** Port the five tests of `publisher_test.go` to the harness without changing what they assert about the stored letters, and add:
-  - `TestPublisherKeepsTheStoredKey`: the stored `idempotency_key` of a sent notification equals the outbox row id (`tn-…`), not `plugin:tasks:tn-…`.
+  - `TestPublisherKeepsTheStoredKey`: the stored `idempotency_key` of a sent notification equals the outbox row id (`tn-…`), not `module:tasks:tn-…`.
   - `TestPublisherInboxFullMarksPublished`: with the recipient's inbox at its cap, the row is published with the id of the dead letter and one more `Flush` sends nothing.
   - `TestPublisherUnreachableCoreIsNotAnAttempt`: with an unbound `lateCore`-like stub returning `modkit.ErrCoreNotReady`, the row keeps `attempts = 0` and its `next_attempt_at`; after the core answers, the next `Flush` sends it.
 - [ ] **Step 3:** Run `go test ./internal/tasknotify -count=1`. Expected: FAIL to compile, then FAIL.
 - [ ] **Step 4:** Implement `mailroom.go`, the publisher, the manifest, `CoreMailSenders`, `lateCore` and the wiring. `TestCoreMailSendersCoverTheCoreCode` must not count the Tasks family directories as core code.
 - [ ] **Step 5: Goal tests.** Port `reconciler_test.go` and `redelivery_test.go` to the harness; the assertion on the key `task-goal:worker:T-1:1:iter-7` stays. Add `TestGoalDeliveryAllowedReadsLettersThroughTheCore` (an open letter suppresses, a dead one does not, the cooldown falls back to the newest letter). Implement.
 - [ ] **Step 6: Daemon test** `TestTaskNotificationSentThroughTheModuleAPI` in `internal/daemon/tasks_mail_test.go`: an isolated daemon; an operator assigns a task to an agent; the `mail` table gets one `task.assigned` letter whose sender is the customer principal and whose key is the outbox id; the first notification after start arrives within `testutil.WaitFor`'s default although the workers start before the listeners.
-- [ ] **Step 7:** Run the boundary tests with `-update-boundary`: the imports `internal/taskgoal -> internal/mail` and `internal/tasknotify -> internal/mail` and the entries `internal/taskgoal/redelivery.go : mail` and `internal/taskgoal/store.go : mail` go away. Run `go test ./internal/tasknotify ./internal/taskgoal ./internal/tasks ./internal/plugins ./internal/daemon ./internal/modules/... ./internal/loop -count=1 -p 2`. Expected: PASS.
+- [ ] **Step 7:** Run the boundary tests with `-update-boundary`: the imports `internal/taskgoal -> internal/mail` and `internal/tasknotify -> internal/mail` and the entries `internal/taskgoal/redelivery.go : mail` and `internal/taskgoal/store.go : mail` go away. Run `go test ./internal/tasknotify ./internal/taskgoal ./internal/tasks ./internal/core/modulehost ./internal/daemon ./internal/modules/... ./internal/loop -count=1 -p 2`. Expected: PASS.
 - [ ] **Step 8:** Commit: `tasks: send notifications and Goal letters through the module API`.
 
 ---
@@ -443,9 +443,9 @@ Rules:
 ### Task 7: Module addresses and delivery in the core
 
 **Files:**
-- Create: `internal/store/migrations/0083_mail_addresses.sql`, `internal/mail/addresses.go`, `internal/moduleapi/mail_addresses.go`, `internal/plugins/addressdelivery.go`
-- Modify: `internal/mail/send.go` (`expand`, `closeOnArrival`), `internal/maintenance/maintenance.go` (`purgeMail`), `internal/modproto/api.go`, `internal/modkit/client.go`, `module.go`, `internal/plugins/host.go` (`Remove`, start and stop of a module), `embedded.go`, `internal/daemon/phases.go`, `modules.go`
-- Test: `internal/mail/addresses_test.go`, `internal/moduleapi/mail_addresses_test.go`, `internal/plugins/addressdelivery_test.go`, `internal/modkit/deliver_test.go`, `internal/maintenance` tests
+- Create: `internal/store/migrations/0083_mail_addresses.sql`, `internal/mail/addresses.go`, `internal/moduleapi/mail_addresses.go`, `internal/core/modulehost/addressdelivery.go`
+- Modify: `internal/mail/send.go` (`expand`, `closeOnArrival`), `internal/maintenance/maintenance.go` (`purgeMail`), `internal/modproto/api.go`, `internal/modkit/client.go`, `module.go`, `internal/core/modulehost/host.go` (`Remove`, start and stop of a module), `embedded.go`, `internal/daemon/phases.go`, `modules.go`
+- Test: `internal/mail/addresses_test.go`, `internal/moduleapi/mail_addresses_test.go`, `internal/core/modulehost/addressdelivery_test.go`, `internal/modkit/deliver_test.go`, `internal/maintenance` tests
 
 **Interfaces:**
 - Produces:
@@ -497,7 +497,7 @@ AddMailAddress(ctx context.Context, address string) error
 RemoveMailAddress(ctx context.Context, address string) error
 MailPosition(ctx context.Context) (int64, error)
 
-// internal/plugins
+// internal/core/modulehost
 type AddressMail interface {
 	Undelivered(module string, limit int) ([]mail.Letter, error)
 	MarkDelivered(module string, seq int64) error
@@ -518,7 +518,7 @@ Routes:
 Rules:
 - An address is `<scheme>:<name>` with `<scheme>` in the module's `mail.address_schemes` and `<name>` matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; otherwise `400 invalid_argument`. An address another module owns: `409 address_taken`. `PUT` is limited to 10 000 addresses.
 - The first address a module registers creates its cursor at `Position()`: no earlier letter can be for it. A cursor that exists is kept.
-- `expand` in `internal/mail/send.go`: a recipient whose scheme is none of `agent`, `user`, `plugin`, `system`, `group` and `queue` is accepted when `mail_addresses` holds it and refused with `unknown_recipient` otherwise. The scheme `queue` keeps today's check in this task. A letter to a module address is stored closed on arrival, as a letter to a queue is today.
+- `expand` in `internal/mail/send.go`: a recipient whose scheme is none of `agent`, `user`, `module`, `system`, `group` and `queue` is accepted when `mail_addresses` holds it and refused with `unknown_recipient` otherwise. The scheme `queue` keeps today's check in this task. A letter to a module address is stored closed on arrival, as a letter to a queue is today.
 - Delivery: for each module that is running and declares an address scheme, one goroutine reads `Undelivered(module, 50)` in `seq` order, sends each letter to the module's `POST /deliver` as `{"letter": …}` with a 10-second limit, and calls `MarkDelivered` after a `2xx`. On any other answer or an error it stops the batch, logs a warning, and tries again after a wake or 5 seconds. A letter is never marked dead for failed deliveries and its `attempts` do not change. The goroutine starts when the module starts running (process or embedded) and stops with it.
 - The daemon's mail event hook calls `WakeAddressDelivery` for a letter whose recipient scheme is not one of the core's.
 - `purgeMail` uses `NOT ` + `mail.UndeliveredSQL` beside today's condition (which stays until Task 8).
@@ -530,8 +530,8 @@ Rules:
 - [ ] **Step 4: Routes.** Failing tests: each route without the permission; an address of a scheme the module does not declare; `PUT` replaces; `POST` twice is one address; `DELETE` of a missing address answers `0`; `position` equals the highest `seq`. Implement, update the module API snapshot.
 - [ ] **Step 5: modkit.** `TestModuleServesDeliver`: a `Module` with `Deliver` answers `POST /deliver` with `200` on nil and `500` on an error; without `Deliver` the route answers `404`. Client tests for the four methods. Implement.
 - [ ] **Step 6: Delivery.** Failing tests in `addressdelivery_test.go` with a `modkit` module served on a real socket: letters arrive in `seq` order; a `500` on the second letter stops the batch, the cursor stays at the first, the retry delivers the second and the third; a module that is not running receives nothing and its letters wait; `WakeAddressDelivery` delivers without the 5-second wait (the test controls the fallback timer through the existing `SinkAfter`-style seam); `Remove` calls `OnModuleRemoved`; concurrent wakes never move the cursor back. Implement.
-- [ ] **Step 7:** Run `go test ./internal/mail ./internal/moduleapi ./internal/modkit ./internal/plugins ./internal/maintenance ./internal/daemon -count=1 -p 2`. Expected: PASS.
-- [ ] **Step 8:** Commit: `mail, plugins, moduleapi: addresses a module registers and delivery of their letters`.
+- [ ] **Step 7:** Run `go test ./internal/mail ./internal/moduleapi ./internal/modkit ./internal/core/modulehost ./internal/maintenance ./internal/daemon -count=1 -p 2`. Expected: PASS.
+- [ ] **Step 8:** Commit: `mail, modulehost, moduleapi: addresses a module registers and delivery of their letters`.
 
 ---
 
@@ -540,7 +540,7 @@ Rules:
 **Files:**
 - Create: `internal/store/migrations/0084_task_queue_addresses.sql`, `internal/modules/tasks/deliver.go`
 - Modify: `internal/tasks/mailroom.go`, `admin.go` (`CreateQueue`, `EnsureDefaultQueue`), `workflow_triggers.go`, `internal/modules/tasks/module.go`
-- Modify: `internal/mail/mail.go` (`Directory`), `send.go`, `storedir/storedir.go`, `internal/plugins/permissions.go` (`CoreAddressSchemes`), `internal/maintenance/maintenance.go`, `internal/daemon/daemon.go`, `phases.go`, `tasks_module.go`
+- Modify: `internal/mail/mail.go` (`Directory`), `send.go`, `storedir/storedir.go`, `internal/core/modulehost/permissions.go` (`CoreAddressSchemes`), `internal/maintenance/maintenance.go`, `internal/daemon/daemon.go`, `phases.go`, `tasks_module.go`
 - Test: `internal/tasks/workflow_triggers_test.go`, `internal/tasks/queue_addresses_test.go` (new), `internal/modules/tasks/deliver_test.go` (new), `internal/store` migration test, `internal/daemon/tasks_mail_test.go`
 
 **Interfaces:**
@@ -568,7 +568,7 @@ func (s *TaskService) SyncQueueAddresses(ctx context.Context) error
 func (s *WorkflowEngine) DeliverQueueLetter(ctx context.Context, l modproto.Letter) error
 ```
 
-Manifest: `Permissions` gains `modproto.PermMailAddresses`; `Mail.AddressSchemes: []string{"queue"}`; the module sets `Module.Deliver`. `plugins.CoreAddressSchemes` loses `queue`.
+Manifest: `Permissions` gains `modproto.PermMailAddresses`; `Mail.AddressSchemes: []string{"queue"}`; the module sets `Module.Deliver`. `modulehost.CoreAddressSchemes` loses `queue`.
 
 Rules:
 - `CreateQueue` and `EnsureDefaultQueue` call `AddMailAddress("queue:" + prefix)` after their transaction commits. A failed call sets a flag that makes the notification worker's next pass call `SyncQueueAddresses` until it succeeds; the queue command itself succeeds. The worker also calls `SyncQueueAddresses` once at start, waiting for the core with `modkit.WaitForCore`.
@@ -593,10 +593,10 @@ Rules:
 ### Task 9: Documentation and the numbers
 
 **Files:**
-- Modify: `docs/docs/architecture/modules.mdx`, `docs/docs/architecture/messaging.mdx`, `docs/docs/reference/mail.md`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx`, `docs/docs/plugins/index.mdx` (if it lists manifest fields or permissions)
+- Modify: `docs/docs/architecture/modules.mdx`, `docs/docs/architecture/messaging.mdx`, `docs/docs/reference/mail.md`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx`, `docs/docs/modules/index.mdx` (if it lists manifest fields or permissions)
 - Modify: `docs/superpowers/specs/2026-12-08-tasks-module-design.md` («Решения автора»)
 
-- [ ] **Step 1: `modules.mdx`.** Manifest fields `mail.kinds` and `mail.address_schemes` with their rules and the placeholders; the four permissions in the permissions table with who may hold them; the routes `mail/close`, `mail/letters`, `mail/addresses` (three) and `mail/position` in the routes table with their requests, answers and errors; a section "Letters to a module address" (registration, the cursor, order, retry, what `plugin disable` and `plugin rm` do); `mail.send_as` in the `mail/send` paragraph; the install checks table; the tasks module section says which mail parts it now owns. Correct the sentence that `system:budget`, `system:goal`, `system:tasks` and `system:workflow` are senders of the core.
+- [ ] **Step 1: `modules.mdx`.** Manifest fields `mail.kinds` and `mail.address_schemes` with their rules and the placeholders; the four permissions in the permissions table with who may hold them; the routes `mail/close`, `mail/letters`, `mail/addresses` (three) and `mail/position` in the routes table with their requests, answers and errors; a section "Letters to a module address" (registration, the cursor, order, retry, what `module disable` and `module rm` do); `mail.send_as` in the `mail/send` paragraph; the install checks table; the tasks module section says which mail parts it now owns. Correct the sentence that `system:budget`, `system:goal`, `system:tasks` and `system:workflow` are senders of the core.
 - [ ] **Step 2: `messaging.mdx` and `reference/mail.md`.** The `queue:<prefix>` row of the principals table (a registered address of the tasks module), the `answer_on_task` sentence (the rule comes from the module that owns the kind), "When a letter closes" (the question closes within a pass of the tasks worker, not in the transaction of the answer), the retention sentence, the queue triggers section (delivery at `/deliver` in place of the ingress reading `mail.seq`), the producers table, the errors table (`address_taken`).
 - [ ] **Step 3: `security-controls.mdx`.** `mail.send_as` and `mail.read` are core-only and why; a module closes and reads only letters of its own kinds.
 - [ ] **Step 4: `development.mdx`.** "The tasks module": the test harness `moduleapitest`, the close intents and the rule on the pass order.

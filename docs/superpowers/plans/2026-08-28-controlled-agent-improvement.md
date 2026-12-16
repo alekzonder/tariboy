@@ -54,7 +54,7 @@
 - `internal/agent/agent.go` and tests — transactional atomic team pending/promote helpers.
 - `internal/loop/image_activation.go` and tests — respect staged team revision barriers.
 - `store/skills/llm-as-judge/prompt.md` — evidence and proposal submission procedure.
-- `internal/plugincaps/plugincaps.go` and tests — advertise new Judge commands.
+- `internal/modulecaps/modulecaps.go` and tests — advertise new Judge commands.
 
 ### UI and product documentation
 
@@ -62,7 +62,7 @@
 - `ui/src/pages/JudgeRunDetailPage.tsx` and tests — evidence-linked proposal view.
 - `ui/src/pages/ImprovementDetailPage.tsx` and tests — approvals, diff/provenance, release, rollout, and rollback.
 - `ui/src/App.tsx` — improvement detail route.
-- `docs/docs/images/agent-skills.mdx`, `docs/docs/plugins/built-in/llm-as-judge.mdx`, `docs/docs/architecture/ai-proxy.mdx`, `docs/docs/architecture/state-model.mdx`, `docs/docs/images-and-groups/index.mdx`, and `docs/docs/security-controls.mdx` — current product behavior after implementation.
+- `docs/docs/images/agent-skills.mdx`, `docs/docs/modules/built-in/llm-as-judge.mdx`, `docs/docs/architecture/ai-proxy.mdx`, `docs/docs/architecture/state-model.mdx`, `docs/docs/images-and-groups/index.mdx`, and `docs/docs/security-controls.mdx` — current product behavior after implementation.
 
 ---
 
@@ -203,7 +203,7 @@ Runtime: RuntimeEvidence{
 },
 ```
 
-plus task key/status, prompt-template hash, skill/plugin manifests, source
+plus task key/status, prompt-template hash, skill/module manifests, source
 digest, lock digest, and task artifact metadata. Assert `Search` and `Get` expose
 stable `task`, `image`, and `source` locators without returning a host path.
 
@@ -287,7 +287,7 @@ Commit: `feat: persist evidence-linked improvement proposals`
 - Modify: `internal/toolscli/toolscli.go`
 - Modify: `internal/toolscli/toolscli_test.go`
 - Modify: `store/skills/llm-as-judge/prompt.md`
-- Modify: `internal/plugincaps/plugincaps.go`
+- Modify: `internal/modulecaps/modulecaps.go`
 - Modify: `internal/daemon/daemon.go`
 
 **Interfaces:**
@@ -318,11 +318,11 @@ event after commit.
 
 Document evidence classification, repository routing, required citations,
 file scope, acceptance criteria, risk, rollback, and the prohibition on
-approval/publication. Do not inject the prompt implicitly from the plugin.
+approval/publication. Do not inject the prompt implicitly from the module.
 
 - [ ] **Step 5: Run GREEN and commit**
 
-Run: `go test ./internal/judge ./internal/toolscli ./internal/daemon ./internal/plugincaps`
+Run: `go test ./internal/judge ./internal/toolscli ./internal/daemon ./internal/modulecaps`
 
 Commit: `feat: accept improvement proposals from judge summaries`
 
@@ -432,15 +432,15 @@ Commit: `feat: validate locked external image sources`
 
 **Interfaces:**
 - Produces: `Publisher.Build(ctx, BuildRequest) (Release, error)`.
-- Consumes: existing `imagefile.Parse`, `image.BuildV2`, `imagesnapshot.Store.Capture`, installed plugin resolver, and Task 7 lock validation.
+- Consumes: existing `imagefile.Parse`, `image.BuildV2`, `imagesnapshot.Store.Capture`, installed module resolver, and Task 7 lock validation.
 
 - [ ] **Step 1: Write failing deterministic publication tests**
 
 Build a merged fixture commit with a valid image and lock. Assert the release
 records proposal, repository, commit, source, lock, prompt-template, skill-tree,
-plugin, builder, tag, and image digests and remains inert. Reject `latest`, an
+module, builder, tag, and image digests and remains inert. Reject `latest`, an
 existing conflicting tag, an unmerged/unapproved commit, lock drift, source
-mutation during build, and an unavailable plugin.
+mutation during build, and an unavailable module.
 
 - [ ] **Step 2: Verify RED**
 
@@ -604,7 +604,7 @@ Commit: `feat: review and approve agent improvements`
 - Create or modify: selected `store/skills/*/SKILL.md`
 - Modify: built-in and Store `Tariboyfile.yaml` files that consume migrated instructions
 - Modify: `docs/docs/images/agent-skills.mdx`
-- Modify: `docs/docs/plugins/built-in/llm-as-judge.mdx`
+- Modify: `docs/docs/modules/built-in/llm-as-judge.mdx`
 - Modify: `docs/docs/architecture/ai-proxy.mdx`
 - Modify: `docs/docs/architecture/state-model.mdx`
 - Modify: `docs/docs/images-and-groups/index.mdx`
@@ -622,8 +622,8 @@ Skill; keep unconditional contracts explicitly ordered in the image.
 
 - [ ] **Step 2: Write failing image contract tests**
 
-Assert migrated images declare the expected plugins, skills, and mandatory
-prompt layers; skill trees validate; no schema-v2 image relies on a plugin
+Assert migrated images declare the expected capabilities, skills, and mandatory
+prompt layers; skill trees validate; no schema-v2 image relies on a module
 manifest's legacy prompt field; and no mandatory finish/message/approval rule
 exists only in an on-demand Skill.
 

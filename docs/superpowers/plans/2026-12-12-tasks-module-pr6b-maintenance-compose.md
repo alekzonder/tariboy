@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Start on `tasks-module-maintenance-compose` from `c9c8f6d4`. Check `git status -sb` and the current base before editing. Keep unrelated work, linear history and the current version. No attribution trailers.
-- Read `AGENTS.md`, `README.md`, `CLAUDE.md`, `docs/docs/development.mdx`, `docs/docs/architecture/{index,state-model,modules}.mdx`, `docs/docs/plugins/index.mdx` and additional routing rows for the files touched. Isolate every daemon's base, runtime and listener. Use temporary directories, `testutil.ShortDir` for sockets and `testutil.WaitFor` for asynchronous checks. Never use live state or port 9990.
+- Read `AGENTS.md`, `README.md`, `CLAUDE.md`, `docs/docs/development.mdx`, `docs/docs/architecture/{index,state-model,modules}.mdx`, `docs/docs/modules/index.mdx` and additional routing rows for the files touched. Isolate every daemon's base, runtime and listener. Use temporary directories, `testutil.ShortDir` for sockets and `testutil.WaitFor` for asynchronous checks. Never use live state or port 9990.
 - Preserve operator commands, paths, response schemas, error classifications and existing golden files. No service route, permission, migration, new SQL projection or module-to-module call. Preserve PR 6a snapshots and all UI types.
 - PR 6c owns `workflow.*` commands, raw routes, operation lifecycle, Store source resolution, workers and removal of `registry.TaskControl` and `Ctx.Tasks`. PR 7 owns the process, handover, roots, separate database, packaging and Tasks `data.snapshot`.
 - Use one implementer per task and independent spec and quality review before the next task. Run RED before production changes, then GREEN and the full affected packages. Use parallel tests except for documented shared state. Inspect the complete staged diff and run `git diff --cached --check` before every commit. Resolve Critical and Important findings.
@@ -49,7 +49,7 @@ go test ./internal/modules/tasks -run 'Family|CoreImports|SQLAcross' -count=1 -u
 
 ### Task 1: Declare a typed multi-provider hook
 
-**Files:** `internal/modproto/{consts,maintenance}.go`, `internal/modkit/hooks.go`, `internal/plugins/manifest_v2.go`. Tests in `internal/modkit/hooks_test.go` and `internal/plugins/{manifest_v2,permissions}_test.go`.
+**Files:** `internal/modproto/{consts,maintenance}.go`, `internal/modkit/hooks.go`, `internal/core/modulehost/manifest_v2.go`. Tests in `internal/modkit/hooks_test.go` and `internal/core/modulehost/{manifest_v2,permissions}_test.go`.
 
 **Interfaces:** Reuse `typedHook` and `modkit.HookFunc`. Add `modproto.HookMaintenanceNightly = "maintenance.nightly"` and `MaintenanceNightlyTimeout = 5 * time.Minute`. The timeout is a per-provider design choice matching the snapshot budget. In `modproto` define
 
@@ -65,9 +65,9 @@ type MaintenanceNightlyResponse struct {
 ```
 
 - [ ] Add `TestMaintenanceNightlyHook` for a 90-day request, UTC nanoseconds, `tasks=2` and a partial error. Assert bad JSON, invalid time, missing cutoff, zero or negative days and `null` return `400 bad_request` without invoking the provider. Add `TestMaintenanceNightlyProviders` for two ordinary protocol 2 manifests accepted together, including install validation.
-- [ ] RED — `go test ./internal/modkit ./internal/plugins -run MaintenanceNightly -count=1` must fail on the missing declaration or unknown hook.
+- [ ] RED — `go test ./internal/modkit ./internal/core/modulehost -run MaintenanceNightly -count=1` must fail on the missing declaration or unknown hook.
 - [ ] Add `modkit.MaintenanceNightlyHook(f func(context.Context, modproto.MaintenanceNightlyRequest) (modproto.MaintenanceNightlyResponse, error)) HookFunc`. Validate positive days and a nonzero cutoff before calling the provider. Keep the existing minimum retention policy in core. Add the name to `knownHooks` only. Leave single-provider lookup, permission gates and the gateway alone.
-- [ ] GREEN — rerun the focused command, then `go test ./internal/modproto ./internal/modkit ./internal/plugins -count=1`. Commit `modules: define the multi-provider nightly maintenance hook`.
+- [ ] GREEN — rerun the focused command, then `go test ./internal/modproto ./internal/modkit ./internal/core/modulehost -count=1`. Commit `modules: define the multi-provider nightly maintenance hook`.
 
 ### Task 2: Give Tasks a transactional cleanup implementation
 
@@ -85,11 +85,11 @@ type MaintenanceNightlyResponse struct {
 
 ### Task 3: Connect the provider and host adapters
 
-**Files:** `internal/modules/tasks/{module,maintenance,manifest_test,maintenance_test}.go`, `internal/daemon/{moduledata,moduledata_test}.go`. Use `internal/plugins/modules.go` and `client.go` unchanged.
+**Files:** `internal/modules/tasks/{module,maintenance,manifest_test,maintenance_test}.go`, `internal/daemon/{moduledata,moduledata_test}.go`. Use `internal/core/modulehost/modules.go` and `client.go` unchanged.
 
 **Interfaces:** Add optional `tasksmodule.Config.Nightly func(context.Context, time.Time) (map[string]int64, error)`. Add `func (d *moduleData) Nightly(days int, cutoff time.Time) (map[string]int64, error)`. Use Task 1 request and response types.
 
-- [ ] Test `TestMaintenanceNightlyManifest` using `hookCall` and `plugins.ManifestOf`. Nil config omits the hook. A configured provider receives the exact instant. For a committed tree and failed TTL, expect `result.deleted.tasks == 2`, `result.error != ""` and HTTP 200. Malformed input must leave the call count at zero.
+- [ ] Test `TestMaintenanceNightlyManifest` using `hookCall` and `modulehost.ManifestOf`. Nil config omits the hook. A configured provider receives the exact instant. For a committed tree and failed TTL, expect `result.deleted.tasks == 2`, `result.error != ""` and HTTP 200. Malformed input must leave the call count at zero.
 - [ ] Add `TestModuleDataNightly` with `fakeModuleHost`. Supply out-of-order providers, disabled and undeclared modules, an unavailable provider, a timeout and a later success. Assert sorted single calls, timeout value, independent errors, both legacy zero keys and no counterfeit core or peer counts. Test absent result, nil map, empty category and negative count.
 - [ ] RED — `go test ./internal/modules/tasks ./internal/daemon -run 'MaintenanceNightly|ModuleDataNightly' -count=1` must fail on missing adapters.
 - [ ] Register via the typed hook independently of `Prepare` and `RemoveCheck`. Return a non-nil deletion map, including an empty one on total SQL failure. Put cleanup errors in the response's `Error` field with nil Go error because `typedHook` discards a response paired with a Go error.

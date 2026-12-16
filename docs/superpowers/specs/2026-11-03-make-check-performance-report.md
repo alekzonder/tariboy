@@ -95,7 +95,7 @@ No shared cache of the host was removed.
   (`bind: invalid argument`). One `GO` wrapper path did not match the text
   that `TestDesktopE2EToolsCheckPrecedesEveryExpensiveStep` expects.
   `make test` stops after the first failed `go test`, so those attempts did
-  not run `./internal/cli` and `./internal/plugins`. The `test` numbers in
+  not run `./internal/cli` and `./internal/core/modulehost`. The `test` numbers in
   this report come from the separate runs `warm-j2-test` and `cold-j2-test`.
   Both runs passed.
 - `cold-j2-test` started with an empty `GOCACHE`. In a real cold
@@ -284,7 +284,7 @@ The local warm order is `ui-test`, `test`, `docs`, `tariboy-tasks-e2e`,
    response tests in `internal/commands`, a race test in `internal/aiproxy`,
    `TestDetailedHelpIsLocalForEveryCommand`, the 32k task list test, and store
    migration tests. The recipe runs `go test` four times: all packages, then
-   `./internal/cli`, then `./internal/plugins` twice, once with each `TMPDIR`.
+   `./internal/cli`, then `./internal/core/modulehost` twice, once with each `TMPDIR`.
 3. `desktop-rust-check`, 9 s warm, 306 s cold, 78 s in CI.
    `cargo check --locked --all-targets` compiles the Tauri crate and all its
    dependencies. The local warm run reuses
@@ -293,7 +293,7 @@ The local warm order is `ui-test`, `test`, `docs`, `tariboy-tasks-e2e`,
 4. `tariboy-tasks-e2e`, 23 s warm, 126 s cold, 38 s in CI.
    `scripts/tariboy-tasks-e2e.sh` runs `go build` six times, once for each of
    `tariboyd`, `tariboy`, `tariboy-tasks`, `tariboy-mail`, `tariboy-shim` and
-   `tariboy-plugin-telegram`, one after the other. Then it starts an isolated
+   `tariboy-module-telegram`, one after the other. Then it starts an isolated
    daemon. The compile output is cached, but the link of six binaries runs on
    each run.
 5. `vet`, 5 s warm, 110 s cold, 46 s in CI. `go vet -tags=tmux` type-checks
@@ -395,7 +395,7 @@ does today. Each one needs a decision by the customer.
 | A | Incremental mode: run `go test` only for the changed packages and the packages that depend on them (`go list -deps -test`), and run `vitest --changed`. | Most of `test` and `ui-test` for a small change | Most of the `ui-test` peak for a small change | M | Medium. Tests that read non-Go inputs, such as `Makefile`, `testdata`, scripts or the OpenAPI snapshot, can be skipped by mistake. |
 | B | Run `docs`, `ui-bundle-budget`, `smoke-contract` and `desktop-rust-check` only in CI, not in the agent `make check`. | About 50 s warm locally, 306 s cold | Removes the 1.3 to 1.6 GB peaks of `docs` and cold `desktop-rust-check` locally | S | Medium. Agents find these failures only in CI. |
 | C | Run `ui-test` only in CI for agents, and run only the files that are related to the change locally. | Up to 388 s locally | Removes the 4.1 GB peak locally | S | High. Most UI failures then appear only in CI. |
-| D | Do not run the `./internal/plugins` long-socket tests in the agent `make check`. | A few seconds | Small | S | Low, but the long-socket path then runs only in CI. |
+| D | Do not run the `./internal/core/modulehost` long-socket tests in the agent `make check`. | A few seconds | Small | S | Low, but the long-socket path then runs only in CI. |
 
 ## How to repeat the measurement
 

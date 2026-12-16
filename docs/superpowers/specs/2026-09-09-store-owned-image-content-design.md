@@ -11,7 +11,7 @@ explicitly rejected a Git submodule and required `make check`, not
 Agent Skills, and static image prompt files. Every schema-v2 runnable image
 contains the complete immutable skill trees and static prompt bytes declared by
 its source. `tariboyd` retains dynamic runtime rendering and built-in/external
-plugin implementations, but no longer embeds or installs raw Store skills or
+module implementations, but no longer embeds or installs raw Store skills or
 static image prompts.
 
 The daemon continues to synthesize `bare:latest`, because bare is runtime
@@ -57,21 +57,21 @@ the HTTP listener disabled. The checkout remains unchanged.
 
 A schema-v2 manifest declares three independent things:
 
-- plugin names implemented by the target daemon;
+- capability names implemented by the target daemon;
 - packaged Agent Skill directories copied into the runnable archive;
 - ordered static prompt files and dynamic runtime placeholders.
 
 Build and portable-image validation use one daemon-owned capability registry.
 For each runtime placeholder the registry names its renderer and, where
-applicable, owning built-in plugin and packaged skill. Built-in plugins record
+applicable, owning built-in capability and packaged skill. Built-in capabilities record
 whether a same-named packaged skill is required and whether that skill must
 contain an executable launcher.
 
 Validation fails on the daemon serving the build when:
 
 - a declared built-in runtime placeholder has no daemon renderer;
-- a declared plugin is neither built in nor installed and enabled;
-- a skill-owned runtime placeholder omits its owning plugin;
+- a declared capability is neither built in nor installed and enabled;
+- a skill-owned runtime placeholder omits its owning capability;
 - a built-in capability that requires instructions omits its packaged skill;
 - `loop` or legacy `tasks` omits its executable packaged launcher.
 
@@ -125,7 +125,7 @@ No test starts or stops the live daemon, reads live Tariboy data, or binds
   `$CURRENT_VERSION_STORE`.
 - Tariboy contains no embedded raw skill/prompt bundle and seeds no
   `basic:latest`.
-- Build, import, assignment, and activation reject unavailable plugins,
+- Build, import, assignment, and activation reject unavailable capabilities,
   runtime renderers, packaged skills, and required launchers.
 - Agent compatibility shims execute bytes from the active image digest.
 - Failed activation preserves the previous image and shims.

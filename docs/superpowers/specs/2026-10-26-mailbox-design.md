@@ -16,7 +16,7 @@ watches), three provisioned chats per agent, echo suppression rules, and two
 separate obligations on the agent (process the delivery, answer the message).
 
 The customer's conclusion: this is more machinery than the product uses. The
-only external plugin is Telegram, and it never uses matchers, params or
+only external module is Telegram, and it never uses matchers, params or
 watches. Every producer already knows who it is talking to. What the product
 needs is a mailbox: an agent has an inbox, every letter in it has a sender, a
 recipient, a subject and a text, the agent must answer every letter, and the
@@ -45,7 +45,7 @@ requests and Telegram all keep working. Only the plumbing changes.
   from the customer's inbox.
 - The Chat tab of an agent becomes its Mailbox tab; the server gets a Mailbox
   tab that shows the customer's mailbox.
-- The channel bus, chats and plugin subscriptions are removed, not wrapped.
+- The channel bus, chats and module subscriptions are removed, not wrapped.
 
 ## Non-goals
 
@@ -54,7 +54,7 @@ requests and Telegram all keep working. Only the plumbing changes.
 - Multi-participant conversations where every participant sees every reply.
   A letter may have several recipients; a reply goes to the sender only.
 - Subscriptions, content matchers, provider parameters or watch lists in any
-  form. A plugin that wants an agent to receive something sends it a letter.
+  form. A module that wants an agent to receive something sends it a letter.
 - Changing the loop, Native Tasks, workflows, schedules or scripts beyond the
   way they send and receive messages.
 - A version bump. Release tooling bumps the version when the release is cut
@@ -81,7 +81,7 @@ requests and Telegram all keep working. Only the plumbing changes.
 - The `messages` skill and the `tasks` skill text that refers to it live in
   `~/github/tariboy-store`, a separate repository. The store change is a
   separate pull request and is sequenced after the daemon change.
-- Compose files, images and the Telegram plugin currently reference
+- Compose files, images and the Telegram module currently reference
   channels; the product is on `0.x`, and these contracts change without a
   compatibility layer.
 
@@ -145,7 +145,7 @@ Rules:
   into a prompt and that iteration finishes successfully: the runner closes
   the rendered notices with `close_note = read` on success and leaves them
   open on an error, a timeout or a kill, so they are rendered again next
-  iteration and dead-letter after five attempts like a request. A plugin
+  iteration and dead-letter after five attempts like a request. A module
   reads a letter when its `/deliver` succeeds. A `system:*` or `queue:*`
   principal has no reader, so letters to it are stored closed.
 - **Closing** sets `answered_at`. A reply sets `answer_id` to the reply's id.
@@ -162,7 +162,7 @@ Rules:
   `attempts`, `answered_at` and `answer_id`.
 - **Idempotency.** A send with an `idempotency_key` that already exists
   returns the existing row and writes nothing. Native Tasks' notification
-  outbox and the Telegram plugin use it.
+  outbox and the Telegram module use it.
 - **`seq`** is the monotonic ingress number that `task_workflow_message_sequence`
   provides today for queue triggers; the separate sequence table and the
   publish-transaction hook go away.
@@ -170,7 +170,7 @@ Rules:
 ### Principals
 
 The principal grammar is unchanged: `agent:<name>`, `user:<login>`,
-`plugin:<name>`, `system:<component>`. The customer is `user:<customer_login>`
+`module:<name>`, `system:<component>`. The customer is `user:<customer_login>`
 with the existing `customer_login` default and adoption rule, which now
 rewrites `mail.sender` and `mail.recipient` instead of channel names.
 
@@ -183,7 +183,7 @@ System senders replace channel-shaped sources:
 | `script.result` on `chat:service:<a>` | `system:scripts` |
 | schedule alarms, deadline timeouts | `system:schedule` |
 | `budget.warn` from `proxy` | `system:proxy` |
-| Telegram | `plugin:telegram` |
+| Telegram | `module:telegram` |
 
 Task notifications are sent by the principal that caused them rather than by
 `system:tasks`. The bus needed `source = system:tasks` only so that its echo
@@ -197,8 +197,8 @@ appears in the sender's Sent view and can be read with
 agent reported on its Goal letters.
 
 Recipient validation at send time: `agent:<name>` must name an existing
-agent; `user:<login>` must be the customer; `plugin:<name>` must be an
-installed plugin; `system:*` is always accepted; `queue:<prefix>` must name
+agent; `user:<login>` must be the customer; `module:<name>` must be an
+installed module; `system:*` is always accepted; `queue:<prefix>` must name
 an existing task queue (see queue triggers); `group:<name>` is an alias that
 expands to every member of the group except the sender. Anything else is
 rejected with `unknown_recipient`.
@@ -260,12 +260,12 @@ socket and the event hub are untouched.
 | Schedules | `channel` column, default `chat:service:<a>` | `recipient` column, default the owning agent; the migration rewrites existing rows (`chat:service:<a>`, `agent:<a>:inbox` → `agent:<a>`; anything else → the owning agent). Sender `system:schedule` | request |
 | Request deadlines | one-shot schedule publishes `timeout` to the inbox | one-shot schedule sends a letter from `system:schedule` to the requester, kind `deadline`, `data.request_id` | notice |
 | AI proxy budget | `budget.warn` to the inbox | letter from `system:proxy`, kind `budget.warn` | notice |
-| Plugin host lifecycle events | `plugin.state`, `plugin.deliver_failed` to `system:plugins`, no subscriber | dropped as messages; they remain log and audit events only | |
+| Module host lifecycle events | `module.state`, `module.deliver_failed` to `system:modules`, no subscriber | dropped as messages; they remain log and audit events only | |
 | Operator / Desktop send | `POST /api/messages` as the customer | `POST /api/mail` as the customer, or `--as` another principal | request by default; `notice: true` to send an FYI |
 | Agent send / request / reply | `/tools/message/send`, `/tools/request`, `/tools/message/reply` | `/tools/mail/send` (with `--deadline` for a timed request, `--notice` for an FYI), `/tools/mail/reply` (`--ask` for a reply that asks again) | sender's choice |
 | Group send / request | `agent:<m>:inbox`, `group:<g>:direct:<m>` | `tmail send --to agent:<m>` with or without `--deadline`; `tmail send --to group:<g>` for the broadcast. The group routes under `/tools/group/` that only wrap a send are removed with the skill; `info`, `status`, `observe` and `loop` stay | sender's choice |
-| Telegram | `/api/plugin/publish` to `chat:telegram:<a>`, sink subscription, `/deliver` | see section 5 | request: the customer wrote and expects an answer |
-| Plugin workflow event | `/api/plugin/publish` to a plugin channel matched by a queue trigger | letter to `queue:<prefix>`, see queue triggers | stored closed |
+| Telegram | `/api/module/publish` to `chat:telegram:<a>`, sink subscription, `/deliver` | see section 5 | request: the customer wrote and expects an answer |
+| Module workflow event | `/api/module/publish` to a module channel matched by a queue trigger | letter to `queue:<prefix>`, see queue triggers | stored closed |
 
 ### Groups
 
@@ -275,15 +275,15 @@ roles are unchanged where other features read them.
 
 ### Queue triggers
 
-A workflow queue trigger today fires for a plugin-sourced message whose
+A workflow queue trigger today fires for a module-sourced message whose
 channel matches the trigger's pattern and whose `correlation_id` matches the
 trigger's optional correlation key, and creates a task in the trigger's
-queue. Without channels, the queue itself is the address: a plugin that
+queue. Without channels, the queue itself is the address: a module that
 wants a workflow event to create a task sends a letter to `queue:<prefix>`.
 Such a letter is stored closed (nothing reads a queue inbox) and exists for
 ingress. A trigger of queue `<prefix>` fires for a letter whose recipient is
 `queue:<prefix>`, whose sender matches the trigger's `pattern` (a principal
-glob such as `plugin:*` or `plugin:telegram`), and whose
+glob such as `module:*` or `module:telegram`), and whose
 `data.correlation_key` equals the trigger's correlation key when one is set.
 The task title is the letter's subject (or body when the subject is empty),
 and the description carries the letter id, sender and `data`, as it carries
@@ -291,7 +291,7 @@ the event today. The ingress reads `mail.seq`; the retention condition that
 keeps unconsumed rows is rewritten against `mail`.
 
 A Telegram message to an agent is addressed to the agent, not to a queue, so
-it never trips a trigger; a plugin that wants both sends two letters. The
+it never trips a trigger; a module that wants both sends two letters. The
 `scripts/workflow-e2e.sh` scenario in `full-check` is rewritten to send its
 event to `queue:<prefix>`.
 
@@ -366,8 +366,8 @@ A new binary `tariboy-mail` with the managed link `tmail`, built on a package
 | `tmail clear --as agent:<name>` | not available | deletes the agent's open letters after confirmation |
 
 Agent-facing routes under `/tools/mail/` are gated by the `mail` capability,
-which replaces `messages` in the image contract and in `plugincaps` core
-capabilities. The contract keeps accepting the plugin name `messages` and
+which replaces `messages` in the image contract and in `modulecaps` core
+capabilities. The contract keeps accepting the capability name `messages` and
 the runtime placeholders `messages` and `awaiting-replies` as aliases of
 `mail`, so every image built before the store update still provisions and
 still renders the letters block; `mail` is the canonical name and the store
@@ -404,8 +404,8 @@ Registry commands (each with a named result struct, `WithResult`, a
 Removed commands and routes: `channel.*`, `message.send`,
 `agent.subscribe`, `agent.unsubscribe`, `agent.subscriptions`,
 `agent.inbox.*`, `chat.*`, `channel.watches`, `tasks.notifications.*`
-(`/api/task-notifications*`), the plugin API's `/api/plugin/subscriptions`
-and `/api/plugin/watches`, and `GET /api/messages/ws`. The CLI groups
+(`/api/task-notifications*`), the module API's `/api/module/subscriptions`
+and `/api/module/watches`, and `GET /api/messages/ws`. The CLI groups
 `tariboy channel`, `tariboy chat`, `tariboy message` and the agent
 `subscribe`/`unsubscribe`/`subscriptions`/`inbox` subcommands go with them.
 
@@ -421,32 +421,32 @@ sent, because they sit in other inboxes.
 Audit events: `mail_sent`, `mail_answered`, `mail_closed`, `mail_dead`,
 `mail_requeued`, `mail_cleared` replace the `message_*` events.
 
-## 5. Plugins and Telegram
+## 5. Modules and Telegram
 
-The plugin protocol loses channels. A plugin manifest declares
+The module protocol loses channels. A module manifest declares
 `mail: {send: true, receive: true}` instead of `channels.publish` and
-`channels.subscribe`, and the plugin types `channel-source` and
+`channels.subscribe`, and the module types `channel-source` and
 `channel-sink` become `mail-source` and `mail-sink`.
 
-- Inbound: `POST /api/plugin/mail` with `{to, subject, text, kind, data,
-  notice, idempotency_key}`; the daemon sends it from `plugin:<name>`. The
-  Telegram plugin sends each authorized topic message to the mapped agent,
+- Inbound: `POST /api/module/mail` with `{to, subject, text, kind, data,
+  notice, idempotency_key}`; the daemon sends it from `module:<name>`. The
+  Telegram module sends each authorized topic message to the mapped agent,
   keeping the `Forwarded from` first line and the `telegram_forward` data
   object. When the recipient's inbox is at its cap the letter is stored dead
   with `queue_limit` and the route answers `409 inbox_full`, which replaces
-  today's `require_delivery_agent` check and lets the plugin tell the user.
-- Outbound: the plugin host drains the inbox of `plugin:<name>` exactly as
+  today's `require_delivery_agent` check and lets the module tell the user.
+- Outbound: the module host drains the inbox of `module:<name>` exactly as
   the sink drainer drains deliveries today (wake after a committed send,
-  5-second fallback), calls the plugin's `/deliver` with the letter, and
+  5-second fallback), calls the module's `/deliver` with the letter, and
   closes the letter with `close_note = delivered` on success. A failed
   delivery stays open and follows the attempt and dead-letter rules. No echo
-  suppression is needed: the plugin receives only letters addressed to it.
+  suppression is needed: the module receives only letters addressed to it.
 - The Telegram `/deliver` handler routes by `sender`: a letter from
   `agent:<a>` goes to that agent's topic. An agent answers a Telegram letter
-  with `tmail reply`, which addresses `plugin:telegram` by construction; an
+  with `tmail reply`, which addresses `module:telegram` by construction; an
   unprompted message to the customer's Telegram is `tmail send --to
-  plugin:telegram`.
-- The plugin no longer subscribes agents to anything; the topic ↔ agent map
+  module:telegram`.
+- The module no longer subscribes agents to anything; the topic ↔ agent map
   is the only state it keeps.
 
 ## 6. Desktop
@@ -498,7 +498,7 @@ re-exporting the generated mail types.
   `docs/docs/reference/mail.md` (model, `tmail` and `tariboy mail`, routes,
   failure modes). Sidebar labels and cross-links follow.
 - `docs/docs/architecture/web-ui.mdx` (API layer, API types exceptions),
-  `docs/docs/plugins/index.mdx` (manifest, inbound and outbound mail),
+  `docs/docs/modules/index.mdx` (manifest, inbound and outbound mail),
   `docs/docs/task-workflows.mdx` (queue triggers match a sender),
   `docs/docs/tasks.mdx` (notifications are letters), compose documentation
   (`subscribe` removed), `docs/docs/images/index.mdx` (`mail` capability),
@@ -511,11 +511,11 @@ re-exporting the generated mail types.
     `scripts/mail.sh` that execs `tmail`, like `tasks/scripts/tasks.sh`; the
     `messages` skill directory and its Python client are removed;
   - the `tasks` skill's "Answers from a chat or channel" section becomes
-    "Answers from a letter": a letter from `plugin:telegram` or from the
+    "Answers from a letter": a letter from `module:telegram` or from the
     task's customer is a decision under the same two conditions, recorded
     on the task, then closed with `tmail reply`;
   - the `schedule` skill drops `--channel` in favour of `--to <principal>`;
-  - every image `Tariboyfile.yaml` lists plugin and skill `mail` instead of
+  - every image `Tariboyfile.yaml` lists capability and skill `mail` instead of
     `messages` (`basic`, `developer`, `reviewer`, `tariboss`,
     `tariboy-image-creator`, `tariboy-release-publisher`,
     `tariboy-workflow-developer`, `llm-as-judge` where it lists it), and
@@ -548,11 +548,11 @@ The suggested cut, each leaving `make check` green:
    `tariboy mail`, operator `/api/mail/*` commands, and every producer moved to
    `Send` (tasks notifications and question auto-close, Goal, scripts,
    schedules and deadlines, proxy budget, groups). The bus packages, chats,
-   channel and chat commands, plugin subscriptions, compose `subscribe`,
+   channel and chat commands, module subscriptions, compose `subscribe`,
    queue-trigger matching, maintenance, backup and per-agent table code are
    removed or rewritten in this same task, because the prompt reads only
    mail from this point and nothing may keep writing to tables that no longer
-   exist. Telegram moves to `/api/plugin/mail` and inbox draining here too.
+   exist. Telegram moves to `/api/module/mail` and inbox draining here too.
    This is the large task; the plan splits it into ordered steps with tests
    first, but it ships as one pull request so that no intermediate commit
    has two message systems.
@@ -570,7 +570,7 @@ The suggested cut, each leaving `make check` green:
    After 4 merges.
 
 If task 1 proves too large for one review, the acceptable split is
-"mail core with producers" first and "removal of the bus and plugin
+"mail core with producers" first and "removal of the bus and module
 protocol change" second, with the first pull request already rendering the
 prompt from mail and the bus receiving no new publishes.
 
@@ -590,7 +590,7 @@ daemon runs.
 - Test layout inside `internal/mail`, and which existing bus tests carry over
   as mail tests (wake, attempts, dead letters, idempotency, inbox cap, group
   expansion, system-recipient auto-close).
-- The shape of the `/deliver` payload for plugins beyond the letter fields.
+- The shape of the `/deliver` payload for modules beyond the letter fields.
 - The `mail.unread` response shape, as long as the Desktop can derive
   per-agent question counts from it.
 - How the Desktop lists Sent rows for a broadcast (one row per recipient is
@@ -601,8 +601,8 @@ daemon runs.
 - Keep every current flow working; only the plumbing changes. (customer)
 - One obligation: a reply closes a letter. No separate processed step. (my
   proposal, accepted)
-- Plugin subscriptions, matchers, params and watches are removed; Telegram
-  does not use them and there are no other plugins. (customer)
+- Module subscriptions, matchers, params and watches are removed; Telegram
+  does not use them and there are no other modules. (customer)
 - The customer is a principal with a mailbox; task notifications become
   letters to the customer. (customer)
 - The customer reads mail in a server-level Mailbox tab placed before Tasks;
@@ -627,7 +627,7 @@ daemon runs.
   offers "Answer on the task" rather than a mail reply for it. (my call)
 - Dead letters are shown in Archive with a tag and a Requeue action, so Inbox
   means exactly "needs an answer". (my call)
-- Plugin host lifecycle messages (`plugin.state`, `plugin.deliver_failed`)
+- Module host lifecycle messages (`module.state`, `module.deliver_failed`)
   stop being messages; they had no reader. (my call)
 - A letter is a request or a notice. Requests are answered; notices are
   read. Replies are notices by default. This refines "the agent must answer
@@ -638,5 +638,5 @@ daemon runs.
   that finishes successfully; a failed iteration leaves them open. (my call)
 - A `task.question` letter cannot be answered by mail; the answer on the task
   closes it, for agents and the customer alike. (my call)
-- A plugin workflow event is a letter to `queue:<prefix>`; a trigger matches
+- A module workflow event is a letter to `queue:<prefix>`; a trigger matches
   the sender glob and `data.correlation_key`. (my call)

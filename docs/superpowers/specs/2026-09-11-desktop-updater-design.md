@@ -42,7 +42,7 @@ version through DMG; subsequent higher signed versions use the updater.
 ## Native module
 
 `desktop/src-tauri/src/updater.rs` owns one state and at most one verified
-package for the process lifetime. Register it and the plugin in `main.rs`.
+package for the process lifetime. Register it and the extension in `main.rs`.
 It is independent of daemon connectivity and selected host.
 
 Three argument-free commands:
@@ -75,7 +75,7 @@ installing cannot start another operation or replace the prepared package.
 The WebView cannot supply URLs, paths, signatures, or archive bytes.
 Use a finite network timeout, byte progress, and percentages only with a
 nonzero known total. A transfer-complete callback precedes signature verification
-in the plugin: only successful return from `download()` authorizes ready.
+in the extension: only successful return from `download()` authorizes ready.
 Reject prereleases and non-increasing versions.
 
 Keep verified bytes in Rust memory; do not send them through IPC or persist

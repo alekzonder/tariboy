@@ -2,7 +2,7 @@
 
 ### Added
 
-- Use `make build-core` to build the core programs. Start `tariboyd --modules=off` to run agents and published images without modules or plugins.
+- Use `make build-core` to build the core programs. Start `tariboyd --modules=off` to run agents and published images without modules.
 
 ### Changed
 
@@ -85,10 +85,10 @@
 - `tariboy compose validate` checks the file without changes: the schema, the references between entries, local paths and the `tariboy` range. It prints every problem and exits with 1 when there is one. `--daemon` also checks the daemon version, and `--archive FILE` checks a compose archive offline.
 - `compose up` applies the file in fixed phases: stores, workflows, images, queues, agents, groups, queue bindings, start. A failed action skips only the actions that depend on it. `compose up --dry-run` prints the plan by phase and sends only read requests. `compose status` and the dry run list the agents, groups and task queues tied to the file that it does not declare. `up` never removes them.
 - A queue in `task_queues` takes `description`, `owners`, `responsible_agent`, `triggers`, `env` and `secrets`. A secret names the environment variable that holds its value (`from_env`). Compose never prints a secret value.
-- A compose agent declares and converges every agent setting: model, effort, plugins, the hard and AI-stall timeouts, the loop schedule, the user prompt, the mail settings, alias, notes, color, retention, `create_cwd`, agent secrets from the environment and `env_mode`. `compose status` reports drift of every field.
+- A compose agent declares and converges every agent setting: model, effort, capabilities, the hard and AI-stall timeouts, the loop schedule, the user prompt, the mail settings, alias, notes, color, retention, `create_cwd`, agent secrets from the environment and `env_mode`. `compose status` reports drift of every field.
 - `tariboy compose pack -o FILE` writes one archive with the compose file, the images of its agents and the workflow images it uses. Stores and secret values never enter the archive. `tariboy compose unpack FILE` checks the whole archive and the daemon version before any change, then imports from the archive without network and applies the file.
 - A Git Store can follow a branch, a tag or a commit: `store add` takes a ref, `tariboy store ref NAME REF` changes it, and refresh follows it. An unknown ref fails with `store_ref_not_found` and changes nothing. Store list and detail responses carry `ref` and the checked-out `commit`. Migration `0080` adds `image_stores.ref`.
-- `tariboy agent plugins NAME` (`/api/agents/{name}/plugins`) reads or replaces the plugin list of an agent. For a schema-v2 image the list must be a subset of the image plugins. A change applies from the next iteration.
+- `tariboy agent capabilities NAME` (`/api/agents/{name}/capabilities`) reads or replaces the capability list of an agent. For a schema-v2 image the list must be a subset of the image capabilities. A change applies from the next iteration.
 
 ### Changed
 
@@ -175,7 +175,7 @@
 ### Added
 
 - Codex agents with the mail capability get instant letters through PostToolUse and Stop hooks, in `codex exec` and in the TUI. This needs Codex 0.141.0 or newer. In the approve-for-me approval mode, the runner loads no hooks and logs a warning, and the letter waits for the next iteration.
-- OpenCode agents with the mail capability get instant letters through a Tariboy plugin after each successful tool call. This needs OpenCode 1.19.5 or newer. A turn that ends without a successful tool call does not get the letter. The letter waits for the next successful call or prompt.
+- OpenCode agents with the mail capability get instant letters through an extension supplied by Tariboy after each successful tool call. This needs OpenCode 1.19.5 or newer. A turn that ends without a successful tool call does not get the letter. The letter waits for the next successful call or prompt.
 - The agent Activity tab has a Metrics view under More. The task panel has a Metrics section before Details. The section is collapsed, and it loads the task metrics only while it is open.
 - Workflowfile.yaml has the `sticky_holder` setting on the root and on a pool status. The status value replaces the root value. Every holder assignment records a `workflow.dispatched` task event with the reason. `workflow get` shows the effective value of each pool status.
 
@@ -187,7 +187,7 @@
 ### Fixed
 
 - A task mention ends before trailing punctuation, so `@agent:tariboy-pm.` mentions `agent:tariboy-pm`. A mention of a principal that does not exist opens no wait. `ttasks ask` to a principal that does not exist fails with `principal_not_found` and saves no comment.
-- An OpenCode agent with a plugin no longer rebuilds its image skills bridge in each iteration.
+- An OpenCode agent with an extension no longer rebuilds its image skills bridge in each iteration.
 - `/metrics` and `/metrics/compare` show the sidebar toggle and global search, and the navigation drawer opens on a phone. The period bar shows the date at both ends. On narrow screens, the toolbar and the card labels fit the screen. On the compare page, the Change arrow follows the sign of B - A.
 - On a phone, a deep task key and its queue marker stay visible in the task tree.
 
@@ -197,8 +197,8 @@
 
 ### Added
 
-- A letter can be instant. An instant letter reaches the running iteration of the recipient at the end of its next tool call, not at the next iteration. The customer and `plugin:telegram` can send instant letters. An agent can send one only when the recipient allows it in the new `mail_instant_senders` setting. By default, this is the group lead. `mail.send`, `mail.reply` and `tmail` accept `instant`. The letter shows its delivery state: waiting, queued, stopped, delivered, read or not_delivered.
-- Claude Code agents with the mail capability get instant letters through plugin hooks. This needs claude 2.1.227 or newer and a non-bare image. In other cases the letter waits for the next iteration.
+- A letter can be instant. An instant letter reaches the running iteration of the recipient at the end of its next tool call, not at the next iteration. The customer and `module:telegram` can send instant letters. An agent can send one only when the recipient allows it in the new `mail_instant_senders` setting. By default, this is the group lead. `mail.send`, `mail.reply` and `tmail` accept `instant`. The letter shows its delivery state: waiting, queued, stopped, delivered, read or not_delivered.
+- Claude Code agents with the mail capability get instant letters through Claude Code hooks. This needs claude 2.1.227 or newer and a non-bare image. In other cases the letter waits for the next iteration.
 - In the web UI, Compose and the reply to an agent have a "Deliver to the current iteration" switch. A counter shows the length of the text against the limit of 8,000 characters. Instant letters have an "instant" tag, and the letter card shows the delivery state.
 - `tasks.get` returns the parent and the children of a task. The task panel shows them. The task tree shows subtasks from other queues.
 
@@ -256,7 +256,7 @@
 - Tasks and Inbox stay above the scrolling agent list. Library places the host selector before its tabs.
 - Task titles use one editor in the header. Save task appears when task fields have unsaved changes. Needs you cards open task details.
 - OpenCode requests use the local AI proxy for usage, budgets, and transcripts. Original provider credentials and configuration files remain unchanged.
-- OpenCode requires explicit provider/model selections and supported API-key transports. OAuth, external plugins, and model transport overrides stop launch. Unknown model prices record zero USD, so USD budgets cannot cap their actual spend.
+- OpenCode requires explicit provider/model selections and supported API-key transports. OAuth, external extensions, and model transport overrides stop launch. Unknown model prices record zero USD, so USD budgets cannot cap their actual spend.
 
 ### Fixed
 
@@ -475,7 +475,7 @@
 ### Added
 
 - A per-principal mailbox replaces the channel bus. Agents, the customer,
-  plugins and queues each have a mailbox of letters (one row per recipient):
+  modules and queues each have a mailbox of letters (one row per recipient):
   notices and requests with deadlines, replies, an inbox cap and dead letters
   that can be requeued. The open letters an agent receives, with requests
   first, are rendered into the `## Messages` prompt block, up to
@@ -502,8 +502,8 @@
   question letters it answers.
 - A queue trigger fires for a letter to `queue:<prefix>` whose sender matches
   its glob. The migration restarts the ingress cursor.
-- A plugin declares `mail {send, receive}` in its manifest. It sends with
-  `POST /api/plugin/mail` (`409 inbox_full` at the cap) and receives its
+- A module declares `mail {send, receive}` in its manifest. It sends with
+  `POST /api/module/mail` (`409 inbox_full` at the cap) and receives its
   inbox on `/deliver`. Telegram sends topic messages to the agent and delivers
   replies by sender.
 - Agents reach mail through the `mail` capability; `messages` stays an alias.
@@ -513,14 +513,14 @@
 ### Removed
 
 - **Incompatible:** the channel bus and chats, together with the `channel`,
-  `chat`, `message` and `inbox` commands, `/api/messages/ws`, the plugin
+  `chat`, `message` and `inbox` commands, `/api/messages/ws`, the module
   publish, subscription and watch routes, `compose subscribe`, the customer
   notification list and its routes, the Desktop Chat tab, the channels page
   and the agent inbox and subscription views. Migration `0072_mail.sql` drops
   channels, messages, subscriptions, deliveries, chats and task notification
   state **without a data migration**: mail starts empty, and undelivered
   channel messages and chat history are lost on upgrade. Agent images,
-  plugins and compose files that use channels or subscriptions must move to
+  modules and compose files that use channels or subscriptions must move to
   mail.
 
 ### Fixed
@@ -657,7 +657,7 @@
   `diagnostics.json`). The bundle does not export the process environment.
 - Image builds and reads lock one image name at a time, so builds of
   different images run in parallel.
-- The plugin sink drainer wakes when the bus delivers, with a 5 s fallback
+- The module sink drainer wakes when the bus delivers, with a 5 s fallback
   retry, instead of polling every 500 ms.
 
 ### Fixed
@@ -692,7 +692,7 @@
 ### Changed
 
 - Every operator command binds its arguments once, before its handler runs,
-  on HTTP, the CLI, plugin commands and internal calls alike. A missing
+  on HTTP, the CLI, module commands and internal calls alike. A missing
   required argument is `400 missing_param`, and a value of the wrong type
   (`"abc"` for a number) is `400 invalid_param`. An empty query value such as
   `?limit=` counts as omitted.
@@ -1731,7 +1731,7 @@
 
 ### Removed
 
-- Remove the Evals subsystem and its image manifest, plugin, CLI, API, UI, and runtime surfaces while retaining legacy persisted data for safe upgrades.
+- Remove the Evals subsystem and its image manifest, module, CLI, API, UI, and runtime surfaces while retaining legacy persisted data for safe upgrades.
 - Remove AI proxy Rules, including model routing, model allow/deny policy, rate limits, and their CLI, API, UI, and runtime surfaces.
 
 ### Fixed

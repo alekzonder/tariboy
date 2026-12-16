@@ -59,7 +59,7 @@
 **Interfaces:**
 - Consumes: `stores.Registry`, `stores.Inventory`, `stores.Selector`, `tfile`, `build`, `paths.Home`.
 - Produces:
-  - `tfile.Marshal(f *File) ([]byte, error)` — YAML with keys in the order `schema_version, image_version, extends, plugins, skills, prompts`; each entry writes only its non-empty fields in the order `dir|file|git|url|runtime, path, ref, only`; `tfile.Parse` of the output equals the input.
+  - `tfile.Marshal(f *File) ([]byte, error)` — YAML with keys in the order `schema_version, image_version, extends, capabilities, skills, prompts`; each entry writes only its non-empty fields in the order `dir|file|git|url|runtime, path, ref, only`; `tfile.Parse` of the output equals the input.
   - `construct.Spec{Name, Version string; Skills, Prompts []stores.Selector; NewPrompt bool; Force bool}` — `Version` defaults to `0.1.0`.
   - `construct.Create(reg stores.Registry, home paths.Home, spec Spec) (dir string, err error)` — writes `<home>/sources/<name>/Tariboyfile.yaml` (schema v3), then prompts in the order given, then `instructions.md` last in the prompt list when `NewPrompt` is set or when no prompt was selected. `instructions.md` starts with `# <name>` and one line telling the author to describe the agent's process here.
   - Addressing rules, by the kind of the Store that holds the item:

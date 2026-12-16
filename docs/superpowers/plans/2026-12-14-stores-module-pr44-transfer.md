@@ -20,7 +20,7 @@
 
 ## Review Focus
 
-- No paths or import IDs travel over this interface. The socket transfers the inner runnable bytes. Preserve exact compressed SHA-256 and ordered plugins separately from the image digest.
+- No paths or import IDs travel over this interface. The socket transfers the inner runnable bytes. Preserve exact compressed SHA-256 and ordered capabilities separately from the image digest.
 - Fail on truncated, oversized or inconsistent input before publication. Do not retry or follow redirects after a possible write. An unknown outcome must be explicit to the caller.
 - Time spent validating a file or waiting for the target lock is separate from network I/O. Bound uploads and downloads. Observe disconnect, caller cancellation, token lifetime and shutdown before publication. Never hold a publication lock across socket I/O.
 
@@ -32,19 +32,19 @@
 
 **Interfaces** — Add `PermImagesPortable`, `ImageExportRequest{Ref string}`, `ImageValidationResult{Valid bool}` and the shared constant `MaxImageArtifactBytes`. Use `ImageTransferHeader(artifact ImageArtifact, target *string) ([]byte, error)` for prefix and metadata, and `ReadImageTransferHeader(r io.Reader, contentLength int64, apply bool) (ImageArtifact, string, error)` leaving raw bytes to the caller. A nil target means export or validate. Retain the existing ImageArtifact, ImageInstallResult and image.MaxPortableImageCompressed values. Make the framing functions usable from both SDK and server.
 
-- [ ] Pin the exact metadata and byte order, both limits, exact Content-Length arithmetic, short frames, absent, null, duplicate, wrong-type or unexpected fields, wrong-direction target and empty plugin list. Check that the installation and validation success types decode without silently accepting absent fields.
+- [ ] Pin the exact metadata and byte order, both limits, exact Content-Length arithmetic, short frames, absent, null, duplicate, wrong-type or unexpected fields, wrong-direction target and empty capability list. Check that the installation and validation success types decode without silently accepting absent fields.
 - [ ] Use existing exact field decoding, bounded metadata and streaming readers. Do not allocate an archive in framing code. The existing provider on upload and packaging service on download verify the actual number of bytes and SHA-256. Keep modproto standard library only.
 - [ ] Run `go test ./internal/modproto ./internal/image ./internal/imageartifact`. Commit `Define bounded binary transfer for runnable images`.
 
 ### Task 2 — Handle the three private image operations
 
-**Files** — `internal/plugins/{manifest_v2,permissions}.go`, `internal/moduleapi/{api,openapi,image_transfer}.go`, adjacent tests, generated `internal/moduleapi/testdata/openapi.json`.
+**Files** — `internal/core/modulehost/{manifest_v2,permissions}.go`, `internal/moduleapi/{api,openapi,image_transfer}.go`, adjacent tests, generated `internal/moduleapi/testdata/openapi.json`.
 
 **Interfaces** — Typed `Config.ImageArtifacts` with the three provider methods. Add `(*API).PrivateHandler() http.Handler` marking only callback listener requests. Keep existing ServeHTTP mounts unchanged. Use trusted module provenance plus the exact caller name and grant at manifest admission and dispatch.
 
 - [ ] Test the private handler, ordinary mount, wrong caller, absent grant, malformed frames, unavailable service, revocation during upload, stopping and cancellation. Check non-JSON success content and typed errors. No edits to existing installed manifests. Leave current grants unchanged.
 - [ ] Integrate with route registration. Use request context, strict body and bounded I/O, including early refusals. Use a separate transfer deadline for large bodies, and avoid buffering the archive twice. Recheck live identity after upload. Propagate lifetime cancellation to the provider while it waits on locks. Keep precise errors for the public packaging service, bounded by the existing error limit. Never report success on a short export.
-- [ ] Document binary directions in generated module OpenAPI as `application/octet-stream` with a binary schema. Extend the permission and snapshot tests. Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{plugins,moduleapi} -run 'Artifact|Transfer|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission'`. Expect three new private paths.
+- [ ] Document binary directions in generated module OpenAPI as `application/octet-stream` with a binary schema. Extend the permission and snapshot tests. Run `go test ./internal/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi` then `go test ./internal/{core/modulehost,moduleapi} -run 'Artifact|Transfer|EveryRouteHasPermission|ModuleOpenAPI|AuthMatrix|Permission'`. Expect three new private paths.
 - [ ] Commit `Serve portable image operations on the private callback socket`.
 
 ### Task 3 — Implement the SDK transfer methods
@@ -61,9 +61,9 @@
 
 **Files** — `internal/daemon/{daemon,phases,modules}.go`, focused daemon tests, related constructor fixtures and provider construction where shared with the existing raw handlers.
 
-**Interfaces** — Private callback listener alone mounts PrivateHandler. Reuse the image store, provenance and current external plugin resolver from production. The existing public handlers run locally.
+**Interfaces** — Private callback listener alone mounts PrivateHandler. Reuse the image store, provenance and current external module resolver from production. The existing public handlers run locally.
 
-- [ ] Test an actual Unix client on the daemon API as provider for the portable packaging service. Compare export, validation, apply, rename, reuse, a changed staged file, plugin removal and failed publication. Include a deterministic alternating-tag test through the SDK. Open the export before moving the tag, then finish the old stream and verify both generations in turn. Confirm errors remain useful, closing the stream cancels the request and a lost acknowledgment is never replayed.
+- [ ] Test an actual Unix client on the daemon API as provider for the portable packaging service. Compare export, validation, apply, rename, reuse, a changed staged file, module removal and failed publication. Include a deterministic alternating-tag test through the SDK. Open the export before moving the tag, then finish the old stream and verify both generations in turn. Confirm errors remain useful, closing the stream cancels the request and a lost acknowledgment is never replayed.
 - [ ] Supply the provider and private listener. Keep current startup modes, global module mount and operator behavior. Check for dependency cycles and guard changes with tests.
 - [ ] Run `go test ./internal/{daemon,moduleapi,modkit,imageportable,imageartifact} -run 'Artifact|Transfer|PrivateAPI|ImageArchive|ModuleAPI'`. Commit `Connect the private image provider to daemon startup`.
 

@@ -44,7 +44,7 @@
 | `internal/loop/manager.go` | Export of the constant to each run. |
 | `internal/commands/scripts.go`, `internal/agentapi/agentapi.go` | Views without `quiet_exit`; deprecated parameter help. |
 | `ui/src/pages/AgentScripts.tsx`, `ui/src/lib/api.ts` | Scripts tab without the quiet exit field. |
-| `docs/docs/plugins/built-in/scripts.mdx`, `docs/docs/binaries/agent-tools.mdx`, `docs/docs/reference/commands.md`, `docs/docs/reference/channels.md` | Current behavior. |
+| `docs/docs/modules/built-in/scripts.mdx`, `docs/docs/binaries/agent-tools.mdx`, `docs/docs/reference/commands.md`, `docs/docs/reference/channels.md` | Current behavior. |
 
 ---
 
@@ -875,7 +875,7 @@ git commit -m "Remove the quiet exit field from the Scripts tab"
 ### Task 6: Documentation
 
 **Files:**
-- Modify: `docs/docs/plugins/built-in/scripts.mdx:31-36`, `:61-64`, `:95-113`
+- Modify: `docs/docs/modules/built-in/scripts.mdx:31-36`, `:61-64`, `:95-113`
 - Modify: `docs/docs/binaries/agent-tools.mdx:92`, `:102-111`
 - Modify: `docs/docs/reference/commands.md:183`
 - Modify: `docs/docs/reference/channels.md:362`
@@ -884,7 +884,7 @@ git commit -m "Remove the quiet exit field from the Scripts tab"
 - Consumes: the behavior delivered by Tasks 1–5.
 - Produces: product documentation that describes the fixed code, the variable, and the deprecated flag.
 
-- [ ] **Step 1: Update `docs/docs/plugins/built-in/scripts.mdx`**
+- [ ] **Step 1: Update `docs/docs/modules/built-in/scripts.mdx`**
 
 Replace the paragraph that starts "A recurring script keeps running only while it stays quiet." with:
 
@@ -980,7 +980,7 @@ The one exception is the quiet exit code `111`, available to the script as
 keeps its schedule. The run and log remain visible. Recurring runs start once
 immediately, wait the configured delay after completion, and never overlap. The
 `--quiet-exit CODE` flag is deprecated; see
-[scripts](/docs/plugins/built-in/scripts#results-and-exit-codes).
+[scripts](/modules/built-in/scripts#results-and-exit-codes).
 ```
 
 - [ ] **Step 3: Update the reference pages**
@@ -1028,12 +1028,12 @@ Expected: no output.
 
 Run: `rg -n "quiet-exit|quiet_exit" docs/docs ui/src internal --glob "!**/dist/**"`
 
-Expected: matches only in `internal/script/model.go` and `internal/script/store.go` (deprecated input), `internal/script/*_test.go`, `internal/commands/scripts.go` (deprecated argument), `internal/store/migrations/0034_script_runs_and_outbox.sql`, `internal/store/migrations/0052_script_quiet_exit_constant.sql`, `internal/store/store_test.go`, `docs/docs/plugins/built-in/scripts.mdx` and `docs/docs/binaries/agent-tools.mdx` (deprecation notes), and `docs/docs/images/agent-skills.mdx` (left for phase 7).
+Expected: matches only in `internal/script/model.go` and `internal/script/store.go` (deprecated input), `internal/script/*_test.go`, `internal/commands/scripts.go` (deprecated argument), `internal/store/migrations/0034_script_runs_and_outbox.sql`, `internal/store/migrations/0052_script_quiet_exit_constant.sql`, `internal/store/store_test.go`, `docs/docs/modules/built-in/scripts.mdx` and `docs/docs/binaries/agent-tools.mdx` (deprecation notes), and `docs/docs/images/agent-skills.mdx` (left for phase 7).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add docs/docs/plugins/built-in/scripts.mdx docs/docs/binaries/agent-tools.mdx docs/docs/reference/commands.md docs/docs/reference/channels.md
+git add docs/docs/modules/built-in/scripts.mdx docs/docs/binaries/agent-tools.mdx docs/docs/reference/commands.md docs/docs/reference/channels.md
 git commit -m "Document the fixed quiet exit code for scripts"
 ```
 

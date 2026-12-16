@@ -340,7 +340,7 @@ task_queues:
 ```
 
 Compose never carries secret values. Queue triggers, which create a task from a
-plugin-produced channel message, are unchanged.
+module-produced channel message, are unchanged.
 
 ## Runtime
 
@@ -780,7 +780,7 @@ Updated with the phase that changes the behavior:
 - `docs/docs/tasks.mdx` — status and category, the `advance` path;
 - `docs/docs/architecture/index.mdx`, `state-model.mdx`, `iteration-loop.mdx` —
   ownership, tables, Goal block, removal of work packets;
-- `docs/docs/plugins/built-in/scripts.mdx`, `tasks.mdx`,
+- `docs/docs/modules/built-in/scripts.mdx`, `tasks.mdx`,
   `docs/docs/binaries/agent-tools.mdx`, `docs/docs/reference/commands.md` —
   exit codes and commands;
 - `docs/docs/images/index.mdx` — workflow sources in a Store;

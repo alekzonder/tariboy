@@ -29,7 +29,7 @@
 
 - [x] Run existing `go test ./internal/builtinimages` baseline.
 - [x] Add new image to runtime-order table; run `go test ./internal/builtinimages -run TestShippedImagesOrderActionableRuntimes` and observe missing manifest RED.
-- [x] Add a build test: parse the manifest, use source Store roots and temporary image.Store, BuildV2, inspect required plugins/skills, and inspect archived executable PR utility. Offline test omits only lock-restored upstream directories; a required opt-in full-source test retains every directory after restoration. Assert lock entries cover each upstream declaration.
+- [x] Add a build test: parse the manifest, use source Store roots and temporary image.Store, BuildV2, inspect required capabilities/skills, and inspect archived executable PR utility. Offline test omits only lock-restored upstream directories; a required opt-in full-source test retains every directory after restoration. Assert lock entries cover each upstream declaration.
 
 ```go
 parsed, err := imagefile.ParseV2(source)
@@ -61,7 +61,7 @@ For EACH skill, finish its RED/GREEN cycle before authoring the next:
 **Consumes:** Task 2 domain skills, existing developer locked upstream skills and PR utility.
 **Produces:** Buildable source, operator documentation and one task PR.
 
-- [x] Declare tasks, goal, messages, scripts, context, whoami, workdir, status, loop and image-creator plugins and skills. Reuse developer Superpowers lock entries (exclude local github-pr-workflow lock entry). Put required domain/writing-skills/PR entrypoints first; retain runtime prompt ordering and finish asset.
+- [x] Declare tasks, goal, messages, scripts, context, whoami, workdir, status, loop and image-creator capabilities and skills. Reuse developer Superpowers lock entries (exclude local github-pr-workflow lock entry). Put required domain/writing-skills/PR entrypoints first; retain runtime prompt ordering and finish asset.
 - [x] Write short role process requiring using-superpowers, delivery, authoring, writing-skills for skills, image-evals for composition, and github-pr-workflow plus scripts for publication/monitoring.
 - [x] Restore upstream with `npx skills experimental_install` in image directory. Commit lock only, never restored hidden skill directories.
 - [x] Run composition behavioral cases with role prompt and catalog, including both image-local and Store skill work invoking writing-skills.

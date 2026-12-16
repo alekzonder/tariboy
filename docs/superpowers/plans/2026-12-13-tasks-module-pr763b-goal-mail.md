@@ -96,5 +96,5 @@
 
 ## Integration and landing
 
-- [ ] Run `go test -p 2 -count=1 ./internal/{agent,store,backup,loop,mail,plugins,modproto,modkit,moduleapi,commands,daemon} ./internal/modules/tasks/... ./internal/modules/scripts/...`, repeat the concurrent focuses under the race detector, then `. "$HOME/.cargo/env"` and isolated `make check`. Apply AGENTS.md full verification if the diff reaches E2E, packaging or Desktop behavior. Inspect snapshots, prompts, versions, command references, boundary counts and both module modes.
+- [ ] Run `go test -p 2 -count=1 ./internal/{agent,store,backup,loop,mail,core/modulehost,modproto,modkit,moduleapi,commands,daemon} ./internal/modules/tasks/... ./internal/modules/scripts/...`, repeat the concurrent focuses under the race detector, then `. "$HOME/.cargo/env"` and isolated `make check`. Apply AGENTS.md full verification if the diff reaches E2E, packaging or Desktop behavior. Inspect snapshots, prompts, versions, command references, boundary counts and both module modes.
 - [ ] Inspect `git diff 76abcc08` and `git diff --check 76abcc08`. Resolve Important and Critical findings, repeat affected checks and follow the authorized PR workflow. Require both CI jobs on the reviewed SHA before rebase merge. Record the actual merged base for PR 7.6.3c.
