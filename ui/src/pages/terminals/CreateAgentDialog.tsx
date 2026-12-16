@@ -22,7 +22,7 @@ export interface CreateAgentDialogProps {
   imageRef?: string;
   cloneSource?: CloneAgentSource;
   /** `agents` lists the names already used on the host, for the suggested name. */
-  hosts: { id: string; label: string; revision?: string; agents?: string[] }[];
+  hosts: { id: string; label: string; revision?: string; groupError?: string; agents?: string[] }[];
   onOpenChange: (open: boolean) => void;
   onCreated: (hostId: string, name: string) => void;
 }

@@ -23,7 +23,11 @@ function missingToolLabel(status: OnboardingStatus | null, harness: string): str
 /** The selected host's label and the agent names already used on it. */
 function hostFacts(hosts: CreateAgentDialogProps["hosts"], host: string) {
   const entry = hosts.find((candidate) => candidate.id === host);
-  return { label: entry?.label || host || "local", taken: entry?.agents ?? [] };
+  return {
+    label: entry?.label || host || "local",
+    taken: entry?.agents ?? [],
+    groupError: entry?.groupError,
+  };
 }
 
 /** The plugin list with a typed plugin added once. */
@@ -36,6 +40,7 @@ function withPlugin(plugins: string[], typed: string): string[] {
 function formBlocker({
   sourceState,
   hostLabel,
+  groupError,
   resources,
   draft,
   choice,
@@ -43,11 +48,14 @@ function formBlocker({
 }: {
   sourceState: ReturnType<typeof useCloneAgentSource>["sourceState"];
   hostLabel: string;
+  groupError?: string;
   resources: Resources;
   draft: AgentCreateDraft;
   choice: ImageChoice | null;
   missingTool: string | null;
 }) {
+  if (draft.group.trim() && groupError)
+    return { message: `Groups unavailable on ${hostLabel}: ${groupError}`, error: true };
   const current = resources.manifestKey === resources.expectedManifestKey;
   return createBlocker({
     sourceState,
@@ -122,6 +130,7 @@ export function useCreateAgentForm(props: CreateAgentDialogProps) {
   const blocker = formBlocker({
     sourceState: source.sourceState,
     hostLabel: hostEntry.label,
+    groupError: hostEntry.groupError,
     resources,
     draft,
     choice: defaults.choice,

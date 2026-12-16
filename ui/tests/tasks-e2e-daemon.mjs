@@ -21,6 +21,7 @@ const commands = [
   "./cmd/tariboy-module-stores",
   "./cmd/tariboy-module-compose",
   "./cmd/tariboy-module-scheduler",
+  "./cmd/tariboy-module-groups",
 ];
 const build = spawnSync("go", ["build", "-trimpath", "-o", testRoot, ...commands], {
   cwd: repoDir,

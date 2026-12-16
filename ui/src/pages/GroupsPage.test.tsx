@@ -326,3 +326,55 @@ it("still lists groups when storage is blocked", async () => {
     Object.defineProperty(globalThis, "localStorage", original);
   }
 });
+
+it("distinguishes unavailable groups from an empty list and retries the selected team", async () => {
+  let offline = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (offline) throw new Error("module offline");
+      const team = { name: "red", lead: "", members: [] };
+      return Response.json({
+        ok: true,
+        result: path === "/api/groups" ? { groups: [{ ...team, members: 0 }] } : team,
+      });
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/?team=red"]}>
+      <GroupsPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Groups unavailable.*module offline/);
+  expect(screen.queryByText("No groups.")).toBeNull();
+  expect(screen.getByText("Create")).toBeDisabled();
+  offline = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByLabelText("team lead")).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("retries the manually selected team after a failed inspection", async () => {
+  let offline = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      const team = { name: "red", lead: "", members: [] };
+      if (path === "/api/groups/red" && offline) throw new Error("module offline");
+      return Response.json({
+        ok: true,
+        result: path === "/api/groups" ? { groups: [{ ...team, members: 0 }] } : team,
+      });
+    }),
+  );
+  render(
+    <MemoryRouter>
+      <GroupsPage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByText("red"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("module offline");
+  offline = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByLabelText("team lead")).toBeEnabled();
+});

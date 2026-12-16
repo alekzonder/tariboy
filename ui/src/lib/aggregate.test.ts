@@ -139,3 +139,23 @@ describe("fetchAllAgents in the Android app", () => {
     ).toBe(true);
   });
 });
+
+it("reports unavailable groups separately from a healthy agent list", async () => {
+  vi.stubGlobal(
+    "fetch",
+    routedFetch(
+      {
+        "/api/agents": { status: 200, body: { ok: true, result: { agents: [{ name: "solo" }] } } },
+        "/api/groups": {
+          status: 503,
+          body: { ok: false, error: { code: "module_unavailable", message: "offline" } },
+        },
+      },
+      {},
+    ),
+  );
+  const [host] = await fetchAllAgents();
+  expect(host.error).toBeUndefined();
+  expect(host.agents).toEqual([{ name: "solo" }]);
+  expect(host.groupError).toContain("module_unavailable: offline");
+});

@@ -29,6 +29,7 @@ import { imageSummary } from "@/test/fixtures/apiFixtures";
 // The dialog's requests, each recorded with the host of the client that sent
 // it, so a test can assert which host a request was pinned to.
 const calls = vi.hoisted(() => ({
+  listGroups: vi.fn(),
   agentGetOn: vi.fn<(target: Daemon | null, name: string, action: string) => Promise<AgentView>>(),
   createAgent: vi.fn<(spec: CreateAgentSpec, target: Daemon | null) => Promise<AgentRunResult>>(),
   getHarnessModelsOn:
@@ -47,6 +48,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     const host = client.target;
     return {
       ...client,
+      groups: { ...client.groups, listGroups: calls.listGroups },
       agents: {
         ...client.agents,
         getAgent: (name: string) => calls.agentGetOn(host, name, ""),
@@ -400,4 +402,48 @@ describe.each([
     }
     expect(onCreated).toHaveBeenCalledWith("d1", "created");
   });
+});
+
+it("blocks only creation requiring a team while Groups is unavailable", async () => {
+  renderDialog({ hosts: [{ id: "d1", label: "prod", groupError: "module offline" }] });
+  await chooseManagedFolder();
+  await waitFor(() => expect(createButton()).toBeEnabled());
+  const team = screen.getByLabelText("team");
+  fireEvent.change(team, { target: { value: "reviewers" } });
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("module offline");
+  expect(team).toHaveValue("reviewers");
+  fireEvent.change(team, { target: { value: "" } });
+  expect(createButton()).toBeEnabled();
+});
+
+it("retains the required team after creation fails and never starts a partial agent", async () => {
+  createAgent.mockRejectedValueOnce(new Error("Groups unavailable"));
+  renderDialog();
+  await chooseManagedFolder();
+  await waitFor(() => expect(createButton()).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("team"), { target: { value: "red" } });
+  fireEvent.click(createButton());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Groups unavailable");
+  expect(createAgent.mock.calls[0][0].group).toBe("red");
+  expect(screen.getByLabelText("team")).toHaveValue("red");
+  expect(startAgent).not.toHaveBeenCalled();
+});
+
+it("does not interpret missing membership as an ungrouped clone during an outage", async () => {
+  agentGetOn.mockResolvedValueOnce({ ...cloneSource, group: "" });
+  calls.listGroups.mockRejectedValueOnce(new Error("module offline"));
+  renderDialog({ cloneSource: { hostId: "d1", agentName: "source", hostLabel: "prod" } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("module offline");
+  expect(createButton()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry source" }));
+  await waitFor(() => expect(screen.getByLabelText("team")).toHaveValue("reviewers"));
+});
+
+it("rechecks an empty clone membership when Groups recovers before the list returns", async () => {
+  agentGetOn.mockResolvedValueOnce({ ...cloneSource, group: "" });
+  calls.listGroups.mockResolvedValueOnce({ groups: [{ name: "reviewers", members: 1 }] });
+  renderDialog({ cloneSource: { hostId: "d1", agentName: "source", hostLabel: "prod" } });
+  await waitFor(() => expect(screen.getByLabelText("alias")).toHaveValue("Source alias"));
+  expect(screen.getByLabelText("team")).toHaveValue("reviewers");
 });

@@ -238,8 +238,7 @@ function HostRoutes({
       <RouteHostBoundary hostId={hostId} unavailable={routeUnavailable}>
         <TeamWorkspace
           name={teamName}
-          hostLabel={selectedHost.host.label}
-          members={selectedHost.agents.filter((agent) => agent.group === teamName)}
+          host={selectedHost}
           onOpen={(agent) => navigate(agentPath(hostId, agent, DEFAULT_AGENT_TAB))}
           onManage={() => navigate(teamSettingsPath(teamName, multiHost ? hostId : undefined))}
         />
@@ -336,23 +335,28 @@ export function TerminalsEmptyState({
 
 function TeamWorkspace({
   name,
-  hostLabel,
-  members,
+  host,
   onOpen,
   onManage,
 }: {
   name: string;
-  hostLabel: string;
-  members: Array<{ name: string; image: string; state: string; interactive?: boolean }>;
+  host: HostAgents;
   onOpen: (agent: string) => void;
   onManage: () => void;
 }) {
+  if (host.groupError)
+    return (
+      <p role="alert" className="p-3 text-destructive">
+        Groups unavailable: {host.groupError}
+      </p>
+    );
+  const members = host.agents.filter((agent) => agent.group === name);
   return (
     <div className="space-y-4 p-3">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold">{name}</h1>
-          <p className="text-sm text-muted-foreground">Team on {hostLabel}</p>
+          <p className="text-sm text-muted-foreground">Team on {host.host.label}</p>
         </div>
         <Button variant="outline" onClick={onManage}>
           Manage team

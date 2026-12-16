@@ -206,11 +206,16 @@ function HostPart({
         </div>
       )}
       {host.error && <div className="px-2 text-xs text-destructive">{host.error}</div>}
+      {host.groupError && (
+        <p role="status" className="px-2 text-xs text-destructive">
+          Groups unavailable: {host.groupError}
+        </p>
+      )}
       <TeamsSection
         hostId={host.host.id}
         teams={teams}
         filtering={filtering}
-        disabled={Boolean(host.error)}
+        disabled={Boolean(host.error || host.groupError)}
         rowActions={rowActions}
         onSelectTeam={actions.onSelectTeam}
       />
@@ -255,7 +260,10 @@ export function AgentList({
     layout.pinned.length === 0 &&
     layout.sections.every(
       (section) =>
-        section.host.agents.length === 0 && section.teams.size === 0 && !section.host.error,
+        section.host.agents.length === 0 &&
+        section.teams.size === 0 &&
+        !section.host.error &&
+        !section.host.groupError,
     );
   if (empty && !layout.byHost) {
     return <div className="px-2 pt-1.5 text-body-sm text-muted-foreground">No agents.</div>;
