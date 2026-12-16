@@ -140,11 +140,11 @@ keys, `known_hosts`, and organization authentication. Tariboy never adds
 
 ## Install and update behavior
 
-Prepare an empty data directory before the first start with the separate
-Tasks, Assessments, Stores and Compose processes.
-Preserve that installation for restarts and back it up before upgrading to
-Scheduler. The installer manages programs and links. The daemon prepares the
-existing schedules for Scheduler on first start.
+Use a fresh installation with an empty data directory on each host for
+the first start with Groups. Keep the previous installation and its data
+separate. Groups does not import earlier memberships or shared files.
+Reuse the new directory on restart. The installer manages programs and
+links only. Do not use an in-place update to introduce Groups.
 
 **Update Tariboy** on a Linux host whose CLI supports `tariboy update
 --cleanup` runs on the server: Desktop runs
@@ -154,7 +154,7 @@ fixed installer, restarts the daemon, and deletes old releases, keeping the
 five newest and the active one. Desktop then checks the reported version, as
 below. A failure before the switch leaves the host unchanged. After the switch,
 Desktop can automatically reactivate and restart the previous release only
-if it passes the full installation checks, including Scheduler.
+if it passes the full installation checks, including Scheduler and Groups.
 
 The first install, every macOS host, and a host whose CLI predates
 `--cleanup` use the Desktop installer path below. After one such update, the
@@ -185,12 +185,12 @@ fails, the step **Download release** fails with the URL in the message.
 Desktop removes the staging directory, and the active release on the host
 does not change. Desktop does not fall back to an upload.
 
-The archive holds fourteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
+The archive holds fifteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
 `tariboy-module-tasks`, `tariboy-mail`, `tariboy-scripts`,
 `tariboy-module-scripts`, `tariboy-module-assessments`, `tariboy-module-stores`,
-`tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-shim`, `tariboy-plugin-telegram` and
+`tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-module-groups`, `tariboy-shim`, `tariboy-plugin-telegram` and
 the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
-and a copy of the installer. The six `tariboy-module-*` executables live beside the
+and a copy of the installer. The seven `tariboy-module-*` executables live beside the
 daemon and have no link in `~/.local/bin`. The other eight programs,
 including the Telegram module, and
 the `ttasks`, `tmail` and `tscripts` aliases account for eleven links.

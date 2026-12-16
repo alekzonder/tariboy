@@ -559,6 +559,8 @@ schedule running.
 | --- | --- |
 | `unknown_recipient` | A recipient is not an existing agent, the customer, an enabled plugin that declares `mail.receive`, a `system:*` principal, an address a module registered (such as an existing queue) or an existing group |
 | `unknown_sender` | `--as` names a principal that cannot send |
+| `group_member_changed` | A member changed identity before delivery committed (HTTP 409). Verify membership before retrying. |
+| `module_unavailable` | Groups could not expand a group or check implicit instant permission (HTTP 503). The request stays open on a failed reply. Ordinary direct mail and explicitly authorized direct instant mail still work. |
 | `empty_group` | The group has no member other than the sender |
 | `forbidden` | Reply, close, read or requeue by a principal that is not the recipient; show by one that is neither sender nor recipient |
 | `answer_on_task` | A reply to a `task.question`; the message names the `ttasks comment` command. The code and the message are the reply rule of the kind in the tasks module's manifest |

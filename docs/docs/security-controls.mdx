@@ -198,10 +198,10 @@ Local data defaults to `~/.tariboy`; runtime files default to
 `~/.local/lib/tariboy`; managed symlinks live in `~/.local/bin`. The local
 Desktop installer preflights all eleven command paths before changing any of
 them and refuses regular files, directories, or symlinks not owned by the
-verified Tariboy app bundle. The bundle has fourteen programs. The daemon
+verified Tariboy app bundle. The bundle has fifteen programs. The daemon
 finds `tariboy-module-tasks`, `tariboy-module-scripts`,
 `tariboy-module-assessments`, `tariboy-module-stores`,
-`tariboy-module-compose` and `tariboy-module-scheduler` beside `tariboyd`.
+`tariboy-module-compose`, `tariboy-module-scheduler` and `tariboy-module-groups` beside `tariboyd`.
 None gets a managed link. `ttasks`, `tmail` and `tscripts` are managed aliases for
 `tariboy-tasks`, `tariboy-mail` and `tariboy-scripts`.
 
@@ -217,7 +217,7 @@ the installer copy from the archive. Desktop sends the base URL to the remote
 shell only when it starts with `https://` and contains only letters, digits,
 and `._~:/-`. Plain HTTP is accepted only for `127.0.0.1`, for a local test
 mirror. Under its lock, the installer also verifies every required program
-and its checksum, including the Tasks client and all seven module executables,
+and its checksum, including the Tasks client and all eight module executables,
 before selecting a release.
 Only [explicit rollback](/docs/remote-hosts#install-and-update-behavior)
 can restore a layout that predates a program.
@@ -276,19 +276,23 @@ limit what it gets from the core and what reaches it.
   `TARIBOY_MODULE_TOKEN` and its legacy alias. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
   `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
-- **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose, Scheduler and Telegram at
+- **Groups.** Only the verified Groups module supplies membership. The host
+  checks agent names and incarnations before granting group access. An
+  unavailable module grants no group rights. A shared directory belongs
+  to the same host account as the daemon and provides no account isolation.
+- **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram at
   `<runtime-dir>/modules/<name>.sock`
   (mode `0600`, directory `0700`).
   This keeps the path short even with a long base directory. For
   `GET /api/tasks/ws` the core accepts the query token and checks the
   `Origin` before forwarding the request with the credential stripping
   and identity checks below.
-- **Private module API.** For calls from Tasks, Assessments, Stores, Compose, Scheduler and Telegram,
+- **Private module API.** For calls from Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
   the daemon creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
   `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  Only the six verified processes receive this address. Other modules
+  Only the seven verified processes receive this address. Other modules
   and plugins keep their existing configuration. The daemon
   removes its own socket and directory on shutdown or failed startup.
   A new start leaves directories from crashed processes alone.

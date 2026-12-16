@@ -22,8 +22,8 @@ operator runs modules.
 
 | Term | Meaning |
 | --- | --- |
-| Core | The daemon without modules: agents, iterations, the AI proxy, mail and its deadlines, published images, groups, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `scheduler` manages scheduled mail and calendar-based iterations. `telegram` connects forum topics and agent mail. The core can run independently of all seven. |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail and its deadlines, published images, backup and maintenance, and the module host itself. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `scheduler` manages scheduled mail and calendar-based iterations. `groups` manages membership, leads and shared files. `telegram` connects forum topics and agent mail. The core can run independently of all eight. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module declares `protocol_version: 2`.
@@ -49,7 +49,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks, Assessments, Stores, Compose, Scheduler and Telegram share a
+  start. Most modules use the daemon socket. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -68,13 +68,13 @@ same transaction as the change it describes, and the module applies it later.
 
 ### Go package boundary
 
-The daemon implementation lives in `internal/core`. The seven shipped module
+The daemon implementation lives in `internal/core`. The eight shipped module
 executables use the module protocol and cannot link any core package.
 Within the repository, `cmd/tariboyd` and the packages in `internal/core`
 can depend on core, the shared image engine, `sdk/apischema`, `sdk/migrate`,
 `sdk/protocol` and the following shared packages under `internal/`.
 
-- `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
+- `groupproto`, `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
 - `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
 - `recurrence`, `refstore`, `safefs`, `tidy` and `version`
 
@@ -103,9 +103,9 @@ from the repository to `sdk/protocol`, `sdk/modkit`,
 `internal/workflowproto/workflowarchive`, `sdk/apischema`, `sdk/migrate`,
 `internal/version` and other packages under `internal/modules/`. The guard
 keeps the implementations under `internal/modules/tasks`,
-`internal/modules/stores`, `internal/modules/compose` and `internal/modules/scheduler`
-private to their respective modules. Among modules and the SDK, only Scheduler
-can import `internal/schedulerproto` and `internal/recurrence`. Only Stores can import the catalog in `internal/stores`
+`internal/modules/stores`, `internal/modules/compose`, `internal/modules/scheduler` and `internal/modules/groups`
+private to their respective modules. Among modules and the SDK, only Groups
+can import `internal/groupproto`. Only Scheduler can import `internal/schedulerproto` and `internal/recurrence`. Only Stores can import the catalog in `internal/stores`
 and the archive service in `internal/imageportable`. Only Compose may use
 `internal/composefile`, `internal/imageref`, `internal/teamportable` and the
 YAML library.
@@ -351,9 +351,9 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_MODULE_NAME` | The installed name |
-| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose, Scheduler and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_MODULE_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose, Scheduler and Telegram use the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use the private listener |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_MODULE_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
@@ -679,7 +679,7 @@ private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
 The core serves its module API on a private Unix socket for Tasks,
-Assessments, Stores, Compose, Scheduler and Telegram even with a custom Unix or TCP-only operator listener. Tasks uses one
+Assessments, Stores, Compose, Scheduler, Groups and Telegram even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -693,11 +693,19 @@ redirect these files. The module lock lives in `plugins/tasks/workdir/`.
 The daemon still owns agent images.
 
 Tasks loads the registry with `GET agents` and `GET groups` under `agents.read`
-before a write transaction. The core serves these as two separate read-pool
-queries, so they can observe different instants. An explicit empty list is
+before a write transaction. The core serves these as separate requests, so they can observe different instants. An explicit empty list is
 valid. Missing or null lists, unnamed entries and duplicate names fail the
 read. Only the core can guarantee that a well-formed list omits no rows.
-Tasks has no fallback to direct store reads. A local Goal row takes precedence
+Tasks has no fallback to direct store reads.
+
+Ordinary Tasks operations handle one exception. If the private
+`GET groups` returns HTTP 503 with the typed code `module_unavailable`,
+Tasks discards all group names and memberships, including any from
+`GET agents`. Direct access still works and no group grants apply.
+Other read errors abort the operation. At startup any failed read skips
+orphan wait cleanup.
+
+A local Goal row takes precedence
 over the projection even when its task key is empty. Dry-run previews stay
 offline.
 
@@ -1029,6 +1037,23 @@ Callers release any SQL transaction or writer connection before the socket
 call. The service exchanges typed data and keeps SQL and table identifiers
 on the owning side of the boundary.
 
+## The Groups module
+
+`tariboy-module-groups` owns membership, leads and shared directories.
+Use a fresh installation. The core retains the `group` commands and HTTP
+routes. It verifies the sibling executable and pinned protocol 2 manifest.
+Only the host can call the seven private services in schema version 1.
+Groups reads current agent identities through `agents.read`, reconciles
+on startup and on reads, and publishes changes by replacing `groups.json`
+atomically in its workdir. It never opens the core database.
+
+The host projects one snapshot onto an agent list by matching both name and
+`incarnation`. The verified Groups and Scheduler processes receive agent
+identities without membership enrichment, avoiding a recursive lookup.
+If Groups is unavailable, the agent list omits memberships and group
+operations return `503 module_unavailable`. The host checks both current
+identities for same-group `status`, `observe` and `loop` access.
+
 ## The Scheduler module
 
 The full build, Desktop and server releases put `tariboy-module-scheduler`
@@ -1080,8 +1105,11 @@ No Store is needed when all required images are already present.
 The module also runs [first-run setup](/architecture#first-run-setup).
 The core keeps the default Store removal decision even when Compose
 is disabled. Without the module, the team and onboarding routes return
-404. An enabled process that is down returns 503. Core group operations
-remain available in both cases.
+404. An enabled process that is down returns 503. Group commands depend on Groups independently
+of Compose. Team import checks current membership before reusing a same-name
+agent even if the request specifies no group. Otherwise an existing grouped
+agent could appear ungrouped during an outage and bypass a conflict check.
+New agents without a group need no membership lookup.
 
 ## The Stores module
 
@@ -1529,8 +1557,8 @@ when it has written none. A module reads it before it starts something that
 must not see the letters already written; the tasks module stores it in a new
 queue trigger.
 
-**`GET agents`, `GET agents/{name}`.** A narrow, read-only projection, read
-through the store's read pool: `name`, `enabled`, `group` and `image` (the
+**`GET agents`, `GET agents/{name}`.** The core provides a read-only view
+with `name`, `enabled`, `group` from Groups and `image` (the
 active image ref), the Goal settings `goal_enabled`,
 `goal_wait_customer_timeout_s` and `goal_delivery_cooldown_s`, the projected
 Goal pair `current_goal_task_key` and `last_goal_delivery_at`, the
@@ -1549,10 +1577,10 @@ read. The same fields travel in `iteration.prepare`'s `agent_config`,
 including prompt previews. Operator responses and event payloads omit
 them. The event reader continues to use its saved cursor.
 
-**`GET groups`.** The stored group names, `[{name}]`, through the read pool —
+**`GET groups`.** Groups supplies the current names, `[{name}]`,
 including a group with no members. A module decides principal existence and
 snapshotted visibility from this list and `GET agents`, loaded before its
-transaction; it never reads the core's `agents` or `groups` tables itself.
+transaction. It never reads the core database itself.
 
 **`GET agents/{name}/iterations` and `.../iterations/terminal`.** Two distinct
 histories, each capped at 64 independently and each answered `404 not_found`
@@ -2552,8 +2580,9 @@ answer fails the backup.
 
 `agent.import` gets that value as `data`. `agent` is the restored name,
 `old_name` the name in the archive, and `agent_dir` the absolute directory of
-the restored agent. The provider declaring `current_goal_task_key` and trusted
-Scheduler receive the new destination `incarnation`. For old calendars the
+the restored agent. The provider declaring `current_goal_task_key` receives
+the new destination `incarnation`, as do the trusted Scheduler and Groups
+processes. For old calendars the
 core passes only uncorrelated `schedules` and the agent's `rules`. A current
 Scheduler section takes precedence over both. Scripts keeps its existing
 request fields. For an archive that contains rows of the module's legacy
@@ -2832,7 +2861,7 @@ At each start, unless modules are off, the daemon:
 
 The host selects [Tasks](#supervised-tasks-startup),
 [Assessments](#the-assessments-module), [Stores](#the-stores-module),
-[Compose](#the-compose-module), Scheduler and [Telegram](#telegram-commands) before
+[Compose](#the-compose-module), Scheduler, Groups and [Telegram](#telegram-commands) before
 agent reattachment and excludes their names and files from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
 manifest, executable and agent programs, byte for byte, as the files
@@ -2841,7 +2870,7 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks, Assessments, Stores, Compose, Scheduler and Telegram each refuse to launch if their installed
+starts. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
 files are installed but nothing starts. A core module whose capability an operator-installed plugin
@@ -2851,7 +2880,7 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks, Assessments, Stores, Compose, Scheduler and Telegram
+start, and the old build normally keeps running. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram
 stay unavailable on a mismatch. Test a rebuild in a fresh, isolated
 installation.
 To run a new Scripts build on an isolated development daemon (never on the

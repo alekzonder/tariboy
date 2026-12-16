@@ -258,9 +258,18 @@ body, credentials, or model request data.
 ## Group snapshots and Usage
 
 After request attribution is known, the proxy resolves the agent's current
-group once and stores its identifier and display name with the Usage row. A
-lookup failure records an explicitly ungrouped request rather than dropping
-usage. Current groups use their name as both identifier and display name, but
+group once before forwarding. The same snapshot supplies the Usage identifier
+and display name and the current members for hard group budget checks.
+Native usage takes its snapshot when observed. A failed lookup records
+ungrouped labels.
+
+If any hard group limit exists and membership is unavailable, the proxy
+blocks forwarding with HTTP 429 `budget_block` and
+`group budget check unavailable`. A warning-only group limit cannot trigger
+this block. Global, agent and calendar limits retain independent checks.
+Budget status reports lookup failures for group scopes.
+
+Current groups use their name as both identifier and display name, but
 the stored fields remain request-time snapshots: later group or membership
 changes do not rewrite them.
 

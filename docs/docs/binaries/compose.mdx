@@ -489,9 +489,22 @@ on the selected host (`POST /api/team-imports`), prints the preview and applies 
 archives any more. To move such a team with its images, apply the old archive,
 then run `compose pack` with the compose file of the team.
 
+## Group availability
+
+When a plan needs groups, Compose reads them before making changes.
+An unavailable Groups module stops that plan. Independent actions such as
+`compose build` still work. A failed required assignment prevents launch
+and can leave a named stopped agent. Check the agent and its membership
+before retrying.
+
+`compose down` skips absent groups. If `--volumes` previously reported
+`volume_cleanup_failed` after removing a group, correct the filesystem
+problem and run `tariboy group rm NAME --volumes` to finish cleanup.
+Repeating `down` alone skips that name.
+
 ## How `up` converges
 
-`compose up` reads the live state once: the groups, agents, budgets, task
+`compose up` reads the live state once: the groups it needs, agents, budgets, task
 queues with their pools, env, secret names and triggers, and the pending image of each running agent whose
 image differs from the file. It then plans the actions that move the daemon
 toward the file and applies them phase by phase:

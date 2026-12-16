@@ -33,7 +33,7 @@ bundle rather than restarting the agent or killing its surviving tmux session.
 
 ## Plugins and modules
 
-Plugins and modules, including Tasks, Scripts, Assessments, Stores, Compose, Scheduler and Telegram,
+Plugins and modules, including Tasks, Scripts, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
 run as separate processes. If one stops working, follow these steps.
 
 1. Run `tariboy plugin ls`. The state `running` confirms process health. The state `error`
@@ -74,6 +74,20 @@ Support bundles do not include plugin logs or module data under
   confirm `tariboy store list` succeeds before `tariboy onboarding retry`.
 - After a lost reply, check the catalog or destination image before retrying
   a change. Builds from directories and existing images remain available.
+
+## Groups
+
+Run `tariboy group ls` to distinguish an empty list from
+`503 module_unavailable`. Check whether modules are off, Groups is disabled
+or `tariboy-module-groups` is absent beside the actual `tariboyd`. Compare
+both `--version` values and use the module log procedure above for `groups`.
+After recovery, retry the list and run `tariboy group inspect NAME` before
+repeating a change. Use a fresh installation for the first start with
+Groups. Keep the previous data directory intact.
+
+For `volume_cleanup_failed`, correct the filesystem issue and repeat
+`tariboy group rm NAME --volumes` to finish deleting the isolated files.
+The name cannot be reused until cleanup succeeds.
 
 ## Scheduler
 
