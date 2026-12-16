@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/recurrence"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
@@ -20,12 +21,7 @@ var migrations embed.FS
 var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid schedule")
 
-type Schedule struct {
-	ID, Agent, Incarnation, Kind, Spec     string
-	Recipient, MessageTemplate, NextFireAt string
-	Enabled                                bool
-	CreatedAt                              string
-}
+type Schedule = schedulerproto.Schedule
 
 // RecipientForChannel maps the channel of an older schedule call to the
 // recipient the 0072 migration gives it: the service chat and the inbox of an
@@ -126,12 +122,19 @@ func (s *Store) query(where string, args ...any) ([]Schedule, error) {
 }
 
 func (s *Store) Cancel(agent, incarnation, id string) error {
-	res, err := s.db.Exec("DELETE FROM schedules WHERE agent=? AND incarnation=? AND id=?", agent, incarnation, id)
+	res, err := s.db.Exec("DELETE FROM schedules WHERE agent=? AND incarnation=? AND id=? AND phase NOT IN ('sending','run')", agent, incarnation, id)
 	if err != nil {
 		return err
 	}
 	n, err := res.RowsAffected()
 	if err == nil && n == 0 {
+		var exists bool
+		if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM schedules WHERE agent=? AND incarnation=? AND id=?)", agent, incarnation, id).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return errBusy
+		}
 		return ErrNotFound
 	}
 	return err
@@ -161,7 +164,7 @@ func (s *Store) SetRule(agent, incarnation, text string) (Rule, error) {
 	}
 	r := Rule{Agent: agent, Incarnation: incarnation, Text: text}
 	err := s.db.QueryRow(`INSERT INTO rules(agent,incarnation,spec) VALUES(?,?,?)
- ON CONFLICT(agent,incarnation) DO UPDATE SET spec=excluded.spec,revision=excluded.revision
+ ON CONFLICT(agent,incarnation) DO UPDATE SET spec=excluded.spec,revision=excluded.revision, phase='',held_at='',attempt='',at=''
  RETURNING revision`, agent, incarnation, text).Scan(&r.Revision)
 	return r, err
 }
