@@ -111,8 +111,8 @@ func TestRestoreSkipsPresentLetterBeforeColumnCheck(t *testing.T) {
 			marked++
 		}
 	}
-	if marked != 1 {
-		t.Fatalf("seed has %d letters sent by bot, want 1", marked)
+	if marked != 3 {
+		t.Fatalf("seed has %d letters sent by bot, want 3", marked)
 	}
 	if err := agent.NewStore(src).Delete("bot"); err != nil {
 		t.Fatal(err)

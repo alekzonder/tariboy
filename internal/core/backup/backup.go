@@ -271,6 +271,14 @@ func dumpTables(db *sql.DB, agent string, opts Options, specs []tableSpec) (map[
 			for i, c := range cols {
 				rec[c] = normalize(cells[i])
 			}
+			switch ts.name {
+			case "agents":
+				delete(rec, "schedule_rrule")
+			case "schedules":
+				if calendarRow(rec) {
+					continue
+				}
+			}
 			if !opts.IncludeSecrets {
 				for _, mc := range ts.maskCols {
 					if _, ok := rec[mc]; ok {

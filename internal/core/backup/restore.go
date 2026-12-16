@@ -103,6 +103,10 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if rows := meta.Tables["agents"]; len(rows) != 1 || rows[0]["name"] != target.oldName {
 		return Restored{}, errors.New("restore: expected one agent matching the archive manifest")
 	}
+	legacy := legacyRows(specs, meta.Tables)
+	if err := splitCalendar(s.DB, meta, legacy); err != nil {
+		return Restored{}, err
+	}
 	if exists && opts.References != nil {
 		if err := opts.References.CheckRemoval(ctx, target.newName); err != nil {
 			return Restored{}, err
@@ -129,7 +133,7 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if err := unpackFiles(files, target); err != nil {
 		return Restored{}, err
 	}
-	skipped, err := importModules(opts.Modules, meta, legacyRows(specs, meta.Tables), target, incarnation)
+	skipped, err := importModules(opts.Modules, meta, legacy, target, incarnation)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -491,8 +495,7 @@ func remapRow(rec map[string]any, ts tableSpec, oldName, newName string, ids map
 			out[ts.agentCol] = newName
 		}
 	}
-	if ts.name == "mail" {
-		// A letter names the agent by its principal.
+	if ts.name == "mail" || ts.name == "schedules" {
 		for _, col := range []string{"sender", "recipient"} {
 			if out[col] == "agent:"+oldName {
 				out[col] = "agent:" + newName
@@ -505,6 +508,9 @@ func remapRow(rec map[string]any, ts tableSpec, oldName, newName string, ids map
 				out[ref.column] = mapped
 			}
 		}
+	}
+	if ts.name == "schedules" {
+		remapDeadlineTemplate(out, rec, oldName, newName)
 	}
 	return out
 }
@@ -521,7 +527,7 @@ type remapRef struct {
 var remapRefs = map[string][]remapRef{
 	"iterations":  {{"id", "iterations"}},
 	"ai_requests": {{"id", "ai_requests"}, {"iteration", "iterations"}},
-	"schedules":   {{"id", "schedules"}},
+	"schedules":   {{"id", "schedules"}, {"correlation_id", "mail"}},
 	"mail":        {{"id", "mail"}, {"in_reply_to", "mail"}, {"answer_id", "mail"}, {"produced_in_iteration", "iterations"}},
 }
 
@@ -597,7 +603,9 @@ func remapID(s, oldName, newName string) string {
 
 // liveColumns returns the column names of table in the live schema. Archive
 // column names are untrusted, so restore only inserts columns listed here.
-func liveColumns(tx *sql.Tx, table string) (map[string]bool, error) {
+func liveColumns(tx interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, table string) (map[string]bool, error) {
 	rows, err := tx.Query(`SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return nil, err
