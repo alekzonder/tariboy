@@ -195,7 +195,7 @@ func buildTestImage(t *testing.T, dir, imageName string, extra ...string) {
 		t.Fatal(err)
 	}
 	var skills []imagefile.SkillEntry
-	var plugins []imagefile.V2Plugin
+	var capabilities []imagefile.V2Capability
 	for _, name := range append([]string{"whoami", "loop", "messages", "context"}, extra...) {
 		skill := filepath.Join(src, "skills", name)
 		if err := os.MkdirAll(skill, 0o700); err != nil {
@@ -206,7 +206,7 @@ func buildTestImage(t *testing.T, dir, imageName string, extra ...string) {
 			t.Fatal(err)
 		}
 		skills = append(skills, imagefile.SkillEntry{Dir: skill})
-		plugins = append(plugins, imagefile.V2Plugin{Name: name})
+		capabilities = append(capabilities, imagefile.V2Capability{Name: name})
 	}
 	// A capability with a launcher (loop, tasks) needs it in its skill.
 	for _, name := range append([]string{"loop"}, extra...) {
@@ -224,7 +224,7 @@ func buildTestImage(t *testing.T, dir, imageName string, extra ...string) {
 	}
 	st := &image.Store{Dir: dir}
 	if _, err := image.BuildV2(&imagefile.V2{
-		SchemaVersion: 2, Dir: src, Plugins: plugins, Skills: skills,
+		SchemaVersion: 2, Dir: src, Capabilities: capabilities, Skills: skills,
 		Prompts: []imagefile.PromptEntry{{File: "./task.md"}},
 	}, imagefile.ResolveRoots{}, image.Ref{Name: imageName, Tag: "latest"}, st, time.Now, nil); err != nil {
 		t.Fatal(err)

@@ -36,15 +36,15 @@ func countTasksMentioning(t *testing.T, svc *Service, text string) int {
 	return len(tasksMentioning(t, svc, "DEV", text))
 }
 
-// queueDirectory knows the plugin metrics; a queue is an address the
+// queueDirectory knows the module metrics; a queue is an address the
 // service registered.
 type queueDirectory struct{}
 
 func (queueDirectory) AgentExists(string) (bool, error)               { return false, nil }
 func (queueDirectory) InboxCap(string) (int, error)                   { return 0, nil }
 func (queueDirectory) CustomerLogin() string                          { return "customer" }
-func (queueDirectory) PluginInstalled(name string) (bool, error)      { return name == "metrics", nil }
-func (d queueDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
+func (queueDirectory) ModuleInstalled(name string) (bool, error)      { return name == "metrics", nil }
+func (d queueDirectory) ModuleReceivesMail(name string) (bool, error) { return d.ModuleInstalled(name) }
 func (queueDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 // TestQueueTriggerFiresForQueueRecipient: a letter to queue:DEV from a sender
@@ -58,13 +58,13 @@ func TestQueueTriggerFiresForQueueRecipient(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV",
-		CreateQueueWorkflowTriggerInput{Pattern: "plugin:*", CorrelationKey: "issue-7", Action: "create_task"}); err != nil {
+		CreateQueueWorkflowTriggerInput{Pattern: "module:*", CorrelationKey: "issue-7", Action: "create_task"}); err != nil {
 		t.Fatal(err)
 	}
 	m := mail.New(coreOf(svc), svc.clock, queueDirectory{})
 	send := func(to, subject, key string) mail.Letter {
 		t.Helper()
-		out, err := m.Send(mail.Letter{From: "plugin:metrics", To: to, Subject: subject, Body: "details",
+		out, err := m.Send(mail.Letter{From: "module:metrics", To: to, Subject: subject, Body: "details",
 			Kind: "issue.created", Data: map[string]any{"correlation_key": key}})
 		if err != nil {
 			t.Fatal(err)
@@ -86,7 +86,7 @@ func TestQueueTriggerFiresForQueueRecipient(t *testing.T) {
 	}
 	tasks := queueTasks(t, svc, "DEV")
 	if len(tasks) != 1 || tasks[0].Title != "Fix production" || !strings.Contains(tasks[0].Description, fires.ID) ||
-		!strings.Contains(tasks[0].Description, "plugin:metrics") {
+		!strings.Contains(tasks[0].Description, "module:metrics") {
 		t.Fatalf("DEV tasks = %#v; want one task from %s", tasks, fires.ID)
 	}
 	if n := len(queueTasks(t, svc, "OPS")); n != 0 {
@@ -100,12 +100,12 @@ func TestQueueTriggerFiresForQueueRecipient(t *testing.T) {
 func TestQueueLettersApplyInCommitSequenceNotTimestampOrID(t *testing.T) {
 	t.Parallel()
 	svc, operator := triggerFixture(t)
-	mustCreateTrigger(t, svc, operator, "plugin:*")
+	mustCreateTrigger(t, svc, operator, "module:*")
 	at := "2099-01-01T00:00:00Z"
 	// Ids that sort against commit order and one shared time: mail chooses
 	// both itself, so the rows are written directly.
 	for _, id := range []string{"z-first", "a-second"} {
-		sendQueueLetter(t, svc, queueLetter{ID: id, Sender: "plugin:metrics", CreatedAt: at, Kind: "alert"})
+		sendQueueLetter(t, svc, queueLetter{ID: id, Sender: "module:metrics", CreatedAt: at, Kind: "alert"})
 	}
 	if n := deliverPending(t, svc); n != 2 {
 		t.Fatalf("delivered %d letters; want 2", n)
@@ -130,7 +130,7 @@ func TestTriggerActivationSequenceExcludesEarlierCommittedLetter(t *testing.T) {
 	t.Parallel()
 	svc, operator := triggerFixture(t)
 	oldSequence := sendQueueLetter(t, svc, queueLetter{ID: "trigger-before", CreatedAt: "2099-01-01T00:00:00Z", Body: "trigger-before"})
-	trigger := mustCreateTrigger(t, svc, operator, "plugin:*")
+	trigger := mustCreateTrigger(t, svc, operator, "module:*")
 	newSequence := sendQueueLetter(t, svc, queueLetter{ID: "trigger-after", CreatedAt: "2099-01-01T00:00:00Z", Body: "trigger-after"})
 	if trigger.CreatedAfterSequence != oldSequence || newSequence <= trigger.CreatedAfterSequence {
 		t.Fatalf("trigger watermark=%d old/new=%d/%d", trigger.CreatedAfterSequence, oldSequence, newSequence)
@@ -161,13 +161,13 @@ func TestTriggerPositionIsReadBeforeItsTransaction(t *testing.T) {
 		}
 		return 41, nil
 	}
-	trigger := mustCreateTrigger(t, svc, operator, "plugin:*")
+	trigger := mustCreateTrigger(t, svc, operator, "module:*")
 	if trigger.CreatedAfterSequence != 41 || !trigger.ActivationSequenceSet {
 		t.Fatalf("trigger = %#v; want created after 41", trigger)
 	}
 	room.position = func() (int64, error) { return 0, coreDown{} }
 	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV",
-		CreateQueueWorkflowTriggerInput{Pattern: "plugin:metrics", Action: "create_task"}); !MailUnreachable(err) {
+		CreateQueueWorkflowTriggerInput{Pattern: "module:metrics", Action: "create_task"}); !MailUnreachable(err) {
 		t.Fatalf("create with the core down = %v; want unreachable", err)
 	}
 	listed, err := svc.ListQueueWorkflowTriggers(context.Background(), operator, "DEV")
@@ -188,7 +188,7 @@ func TestNewTriggerAtSequenceZeroUsesCommitOrderNotExternalTimestamp(t *testing.
 	t.Parallel()
 	svc, operator := triggerFixture(t)
 	clearMessages(t, svc)
-	trigger := mustCreateTrigger(t, svc, operator, "plugin:*")
+	trigger := mustCreateTrigger(t, svc, operator, "module:*")
 	if trigger.CreatedAfterSequence != 0 || !trigger.ActivationSequenceSet {
 		t.Fatalf("new zero-sequence trigger = %#v", trigger)
 	}
@@ -217,10 +217,10 @@ func TestWorkflowObservationEventAtAcceptsAnyOffset(t *testing.T) {
 	svc, operator := triggerFixture(t)
 	created := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
 	svc.clock = func() time.Time { return created }
-	mustCreateTrigger(t, svc, operator, "plugin:*")
+	mustCreateTrigger(t, svc, operator, "module:*")
 	observe := func(id, eventAt string) error {
 		return svc.ApplyWorkflowObservation(context.Background(), ApplyWorkflowObservationInput{
-			EventID: id, EventAt: eventAt, Sender: "plugin:issue-provider", Queue: "DEV", Kind: "issue.created", Body: id})
+			EventID: id, EventAt: eventAt, Sender: "module:issue-provider", Queue: "DEV", Kind: "issue.created", Body: id})
 	}
 	// 13:59:59+02:00 is one second before the trigger was created.
 	if err := observe("before-creation", "2026-08-07T13:59:59+02:00"); err != nil {
@@ -245,15 +245,15 @@ func TestWorkflowObservationEventAtAcceptsAnyOffset(t *testing.T) {
 func TestQueueWorkflowTriggerCreatesFlexibleTaskIdempotently(t *testing.T) {
 	t.Parallel()
 	svc, operator := triggerFixture(t)
-	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV", CreateQueueWorkflowTriggerInput{Pattern: "plugin:*", Action: "run_script"}); ErrorCode(err) != "invalid_trigger_action" {
+	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV", CreateQueueWorkflowTriggerInput{Pattern: "module:*", Action: "run_script"}); ErrorCode(err) != "invalid_trigger_action" {
 		t.Fatalf("invalid action error = %v", err)
 	}
-	for _, pattern := range []string{"issue-provider:*", "group:dev", "plugin:", "plugin:a*", "queue:DEV"} {
+	for _, pattern := range []string{"issue-provider:*", "group:dev", "module:", "module:a*", "queue:DEV"} {
 		if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV", CreateQueueWorkflowTriggerInput{Pattern: pattern, Action: "create_task"}); ErrorCode(err) != "invalid_sender_pattern" {
 			t.Fatalf("pattern %q error = %v; want invalid_sender_pattern", pattern, err)
 		}
 	}
-	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV", CreateQueueWorkflowTriggerInput{Pattern: "plugin:*", CorrelationKey: "issue-7", Action: "create_task"}); err != nil {
+	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), operator, "DEV", CreateQueueWorkflowTriggerInput{Pattern: "module:*", CorrelationKey: "issue-7", Action: "create_task"}); err != nil {
 		t.Fatal(err)
 	}
 	at := svc.now()
@@ -264,7 +264,7 @@ func TestQueueWorkflowTriggerCreatesFlexibleTaskIdempotently(t *testing.T) {
 	}
 	// The same letter delivered twice, as after a crash between the module's
 	// answer and the core's cursor move.
-	in := modproto.Letter{ID: "issue-provider-event-7", Seq: 1001, From: "plugin:issue-provider", To: "queue:DEV",
+	in := modproto.Letter{ID: "issue-provider-event-7", Seq: 1001, From: "module:issue-provider", To: "queue:DEV",
 		Kind: "issue.created", Data: map[string]any{"correlation_key": "issue-7"}, Subject: "Fix production", CreatedAt: at}
 	for range 2 {
 		if err := svc.DeliverQueueLetter(context.Background(), in); err != nil {
@@ -291,7 +291,7 @@ func TestQueueWorkflowTriggerCreatesFlexibleTaskIdempotently(t *testing.T) {
 func TestQueueWorkflowTriggerIsOperatorOnlyAndPersistent(t *testing.T) {
 	t.Parallel()
 	svc, operator := triggerFixture(t)
-	in := CreateQueueWorkflowTriggerInput{Pattern: "plugin:*", CorrelationKey: "issue", Action: "create_task"}
+	in := CreateQueueWorkflowTriggerInput{Pattern: "module:*", CorrelationKey: "issue", Action: "create_task"}
 	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), AgentActor("dev-a"), "DEV", in); ErrorCode(err) != "forbidden" {
 		t.Fatalf("agent trigger error = %v; want forbidden", err)
 	}
@@ -330,22 +330,22 @@ func TestDeliverQueueLetterAnswers(t *testing.T) {
 	if _, err := svc.CreateQueue(ctx, operator, CreateQueueInput{Prefix: "OPS", Name: "Ops"}); err != nil {
 		t.Fatal(err)
 	}
-	mustCreateTrigger(t, svc, operator, "plugin:*")
+	mustCreateTrigger(t, svc, operator, "module:*")
 	at := svc.now()
 	for _, l := range []modproto.Letter{
 		// No trigger on OPS.
-		{ID: "to-ops", Seq: 10, From: "plugin:metrics", To: "queue:OPS", Kind: "alert", CreatedAt: at},
+		{ID: "to-ops", Seq: 10, From: "module:metrics", To: "queue:OPS", Kind: "alert", CreatedAt: at},
 		// A sender the glob does not match.
 		{ID: "from-user", Seq: 11, From: "user:customer", To: "queue:DEV", Kind: "alert", CreatedAt: at},
 		// Not a queue: never an address of the module, skipped.
-		{ID: "not-a-queue", Seq: 12, From: "plugin:metrics", To: "ticket:a", Kind: "alert", CreatedAt: at},
+		{ID: "not-a-queue", Seq: 12, From: "module:metrics", To: "ticket:a", Kind: "alert", CreatedAt: at},
 	} {
 		if err := svc.DeliverQueueLetter(ctx, l); err != nil {
 			t.Fatalf("%s: %v; want nil", l.ID, err)
 		}
 	}
 	// A letter whose data is missing still creates its task.
-	if err := svc.DeliverQueueLetter(ctx, modproto.Letter{ID: "no-data", Seq: 13, From: "plugin:metrics", To: "queue:DEV",
+	if err := svc.DeliverQueueLetter(ctx, modproto.Letter{ID: "no-data", Seq: 13, From: "module:metrics", To: "queue:DEV",
 		Kind: "alert", Body: "no-data", CreatedAt: at}); err != nil {
 		t.Fatal(err)
 	}
@@ -359,14 +359,14 @@ func TestDeliverQueueLetterAnswers(t *testing.T) {
 	if _, err := svc.db.Exec(`UPDATE task_queue_workflow_triggers SET action = 'run_script'`); err != nil {
 		t.Fatal(err)
 	}
-	err := svc.DeliverQueueLetter(ctx, modproto.Letter{ID: "broken", Seq: 14, From: "plugin:metrics", To: "queue:DEV", Kind: "alert", CreatedAt: at})
+	err := svc.DeliverQueueLetter(ctx, modproto.Letter{ID: "broken", Seq: 14, From: "module:metrics", To: "queue:DEV", Kind: "alert", CreatedAt: at})
 	if ErrorCode(err) != "invalid_trigger_action" {
 		t.Fatalf("delivery with a broken trigger = %v; want invalid_trigger_action", err)
 	}
 	// So does a database that cannot be read.
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	err = svc.DeliverQueueLetter(cancelled, modproto.Letter{ID: "late", Seq: 15, From: "plugin:metrics", To: "queue:DEV", Kind: "alert", CreatedAt: at})
+	err = svc.DeliverQueueLetter(cancelled, modproto.Letter{ID: "late", Seq: 15, From: "module:metrics", To: "queue:DEV", Kind: "alert", CreatedAt: at})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("delivery with the database unavailable = %v; want the error", err)
 	}

@@ -140,7 +140,7 @@ func (it *idleTracker) wait(t *testing.T, n int) {
 
 func baseAgent() agent.Agent {
 	return agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, IntervalS: 60, TimeoutS: 30,
-		OnTimeout: "restart", OnError: "restart", Plugins: []string{"whoami", "loop", "messages"}}
+		OnTimeout: "restart", OnError: "restart", Capabilities: []string{"whoami", "loop", "messages"}}
 }
 
 func TestRunOnceDone(t *testing.T) {

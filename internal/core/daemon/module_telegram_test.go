@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -18,7 +18,7 @@ import (
 func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	t.Parallel()
 	_, mg, pl := moduleImageAPI(t)
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "telegram", Version: "1", ProtocolVersion: 2, Permissions: []string{modproto.PermTelegramCallbacks},
 	})
 	if err != nil {
@@ -38,7 +38,7 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	if !modproto.IsModuleUnavailable(err) {
 		t.Fatalf("tasks offline: %v", err)
 	}
-	tasks, err := plugins.TasksManifest("1.2.3")
+	tasks, err := modulehost.TasksManifest("1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}

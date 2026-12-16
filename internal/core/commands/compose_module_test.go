@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/compose"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -23,9 +23,9 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func composeManifest(t *testing.T) plugins.Manifest {
+func composeManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
-	mf, err := plugins.ComposeManifest(version.Version)
+	mf, err := modulehost.ComposeManifest(version.Version)
 	if err != nil {
 		t.Fatal(err)
 	}

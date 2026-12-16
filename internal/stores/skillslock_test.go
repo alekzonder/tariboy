@@ -94,7 +94,7 @@ func TestLockCheckVerifiesInstalledSkills(t *testing.T) {
 			writeTree(t, dir, tc.installed)
 			writeTree(t, dir, map[string]string{
 				"skills-lock.json": lockJSON(t, map[string]string{"demo": fresh}),
-				"Tariboyfile.yaml": "schema_version: 2\nplugins: []\nprompts: []\n",
+				"Tariboyfile.yaml": "schema_version: 2\ncapabilities: []\nprompts: []\n",
 			})
 			check, err := NewLockCheck(root, dir)
 			if err != nil {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -80,7 +80,7 @@ func TestRemoveCheckHookWithoutPreparer(t *testing.T) {
 	if code != http.StatusOK || result["allow"] != true {
 		t.Fatalf("agent.remove.check = %d %v; want allow", code, out)
 	}
-	checked, err := plugins.ManifestOf(m.FullManifest())
+	checked, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}

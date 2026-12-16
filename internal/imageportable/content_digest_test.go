@@ -101,7 +101,7 @@ func exportInner(t *testing.T, ref image.Ref, inner []byte, digest string) []byt
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(inner)
-	meta, err := json.Marshal(metadata{Ref: ref.String(), Digest: digest, ProducerVersion: version.Version, Plugins: []string{}})
+	meta, err := json.Marshal(metadata{Ref: ref.String(), Digest: digest, ProducerVersion: version.Version, Capabilities: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}

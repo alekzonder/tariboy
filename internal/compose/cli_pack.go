@@ -113,7 +113,7 @@ func (r *Runner) collectPack(f File, file, dir string) (packMeta, error) {
 	if err != nil {
 		return meta, err
 	}
-	p := &packed{dir: dir, plugins: map[string][]string{}}
+	p := &packed{dir: dir, capabilities: map[string][]string{}}
 	for _, ref := range packImageRefs(f) {
 		img, err := r.packImage(p, ref)
 		if err != nil {
@@ -341,7 +341,7 @@ func printProblems(verb, file string, problems []error, errOut io.Writer) int {
 // composeValidateArchive checks an archive offline: the files of its
 // manifest, the digest of every image and workflow image, the compose file,
 // and the versions against the CLI. With daemon it also reads the daemon's
-// version and plugins; it never writes to the daemon.
+// version and capabilities; it never writes to the daemon.
 func composeValidateArchive(call Caller, file string, daemon bool, out, errOut io.Writer) int {
 	p, team, cleanup, problems := openPack(file)
 	if cleanup != nil {
@@ -384,33 +384,33 @@ func archiveVersionProblems(call Caller, p *packed, file string, daemon bool) []
 		}
 		out = append(out, err)
 	}
-	return append(out, pluginProblems(call, p)...)
+	return append(out, capabilityProblems(call, p)...)
 }
 
-// pluginProblems names each external plugin an image needs that the daemon
+// capabilityProblems names each external capability an image needs that the daemon
 // has not installed.
-func pluginProblems(call Caller, p *packed) []error {
+func capabilityProblems(call Caller, p *packed) []error {
 	raw, err := call.Call("GET", "/api/modules", map[string]string{})
 	if err != nil {
-		return []error{fmt.Errorf("read plugins: %w", err)}
+		return []error{fmt.Errorf("read modules: %w", err)}
 	}
 	var list struct {
-		Plugins []struct {
+		Modules []struct {
 			Name string `json:"name"`
-		} `json:"plugins"`
+		} `json:"modules"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return []error{fmt.Errorf("read plugins: %w", err)}
+		return []error{fmt.Errorf("read modules: %w", err)}
 	}
 	installed := map[string]bool{}
-	for _, pl := range list.Plugins {
+	for _, pl := range list.Modules {
 		installed[pl.Name] = true
 	}
 	var out []error
-	for _, ref := range sortedKeys(p.plugins) {
-		for _, name := range p.plugins[ref] {
+	for _, ref := range sortedKeys(p.capabilities) {
+		for _, name := range p.capabilities[ref] {
 			if _, builtin := imagecontract.Builtin(name); !builtin && !installed[name] {
-				out = append(out, fmt.Errorf("image %s needs plugin %s, which the daemon has not installed", ref, name))
+				out = append(out, fmt.Errorf("image %s needs capability %s, which the daemon has not installed", ref, name))
 			}
 		}
 	}

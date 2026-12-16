@@ -10,10 +10,10 @@ import (
 )
 
 const transferSHA = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-const transferArtifactJSON = `{"ref":"demo:latest","digest":"id","sha256":"` + transferSHA + `","size":3,"plugins":[]}`
+const transferArtifactJSON = `{"ref":"demo:latest","digest":"id","sha256":"` + transferSHA + `","size":3,"capabilities":[]}`
 
 func transferArtifact() ImageArtifact {
-	return ImageArtifact{Ref: "demo:latest", Digest: "id", SHA256: transferSHA, Size: 3, Plugins: []string{}}
+	return ImageArtifact{Ref: "demo:latest", Digest: "id", SHA256: transferSHA, Size: 3, Capabilities: []string{}}
 }
 
 func framedMetadata(metadata string) []byte {
@@ -66,7 +66,7 @@ func TestImageTransferLimits(t *testing.T) {
 	}
 	a := transferArtifact()
 	a.Size = MaxImageArtifactBytes
-	a.Plugins = []string{"workdir", "context"}
+	a.Capabilities = []string{"workdir", "context"}
 	header, err := ImageTransferHeader(a, new(""))
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestImageTransferRejectsInvalidMetadata(t *testing.T) {
 		{`"id"`, "\"\xff\""},
 		{`"size":3`, `"size":"3"`},
 		{transferSHA, `bad`},
-		{`,"plugins":[]`, ``},
+		{`,"capabilities":[]`, ``},
 		{`[]`, `null`},
 		{`[]`, `[null]`},
 		{`[]`, `[1]`},
@@ -148,7 +148,7 @@ func TestImageTransferRejectsInvalidArtifact(t *testing.T) {
 		func(a *ImageArtifact) { a.Ref = "" },
 		func(a *ImageArtifact) { a.Digest = "" },
 		func(a *ImageArtifact) { a.SHA256 = strings.Repeat("g", 64) },
-		func(a *ImageArtifact) { a.Plugins = nil },
+		func(a *ImageArtifact) { a.Capabilities = nil },
 	} {
 		a := transferArtifact()
 		modify(&a)

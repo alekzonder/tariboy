@@ -16,7 +16,7 @@ import (
 
 // minimumClaudeInstantHooksVersion is the oldest claude that gets the instant
 // mail hooks: PostToolUse and PostToolUseFailure with
-// hookSpecificOutput.additionalContext, Stop with decision block, plugin hooks
+// hookSpecificOutput.additionalContext, Stop with decision block, module hooks
 // and a repeatable --plugin-dir. It matches the skill bridge minimum; every
 // changelog fix the hooks need is older.
 const minimumClaudeInstantHooksVersion = "2.1.227"
@@ -25,16 +25,16 @@ const minimumClaudeInstantHooksVersion = "2.1.227"
 // gives up after 1.5 s on its own.
 const instantHookTimeoutSeconds = 5
 
-// InstantMailHooks is the harness plugin that delivers instant letters into a
-// running iteration. The daemon writes Files under the plugin directory and
-// appends Args to the harness argv. ConfigPlugin is the plugin URL that
+// InstantMailHooks is the harness module that delivers instant letters into a
+// running iteration. The daemon writes Files under the module directory and
+// appends Args to the harness argv. ConfigModule is the module URL that
 // OpenCode loads from its configuration overlay. Commands are the shell
 // commands the hooks run; the stall probe does not count a hook shell as an
 // agent command.
 type InstantMailHooks struct {
 	Files          []agentdir.BridgeFile
 	Args           []string
-	ConfigPlugin   string
+	ConfigModule   string
 	MinimumVersion string
 	Commands       []string
 }
@@ -48,7 +48,7 @@ func instantHookCommand(tmail, format string) string {
 // run tmail instant. The claude, codex and opencode adapters implement it.
 // cfg is the launch config the adapter's Command gets.
 type InstantMailHooker interface {
-	InstantMailHooks(tmail, pluginDir string, cfg Config) (InstantMailHooks, error)
+	InstantMailHooks(tmail, moduleDir string, cfg Config) (InstantMailHooks, error)
 }
 
 // minimumCodexInstantHooksVersion is the oldest codex that runs PostToolUse
@@ -85,9 +85,9 @@ func (codex) InstantMailHooks(tmail, _ string, cfg Config) (InstantMailHooks, er
 	return InstantMailHooks{Args: args, MinimumVersion: minimumCodexInstantHooksVersion, Commands: commands}, nil
 }
 
-func (claude) InstantMailHooks(tmail, pluginDir string, _ Config) (InstantMailHooks, error) {
-	if !filepath.IsAbs(tmail) || !filepath.IsAbs(pluginDir) {
-		return InstantMailHooks{}, errors.New("instant mail hooks need absolute tmail and plugin paths")
+func (claude) InstantMailHooks(tmail, moduleDir string, _ Config) (InstantMailHooks, error) {
+	if !filepath.IsAbs(tmail) || !filepath.IsAbs(moduleDir) {
+		return InstantMailHooks{}, errors.New("instant mail hooks need absolute tmail and module paths")
 	}
 	manifest, err := generatedJSON(".claude-plugin/plugin.json", map[string]string{
 		"name": "tariboy-instant-mail", "version": "0.0.0",
@@ -114,7 +114,7 @@ func (claude) InstantMailHooks(tmail, pluginDir string, _ Config) (InstantMailHo
 	}
 	return InstantMailHooks{
 		Files:          []agentdir.BridgeFile{manifest, hooks},
-		Args:           []string{"--plugin-dir", pluginDir},
+		Args:           []string{"--plugin-dir", moduleDir},
 		MinimumVersion: minimumClaudeInstantHooksVersion,
 		Commands:       commands,
 	}, nil

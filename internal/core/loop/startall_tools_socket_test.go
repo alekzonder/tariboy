@@ -87,7 +87,7 @@ func socketIno(t *testing.T, sock string) uint64 {
 func liveIterationOnDisk(t *testing.T, m *Manager, as *agent.Store, agentsDir, name string, enabled bool) (agentdir.Layout, string) {
 	t.Helper()
 	ag := agent.Agent{Name: name, ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: enabled, IntervalS: 60, Plugins: []string{"whoami", "loop", "messages", "context", "status"}}
+		Enabled: enabled, IntervalS: 60, Capabilities: []string{"whoami", "loop", "messages", "context", "status"}}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestAdoptedIterationHonorsDoneGrace(t *testing.T) {
 			fastAdoptTiming(m, 5*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond)
 			m.cfg.DoneGrace = 20 * time.Millisecond
 			t.Cleanup(m.Shutdown)
-			ag := agent.Agent{Name: "adopted", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"loop"}}
+			ag := agent.Agent{Name: "adopted", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"loop"}}
 			pinBasicImage(t, m, &ag)
 			if err := as.Create(ag); err != nil {
 				t.Fatal(err)
@@ -278,7 +278,7 @@ func TestAdoptedIterationDoneGraceAndSoftTimeoutSendOneKill(t *testing.T) {
 	m.cfg.Clock = func() time.Time { return time.Unix(0, clockNanos.Load()).UTC() }
 	watcherReads := countWatcherClockReads(m)
 
-	ag := agent.Agent{Name: "adopted", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"loop"}}
+	ag := agent.Agent{Name: "adopted", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"loop"}}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)

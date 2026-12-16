@@ -40,7 +40,7 @@ func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 	d := delivery{Mail: m}
 	targets, err := d.resolve(reply.From, reply.To)
 	if ErrorCode(err) == "unknown_recipient" {
-		// The sender is gone (a deleted agent, an uninstalled plugin): the
+		// The sender is gone (a deleted agent, an uninstalled module): the
 		// reply is stored closed so the request can still be answered.
 		targets, err = []target{{principal: reply.To, closed: true}}, nil
 	}

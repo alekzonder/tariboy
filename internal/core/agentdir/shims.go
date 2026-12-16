@@ -20,10 +20,10 @@ func WriteShims(l Layout, a agent.Agent) error {
 	doneScript := filepath.Join(l.ImageDir(), "skills", "loop", "scripts", "loop.sh")
 	tasksScript := filepath.Join(l.ImageDir(), "skills", "tasks", "scripts", "tasks.sh")
 	var required []string
-	if hasCapability(a.Plugins, "loop") {
+	if hasCapability(a.Capabilities, "loop") {
 		required = append(required, doneScript)
 	}
-	if hasCapability(a.Plugins, "tasks") {
+	if hasCapability(a.Capabilities, "tasks") {
 		required = append(required, tasksScript)
 	}
 	for _, path := range required {
@@ -35,7 +35,7 @@ func WriteShims(l Layout, a agent.Agent) error {
 		return err
 	}
 	donePath := filepath.Join(l.BinDir(), "i-am-done")
-	if hasCapability(a.Plugins, "loop") {
+	if hasCapability(a.Capabilities, "loop") {
 		if err := writeShim(l, "i-am-done", fmt.Sprintf("#!/usr/bin/env bash\nexec %q done \"$@\"\n", doneScript)); err != nil {
 			return err
 		}
@@ -43,7 +43,7 @@ func WriteShims(l Layout, a agent.Agent) error {
 		return err
 	}
 	tasksPath := filepath.Join(l.BinDir(), "tasks")
-	if hasCapability(a.Plugins, "tasks") {
+	if hasCapability(a.Capabilities, "tasks") {
 		return writeShim(l, "tasks", fmt.Sprintf("#!/usr/bin/env bash\nexec %q \"$@\"\n", tasksScript))
 	}
 	if err := os.Remove(tasksPath); err != nil && !os.IsNotExist(err) {

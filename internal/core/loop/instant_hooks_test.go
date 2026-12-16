@@ -77,7 +77,7 @@ func launchHooks(t *testing.T, version string, tmail bool, skills harness.SkillL
 		}
 		commands = c
 	}
-	ag.Plugins = []string{"mail"}
+	ag.Capabilities = []string{"mail"}
 	if edit != nil {
 		edit(&ag)
 	}
@@ -215,7 +215,7 @@ func TestCodexInstantHooksAreNotLoaded(t *testing.T) {
 		"old codex":      {"0.140.0", "", nil, true},
 		"unknown codex":  {"dev build", "", nil, true},
 		"approve-for-me": {"0.166.0", harness.CodexApprovalApproveForMe, nil, true},
-		"no mail":        {"0.166.0", "", func(a *agent.Agent) { a.Plugins = nil }, false},
+		"no mail":        {"0.166.0", "", func(a *agent.Agent) { a.Capabilities = nil }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := codexLaunch(t, tc.version, tc.approval, harness.SkillLaunchConfig{}, tc.edit)
@@ -233,7 +233,7 @@ func TestBareCodexLaunchHasNoInstantHooks(t *testing.T) {
 	bin := hookAgentBin(t, "0.166.0", true)
 	t.Setenv("PATH", t.TempDir())
 	r, ag, l, _ := newHarnessPreflightRunner(t, true, map[string]string{"PATH": bin})
-	ag.Plugins = []string{"mail"}
+	ag.Capabilities = []string{"mail"}
 	ag.HarnessType = "codex"
 	prep, err := r.prepare(context.Background(), otel.Tracer("test"), ag, l, "path-agent-1", "")
 	if err != nil {
@@ -255,8 +255,8 @@ func TestClaudeLaunchHasNoCodexHooks(t *testing.T) {
 	}
 }
 
-// pluginDirs lists the --plugin-dir values of argv in order.
-func pluginDirs(argv []string) []string {
+// capabilityDirs lists the --plugin-dir values of argv in order.
+func capabilityDirs(argv []string) []string {
 	var dirs []string
 	for i, a := range argv {
 		if a == "--plugin-dir" && i+1 < len(argv) {
@@ -269,8 +269,8 @@ func pluginDirs(argv []string) []string {
 func TestClaudeLaunchLoadsInstantHooksWithImageSkills(t *testing.T) {
 	got := launchWithHooks(t, "2.1.316", true, []string{"--plugin-dir", "/bridges/claude"}, nil)
 	hooksDir := got.l.InstantHooksDir("claude")
-	if dirs := pluginDirs(got.argv); !slices.Equal(dirs, []string{"/bridges/claude", hooksDir}) {
-		t.Fatalf("plugin dirs = %v; want the skill bridge, then %s", dirs, hooksDir)
+	if dirs := capabilityDirs(got.argv); !slices.Equal(dirs, []string{"/bridges/claude", hooksDir}) {
+		t.Fatalf("capability dirs = %v; want the skill bridge, then %s", dirs, hooksDir)
 	}
 	body, err := os.ReadFile(filepath.Join(hooksDir, "hooks", "hooks.json"))
 	if err != nil {
@@ -295,8 +295,8 @@ func TestClaudeLaunchLoadsInstantHooksWithImageSkills(t *testing.T) {
 
 func TestClaudeLaunchLoadsInstantHooksWithoutImageSkills(t *testing.T) {
 	got := launchWithHooks(t, "2.1.316", true, nil, nil)
-	if dirs := pluginDirs(got.argv); !slices.Equal(dirs, []string{got.l.InstantHooksDir("claude")}) {
-		t.Fatalf("plugin dirs = %v", dirs)
+	if dirs := capabilityDirs(got.argv); !slices.Equal(dirs, []string{got.l.InstantHooksDir("claude")}) {
+		t.Fatalf("capability dirs = %v", dirs)
 	}
 }
 
@@ -307,10 +307,10 @@ func TestInteractiveAndPrintLaunchLoadTheSameHooks(t *testing.T) {
 	if slices.Contains(interactive.argv, "-p") || !slices.Contains(printMode.argv, "-p") {
 		t.Fatalf("modes not distinct: print %v, interactive %v", printMode.argv, interactive.argv)
 	}
-	p, i := pluginDirs(printMode.argv), pluginDirs(interactive.argv)
+	p, i := capabilityDirs(printMode.argv), capabilityDirs(interactive.argv)
 	if len(p) != 2 || len(i) != 2 || p[0] != i[0] ||
 		p[1] != printMode.l.InstantHooksDir("claude") || i[1] != interactive.l.InstantHooksDir("claude") {
-		t.Fatalf("plugin dirs: print %v, interactive %v", p, i)
+		t.Fatalf("capability dirs: print %v, interactive %v", p, i)
 	}
 }
 
@@ -323,20 +323,20 @@ func TestInstantHooksAreNotLoaded(t *testing.T) {
 	}{
 		"old claude":  {"2.1.226", true, nil, true},
 		"no tmail":    {"2.1.316", false, nil, true},
-		"no mail":     {"2.1.316", true, func(a *agent.Agent) { a.Plugins = []string{"context"} }, false},
-		"legacy name": {"2.1.316", true, func(a *agent.Agent) { a.Plugins = []string{"messages"} }, false},
+		"no mail":     {"2.1.316", true, func(a *agent.Agent) { a.Capabilities = []string{"context"} }, false},
+		"legacy name": {"2.1.316", true, func(a *agent.Agent) { a.Capabilities = []string{"messages"} }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := launchWithHooks(t, tc.version, tc.tmail, nil, tc.edit)
-			dirs := pluginDirs(got.argv)
+			dirs := capabilityDirs(got.argv)
 			if name == "legacy name" {
 				if len(dirs) != 1 {
-					t.Fatalf("messages capability: plugin dirs = %v; want the hooks", dirs)
+					t.Fatalf("messages capability: capability dirs = %v; want the hooks", dirs)
 				}
 				return
 			}
 			if len(dirs) != 0 || got.files {
-				t.Fatalf("plugin dirs = %v, hooks written = %v; want none", dirs, got.files)
+				t.Fatalf("capability dirs = %v, hooks written = %v; want none", dirs, got.files)
 			}
 			if warned := strings.Contains(got.log, "instant mail hooks"); warned != tc.warns {
 				t.Fatalf("warning = %v; want %v; log:\n%s", warned, tc.warns, got.log)
@@ -349,12 +349,12 @@ func TestBareClaudeLaunchHasNoInstantHooks(t *testing.T) {
 	bin := hookAgentBin(t, "2.1.316", true)
 	t.Setenv("PATH", t.TempDir())
 	r, ag, l, _ := newHarnessPreflightRunner(t, true, map[string]string{"PATH": bin})
-	ag.Plugins = []string{"mail"}
+	ag.Capabilities = []string{"mail"}
 	prep, err := r.prepare(context.Background(), otel.Tracer("test"), ag, l, "path-agent-1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dirs := pluginDirs(prep.shimArgv); len(dirs) != 0 {
-		t.Fatalf("bare plugin dirs = %v", dirs)
+	if dirs := capabilityDirs(prep.shimArgv); len(dirs) != 0 {
+		t.Fatalf("bare capability dirs = %v", dirs)
 	}
 }

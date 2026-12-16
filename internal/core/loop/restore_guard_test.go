@@ -63,7 +63,7 @@ func TestRestoreDuringIterationEffects(t *testing.T) {
 			r := &killBlockingRunner{started: make(chan string, 1), returnAfterCancel: outcome}
 			m, as, _, s := newManager(t, r)
 			t.Cleanup(m.Shutdown)
-			if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+			if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := m.Exec("smoke", ""); err != nil {

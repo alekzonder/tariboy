@@ -1,6 +1,6 @@
 schema_version: 3
 image_version: 0.3.0
-plugins:
+capabilities:
   - name: whoami
   - name: mail
 skills:

@@ -1,5 +1,5 @@
 // Package agentapi serves the per-agent capability socket (spec §8): loop done,
-// whoami, context get/set, status. Routes are gated by the agent's plugins.
+// whoami, context get/set, status. Routes are gated by the agent's capabilities.
 package agentapi
 
 import (
@@ -24,26 +24,26 @@ import (
 type Deps struct {
 	// Log receives the full text of an error the agent is answered with only a
 	// generic 500. Nil discards it.
-	Log         *slog.Logger
-	Agent       string
-	Cwd         string
-	ContextPath string
-	Plugins     []string
-	// CurrentPlugins overrides the startup snapshot when image activation
+	Log          *slog.Logger
+	Agent        string
+	Cwd          string
+	ContextPath  string
+	Capabilities []string
+	// CurrentCapabilities overrides the startup snapshot when image activation
 	// changes capabilities between iterations.
-	CurrentPlugins   func() []string
-	CurrentIteration func() string
-	SetDone          func(iterationID string, productive bool) error
-	Status           func() (map[string]any, error)
+	CurrentCapabilities func() []string
+	CurrentIteration    func() string
+	SetDone             func(iterationID string, productive bool) error
+	Status              func() (map[string]any, error)
 	// SetStatus records the agent-authored status message and returns the saved
-	// {message, updated}. Gated by the `status` plugin. Nil yields unavailable.
+	// {message, updated}. Gated by the `status` capability. Nil yields unavailable.
 	SetStatus func(message string) (map[string]any, error)
 
 	// MailAction runs one /tools/mail/<action> call as this agent. Nil yields
 	// unavailable.
 	MailAction func(action string, body map[string]any) (any, error)
 
-	// Schedule surface (OPTIONAL plugin: gated).
+	// Schedule surface (OPTIONAL module: gated).
 	// AddSchedule's to is the recipient principal; channel is the legacy
 	// field older skills send, mapped to a recipient by the daemon.
 	AddSchedule    func(kind, spec, to, channel, template string) (map[string]any, error)
@@ -78,14 +78,14 @@ func NewServer(d Deps) *Server {
 	return s
 }
 
-func (s *Server) has(plugin string) bool {
-	plugins := s.d.Plugins
-	if s.d.CurrentPlugins != nil {
-		plugins = s.d.CurrentPlugins()
+func (s *Server) has(capability string) bool {
+	capabilities := s.d.Capabilities
+	if s.d.CurrentCapabilities != nil {
+		capabilities = s.d.CurrentCapabilities()
 	}
-	for _, p := range plugins {
+	for _, p := range capabilities {
 		// messages is the old name of mail, kept for images built before it.
-		if p == plugin || (plugin == "mail" && p == "messages") {
+		if p == capability || (capability == "mail" && p == "messages") {
 			return true
 		}
 	}
@@ -182,7 +182,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// capability reach it through the alias in has.
 	mux.HandleFunc("POST /tools/mail/{action}", s.gated("mail", s.mailAction))
 
-	// Optional routes: gated by plugin membership.
+	// Optional routes: gated by capability membership.
 	mux.HandleFunc("GET /tools/context/get", s.gated("context", s.contextGet))
 	mux.HandleFunc("POST /tools/context/set", s.gated("context", s.contextSet))
 	mux.HandleFunc("GET /tools/status", s.gated("status", s.status))
@@ -219,27 +219,27 @@ func (s *Server) loopControl(w http.ResponseWriter, r *http.Request) {
 	api.WriteOK(w, res)
 }
 
-func (s *Server) gated(plugin string, h http.HandlerFunc) http.HandlerFunc {
+func (s *Server) gated(capability string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.has(plugin) {
-			WritePluginDisabled(w, plugin)
+		if !s.has(capability) {
+			WriteCapabilityDisabled(w, capability)
 			return
 		}
 		h(w, r)
 	}
 }
 
-// WritePluginDisabled answers a call to a route whose plugin (capability) the
+// WriteCapabilityDisabled answers a call to a route whose capability the
 // agent does not have. A module route is answered the same way.
-func WritePluginDisabled(w http.ResponseWriter, plugin string) {
-	err := PluginDisabled(plugin)
+func WriteCapabilityDisabled(w http.ResponseWriter, capability string) {
+	err := CapabilityDisabled(capability)
 	api.WriteErr(w, err.Status, err.Code, err.Msg)
 }
 
-// PluginDisabled also reports a capability revoked while a tool call waited.
-func PluginDisabled(plugin string) api.UserError {
-	return api.UserError{Status: http.StatusNotFound, Code: "plugin_disabled",
-		Msg: "command not available: plugin '" + plugin + "' not enabled for this agent"}
+// CapabilityDisabled also reports a capability revoked while a tool call waited.
+func CapabilityDisabled(capability string) api.UserError {
+	return api.UserError{Status: http.StatusNotFound, Code: "capability_disabled",
+		Msg: "command not available: capability '" + capability + "' not enabled for this agent"}
 }
 
 // fail answers err through the shared error mapper, so a domain error gets the

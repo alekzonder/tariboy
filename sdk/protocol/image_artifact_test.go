@@ -11,7 +11,7 @@ func TestImageArtifactJSON(t *testing.T) {
 		value any
 		want  string
 	}{
-		{ImageArtifact{Ref: "demo:latest", Digest: "id", SHA256: "hash", Size: 12, Plugins: []string{}}, `{"ref":"demo:latest","digest":"id","sha256":"hash","size":12,"plugins":[]}`},
+		{ImageArtifact{Ref: "demo:latest", Digest: "id", SHA256: "hash", Size: 12, Capabilities: []string{}}, `{"ref":"demo:latest","digest":"id","sha256":"hash","size":12,"capabilities":[]}`},
 		{ImageInstallResult{Ref: "demo:latest", Digest: "id"}, `{"ref":"demo:latest","digest":"id","reused":false}`},
 	} {
 		got, err := json.Marshal(tt.value)

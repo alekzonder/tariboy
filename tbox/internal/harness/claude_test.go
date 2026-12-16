@@ -32,8 +32,8 @@ func TestClaudePrepareTwoSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugin := filepath.Join(run.Dir, "plugin")
-	wantArgv := []string{"claude", "--plugin-dir", plugin, "--append-system-prompt-file", run.PromptPath, "--model", "opus"}
+	module := filepath.Join(run.Dir, "module")
+	wantArgv := []string{"claude", "--plugin-dir", module, "--append-system-prompt-file", run.PromptPath, "--model", "opus"}
 	if launch.Path != "/fake/bin/claude" || !slices.Equal(launch.Argv, wantArgv) {
 		t.Fatalf("launch %+v", launch)
 	}
@@ -41,19 +41,19 @@ func TestClaudePrepareTwoSkills(t *testing.T) {
 	if !slices.Equal(launch.Env, wantEnv) {
 		t.Fatalf("env %v", launch.Env)
 	}
-	manifest, err := os.ReadFile(filepath.Join(plugin, ".claude-plugin", "plugin.json"))
+	manifest, err := os.ReadFile(filepath.Join(module, ".claude-plugin", "plugin.json"))
 	if err != nil || string(manifest) != "{\n  \"name\": \"demo\",\n  \"version\": \"1.2.0\"\n}\n" {
-		t.Fatalf("plugin.json %q %v", manifest, err)
+		t.Fatalf("module.json %q %v", manifest, err)
 	}
-	body, err := os.ReadFile(filepath.Join(plugin, "skills", "beta", "SKILL.md"))
+	body, err := os.ReadFile(filepath.Join(module, "skills", "beta", "SKILL.md"))
 	if err != nil || !strings.Contains(string(body), "beta body") {
 		t.Fatalf("beta skill %q %v", body, err)
 	}
-	info, err := os.Stat(filepath.Join(plugin, "skills", "alpha", "scripts", "run.sh"))
+	info, err := os.Stat(filepath.Join(module, "skills", "alpha", "scripts", "run.sh"))
 	if err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("run.sh %v %v", info, err)
 	}
-	err = filepath.WalkDir(plugin, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(module, func(path string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type()&fs.ModeSymlink != 0 {
 			t.Errorf("symlink in bridge: %s", path)
 		}
@@ -70,7 +70,7 @@ func TestClaudePrepareIsIdempotent(t *testing.T) {
 	if _, err := (claude{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
-	manifest := filepath.Join(run.Dir, "plugin", ".claude-plugin", "plugin.json")
+	manifest := filepath.Join(run.Dir, "module", ".claude-plugin", "plugin.json")
 	old := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := os.Chtimes(manifest, old, old); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestClaudePrepareIsIdempotent(t *testing.T) {
 	}
 	info, err := os.Stat(manifest)
 	if err != nil || !info.ModTime().Equal(old) {
-		t.Fatalf("plugin rewritten on second run: %v %v", info, err)
+		t.Fatalf("module rewritten on second run: %v %v", info, err)
 	}
 }
 
@@ -94,9 +94,9 @@ func TestClaudeEmptyPromptAndNoVersion(t *testing.T) {
 	if slices.Contains(launch.Argv, "--append-system-prompt-file") {
 		t.Fatalf("empty prompt passed: %v", launch.Argv)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(run.Dir, "plugin", ".claude-plugin", "plugin.json"))
+	manifest, _ := os.ReadFile(filepath.Join(run.Dir, "module", ".claude-plugin", "plugin.json"))
 	if !strings.Contains(string(manifest), `"version": "0.0.0"`) {
-		t.Fatalf("plugin.json %s", manifest)
+		t.Fatalf("module.json %s", manifest)
 	}
 }
 
@@ -107,8 +107,8 @@ func TestClaudeOldVersion(t *testing.T) {
 	if !errors.As(err, &unsupported) || unsupported.Harness != "claude" || unsupported.Found != "2.1.100" || unsupported.Minimum != "2.1.227" {
 		t.Fatalf("error %#v", err)
 	}
-	if _, err := os.Stat(filepath.Join(run.Dir, "plugin")); !os.IsNotExist(err) {
-		t.Fatalf("plugin written for unsupported version: %v", err)
+	if _, err := os.Stat(filepath.Join(run.Dir, "module")); !os.IsNotExist(err) {
+		t.Fatalf("module written for unsupported version: %v", err)
 	}
 }
 
@@ -136,14 +136,14 @@ func TestClaudeSimultaneousFirstLaunches(t *testing.T) {
 	if err := errors.Join(errs...); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(run.Dir, "plugin", "skills", "alpha", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(run.Dir, "module", "skills", "alpha", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestClaudeSweepsStaleStaging(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
-	stale := filepath.Join(run.Dir, ".plugin-123")
+	stale := filepath.Join(run.Dir, ".module-123")
 	writeFile(t, filepath.Join(stale, "x"), "x", 0o600)
 	if _, err := (claude{}).Prepare(context.Background(), claudeHost("2.1.325").host(), run, nil); err != nil {
 		t.Fatal(err)
@@ -153,14 +153,14 @@ func TestClaudeSweepsStaleStaging(t *testing.T) {
 	}
 }
 
-func TestClaudePluginNameIsKebab(t *testing.T) {
+func TestClaudeModuleNameIsKebab(t *testing.T) {
 	run := twoSkillRun(t, "")
 	run.Name = "my.img_x"
 	if _, err := (claude{}).Prepare(context.Background(), claudeHost("2.1.325").host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(run.Dir, "plugin", ".claude-plugin", "plugin.json"))
+	manifest, _ := os.ReadFile(filepath.Join(run.Dir, "module", ".claude-plugin", "plugin.json"))
 	if !strings.Contains(string(manifest), `"name": "my-img-x"`) {
-		t.Fatalf("plugin.json %s", manifest)
+		t.Fatalf("module.json %s", manifest)
 	}
 }

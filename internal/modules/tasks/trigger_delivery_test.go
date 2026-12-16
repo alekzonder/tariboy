@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -26,7 +26,7 @@ type triggerFixture struct {
 	cfg         RuntimeConfig
 	coreClient  *modkit.Client
 	svc         *tasks.Service
-	client      *plugins.Client
+	client      *modulehost.Client
 	stopRuntime func()
 	actor       tasks.Actor
 	trigger     tasks.QueueWorkflowTrigger
@@ -56,7 +56,7 @@ func (f *triggerFixture) startRuntime() {
 	f.svc = r.service
 	path := filepath.Join(testutil.ShortDir(t), "delivery.sock")
 	servePoolSocket(t, path, p.Module.Handler())
-	f.client = plugins.NewClientWithTimeout(path, 10*time.Second)
+	f.client = modulehost.NewClientWithTimeout(path, 10*time.Second)
 }
 
 // Recover and register as at startup. The test drives the publisher and

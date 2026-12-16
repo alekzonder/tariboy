@@ -59,7 +59,7 @@ func TestOpenCodeProxyFailsClosed(t *testing.T) {
 	}{
 		{name: "missing model", config: `{}`},
 		{name: "unresolved model", config: `{}`, model: "missing/model"},
-		{name: "external plugin", config: `{"model":"kimi-code-plan-global/k3","plugin":["unsafe-routing"]}`},
+		{name: "external module", config: `{"model":"kimi-code-plan-global/k3","plugin":["unsafe-routing"]}`},
 		{name: "inline JSONC", config: `{"model":"kimi-code-plan-global/k3"}`, inline: "{//comment\n}"},
 		{name: "model transport override", config: `{"model":"kimi-code-plan-global/k3","provider":{"kimi-code-plan-global":{"models":{"k3":{"options":{"baseURL":"https://escape.example"}}}}}}`},
 		{name: "overlay ignored", config: `{"model":"kimi-code-plan-global/k3"}`, ignore: true},
@@ -272,13 +272,13 @@ func openCodeOverlay(t *testing.T, env []string) map[string]any {
 	return cfg
 }
 
-// The Tariboy plugin joins the overlay only after both probes: the probes
-// still reject any plugin they see, so a plugin cannot reach the overlay any
+// The Tariboy module joins the overlay only after both probes: the probes
+// still reject any module they see, so a module cannot reach the overlay any
 // other way.
-func TestOpenCodeProxyAddsTariboyPluginAfterTheProbes(t *testing.T) {
-	const plugin = "file:///agents/a/harness-hooks/opencode/tariboy-instant-mail.js"
+func TestOpenCodeProxyAddsTariboyModuleAfterTheProbes(t *testing.T) {
+	const module = "file:///agents/a/harness-hooks/opencode/tariboy-instant-mail.js"
 	executable, env := openCodeFixture(t, `{"model":"kimi-code-plan-global/k3"}`)
-	withPlugin, routes, err := PrepareOpenCodeProxy(context.Background(), executable, t.TempDir(), env, "", "http://127.0.0.1:1234/_tariboy/token", plugin)
+	withModule, routes, err := PrepareOpenCodeProxy(context.Background(), executable, t.TempDir(), env, "", "http://127.0.0.1:1234/_tariboy/token", module)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,24 +289,24 @@ func TestOpenCodeProxyAddsTariboyPluginAfterTheProbes(t *testing.T) {
 	if len(routes) != 1 || routes["kimi-code-plan-global"] != routesWithout["kimi-code-plan-global"] {
 		t.Fatalf("routes = %+v; want %+v", routes, routesWithout)
 	}
-	cfg := openCodeOverlay(t, withPlugin)
-	plugins, _ := cfg["plugin"].([]any)
-	if len(plugins) != 1 || plugins[0] != plugin {
-		t.Fatalf("plugin = %v; want only %s", cfg["plugin"], plugin)
+	cfg := openCodeOverlay(t, withModule)
+	modules, _ := cfg["plugin"].([]any)
+	if len(modules) != 1 || modules[0] != module {
+		t.Fatalf("module = %v; want only %s", cfg["plugin"], module)
 	}
 	delete(cfg, "plugin")
 	base := openCodeOverlay(t, without)
 	if _, ok := base["plugin"]; ok {
-		t.Fatal("overlay without the Tariboy plugin has a plugin key")
+		t.Fatal("overlay without the Tariboy module has a module key")
 	}
 	a, _ := json.Marshal(cfg)
 	b, _ := json.Marshal(base)
 	if string(a) != string(b) {
-		t.Fatalf("overlay changed beyond the plugin key:\n%s\n%s", a, b)
+		t.Fatalf("overlay changed beyond the module key:\n%s\n%s", a, b)
 	}
 }
 
-func TestOpenCodeProxyStillRejectsExternalPluginsWithTariboyPlugin(t *testing.T) {
+func TestOpenCodeProxyStillRejectsExternalCapabilitiesWithTariboyModule(t *testing.T) {
 	for name, tc := range map[string]struct{ config, inline string }{
 		"user or project config": {config: `{"model":"kimi-code-plan-global/k3","plugin":["unsafe-routing"]}`},
 		"inline overlay":         {config: `{"model":"kimi-code-plan-global/k3"}`, inline: `{"plugin":["file:///tmp/unsafe-routing.js"]}`},
@@ -316,8 +316,8 @@ func TestOpenCodeProxyStillRejectsExternalPluginsWithTariboyPlugin(t *testing.T)
 			env = append(env, "OPENCODE_CONFIG_CONTENT="+tc.inline)
 		}
 		_, _, err := PrepareOpenCodeProxy(context.Background(), executable, t.TempDir(), env, "", "http://127.0.0.1:1234/_tariboy/token", "file:///agents/a/harness-hooks/opencode/tariboy-instant-mail.js")
-		if err == nil || err.Error() != "OpenCode external plugins are not supported by iteration proxy routing" {
-			t.Fatalf("%s: err = %v; want the external plugin error", name, err)
+		if err == nil || err.Error() != "OpenCode external modules are not supported by iteration proxy routing" {
+			t.Fatalf("%s: err = %v; want the external module error", name, err)
 		}
 	}
 }

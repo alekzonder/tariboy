@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -57,12 +57,12 @@ func TestServiceClientUnix(t *testing.T) {
 	gw := gateway.New(dispatch.New(), backend, func() string { return "user:customer" }, nil, nil)
 	// Register the shipped service list, including startup.status, without operator routes.
 	manifest := tasksmodule.ProcessManifest("1")
-	m := plugins.Manifest{Name: "tasks", ProtocolVersion: 2, Version: "1"}
+	m := modulehost.Manifest{Name: "tasks", ProtocolVersion: 2, Version: "1"}
 	m.API.ServiceRoutes = manifest.API.ServiceRoutes
 	if err := gw.Activate(m); err != nil {
 		t.Fatal(err)
 	}
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	token := readToken(t, reg, "modules.call:tasks")
 	core := readSocket(t, New(Config{Tokens: reg, CallModuleService: gw.CallModuleService, Log: quiet()}))
 	services := taskproto.Services{Call: modkit.NewClient(core, token).CallService}
@@ -89,7 +89,7 @@ func TestServiceClientUnix(t *testing.T) {
 func TestIterationProjectionClientUnix(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	token := readToken(t, reg, "iterations.images", "ai.usage")
 	core := readSocket(t, New(Config{Tokens: reg, Reader: st.Reader(), Log: quiet()}))
 	client := modkit.NewClient(core, token)

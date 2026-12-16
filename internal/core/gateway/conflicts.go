@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -95,7 +95,7 @@ func ownerOf(module, replacing string) (string, bool) {
 
 // checkConflicts rejects a manifest whose surface collides with the core or
 // another active module.
-func (g *Gateway) checkConflicts(m plugins.Manifest, cmds []dispatch.Command, groups []registry.Group) error {
+func (g *Gateway) checkConflicts(m modulehost.Manifest, cmds []dispatch.Command, groups []registry.Group) error {
 	s := g.surfaceExcept(m.Name)
 	newGroups := map[string]bool{}
 	for _, gr := range groups {

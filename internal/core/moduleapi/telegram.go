@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -16,7 +16,7 @@ func badTelegramCommand(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "unsupported Telegram command or argument")
 }
 
-func (a *API) telegramCommand(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) telegramCommand(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	raw := readBoundedJSON(w, r)
 	if raw == nil {
 		return

@@ -23,7 +23,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	"github.com/alekzonder/tariboy/internal/storeproto"
@@ -36,10 +36,10 @@ func storesConfig(t *testing.T, base, runtime string) (string, modkit.ServeConfi
 	t.Helper()
 	t.Setenv("TARIBOY_BASE_DIR", base)
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
-	pluginsDir := filepath.Join(base, "plugins")
-	return pluginsDir, modkit.ServeConfig{
+	modulesDir := filepath.Join(base, "modules")
+	return modulesDir, modkit.ServeConfig{
 		Socket:       filepath.Join(runtime, "stores.sock"),
-		Workdir:      filepath.Join(pluginsDir, "stores", "workdir"),
+		Workdir:      filepath.Join(modulesDir, "stores", "workdir"),
 		DaemonSocket: callbackSocket(t, runtime),
 		Token:        "test",
 	}
@@ -48,11 +48,11 @@ func storesConfig(t *testing.T, base, runtime string) (string, modkit.ServeConfi
 // Sequential because the module and Git read the process environment.
 func TestStoresPrivateSocketRestart(t *testing.T) {
 	base, runtime := t.TempDir(), testutil.ShortDir(t)
-	pluginsDir, cfg := storesConfig(t, base, runtime)
+	modulesDir, cfg := storesConfig(t, base, runtime)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	root, remote := localRepository(t, false)
-	first := serveStores(t, ctx, pluginsDir, cfg)
+	first := serveStores(t, ctx, modulesDir, cfg)
 	first.read(t, true)
 	add := storeproto.CatalogAddRequest{Name: "team", Source: remote, Ref: "main"}
 	for name, input := range map[string]any{
@@ -68,7 +68,7 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 		t.Fatalf("managed clone: %+v", team)
 	}
 	snapshot := t.TempDir()
-	if err := plugins.NewClient(cfg.Socket).Hook(ctx, modproto.HookDataSnapshot, map[string]string{"dir": snapshot}, nil); err != nil {
+	if err := modulehost.NewClient(cfg.Socket).Hook(ctx, modproto.HookDataSnapshot, map[string]string{"dir": snapshot}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(snapshot); err != nil || len(entries) != 1 || entries[0].Name() != catalogdb.DatabaseName {
@@ -85,7 +85,7 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 	}
 	first.read(t, false, local, team)
 	first.cancelAdd(t, root)
-	second := stores.New("1.2.3", pluginsDir)
+	second := stores.New("1.2.3", modulesDir)
 	duplicate := cfg
 	duplicate.Socket = filepath.Join(runtime, "duplicate.sock")
 	if err := modkit.Serve(ctx, second.Module, second.Start, duplicate); !errors.Is(err, modkit.ErrLocked) {
@@ -103,11 +103,11 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 
 	other := cfg
 	other.Workdir = t.TempDir()
-	empty := serveStores(t, ctx, pluginsDir, other)
+	empty := serveStores(t, ctx, modulesDir, other)
 	empty.read(t, true)
 	empty.stop()
 
-	replacement := serveStores(t, ctx, pluginsDir, cfg)
+	replacement := serveStores(t, ctx, modulesDir, cfg)
 	replacement.read(t, true, local, team)
 	current, _ := replacement.open(t, team)
 	replacement.control(t, storeproto.CheckPath, old.ID, http.StatusNotFound)
@@ -124,7 +124,7 @@ func TestStoresPrivateSocketRestart(t *testing.T) {
 // Sequential because the module, Git and the skill fixture use the environment.
 func TestStoresStopDuringInstall(t *testing.T) {
 	base := t.TempDir()
-	pluginsDir, cfg := storesConfig(t, base, testutil.ShortDir(t))
+	modulesDir, cfg := storesConfig(t, base, testutil.ShortDir(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	root, _ := localRepository(t, true)
@@ -134,7 +134,7 @@ func TestStoresStopDuringInstall(t *testing.T) {
 	}
 	t.Setenv("GATE", gate)
 	testutil.SkillGit(t, "read -r line < \"$GATE\" &\nwait")
-	first := serveStores(t, ctx, pluginsDir, cfg)
+	first := serveStores(t, ctx, modulesDir, cfg)
 	reg := first.add(t, storeproto.CatalogAddRequest{Name: "team", Source: root})
 	resp := first.post(t, storeproto.OpenPath, storeproto.OpenRequest{Kind: storeproto.KindAuto, Selector: "team/demo"})
 	var pre storeproto.SourceEvent
@@ -161,7 +161,7 @@ func TestStoresStopDuringInstall(t *testing.T) {
 	if _, err := os.Stat(pre.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary export survives shutdown: %v", err)
 	}
-	replacement := serveStores(t, ctx, pluginsDir, cfg)
+	replacement := serveStores(t, ctx, modulesDir, cfg)
 	replacement.read(t, true, reg)
 	replacement.stop()
 }
@@ -173,10 +173,10 @@ type runningStores struct {
 	stop    func()
 }
 
-func serveStores(t *testing.T, ctx context.Context, pluginsDir string, cfg modkit.ServeConfig) runningStores {
+func serveStores(t *testing.T, ctx context.Context, modulesDir string, cfg modkit.ServeConfig) runningStores {
 	t.Helper()
-	m := stores.New("1.2.3", pluginsDir)
-	mf, err := plugins.ManifestOf(m.FullManifest())
+	m := stores.New("1.2.3", modulesDir)
+	mf, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func serveStores(t *testing.T, ctx context.Context, pluginsDir string, cfg modki
 		t.Fatal(err)
 	}
 	cfg.OnListening = func() {
-		if err := plugins.NewClient(cfg.Socket).Health(ctx); err != nil {
+		if err := modulehost.NewClient(cfg.Socket).Health(ctx); err != nil {
 			t.Errorf("health before start: %v", err)
 		}
 		var out storeproto.CatalogReadResult
@@ -369,7 +369,7 @@ func callbackSocket(t *testing.T, runtime string) string {
 	return path
 }
 
-const manifest = "schema_version: 2\nplugins: []\nprompts: []\n"
+const manifest = "schema_version: 2\ncapabilities: []\nprompts: []\n"
 
 func localRepository(t *testing.T, withSkills bool) (string, string) {
 	t.Helper()

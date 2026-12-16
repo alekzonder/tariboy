@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -74,7 +74,7 @@ func tidyMail(ctx context.Context, tidy func(context.Context, string) (bool, err
 	}
 	if _, err := tidy(ctx, agentName); err != nil {
 		level := slog.LevelWarn
-		if errors.Is(err, plugins.ErrNotRunning) {
+		if errors.Is(err, modulehost.ErrNotRunning) {
 			level = slog.LevelDebug
 		}
 		log.Log(context.Background(), level, "tidy mail", "agent", agentName, "err", err)

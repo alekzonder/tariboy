@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -47,7 +47,7 @@ func validAuditID(value string, raw []byte) bool {
 	return true
 }
 
-func (a *API) redeliveryAvailable(w http.ResponseWriter, r *http.Request, id plugins.Identity) bool {
+func (a *API) redeliveryAvailable(w http.ResponseWriter, r *http.Request, id modulehost.Identity) bool {
 	if !id.CanAuditRedelivery() {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "module may not audit redeliveries")
 		return false
@@ -68,7 +68,7 @@ func (a *API) redeliveryAvailable(w http.ResponseWriter, r *http.Request, id plu
 	return false
 }
 
-func (a *API) postRedeliveryAudit(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postRedeliveryAudit(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if !a.redeliveryAvailable(w, r, id) {
 		return
 	}

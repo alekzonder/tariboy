@@ -49,15 +49,15 @@ func (s Service) validateArtifact(ctx context.Context, artifact modproto.ImageAr
 	if err := ctx.Err(); err != nil {
 		return image.Manifest{}, err
 	}
-	manifest, err := image.ValidatePortableArchiveContract(archive, source, s.ExternalPlugins)
+	manifest, err := image.ValidatePortableArchiveContract(archive, source, s.ExternalCapabilities)
 	if err != nil {
 		return image.Manifest{}, fmt.Errorf("image portable: %s runnable artifact: %w", reason, err)
 	}
 	if manifest.Digest != artifact.Digest {
 		return image.Manifest{}, errors.New("image portable: image digest mismatch")
 	}
-	if artifact.Plugins == nil || !slices.Equal(pluginNames(manifest), artifact.Plugins) {
-		return image.Manifest{}, errors.New("image portable: plugin metadata mismatch")
+	if artifact.Capabilities == nil || !slices.Equal(capabilityNames(manifest), artifact.Capabilities) {
+		return image.Manifest{}, errors.New("image portable: capability metadata mismatch")
 	}
 	return manifest, ctx.Err()
 }

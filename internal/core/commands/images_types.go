@@ -60,7 +60,7 @@ func (ImageValidateTemplate) JSONSchemaExtend(s *jsonschema.Schema) {
 type ImageValidateResult struct {
 	Valid         bool                  `json:"valid"`
 	SchemaVersion int                   `json:"schema_version"`
-	Plugins       []string              `json:"plugins"`
+	Capabilities  []string              `json:"capabilities"`
 	Skills        []ImageSkill          `json:"skills"`
 	Template      ImageValidateTemplate `json:"template"`
 	Diagnostics   []ImageDiagnostic     `json:"diagnostics"`
@@ -126,8 +126,8 @@ type ImageListResult struct {
 	Count  int            `json:"count"`
 }
 
-// ImageManifestPlugin is one plugin an image manifest names.
-type ImageManifestPlugin image.ManifestPlugin
+// ImageManifestCapability is one capability an image manifest names.
+type ImageManifestCapability image.ManifestCapability
 
 // ImageManifestHarness is the harness of a schema v1 manifest.
 type ImageManifestHarness image.ManifestHarness
@@ -141,24 +141,24 @@ type ImageLayer image.Layer
 // ImageManifest is an image's manifest (image.inspect). The schema v1 fields
 // are null in a schema v2 manifest.
 type ImageManifest struct {
-	SchemaVersion        int                   `json:"schema_version"`
-	ImageVersion         string                `json:"image_version,omitempty"`
-	ID                   string                `json:"id,omitempty"`
-	Name                 string                `json:"name"`
-	Tag                  string                `json:"tag,omitempty"`
-	Digest               string                `json:"digest,omitempty"`
-	BuiltAt              string                `json:"built_at"`
-	Parents              []string              `json:"parents" jsonschema_extras:"nullable=true"`
-	Plugins              []ImageManifestPlugin `json:"plugins" jsonschema_extras:"nullable=true"`
-	Skills               []ImageSkill          `json:"skills,omitempty"`
-	RequiresSecrets      []string              `json:"requires_secrets" jsonschema_extras:"nullable=true"`
-	Harness              ImageManifestHarness  `json:"harness"`
-	Env                  map[string]string     `json:"env" jsonschema_extras:"nullable=true"`
-	Policy               ImageManifestPolicy   `json:"policy"`
-	Layers               []ImageLayer          `json:"layers" jsonschema_extras:"nullable=true"`
-	PromptTemplateSHA256 string                `json:"prompt_template_sha256,omitempty"`
-	Bare                 bool                  `json:"bare,omitempty"`
-	Role                 *ManifestRole         `json:"role,omitempty"`
+	SchemaVersion        int                       `json:"schema_version"`
+	ImageVersion         string                    `json:"image_version,omitempty"`
+	ID                   string                    `json:"id,omitempty"`
+	Name                 string                    `json:"name"`
+	Tag                  string                    `json:"tag,omitempty"`
+	Digest               string                    `json:"digest,omitempty"`
+	BuiltAt              string                    `json:"built_at"`
+	Parents              []string                  `json:"parents" jsonschema_extras:"nullable=true"`
+	Capabilities         []ImageManifestCapability `json:"capabilities" jsonschema_extras:"nullable=true"`
+	Skills               []ImageSkill              `json:"skills,omitempty"`
+	RequiresSecrets      []string                  `json:"requires_secrets" jsonschema_extras:"nullable=true"`
+	Harness              ImageManifestHarness      `json:"harness"`
+	Env                  map[string]string         `json:"env" jsonschema_extras:"nullable=true"`
+	Policy               ImageManifestPolicy       `json:"policy"`
+	Layers               []ImageLayer              `json:"layers" jsonschema_extras:"nullable=true"`
+	PromptTemplateSHA256 string                    `json:"prompt_template_sha256,omitempty"`
+	Bare                 bool                      `json:"bare,omitempty"`
+	Role                 *ManifestRole             `json:"role,omitempty"`
 }
 
 type ManifestRole = modproto.ManifestRole
@@ -270,7 +270,7 @@ func imageManifest(m image.Manifest) ImageManifest {
 		SchemaVersion: m.SchemaVersion, ImageVersion: m.ImageVersion, ID: m.ID,
 		Name: m.Name, Tag: m.Tag, Digest: m.Digest, BuiltAt: m.BuiltAt,
 		Parents:              m.Parents,
-		Plugins:              convertSlice(m.Plugins, func(p image.ManifestPlugin) ImageManifestPlugin { return ImageManifestPlugin(p) }),
+		Capabilities:         convertSlice(m.Capabilities, func(p image.ManifestCapability) ImageManifestCapability { return ImageManifestCapability(p) }),
 		Skills:               imageSkills(m.Skills),
 		RequiresSecrets:      m.RequiresSecrets,
 		Harness:              ImageManifestHarness(m.Harness),

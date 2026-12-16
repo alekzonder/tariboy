@@ -156,7 +156,7 @@ func TestStoreSchemaV2ImageWithSkillsLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(repo, "images/old/Tariboyfile.yaml"), "schema_version: 2\nimage_version: 1.0.0\nplugins:\n  - name: mail\nskills:\n  - dir: ./.agents/skills/b\n")
+	put(t, filepath.Join(repo, "images/old/Tariboyfile.yaml"), "schema_version: 2\nimage_version: 1.0.0\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./.agents/skills/b\n")
 	put(t, filepath.Join(repo, "images/old/"+skillslock.Filename), fmt.Sprintf(`{"version":1,"skills":{"b":{"source":"../../skills/b","sourceType":"local","computedHash":%q}}}`, hash))
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "add", ".")
@@ -164,7 +164,7 @@ func TestStoreSchemaV2ImageWithSkillsLock(t *testing.T) {
 
 	h.tbox("store", "add", "s", "file://"+repo)
 	out := h.tbox("run", "s/old", "claude")
-	if !strings.Contains(out, "warning: image declares plugins") || !strings.Contains(out, "b\tRestored from the lock") {
+	if !strings.Contains(out, "warning: image declares capabilities") || !strings.Contains(out, "b\tRestored from the lock") {
 		t.Fatalf("run output:\n%s", out)
 	}
 }

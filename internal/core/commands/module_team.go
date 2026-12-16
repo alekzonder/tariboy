@@ -52,7 +52,7 @@ func (c TeamCallbacks) TeamSnapshot(ctx context.Context, req modproto.TeamSnapsh
 		}
 		out.Members = append(out.Members, modproto.TeamMember{Enabled: a.Enabled, TeamAgentSpec: modproto.TeamAgentSpec{
 			Name: a.Name, Image: a.ImageRef, Cwd: a.Cwd, Harness: a.HarnessType, Model: a.Model, Effort: a.Effort,
-			Interactive: a.Interactive, Plugins: append([]string{}, a.Plugins...), TimeoutS: a.TimeoutS,
+			Interactive: a.Interactive, Capabilities: append([]string{}, a.Capabilities...), TimeoutS: a.TimeoutS,
 		}})
 	}
 	return out, nil
@@ -123,7 +123,7 @@ func (c TeamCallbacks) TeamRunAgent(ctx context.Context, req modproto.TeamRunAge
 	name, err := c.Ctx.Control.Run(dispatch.RunSpec{
 		Name: req.Name, ImageRef: req.Image, Group: req.Group, Cwd: req.Cwd,
 		Harness: req.Harness, Model: req.Model, Effort: req.Effort, Interactive: req.Interactive,
-		Plugins: req.Plugins, TimeoutS: req.TimeoutS,
+		Capabilities: req.Capabilities, TimeoutS: req.TimeoutS,
 	})
 	if service, ok := errors.AsType[*modproto.ServiceError](err); ok && name != "" {
 		// Keep the recovery instructions when assignment failed after creation.

@@ -21,7 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -41,14 +41,14 @@ func commandTasks(private *taskstest.Store, clock func() time.Time) *tasks.Servi
 }
 
 // tasksManifest is the tasks module's manifest as the daemon reads it.
-func tasksManifest(t *testing.T) plugins.Manifest {
+func tasksManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
 	return tasksModuleManifest(t, tasksmodule.ProcessManifest(version.Version))
 }
 
-func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manifest {
+func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) modulehost.Manifest {
 	t.Helper()
-	m, err := plugins.ManifestOf(manifest)
+	m, err := modulehost.ManifestOf(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func tasksServer(t *testing.T, control tasksmodule.Control, opts ...tasksServerO
 	return server
 }
 
-func tasksModuleGateway(t *testing.T, reg *dispatch.Registry, manifest plugins.Manifest, handler http.Handler) *gateway.Gateway {
+func tasksModuleGateway(t *testing.T, reg *dispatch.Registry, manifest modulehost.Manifest, handler http.Handler) *gateway.Gateway {
 	t.Helper()
 	if _, ok := reg.Group("workflow"); !ok {
 		mustGroup(reg, "workflow", "Build and inspect workflow images")

@@ -587,7 +587,7 @@ func taskHTTPArgs(path string) []modproto.Arg {
 	case "tasks.queue.pool.delete":
 		return []modproto.Arg{{Name: "revision", Type: modproto.ArgInt, Required: true, Help: "Expected current revision"}, {Name: "idempotency_key", Required: true, Help: "Stable retry key"}}
 	case "tasks.queue.trigger.create":
-		return []modproto.Arg{{Name: "pattern", Required: true, Help: "Sender glob a letter to the queue must match, such as plugin:* or plugin:telegram"}, {Name: "correlation_key", Help: "Value the letter's data.correlation_key must equal"}, {Name: "action", Required: true, Help: "Declared workflow trigger action"}}
+		return []modproto.Arg{{Name: "pattern", Required: true, Help: "Sender glob a letter to the queue must match, such as module:* or module:telegram"}, {Name: "correlation_key", Help: "Value the letter's data.correlation_key must equal"}, {Name: "action", Required: true, Help: "Declared workflow trigger action"}}
 	case "tasks.queue.trigger.delete":
 		return []modproto.Arg{{Name: "id", Type: modproto.ArgInt, Required: true, Help: "Resource id"}}
 	case "tasks.queue.source.log":

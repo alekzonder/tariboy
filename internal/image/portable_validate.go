@@ -27,7 +27,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-var portablePluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var portableCapabilityName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 const MaxPortableImageCompressed = modproto.MaxImageArtifactBytes
 
@@ -68,7 +68,7 @@ type v2PortableManifest struct {
 	Name                 string                   `json:"name"`
 	Tag                  string                   `json:"tag,omitempty"`
 	BuiltAt              string                   `json:"built_at"`
-	Plugins              []v2PortablePlugin       `json:"plugins"`
+	Capabilities         []v2PortableCapability   `json:"capabilities"`
 	Skills               []imagekit.SkillMetadata `json:"skills"`
 	PromptTemplateSHA256 string                   `json:"prompt_template_sha256"`
 	Role                 *rolefile.Role           `json:"role,omitempty"`
@@ -90,7 +90,7 @@ func validatePortableRole(role *rolefile.Role, manifestBody []byte) error {
 	return nil
 }
 
-type v2PortablePlugin struct {
+type v2PortableCapability struct {
 	Name string `json:"name"`
 }
 
@@ -284,7 +284,7 @@ func ValidatePortableArchive(archive []byte, ref Ref) (Manifest, error) {
 	return manifest, err
 }
 
-// ValidatePortableArchiveContract additionally checks daemon/plugin
+// ValidatePortableArchiveContract additionally checks daemon/capability
 // compatibility before an archive may be imported on a destination.
 func ValidatePortableArchiveContract(archive []byte, ref Ref, resolver imagecontract.ExternalResolver) (Manifest, error) {
 	manifest, _, err := validatePortableArchiveContract(archive, ref, resolver, true)
@@ -315,10 +315,10 @@ func validateV2PortableMembers(manifestBody []byte, members map[string]portableI
 			return fmt.Errorf("unexpected schema-v2 image member %q", name)
 		}
 	}
-	manifest.Plugins = make([]ManifestPlugin, 0, len(strict.Plugins))
+	manifest.Capabilities = make([]ManifestCapability, 0, len(strict.Capabilities))
 	manifest.ImageVersion = strict.ImageVersion
-	for _, plugin := range strict.Plugins {
-		manifest.Plugins = append(manifest.Plugins, ManifestPlugin{Name: plugin.Name})
+	for _, capability := range strict.Capabilities {
+		manifest.Capabilities = append(manifest.Capabilities, ManifestCapability{Name: capability.Name})
 	}
 	manifest.Skills = append([]imagekit.SkillMetadata(nil), strict.Skills...)
 	if manifest.Skills == nil {
@@ -350,12 +350,12 @@ func validateV2ManifestFields(strict v2PortableManifest, ref Ref, manifestBody [
 	if err := validatePortableRole(strict.Role, manifestBody); err != nil {
 		return err
 	}
-	seenPlugins := make(map[string]bool, len(strict.Plugins))
-	for _, plugin := range strict.Plugins {
-		if !portablePluginName.MatchString(plugin.Name) || seenPlugins[plugin.Name] {
-			return fmt.Errorf("invalid or duplicate schema-v2 plugin name %q", plugin.Name)
+	seenCapabilities := make(map[string]bool, len(strict.Capabilities))
+	for _, capability := range strict.Capabilities {
+		if !portableCapabilityName.MatchString(capability.Name) || seenCapabilities[capability.Name] {
+			return fmt.Errorf("invalid or duplicate schema-v2 capability name %q", capability.Name)
 		}
-		seenPlugins[plugin.Name] = true
+		seenCapabilities[capability.Name] = true
 	}
 	return nil
 }
@@ -478,11 +478,11 @@ func ValidateUnpackedContract(manifest Manifest, root string, resolver imagecont
 
 func validateManifestContract(manifest Manifest, template PromptTemplate, executable func(imagekit.SkillMetadata, string) bool, resolver imagecontract.ExternalResolver) error {
 	input := imagecontract.Input{
-		Plugins: make([]string, 0, len(manifest.Plugins)),
-		Skills:  make([]imagecontract.Skill, 0, len(manifest.Skills)),
+		Capabilities: make([]string, 0, len(manifest.Capabilities)),
+		Skills:       make([]imagecontract.Skill, 0, len(manifest.Skills)),
 	}
-	for _, plugin := range manifest.Plugins {
-		input.Plugins = append(input.Plugins, plugin.Name)
+	for _, capability := range manifest.Capabilities {
+		input.Capabilities = append(input.Capabilities, capability.Name)
 	}
 	for _, entry := range template.Entries {
 		if entry.Kind == "runtime" {
@@ -491,10 +491,10 @@ func validateManifestContract(manifest Manifest, template PromptTemplate, execut
 	}
 	for _, skill := range manifest.Skills {
 		executables := map[string]bool{}
-		for _, plugin := range manifest.Plugins {
-			capability, ok := imagecontract.Builtin(plugin.Name)
-			if ok && capability.Skill == skill.Name && capability.Launcher != "" && executable(skill, capability.Launcher) {
-				executables[capability.Launcher] = true
+		for _, capability := range manifest.Capabilities {
+			metadata, ok := imagecontract.Builtin(capability.Name)
+			if ok && metadata.Skill == skill.Name && metadata.Launcher != "" && executable(skill, metadata.Launcher) {
+				executables[metadata.Launcher] = true
 			}
 		}
 		input.Skills = append(input.Skills, imagecontract.Skill{Name: skill.Name, Executables: executables})
@@ -504,7 +504,7 @@ func validateManifestContract(manifest Manifest, template PromptTemplate, execut
 
 func validSkillCategory(category string) bool {
 	switch category {
-	case "current-store", "store", "plugin", "source", "absolute":
+	case "current-store", "store", "module", "source", "absolute":
 		return true
 	default:
 		return false

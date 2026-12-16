@@ -270,7 +270,7 @@ func TestIsNotFound(t *testing.T) {
 	}
 	for _, err := range []error{
 		nil,
-		&CoreError{Status: http.StatusNotFound, Code: "plugin_disabled", Msg: "nope"},
+		&CoreError{Status: http.StatusNotFound, Code: "capability_disabled", Msg: "nope"},
 		&CoreError{Status: http.StatusConflict, Code: "not_found", Msg: "nope"},
 		errors.New("core answered 404 not_found: agent gone does not exist"),
 		ErrCoreNotReady,

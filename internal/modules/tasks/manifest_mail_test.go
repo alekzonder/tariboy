@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -85,7 +85,7 @@ func TestTasksManifestMailPermissions(t *testing.T) {
 }
 
 // moduleapitest.TasksIdentity, the identity the tests of the Tasks family
-// call the module API with, is the identity the plugin host mints for the
+// call the module API with, is the identity the module host mints for the
 // shipped module from its manifest.
 func TestTasksIdentityMatchesManifest(t *testing.T) {
 	t.Parallel()
@@ -105,7 +105,7 @@ func TestTasksIdentityMatchesManifest(t *testing.T) {
 	}
 	// The fixture describes the manifest fields shared across token lifetimes.
 	actual, want := reflect.ValueOf(got), reflect.ValueOf(moduleapitest.TasksIdentity())
-	for field := range reflect.TypeFor[plugins.Identity]().Fields() {
+	for field := range reflect.TypeFor[modulehost.Identity]().Fields() {
 		if !field.IsExported() {
 			continue
 		}
@@ -116,16 +116,16 @@ func TestTasksIdentityMatchesManifest(t *testing.T) {
 	}
 }
 
-func embeddedTasksToken(t *testing.T) (*plugins.TokenRegistry, string) {
+func embeddedTasksToken(t *testing.T) (*modulehost.TokenRegistry, string) {
 	t.Helper()
-	manifest, err := plugins.ManifestOf(ProcessManifest("0.200.0"))
+	manifest, err := modulehost.ManifestOf(ProcessManifest("0.200.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := plugins.NewTokenRegistry(nil)
-	host := plugins.NewHost(plugins.HostConfig{
-		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: tokens,
-		PluginsDir:        filepath.Join(testutil.ShortDir(t), "plugins"),
+	tokens := modulehost.NewTokenRegistry(nil)
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Store: modulehost.NewStore(storetest.Open(t), nil), Tokens: tokens,
+		ModulesDir:        filepath.Join(testutil.ShortDir(t), "modules"),
 		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
 		DaemonSocket:      "/tmp/d.sock", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

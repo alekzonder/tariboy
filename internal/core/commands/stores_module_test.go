@@ -13,8 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	storesmodule "github.com/alekzonder/tariboy/internal/modules/stores"
@@ -29,9 +29,9 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func storesManifest(t *testing.T) plugins.Manifest {
+func storesManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
-	m, err := plugins.StoresManifest(version.Version)
+	m, err := modulehost.StoresManifest(version.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +71,12 @@ func startStores(t *testing.T, c *dispatch.Ctx, tasks *tasksmodule.Module, wrap 
 
 func startStoresWithSource(t *testing.T, c *dispatch.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler, source string) *storeModule {
 	t.Helper()
-	pluginsDir := filepath.Join(c.BaseDir, "plugins")
-	dir := filepath.Join(pluginsDir, "stores", "workdir")
+	modulesDir := filepath.Join(c.BaseDir, "modules")
+	dir := filepath.Join(modulesDir, "stores", "workdir")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	m := storesmodule.New(version.Version, pluginsDir)
+	m := storesmodule.New(version.Version, modulesDir)
 	done := make(chan error, 1)
 	go func() { done <- m.Start(t.Context(), modkit.Env{Workdir: dir, Core: storesCore{c: c, source: source}}) }()
 	select {
@@ -152,7 +152,7 @@ func registerStore(t *testing.T, c *dispatch.Ctx, root string) {
 func checkStoreBuildDirEmpty(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
 	// The module cleans up the export and assembly after the stream closes.
-	dir := filepath.Join(c.BaseDir, "plugins", "stores", "workdir", "image-build")
+	dir := filepath.Join(c.BaseDir, "modules", "stores", "workdir", "image-build")
 	if !testutil.WaitFor(5*time.Second, func() bool {
 		entries, err := os.ReadDir(dir)
 		return err == nil && len(entries) == 0

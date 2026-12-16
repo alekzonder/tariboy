@@ -23,11 +23,11 @@ var archiveBaseCleaner = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 const maxV2PromptBytes = int64(32 << 20)
 
 type preparedV2 struct {
-	plugins  []ManifestPlugin
-	skills   []imagekit.PreparedSkill
-	entries  []TemplateEntry
-	layers   map[string][]byte
-	template PromptTemplate
+	capabilities []ManifestCapability
+	skills       []imagekit.PreparedSkill
+	entries      []TemplateEntry
+	layers       map[string][]byte
+	template     PromptTemplate
 }
 
 func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imagecontract.ExternalResolver) (preparedV2, error) {
@@ -37,7 +37,7 @@ func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imageco
 	if len(src.Extends) > 0 {
 		return preparedV2{}, errors.New(imagefile.ExtendsUnassembledMessage)
 	}
-	plugins, err := prepareV2Plugins(src.Plugins, resolver)
+	capabilities, err := prepareV2Capabilities(src.Capabilities, resolver)
 	if err != nil {
 		return preparedV2{}, err
 	}
@@ -48,7 +48,7 @@ func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imageco
 	if err := imagekit.ValidateSkills(skills); err != nil {
 		return preparedV2{}, err
 	}
-	if err := validateV2Contract(plugins, skills, src.Prompts, resolver); err != nil {
+	if err := validateV2Contract(capabilities, skills, src.Prompts, resolver); err != nil {
 		return preparedV2{}, err
 	}
 	promptRoots := roots
@@ -65,18 +65,18 @@ func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imageco
 		return preparedV2{}, err
 	}
 	template := PromptTemplate{SchemaVersion: 2, Entries: entries, SHA256: hash}
-	return preparedV2{plugins: plugins, skills: skills, entries: entries, layers: layers, template: template}, nil
+	return preparedV2{capabilities: capabilities, skills: skills, entries: entries, layers: layers, template: template}, nil
 }
 
-func prepareV2Plugins(sources []imagefile.V2Plugin, resolver imagecontract.ExternalResolver) ([]ManifestPlugin, error) {
-	plugins := make([]ManifestPlugin, 0, len(sources))
-	for _, plugin := range sources {
-		if err := imagecontract.ValidateCapability(plugin.Name, resolver); err != nil {
+func prepareV2Capabilities(sources []imagefile.V2Capability, resolver imagecontract.ExternalResolver) ([]ManifestCapability, error) {
+	capabilities := make([]ManifestCapability, 0, len(sources))
+	for _, capability := range sources {
+		if err := imagecontract.ValidateCapability(capability.Name, resolver); err != nil {
 			return nil, err
 		}
-		plugins = append(plugins, ManifestPlugin{Name: plugin.Name})
+		capabilities = append(capabilities, ManifestCapability{Name: capability.Name})
 	}
-	return plugins, nil
+	return capabilities, nil
 }
 
 // prepareV2Skills loads each declared skill. It also returns the source skill
@@ -105,10 +105,10 @@ func prepareV2Skills(src *imagefile.V2, roots imagefile.ResolveRoots) ([]imageki
 	return skills, sourceSkills, nil
 }
 
-func validateV2Contract(plugins []ManifestPlugin, skills []imagekit.PreparedSkill, prompts []imagefile.PromptEntry, resolver imagecontract.ExternalResolver) error {
-	contract := imagecontract.Input{Plugins: make([]string, 0, len(plugins)), Skills: make([]imagecontract.Skill, 0, len(skills))}
-	for _, plugin := range plugins {
-		contract.Plugins = append(contract.Plugins, plugin.Name)
+func validateV2Contract(capabilities []ManifestCapability, skills []imagekit.PreparedSkill, prompts []imagefile.PromptEntry, resolver imagecontract.ExternalResolver) error {
+	contract := imagecontract.Input{Capabilities: make([]string, 0, len(capabilities)), Skills: make([]imagecontract.Skill, 0, len(skills))}
+	for _, capability := range capabilities {
+		contract.Capabilities = append(contract.Capabilities, capability.Name)
 	}
 	for _, skill := range skills {
 		executables := make(map[string]bool)
@@ -226,9 +226,9 @@ func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *St
 	if err != nil {
 		return Manifest{}, nil, &BuildSourceError{Err: err}
 	}
-	manifest := Manifest{SchemaVersion: 2, ImageVersion: src.ImageVersion, Name: ref.Name, Tag: ref.Tag, BuiltAt: clock().UTC().Format(modproto.TimeLayout), Plugins: prepared.plugins, Skills: manifestSkills(prepared.skills), PromptTemplateSHA256: prepared.template.SHA256}
-	if manifest.Plugins == nil {
-		manifest.Plugins = []ManifestPlugin{}
+	manifest := Manifest{SchemaVersion: 2, ImageVersion: src.ImageVersion, Name: ref.Name, Tag: ref.Tag, BuiltAt: clock().UTC().Format(modproto.TimeLayout), Capabilities: prepared.capabilities, Skills: manifestSkills(prepared.skills), PromptTemplateSHA256: prepared.template.SHA256}
+	if manifest.Capabilities == nil {
+		manifest.Capabilities = []ManifestCapability{}
 	}
 	if manifest.Skills == nil {
 		manifest.Skills = []imagekit.SkillMetadata{}
@@ -251,10 +251,10 @@ func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, l
 	m := imagekit.Manifest{
 		SchemaVersion: man.SchemaVersion, ImageVersion: man.ImageVersion, Name: man.Name,
 		BuiltAt: man.BuiltAt, Role: (*imagekit.Role)(man.Role), PromptTemplateSHA256: template.SHA256,
-		Plugins: make([]imagekit.Plugin, 0, len(man.Plugins)),
+		Capabilities: make([]imagekit.Capability, 0, len(man.Capabilities)),
 	}
-	for _, p := range man.Plugins {
-		m.Plugins = append(m.Plugins, imagekit.Plugin{Name: p.Name})
+	for _, p := range man.Capabilities {
+		m.Capabilities = append(m.Capabilities, imagekit.Capability{Name: p.Name})
 	}
 	var files []imagekit.Member
 	for _, entry := range template.Entries {

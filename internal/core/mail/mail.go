@@ -39,7 +39,7 @@ const (
 const (
 	// CloseNoteRead closes a notice its recipient has read.
 	CloseNoteRead = "read"
-	// CloseNoteDelivered closes a letter a plugin's /deliver accepted.
+	// CloseNoteDelivered closes a letter a module's /deliver accepted.
 	CloseNoteDelivered = "delivered"
 )
 
@@ -77,16 +77,16 @@ type Hint struct {
 }
 
 // Directory answers the recipient and sender questions mail cannot answer
-// from its own table, so mail never reads agent, plugin or group tables. Mail calls it before it opens a write transaction.
+// from its own table, so mail never reads agent, module or group tables. Mail calls it before it opens a write transaction.
 type Directory interface {
 	AgentExists(name string) (bool, error)
 	// InboxCap is the agent's messages_max_queue; zero or less means no cap.
 	InboxCap(agent string) (int, error)
 	CustomerLogin() string
-	PluginInstalled(name string) (bool, error)
-	// PluginReceivesMail reports whether a plugin is installed, enabled and
-	// declares mail.receive: only such a plugin drains its inbox.
-	PluginReceivesMail(name string) (bool, error)
+	ModuleInstalled(name string) (bool, error)
+	// ModuleReceivesMail reports whether a module is installed, enabled and
+	// declares mail.receive: only such a module drains its inbox.
+	ModuleReceivesMail(name string) (bool, error)
 }
 
 // Deadlines arms and cancels the one-shot schedule of a request deadline,
@@ -157,7 +157,7 @@ type Mail struct {
 
 	hookMu     sync.RWMutex
 	wake       func(agents []string)
-	pluginWake func(plugins []string)
+	moduleWake func(modules []string)
 	event      func(Hint)
 	audit      func(agent, kind, dataJSON string)
 	deadlines  Deadlines

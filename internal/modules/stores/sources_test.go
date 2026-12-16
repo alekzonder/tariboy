@@ -44,7 +44,7 @@ func serveSources(t *testing.T, beforeFetch string) sourceFixture {
 	root, base := t.TempDir(), catalog.BaseDir
 	trace := filepath.Join(testutil.SkillGit(t, beforeFetch), "trace")
 	sourceFile(t, filepath.Join(root, "skills-lock.json"), testutil.GitHubSkillLock)
-	const image = "schema_version: 2\nplugins: []\nprompts: []\n"
+	const image = "schema_version: 2\ncapabilities: []\nprompts: []\n"
 	sourceFile(t, filepath.Join(root, "images/base/Tariboyfile.yaml"), image)
 	demo := filepath.Join(root, "images/demo/Tariboyfile.yaml")
 	sourceFile(t, demo, image+"extends: [../base]\n")
@@ -66,7 +66,7 @@ func serveSources(t *testing.T, beforeFetch string) sourceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := modkit.Module{Routes: SourceRoutes(catalog, filepath.Join(base, "plugins"))}
+	module := modkit.Module{Routes: SourceRoutes(catalog, filepath.Join(base, "modules"))}
 	server := httptest.NewServer(module.Handler())
 	server.Client().Timeout = 20 * time.Second
 	t.Cleanup(server.Close)

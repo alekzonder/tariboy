@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -31,7 +31,7 @@ func (f *latestImageReader) LatestImages(ctx context.Context, req modproto.Lates
 
 func TestLatestImages(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := readToken(t, reg, "images.latest")
 	want := []modproto.LatestImage{
 		{Name: "z-test.2", Status: "built", Version: "1.2.3"},
@@ -43,7 +43,7 @@ func TestLatestImages(t *testing.T) {
 	a := New(Config{Tokens: reg, LatestImages: reader, Log: quiet()})
 	body := `{"names":["z-test.2","a","x","b_1"]}`
 	req := httptest.NewRequestWithContext(t.Context(), "POST", latestImagesPath, strings.NewReader(body))
-	req.Header.Set("X-Plugin-Token", tok)
+	req.Header.Set("X-Module-Token", tok)
 	rr := httptest.NewRecorder()
 	a.ServeHTTP(rr, req)
 	var got modproto.LatestImagesResponse
@@ -69,7 +69,7 @@ func TestLatestImages(t *testing.T) {
 
 func TestLatestImageNames(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := readToken(t, reg, "images.latest")
 	reader := &latestImageReader{}
 	a := New(Config{Tokens: reg, LatestImages: reader, Log: quiet()})

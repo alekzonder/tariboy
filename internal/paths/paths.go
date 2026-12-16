@@ -105,7 +105,7 @@ func (p Paths) ImagesDir() string { return filepath.Join(p.Base, "images") }
 func (p Paths) ImageSourcesDir() string {
 	return filepath.Join(p.Base, "image-sources")
 }
-func (p Paths) PluginsDir() string { return filepath.Join(p.Base, "plugins") }
+func (p Paths) ModulesDir() string { return filepath.Join(p.Base, "modules") }
 
 // WorkflowsDir is the workflow image store.
 func (p Paths) WorkflowsDir() string { return filepath.Join(p.Base, "workflows") }
@@ -136,7 +136,7 @@ func (p Paths) EnsureBase() error {
 		p.AgentsDir(),
 		p.ImagesDir(),
 		p.ImageSourcesDir(),
-		p.PluginsDir(),
+		p.ModulesDir(),
 		p.WorkflowsDir(),
 		p.RuntimeDir(),
 	}

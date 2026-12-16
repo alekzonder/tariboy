@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -156,7 +156,7 @@ func seedModuleMail(t *testing.T, db string) string {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{Name: "parked", Version: "1.0.0",
+	if err := modulehost.NewStore(st, time.Now).Upsert(modulehost.Record{Name: "parked", Version: "1.0.0",
 		ProtocolVersion: 2, Exec: "run.sh", Enabled: false, State: "stopped"}); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	dir := tasksModuleBinaries(t)
 	o := supervisedOptions(t, dir)
 	p := paths.New(o.BaseDir)
-	work := filepath.Join(p.PluginsDir(), "tasks", "workdir")
+	work := filepath.Join(p.ModulesDir(), "tasks", "workdir")
 	var deliveries deliveryProxy
 	storetest.Seed(t, p.DB())
 	start := func() *moduleDaemon { return startTasksAtReady(t, p.Base, dir, o) }
@@ -289,7 +289,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	o.pluginRunner = &deliveries
+	o.moduleRunner = &deliveries
 	core := func(query string, args ...any) {
 		t.Helper()
 		st, err := store.Open(p.DB())
@@ -413,7 +413,7 @@ func TestQueueDeliveryRestart(t *testing.T) {
 	later := d.sendToQueue(t, "TASK", "later")
 	idle()
 	check(later.Seq, ok(later))
-	if err := plugins.NewClient(tasksSocket(p)).Deliver(t.Context(), a); err != nil {
+	if err := modulehost.NewClient(tasksSocket(p)).Deliver(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	d.stop()

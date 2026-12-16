@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/paths"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -42,7 +42,7 @@ func seedAILimits(t *testing.T, base string) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{Name: "parked", Version: "1.0.0",
+	if err := modulehost.NewStore(st, time.Now).Upsert(modulehost.Record{Name: "parked", Version: "1.0.0",
 		ProtocolVersion: 2, Exec: "run.sh", Enabled: false, State: "stopped"}); err != nil {
 		t.Fatal(err)
 	}

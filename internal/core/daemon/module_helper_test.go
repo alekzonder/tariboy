@@ -20,7 +20,7 @@ import (
 
 // Environment of the fake protocol 2 module the test binary turns into.
 const (
-	fakeModuleEnv = "TARIBOY_FAKE_PLUGIN"
+	fakeModuleEnv = "TARIBOY_FAKE_MODULE"
 	// fakeModuleLogEnv names the file the module appends "start <pid>",
 	// "hook <name> <reason>" and "signal TERM" to.
 	fakeModuleLogEnv = "TARIBOY_FAKE_MODULE_LOG"
@@ -33,8 +33,8 @@ const (
 // /health, /commands/... and /tools/... (answering with its pid and the
 // identity it was given) and /hooks/... on the assigned socket.
 func fakeModuleMain() {
-	name := os.Getenv("TARIBOY_PLUGIN_NAME")
-	sock := os.Getenv("TARIBOY_PLUGIN_SOCKET")
+	name := os.Getenv("TARIBOY_MODULE_NAME")
+	sock := os.Getenv("TARIBOY_MODULE_SOCKET")
 	record := func(line string) {
 		f, err := os.OpenFile(os.Getenv(fakeModuleLogEnv), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -57,7 +57,7 @@ func fakeModuleMain() {
 	}
 	record(fmt.Sprintf("start %d", os.Getpid()))
 	if path := os.Getenv(fakeModuleTokenEnv); path != "" {
-		_ = os.WriteFile(path+".tmp", []byte(os.Getenv("TARIBOY_PLUGIN_TOKEN")), 0o600)
+		_ = os.WriteFile(path+".tmp", []byte(os.Getenv("TARIBOY_MODULE_TOKEN")), 0o600)
 		_ = os.Rename(path+".tmp", path)
 	}
 	fmt.Printf(`{"name":%q,"version":"1.0.0","types":[],"protocol_version":2,"socket":%q}`+"\n", name, sock)
@@ -124,7 +124,7 @@ func writeFakeModule(t *testing.T) fakeModule {
 	script := fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && exit 1\nexec env %s=module %s='%s' %s='%s' '%s'\n",
 		m.block, fakeModuleEnv, fakeModuleLogEnv, m.log, fakeModuleTokenEnv, m.token, exe)
 	for rel, body := range map[string]string{
-		"plugin.json": fakeModuleManifest,
+		"module.json": fakeModuleManifest,
 		"run.sh":      script,
 		"bin/tfake":   "#!/bin/sh\necho fake\n",
 	} {

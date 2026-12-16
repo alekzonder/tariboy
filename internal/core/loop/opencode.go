@@ -65,7 +65,7 @@ func (b *openCodeShellOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// prepareOpenCode also writes the instant mail plugin of an eligible agent and
+// prepareOpenCode also writes the instant mail capability of an eligible agent and
 // adds it to the configuration overlay, the same for both modes.
 func (r *ShimRunner) prepareOpenCode(ctx context.Context, ag agent.Agent, l agentdir.Layout, adapter harness.Adapter, bare bool, cwd string, env, skillEnv []string, proxyURL, proxyToken string) ([]string, string, string, error) {
 	binder, ok := r.cfg.Proxy.(interface {
@@ -86,8 +86,8 @@ func (r *ShimRunner) prepareOpenCode(ctx context.Context, ag agent.Agent, l agen
 	if err != nil {
 		return nil, "", "", errors.New("OpenCode executable not found after shell preparation")
 	}
-	plugin, _ := r.instantHooks(ag, l, adapter, env, cwd, harness.Config{Bare: bare})
-	env, routes, err := harness.PrepareOpenCodeProxy(ctx, executable, cwd, env, ag.Model, proxyURL, plugin.ConfigPlugin)
+	capability, _ := r.instantHooks(ag, l, adapter, env, cwd, harness.Config{Bare: bare})
+	env, routes, err := harness.PrepareOpenCodeProxy(ctx, executable, cwd, env, ag.Model, proxyURL, capability.ConfigModule)
 	if err != nil {
 		return nil, "", "", err
 	}

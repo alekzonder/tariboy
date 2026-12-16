@@ -273,19 +273,9 @@ type ServeConfig struct {
 // it. When ctx ends Run shuts the server down gracefully (2 s) and returns nil
 // once start has returned, so start must watch its context.
 func Run(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error) error {
-	cfg := ServeConfig{DaemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"), Handshake: os.Stdout}
-	for _, field := range []struct {
-		key  modproto.LaunchVariable
-		dest *string
-	}{
-		{modproto.ModuleNameEnv, &cfg.Name}, {modproto.ModuleSocketEnv, &cfg.Socket},
-		{modproto.ModuleWorkdirEnv, &cfg.Workdir}, {modproto.ModuleTokenEnv, &cfg.Token},
-	} {
-		value, err := field.key.Lookup()
-		if err != nil {
-			return err
-		}
-		*field.dest = value
+	cfg := ServeConfig{DaemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"), Handshake: os.Stdout,
+		Name: os.Getenv(modproto.ModuleNameEnv), Socket: os.Getenv(modproto.ModuleSocketEnv),
+		Workdir: os.Getenv(modproto.ModuleWorkdirEnv), Token: os.Getenv(modproto.ModuleTokenEnv),
 	}
 	return Serve(ctx, m, start, cfg)
 }

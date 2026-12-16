@@ -25,7 +25,7 @@ import (
 )
 
 // installScriptsModule installs the bundled scripts module's manifest as the
-// active version under the plugins directory of the isolated base, as the
+// active version under the modules directory of the isolated base, as the
 // daemon does on its first start; the module executable itself is not needed
 // to list its commands.
 func installScriptsModule(t *testing.T) {
@@ -43,11 +43,11 @@ func installModuleManifest(t *testing.T, m modproto.Manifest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(p.PluginsDir(), m.Name)
+	dir := filepath.Join(p.ModulesDir(), m.Name)
 	if err := os.MkdirAll(filepath.Join(dir, m.Version), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, m.Version, "plugin.json"), raw, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, m.Version, "module.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "active-version"), []byte(m.Version+"\n"), 0o600); err != nil {

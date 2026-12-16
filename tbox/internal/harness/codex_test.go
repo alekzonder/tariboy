@@ -66,19 +66,19 @@ func TestCodexPrepare(t *testing.T) {
 	if !slices.Equal(launch.Env, wantEnv) || len(launch.Notes) != 0 {
 		t.Fatalf("env %v notes %v", launch.Env, launch.Notes)
 	}
-	plugin := filepath.Join(home, "plugins", "cache", "tbox", "demo", "1.2.0")
-	manifest := readFile(t, filepath.Join(plugin, ".codex-plugin", "plugin.json"))
+	module := filepath.Join(home, "plugins", "cache", "tbox", "demo", "1.2.0")
+	manifest := readFile(t, filepath.Join(module, ".codex-plugin", "plugin.json"))
 	var m map[string]string
 	if err := json.Unmarshal([]byte(manifest), &m); err != nil {
 		t.Fatal(err)
 	}
 	if m["name"] != "demo" || m["version"] != "1.2.0" || m["skills"] != "./skills/" || m["description"] == "" || len(m) != 4 {
-		t.Fatalf("plugin.json %s", manifest)
+		t.Fatalf("module.json %s", manifest)
 	}
-	if body := readFile(t, filepath.Join(plugin, "skills", "beta", "SKILL.md")); !strings.Contains(body, "beta body") {
+	if body := readFile(t, filepath.Join(module, "skills", "beta", "SKILL.md")); !strings.Contains(body, "beta body") {
 		t.Fatalf("beta %q", body)
 	}
-	if info, err := os.Stat(filepath.Join(plugin, "skills", "alpha", "scripts", "run.sh")); err != nil || info.Mode().Perm() != 0o700 {
+	if info, err := os.Stat(filepath.Join(module, "skills", "alpha", "scripts", "run.sh")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("run.sh %v %v", info, err)
 	}
 	profile := readFile(t, filepath.Join(home, "tbox-demo.config.toml"))
@@ -206,7 +206,7 @@ func TestCodexNewDigestReplacesCache(t *testing.T) {
 	if !strings.Contains(readFile(t, filepath.Join(cache, ".tbox-digest")), run.Digest) {
 		t.Fatal("digest not recorded")
 	}
-	if leftovers, _ := filepath.Glob(filepath.Join(home, "plugins", "cache", "tbox", ".plugin-*")); len(leftovers) != 0 {
+	if leftovers, _ := filepath.Glob(filepath.Join(home, "plugins", "cache", "tbox", ".module-*")); len(leftovers) != 0 {
 		t.Fatalf("staging left behind: %v", leftovers)
 	}
 }
@@ -279,7 +279,7 @@ func TestCodexSimultaneousFirstLaunches(t *testing.T) {
 
 func TestCodexSweepsStaleStaging(t *testing.T) {
 	f, home := codexHost(t, "0.166.0")
-	stale := filepath.Join(home, "plugins", "cache", "tbox", ".plugin-123")
+	stale := filepath.Join(home, "plugins", "cache", "tbox", ".module-123")
 	writeFile(t, filepath.Join(stale, "x"), "x", 0o600)
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), codexRun(t, "p\n"), nil); err != nil {
 		t.Fatal(err)
@@ -335,7 +335,7 @@ func TestCodexCleanAll(t *testing.T) {
 		t.Fatalf("cache kept: %v", err)
 	}
 	if readFile(t, filepath.Join(home, "plugins", "cache", "openai", "x", "f")) != "keep" {
-		t.Fatal("foreign plugin cache changed")
+		t.Fatal("foreign module cache changed")
 	}
 }
 

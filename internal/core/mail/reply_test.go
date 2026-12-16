@@ -179,11 +179,11 @@ func TestMarkReadClosesAgentNotices(t *testing.T) {
 
 func TestReplyToVanishedSenderClosesOriginal(t *testing.T) {
 	t.Parallel()
-	for _, sender := range []string{"agent:bob", "plugin:telegram"} {
+	for _, sender := range []string{"agent:bob", "module:telegram"} {
 		f := newFixture(t)
 		orig := f.sendOne(t, mail.Letter{From: sender, To: "agent:alice", Body: "?", NeedsReply: true, Deadline: "1h"})
 		delete(f.dir.agents, "bob")
-		delete(f.dir.plugins, "telegram")
+		delete(f.dir.modules, "telegram")
 		reply, closed, err := f.m.Reply(mail.ReplyRequest{As: "agent:alice", ID: orig.ID, Text: "done"})
 		if err != nil {
 			t.Fatalf("reply to vanished %s: %v", sender, err)

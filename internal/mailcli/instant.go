@@ -80,7 +80,7 @@ func validInstantFormat(format string) bool {
 }
 
 // formatInstant renders taken letters. opencode-tool-after is plain text the
-// OpenCode plugin appends to a tool result. The claude-* and codex-* formats
+// OpenCode module appends to a tool result. The claude-* and codex-* formats
 // are the JSON a harness hook prints: tmail builds it itself, so the hook needs
 // no jq, python or node.
 func formatInstant(format string, res instantResult) string {
@@ -89,7 +89,7 @@ func formatInstant(format string, res instantResult) string {
 	case "", "text":
 		return res.Text
 	case "opencode-tool-after":
-		// The OpenCode plugin appends this to the tool result as is.
+		// The OpenCode module appends this to the tool result as is.
 		return "\n\n" + res.Text
 	case "json":
 		v = res

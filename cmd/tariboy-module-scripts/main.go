@@ -1,5 +1,5 @@
 // Command tariboy-module-scripts is the agent scripts module: a protocol 2
-// module the daemon supervises. "manifest" prints its plugin.json,
+// module the daemon supervises. "manifest" prints its module.json,
 // "--version" its version, and "__script-run -- argv…" runs one script as the
 // wrapper that owns its run; anything else serves the module.
 package main

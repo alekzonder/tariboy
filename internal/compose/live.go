@@ -38,7 +38,7 @@ type liveAgent struct {
 	View      liveAgentView   `json:"-"`
 	Secrets   map[string]bool `json:"-"` // secret keys; the daemon never returns a value
 	Retention *liveRetention  `json:"-"` // read only when the file sets retention
-	// reprovisioned marks a row predicted after a re-provision, whose plugins
+	// reprovisioned marks a row predicted after a re-provision, whose capabilities
 	// compose cannot predict.
 	reprovisioned bool
 }
@@ -48,7 +48,7 @@ type liveAgent struct {
 type liveAgentView struct {
 	Model              string   `json:"model"`
 	Effort             string   `json:"effort"`
-	Plugins            []string `json:"plugins"`
+	Capabilities       []string `json:"capabilities"`
 	HardTimeoutS       int      `json:"hard_timeout_s"`
 	AIStallTimeoutS    int      `json:"ai_stall_timeout_s"`
 	UserPrompt         string   `json:"user_prompt"`

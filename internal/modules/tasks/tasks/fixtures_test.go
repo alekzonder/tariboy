@@ -314,7 +314,7 @@ func insertQueueLetter(t *testing.T, q interface {
 }, l queueLetter) int64 {
 	t.Helper()
 	if l.Sender == "" {
-		l.Sender = "plugin:test"
+		l.Sender = "module:test"
 	}
 	if l.Queue == "" {
 		l.Queue = "DEV"
@@ -342,7 +342,7 @@ func insertQueueLetter(t *testing.T, q interface {
 	return seq
 }
 
-// deliverPending does what the plugin host's delivery does for the module
+// deliverPending does what the module host's delivery does for the module
 // tasks: it reads the letters to the module's addresses past its cursor, in
 // seq order, passes each to DeliverQueueLetter as the module's POST /deliver
 // does, and moves the cursor after each. It returns how many it delivered.

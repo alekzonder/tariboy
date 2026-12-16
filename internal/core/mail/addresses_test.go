@@ -280,13 +280,13 @@ func TestAddressRemovedKillsItsUndeliveredLetters(t *testing.T) {
 // mail resolves itself. queue is a module's scheme.
 func TestModuleAddressPredicate(t *testing.T) {
 	t.Parallel()
-	want := []string{"agent", "group", "plugin", "system", "user"}
+	want := []string{"agent", "group", "module", "system", "user"}
 	if !reflect.DeepEqual(mail.CoreAddressSchemes, want) {
 		t.Fatalf("CoreAddressSchemes = %v; want %v", mail.CoreAddressSchemes, want)
 	}
 	for to, module := range map[string]bool{
 		"queue:OPS": true, "ticket:a": true, "agent:alice": false, "group:dev": false,
-		"plugin:telegram": false, "system:goal": false, "user:customer": false, "noscheme": false,
+		"module:telegram": false, "system:goal": false, "user:customer": false, "noscheme": false,
 	} {
 		if got := mail.IsModuleAddress(to); got != module {
 			t.Errorf("IsModuleAddress(%q) = %v; want %v", to, got, module)

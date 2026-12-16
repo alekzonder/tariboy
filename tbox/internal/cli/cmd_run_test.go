@@ -125,9 +125,9 @@ func TestRunPathBuildsOnce(t *testing.T) {
 }
 
 func TestRunPathPrintsWarnings(t *testing.T) {
-	home, src := t.TempDir(), pluginSource(t)
+	home, src := t.TempDir(), capabilitySource(t)
 	_, errs, call := runWithExec(t, home, "/", "run", "--path", src, "claude")
-	if call == nil || !strings.HasPrefix(errs, pluginWarning) {
+	if call == nil || !strings.HasPrefix(errs, capabilityWarning) {
 		t.Fatalf("run: %q", errs)
 	}
 }

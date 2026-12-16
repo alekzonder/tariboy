@@ -173,10 +173,10 @@ func TestBuildNewTagRebuildsPointers(t *testing.T) {
 	}
 }
 
-func TestBuildDropsRuntimeAndPlugins(t *testing.T) {
+func TestBuildDropsRuntimeAndCapabilities(t *testing.T) {
 	dir := source(t, `schema_version: 3
-plugins:
-  - name: some-plugin
+capabilities:
+  - name: some-capability
 skills:
   - dir: ./skills/alpha
 prompts:
@@ -192,8 +192,8 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(img.Manifest.Plugins) != 0 {
-		t.Fatalf("plugins %v", img.Manifest.Plugins)
+	if len(img.Manifest.Capabilities) != 0 {
+		t.Fatalf("capabilities %v", img.Manifest.Capabilities)
 	}
 	for _, e := range img.Template.Entries {
 		if e.Kind != "file" || e.Runtime != "" {
@@ -305,7 +305,7 @@ func fingerprintOf(t *testing.T, dir string) string {
 
 func TestSharedV2ArchiveKeepsDaemonEntries(t *testing.T) {
 	dir := source(t, `schema_version: 2
-plugins:
+capabilities:
   - name: mail
 prompts:
   - runtime: identity
@@ -319,8 +319,8 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(img.Manifest.Plugins) != 1 || img.Manifest.Plugins[0].Name != "mail" || len(img.Template.Entries) != 2 || img.Template.Entries[0].Runtime != "identity" {
-		t.Fatalf("plugins %+v, prompts %+v", img.Manifest.Plugins, img.Template.Entries)
+	if len(img.Manifest.Capabilities) != 1 || img.Manifest.Capabilities[0].Name != "mail" || len(img.Template.Entries) != 2 || img.Template.Entries[0].Runtime != "identity" {
+		t.Fatalf("capabilities %+v, prompts %+v", img.Manifest.Capabilities, img.Template.Entries)
 	}
 }
 
@@ -359,7 +359,7 @@ func TestLayeredDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const previous = "e612962f653522996244c8bf7c9930d2d0dbf68b07e88584376a13f85197a52e"
+	const previous = "32a433709c7220fc4532e10c47d97cad8bf0502527892ff4ff6ca2720e5b8bc6"
 	if old.Manifest.Digest != previous {
 		t.Fatalf("old digest %s", old.Manifest.Digest)
 	}

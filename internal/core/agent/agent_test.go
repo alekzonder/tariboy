@@ -350,7 +350,7 @@ func sampleAgent() Agent {
 		Cwd: "/w", HarnessType: "stub", Model: "sonnet", Effort: "medium",
 		Interactive: false, Enabled: true, IntervalS: 60, TimeoutS: 30,
 		HardTimeoutS: 0, OnTimeout: "restart", OnError: "restart", UserPrompt: "be good",
-		Env: map[string]string{"APP_ENV": "prod"}, Plugins: []string{"whoami", "loop", "messages", "context"},
+		Env: map[string]string{"APP_ENV": "prod"}, Capabilities: []string{"whoami", "loop", "messages", "context"},
 		MessagesBatch: 10, MessagesMaxQueue: 1000,
 	}
 }
@@ -537,7 +537,7 @@ func TestAgentCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ImageRef != "basic:latest" || got.Env["APP_ENV"] != "prod" ||
-		len(got.Plugins) != 4 || !got.Enabled || got.IntervalS != 60 {
+		len(got.Capabilities) != 4 || !got.Enabled || got.IntervalS != 60 {
 		t.Fatalf("round trip mismatch: %+v", got)
 	}
 	// message batching defaults are applied on create.
@@ -1054,7 +1054,7 @@ func TestSetIdleStopped(t *testing.T) {
 
 func TestPendingImagePromotionPreservesRuntimeConfiguration(t *testing.T) {
 	s := openStore(t)
-	want := Agent{Name: "switcher", ImageRef: "a:v1", ImageDigest: "old", HarnessType: "codex", Model: "m", Effort: "high", Env: map[string]string{"A": "B"}, Plugins: []string{"x"}, OnTimeout: "restart", OnError: "restart"}
+	want := Agent{Name: "switcher", ImageRef: "a:v1", ImageDigest: "old", HarnessType: "codex", Model: "m", Effort: "high", Env: map[string]string{"A": "B"}, Capabilities: []string{"x"}, OnTimeout: "restart", OnError: "restart"}
 	if err := s.Create(want); err != nil {
 		t.Fatal(err)
 	}
@@ -1102,7 +1102,7 @@ func TestPendingImagePromotionDoesNotCommitAReplacedAssignment(t *testing.T) {
 	if err := s.SetPendingImage(a.Name, "candidate-b:v1", "digest-b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PromotePendingImageWithPlugins(a.Name, "candidate-a:v1", "digest-a", []string{"a"}); err == nil {
+	if err := s.PromotePendingImageWithCapabilities(a.Name, "candidate-a:v1", "digest-a", []string{"a"}); err == nil {
 		t.Fatal("stale pending assignment promotion unexpectedly succeeded")
 	}
 	got, err := s.Get(a.Name)

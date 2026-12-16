@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -115,7 +115,7 @@ func TestRegistryCommandsRejectsUnknownArgType(t *testing.T) {
 
 func TestRegistryCommandsEmptyForProtocol1(t *testing.T) {
 	t.Parallel()
-	cmds, groups, err := RegistryCommands(plugins.Manifest{Name: "telegram", ProtocolVersion: 1})
+	cmds, groups, err := RegistryCommands(modulehost.Manifest{Name: "telegram", ProtocolVersion: 1})
 	if err != nil || len(cmds) != 0 || len(groups) != 0 {
 		t.Fatalf("protocol 1 = %v %v %v", cmds, groups, err)
 	}

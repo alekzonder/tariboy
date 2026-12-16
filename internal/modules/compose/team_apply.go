@@ -132,7 +132,7 @@ func (s *state) applyTeam(ctx context.Context, file compose.File, op *teamportab
 }
 
 func (s *state) applyTeamAgent(ctx context.Context, name string, spec compose.AgentSpec) (TeamApplyAgent, error) {
-	req := modproto.TeamRunAgentRequest{Group: spec.Group, TeamAgentSpec: modproto.TeamAgentSpec{Name: name, Image: spec.Image, Cwd: spec.Cwd, Plugins: spec.Plugins}}
+	req := modproto.TeamRunAgentRequest{Group: spec.Group, TeamAgentSpec: modproto.TeamAgentSpec{Name: name, Image: spec.Image, Cwd: spec.Cwd, Capabilities: spec.Capabilities}}
 	if h := spec.Harness; h != nil {
 		req.Harness, req.Model, req.Effort, req.Interactive = h.Type, h.Model, h.Effort, h.Interactive
 	}

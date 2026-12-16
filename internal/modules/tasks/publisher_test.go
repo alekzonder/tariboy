@@ -36,8 +36,8 @@ type notifyDirectory struct {
 func (d notifyDirectory) AgentExists(name string) (bool, error)     { return !d.gone[name], nil }
 func (d notifyDirectory) InboxCap(string) (int, error)              { return d.inboxCap, nil }
 func (d notifyDirectory) CustomerLogin() string                     { return d.login }
-func (notifyDirectory) PluginInstalled(string) (bool, error)        { return false, nil }
-func (notifyDirectory) PluginReceivesMail(string) (bool, error)     { return false, nil }
+func (notifyDirectory) ModuleInstalled(string) (bool, error)        { return false, nil }
+func (notifyDirectory) ModuleReceivesMail(string) (bool, error)     { return false, nil }
 func (notifyDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // recordingRoom passes every call to the real core through the module API

@@ -30,8 +30,8 @@ const (
 )
 
 var (
-	pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	skillCategories   = []string{"current-store", "store", "plugin", "source", "absolute"}
+	capabilityNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	skillCategories       = []string{"current-store", "store", "module", "source", "absolute"}
 )
 
 // strictManifest is the schema of manifest.json in a v2 archive, decoded
@@ -43,7 +43,7 @@ type strictManifest struct {
 	Name                 string           `json:"name"`
 	Tag                  string           `json:"tag,omitempty"`
 	BuiltAt              string           `json:"built_at"`
-	Plugins              []Plugin         `json:"plugins"`
+	Capabilities         []Capability     `json:"capabilities"`
 	Skills               []skill.Metadata `json:"skills"`
 	PromptTemplateSHA256 string           `json:"prompt_template_sha256"`
 	Role                 *tfile.Role      `json:"role,omitempty"`
@@ -53,7 +53,7 @@ type strictManifest struct {
 // to a portable image: member types, modes, paths and limits, a strict
 // manifest and template, layer and skill integrity, no unexpected member,
 // and the manifest id rule of contentID. Manifest.Digest is always the
-// recomputed content digest. Plugins and runtime entries are accepted. Read
+// recomputed content digest. Capabilities and runtime entries are accepted. Read
 // does not touch the filesystem.
 func Read(r io.Reader) (Image, error) {
 	compressed, err := io.ReadAll(io.LimitReader(r, maxCompressed+1))
@@ -190,7 +190,7 @@ func readManifest(members map[string]Member) (Manifest, error) {
 		ID:                   strict.ID,
 		Name:                 strict.Name,
 		BuiltAt:              strict.BuiltAt,
-		Plugins:              append([]Plugin{}, strict.Plugins...),
+		Capabilities:         append([]Capability{}, strict.Capabilities...),
 		Skills:               append([]skill.Metadata{}, strict.Skills...),
 		PromptTemplateSHA256: strict.PromptTemplateSHA256,
 		Role:                 strict.Role,
@@ -215,10 +215,10 @@ func checkManifestFields(m strictManifest, body []byte) error {
 	if err := checkRole(m.Role, body); err != nil {
 		return err
 	}
-	seen := make(map[string]bool, len(m.Plugins))
-	for _, p := range m.Plugins {
-		if !pluginNamePattern.MatchString(p.Name) || seen[p.Name] {
-			return fmt.Errorf("invalid or duplicate schema-v2 plugin name %q", p.Name)
+	seen := make(map[string]bool, len(m.Capabilities))
+	for _, p := range m.Capabilities {
+		if !capabilityNamePattern.MatchString(p.Name) || seen[p.Name] {
+			return fmt.Errorf("invalid or duplicate schema-v2 capability name %q", p.Name)
 		}
 		seen[p.Name] = true
 	}

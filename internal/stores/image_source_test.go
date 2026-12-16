@@ -77,7 +77,7 @@ func TestImageSourceAutomatic(t *testing.T) {
 	writeImage(t, root, "base", "")
 	writeImage(t, root, "demo", "")
 	dir := filepath.Join(root, "images", "demo")
-	imageSourceFile(t, dir, imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\nplugins: []\nprompts: []\n")
+	imageSourceFile(t, dir, imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\ncapabilities: []\nprompts: []\n")
 	imageSourceFile(t, root, skillsLockFile, rootLock)
 	imageSourceFile(t, filepath.Join(root, "images", "base"), skillsLockFile, baseLock)
 	imageSourceFile(t, dir, skillsLockFile, childLock)
@@ -207,7 +207,7 @@ func TestImageSourceInheritedLockMismatch(t *testing.T) {
 	root := t.TempDir()
 	writeImage(t, root, "demo", "")
 	writeImage(t, root, "base", "")
-	imageSourceFile(t, filepath.Join(root, "images", "demo"), imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\nplugins: []\nprompts: []\n")
+	imageSourceFile(t, filepath.Join(root, "images", "demo"), imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\ncapabilities: []\nprompts: []\n")
 	writeTree(t, root, map[string]string{"skills/missing/SKILL.md": "---\nname: missing\ndescription: Hello.\n---\n"})
 	imageSourceFile(t, filepath.Join(root, "images", "base"), skillsLockFile, lockJSON(t, map[string]string{"missing": "abc"}))
 	commitImageSource(t, root)
@@ -226,7 +226,7 @@ func TestImageSourceAssembly(t *testing.T) {
 	writeImage(t, root, "demo", "")
 	dir := filepath.Join(root, "images", "demo")
 	c := imageSourceCatalog(t, root)
-	for _, body := range []string{"schema_version: invalid", "schema_version: 2\nextends: [../missing]\nplugins: []\nprompts: []\n"} {
+	for _, body := range []string{"schema_version: invalid", "schema_version: 2\nextends: [../missing]\ncapabilities: []\nprompts: []\n"} {
 		imageSourceFile(t, dir, imagefile.DefaultFilename, body)
 		s := openImageSource(t, c, false)
 		_, err := s.Prepare(t.Context(), "", nil)
@@ -237,19 +237,19 @@ func TestImageSourceAssembly(t *testing.T) {
 		assertImageSourceReleased(t, c)
 	}
 
-	plugins := t.TempDir()
-	imageSourceFile(t, plugins, "guide.md", "instructions")
+	modules := t.TempDir()
+	imageSourceFile(t, modules, "guide.md", "instructions")
 	writeImage(t, root, "base", "")
-	imageSourceFile(t, filepath.Join(root, "images", "base"), imagefile.DefaultFilename, "schema_version: 2\nplugins: []\nprompts: [{file: $PLUGINS/guide.md}]\n")
+	imageSourceFile(t, filepath.Join(root, "images", "base"), imagefile.DefaultFilename, "schema_version: 2\ncapabilities: []\nprompts: [{file: $MODULES/guide.md}]\n")
 	imageSourceFile(t, dir, "local.md", "instructions")
-	imageSourceFile(t, dir, imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\nplugins: []\nprompts: [{file: ./local.md}]\n")
+	imageSourceFile(t, dir, imagefile.DefaultFilename, "schema_version: 2\nextends: [../base]\ncapabilities: []\nprompts: [{file: ./local.md}]\n")
 	s := openImageSource(t, c, false)
-	build, err := s.Prepare(t.Context(), plugins, nil)
+	build, err := s.Prepare(t.Context(), modules, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	src, err := imagefile.ParseV2(build)
-	if err != nil || len(src.Prompts) != 1 || src.Prompts[0].File != "$PLUGINS/guide.md" {
+	if err != nil || len(src.Prompts) != 1 || src.Prompts[0].File != "$MODULES/guide.md" {
 		t.Fatalf("merged prompts: %+v, %v", src, err)
 	}
 	s.Close()

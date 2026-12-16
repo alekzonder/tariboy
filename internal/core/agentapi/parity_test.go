@@ -52,7 +52,7 @@ func TestDomainErrorStatusParity(t *testing.T) {
 			opRec := httptest.NewRecorder()
 			operator.Handler().ServeHTTP(opRec, httptest.NewRequest("POST", "/api/parity", strings.NewReader(`{}`)))
 
-			agent := NewServer(Deps{Agent: "a", Plugins: []string{"schedule"},
+			agent := NewServer(Deps{Agent: "a", Capabilities: []string{"schedule"},
 				CancelSchedule: func(string) error { return tc.err }})
 			agRec := httptest.NewRecorder()
 			agent.Handler().ServeHTTP(agRec, httptest.NewRequest("POST", "/tools/schedule/cancel", strings.NewReader(`{"id":"x"}`)))
@@ -80,7 +80,7 @@ func TestDomainErrorStatusParity(t *testing.T) {
 // TestAgentBadJSONHidesDecoderText proves a malformed body is answered with a
 // fixed message instead of the decoder's error text.
 func TestAgentBadJSONHidesDecoderText(t *testing.T) {
-	s := NewServer(Deps{Agent: "a", Plugins: []string{"schedule"}, CancelSchedule: func(string) error { return nil }})
+	s := NewServer(Deps{Agent: "a", Capabilities: []string{"schedule"}, CancelSchedule: func(string) error { return nil }})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/tools/schedule/cancel", strings.NewReader(`{"id":`)))
 	ok, e := decode(t, rec.Body.Bytes())

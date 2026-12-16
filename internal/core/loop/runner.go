@@ -462,14 +462,14 @@ type RunnerConfig struct {
 	Logger       *slog.Logger
 	Mail         *mail.Mail
 	Proxy        ProxyBinder
-	// PrepareIteration asks iteration.prepare (plugins.Host.PrepareIteration)
+	// PrepareIteration asks iteration.prepare (modulehost.Host.PrepareIteration)
 	// what an iteration works on: its focus, which letters it renders, the
 	// labels of its AI lease and the mode and Goal texts of its prompt.
 	// handled false (no provider) or a nil function makes a request
 	// iteration with the core's texts, every letter and no labels; an error
 	// fails the preparation.
 	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
-	// TidyMail asks mail.tidy (plugins.Host.TidyMail) to close the agent's
+	// TidyMail asks mail.tidy (modulehost.Host.TidyMail) to close the agent's
 	// letters that are no work of it now, before the open letters are read
 	// for iteration.prepare: the module applies the end of the agent's
 	// previous iteration there. An error is logged and the letters are read

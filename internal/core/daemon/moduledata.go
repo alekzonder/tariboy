@@ -13,15 +13,15 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// moduleHost is the part of the plugin host the module data hooks use.
+// moduleHost is the part of the module host the module data hooks use.
 type moduleHost interface {
-	Modules() []plugins.ModuleInfo
-	ModulesWithError() ([]plugins.ModuleInfo, error)
+	Modules() []modulehost.ModuleInfo
+	ModulesWithError() ([]modulehost.ModuleInfo, error)
 	Hook(module, name string, in, out any, timeout time.Duration) error
 	ModulesOff() bool
 }
@@ -40,11 +40,11 @@ var (
 func newModuleData(host moduleHost) *moduleData { return &moduleData{host: host} }
 
 // modules lists the installed modules by name.
-func (d *moduleData) modules() []plugins.ModuleInfo {
+func (d *moduleData) modules() []modulehost.ModuleInfo {
 	return sortedModules(d.host.Modules())
 }
 
-func sortedModules(list []plugins.ModuleInfo) []plugins.ModuleInfo {
+func sortedModules(list []modulehost.ModuleInfo) []modulehost.ModuleInfo {
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
 }
@@ -63,7 +63,7 @@ func (d *moduleData) Export(agent string) (map[string]json.RawMessage, error) {
 		}
 		var resp modproto.ExportResponse
 		err := d.host.Hook(m.Name, modproto.HookAgentExport, modproto.ExportRequest{Agent: agent}, &resp, modproto.AgentDataHookTimeout)
-		if errors.Is(err, plugins.ErrNotRunning) {
+		if errors.Is(err, modulehost.ErrNotRunning) {
 			m.Running = false
 			return nil, d.unavailable(m)
 		}
@@ -85,7 +85,7 @@ func (d *moduleData) Export(agent string) (map[string]json.RawMessage, error) {
 
 // unavailable is the error of a backup that needs a module that cannot
 // answer.
-func (d *moduleData) unavailable(m plugins.ModuleInfo) error {
+func (d *moduleData) unavailable(m modulehost.ModuleInfo) error {
 	state := "not running"
 	switch {
 	case !m.Enabled:
@@ -113,7 +113,7 @@ func (d *moduleData) Available(module string) bool {
 // Import calls agent.import of module.
 func (d *moduleData) Import(module string, req modproto.ImportRequest) error {
 	// Preserve the existing hook body for Scripts and all other providers.
-	if !slices.ContainsFunc(d.host.Modules(), func(m plugins.ModuleInfo) bool {
+	if !slices.ContainsFunc(d.host.Modules(), func(m modulehost.ModuleInfo) bool {
 		return m.Name == module && (slices.Contains(m.Manifest.AgentFields, bundled.GoalField) ||
 			m.Name == "groups" && m.Bundled ||
 			m.Name == "scheduler" && m.Bundled && m.Manifest.HasPermission(modproto.PermSchedulerCallbacks))
@@ -173,7 +173,7 @@ func (d *moduleData) Nightly(days int, cutoff time.Time) (map[string]int64, erro
 			if d.host.ModulesOff() && (!m.Bundled || m.Manifest.Exec != "") {
 				continue
 			}
-			errs = append(errs, fmt.Errorf("module %s: %s: %w", m.Name, hook, plugins.ErrNotRunning))
+			errs = append(errs, fmt.Errorf("module %s: %s: %w", m.Name, hook, modulehost.ErrNotRunning))
 			continue
 		}
 		var resp modproto.MaintenanceNightlyResponse
@@ -188,7 +188,7 @@ func (d *moduleData) Nightly(days int, cutoff time.Time) (map[string]int64, erro
 	return deleted, errors.Join(errs...)
 }
 
-func mergeNightly(deleted map[string]int64, m plugins.ModuleInfo, resp modproto.MaintenanceNightlyResponse) error {
+func mergeNightly(deleted map[string]int64, m modulehost.ModuleInfo, resp modproto.MaintenanceNightlyResponse) error {
 	if resp.Deleted == nil {
 		return fmt.Errorf("module %s: missing nightly deletion counts", m.Name)
 	}

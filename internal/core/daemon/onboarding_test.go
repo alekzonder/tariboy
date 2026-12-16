@@ -101,7 +101,7 @@ func TestStoreProviderLifecycle(t *testing.T) {
 		t.Fatal(metadata)
 	}
 	workflowRequest(t, sock, "POST", "/api/stores", fmt.Sprintf(`{"name":"alias","source":%q}`, source))
-	db := filepath.Join(d.p.PluginsDir(), "stores", "workdir", "stores.db")
+	db := filepath.Join(d.p.ModulesDir(), "stores", "workdir", "stores.db")
 	first, err := os.Stat(db)
 	if err != nil {
 		t.Fatal(err)

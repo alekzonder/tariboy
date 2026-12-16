@@ -20,8 +20,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -238,7 +238,7 @@ func TestWorkflowArchiveGatewayGuard(t *testing.T) {
 	})}
 	go func() { _ = module.Serve(listener) }()
 	t.Cleanup(func() { _ = module.Close() })
-	manifest, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
+	manifest, err := modulehost.ManifestOf(tasksmodule.ProcessManifest(version.Version))
 	if err != nil {
 		t.Fatal(err)
 	}

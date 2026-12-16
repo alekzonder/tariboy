@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/internal/testutil/storefixture"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -36,8 +36,8 @@ func TestWorkflowSourceClientUnix(t *testing.T) {
 			if _, err := f.Catalog.Add(t.Context(), "team", root, ""); err != nil {
 				t.Fatal(err)
 			}
-			reg := plugins.NewTokenRegistry(nil)
-			token, err := reg.Mint(plugins.Identity{Name: "reader", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermStoresWorkflowsRead}})
+			reg := modulehost.NewTokenRegistry(nil)
+			token, err := reg.Mint(modulehost.Identity{Name: "reader", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermStoresWorkflowsRead}})
 			if err != nil {
 				t.Fatal(err)
 			}

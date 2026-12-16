@@ -53,7 +53,7 @@ type AgentView struct {
 	OnError          string            `json:"on_error"`
 	UserPrompt       string            `json:"user_prompt"`
 	Env              map[string]string `json:"env"`
-	Plugins          []string          `json:"plugins"`
+	Capabilities     []string          `json:"capabilities"`
 	MessagesBatch    int               `json:"messages_batch"`
 	MessagesMaxQueue int               `json:"messages_max_queue"`
 	// MailInstantSenders is null when not set: the lead of the agent's group

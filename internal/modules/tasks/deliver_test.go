@@ -13,7 +13,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// deliver posts one letter to the module's POST /deliver as the plugin host
+// deliver posts one letter to the module's POST /deliver as the module host
 // does and returns the status.
 func deliver(t *testing.T, h http.Handler, l modproto.Letter) int {
 	t.Helper()
@@ -43,8 +43,8 @@ func TestDeliverRouteAppliesATrigger(t *testing.T) {
 	svc.SetMailroom(positionRoom{})
 	h := New(Config{Version: "0.200.0", Control: svc, Letters: svc}).Handler()
 	mustCall(t, h, "tasks.queue.create", map[string]any{"prefix": "OPS", "name": "Ops"})
-	mustCall(t, h, "tasks.queue.trigger.create", map[string]any{"queue": "OPS", "pattern": "plugin:*", "action": "create_task"})
-	letter := modproto.Letter{ID: "m-1", Seq: 1, From: "plugin:metrics", To: "queue:OPS", Kind: "alert",
+	mustCall(t, h, "tasks.queue.trigger.create", map[string]any{"queue": "OPS", "pattern": "module:*", "action": "create_task"})
+	letter := modproto.Letter{ID: "m-1", Seq: 1, From: "module:metrics", To: "queue:OPS", Kind: "alert",
 		Subject: "disk full", Body: "on db-1", Data: map[string]any{}, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	for range 2 {
 		if code := deliver(t, h, letter); code != http.StatusOK {
@@ -59,7 +59,7 @@ func TestDeliverRouteAppliesATrigger(t *testing.T) {
 		t.Fatalf("tasks = %+v; want one titled by the letter", page.Tasks)
 	}
 	// A letter to a queue without a trigger does nothing and is accepted.
-	if code := deliver(t, h, modproto.Letter{ID: "m-2", Seq: 2, From: "plugin:metrics", To: "queue:NONE", Kind: "alert",
+	if code := deliver(t, h, modproto.Letter{ID: "m-2", Seq: 2, From: "module:metrics", To: "queue:NONE", Kind: "alert",
 		CreatedAt: letter.CreatedAt}); code != http.StatusOK {
 		t.Fatalf("deliver to a queue without triggers = %d; want 200", code)
 	}

@@ -289,7 +289,7 @@ func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 	api.WriteOK(w, map[string]any{"name": r.PathValue("name"), "tags": rows})
 }
 
-// handleManifest returns the parsed image manifest for a repo:tag (plugins,
+// handleManifest returns the parsed image manifest for a repo:tag (modules,
 // harness, requires_secrets, parents, digest). Repo.Inspect reads
 // manifest.json from the archive and re-checks schema_version; it is the read
 // model the store UI needs (the catalog only carries {name,tags}).

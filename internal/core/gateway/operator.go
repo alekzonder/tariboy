@@ -20,7 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -69,7 +69,7 @@ type Gateway struct {
 // module is the registered surface of one active module.
 type module struct {
 	revision string
-	manifest plugins.Manifest
+	manifest modulehost.Manifest
 	commands []dispatch.Command
 	groups   []registry.Group
 }
@@ -146,7 +146,7 @@ func New(reg *dispatch.Registry, backend Backend, operator func() string, log *s
 // route, raw route or agent route that the core or another active module
 // already owns. A module that is already active is replaced, but only when the
 // new manifest is accepted.
-func (g *Gateway) Activate(m plugins.Manifest) error {
+func (g *Gateway) Activate(m modulehost.Manifest) error {
 	cmds, groups, err := RegistryCommands(m)
 	if err != nil {
 		return err
@@ -335,7 +335,7 @@ func (g *Gateway) principal() string {
 	return g.operator()
 }
 
-func commandDeadline(m plugins.Manifest, pattern string, cmd dispatch.Command) modproto.OperatorDeadline {
+func commandDeadline(m modulehost.Manifest, pattern string, cmd dispatch.Command) modproto.OperatorDeadline {
 	policy := m.State.OperatorDeadlines[pattern]
 	if policy != modproto.DeadlineWait {
 		return policy

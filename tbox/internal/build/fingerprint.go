@@ -146,8 +146,8 @@ func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[st
 	var text strings.Builder
 	text.WriteString(fingerprintHeader)
 	fmt.Fprintf(&text, "schema %d\nimage_version %s\n", f.SchemaVersion, f.ImageVersion)
-	for _, p := range f.Plugins {
-		fmt.Fprintf(&text, "plugin %q\n", p.Name)
+	for _, p := range f.Capabilities {
+		fmt.Fprintf(&text, "capability %q\n", p.Name)
 	}
 	for _, s := range f.Skills {
 		if err := in.skillText(&text, s); err != nil {

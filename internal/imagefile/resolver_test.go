@@ -12,10 +12,10 @@ func TestResolvePromptFileSupportsEveryPathForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := filepath.Join(base, "source")
-	roots := ResolveRoots{Plugins: filepath.Join(base, "plugins")}
+	roots := ResolveRoots{Modules: filepath.Join(base, "modules")}
 	paths := map[string]string{
 		"./local.md":                source,
-		"$PLUGINS/acme/1/prompt.md": roots.Plugins,
+		"$MODULES/acme/1/prompt.md": roots.Modules,
 	}
 	for value, root := range paths {
 		if err := os.MkdirAll(root, 0o700); err != nil {
@@ -25,7 +25,7 @@ func TestResolvePromptFileSupportsEveryPathForm(t *testing.T) {
 		if value[0] == '$' {
 			name = filepath.Base(value)
 		}
-		if value == "$PLUGINS/acme/1/prompt.md" {
+		if value == "$MODULES/acme/1/prompt.md" {
 			if err := os.MkdirAll(filepath.Join(root, "acme", "1"), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +40,7 @@ func TestResolvePromptFileSupportsEveryPathForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths[abs] = ""
-	wantCategory := map[string]string{"./local.md": "source", "$PLUGINS/acme/1/prompt.md": "plugin", abs: "absolute"}
+	wantCategory := map[string]string{"./local.md": "source", "$MODULES/acme/1/prompt.md": "module", abs: "absolute"}
 	for value := range paths {
 		got, err := ResolvePromptFile(source, value, roots)
 		if err != nil {
@@ -91,7 +91,7 @@ func TestResolvePromptFileRejectsUnsafeInputs(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(source, "dir"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	roots := ResolveRoots{Plugins: filepath.Join(base, "plugins")}
+	roots := ResolveRoots{Modules: filepath.Join(base, "modules")}
 	for _, value := range []string{"relative.md", "../secret.md", "./missing.md", "./link.md", "./dir", "$STORE/shared.md", "$CURRENT_VERSION_STORE/builtin.md", "$UNKNOWN/x.md", "$STORE"} {
 		if _, err := ResolvePromptFile(source, value, roots); err == nil {
 			t.Errorf("accepted %q", value)
@@ -147,7 +147,7 @@ func TestResolveSourceRootSymlink(t *testing.T) {
 func TestResolveSkillDirectorySupportsEveryPathForm(t *testing.T) {
 	base := t.TempDir()
 	source := filepath.Join(base, "source")
-	roots := ResolveRoots{Plugins: filepath.Join(base, "plugins")}
+	roots := ResolveRoots{Modules: filepath.Join(base, "modules")}
 	tests := []struct {
 		value    string
 		path     string
@@ -156,7 +156,7 @@ func TestResolveSkillDirectorySupportsEveryPathForm(t *testing.T) {
 		{"./skills/local", filepath.Join(source, "skills", "local"), "source"},
 		{"../skills/shared", filepath.Join(base, "skills", "shared"), "source"},
 		{"./../skills/shared", filepath.Join(base, "skills", "shared"), "source"},
-		{"$PLUGINS/acme/1/skills/plugin", filepath.Join(roots.Plugins, "acme", "1", "skills", "plugin"), "plugin"},
+		{"$MODULES/acme/1/skills/module", filepath.Join(roots.Modules, "acme", "1", "skills", "module"), "module"},
 		{filepath.Join(base, "absolute"), filepath.Join(base, "absolute"), "absolute"},
 	}
 	for _, tc := range tests {
@@ -183,8 +183,8 @@ func TestResolveSkillDirectorySupportsEveryPathForm(t *testing.T) {
 func TestResolveSkillDirectoryRejectsUnsafeInputs(t *testing.T) {
 	base := t.TempDir()
 	source := filepath.Join(base, "source")
-	plugins := filepath.Join(base, "plugins")
-	for _, dir := range []string{source, plugins} {
+	capabilities := filepath.Join(base, "modules")
+	for _, dir := range []string{source, capabilities} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -200,8 +200,8 @@ func TestResolveSkillDirectoryRejectsUnsafeInputs(t *testing.T) {
 	if err := os.WriteFile(regular, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	roots := ResolveRoots{Plugins: plugins}
-	for _, value := range []string{"", "$HOME/x", "$PLUGINS", "$PLUGINS/../outside", "$STORE/skills/shared", "$CURRENT_VERSION_STORE/skills/builtin", "./missing", "./linked", "./regular"} {
+	roots := ResolveRoots{Modules: capabilities}
+	for _, value := range []string{"", "$HOME/x", "$MODULES", "$MODULES/../outside", "$STORE/skills/shared", "$CURRENT_VERSION_STORE/skills/builtin", "./missing", "./linked", "./regular"} {
 		if _, err := ResolveSkillDirectory(source, value, roots); err == nil {
 			t.Errorf("accepted %q", value)
 		}

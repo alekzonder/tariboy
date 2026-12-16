@@ -158,7 +158,7 @@ func TestStoreRegistryInDaemonWorkdir(t *testing.T) {
 	base, home := t.TempDir(), t.TempDir()
 	env := &Env{Getenv: func(key string) string { return map[string]string{"HOME": home, "TARIBOY_BASE_DIR": base}[key] }}
 	r, err := openRegistry(env)
-	if err != nil || string(r.Home) != filepath.Join(base, "plugins", "stores", "workdir") {
+	if err != nil || string(r.Home) != filepath.Join(base, "modules", "stores", "workdir") {
 		t.Fatalf("registry home = %q, %v", r.Home, err)
 	}
 }

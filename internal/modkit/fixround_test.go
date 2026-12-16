@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 )
 
 func TestRunPrivateSocketDirGivesSocketMode0600(t *testing.T) {
@@ -15,7 +15,7 @@ func TestRunPrivateSocketDirGivesSocketMode0600(t *testing.T) {
 	if fi, err := os.Stat(r.cfg.Socket); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket = %v, %v", fi, err)
 	}
-	if err := plugins.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
+	if err := modulehost.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	r.cancel()

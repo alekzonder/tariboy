@@ -23,7 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -428,12 +428,12 @@ func TestMutableRefreshLosesToExplicitPendingDuringStaging(t *testing.T) {
 	images := &image.Store{Dir: filepath.Join(base, "images")}
 	mutableRef := image.Ref{Name: "reviewer", Tag: "latest"}
 	source := t.TempDir()
-	buildMutable := func(body string, plugins []imagefile.V2Plugin) image.Manifest {
+	buildMutable := func(body string, capabilities []imagefile.V2Capability) image.Manifest {
 		if err := os.WriteFile(filepath.Join(source, "prompt.md"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		manifest, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Plugins: plugins, Prompts: []imagefile.PromptEntry{{File: "./prompt.md"}}}, imagefile.ResolveRoots{}, mutableRef, images, time.Now, func(string) (plugincaps.ResolvedPlugin, error) {
-			return plugincaps.ResolvedPlugin{Installed: true}, nil
+		manifest, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Capabilities: capabilities, Prompts: []imagefile.PromptEntry{{File: "./prompt.md"}}}, imagefile.ResolveRoots{}, mutableRef, images, time.Now, func(string) (modulecaps.ResolvedCapability, error) {
+			return modulecaps.ResolvedCapability{Installed: true}, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -454,7 +454,7 @@ func TestMutableRefreshLosesToExplicitPendingDuringStaging(t *testing.T) {
 	if err := agentdir.Provision(l, ag, images, mutableRef); err != nil {
 		t.Fatal(err)
 	}
-	second := buildMutable("second", []imagefile.V2Plugin{{Name: "external-widget"}})
+	second := buildMutable("second", []imagefile.V2Capability{{Name: "external-widget"}})
 	if second.Digest == first.Digest {
 		t.Fatal("test setup did not replace mutable ref")
 	}
@@ -464,10 +464,10 @@ func TestMutableRefreshLosesToExplicitPendingDuringStaging(t *testing.T) {
 	recorder := &captureRecorder{}
 	m := &Manager{cfg: ManagerConfig{
 		AgentsDir: filepath.Join(base, "agents"), Store: as, ImgStore: images, AuditFor: func(string) Recorder { return recorder },
-		ExternalPlugins: func(string) (plugincaps.ResolvedPlugin, error) {
+		ExternalCapabilities: func(string) (modulecaps.ResolvedCapability, error) {
 			enteredOnce.Do(func() { close(entered) })
 			<-release
-			return plugincaps.ResolvedPlugin{Installed: true}, nil
+			return modulecaps.ResolvedCapability{Installed: true}, nil
 		},
 	}}
 	done := make(chan error, 1)
@@ -489,7 +489,7 @@ func TestMutableRefreshLosesToExplicitPendingDuringStaging(t *testing.T) {
 	select {
 	case <-entered:
 	case <-time.After(2 * time.Second):
-		t.Fatal("automatic activation did not reach plugin validation")
+		t.Fatal("automatic activation did not reach capability validation")
 	}
 	if err := as.SetPendingImage(ag.Name, explicitRef.String(), explicit.Digest); err != nil {
 		t.Fatal(err)
@@ -750,19 +750,19 @@ func TestPendingImageActivationSwapsOnlyImageAndPromotes(t *testing.T) {
 	db := storetest.OpenAt(t, filepath.Join(base, "state.db"))
 	as := agent.NewStore(db)
 	images := &image.Store{Dir: filepath.Join(base, "images")}
-	build := func(name, body string, pluginNames ...string) (image.Ref, image.Manifest) {
+	build := func(name, body string, capabilityNames ...string) (image.Ref, image.Manifest) {
 		source := t.TempDir()
 		if err := os.WriteFile(filepath.Join(source, "p.md"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		ref := image.Ref{Name: name, Tag: "latest"}
-		declared := make([]imagefile.V2Plugin, 0, len(pluginNames))
-		skills := make([]imagefile.SkillEntry, 0, len(pluginNames))
-		for _, pluginName := range pluginNames {
-			declared = append(declared, imagefile.V2Plugin{Name: pluginName})
-			skills = append(skills, imagefile.SkillEntry{Dir: filepath.Join(testSkillsDir(t), pluginName)})
+		declared := make([]imagefile.V2Capability, 0, len(capabilityNames))
+		skills := make([]imagefile.SkillEntry, 0, len(capabilityNames))
+		for _, capabilityName := range capabilityNames {
+			declared = append(declared, imagefile.V2Capability{Name: capabilityName})
+			skills = append(skills, imagefile.SkillEntry{Dir: filepath.Join(testSkillsDir(t), capabilityName)})
 		}
-		man, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Plugins: declared, Skills: skills, Prompts: []imagefile.PromptEntry{{File: "./p.md"}}}, imagefile.ResolveRoots{}, ref, images, time.Now, nil)
+		man, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Capabilities: declared, Skills: skills, Prompts: []imagefile.PromptEntry{{File: "./p.md"}}}, imagefile.ResolveRoots{}, ref, images, time.Now, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -803,8 +803,8 @@ func TestPendingImageActivationSwapsOnlyImageAndPromotes(t *testing.T) {
 	if pending.Ref != "" {
 		t.Fatalf("pending=%#v", pending)
 	}
-	if len(ag.Plugins) != 1 || ag.Plugins[0] != "tasks" {
-		t.Fatalf("activated plugins=%v", ag.Plugins)
+	if len(ag.Capabilities) != 1 || ag.Capabilities[0] != "tasks" {
+		t.Fatalf("activated capabilities=%v", ag.Capabilities)
 	}
 	if _, err := os.Stat(filepath.Join(l.BinDir(), "tasks")); err != nil {
 		t.Fatalf("tasks shim was not reconciled: %v", err)
@@ -893,15 +893,15 @@ func TestImageActivationCrashRecoveryReconcilesActiveShimsAfterCancel(t *testing
 	db := storetest.OpenAt(t, filepath.Join(base, "state.db"))
 	as := agent.NewStore(db)
 	images := &image.Store{Dir: filepath.Join(base, "images")}
-	build := func(name string, plugins ...string) (image.Ref, image.Manifest) {
-		declared := make([]imagefile.V2Plugin, 0, len(plugins))
-		skills := make([]imagefile.SkillEntry, 0, len(plugins))
-		for _, plugin := range plugins {
-			declared = append(declared, imagefile.V2Plugin{Name: plugin})
-			skills = append(skills, imagefile.SkillEntry{Dir: filepath.Join(testSkillsDir(t), plugin)})
+	build := func(name string, capabilities ...string) (image.Ref, image.Manifest) {
+		declared := make([]imagefile.V2Capability, 0, len(capabilities))
+		skills := make([]imagefile.SkillEntry, 0, len(capabilities))
+		for _, capability := range capabilities {
+			declared = append(declared, imagefile.V2Capability{Name: capability})
+			skills = append(skills, imagefile.SkillEntry{Dir: filepath.Join(testSkillsDir(t), capability)})
 		}
 		ref := image.Ref{Name: name, Tag: "latest"}
-		manifest, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Plugins: declared, Skills: skills}, imagefile.ResolveRoots{}, ref, images, time.Now, nil)
+		manifest, err := image.BuildV2(&imagefile.V2{SchemaVersion: 2, Capabilities: declared, Skills: skills}, imagefile.ResolveRoots{}, ref, images, time.Now, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -909,7 +909,7 @@ func TestImageActivationCrashRecoveryReconcilesActiveShimsAfterCancel(t *testing
 	}
 	aRef, aManifest := build("active", "loop")
 	bRef, _ := build("candidate")
-	ag := agent.Agent{Name: "worker", ImageRef: aRef.String(), ImageDigest: aManifest.Digest, Plugins: []string{"loop"}, HarnessType: "codex"}
+	ag := agent.Agent{Name: "worker", ImageRef: aRef.String(), ImageDigest: aManifest.Digest, Capabilities: []string{"loop"}, HarnessType: "codex"}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -925,7 +925,7 @@ func TestImageActivationCrashRecoveryReconcilesActiveShimsAfterCancel(t *testing
 		t.Fatal(err)
 	}
 	candidate := ag
-	candidate.Plugins = nil
+	candidate.Capabilities = nil
 	if err := agentdir.WriteShims(l, candidate); err != nil {
 		t.Fatal(err)
 	}
@@ -1019,11 +1019,11 @@ func TestPendingImageActivationFailuresPreserveActiveImageAndRecordError(t *test
 	t.Parallel()
 	tests := []struct {
 		name          string
-		candidate     []imagefile.V2Plugin
+		candidate     []imagefile.V2Capability
 		corruptDigest bool
 		blockStaging  bool
 	}{
-		{name: "missing plugin", candidate: []imagefile.V2Plugin{{Name: "external-widget"}}},
+		{name: "missing capability", candidate: []imagefile.V2Capability{{Name: "external-widget"}}},
 		{name: "corrupted digest", corruptDigest: true},
 		{name: "staging failure", blockStaging: true},
 	}
@@ -1040,9 +1040,9 @@ func TestPendingImageActivationFailuresPreserveActiveImageAndRecordError(t *test
 			}
 			candidateRef := image.Ref{Name: "candidate", Tag: "latest"}
 			candidateManifest, err := image.BuildV2(
-				&imagefile.V2{SchemaVersion: 2, Plugins: tc.candidate}, imagefile.ResolveRoots{}, candidateRef, images, time.Now,
-				func(string) (plugincaps.ResolvedPlugin, error) {
-					return plugincaps.ResolvedPlugin{Installed: true}, nil
+				&imagefile.V2{SchemaVersion: 2, Capabilities: tc.candidate}, imagefile.ResolveRoots{}, candidateRef, images, time.Now,
+				func(string) (modulecaps.ResolvedCapability, error) {
+					return modulecaps.ResolvedCapability{Installed: true}, nil
 				},
 			)
 			if err != nil {
@@ -1190,10 +1190,10 @@ func TestPendingImageCompatibilityFailureDoesNotPublishBridge(t *testing.T) {
 	pendingRef := image.Ref{Name: "pending", Tag: "latest"}
 	pending, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2, Dir: source,
-		Plugins: []imagefile.V2Plugin{{Name: "external-widget"}},
-		Skills:  []imagefile.SkillEntry{{Dir: "./skills/review"}},
-	}, imagefile.ResolveRoots{}, pendingRef, images, time.Now, func(string) (plugincaps.ResolvedPlugin, error) {
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		Capabilities: []imagefile.V2Capability{{Name: "external-widget"}},
+		Skills:       []imagefile.SkillEntry{{Dir: "./skills/review"}},
+	}, imagefile.ResolveRoots{}, pendingRef, images, time.Now, func(string) (modulecaps.ResolvedCapability, error) {
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1218,7 +1218,7 @@ func TestPendingImageCompatibilityFailureDoesNotPublishBridge(t *testing.T) {
 		},
 	}}
 	if _, err := m.activatePendingImage(&ag); err == nil || !strings.Contains(err.Error(), "external-widget") {
-		t.Fatalf("activation error = %v, want unavailable plugin", err)
+		t.Fatalf("activation error = %v, want unavailable capability", err)
 	}
 	if bridgeCalled {
 		t.Fatal("incompatible candidate bridge was published")
@@ -1322,7 +1322,7 @@ func TestStubImageSkillsNeedNoBridge(t *testing.T) {
 	}
 }
 
-func TestActiveCodexImageSkillBridgeNeedsNoPluginProbe(t *testing.T) {
+func TestActiveCodexImageSkillBridgeNeedsNoCapabilityProbe(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	db := storetest.OpenAt(t, filepath.Join(base, "state.db"))
@@ -1359,7 +1359,7 @@ func TestActiveCodexImageSkillBridgeNeedsNoPluginProbe(t *testing.T) {
 		AgentsDir: agentsDir, Store: as, ImgStore: images,
 	}}).activatePendingImage(&ag)
 	if err != nil {
-		t.Fatalf("Codex bridge required an executable/plugin probe: %v", err)
+		t.Fatalf("Codex bridge required an executable/capability probe: %v", err)
 	}
 	if activated.Skills.PromptPrefix == "" || strings.Contains(activated.Skills.PromptPrefix, "PROOF BODY") {
 		t.Fatalf("Codex prompt catalog = %q", activated.Skills.PromptPrefix)

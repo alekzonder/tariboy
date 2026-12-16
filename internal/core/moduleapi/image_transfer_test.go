@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -24,7 +24,7 @@ import (
 const imageBytes = "compressed\x00image\xff"
 
 func testArtifact() modproto.ImageArtifact {
-	return modproto.ImageArtifact{Ref: "one:latest", Digest: "digest", Plugins: []string{"z", "a"}, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(imageBytes))), Size: int64(len(imageBytes))}
+	return modproto.ImageArtifact{Ref: "one:latest", Digest: "digest", Capabilities: []string{"z", "a"}, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(imageBytes))), Size: int64(len(imageBytes))}
 }
 
 type testArtifacts struct {
@@ -54,7 +54,7 @@ func (p revokingExport) OpenImageArtifact(context.Context, string) (modproto.Ima
 
 func TestImageTransferExportRevoked(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	p := revokingExport{&testArtifacts{}, func() { reg.Revoke(tok) }}
 	h := New(Config{Tokens: reg, ImageArtifacts: p}).PrivateHandler()
@@ -100,16 +100,16 @@ func (p *testArtifacts) InstallImageArtifact(ctx context.Context, meta modproto.
 	return modproto.ImageInstallResult{Ref: target, Digest: "new"}, nil
 }
 
-func storesToken(t *testing.T, reg *plugins.TokenRegistry, perms ...string) string {
+func storesToken(t *testing.T, reg *modulehost.TokenRegistry, perms ...string) string {
 	t.Helper()
 	return callbackToken(t, reg, "stores", perms...)
 }
 
-func callbackToken(t *testing.T, reg *plugins.TokenRegistry, name string, perms ...string) string {
+func callbackToken(t *testing.T, reg *modulehost.TokenRegistry, name string, perms ...string) string {
 	t.Helper()
-	host := plugins.NewHost(plugins.HostConfig{Tokens: reg, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	host := modulehost.NewHost(modulehost.HostConfig{Tokens: reg, ModulesDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
 	t.Cleanup(host.StopAll)
-	env, err := host.AddEmbedded(plugins.Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: perms})
+	env, err := host.AddEmbedded(modulehost.Manifest{Name: name, Version: "1", ProtocolVersion: 2, Permissions: perms})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +148,10 @@ func transferCall(h http.Handler, r *http.Request) *environmentWriter {
 
 func TestImageTransferGuard(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	missing := storesToken(t, reg)
-	disk, _ := reg.Mint(plugins.Identity{Name: "stores", Bundled: true, Protocol: 2, Permissions: []string{"images.portable"}})
+	disk, _ := reg.Mint(modulehost.Identity{Name: "stores", Bundled: true, Protocol: 2, Permissions: []string{"images.portable"}})
 	// Inject an impossible grant after admission, to check dispatch independently.
 	wrong := readToken(t, reg, "images.latest")
 	id, _ := reg.Resolve(wrong)
@@ -181,7 +181,7 @@ func TestImageTransferGuard(t *testing.T) {
 
 func TestImageTransfer(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	p := &testArtifacts{body: imageBytes}
 	h := New(Config{Tokens: reg, ImageArtifacts: p}).PrivateHandler()
@@ -220,7 +220,7 @@ func TestImageTransfer(t *testing.T) {
 
 func TestImageTransferErrors(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	p := &testArtifacts{}
 	h := New(Config{Tokens: reg, ImageArtifacts: p, Log: quiet()}).PrivateHandler()
@@ -231,7 +231,7 @@ func TestImageTransferErrors(t *testing.T) {
 		err    error
 	}{
 		{"export", 404, "image_not_exportable", errors.New("cannot export")},
-		{"validate", 400, "bad_archive", errors.New("plugin unavailable")},
+		{"validate", 400, "bad_archive", errors.New("capability unavailable")},
 		{"apply", 409, "image_import_failed", errors.New("version conflict")},
 		{"apply", 422, "invalid", &modproto.ServiceError{Status: 422, Code: "invalid", Msg: "invalid image"}},
 		{"apply", 500, "internal", errors.New(strings.Repeat("<", modproto.MaxServiceErrorBody))},
@@ -255,7 +255,7 @@ func TestImageTransferErrors(t *testing.T) {
 
 func TestImageTransferMalformed(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	p := &testArtifacts{}
 	h := New(Config{Tokens: reg, ImageArtifacts: p}).PrivateHandler()
@@ -301,7 +301,7 @@ func TestImageTransferLifetime(t *testing.T) {
 	for _, phase := range []string{"during-upload", "after-upload", "waiting"} {
 		for _, reason := range []string{"revoke", "stop", "daemon", "client"} {
 			t.Run(phase+"/"+reason, func(t *testing.T) {
-				reg := plugins.NewTokenRegistry(nil)
+				reg := modulehost.NewTokenRegistry(nil)
 				tok := storesToken(t, reg, "images.portable")
 				p := &testArtifacts{}
 				done := make(chan struct{})
@@ -354,7 +354,7 @@ func TestImageTransferLifetime(t *testing.T) {
 
 func TestImageTransferCommittedApply(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "images.portable")
 	p := &testArtifacts{afterRead: func(context.Context) error {
 		// Revocation just after publication cannot turn success into refusal.

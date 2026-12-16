@@ -1,4 +1,4 @@
--- Phase P (channels/messages/plugins design §2, §3.1, §5.1): threading &
+-- Phase P (channels/messages/modules design §2, §3.1, §5.1): threading &
 -- async axis on messages, explicit-processed bookkeeping on deliveries, and
 -- provider params/watch/locked on subscriptions. Columns only — the values
 -- flow through the bus structs end-to-end but change no routing behaviour yet.

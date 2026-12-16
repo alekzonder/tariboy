@@ -27,8 +27,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/proctree"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/shim"
@@ -116,15 +116,15 @@ type ManagerConfig struct {
 	// transcript (spec §9/§12) without loop importing aiproxy directly.
 	OnIterationClose func(agent, iterationID string)
 	// PrepareIteration is passed to RunnerConfig.PrepareIteration: the hook
-	// iteration.prepare (plugins.Host.PrepareIteration).
+	// iteration.prepare (modulehost.Host.PrepareIteration).
 	PrepareIteration func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
-	// TidyMail asks mail.tidy (plugins.Host.TidyMail) to close the agent's
+	// TidyMail asks mail.tidy (modulehost.Host.TidyMail) to close the agent's
 	// letters that are no work of it now, before a wake counts open letters.
 	// handled is false when no module provides the hook. An error is logged
 	// and the letters are counted as they are.
 	TidyMail func(ctx context.Context, agent string) (bool, error)
 	// RemoveCheck asks the modules whether an agent may be removed or purged
-	// (plugins.Host.CheckGuardedAgentRemoval): it is called after the agent is read
+	// (modulehost.Host.CheckGuardedAgentRemoval): it is called after the agent is read
 	// and before its runtime is touched, for the remove and purge modes
 	// only. A refusal (Allow false) rejects the removal with its message; an
 	// error (a module is unavailable) rejects it unchanged. Nil skips the
@@ -136,8 +136,8 @@ type ManagerConfig struct {
 	References *store.AgentReferences
 	// PromptHint gives the hint line the prompt writes under a letter
 	// (mail.PromptHint); nil writes none.
-	PromptHint      func(mail.Letter) string
-	ExternalPlugins plugincaps.ExternalResolver
+	PromptHint           func(mail.Letter) string
+	ExternalCapabilities modulecaps.ExternalResolver
 	// iterationStore overrides Store for terminal-status finalization only
 	// (finalizeIteration). Unexported on purpose: it is a test seam for
 	// injecting an UpdateIteration failure, not daemon configuration. Unset
@@ -930,7 +930,7 @@ func (m *Manager) run(spec dispatch.RunSpec) error {
 	if err != nil {
 		return fmt.Errorf("image %s: %w", ref.String(), err)
 	}
-	man, err := image.ValidatePortableArchiveContract(archive, ref, m.imagePluginResolver())
+	man, err := image.ValidatePortableArchiveContract(archive, ref, m.imageCapabilityResolver())
 	if err != nil {
 		return fmt.Errorf("image %s: %w", ref.String(), err)
 	}
@@ -942,11 +942,11 @@ func (m *Manager) run(spec dispatch.RunSpec) error {
 	if ok {
 		return fmt.Errorf("agent %q already exists", name)
 	}
-	resolvedPlugins, err := m.resolveRunPlugins(spec.Plugins, man)
+	resolvedCapabilities, err := m.resolveRunCapabilities(spec.Capabilities, man)
 	if err != nil {
 		return err
 	}
-	ag := newRunAgent(spec, name, ref, man, resolvedPlugins)
+	ag := newRunAgent(spec, name, ref, man, resolvedCapabilities)
 	l := agentdir.New(m.cfg.AgentsDir, name)
 	if err := agentdir.Provision(l, ag, m.cfg.ImgStore, ref); err != nil {
 		return err
@@ -954,26 +954,26 @@ func (m *Manager) run(spec dispatch.RunSpec) error {
 	return m.cfg.Store.Create(ag)
 }
 
-// resolveRunPlugins returns the plugin set of a new agent. Schema v2 is exact:
-// plugins are image content, never an implicit core union or a runtime
+// resolveRunCapabilities returns the capability set of a new agent. Schema v2 is exact:
+// capabilities are image content, never an implicit core union or a runtime
 // override. Schema v1 keeps its historical precedence.
-func (m *Manager) resolveRunPlugins(requested []string, man image.Manifest) ([]string, error) {
+func (m *Manager) resolveRunCapabilities(requested []string, man image.Manifest) ([]string, error) {
 	if !image.IsLegacyV1(man) || len(requested) == 0 {
 		requested = nil
-		for _, p := range man.Plugins {
+		for _, p := range man.Capabilities {
 			requested = append(requested, p.Name)
 		}
 	}
 	if !image.IsLegacyV1(man) {
-		return plugincaps.ValidateExplicit(requested, m.imagePluginResolver())
+		return modulecaps.ValidateExplicit(requested, m.imageCapabilityResolver())
 	}
-	pluginsDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins")
-	return plugincaps.ResolveWithExternal(requested, plugins.ResolveInstalled(pluginsDir))
+	modulesDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules")
+	return modulecaps.ResolveWithExternal(requested, modulehost.ResolveInstalled(modulesDir))
 }
 
 // newRunAgent is the stopped agent row a run spec creates, with defaults for
 // the settings the spec leaves unset.
-func newRunAgent(spec dispatch.RunSpec, name string, ref image.Ref, man image.Manifest, resolvedPlugins []string) agent.Agent {
+func newRunAgent(spec dispatch.RunSpec, name string, ref image.Ref, man image.Manifest, resolvedCapabilities []string) agent.Agent {
 	harnessType, model, effort, env := pick(spec.Harness, "", "claude"), spec.Model, spec.Effort, spec.Env
 	if image.IsLegacyV1(man) {
 		harnessType = pick(spec.Harness, man.Harness.Type, "claude")
@@ -998,7 +998,7 @@ func newRunAgent(spec dispatch.RunSpec, name string, ref image.Ref, man image.Ma
 		MaxIdleIterations: spec.MaxIdleIterations,
 		AIStallTimeoutS:   spec.AIStallTimeoutS,
 		UserPrompt:        spec.UserPrompt,
-		Env:               env, Plugins: resolvedPlugins,
+		Env:               env, Capabilities: resolvedCapabilities,
 		MessagesBatch: orDefault(spec.MessagesBatch, 10), MessagesMaxQueue: orDefault(spec.MessagesMaxQueue, 100),
 		MailInstantSenders:       spec.MailInstantSenders,
 		GoalEnabled:              goalEnabled,
@@ -1588,11 +1588,11 @@ func (m *Manager) reprovision(name, imageRef string) error {
 	return m.start(candidate)
 }
 
-func (m *Manager) imagePluginResolver() plugincaps.ExternalResolver {
-	if m.cfg.ExternalPlugins != nil {
-		return m.cfg.ExternalPlugins
+func (m *Manager) imageCapabilityResolver() modulecaps.ExternalResolver {
+	if m.cfg.ExternalCapabilities != nil {
+		return m.cfg.ExternalCapabilities
 	}
-	return plugins.ResolveInstalledMetadata(filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins"))
+	return modulehost.ResolveInstalledMetadata(filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules"))
 }
 
 func (m *Manager) Screen(name string) (string, error) {
@@ -1952,8 +1952,8 @@ func (m *Manager) BuildAgentImage(ctx context.Context, req modproto.AgentImageBu
 	if err != nil {
 		return zero, err
 	}
-	if !slices.Contains(ag.Plugins, "image-creator") {
-		return zero, agentapi.PluginDisabled("image-creator")
+	if !slices.Contains(ag.Capabilities, "image-creator") {
+		return zero, agentapi.CapabilityDisabled("image-creator")
 	}
 	workdir := agentdir.New(m.cfg.AgentsDir, ag.Name).Workdir()
 	return m.buildImageForAgentLocked(ctx, workdir, req)
@@ -1995,9 +1995,9 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	imgStore := m.cfg.ImgStore
 	baseDir := filepath.Dir(imgStore.Dir)
 	layout := paths.Paths{Base: baseDir}
-	pluginsDir := layout.PluginsDir()
+	modulesDir := layout.ModulesDir()
 	if len(parsed.Extends) > 0 {
-		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Plugins: pluginsDir})
+		assembled, cleanup, err := imagefile.Assemble(abs, filepath.Join(baseDir, "image-build"), imagefile.ResolveRoots{Modules: modulesDir})
 		if err != nil {
 			if _, ok := errors.AsType[*imagefile.StagingError](err); ok {
 				return modproto.AgentImageBuildResult{}, err
@@ -2016,7 +2016,7 @@ func (m *Manager) buildImageForAgentLocked(ctx context.Context, workdir string, 
 	if err := ctx.Err(); err != nil {
 		return modproto.AgentImageBuildResult{}, err
 	}
-	man, err := image.BuildV2(parsed, imagefile.ResolveRoots{Plugins: pluginsDir}, refs[0], imgStore, time.Now, m.imagePluginResolver())
+	man, err := image.BuildV2(parsed, imagefile.ResolveRoots{Modules: modulesDir}, refs[0], imgStore, time.Now, m.imageCapabilityResolver())
 	if err != nil {
 		// Version conflicts are public even though the store checks them during
 		// publication. Other publication errors can contain private storage paths.

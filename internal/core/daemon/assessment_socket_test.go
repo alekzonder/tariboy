@@ -146,7 +146,7 @@ func checkAssessmentReader(t *testing.T, d *endDaemon, id string) {
 	for _, path := range []string{"/tools/assessment/ls", "/tools/assessment/show/" + id} {
 		waitAnswer(t, sock, "GET", path, 200, id)
 	}
-	if status, raw := unixCall(t, sock, "POST", "/tools/assessment/add", "{}"); status != 404 || !strings.Contains(raw, "plugin_disabled") {
+	if status, raw := unixCall(t, sock, "POST", "/tools/assessment/add", "{}"); status != 404 || !strings.Contains(raw, "capability_disabled") {
 		t.Fatalf("ungranted write = %d %s", status, raw)
 	}
 }
@@ -227,7 +227,7 @@ func TestAssessmentWithoutTasks(t *testing.T) {
 
 func ageAssessment(t *testing.T, p paths.Paths, id string) {
 	t.Helper()
-	db := existingTasksDB(t, filepath.Join(p.PluginsDir(), "assessments", "workdir", "assessments.db"))
+	db := existingTasksDB(t, filepath.Join(p.ModulesDir(), "assessments", "workdir", "assessments.db"))
 	if _, err := db.Exec("UPDATE assessments SET created_at='2000-01-01T00:00:00Z' WHERE id=?", id); err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -72,7 +72,7 @@ func newWorkflowFixture(t *testing.T, clock func() time.Time, intercept func(htt
 	ops := &operations.Store{DB: st.DB, Dir: filepath.Join(base, "operations")}
 	runner := operations.NewRunner(t.Context(), ops, nil, nil)
 	t.Cleanup(runner.Shutdown)
-	cfg := moduleapi.Config{Stores: f.Provider, Operations: runner, Tokens: plugins.NewTokenRegistry(nil)}
+	cfg := moduleapi.Config{Stores: f.Provider, Operations: runner, Tokens: modulehost.NewTokenRegistry(nil)}
 	id := moduleapitest.TasksIdentity()
 	var client *modkit.Client
 	var revoke func()

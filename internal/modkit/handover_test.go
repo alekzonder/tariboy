@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -39,8 +39,8 @@ func TestStrictHandoverRoundTrip(t *testing.T) {
 		}
 	}
 	start := func() *modkit.StrictHandover {
-		reg := plugins.NewTokenRegistry(nil)
-		token, err := reg.Mint(plugins.Identity{Name: name, Protocol: 2, Bundled: true, LegacyTables: []string{table}})
+		reg := modulehost.NewTokenRegistry(nil)
+		token, err := reg.Mint(modulehost.Identity{Name: name, Protocol: 2, Bundled: true, LegacyTables: []string{table}})
 		if err != nil {
 			t.Fatal(err)
 		}

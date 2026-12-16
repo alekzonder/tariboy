@@ -3,13 +3,13 @@ package imagecontract
 
 import "fmt"
 
-type ResolvedPlugin struct {
+type ResolvedCapability struct {
 	Installed bool
 	Prompt    string
 	HasPrompt bool
 }
 
-type ExternalResolver func(name string) (ResolvedPlugin, error)
+type ExternalResolver func(name string) (ResolvedCapability, error)
 
 // ModuleCapabilityRoutes maps a capability that a core module provides to the
 // agent tools path prefix it owns. The gateway uses it only to answer for a
@@ -36,9 +36,9 @@ func ModuleOfCapability(capability string) string {
 }
 
 type Capability struct {
-	Plugin   string
-	Skill    string
-	Launcher string
+	Capability string
+	Skill      string
+	Launcher   string
 }
 
 type Skill struct {
@@ -47,38 +47,38 @@ type Skill struct {
 }
 
 type Input struct {
-	Plugins  []string
-	Runtimes []string
-	Skills   []Skill
+	Capabilities []string
+	Runtimes     []string
+	Skills       []Skill
 }
 
 var builtins = map[string]Capability{
-	"whoami": {Plugin: "whoami", Skill: "whoami"},
-	"loop":   {Plugin: "loop", Skill: "loop", Launcher: "scripts/loop.sh"},
-	"mail":   {Plugin: "mail", Skill: "mail"},
+	"whoami": {Capability: "whoami", Skill: "whoami"},
+	"loop":   {Capability: "loop", Skill: "loop", Launcher: "scripts/loop.sh"},
+	"mail":   {Capability: "mail", Skill: "mail"},
 	// messages is the name of mail before the mailbox; images built before it
 	// keep provisioning with their messages skill.
-	"messages":      {Plugin: "messages", Skill: "messages"},
-	"context":       {Plugin: "context", Skill: "context"},
-	"status":        {Plugin: "status", Skill: "status"},
-	"schedule":      {Plugin: "schedule", Skill: "schedule"},
-	"scripts":       {Plugin: "scripts", Skill: "scripts"},
-	"goal":          {Plugin: "goal", Skill: "goal"},
-	"image-creator": {Plugin: "image-creator", Skill: "image-creator"},
-	"tasks":         {Plugin: "tasks", Skill: "tasks", Launcher: "scripts/tasks.sh"},
-	"workdir":       {Plugin: "workdir", Skill: "workdir"},
+	"messages":      {Capability: "messages", Skill: "messages"},
+	"context":       {Capability: "context", Skill: "context"},
+	"status":        {Capability: "status", Skill: "status"},
+	"schedule":      {Capability: "schedule", Skill: "schedule"},
+	"scripts":       {Capability: "scripts", Skill: "scripts"},
+	"goal":          {Capability: "goal", Skill: "goal"},
+	"image-creator": {Capability: "image-creator", Skill: "image-creator"},
+	"tasks":         {Capability: "tasks", Skill: "tasks", Launcher: "scripts/tasks.sh"},
+	"workdir":       {Capability: "workdir", Skill: "workdir"},
 	// assessments opens the assessment write route; the image's own skills
 	// say how to assess, so it needs no packaged skill.
-	"assessments": {Plugin: "assessments"},
+	"assessments": {Capability: "assessments"},
 }
 
 var runtimes = map[string]Capability{
-	"identity":         {Plugin: "whoami", Skill: "whoami"},
-	"goal":             {Plugin: "goal", Skill: "goal"},
-	"workdir":          {Plugin: "workdir", Skill: "workdir"},
-	"context":          {Plugin: "context", Skill: "context"},
-	"messages":         {Plugin: "mail", Skill: "mail"},
-	"awaiting-replies": {Plugin: "mail", Skill: "mail"},
+	"identity":         {Capability: "whoami", Skill: "whoami"},
+	"goal":             {Capability: "goal", Skill: "goal"},
+	"workdir":          {Capability: "workdir", Skill: "workdir"},
+	"context":          {Capability: "context", Skill: "context"},
+	"messages":         {Capability: "mail", Skill: "mail"},
+	"awaiting-replies": {Capability: "mail", Skill: "mail"},
 	"user-prompt":      {},
 	"one-shot":         {},
 }
@@ -93,10 +93,10 @@ func Runtime(name string) (Capability, bool) {
 	return capability, ok
 }
 
-// HasPlugin reports whether plugins holds name, or holds messages when name is
+// HasCapability reports whether capabilities holds name, or holds messages when name is
 // mail: an image built before the mailbox lists messages.
-func HasPlugin(plugins map[string]bool, name string) bool {
-	return plugins[name] || (name == "mail" && plugins["messages"])
+func HasCapability(capabilities map[string]bool, name string) bool {
+	return capabilities[name] || (name == "mail" && capabilities["messages"])
 }
 
 // ValidateCapability accepts built-ins and names confirmed by the caller's resolver.
@@ -105,25 +105,25 @@ func ValidateCapability(name string, resolver ExternalResolver) error {
 		return nil
 	}
 	if resolver == nil {
-		return fmt.Errorf("unknown plugin %q", name)
+		return fmt.Errorf("unknown capability %q", name)
 	}
 	resolved, err := resolver(name)
 	if err != nil {
 		return err
 	}
 	if !resolved.Installed {
-		return fmt.Errorf("unknown plugin %q", name)
+		return fmt.Errorf("unknown capability %q", name)
 	}
 	return nil
 }
 
 func Validate(input Input, resolver ExternalResolver) error {
-	plugins := make(map[string]bool, len(input.Plugins))
-	for _, name := range input.Plugins {
-		if plugins[name] {
-			return fmt.Errorf("duplicate plugin %q", name)
+	capabilities := make(map[string]bool, len(input.Capabilities))
+	for _, name := range input.Capabilities {
+		if capabilities[name] {
+			return fmt.Errorf("duplicate capability %q", name)
 		}
-		plugins[name] = true
+		capabilities[name] = true
 		if err := ValidateCapability(name, resolver); err != nil {
 			return err
 		}
@@ -133,25 +133,25 @@ func Validate(input Input, resolver ExternalResolver) error {
 		if !ok {
 			return fmt.Errorf("unknown runtime placeholder %q", name)
 		}
-		if capability.Plugin != "" && !HasPlugin(plugins, capability.Plugin) {
-			return fmt.Errorf("runtime placeholder %q requires plugin %q", name, capability.Plugin)
+		if capability.Capability != "" && !HasCapability(capabilities, capability.Capability) {
+			return fmt.Errorf("runtime placeholder %q requires capability %q", name, capability.Capability)
 		}
 	}
 	skills := make(map[string]Skill, len(input.Skills))
 	for _, skill := range input.Skills {
 		skills[skill.Name] = skill
 	}
-	for _, name := range input.Plugins {
+	for _, name := range input.Capabilities {
 		capability, builtin := Builtin(name)
 		if !builtin || capability.Skill == "" {
 			continue
 		}
 		skill, ok := skills[capability.Skill]
 		if !ok {
-			return fmt.Errorf("plugin %q requires packaged skill %q", name, capability.Skill)
+			return fmt.Errorf("capability %q requires packaged skill %q", name, capability.Skill)
 		}
 		if capability.Launcher != "" && !skill.Executables[capability.Launcher] {
-			return fmt.Errorf("plugin %q requires executable launcher %q", name, capability.Launcher)
+			return fmt.Errorf("capability %q requires executable launcher %q", name, capability.Launcher)
 		}
 	}
 	return nil

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -51,14 +51,14 @@ func TestRunRejectsUnknownModulesValue(t *testing.T) {
 	}
 }
 
-// seedPluginRecords stores an enabled plugin whose package is missing (a
+// seedModuleRecords stores an enabled module whose package is missing (a
 // start attempt marks it error) and a disabled one (host start writes its
 // marker).
-func seedPluginRecords(t *testing.T, base string) {
+func seedModuleRecords(t *testing.T, base string) {
 	t.Helper()
 	st := storetest.OpenAt(t, paths.New(base).DB())
-	ps := plugins.NewStore(st, nil)
-	for _, rec := range []plugins.Record{
+	ps := modulehost.NewStore(st, nil)
+	for _, rec := range []modulehost.Record{
 		{Name: "echo", Version: "1.0.0", ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh", Enabled: true},
 		{Name: "quiet", Version: "1.0.0", ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh"},
 	} {
@@ -71,12 +71,12 @@ func seedPluginRecords(t *testing.T, base string) {
 	}
 }
 
-// pluginStateAfterRun starts the daemon with modules, then reports the
+// moduleStateAfterRun starts the daemon with modules, then reports the
 // stored state of echo and whether the disabled marker of quiet exists.
-func pluginStateAfterRun(t *testing.T, modules string) (string, bool) {
+func moduleStateAfterRun(t *testing.T, modules string) (string, bool) {
 	t.Helper()
 	base := t.TempDir()
-	seedPluginRecords(t, base)
+	seedModuleRecords(t, base)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := startDaemon(t, ctx, Options{BaseDir: base, Listen: "unix", LogLevel: "error", Modules: modules})
 	st, err := store.Open(paths.New(base).DB())
@@ -84,11 +84,11 @@ func pluginStateAfterRun(t *testing.T, modules string) (string, bool) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	rec, ok, err := plugins.NewStore(st, nil).Get("echo")
+	rec, ok, err := modulehost.NewStore(st, nil).Get("echo")
 	if err != nil || !ok || !rec.Enabled {
 		t.Fatalf("echo record = %+v ok=%v err=%v", rec, ok, err)
 	}
-	_, statErr := os.Stat(filepath.Join(paths.New(base).PluginsDir(), "quiet", "disabled"))
+	_, statErr := os.Stat(filepath.Join(paths.New(base).ModulesDir(), "quiet", "disabled"))
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v", err)
@@ -98,13 +98,13 @@ func pluginStateAfterRun(t *testing.T, modules string) (string, bool) {
 
 // With modules off the daemon starts no managed process and changes no
 // record or marker; with modules on the same records are acted on.
-func TestRunModulesOffLeavesPluginsUntouched(t *testing.T) {
+func TestRunModulesOffLeavesModulesUntouched(t *testing.T) {
 	t.Parallel()
-	state, marker := pluginStateAfterRun(t, "off")
+	state, marker := moduleStateAfterRun(t, "off")
 	if state != "installed" || marker {
 		t.Fatalf("modules off: echo state %q, quiet marker %v; want installed, none", state, marker)
 	}
-	state, marker = pluginStateAfterRun(t, "")
+	state, marker = moduleStateAfterRun(t, "")
 	if state == "installed" || !marker {
 		t.Fatalf("modules on: echo state %q, quiet marker %v; want a start attempt and a marker", state, marker)
 	}

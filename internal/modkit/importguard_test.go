@@ -115,7 +115,7 @@ func importAllowed(path string) bool {
 
 func TestModuleImportsStayInTheAllowList(t *testing.T) {
 	t.Parallel()
-	for _, subtree := range []string{"sdk/modkit", "internal/modules", "internal/telegramplugin"} {
+	for _, subtree := range []string{"sdk/modkit", "internal/modules"} {
 		for _, b := range checkImports(t, "../..", subtree) {
 			t.Error(b)
 		}
@@ -132,30 +132,30 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "internal/workflowproto/workflowarchive/sub": false,
 		modulePath + "internal/workflowimage":                     false,
 
-		"fmt":                                 true,
-		"net/http":                            true,
-		modulePath + "sdk/protocol":           true,
-		modulePath + "sdk/modkit":             true,
-		modulePath + "internal/taskproto":     true,
-		modulePath + "internal/modules/foo":   false,
-		modulePath + "internal/core/store":    false,
-		modulePath + "internal/core/plugins":  false,
-		modulePath + "internal/core/api":      false,
-		modulePath + "internal/core/loop":     false,
-		modulePath + "internal/core/daemon":   false,
-		modulePath + "internal/core/commands": false,
-		modulePath + "internal/core/registry": false,
-		modulePath + "internal/core/dispatch": false,
-		"modernc.org/sqlite":                  true,
-		"github.com/coder/websocket":          true,
-		modulePath + "internal/tasks":         false,
-		"github.com/invopop/jsonschema":       false,
-		"github.com/spf13/cobra":              false,
-		"golang.org/x/sys/unix":               false,
-		modulePath + "sdk/modkitx":            false,
-		modulePath + "internal/modules":       false,
-		modulePath + "tbox":                   false,
-		modulePath + "internal/scriptproto/x": false,
+		"fmt":                                   true,
+		"net/http":                              true,
+		modulePath + "sdk/protocol":             true,
+		modulePath + "sdk/modkit":               true,
+		modulePath + "internal/taskproto":       true,
+		modulePath + "internal/modules/foo":     false,
+		modulePath + "internal/core/store":      false,
+		modulePath + "internal/core/modulehost": false,
+		modulePath + "internal/core/api":        false,
+		modulePath + "internal/core/loop":       false,
+		modulePath + "internal/core/daemon":     false,
+		modulePath + "internal/core/commands":   false,
+		modulePath + "internal/core/registry":   false,
+		modulePath + "internal/core/dispatch":   false,
+		"modernc.org/sqlite":                    true,
+		"github.com/coder/websocket":            true,
+		modulePath + "internal/tasks":           false,
+		"github.com/invopop/jsonschema":         false,
+		"github.com/spf13/cobra":                false,
+		"golang.org/x/sys/unix":                 false,
+		modulePath + "sdk/modkitx":              false,
+		modulePath + "internal/modules":         false,
+		modulePath + "tbox":                     false,
+		modulePath + "internal/scriptproto/x":   false,
 	} {
 		if got := importAllowed(path); got != want {
 			t.Errorf("importAllowed(%q) = %v, want %v", path, got, want)

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -127,7 +127,7 @@ func (h *storeHandover) MarkDone(table, module string) error {
 
 // handoverAllowed checks both lists. New tables also require a bundled
 // identity, which only the host can grant.
-func (a *API) handoverAllowed(w http.ResponseWriter, table string, id plugins.Identity) bool {
+func (a *API) handoverAllowed(w http.ResponseWriter, table string, id modulehost.Identity) bool {
 	if slices.Contains(id.LegacyTables, table) && slices.Contains(store.LegacyModuleTables[id.Name], table) &&
 		(table != "scheduler_handover" || id.TrustedModule()) &&
 		(id.Bundled || !store.StrictHandover(table)) {
@@ -148,7 +148,7 @@ func (a *API) handoverError(w http.ResponseWriter, table, module string, err err
 // getHandover is GET handover/{table}: a page of rows after
 // the rowid after, or no rows and done after the module marked the table
 // done.
-func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Handover == nil {
 		unavailable(w, "handover")
 		return
@@ -193,7 +193,7 @@ func (a *API) getHandover(w http.ResponseWriter, r *http.Request, id plugins.Ide
 }
 
 // postHandoverDone is POST handover/{table}/done. It is idempotent.
-func (a *API) postHandoverDone(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postHandoverDone(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Handover == nil {
 		unavailable(w, "handover")
 		return

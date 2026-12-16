@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
-	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
+	modulehost "github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 

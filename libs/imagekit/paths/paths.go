@@ -37,7 +37,7 @@ func (h Home) RunRoot() string { return h.join("run") }
 func (h Home) RunDir(digest, harness string) string { return h.join("run", digest, harness) }
 
 // StoreWorkdir is the shared Stores module catalog and managed tree root.
-func (h Home) StoreWorkdir() Home { return Home(h.join("plugins", "stores", "workdir")) }
+func (h Home) StoreWorkdir() Home { return Home(h.join("modules", "stores", "workdir")) }
 
 // StoresDir is the directory of configured stores.
 func (h Home) StoresDir() string { return h.join("stores") }

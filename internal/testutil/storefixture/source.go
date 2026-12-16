@@ -26,8 +26,8 @@ type Fixture struct {
 // New opens an isolated module database and serves its private source routes.
 func New(t *testing.T, baseDir string, wrap func(http.Handler) http.Handler) *Fixture {
 	t.Helper()
-	plugins := filepath.Join(baseDir, "plugins")
-	dir := filepath.Join(plugins, "stores", "workdir")
+	modules := filepath.Join(baseDir, "modules")
+	dir := filepath.Join(modules, "stores", "workdir")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func New(t *testing.T, baseDir string, wrap func(http.Handler) http.Handler) *Fi
 	t.Cleanup(func() { db.Close() })
 	c := catalog.New(db, dir, nil)
 	mux := http.NewServeMux()
-	stores.SourceRoutes(c, plugins)(mux)
+	stores.SourceRoutes(c, modules)(mux)
 	var h http.Handler = mux
 	if wrap != nil {
 		h = wrap(h)

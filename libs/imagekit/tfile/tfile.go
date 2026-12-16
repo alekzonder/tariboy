@@ -27,7 +27,7 @@ const (
 	maxPromptEntries = 1024
 	maxFileSize      = 4 << 20
 	onlyTariboy      = "tariboy"
-	pluginsPrefix    = "$PLUGINS/"
+	modulesPrefix    = "$MODULES/"
 )
 
 // runtimeNames are the runtime placeholders of internal/imagecontract.
@@ -41,8 +41,8 @@ func IsRuntime(name string) bool {
 	return slices.Contains(runtimeNames, name)
 }
 
-// Plugin is a plugin declaration. tbox keeps it and never runs it.
-type Plugin struct {
+// Capability is a capability declaration. tbox keeps it and never runs it.
+type Capability struct {
 	Name string `yaml:"name"`
 }
 
@@ -79,7 +79,7 @@ type File struct {
 	SchemaVersion int           `yaml:"schema_version"`
 	ImageVersion  string        `yaml:"image_version,omitempty"`
 	Extends       []string      `yaml:"extends,omitempty"`
-	Plugins       []Plugin      `yaml:"plugins"`
+	Capabilities  []Capability  `yaml:"capabilities"`
 	Skills        []SkillEntry  `yaml:"skills"`
 	Prompts       []PromptEntry `yaml:"prompts"`
 	// Remap is the path remap LoadWith was given; nil for none. Resolvers of
@@ -151,7 +151,7 @@ func (f *File) validate() error {
 	if err := validateExtends(f.Extends); err != nil {
 		return err
 	}
-	if err := validatePlugins(f.Plugins); err != nil {
+	if err := validateCapabilities(f.Capabilities); err != nil {
 		return err
 	}
 	if len(f.Skills) > maxSkillEntries {
@@ -183,14 +183,14 @@ func validateExtends(extends []string) error {
 	return nil
 }
 
-func validatePlugins(plugins []Plugin) error {
+func validateCapabilities(capabilities []Capability) error {
 	seen := map[string]bool{}
-	for i, p := range plugins {
+	for i, p := range capabilities {
 		if p.Name == "" {
-			return fmt.Errorf("plugins[%d]: name is required", i)
+			return fmt.Errorf("capabilities[%d]: name is required", i)
 		}
 		if seen[p.Name] {
-			return fmt.Errorf("plugins[%d]: duplicate plugin %q", i, p.Name)
+			return fmt.Errorf("capabilities[%d]: duplicate capability %q", i, p.Name)
 		}
 		seen[p.Name] = true
 	}
@@ -235,7 +235,7 @@ func validateSkill(schema int, s SkillEntry) error {
 	if count(s.Dir, s.Git, s.URL) != 1 {
 		return errors.New("exactly one of dir, git or url is required")
 	}
-	if schema == 3 && strings.HasPrefix(s.Dir, pluginsPrefix) && s.Only != onlyTariboy {
+	if schema == 3 && strings.HasPrefix(s.Dir, modulesPrefix) && s.Only != onlyTariboy {
 		return fmt.Errorf("dir %q needs only: %s", s.Dir, onlyTariboy)
 	}
 	return nil
@@ -248,7 +248,7 @@ func validatePrompt(schema int, p PromptEntry, seenRuntime map[string]bool) erro
 	if count(p.File, p.Git, p.URL, p.Runtime) != 1 {
 		return errors.New("exactly one of file, git, url or runtime is required")
 	}
-	if schema == 3 && strings.HasPrefix(p.File, pluginsPrefix) && p.Only != onlyTariboy {
+	if schema == 3 && strings.HasPrefix(p.File, modulesPrefix) && p.Only != onlyTariboy {
 		return fmt.Errorf("file %q needs only: %s", p.File, onlyTariboy)
 	}
 	if p.Runtime == "" {
@@ -265,10 +265,10 @@ func validatePrompt(schema int, p PromptEntry, seenRuntime map[string]bool) erro
 }
 
 // ForTbox returns a copy without entries marked only: tariboy and without
-// runtime prompts. Plugins are emptied.
+// runtime prompts. Capabilities are emptied.
 func (f *File) ForTbox() *File {
 	out := *f
-	out.Plugins = []Plugin{}
+	out.Capabilities = []Capability{}
 	out.Skills = []SkillEntry{}
 	out.Prompts = []PromptEntry{}
 	out.Extends = slices.Clone(f.Extends)

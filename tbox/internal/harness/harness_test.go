@@ -105,7 +105,7 @@ func TestNamesAndGet(t *testing.T) {
 	}
 }
 
-func TestPluginName(t *testing.T) {
+func TestModuleName(t *testing.T) {
 	cases := map[string]string{
 		"demo":      "demo",
 		"a.b":       "a-b",
@@ -115,8 +115,8 @@ func TestPluginName(t *testing.T) {
 		"0.1.0-rc1": "0-1-0-rc1",
 	}
 	for in, want := range cases {
-		if got := pluginName(in); got != want {
-			t.Errorf("pluginName(%q) = %q, want %q", in, got, want)
+		if got := moduleName(in); got != want {
+			t.Errorf("moduleName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

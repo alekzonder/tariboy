@@ -66,7 +66,7 @@ func TestAgentCommandWithoutChildren(t *testing.T) {
 	}
 }
 
-// MCP servers and harness plugins are direct non-shell children.
+// MCP servers and harness modules are direct non-shell children.
 func TestAgentCommandExcludesNonShellChildren(t *testing.T) {
 	cases := map[string]Proc{
 		"node":    child(200, "node", "node", "/srv/mcp/index.js"),

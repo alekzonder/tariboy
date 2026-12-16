@@ -48,7 +48,7 @@ func agentsFixture(t *testing.T) (*dispatch.Ctx, *fakeControl, image.Ref, image.
 		Name: "alpha", ImageRef: ref.String(), ImageDigest: manifest.Digest, Cwd: "/srv/alpha",
 		HarnessType: "stub", Model: "m1", Effort: "high", Interactive: true, Enabled: true,
 		IntervalS: 30, TimeoutS: 60, HardTimeoutS: 120, OnTimeout: "stop", OnError: "restart",
-		UserPrompt: "do work", Env: map[string]string{"A": "1"}, Plugins: []string{"context"},
+		UserPrompt: "do work", Env: map[string]string{"A": "1"}, Capabilities: []string{"context"},
 		MessagesBatch: 5, MessagesMaxQueue: 50, GoalEnabled: true, GoalWaitCustomerTimeoutS: 300,
 		GoalDeliveryCooldownS: 60, MaxIdleIterations: 3, AIStallTimeoutS: 1800,
 	}); err != nil {

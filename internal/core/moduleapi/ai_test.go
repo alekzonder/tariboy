@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -27,7 +27,7 @@ import (
 
 // aiIdentity is the identity of the tasks module with perms as its only AI
 // permissions.
-func aiIdentity(perms ...string) plugins.Identity {
+func aiIdentity(perms ...string) modulehost.Identity {
 	id := moduleapitest.TasksIdentity()
 	id.Permissions = slices.DeleteFunc(id.Permissions, func(p string) bool {
 		return p == modproto.PermAILimits || p == modproto.PermAIUsage
@@ -116,7 +116,7 @@ func TestAILimitsBodyBound(t *testing.T) {
 	// The core answers a body over the bound before it reads it, so the
 	// client may see the connection closed instead: the answer is read from
 	// the handler directly.
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := moduleapi.New(moduleapi.Config{Tokens: reg, AI: refusingAI{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	tok, _ := reg.Mint(aiIdentity(modproto.PermAILimits))
 	body := `{"limits":[{"id":"x","values":["` + strings.Repeat("v", 16<<20) + `"]}]}`
@@ -143,7 +143,7 @@ func TestAIUsageSumBodyBound(t *testing.T) {
 		t.Fatalf("the largest set = %v, %v", sums, err)
 	}
 
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := moduleapi.New(moduleapi.Config{Tokens: reg, AI: refusingAI{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	tok, _ := reg.Mint(aiIdentity(modproto.PermAIUsage))
 	body := `{"label":"task_id","sets":[{"id":"x","values":["` + strings.Repeat("v", 16<<20) + `"]}]}`
@@ -186,7 +186,7 @@ func TestAIRoutesNeedPermission(t *testing.T) {
 
 func TestAIRoutesUnavailableWithoutAI(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := moduleapi.New(moduleapi.Config{Tokens: reg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	tok, _ := reg.Mint(aiIdentity(modproto.PermAILimits, modproto.PermAIUsage))
 	for _, c := range []struct{ method, path, body string }{

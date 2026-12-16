@@ -21,11 +21,11 @@ import (
 const imagePayload = "\x1f\x8b\x00\xffrunnable"
 const imageInstalled = `{"ok":true,"result":{"ref":"demo:latest","digest":"image-id","reused":false}}`
 const imageValidated = `{"ok":true,"result":{"valid":true}}`
-const imageRefused = `{"ok":false,"error":{"code":"image_import_failed","message":"plugin missing","details":{"id":9007199254740993}}}`
+const imageRefused = `{"ok":false,"error":{"code":"image_import_failed","message":"capability missing","details":{"id":9007199254740993}}}`
 
 func transferArtifact() modproto.ImageArtifact {
 	return modproto.ImageArtifact{
-		Ref: "demo:latest", Digest: "image-id", Plugins: []string{"tasks", "context"},
+		Ref: "demo:latest", Digest: "image-id", Capabilities: []string{"tasks", "context"},
 		Size: int64(len(imagePayload)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(imagePayload))),
 	}
 }
@@ -139,7 +139,7 @@ func TestImageArtifactServiceError(t *testing.T) {
 				_, err = c.InstallImageArtifact(t.Context(), transferArtifact(), "other", strings.NewReader(imagePayload))
 			}
 			var se *modproto.ServiceError
-			if !errors.As(err, &se) || se.Status != 409 || se.Code != "image_import_failed" || se.Msg != "plugin missing" || se.Data["id"] != json.Number("9007199254740993") || errors.Is(err, ErrImageInstallUnknown) {
+			if !errors.As(err, &se) || se.Status != 409 || se.Code != "image_import_failed" || se.Msg != "capability missing" || se.Data["id"] != json.Number("9007199254740993") || errors.Is(err, ErrImageInstallUnknown) {
 				t.Fatalf("got %v", err)
 			}
 		})

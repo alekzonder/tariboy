@@ -41,7 +41,7 @@ type metadata struct {
 	Ref             string   `json:"ref"`
 	Digest          string   `json:"digest"`
 	ProducerVersion string   `json:"producer_version"`
-	Plugins         []string `json:"plugins"`
+	Capabilities    []string `json:"capabilities"`
 }
 
 type Preview struct {
@@ -105,7 +105,7 @@ func (s Service) Export(ctx context.Context, refText string, w io.Writer) error 
 	}
 	meta, err := json.Marshal(metadata{
 		Ref: artifact.Ref, Digest: artifact.Digest,
-		ProducerVersion: version.Version, Plugins: artifact.Plugins,
+		ProducerVersion: version.Version, Capabilities: artifact.Capabilities,
 	})
 	if err != nil {
 		return err
@@ -191,11 +191,11 @@ func decodeArtifact(manifest portablearchive.Manifest) (modproto.ImageArtifact, 
 	var meta metadata
 	if err := safefs.DecodeStrictJSON(bytes.NewReader(manifest.Metadata), &meta); errors.Is(err, safefs.ErrTrailingData) {
 		return modproto.ImageArtifact{}, errors.New("image portable: invalid metadata")
-	} else if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Plugins == nil {
+	} else if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Capabilities == nil {
 		return modproto.ImageArtifact{}, errors.New("image portable: incomplete metadata")
 	}
 	file := manifest.Files[0]
-	return modproto.ImageArtifact{Ref: meta.Ref, Digest: meta.Digest, Plugins: meta.Plugins, Size: file.Size, SHA256: file.SHA256}, nil
+	return modproto.ImageArtifact{Ref: meta.Ref, Digest: meta.Digest, Capabilities: meta.Capabilities, Size: file.Size, SHA256: file.SHA256}, nil
 }
 
 var importIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)

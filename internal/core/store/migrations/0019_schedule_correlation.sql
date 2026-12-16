@@ -1,4 +1,4 @@
--- Phase R (channels/messages/plugins design §4.2): a request's deadline reuses
+-- Phase R (channels/messages/modules design §4.2): a request's deadline reuses
 -- the schedule mechanism. Tag the one-shot timeout schedule with the request's
 -- correlation id so a reply that lands first can cancel exactly that entry
 -- (CancelByCorrelation) without scanning message templates.

@@ -385,33 +385,33 @@ func TestAccessLogRecordsStatus(t *testing.T) {
 	}
 }
 
-// The plugin-facing routes must all be mounted on the mux, not just handled by
-// the plugin API's internal switch: a handler that exists but is never
-// registered here 404s before it runs. GET /api/plugin/watches (the §6.2 pull
+// The module-facing routes must all be mounted on the mux, not just handled by
+// the module API's internal switch: a handler that exists but is never
+// registered here 404s before it runs. GET /api/module/watches (the §6.2 pull
 // path providers reconcile from at startup) regressed exactly this way.
-func TestPluginRoutesMounted(t *testing.T) {
+func TestModuleRoutesMounted(t *testing.T) {
 	t.Parallel()
 	reg := dispatch.New()
 	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := NewServer(reg, cctx)
 	var seen []string
-	srv.SetPluginAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv.SetModuleMailAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		WriteOK(w, map[string]any{"ok": true})
 	}))
 	h := srv.Handler()
 	cases := []struct{ method, path string }{
-		{"POST", "/api/plugin/mail"},
+		{"POST", "/api/module/mail"},
 	}
 	for _, c := range cases {
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, httptest.NewRequest(c.method, c.path, nil))
 		if rr.Code == http.StatusNotFound {
-			t.Fatalf("route %s %s not mounted (404) — plugin handler never reached", c.method, c.path)
+			t.Fatalf("route %s %s not mounted (404) — module handler never reached", c.method, c.path)
 		}
 	}
 	if len(seen) != len(cases) {
-		t.Fatalf("plugin handler saw %v, want all of %+v", seen, cases)
+		t.Fatalf("module handler saw %v, want all of %+v", seen, cases)
 	}
 }
 

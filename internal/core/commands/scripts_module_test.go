@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -32,14 +32,14 @@ import (
 // its routes.
 
 // scriptsManifest is the scripts module's manifest as an installation reads
-// its plugin.json.
-func scriptsManifest(t *testing.T) plugins.Manifest {
+// its module.json.
+func scriptsManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
 	raw, err := json.Marshal(scripts.Manifest(version.Version))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := plugins.ParseManifest(raw)
+	m, err := modulehost.ParseManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func scriptsManifest(t *testing.T) plugins.Manifest {
 func defaultRegistry(t *testing.T) *dispatch.Registry {
 	t.Helper()
 	reg := BuildRegistry()
-	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t), storesManifest(t), composeManifest(t)} {
+	for _, m := range []modulehost.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t), storesManifest(t), composeManifest(t)} {
 		cmds, groups, err := gateway.RegistryCommands(m)
 		if err != nil {
 			t.Fatal(err)

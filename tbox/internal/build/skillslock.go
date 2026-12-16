@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 )
 
-const pluginsWarning = "image declares plugins; skills that need the tariboy daemon will not work here"
+const capabilitiesWarning = "image declares capabilities; skills that need the tariboy daemon will not work here"
 
 // lockSet is one skills-lock.json and the directory that holds it.
 type lockSet struct {
@@ -230,15 +230,15 @@ func (j *job) recordRestored(rs *resolution) {
 }
 
 // sourceWarnings returns the warnings of a loaded source: content that
-// differs from skills-lock.json, and plugins of a schema v2 image, which is
+// differs from skills-lock.json, and capabilities of a schema v2 image, which is
 // not marked up for tbox.
 func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	var out []string
 	if j.restore != nil {
 		out = append(out, j.restore.warnings...)
 	}
-	if loaded.SchemaVersion == 2 && len(loaded.Plugins) > 0 {
-		out = append(out, pluginsWarning)
+	if loaded.SchemaVersion == 2 && len(loaded.Capabilities) > 0 {
+		out = append(out, capabilitiesWarning)
 	}
 	return out
 }

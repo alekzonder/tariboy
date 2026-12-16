@@ -43,12 +43,12 @@ func (d Directory) InboxCap(name string) (int, error) {
 
 func (d Directory) CustomerLogin() string { return d.customer }
 
-func (d Directory) PluginInstalled(name string) (bool, error) {
-	return d.exists(`SELECT COUNT(*) FROM plugins WHERE name = ?`, name)
+func (d Directory) ModuleInstalled(name string) (bool, error) {
+	return d.exists(`SELECT COUNT(*) FROM modules WHERE name = ?`, name)
 }
 
-func (d Directory) PluginReceivesMail(name string) (bool, error) {
-	return d.exists(`SELECT COUNT(*) FROM plugins WHERE name = ? AND enabled = 1
+func (d Directory) ModuleReceivesMail(name string) (bool, error) {
+	return d.exists(`SELECT COUNT(*) FROM modules WHERE name = ? AND enabled = 1
 		AND json_valid(mail) AND json_extract(mail, '$.receive') = 1`, name)
 }
 

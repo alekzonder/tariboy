@@ -113,7 +113,7 @@ func TestCatalogCommands(t *testing.T) {
 		t.Fatalf("empty detail = %#v", empty)
 	}
 	for _, name := range []string{"one", "two"} {
-		sourceFile(t, filepath.Join(root, "images", name, "Tariboyfile.yaml"), "schema_version: 2\nimage_version: 2.0.0\nplugins: []\nprompts: []\n")
+		sourceFile(t, filepath.Join(root, "images", name, "Tariboyfile.yaml"), "schema_version: 2\nimage_version: 2.0.0\ncapabilities: []\nprompts: []\n")
 	}
 	got := commandResult[stores.Detail](t, h, "refresh", team)
 	if len(got.Images) != 2 || got.Images[1].Name != "two" || !got.Images[1].UpdateNeeded {

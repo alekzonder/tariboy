@@ -51,7 +51,7 @@ func claudeHooks(t *testing.T, tmail, dir string) (InstantMailHooks, map[string]
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(files[".claude-plugin/plugin.json"], &manifest); err != nil || manifest.Name != "tariboy-instant-mail" {
-		t.Fatalf("plugin.json = %s, %v", files[".claude-plugin/plugin.json"], err)
+		t.Fatalf("module.json = %s, %v", files[".claude-plugin/plugin.json"], err)
 	}
 	var doc struct {
 		Hooks map[string][]hookEntry `json:"hooks"`
@@ -116,7 +116,7 @@ func TestClaudeInstantMailHooksNeedAnAbsoluteTmail(t *testing.T) {
 		t.Fatal("relative tmail accepted")
 	}
 	if _, err := (claude{}).InstantMailHooks("/bin/tmail", "rel/claude", Config{}); err == nil {
-		t.Fatal("relative plugin dir accepted")
+		t.Fatal("relative module dir accepted")
 	}
 }
 

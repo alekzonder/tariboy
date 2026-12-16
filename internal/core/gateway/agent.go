@@ -71,7 +71,7 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 					owner, route := bundled.AgentRead(r.Method, r.URL.Path)
 					read := target.pinned && target.Module == owner && target.Route == route
 					if !read && !has(target.Route.Capability) {
-						agentapi.WritePluginDisabled(w, target.Route.Capability)
+						agentapi.WriteCapabilityDisabled(w, target.Route.Capability)
 						return true
 					}
 					g.serveAgentRoute(w, r, target, agent, iteration)
@@ -95,7 +95,7 @@ func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, 
 	_, route := bundled.AgentRead(r.Method, r.URL.Path)
 	switch {
 	case route.Capability != capability && !has(capability):
-		agentapi.WritePluginDisabled(w, capability)
+		agentapi.WriteCapabilityDisabled(w, capability)
 	case t != nil && t.capabilities[capability]:
 		agentapi.WriteUnknownRoute(w, r)
 	default:

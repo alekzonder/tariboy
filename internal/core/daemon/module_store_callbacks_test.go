@@ -14,9 +14,9 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -29,7 +29,7 @@ import (
 func storeCallbackClient(t *testing.T, loseReply bool) (*image.Store, *managerParts, *modkit.Client) {
 	t.Helper()
 	images, mg, pl := moduleImageAPI(t)
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "stores", Version: "1", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermStoresCallbacks},
 	})
@@ -70,7 +70,7 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 	t.Parallel()
 	images, mg, client := storeCallbackClient(t, false)
 	ctx := t.Context()
-	creator := agent.Agent{Name: "creator", ImageRef: "bare:latest", Cwd: t.TempDir(), Plugins: []string{"image-creator"}}
+	creator := agent.Agent{Name: "creator", ImageRef: "bare:latest", Cwd: t.TempDir(), Capabilities: []string{"image-creator"}}
 	as := agent.NewStore(mg.cctx.Store)
 	for _, ag := range []agent.Agent{creator, {Name: "plain", ImageRef: "bare:latest"}} {
 		if err := as.Create(ag); err != nil {
@@ -79,7 +79,7 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 	}
 	work := agentdir.New(paths.New(mg.cctx.BaseDir).AgentsDir(), creator.Name).Workdir()
 	parent := filepath.Join(work, "parent")
-	callbackImageSource(t, parent, "plugins: [{name: whoami}]\nskills: [{dir: ./skills/whoami}]\n")
+	callbackImageSource(t, parent, "capabilities: [{name: whoami}]\nskills: [{dir: ./skills/whoami}]\n")
 	skill := filepath.Join(parent, "skills", "whoami")
 	if err := os.MkdirAll(skill, 0o700); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 	}
 	callbackImageSource(t, filepath.Join(work, "child"), "extends: [../parent]\nimage_version: 1.2.3\n")
 	callbackImageSource(t, creator.Cwd, "image_version: 4.5.6\n")
-	callbackImageSource(t, filepath.Join(work, "unknown"), "plugins: [{name: missing-plugin}]\n")
+	callbackImageSource(t, filepath.Join(work, "unknown"), "capabilities: [{name: missing-capability}]\n")
 
 	for _, tc := range []struct {
 		agent, name, path string
@@ -97,8 +97,8 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 		code, message     string
 	}{
 		{"missing", "blocked", creator.Cwd, 404, modproto.CodeAgentNotFound, "agent not found"},
-		{"plain", "blocked", creator.Cwd, 404, "plugin_disabled", "image-creator"},
-		{"creator", "blocked", "unknown", 400, "build_failed", "unknown plugin"},
+		{"plain", "blocked", creator.Cwd, 404, "capability_disabled", "image-creator"},
+		{"creator", "blocked", "unknown", 400, "build_failed", "unknown capability"},
 		{"creator", "Bad Ref", "child", 400, "build_failed", "invalid image name"},
 	} {
 		_, err := client.BuildAgentImage(ctx, modproto.AgentImageBuildRequest{Agent: tc.agent, Name: tc.name, Path: tc.path})
@@ -113,7 +113,7 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 	}
 	for _, tag := range got.Tags {
 		man, err := images.Inspect(image.Ref{Name: got.Name, Tag: tag})
-		if err != nil || man.Digest != got.Digest || len(man.Plugins) != 1 || man.Plugins[0].Name != "whoami" {
+		if err != nil || man.Digest != got.Digest || len(man.Capabilities) != 1 || man.Capabilities[0].Name != "whoami" {
 			t.Fatalf("inherited image %s = %+v, %v", tag, man, err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestStoreCallbackAgentImageBuild(t *testing.T) {
 func TestStoreCallbackAgentImageBuildKeepsPublicationErrorsPrivate(t *testing.T) {
 	t.Parallel()
 	images, mg, client := storeCallbackClient(t, false)
-	ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Plugins: []string{"image-creator"}}
+	ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Capabilities: []string{"image-creator"}}
 	if err := agent.NewStore(mg.cctx.Store).Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestStoreCallbackAgentImageBuildInheritance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, mg, client := storeCallbackClient(t, false)
-			ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Plugins: []string{"image-creator"}}
+			ag := agent.Agent{Name: "creator", ImageRef: "bare:latest", Capabilities: []string{"image-creator"}}
 			if err := agent.NewStore(mg.cctx.Store).Create(ag); err != nil {
 				t.Fatal(err)
 			}

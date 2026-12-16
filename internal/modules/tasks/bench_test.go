@@ -15,7 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -70,7 +70,7 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *dispatch
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, Log: log})
 	dir := testutil.ShortDir(b)
-	sock := filepath.Join(dir, "plugin.sock")
+	sock := filepath.Join(dir, "module.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	listening := make(chan struct{})
 	done := make(chan error, 1)
@@ -93,7 +93,7 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *dispatch
 		}
 	})
 
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -165,9 +165,9 @@ func BenchmarkTaskToolThroughGateway(b *testing.B) {
 	svc, key := benchService(b)
 	gw, _ := benchGateway(b, svc)
 	tools := agentapi.NewServer(agentapi.Deps{
-		Agent:       benchAgent,
-		Plugins:     []string{"tasks"},
-		ModuleRoute: gw.ServeAgent(benchAgent, ""),
+		Agent:        benchAgent,
+		Capabilities: []string{"tasks"},
+		ModuleRoute:  gw.ServeAgent(benchAgent, ""),
 	})
 	handler := tools.Handler()
 	body := `{"key":"` + key + `"}`

@@ -97,19 +97,19 @@ func TestImageSourceBuildWaitsForItsNameLock(t *testing.T) {
 	}
 }
 
-func TestImageSourceBuildRejectsDisabledExternalPlugin(t *testing.T) {
+func TestImageSourceBuildRejectsDisabledExternalCapability(t *testing.T) {
 	t.Parallel()
 	c := localCtx(t)
-	installDisabledPlugin(t, c, "widget")
+	installDisabledModule(t, c, "widget")
 	if _, err := imageSourceStore(c).Create(imagesource.CreateRequest{Name: "reviewer", Prompt: "Review the task."}); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\nplugins:\n  - name: widget\n"
+	yaml := "schema_version: 2\ncapabilities:\n  - name: widget\n"
 	if err := os.WriteFile(filepath.Join(c.BaseDir, "image-sources", "reviewer", "Tariboyfile.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := registry.Call(c, context.Background(), imageSourceBuild(), registry.Params{"name": "reviewer", "tag": "v1"}); err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
+	if _, err := registry.Call(c, context.Background(), imageSourceBuild(), registry.Params{"name": "reviewer", "tag": "v1"}); err == nil || !strings.Contains(err.Error(), `unknown capability "widget"`) {
 		t.Fatalf("image source build error = %v", err)
 	}
 }

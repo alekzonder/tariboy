@@ -1,4 +1,4 @@
--- Module-owned holds survive disablement and a missing plugin record.
+-- Module-owned holds survive disablement and a missing module record.
 CREATE TABLE module_agent_references (
     module TEXT NOT NULL,
     agent TEXT NOT NULL REFERENCES agents(name) ON DELETE RESTRICT,

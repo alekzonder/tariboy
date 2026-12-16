@@ -10,15 +10,15 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestRuntimeEnvironmentUnix(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
-	token, err := reg.Mint(plugins.Identity{Name: "worker", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermRuntimeEnvironment}})
+	reg := modulehost.NewTokenRegistry(nil)
+	token, err := reg.Mint(modulehost.Identity{Name: "worker", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermRuntimeEnvironment}})
 	if err != nil {
 		t.Fatal(err)
 	}

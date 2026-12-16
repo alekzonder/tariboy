@@ -44,7 +44,7 @@ func TestTboxCompatDigest(t *testing.T) {
 }
 
 // TestTboxArchiveImports validates the archive tbox commits for the v3-marked
-// fixture the way an import does, with the plugin contract enforced.
+// fixture the way an import does, with the capability contract enforced.
 func TestTboxArchiveImports(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join(tboxCompatDir, "v3-marked.tar.gz"))
 	if err != nil {
@@ -57,8 +57,8 @@ func TestTboxArchiveImports(t *testing.T) {
 	if manifest.Digest == "" || manifest.Digest != manifest.ID {
 		t.Fatalf("digest = %q, id = %q", manifest.Digest, manifest.ID)
 	}
-	if len(manifest.Plugins) != 0 {
-		t.Fatalf("plugins = %+v, want none", manifest.Plugins)
+	if len(manifest.Capabilities) != 0 {
+		t.Fatalf("capabilities = %+v, want none", manifest.Capabilities)
 	}
 	if len(manifest.Skills) != 1 || manifest.Skills[0].Name != "hello-skill" {
 		t.Fatalf("skills = %+v, want hello-skill only", manifest.Skills)
@@ -130,11 +130,11 @@ func TestTboxSkillCategories(t *testing.T) {
 	}
 }
 
-// TestTboxPluginNamePattern keeps tbox/testdata/compat/plugin-name.txt equal
-// to the portable plugin name pattern.
-func TestTboxPluginNamePattern(t *testing.T) {
-	if want := readTboxList(t, "plugin-name.txt"); len(want) != 1 || portablePluginName.String() != want[0] {
-		t.Fatalf("pattern %s, plugin-name.txt %v", portablePluginName, want)
+// TestTboxCapabilityNamePattern keeps tbox/testdata/compat/capability-name.txt equal
+// to the portable capability name pattern.
+func TestTboxCapabilityNamePattern(t *testing.T) {
+	if want := readTboxList(t, "capability-name.txt"); len(want) != 1 || portableCapabilityName.String() != want[0] {
+		t.Fatalf("pattern %s, capability-name.txt %v", portableCapabilityName, want)
 	}
 }
 

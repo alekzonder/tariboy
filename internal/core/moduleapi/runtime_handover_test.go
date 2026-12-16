@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -21,7 +21,7 @@ import (
 
 func TestRuntimeRoute(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	var gotArgv []string
 	var gotSocket bool
 	fail := errors.New("disk on fire")
@@ -76,7 +76,7 @@ func TestRuntimeRoute(t *testing.T) {
 // the message and the agent directory in the details.
 func TestRuntimeRouteLaunchFailed(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Log: quiet(), Runtime: func(string, []string, bool) (modproto.RuntimeResponse, error) {
 		return modproto.RuntimeResponse{}, fmt.Errorf("wrapped: %w", &modproto.LaunchError{AgentDir: "/agents/alice", Msg: "load agent secrets: no such table: secrets"})
 	}})
@@ -98,7 +98,7 @@ func TestRuntimeRouteLaunchFailed(t *testing.T) {
 	}
 }
 
-func handoverAPI(t *testing.T) (*API, *plugins.TokenRegistry) {
+func handoverAPI(t *testing.T) (*API, *modulehost.TokenRegistry) {
 	t.Helper()
 	st := storetest.Open(t)
 	for _, k := range []string{"z", "a"} {
@@ -107,7 +107,7 @@ func handoverAPI(t *testing.T) (*API, *plugins.TokenRegistry) {
 			t.Fatal(err)
 		}
 	}
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: quiet()})
 	return a, reg
 }
@@ -186,7 +186,7 @@ func TestHandoverRoutes(t *testing.T) {
 		t.Errorf("no token: %d", rr.Code)
 	}
 	// A protocol 1 token is refused even with the table in its identity.
-	v1, _ := reg.Mint(plugins.Identity{Name: "scripts", Protocol: 1, LegacyTables: []string{"script_result_outbox"}})
+	v1, _ := reg.Mint(modulehost.Identity{Name: "scripts", Protocol: 1, LegacyTables: []string{"script_result_outbox"}})
 	if rr := call(a, "GET", path, v1, ""); rr.Code != 403 {
 		t.Errorf("protocol 1 token: %d", rr.Code)
 	}
@@ -195,7 +195,7 @@ func TestHandoverRoutes(t *testing.T) {
 func TestHandoverEmptyTableIsAnEmptyArray(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: quiet()})
 	id := module()
 	id.LegacyTables = []string{"scripts"}
@@ -283,7 +283,7 @@ func TestHandoverSequencePage(t *testing.T) {
 	}
 	exec(`CREATE TABLE scripts(id INTEGER PRIMARY KEY AUTOINCREMENT);
 		CREATE TABLE module_handover(table_name TEXT)`)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	id := module()
 	id.LegacyTables = []string{"scripts"}
 	tok, _ := reg.Mint(id)
@@ -341,16 +341,16 @@ const strictTable = "handover_values"
 const strictPath = "/api/module/v1/handover/" + strictTable
 
 // Use only in sequential tests. The host list is process-wide.
-func strictHandoverStore(t *testing.T) (*store.Store, *plugins.TokenRegistry, plugins.Identity) {
+func strictHandoverStore(t *testing.T) (*store.Store, *modulehost.TokenRegistry, modulehost.Identity) {
 	t.Helper()
-	id := plugins.Identity{Name: "fixture", Protocol: 2, Bundled: true, LegacyTables: []string{strictTable}}
+	id := modulehost.Identity{Name: "fixture", Protocol: 2, Bundled: true, LegacyTables: []string{strictTable}}
 	if _, exists := store.LegacyModuleTables[id.Name]; exists {
 		t.Fatal("fixture module already registered")
 	}
 	store.LegacyModuleTables[id.Name] = []string{strictTable}
 	t.Cleanup(func() { delete(store.LegacyModuleTables, id.Name) })
 	st := storetest.Open(t)
-	return st, plugins.NewTokenRegistry(nil), id
+	return st, modulehost.NewTokenRegistry(nil), id
 }
 
 // Sequential because strictHandoverStore changes the host list.
@@ -363,12 +363,12 @@ func TestHandoverStrictAccess(t *testing.T) {
 	a := New(Config{Tokens: reg, Handover: NewStoreHandover(st.DB, nil), Log: quiet()})
 	for _, tc := range []struct {
 		name   string
-		change func(*plugins.Identity)
+		change func(*modulehost.Identity)
 	}{
-		{"unbundled", func(id *plugins.Identity) { id.Bundled = false }},
-		{"missing from manifest", func(id *plugins.Identity) { id.LegacyTables = nil }},
-		{"wrong owner", func(id *plugins.Identity) { id.Name = "scripts" }},
-		{"wrong protocol", func(id *plugins.Identity) { id.Protocol = 1 }},
+		{"unbundled", func(id *modulehost.Identity) { id.Bundled = false }},
+		{"missing from manifest", func(id *modulehost.Identity) { id.LegacyTables = nil }},
+		{"wrong owner", func(id *modulehost.Identity) { id.Name = "scripts" }},
+		{"wrong protocol", func(id *modulehost.Identity) { id.Protocol = 1 }},
 	} {
 		caller := id
 		tc.change(&caller)

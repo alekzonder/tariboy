@@ -391,7 +391,7 @@ func TestMergeContributionsRejectsCoreNamespaceCollision(t *testing.T) {
 		Commands: []modulemanifest.OperatorCommand{{Path: "configure", Summary: "bad", Action: "configure"}},
 	}}, &fakeCaller{}, strings.NewReader(""))
 	if err == nil {
-		t.Fatal("plugin namespace collision should be rejected")
+		t.Fatal("module namespace collision should be rejected")
 	}
 }
 
@@ -402,7 +402,7 @@ func (f *fakeCaller) CallContext(_ context.Context, method, route string, body a
 func TestLoadContributionsDiscoversRegistry(t *testing.T) {
 	t.Parallel()
 	caller := &fakeCaller{result: json.RawMessage(`{
-  "plugins":[{"name":"telegram","description":"Telegram integration",
+  "modules":[{"name":"telegram","description":"Telegram integration",
     "operator_commands":[{"path":"status","summary":"Show status","action":"status"}]}]
 }`)}
 	r := registry.New[*Ctx]()
@@ -444,7 +444,7 @@ func TestMergeContributionsRejectsPermissiveSecretFile(t *testing.T) {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
 	}
 	if caller.method != "" {
-		t.Fatalf("plugin called despite unsafe secret file: %s %s", caller.method, caller.route)
+		t.Fatalf("module called despite unsafe secret file: %s %s", caller.method, caller.route)
 	}
 }
 

@@ -47,7 +47,7 @@ func TestArtifactPackagingDependencies(t *testing.T) {
 		}
 		root, _, _ := strings.Cut(name, "/")
 		switch root {
-		case "image", "imageartifact", "imageprovenance", "paths", "plugincaps", "plugins", "store":
+		case "image", "imageartifact", "imageprovenance", "paths", "modulecaps", "capabilities", "store":
 			t.Errorf("imageportable depends on %s", dep)
 		}
 	}
@@ -211,7 +211,7 @@ func (s *exportStream) Close() error {
 }
 
 func (s *exportStream) OpenImageArtifact(context.Context, string) (modproto.ImageArtifact, io.ReadCloser, error) {
-	return modproto.ImageArtifact{Ref: "demo:v1", Digest: "digest", Plugins: []string{}, Size: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("abc")))}, s, nil
+	return modproto.ImageArtifact{Ref: "demo:v1", Digest: "digest", Capabilities: []string{}, Size: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("abc")))}, s, nil
 }
 
 func TestArtifactExportRejectsFailedStreamClose(t *testing.T) {

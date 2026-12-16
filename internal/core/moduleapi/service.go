@@ -10,13 +10,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func (a *API) postModuleCall(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postModuleCall(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	target := r.PathValue("module")
-	if !plugins.ValidName(target) || target == id.Name {
+	if !modulehost.ValidName(target) || target == id.Name {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "invalid service target")
 		return
 	}
@@ -54,7 +54,7 @@ func (a *API) postModuleCall(w http.ResponseWriter, r *http.Request, id plugins.
 }
 
 // A token may have been revoked or replaced while the caller uploaded its body.
-func (a *API) serveRead(w http.ResponseWriter, r *http.Request, id plugins.Identity, read func() (any, error)) {
+func (a *API) serveRead(w http.ResponseWriter, r *http.Request, id modulehost.Identity, read func() (any, error)) {
 	if _, err := a.liveIdentity(r, id); err != nil {
 		api.WriteError(w, a.cfg.Log, "module read", err)
 		return

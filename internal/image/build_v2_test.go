@@ -389,7 +389,7 @@ func TestBuildV2EmbedsStaticLayersInExactOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	src := &imagefile.V2{SchemaVersion: 2, Dir: source, Plugins: []imagefile.V2Plugin{{Name: "context"}}, Skills: []imagefile.SkillEntry{{Dir: "./skills/context"}}, Prompts: []imagefile.PromptEntry{{File: "./a.md"}, {Runtime: "context"}, {File: "./b.md"}}}
+	src := &imagefile.V2{SchemaVersion: 2, Dir: source, Capabilities: []imagefile.V2Capability{{Name: "context"}}, Skills: []imagefile.SkillEntry{{Dir: "./skills/context"}}, Prompts: []imagefile.PromptEntry{{File: "./a.md"}, {Runtime: "context"}, {File: "./b.md"}}}
 	store := &Store{Dir: t.TempDir()}
 	ref := Ref{Name: "ordered", Tag: "latest"}
 	manifest, err := BuildV2(src, imagefile.ResolveRoots{}, ref, store, func() time.Time { return time.Unix(1, 0) }, nil)
@@ -418,21 +418,21 @@ func TestBuildV2EmbedsStaticLayersInExactOrder(t *testing.T) {
 }
 
 func TestBuildV2AddsNoImplicitContent(t *testing.T) {
-	for _, plugins := range [][]imagefile.V2Plugin{nil, {{Name: "context"}}} {
+	for _, capabilities := range [][]imagefile.V2Capability{nil, {{Name: "context"}}} {
 		source := t.TempDir()
 		var skills []imagefile.SkillEntry
-		if len(plugins) != 0 {
+		if len(capabilities) != 0 {
 			writeTestSkill(t, filepath.Join(source, "skills"), "context")
 			skills = []imagefile.SkillEntry{{Dir: "./skills/context"}}
 		}
 		store := &Store{Dir: t.TempDir()}
 		ref := Ref{Name: "empty", Tag: "latest"}
-		manifest, err := BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Plugins: plugins, Skills: skills}, imagefile.ResolveRoots{}, ref, store, time.Now, nil)
+		manifest, err := BuildV2(&imagefile.V2{SchemaVersion: 2, Dir: source, Capabilities: capabilities, Skills: skills}, imagefile.ResolveRoots{}, ref, store, time.Now, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(manifest.Plugins) != len(plugins) {
-			t.Fatalf("plugins = %#v", manifest.Plugins)
+		if len(manifest.Capabilities) != len(capabilities) {
+			t.Fatalf("capabilities = %#v", manifest.Capabilities)
 		}
 		template, err := store.ReadTemplate(ref)
 		if err != nil || len(template.Entries) != 0 {

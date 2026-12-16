@@ -305,8 +305,8 @@ func (d goalDirectory) AgentExists(name string) (bool, error) {
 }
 func (goalDirectory) InboxCap(string) (int, error)                   { return 0, nil }
 func (goalDirectory) CustomerLogin() string                          { return "customer" }
-func (goalDirectory) PluginInstalled(string) (bool, error)           { return false, nil }
-func (d goalDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
+func (goalDirectory) ModuleInstalled(string) (bool, error)           { return false, nil }
+func (d goalDirectory) ModuleReceivesMail(name string) (bool, error) { return d.ModuleInstalled(name) }
 func (goalDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 // goalLetters is every letter sent to agent, newest first.

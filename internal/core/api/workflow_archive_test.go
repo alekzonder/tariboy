@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -68,7 +68,7 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: svc.OpenWorkflowImages(t.Context(), dir), BaseDir: base})
 	m.BindWorkflowImages(t.Context(), moduleapitest.NewClient(t, moduleapi.Config{}, moduleapitest.TasksIdentity()))
 	t.Cleanup(m.StopWorkflowImages)
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -34,7 +34,7 @@ func TestGoalConfigRevisionExact(t *testing.T) {
 		t.Errorf("log = %#v, %v", rows, err)
 	}
 
-	tokens := plugins.NewTokenRegistry(nil)
+	tokens := modulehost.NewTokenRegistry(nil)
 	token, err := tokens.Mint(moduleapitest.TasksIdentity())
 	if err != nil {
 		t.Fatal(err)

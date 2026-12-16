@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -30,7 +30,7 @@ func TestRegistrationAdmission(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			st := storetest.Open(t)
-			reg := plugins.NewTokenRegistry(nil)
+			reg := modulehost.NewTokenRegistry(nil)
 			token, err := reg.Mint(moduleapitest.TasksIdentity())
 			if err != nil {
 				t.Fatal(err)
@@ -85,7 +85,7 @@ func TestRegistrationAdmission(t *testing.T) {
 func TestRegistrationBounds(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	token, err := reg.Mint(moduleapitest.TasksIdentity())
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestTasksRemovalRetiredAddressWrites(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
 			st := storetest.Open(t)
-			reg := plugins.NewTokenRegistry(nil)
+			reg := modulehost.NewTokenRegistry(nil)
 			token, err := reg.Mint(moduleapitest.TasksIdentity())
 			if err != nil {
 				t.Fatal(err)

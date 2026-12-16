@@ -92,7 +92,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		err := cli.LoadContributions(discovery, reg, caller, os.Stdin, registered...)
 		cancel()
 		if sock == p.Socket() && client.IsDaemonDown(err) {
-			if err := cli.LoadModuleCommands(reg, p.PluginsDir(), registered...); err != nil {
+			if err := cli.LoadModuleCommands(reg, p.ModulesDir(), registered...); err != nil {
 				fmt.Fprintln(errOut, "tariboy: warning:", err)
 			}
 		}

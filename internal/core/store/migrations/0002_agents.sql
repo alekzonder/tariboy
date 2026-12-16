@@ -17,7 +17,7 @@ CREATE TABLE agents (
     on_error       TEXT    NOT NULL DEFAULT 'restart',
     user_prompt    TEXT    NOT NULL DEFAULT '',
     env            TEXT    NOT NULL DEFAULT '{}',
-    plugins        TEXT    NOT NULL DEFAULT '[]'
+    capabilities        TEXT    NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE iterations (

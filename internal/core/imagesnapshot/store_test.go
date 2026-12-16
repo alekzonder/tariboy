@@ -134,7 +134,7 @@ func TestFreezePinsSiblingSkillForBuild(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(skill, "finish.md"), []byte("finish\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nskills:\n  - dir: ../../skills/review\nprompts:\n  - file: ../../skills/review/finish.md\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nskills:\n  - dir: ../../skills/review\nprompts:\n  - file: ../../skills/review/finish.md\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// An unrelated unsafe entry must not enter the snapshot's copy scope.

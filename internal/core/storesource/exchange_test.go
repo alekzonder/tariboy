@@ -98,7 +98,7 @@ func newExchange(t *testing.T, beforeFetch string) *exchange {
 	trace := filepath.Join(testutil.SkillGit(t, beforeFetch), "trace")
 	write(t, filepath.Join(root, "skills-lock.json"), lock)
 	write(t, filepath.Join(root, "workflows/demo/Workflowfile.yaml"), "version: 1\n")
-	const image = "schema_version: 2\nplugins: []\nprompts: []\n"
+	const image = "schema_version: 2\ncapabilities: []\nprompts: []\n"
 	write(t, filepath.Join(root, "images/base/Tariboyfile.yaml"), image)
 	write(t, filepath.Join(root, "images/base/inherited"), "from parent")
 	demo := filepath.Join(root, "images/demo/Tariboyfile.yaml")
@@ -141,7 +141,7 @@ func (f *exchange) serve(t *testing.T, wrap func(http.Handler) http.Handler) *ht
 	}
 	f.life, f.stop = context.WithCancel(f.ctx)
 	t.Cleanup(f.stop)
-	module := modkit.Module{Routes: storesmodule.SourceRoutes(f.catalog, filepath.Join(f.catalog.BaseDir, "plugins"))}
+	module := modkit.Module{Routes: storesmodule.SourceRoutes(f.catalog, filepath.Join(f.catalog.BaseDir, "modules"))}
 	srv := &http.Server{Handler: module.Handler()}
 	if wrap != nil {
 		srv.Handler = wrap(srv.Handler)

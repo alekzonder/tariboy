@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/modevents"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -15,7 +15,7 @@ import (
 func eventsAPI(t *testing.T, declared []string) (*API, string, *store.Store) {
 	t.Helper()
 	st := storetest.Open(t)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	id := module(modproto.PermEventsRead)
 	id.Events = declared
 	tok, _ := reg.Mint(id)
@@ -104,7 +104,7 @@ func TestEventsRouteBadParametersAre400(t *testing.T) {
 
 func TestEventsRouteNeedsPermission(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok, _ := reg.Mint(module(modproto.PermAgentsRead))
 	a := New(Config{Tokens: reg, Log: quiet()})
 	if rr := call(a, "GET", "/api/module/v1/events", tok, ""); rr.Code != http.StatusForbidden {

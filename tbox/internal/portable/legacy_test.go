@@ -42,7 +42,7 @@ func legacyInner(t *testing.T, img archive.Image, edit func(map[string]any)) ([]
 func handEnvelope(t *testing.T, inner []byte, ref, digest string) []byte {
 	t.Helper()
 	sum := sha256.Sum256(inner)
-	meta, _ := json.Marshal(metadata{Ref: ref, Digest: digest, ProducerVersion: "0.9.0", Plugins: []string{}})
+	meta, _ := json.Marshal(metadata{Ref: ref, Digest: digest, ProducerVersion: "0.9.0", Capabilities: []string{}})
 	manifest, _ := json.Marshal(envelope{Format: "tariboy-portable", Version: 1, Kind: envelopeKind,
 		Files: []file{{Path: imageFile, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(inner))}}, Metadata: meta})
 	return envelopeBytes(t, []member{{name: manifestFile, body: manifest}, {name: imageFile, body: inner}})

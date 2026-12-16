@@ -13,11 +13,11 @@ func TestInstantHooksDirIsUnderTheAgentRoot(t *testing.T) {
 	}
 }
 
-func TestWritePluginFilesReplacesTheContent(t *testing.T) {
+func TestWriteModuleFilesReplacesTheContent(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "harness-hooks", "claude")
 	write := func(body string) {
 		t.Helper()
-		if err := WritePluginFiles(dir, []BridgeFile{
+		if err := WriteModuleFiles(dir, []BridgeFile{
 			{Path: ".claude-plugin/plugin.json", Body: []byte("{}"), Mode: 0o600},
 			{Path: "hooks/hooks.json", Body: []byte(body), Mode: 0o600},
 		}); err != nil {
@@ -44,10 +44,10 @@ func TestWritePluginFilesReplacesTheContent(t *testing.T) {
 	}
 }
 
-func TestWritePluginFilesRejectsEscapingPaths(t *testing.T) {
+func TestWriteModuleFilesRejectsEscapingPaths(t *testing.T) {
 	dir := t.TempDir()
 	for _, p := range []string{"../x", "/abs", ""} {
-		if err := WritePluginFiles(dir, []BridgeFile{{Path: p, Body: nil, Mode: 0o600}}); err == nil {
+		if err := WriteModuleFiles(dir, []BridgeFile{{Path: p, Body: nil, Mode: 0o600}}); err == nil {
 			t.Errorf("path %q accepted", p)
 		}
 	}

@@ -18,11 +18,11 @@ type ImageValidationResult struct {
 // ImageArtifact describes one runnable image archive sent as a separate stream.
 // Digest identifies the image, while SHA256 and Size describe the compressed bytes.
 type ImageArtifact struct {
-	Ref     string   `json:"ref"`
-	Digest  string   `json:"digest"`
-	SHA256  string   `json:"sha256"`
-	Size    int64    `json:"size"`
-	Plugins []string `json:"plugins"`
+	Ref          string   `json:"ref"`
+	Digest       string   `json:"digest"`
+	SHA256       string   `json:"sha256"`
+	Size         int64    `json:"size"`
+	Capabilities []string `json:"capabilities"`
 }
 
 // ImageInstallResult identifies the published image at its destination.

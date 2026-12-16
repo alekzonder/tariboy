@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -109,8 +109,8 @@ func newCoreFixture(t *testing.T) *coreFixture {
 	t.Helper()
 	st := storetest.Open(t)
 	log := modevents.New(st)
-	reg := plugins.NewTokenRegistry(nil)
-	tok, err := reg.Mint(plugins.Identity{Name: "scripts", Protocol: 2,
+	reg := modulehost.NewTokenRegistry(nil)
+	tok, err := reg.Mint(modulehost.Identity{Name: "scripts", Protocol: 2,
 		Permissions: []string{modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermEventsRead,
 			modproto.PermMailClose, modproto.PermMailRead},
 		Send: true, Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script-run:"},
@@ -199,8 +199,8 @@ func TestClientProjectAgentFieldIncarnation(t *testing.T) {
 	if err := st.DB.QueryRow(`SELECT incarnation FROM agent_identities WHERE name='alice'`).Scan(&id); err != nil || id == "" {
 		t.Fatalf("stored incarnation = %q, %v", id, err)
 	}
-	tokens := plugins.NewTokenRegistry(nil)
-	tok, err := tokens.Mint(plugins.Identity{
+	tokens := modulehost.NewTokenRegistry(nil)
+	tok, err := tokens.Mint(modulehost.Identity{
 		Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsFields},
 		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
@@ -401,7 +401,7 @@ func TestClientCloseAndLetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLists := []mail.Match{
-		{To: "agent:alice", Kinds: []string{"script.result", "script.notice"}, IdempotencyKey: "plugin:scripts:k1", Newest: true, Limit: 5},
+		{To: "agent:alice", Kinds: []string{"script.result", "script.notice"}, IdempotencyKey: "module:scripts:k1", Newest: true, Limit: 5},
 		{To: "agent:alice", Kinds: []string{"script.result"}, IdempotencyKey: "script-run:42", OpenOnly: true, Limit: 100},
 	}
 	if !reflect.DeepEqual(f.sender.lists, wantLists) {

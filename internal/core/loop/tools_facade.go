@@ -66,7 +66,7 @@ type toolsFacade struct {
 func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 	d := agentapi.Deps{
 		Log:   f.cfg.Log,
-		Agent: ag.Name, Cwd: cwdOf(ag, l), ContextPath: l.ContextPath(), Plugins: ag.Plugins,
+		Agent: ag.Name, Cwd: cwdOf(ag, l), ContextPath: l.ContextPath(), Capabilities: ag.Capabilities,
 	}
 	caller := groupproto.Member{Name: ag.Name, Incarnation: ag.ModuleView().Incarnation}
 	f.lifecycleDeps(&d, caller)
@@ -84,12 +84,12 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 
 // lifecycleDeps wires identity, iteration, status and loop control.
 func (f toolsFacade) lifecycleDeps(d *agentapi.Deps, caller groupproto.Member) {
-	d.CurrentPlugins = func() []string {
+	d.CurrentCapabilities = func() []string {
 		current, err := f.cfg.Store.Get(f.agent)
 		if err != nil {
 			return nil
 		}
-		return current.Plugins
+		return current.Capabilities
 	}
 	d.CurrentIteration = func() string { return f.iterations.currentIterationID(f.agent) }
 	// SetDone reconfirms the caller's iteration is still the current one

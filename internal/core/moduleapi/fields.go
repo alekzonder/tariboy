@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -21,7 +21,7 @@ type AgentFieldWriter interface {
 
 // projectAgentField is PUT agents/{name}/fields/{field}. The field must be
 // both statically known and declared by the calling module's manifest.
-func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Fields == nil {
 		unavailable(w, "agent fields")
 		return

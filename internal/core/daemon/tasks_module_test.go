@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -42,7 +42,7 @@ func TestTasksModuleStopReason(t *testing.T) {
 // tasksSocket is the socket the daemon serves the supervised tasks module on:
 // it lives in the runtime directory, the socket directory.
 func tasksSocket(p paths.Paths) string {
-	return filepath.Join(p.RuntimeDir(), "modules", "tasks.sock")
+	return filepath.Join(p.RuntimeDir(), "module-sockets", "tasks.sock")
 }
 
 // unixClient is an HTTP client whose every request goes to sock.
@@ -56,7 +56,7 @@ func unixClient(sock string) *http.Client {
 }
 
 // TestDaemonServesTasksThroughTheSupervisedModule checks that the task routes
-// reach the supervised module: the operator route answers, the plugin listing
+// reach the supervised module: the operator route answers, the module listing
 // shows the module running, and the module listens on its private socket.
 func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
@@ -65,14 +65,14 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 	_, body := unixCall(t, d.p.Socket(), "GET", "/api/modules", "")
 	var listed struct {
 		Result struct {
-			Plugins []map[string]any `json:"plugins"`
+			Modules []map[string]any `json:"modules"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(body), &listed); err != nil {
 		t.Fatalf("module.ls = %s: %v", body, err)
 	}
 	found := false
-	for _, p := range listed.Result.Plugins {
+	for _, p := range listed.Result.Modules {
 		if p["name"] == "tasks" {
 			found = p["state"] == "running"
 		}
@@ -95,8 +95,8 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 	if fi, err := os.Stat(filepath.Dir(sock)); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("socket directory %v %v, want mode 0700", fi, err)
 	}
-	if _, err := os.Stat(filepath.Join(d.p.PluginsDir(), "tasks", "plugin.sock")); !os.IsNotExist(err) {
-		t.Fatalf("<plugins>/tasks/plugin.sock: %v, want none", err)
+	if _, err := os.Stat(filepath.Join(d.p.ModulesDir(), "tasks", "module.sock")); !os.IsNotExist(err) {
+		t.Fatalf("<modules>/tasks/module.sock: %v, want none", err)
 	}
 }
 
@@ -105,14 +105,14 @@ func TestDaemonServesTasksThroughTheSupervisedModule(t *testing.T) {
 // directory: every socket the daemon listens on, the supervised module's too,
 // lives in the runtime directory, so the daemon starts and serves tasks.
 func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
-	// Long enough that <base>/plugins/tasks/plugin.sock, the socket path
+	// Long enough that <base>/modules/tasks/module.sock, the socket path
 	// before the runtime directory held it, is over the limit.
 	base := t.TempDir()
 	if n := paths.MaxSockPath - 15 - len(base); n > 0 {
 		base = filepath.Join(base, strings.Repeat("b", n))
 	}
 	base = filepath.Join(base, "base")
-	if len(base) <= paths.MaxSockPath-30 || paths.BindableSocketPath(filepath.Join(base, "plugins", "tasks", "plugin.sock")) == nil {
+	if len(base) <= paths.MaxSockPath-30 || paths.BindableSocketPath(filepath.Join(base, "modules", "tasks", "module.sock")) == nil {
 		t.Fatalf("base %s is not long enough", base)
 	}
 	storetest.Seed(t, paths.New(base).DB())
@@ -122,7 +122,7 @@ func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
 		t.Fatalf("runtime directory = %s, want %s", d.p.RuntimeDir(), runtime)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, `"queues"`)
-	if code, body := unixCall(t, filepath.Join(runtime, "modules", "tasks.sock"), "GET", "/health", ""); code != 200 {
+	if code, body := unixCall(t, filepath.Join(runtime, "module-sockets", "tasks.sock"), "GET", "/health", ""); code != 200 {
 		t.Fatalf("module /health = %d %s", code, body)
 	}
 }
@@ -131,7 +131,7 @@ func TestDaemonServesTasksWithALongBaseDirectory(t *testing.T) {
 // supervised module's token: it holds agents.read (200), not an unknown token (401).
 func TestSupervisedTasksModuleTokenIsAModuleIdentity(t *testing.T) {
 	envs := make(chan taskLaunch, 1)
-	d := startTasksDaemon(t, newModuleBase(t), Options{pluginRunner: taskRunner{before: func(env taskLaunch) {
+	d := startTasksDaemon(t, newModuleBase(t), Options{moduleRunner: taskRunner{before: func(env taskLaunch) {
 		select {
 		case envs <- env:
 		default:
@@ -168,7 +168,7 @@ func TestDaemonSkipsTasksWithModulesOff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "tariboy-module-tasks"), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := startTasksAtReady(t, newModuleBase(t), dir, Options{Modules: "off", pluginRunner: taskRunner{before: func(taskLaunch) { t.Error("launched Tasks in off mode") }}})
+	d := startTasksAtReady(t, newModuleBase(t), dir, Options{Modules: "off", moduleRunner: taskRunner{before: func(taskLaunch) { t.Error("launched Tasks in off mode") }}})
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("discovered Tasks in off mode")
 	}
@@ -289,7 +289,7 @@ func TestAgentTaskToolGoesThroughTheGatewayWithModulesOff(t *testing.T) {
 // checkAgentTaskTool starts a daemon with an agent that has the tasks
 // capability and one without it, assigns a task to the first and checks that
 // its tasks.mine tool returns that task: the agent's identity reaches the
-// module through the gateway. The other agent gets plugin_disabled.
+// module through the gateway. The other agent gets capability_disabled.
 func checkAgentTaskTool(t *testing.T, opts Options) {
 	t.Helper()
 	base := testutil.ShortDir(t)
@@ -314,7 +314,7 @@ func checkAgentTaskTool(t *testing.T, opts Options) {
 	}
 	if opts.Modules == "off" {
 		waitAnswer(t, toolsSocket(d.p, "tasker"), "POST", "/tools/tasks/mine", 503, modproto.CodeModuleUnavailable)
-		waitAnswer(t, toolsSocket(d.p, "plain"), "POST", "/tools/tasks/mine", 404, "plugin_disabled")
+		waitAnswer(t, toolsSocket(d.p, "plain"), "POST", "/tools/tasks/mine", 404, "capability_disabled")
 		return
 	}
 	if _, err := d.cl.Call("POST", "/api/task-queues", map[string]any{"prefix": "AG", "name": "Agents"}); err != nil {
@@ -332,14 +332,14 @@ func checkAgentTaskTool(t *testing.T, opts Options) {
 	}
 	waitAnswer(t, toolsSocket(d.p, "tasker"), "POST", "/tools/tasks/mine", 200, `"key":"`+task.Key+`"`)
 	waitAnswer(t, toolsSocket(d.p, "plain"), "POST", "/tools/tasks/mine", 404,
-		`{"error":{"code":"plugin_disabled","message":"command not available: plugin 'tasks' not enabled for this agent"},"ok":false}`)
+		`{"error":{"code":"capability_disabled","message":"command not available: capability 'tasks' not enabled for this agent"},"ok":false}`)
 }
 
 func TestOperatorCannotReplaceSupervisedTasks(t *testing.T) {
 	d := startTasksDaemon(t, newModuleBase(t), Options{})
 	pkg := t.TempDir()
 	manifest := `{"name": "tasks", "version": "9.0.0", "protocol_version": 2, "exec": "run.sh"}`
-	if err := os.WriteFile(filepath.Join(pkg, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(pkg, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pkg, "run.sh"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
@@ -368,25 +368,25 @@ func TestDaemonRefusesForeignTasksRegistration(t *testing.T) {
 	base := newModuleBase(t)
 	p := paths.New(base)
 	fake := writeFakeModule(t)
-	pkg := filepath.Join(p.PluginsDir(), "tasks", "1.0.0")
+	pkg := filepath.Join(p.ModulesDir(), "tasks", "1.0.0")
 	if err := os.MkdirAll(pkg, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"plugin.json", "run.sh"} {
+	for _, rel := range []string{"module.json", "run.sh"} {
 		raw, err := os.ReadFile(filepath.Join(fake.dir, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rel == "plugin.json" {
+		if rel == "module.json" {
 			raw = []byte(strings.Replace(string(raw), `"name": "fake"`, `"name": "tasks"`, 1))
 		}
 		if err := os.WriteFile(filepath.Join(pkg, rel), raw, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	leftoverSock := filepath.Join(p.PluginsDir(), "tasks", "plugin.sock")
+	leftoverSock := filepath.Join(p.ModulesDir(), "tasks", "module.sock")
 	for path, body := range map[string]string{
-		filepath.Join(p.PluginsDir(), "tasks", "active-version"): "1.0.0\n",
+		filepath.Join(p.ModulesDir(), "tasks", "active-version"): "1.0.0\n",
 		leftoverSock: "stale",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -397,7 +397,7 @@ func TestDaemonRefusesForeignTasksRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plugins.NewStore(st, time.Now).Upsert(plugins.Record{
+	if err := modulehost.NewStore(st, time.Now).Upsert(modulehost.Record{
 		Name: "tasks", Version: "1.0.0", Types: []string{}, ProtocolVersion: 2, Exec: "run.sh",
 		Enabled: true, State: "installed", Health: "{}",
 	}); err != nil {
@@ -410,22 +410,22 @@ func TestDaemonRefusesForeignTasksRegistration(t *testing.T) {
 	if socketAnswers(tasksSocket(d.p)) {
 		t.Fatal("served unverified Tasks")
 	}
-	// The operator plugin's directory keeps its stale socket file.
+	// The operator module's directory keeps its stale socket file.
 	if got, err := os.ReadFile(leftoverSock); err != nil || string(got) != "stale" {
-		t.Fatalf("leftover plugin.sock = %q %v, want it unchanged", got, err)
+		t.Fatalf("leftover module.sock = %q %v, want it unchanged", got, err)
 	}
-	// Stop the daemon first: a life of the plugin started at any point of
+	// Stop the daemon first: a life of the module started at any point of
 	// its run has recorded its start by the time the host has stopped it.
 	d.stop()
 	if records := fake.records(t); len(records) != 0 {
-		t.Fatalf("the leftover tasks plugin started: %v", records)
+		t.Fatalf("the leftover tasks module started: %v", records)
 	}
 	st, err = store.Open(p.DB())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	rec, ok, err := plugins.NewStore(st, time.Now).Get("tasks")
+	rec, ok, err := modulehost.NewStore(st, time.Now).Get("tasks")
 	if err != nil || !ok || rec.Version != "1.0.0" || rec.Exec != "run.sh" || !rec.Enabled || rec.Bundled || rec.State != "stopped" {
 		t.Fatalf("foreign record = %+v %v %v, want original owner and no service", rec, ok, err)
 	}
@@ -448,24 +448,24 @@ func seedExpiredTasks(t *testing.T, base string) *store.Store {
 	return st
 }
 
-func addInvalidPlugin(t *testing.T, st *store.Store) {
+func addInvalidModule(t *testing.T, st *store.Store) {
 	t.Helper()
-	if err := plugins.NewStore(st, nil).Upsert(plugins.Record{Name: "broken", Version: "1", ProtocolVersion: 2, Enabled: true}); err != nil {
+	if err := modulehost.NewStore(st, nil).Upsert(modulehost.Record{Name: "broken", Version: "1", ProtocolVersion: 2, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DB.Exec(`UPDATE plugins SET types='invalid' WHERE name='broken'`); err != nil {
+	if _, err := st.DB.Exec(`UPDATE modules SET types='invalid' WHERE name='broken'`); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestMaintenanceNightlyWithInvalidPlugin(t *testing.T) {
+func TestMaintenanceNightlyWithInvalidModule(t *testing.T) {
 	base := testutil.ShortDir(t)
 	st := seedExpiredTasks(t, base)
 	d := startTasksDaemon(t, base, Options{})
-	addInvalidPlugin(t, st)
+	addInvalidModule(t, st)
 	res := runMaintenance(t, d.p.Socket())
 	if !strings.Contains(res.Error, "list installed modules") || res.Deleted["tasks"] != 2 || res.Deleted["task_idempotency"] != 1 {
-		t.Errorf("maintenance with an invalid plugin: %+v", res)
+		t.Errorf("maintenance with an invalid module: %+v", res)
 	}
 	last, err := maintenance.New(st, "", nil, nil).LastResult()
 	if err != nil || last == nil || last.Error != res.Error || last.Deleted["tasks"] != 2 || last.Deleted["task_idempotency"] != 1 {

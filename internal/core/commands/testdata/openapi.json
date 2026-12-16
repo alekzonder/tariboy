@@ -122,6 +122,25 @@
         ],
         "type": "object"
       },
+      "AgentCapabilitiesResult": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "capabilities"
+        ],
+        "type": "object"
+      },
       "AgentColorResult": {
         "additionalProperties": false,
         "properties": {
@@ -571,25 +590,6 @@
         "required": [
           "name",
           "notes"
-        ],
-        "type": "object"
-      },
-      "AgentPluginsResult": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "plugins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "name",
-          "plugins"
         ],
         "type": "object"
       },
@@ -1492,6 +1492,12 @@
           "budget": {
             "$ref": "#/components/schemas/AgentBudget"
           },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "color": {
             "type": "string"
           },
@@ -1586,12 +1592,6 @@
           "on_timeout": {
             "type": "string"
           },
-          "plugins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "schedule": {
             "type": "string"
           },
@@ -1633,7 +1633,7 @@
           "on_error",
           "user_prompt",
           "env",
-          "plugins",
+          "capabilities",
           "messages_batch",
           "messages_max_queue",
           "mail_instant_senders",
@@ -2993,6 +2993,13 @@
           "built_at": {
             "type": "string"
           },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/ImageManifestCapability"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "digest": {
             "type": "string"
           },
@@ -3025,13 +3032,6 @@
           "parents": {
             "items": {
               "type": "string"
-            },
-            "nullable": true,
-            "type": "array"
-          },
-          "plugins": {
-            "items": {
-              "$ref": "#/components/schemas/ImageManifestPlugin"
             },
             "nullable": true,
             "type": "array"
@@ -3070,12 +3070,27 @@
           "name",
           "built_at",
           "parents",
-          "plugins",
+          "capabilities",
           "requires_secrets",
           "harness",
           "env",
           "policy",
           "layers"
+        ],
+        "type": "object"
+      },
+      "ImageManifestCapability": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -3098,21 +3113,6 @@
         "required": [
           "type",
           "interactive"
-        ],
-        "type": "object"
-      },
-      "ImageManifestPlugin": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "version": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
         ],
         "type": "object"
       },
@@ -3548,15 +3548,15 @@
       "ImageValidateResult": {
         "additionalProperties": false,
         "properties": {
-          "diagnostics": {
+          "capabilities": {
             "items": {
-              "$ref": "#/components/schemas/ImageDiagnostic"
+              "type": "string"
             },
             "type": "array"
           },
-          "plugins": {
+          "diagnostics": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ImageDiagnostic"
             },
             "type": "array"
           },
@@ -3585,7 +3585,7 @@
         "required": [
           "valid",
           "schema_version",
-          "plugins",
+          "capabilities",
           "skills",
           "template",
           "diagnostics",
@@ -4813,6 +4813,275 @@
         ],
         "type": "object"
       },
+      "ModuleActionResult": {
+        "description": "Module-defined action result; the module defines the shape, which may be any JSON value."
+      },
+      "ModuleContribution": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operator_commands": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorCommand"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SettingsContribution"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ModuleContributionList": {
+        "additionalProperties": false,
+        "properties": {
+          "command_sets": {
+            "items": {
+              "$ref": "#/components/schemas/CommandSet"
+            },
+            "type": "array"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleContribution"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ModuleInstallResult": {
+        "additionalProperties": false,
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "types",
+          "installed"
+        ],
+        "type": "object"
+      },
+      "ModuleList": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ModuleLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ModuleMail": {
+        "additionalProperties": false,
+        "properties": {
+          "receive": {
+            "type": "boolean"
+          },
+          "send": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "send",
+          "receive"
+        ],
+        "type": "object"
+      },
+      "ModuleRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      },
+      "ModuleRestarted": {
+        "additionalProperties": false,
+        "properties": {
+          "restarted": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restarted"
+        ],
+        "type": "object"
+      },
+      "ModuleRoutes": {
+        "description": "Module-defined external channel routes; the module defines the shape.",
+        "nullable": true,
+        "type": "object"
+      },
+      "ModuleSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "health": true,
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "types",
+          "enabled",
+          "state",
+          "health"
+        ],
+        "type": "object"
+      },
+      "ModuleView": {
+        "additionalProperties": false,
+        "properties": {
+          "bundled": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "exec": {
+            "type": "string"
+          },
+          "installed_at": {
+            "type": "string"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/ModuleMail"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protocol_version": {
+            "type": "integer"
+          },
+          "socket": {
+            "type": "string"
+          },
+          "source_path": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "types",
+          "protocol_version",
+          "exec",
+          "source_path",
+          "mail",
+          "enabled",
+          "state",
+          "installed_at",
+          "socket"
+        ],
+        "type": "object"
+      },
       "OnboardingDefaultStore": {
         "additionalProperties": false,
         "properties": {
@@ -5158,275 +5427,6 @@
         },
         "required": [
           "items"
-        ],
-        "type": "object"
-      },
-      "PluginActionResult": {
-        "description": "Plugin-defined action result; the plugin defines the shape, which may be any JSON value."
-      },
-      "PluginContribution": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "operator_commands": {
-            "items": {
-              "$ref": "#/components/schemas/OperatorCommand"
-            },
-            "type": "array"
-          },
-          "settings": {
-            "$ref": "#/components/schemas/SettingsContribution"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "PluginContributionList": {
-        "additionalProperties": false,
-        "properties": {
-          "command_sets": {
-            "items": {
-              "$ref": "#/components/schemas/CommandSet"
-            },
-            "type": "array"
-          },
-          "count": {
-            "type": "integer"
-          },
-          "plugins": {
-            "items": {
-              "$ref": "#/components/schemas/PluginContribution"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "plugins",
-          "count"
-        ],
-        "type": "object"
-      },
-      "PluginInstallResult": {
-        "additionalProperties": false,
-        "properties": {
-          "installed": {
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          },
-          "types": {
-            "items": {
-              "type": "string"
-            },
-            "nullable": true,
-            "type": "array"
-          },
-          "version": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "version",
-          "types",
-          "installed"
-        ],
-        "type": "object"
-      },
-      "PluginList": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "plugins": {
-            "items": {
-              "$ref": "#/components/schemas/PluginSummary"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "plugins",
-          "count"
-        ],
-        "type": "object"
-      },
-      "PluginLogs": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "lines": {
-            "items": {
-              "type": "string"
-            },
-            "nullable": true,
-            "type": "array"
-          }
-        },
-        "required": [
-          "lines",
-          "count"
-        ],
-        "type": "object"
-      },
-      "PluginMail": {
-        "additionalProperties": false,
-        "properties": {
-          "receive": {
-            "type": "boolean"
-          },
-          "send": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "send",
-          "receive"
-        ],
-        "type": "object"
-      },
-      "PluginRemoved": {
-        "additionalProperties": false,
-        "properties": {
-          "removed": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "removed"
-        ],
-        "type": "object"
-      },
-      "PluginRestarted": {
-        "additionalProperties": false,
-        "properties": {
-          "restarted": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "restarted"
-        ],
-        "type": "object"
-      },
-      "PluginRoutes": {
-        "description": "Plugin-defined external channel routes; the plugin defines the shape.",
-        "nullable": true,
-        "type": "object"
-      },
-      "PluginSummary": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "health": true,
-          "name": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "types": {
-            "items": {
-              "type": "string"
-            },
-            "nullable": true,
-            "type": "array"
-          },
-          "version": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "version",
-          "types",
-          "enabled",
-          "state",
-          "health"
-        ],
-        "type": "object"
-      },
-      "PluginView": {
-        "additionalProperties": false,
-        "properties": {
-          "bundled": {
-            "type": "boolean"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "exec": {
-            "type": "string"
-          },
-          "installed_at": {
-            "type": "string"
-          },
-          "mail": {
-            "$ref": "#/components/schemas/PluginMail"
-          },
-          "name": {
-            "type": "string"
-          },
-          "permissions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "protocol_version": {
-            "type": "integer"
-          },
-          "socket": {
-            "type": "string"
-          },
-          "source_path": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "types": {
-            "items": {
-              "type": "string"
-            },
-            "nullable": true,
-            "type": "array"
-          },
-          "version": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "version",
-          "types",
-          "protocol_version",
-          "exec",
-          "source_path",
-          "mail",
-          "enabled",
-          "state",
-          "installed_at",
-          "socket"
         ],
         "type": "object"
       },
@@ -10204,7 +10204,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/AgentPluginsResult"
+                      "$ref": "#/components/schemas/AgentCapabilitiesResult"
                     }
                   },
                   "required": [
@@ -22714,7 +22714,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginContributionList"
+                      "$ref": "#/components/schemas/ModuleContributionList"
                     }
                   },
                   "required": [
@@ -22965,7 +22965,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginList"
+                      "$ref": "#/components/schemas/ModuleList"
                     }
                   },
                   "required": [
@@ -23057,7 +23057,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginInstallResult"
+                      "$ref": "#/components/schemas/ModuleInstallResult"
                     }
                   },
                   "required": [
@@ -23145,7 +23145,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginRemoved"
+                      "$ref": "#/components/schemas/ModuleRemoved"
                     }
                   },
                   "required": [
@@ -23222,7 +23222,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginView"
+                      "$ref": "#/components/schemas/ModuleView"
                     }
                   },
                   "required": [
@@ -23324,7 +23324,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginActionResult"
+                      "$ref": "#/components/schemas/ModuleActionResult"
                     }
                   },
                   "required": [
@@ -23414,7 +23414,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginView"
+                      "$ref": "#/components/schemas/ModuleView"
                     }
                   },
                   "required": [
@@ -23504,7 +23504,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginView"
+                      "$ref": "#/components/schemas/ModuleView"
                     }
                   },
                   "required": [
@@ -23592,7 +23592,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginLogs"
+                      "$ref": "#/components/schemas/ModuleLogs"
                     }
                   },
                   "required": [
@@ -23682,7 +23682,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginRestarted"
+                      "$ref": "#/components/schemas/ModuleRestarted"
                     }
                   },
                   "required": [
@@ -23761,7 +23761,7 @@
                       "type": "boolean"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/PluginRoutes"
+                      "$ref": "#/components/schemas/ModuleRoutes"
                     }
                   },
                   "required": [
@@ -26960,7 +26960,7 @@
                     "type": "string"
                   },
                   "pattern": {
-                    "description": "Sender glob a letter to the queue must match, such as plugin:* or plugin:telegram",
+                    "description": "Sender glob a letter to the queue must match, such as module:* or module:telegram",
                     "type": "string"
                   }
                 },

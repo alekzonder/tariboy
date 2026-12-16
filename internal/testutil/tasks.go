@@ -20,7 +20,7 @@ func BuildTeamModules(cwd, dir string) error {
 
 // BuildTelegram builds the bundled Telegram program for an isolated daemon.
 func BuildTelegram(cwd, dir string) error {
-	return buildModuleBinaries(cwd, dir, "tariboy-plugin-telegram")
+	return buildModuleBinaries(cwd, dir, "tariboy-module-telegram")
 }
 
 // cwd is a directory inside the module, captured before tests change it.

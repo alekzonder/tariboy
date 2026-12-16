@@ -28,7 +28,7 @@ func removeFixture(t *testing.T, name string) (*Manager, *agent.Store, agentdir.
 	m, as, agentsDir, s := newManager(t, r)
 	t.Cleanup(m.Shutdown)
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: name,
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	l := agentdir.New(agentsDir, name)
@@ -365,7 +365,7 @@ func TestRunAfterRemoveReusesHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "again",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatalf("run after remove: %v", err)
 	}
 	if ok, _ := as.Exists("again"); !ok {

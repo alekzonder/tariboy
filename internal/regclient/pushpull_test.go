@@ -208,7 +208,7 @@ func buildVersioned(t *testing.T, imagesDir, body string) (image.Ref, []byte) {
 	t.Helper()
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"),
-		[]byte("schema_version: 2\nimage_version: 1.0.0\nplugins: []\nskills: []\nprompts:\n  - file: ./task.md\n"), 0o600); err != nil {
+		[]byte("schema_version: 2\nimage_version: 1.0.0\ncapabilities: []\nskills: []\nprompts:\n  - file: ./task.md\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(src, "task.md"), []byte(body), 0o600); err != nil {

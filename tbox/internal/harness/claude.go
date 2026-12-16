@@ -3,7 +3,7 @@ package harness
 // Probe of Claude Code 2.1.325 on 2026-11-16, read-only:
 //
 //   - `claude --version` prints "2.1.325 (Claude Code)".
-//   - `claude --help` lists `--plugin-dir <path>` ("Load a plugin from a
+//   - `claude --help` lists `--plugin-dir <path>` ("Load a module from a
 //     directory or .zip for this session only") and `--append-system-prompt
 //     <prompt>` as interactive-capable options. `--append-system-prompt-file`
 //     has no entry of its own; it appears only in the `--bare` description
@@ -46,11 +46,11 @@ func (claude) Prepare(ctx context.Context, host Host, run rundir.Run, extra []st
 	}
 	argv := []string{"claude"}
 	if len(run.Skills) > 0 {
-		plugin, err := writeClaudePlugin(run)
+		module, err := writeClaudeModule(run)
 		if err != nil {
 			return Launch{}, err
 		}
-		argv = append(argv, "--plugin-dir", plugin)
+		argv = append(argv, "--plugin-dir", module)
 	}
 	empty, err := promptEmpty(run)
 	if err != nil {
@@ -77,20 +77,20 @@ func checkClaudeVersion(ctx context.Context, host Host, path string) error {
 	return ErrUnsupportedVersion{Harness: "claude", Found: found, Minimum: claudeMinimum}
 }
 
-// writeClaudePlugin builds <run.Dir>/plugin with .claude-plugin/plugin.json
-// and a copy of the image skills. The plugin is staged and swapped into place
+// writeClaudeModule builds <run.Dir>/module with .claude-plugin/plugin.json
+// and a copy of the image skills. The module is staged and swapped into place
 // under the run directory lock, so two simultaneous first launches build it
-// once; a plugin directory with the expected manifest is complete and is
+// once; a module directory with the expected manifest is complete and is
 // reused untouched.
-func writeClaudePlugin(run rundir.Run) (string, error) {
-	plugin := filepath.Join(run.Dir, "plugin")
-	manifestPath := filepath.Join(plugin, ".claude-plugin", "plugin.json")
+func writeClaudeModule(run rundir.Run) (string, error) {
+	module := filepath.Join(run.Dir, "module")
+	manifestPath := filepath.Join(module, ".claude-plugin", "plugin.json")
 	manifest, err := claudeManifest(run)
 	if err != nil {
 		return "", err
 	}
 	if sameFile(manifestPath, manifest) {
-		return plugin, nil
+		return module, nil
 	}
 	unlock, err := rundir.LockDir(run.Dir)
 	if err != nil {
@@ -98,7 +98,7 @@ func writeClaudePlugin(run rundir.Run) (string, error) {
 	}
 	defer unlock()
 	if sameFile(manifestPath, manifest) {
-		return plugin, nil
+		return module, nil
 	}
 	sweepStaging(run.Dir)
 	stage, err := os.MkdirTemp(run.Dir, stagePrefix)
@@ -107,15 +107,15 @@ func writeClaudePlugin(run rundir.Run) (string, error) {
 	}
 	defer os.RemoveAll(stage)
 	if err := copyTree(run.SkillsDir, filepath.Join(stage, "skills")); err != nil {
-		return "", fmt.Errorf("copy skills into the claude plugin: %w", err)
+		return "", fmt.Errorf("copy skills into the claude module: %w", err)
 	}
 	if err := writeIfChanged(filepath.Join(stage, ".claude-plugin", "plugin.json"), manifest); err != nil {
 		return "", err
 	}
-	if err := swapDir(stage, plugin); err != nil {
+	if err := swapDir(stage, module); err != nil {
 		return "", err
 	}
-	return plugin, nil
+	return module, nil
 }
 
 func claudeManifest(run rundir.Run) ([]byte, error) {
@@ -126,7 +126,7 @@ func claudeManifest(run rundir.Run) ([]byte, error) {
 	body, err := json.MarshalIndent(struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
-	}{pluginName(run.Name), version}, "", "  ")
+	}{moduleName(run.Name), version}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

@@ -26,7 +26,7 @@ func LayerPromptPath(layer int, rel string) string {
 var ErrRemoteUnsupported = fmt.Errorf("remote sources are not supported yet")
 
 // Load parses the Tariboyfile in dir and flattens its extends chain. Parents
-// come first, the file itself last. Plugins keep the first declaration,
+// come first, the file itself last. Capabilities keep the first declaration,
 // skills keep the last one per skill identity, prompts are de-duplicated. The
 // result has no Extends; entries keep the BaseDir of their own layer.
 func Load(dir string) (*File, error) {
@@ -50,7 +50,7 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 				}
 			}
 		}
-		merged.Plugins = append(merged.Plugins, l.Plugins...)
+		merged.Capabilities = append(merged.Capabilities, l.Capabilities...)
 		merged.Skills = append(merged.Skills, l.Skills...)
 		merged.Prompts = append(merged.Prompts, l.Prompts...)
 	}
@@ -59,7 +59,7 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 	merged.SchemaVersion = root.SchemaVersion
 	merged.ImageVersion = root.ImageVersion
 	merged.Remap = remap
-	merged.Plugins = uniquePlugins(merged.Plugins)
+	merged.Capabilities = uniqueCapabilities(merged.Capabilities)
 	merged.Skills = uniqueSkills(merged.Skills)
 	if merged.Prompts, err = uniquePrompts(merged.Prompts, remap, merged.SkillDirs()); err != nil {
 		return nil, err
@@ -124,10 +124,10 @@ func WalkLayers[T any](dir string, load func(string) (T, []string, error)) ([]T,
 	return out, nil
 }
 
-func uniquePlugins(plugins []Plugin) []Plugin {
+func uniqueCapabilities(capabilities []Capability) []Capability {
 	seen := map[string]bool{}
-	out := []Plugin{}
-	for _, p := range plugins {
+	out := []Capability{}
+	for _, p := range capabilities {
 		if !seen[p.Name] {
 			seen[p.Name] = true
 			out = append(out, p)

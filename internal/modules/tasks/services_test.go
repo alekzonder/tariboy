@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -77,7 +77,7 @@ func startMetricsSnapshotSocket(t *testing.T, m *tasksmodule.Module) *gateway.Ga
 		}
 	})
 
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}

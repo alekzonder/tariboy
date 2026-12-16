@@ -8,24 +8,24 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// maxBodyBytes bounds a module's request body, as for /api/plugin/mail.
+// maxBodyBytes bounds a module's request body, as for /api/module/mail.
 const maxBodyBytes = 1 << 20
 
 // maxKeyBytes bounds an idempotency key.
 const maxKeyBytes = 256
 
-// sendMail is POST mail/send: the letter goes from plugin:<name>, from one of
+// sendMail is POST mail/send: the letter goes from module:<name>, from one of
 // the module's declared senders, or, with mail.send_as, from an agent or a
 // user; a request unless notice is set. A letter stored dead because the
 // recipient's inbox is full answers 409 inbox_full. The answer is the whole
 // mail.Letter JSON; modproto.MailSendResponse reads a part of it. A kind
 // another module or the core owns answers 403 forbidden
-// (plugins.CheckSendKind).
-func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+// (modulehost.CheckSendKind).
+func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Mail == nil {
 		unavailable(w, "mail")
 		return
@@ -36,7 +36,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	}
 	from := body.From
 	if from == "" {
-		from = "plugin:" + id.Name
+		from = "module:" + id.Name
 	}
 	if !maySendAs(id, from) {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" may not send as "+from)
@@ -46,7 +46,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 		api.WriteErr(w, http.StatusBadRequest, "bad_idempotency_key", "idempotency_key is too long")
 		return
 	}
-	if err := plugins.CheckSendKind(a.cfg.KindOwner, "module", id.Name, body.Kind); err != nil {
+	if err := modulehost.CheckSendKind(a.cfg.KindOwner, id.Name, body.Kind); err != nil {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", err.Error())
 		return
 	}
@@ -77,12 +77,12 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	api.WriteOK(w, mail.MailSendResult{Letters: letters})
 }
 
-// maySendAs reports whether module id may send as from: plugin:<name>, one of
+// maySendAs reports whether module id may send as from: module:<name>, one of
 // its declared senders, or, with mail.send_as, any agent:<name> or
 // user:<login>. Whether that principal exists is the mail service's check
 // (400 unknown_sender).
-func maySendAs(id plugins.Identity, from string) bool {
-	if from == "plugin:"+id.Name || slices.Contains(id.Senders, from) {
+func maySendAs(id modulehost.Identity, from string) bool {
+	if from == "module:"+id.Name || slices.Contains(id.Senders, from) {
 		return true
 	}
 	if !slices.Contains(id.Permissions, modproto.PermMailSendAs) {
@@ -96,10 +96,10 @@ func maySendAs(id plugins.Identity, from string) bool {
 	return false
 }
 
-// idempotencyKey namespaces a module's key as plugin:<name>:<key>, except a
+// idempotencyKey namespaces a module's key as module:<name>:<key>, except a
 // key that starts with one of the module's legacy prefixes, which keeps the
 // form of the data the module took over. An empty key stays empty.
-func idempotencyKey(id plugins.Identity, key string) string {
+func idempotencyKey(id modulehost.Identity, key string) string {
 	if key == "" {
 		return ""
 	}
@@ -108,5 +108,5 @@ func idempotencyKey(id plugins.Identity, key string) string {
 			return key
 		}
 	}
-	return "plugin:" + id.Name + ":" + key
+	return "module:" + id.Name + ":" + key
 }

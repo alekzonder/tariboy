@@ -94,7 +94,7 @@ type Agent struct {
 	OnError          string // restart | stop
 	UserPrompt       string
 	Env              map[string]string
-	Plugins          []string
+	Capabilities     []string
 	MessagesBatch    int
 	MessagesMaxQueue int
 	// StatusMessage is the agent-authored "what I'm doing now" line, written via
@@ -301,10 +301,10 @@ func (s *Store) PromotePendingImage(name string) error {
 	if err != nil {
 		return err
 	}
-	return s.PromotePendingImageWithPlugins(name, pending.Ref, pending.Digest, current.Plugins)
+	return s.PromotePendingImageWithCapabilities(name, pending.Ref, pending.Digest, current.Capabilities)
 }
 
-func (s *Store) PromotePendingImageWithPlugins(name, expectedRef, expectedDigest string, plugins []string) error {
+func (s *Store) PromotePendingImageWithCapabilities(name, expectedRef, expectedDigest string, capabilities []string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -313,14 +313,14 @@ func (s *Store) PromotePendingImageWithPlugins(name, expectedRef, expectedDigest
 	if expectedRef == "" {
 		return errors.New("no pending image")
 	}
-	encoded, err := json.Marshal(plugins)
+	encoded, err := json.Marshal(capabilities)
 	if err != nil {
 		return err
 	}
-	if plugins == nil {
+	if capabilities == nil {
 		encoded = []byte("[]")
 	}
-	res, err := tx.Exec(`UPDATE agents SET image_ref=?,image_digest=?,plugins=?,pending_image_ref='',pending_image_digest='',pending_image_error='' WHERE name=? AND pending_image_ref=? AND pending_image_digest=?`, expectedRef, expectedDigest, string(encoded), name, expectedRef, expectedDigest)
+	res, err := tx.Exec(`UPDATE agents SET image_ref=?,image_digest=?,capabilities=?,pending_image_ref='',pending_image_digest='',pending_image_error='' WHERE name=? AND pending_image_ref=? AND pending_image_digest=?`, expectedRef, expectedDigest, string(encoded), name, expectedRef, expectedDigest)
 	if err != nil {
 		return err
 	}
@@ -389,12 +389,12 @@ func (s *Store) Create(a Agent) error {
 	if a.Env == nil {
 		env = []byte("{}")
 	}
-	plugins, err := json.Marshal(a.Plugins)
+	capabilities, err := json.Marshal(a.Capabilities)
 	if err != nil {
 		return err
 	}
-	if a.Plugins == nil {
-		plugins = []byte("[]")
+	if a.Capabilities == nil {
+		capabilities = []byte("[]")
 	}
 	if a.MessagesBatch == 0 {
 		a.MessagesBatch = 10
@@ -426,13 +426,13 @@ func (s *Store) Create(a Agent) error {
 	_, err = tx.Exec(`INSERT INTO agents
 		(name, image_ref, image_digest, error_reason, cwd, harness_type, model, effort,
 		 interactive, enabled, interval_s, timeout_s, hard_timeout_s,
-		 on_timeout, on_error, user_prompt, env, plugins, messages_batch, messages_max_queue, alias, notes, color,
+		 on_timeout, on_error, user_prompt, env, capabilities, messages_batch, messages_max_queue, alias, notes, color,
 			 max_idle_iterations, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, current_goal_task_key,
 			 mail_instant_senders)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?)`,
 		a.Name, a.ImageRef, a.ImageDigest, a.ErrorReason, a.Cwd, a.HarnessType, a.Model, a.Effort,
 		b2i(a.Interactive), b2i(a.Enabled), a.IntervalS, a.TimeoutS, a.HardTimeoutS,
-		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(plugins),
+		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(capabilities),
 		a.MessagesBatch, a.MessagesMaxQueue, a.Alias, a.Notes, a.Color, a.MaxIdleIterations,
 		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
 		instantSendersValue(a.MailInstantSenders))
@@ -509,21 +509,21 @@ func updateAgentTx(tx *sql.Tx, now func() time.Time, a Agent) (bool, error) {
 	if a.Env == nil {
 		env = []byte("{}")
 	}
-	plugins, _ := json.Marshal(a.Plugins)
-	if a.Plugins == nil {
-		plugins = []byte("[]")
+	capabilities, _ := json.Marshal(a.Capabilities)
+	if a.Capabilities == nil {
+		capabilities = []byte("[]")
 	}
 	res, err := tx.Exec(`UPDATE agents SET
 		cwd=?, harness_type=?, model=?, effort=?,
 		interactive=?, enabled=?, interval_s=?, timeout_s=?, hard_timeout_s=?,
-		on_timeout=?, on_error=?, user_prompt=?, env=?, plugins=?,
+		on_timeout=?, on_error=?, user_prompt=?, env=?, capabilities=?,
 		messages_batch=?, messages_max_queue=?, max_idle_iterations=?,
 		goal_enabled=?, goal_wait_customer_timeout_s=?, goal_delivery_cooldown_s=?, ai_stall_timeout_s=?,
 		goal_config_revision=goal_config_revision+CASE WHEN goal_enabled<>? THEN 1 ELSE 0 END,
 		current_goal_task_key=CASE WHEN ? THEN current_goal_task_key ELSE '' END WHERE name=?`,
 		a.Cwd, a.HarnessType, a.Model, a.Effort,
 		b2i(a.Interactive), b2i(a.Enabled), a.IntervalS, a.TimeoutS, a.HardTimeoutS,
-		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(plugins),
+		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(capabilities),
 		a.MessagesBatch, a.MessagesMaxQueue, a.MaxIdleIterations,
 		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
 		b2i(a.GoalEnabled), b2i(a.GoalEnabled), a.Name)
@@ -741,7 +741,7 @@ func (s *Store) SetColor(name, color string) error {
 // agent from a module deciding which local records to remove.
 const selectAgentsSQL = `SELECT a.name, a.image_ref, a.image_digest, a.created_at, a.error_reason, a.cwd,
 		a.harness_type, a.model, a.effort, a.interactive, a.enabled, a.interval_s, a.timeout_s,
-		a.hard_timeout_s, a.on_timeout, a.on_error, a.user_prompt, a.env, a.plugins,
+		a.hard_timeout_s, a.on_timeout, a.on_error, a.user_prompt, a.env, a.capabilities,
 		a.messages_batch, a.messages_max_queue, a.status_message, a.status_updated,
 		a.alias, a.notes, a.color, a.max_idle_iterations, a.goal_enabled, a.goal_wait_customer_timeout_s,
 		a.goal_delivery_cooldown_s, a.ai_stall_timeout_s, a.last_goal_delivery_at, a.current_goal_task_key,
@@ -1424,11 +1424,11 @@ type scanner interface{ Scan(dest ...any) error }
 func scanAgent(row scanner) (Agent, error) {
 	var a Agent
 	var interactive, enabled, goalEnabled int
-	var env, plugins string
+	var env, capabilities string
 	var instantSenders sql.NullString
 	err := row.Scan(&a.Name, &a.ImageRef, &a.ImageDigest, &a.CreatedAt, &a.ErrorReason, &a.Cwd,
 		&a.HarnessType, &a.Model, &a.Effort, &interactive, &enabled, &a.IntervalS,
-		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &plugins,
+		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &capabilities,
 		&a.MessagesBatch, &a.MessagesMaxQueue, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
 		&a.MaxIdleIterations, &goalEnabled, &a.GoalWaitCustomerTimeoutS, &a.GoalDeliveryCooldownS, &a.AIStallTimeoutS, &a.LastGoalDeliveryAt, &a.CurrentGoalTaskKey,
 		&a.GoalConfigRevision, &instantSenders, &a.incarnation, &a.eventAfter)
@@ -1447,8 +1447,8 @@ func scanAgent(row scanner) (Agent, error) {
 	if err := json.Unmarshal([]byte(env), &a.Env); err != nil {
 		return Agent{}, fmt.Errorf("decode env of %s: %w", a.Name, err)
 	}
-	if err := json.Unmarshal([]byte(plugins), &a.Plugins); err != nil {
-		return Agent{}, fmt.Errorf("decode plugins of %s: %w", a.Name, err)
+	if err := json.Unmarshal([]byte(capabilities), &a.Capabilities); err != nil {
+		return Agent{}, fmt.Errorf("decode capabilities of %s: %w", a.Name, err)
 	}
 	if instantSenders.Valid {
 		a.MailInstantSenders = []string{}

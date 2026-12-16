@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -78,7 +78,7 @@ func (a *API) guardPrivate(rt route) http.HandlerFunc {
 	}
 }
 
-func (a *API) callbackAvailable(r *http.Request, id plugins.Identity, rt route) bool {
+func (a *API) callbackAvailable(r *http.Request, id modulehost.Identity, rt route) bool {
 	if rt.permission == modproto.PermSchedulerCallbacks {
 		return a.cfg.Reader != nil && !a.stopping(r)
 	}
@@ -140,7 +140,7 @@ func (c *callbackContext) Err() error {
 
 // Recheck synchronously at upload and response boundaries. The cancellation
 // watcher may not have run yet, even if the token has already been replaced.
-func (a *API) transferLive(w http.ResponseWriter, r *http.Request, id plugins.Identity) bool {
+func (a *API) transferLive(w http.ResponseWriter, r *http.Request, id modulehost.Identity) bool {
 	if _, err := a.liveIdentity(r, id); err != nil {
 		api.WriteError(w, a.cfg.Log, "image transfer", err)
 		return false
@@ -161,7 +161,7 @@ func (a *API) imageError(w http.ResponseWriter, err error, status int, code stri
 	a.writeReadError(w, service)
 }
 
-func (a *API) postImageExport(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postImageExport(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.ImageExportRequest
 	if strictBody(w, r, &req, badImageTransfer, "ref") == nil || !a.transferLive(w, r, id) {
 		return
@@ -197,15 +197,15 @@ func (a *API) postImageExport(w http.ResponseWriter, r *http.Request, id plugins
 	}
 }
 
-func (a *API) postImageValidate(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postImageValidate(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	a.uploadImage(w, r, id, false)
 }
 
-func (a *API) postImageApply(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postImageApply(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	a.uploadImage(w, r, id, true)
 }
 
-func (a *API) uploadImage(w http.ResponseWriter, r *http.Request, id plugins.Identity, apply bool) {
+func (a *API) uploadImage(w http.ResponseWriter, r *http.Request, id modulehost.Identity, apply bool) {
 	artifact, target, err := modproto.ReadImageTransferHeader(r.Body, r.ContentLength, apply)
 	if !a.transferLive(w, r, id) {
 		return

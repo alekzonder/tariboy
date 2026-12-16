@@ -6,7 +6,7 @@
     "mail-source",
     "mail-sink"
   ],
-  "exec": "tariboy-plugin-telegram",
+  "exec": "tariboy-module-telegram",
   "description": "Telegram forum topics for Tariboy agents",
   "operator_commands": [
     {

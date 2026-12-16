@@ -25,7 +25,7 @@ func TestModuleDoesNotLinkTheDaemon(t *testing.T) {
 		cmd + "tariboy-module-scripts",
 		cmd + "tariboy-module-stores",
 		cmd + "tariboy-module-tasks",
-		cmd + "tariboy-plugin-telegram",
+		cmd + "tariboy-module-telegram",
 	}
 	args := append([]string{"list", "-deps"}, modules...)
 	out, err := exec.Command(goTool, args...).Output()
@@ -52,7 +52,7 @@ func daemonPackage(pkg string) bool {
 	}
 	root, _, _ := strings.Cut(path, "/")
 	switch root {
-	case "commands", "core", "daemon", "loop", "plugins", "store":
+	case "commands", "core", "daemon", "loop", "modulehost", "store":
 		return true
 	}
 	return false
@@ -66,7 +66,7 @@ func TestDaemonPackage(t *testing.T) {
 			t.Errorf("missed daemon package %s", pkg)
 		}
 	}
-	for _, pkg := range []string{internal + "corex", internal + "stores", "example.org/internal/core/daemon"} {
+	for _, pkg := range []string{internal + "modules/telegram", internal + "corex", internal + "stores", "example.org/internal/core/daemon"} {
 		if daemonPackage(pkg) {
 			t.Errorf("misclassified %s as a daemon package", pkg)
 		}

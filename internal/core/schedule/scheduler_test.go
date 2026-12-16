@@ -18,9 +18,9 @@ type agentsDirectory map[string]bool
 func (d agentsDirectory) AgentExists(name string) (bool, error) { return d[name], nil }
 func (agentsDirectory) InboxCap(string) (int, error)            { return 0, nil }
 func (agentsDirectory) CustomerLogin() string                   { return "customer" }
-func (agentsDirectory) PluginInstalled(string) (bool, error)    { return false, nil }
-func (d agentsDirectory) PluginReceivesMail(name string) (bool, error) {
-	return d.PluginInstalled(name)
+func (agentsDirectory) ModuleInstalled(string) (bool, error)    { return false, nil }
+func (d agentsDirectory) ModuleReceivesMail(name string) (bool, error) {
+	return d.ModuleInstalled(name)
 }
 func (agentsDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 

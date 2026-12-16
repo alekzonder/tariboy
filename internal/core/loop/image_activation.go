@@ -12,8 +12,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/harness"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/paths"
 )
@@ -68,7 +68,7 @@ func (m *Manager) activatePendingImageLocked(ag *agent.Agent) (activatedImage, e
 	// A crash can occur after candidate shims are written but before the
 	// candidate identity is promoted in the database. The database remains
 	// authoritative, so recovery must restore both the active image bytes and
-	// the daemon-owned shims derived from the active plugin set before retrying
+	// the daemon-owned shims derived from the active capability set before retrying
 	// any still-pending activation.
 	if recoveredSwap {
 		if err := agentdir.WriteShims(l, *ag); err != nil {
@@ -203,7 +203,7 @@ func (m *Manager) imageCopyMismatch(ag agent.Agent, l agentdir.Layout, ref image
 
 // rematerializeImage unpacks the agent's pinned archive again through the
 // pending-image stage, validate and swap, and records image_rematerialized.
-// The ref, digest and plugins stay, so the database and shims are unchanged.
+// The ref, digest and capabilities stay, so the database and shims are unchanged.
 // It fails, and the agent stops, when the archive is missing or damaged.
 func (m *Manager) rematerializeImage(ag agent.Agent, l agentdir.Layout, cause string) (harness.SkillLaunchConfig, error) {
 	staged, err := m.stagePendingImage(ag, l, agent.ImageAssignment{Ref: ag.ImageRef, Digest: ag.ImageDigest})
@@ -229,10 +229,10 @@ func (m *Manager) rematerializeImage(ag agent.Agent, l agentdir.Layout, cause st
 
 // stagedImage is a pending image unpacked and validated beside image/.
 type stagedImage struct {
-	dir      string
-	manifest image.Manifest
-	skills   harness.SkillLaunchConfig
-	plugins  []string
+	dir          string
+	manifest     image.Manifest
+	skills       harness.SkillLaunchConfig
+	capabilities []string
 }
 
 // stagePendingImage unpacks the pending image into a fresh staging dir under
@@ -259,14 +259,14 @@ func (m *Manager) stagePendingImage(ag agent.Agent, l agentdir.Layout, pending a
 	if err != nil {
 		return st, err
 	}
-	requested := make([]string, 0, len(staged.Plugins))
-	for _, plugin := range staged.Plugins {
-		requested = append(requested, plugin.Name)
+	requested := make([]string, 0, len(staged.Capabilities))
+	for _, capability := range staged.Capabilities {
+		requested = append(requested, capability.Name)
 	}
 	baseDir := filepath.Dir(m.cfg.ImgStore.Dir)
-	resolver := plugins.ResolveInstalledMetadata(paths.Paths{Base: baseDir}.PluginsDir())
-	if m.cfg.ExternalPlugins != nil {
-		resolver = m.cfg.ExternalPlugins
+	resolver := modulehost.ResolveInstalledMetadata(paths.Paths{Base: baseDir}.ModulesDir())
+	if m.cfg.ExternalCapabilities != nil {
+		resolver = m.cfg.ExternalCapabilities
 	}
 	if err := image.ValidateUnpackedContract(staged, st.dir, resolver); err != nil {
 		return st, err
@@ -276,8 +276,8 @@ func (m *Manager) stagePendingImage(ag agent.Agent, l agentdir.Layout, pending a
 		return st, err
 	}
 	if !image.IsLegacyV1(st.manifest) {
-		st.plugins = requested
-	} else if st.plugins, err = plugincaps.ResolveWithExternal(requested, resolver); err != nil {
+		st.capabilities = requested
+	} else if st.capabilities, err = modulecaps.ResolveWithExternal(requested, resolver); err != nil {
 		return st, err
 	}
 	return st, nil
@@ -306,7 +306,7 @@ func readStagedManifest(stage string, ref image.Ref, digest string) (image.Manif
 }
 
 // swapPendingImage moves the staged image into place, rewrites shims for the
-// candidate plugin set and promotes the pending identity. Any failure restores
+// candidate capability set and promotes the pending identity. Any failure restores
 // the previous image and its shims before reporting through fail.
 func (m *Manager) swapPendingImage(ag *agent.Agent, l agentdir.Layout, pending agent.ImageAssignment, st stagedImage, fail func(error) (activatedImage, error)) (activatedImage, error) {
 	commit, rollback, err := agentdir.SwapImage(l, st.dir)
@@ -314,12 +314,12 @@ func (m *Manager) swapPendingImage(ag *agent.Agent, l agentdir.Layout, pending a
 		return fail(err)
 	}
 	nextAgent := *ag
-	nextAgent.Plugins = st.plugins
+	nextAgent.Capabilities = st.capabilities
 	if err := agentdir.WriteShims(l, nextAgent); err != nil {
 		rollback()
 		return fail(m.restoreShims(l, ag, err))
 	}
-	if err := m.cfg.Store.PromotePendingImageWithPlugins(ag.Name, pending.Ref, pending.Digest, st.plugins); err != nil {
+	if err := m.cfg.Store.PromotePendingImageWithCapabilities(ag.Name, pending.Ref, pending.Digest, st.capabilities); err != nil {
 		rollback()
 		return fail(m.restoreShims(l, ag, err))
 	}
@@ -341,7 +341,7 @@ func (m *Manager) swapPendingImage(ag *agent.Agent, l agentdir.Layout, pending a
 }
 
 // reprovisionCandidate validates imageRef (empty keeps the current image) and
-// returns ag re-pointed at it, enabled, with the image's declared plugins.
+// returns ag re-pointed at it, enabled, with the image's declared capabilities.
 func (m *Manager) reprovisionCandidate(ag agent.Agent, imageRef string) (agent.Agent, image.Ref, image.Manifest, error) {
 	if imageRef == "" {
 		imageRef = ag.ImageRef
@@ -354,7 +354,7 @@ func (m *Manager) reprovisionCandidate(ag agent.Agent, imageRef string) (agent.A
 	if err != nil {
 		return ag, ref, image.Manifest{}, fmt.Errorf("image %s: %w", ref.String(), err)
 	}
-	man, err := image.ValidatePortableArchiveContract(archive, ref, m.imagePluginResolver())
+	man, err := image.ValidatePortableArchiveContract(archive, ref, m.imageCapabilityResolver())
 	if err != nil {
 		return ag, ref, man, fmt.Errorf("image %s: %w", ref.String(), err)
 	}
@@ -363,9 +363,9 @@ func (m *Manager) reprovisionCandidate(ag agent.Agent, imageRef string) (agent.A
 	candidate.ImageRef = ref.String()
 	candidate.ImageDigest = man.Digest
 	if !image.IsLegacyV1(man) {
-		candidate.Plugins = make([]string, 0, len(man.Plugins))
-		for _, plugin := range man.Plugins {
-			candidate.Plugins = append(candidate.Plugins, plugin.Name)
+		candidate.Capabilities = make([]string, 0, len(man.Capabilities))
+		for _, capability := range man.Capabilities {
+			candidate.Capabilities = append(candidate.Capabilities, capability.Name)
 		}
 	}
 	return candidate, ref, man, nil

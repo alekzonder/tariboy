@@ -23,11 +23,11 @@ func TestRefreshShimsSkipsAgentMissingRequiredDirectScript(t *testing.T) {
 
 	stale := agent.Agent{
 		Name: "stale", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"loop", "tasks"},
+		Enabled: false, Capabilities: []string{"loop", "tasks"},
 	}
 	healthy := agent.Agent{
 		Name: "healthy", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"tasks"},
+		Enabled: false, Capabilities: []string{"tasks"},
 	}
 	for _, a := range []agent.Agent{stale, healthy} {
 		if err := as.Create(a); err != nil {
@@ -69,8 +69,8 @@ func TestStartAllSkipsEnabledAgentMissingRequiredDirectScript(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	t.Cleanup(m.Shutdown)
 
-	blocked := agent.Agent{Name: "blocked", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, Plugins: []string{"loop"}}
-	healthy := agent.Agent{Name: "healthy", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, Plugins: []string{"tasks"}}
+	blocked := agent.Agent{Name: "blocked", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, Capabilities: []string{"loop"}}
+	healthy := agent.Agent{Name: "healthy", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, Capabilities: []string{"tasks"}}
 	for _, a := range []agent.Agent{blocked, healthy} {
 		if err := as.Create(a); err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func TestRefreshShimsRewritesShimsWithDirectScripts(t *testing.T) {
 	t.Cleanup(m.Shutdown)
 	a := agent.Agent{
 		Name: "stale", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"loop", "tasks"},
+		Enabled: false, Capabilities: []string{"loop", "tasks"},
 	}
 	if err := as.Create(a); err != nil {
 		t.Fatal(err)

@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/loop"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/pricingcatalog"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -75,7 +75,7 @@ type Options struct {
 
 	// Modules is "off" to run the core alone: no managed process starts (no
 	// StartAll, no bundled module discovery, no EnsureBundled), and stored
-	// plugin records and markers stay as they are. Empty follows
+	// module records and markers stay as they are. Empty follows
 	// $TARIBOY_MODULES; any other value is a start-up error.
 	Modules string
 	// exeDir replaces the directory of the daemon executable, where the
@@ -97,7 +97,7 @@ type Options struct {
 	// onPrivateAPI lets tests interrupt the private listener at startup or later.
 	onPrivateAPI func(*privateAPI)
 	// Test seams at the process boundary, outside the Tasks executable.
-	pluginRunner plugins.Runner
+	moduleRunner modulehost.Runner
 	wrapCoreAPI  func(http.Handler) http.Handler
 	// onProxy, a test-only seam, gets the AI proxy once it is built.
 	onProxy func(*aiproxy.Proxy)
@@ -152,7 +152,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := listenProxy(proc, c, px, &stack); err != nil {
 		return err
 	}
-	pl := buildPlugins(proc, c)
+	pl := buildModuleHost(proc, c)
 	if err := pl.store.SetModulesOff(proc.modulesOff); err != nil {
 		return fmt.Errorf("record module availability: %w", err)
 	}
@@ -186,7 +186,7 @@ func Run(ctx context.Context, o Options) error {
 	registrations := make(chan struct{})
 	tk.config.Attempted = registrations
 	tk.config.CallService = pl.modules.gateway.CallService
-	dir, err := filepath.Abs(proc.paths.PluginsDir())
+	dir, err := filepath.Abs(proc.paths.ModulesDir())
 	if err != nil {
 		return err
 	}

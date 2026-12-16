@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/modevents"
-	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
+	modulehost "github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -31,7 +31,7 @@ func readHost(t *testing.T, reg *modulehost.TokenRegistry, runner modulehost.Run
 	t.Helper()
 	host := modulehost.NewHost(modulehost.HostConfig{
 		Tokens: reg, Store: modulehost.NewStore(storetest.Open(t), nil), Runner: runner,
-		PluginsDir: testutil.ShortDir(t), EmbeddedSocketDir: testutil.ShortDir(t),
+		ModulesDir: testutil.ShortDir(t), EmbeddedSocketDir: testutil.ShortDir(t),
 	})
 	t.Cleanup(host.StopAll)
 	return host
@@ -106,14 +106,14 @@ func TestModuleCallAndProjectionGuard(t *testing.T) {
 			}
 			req := httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body+strings.Repeat(" ", tc.limit)))
 			req.ContentLength = -1
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			rr := httptest.NewRecorder()
 			a.ServeHTTP(rr, req)
 			if rr.Code != 413 || errCode(t, rr) != "too_large" {
 				t.Errorf("oversize: got %d %s", rr.Code, rr.Body)
 			}
 			req = httptest.NewRequest("POST", tc.path, revokingBody{strings.NewReader(tc.body), func() { reg.Revoke(tok) }})
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			rr = httptest.NewRecorder()
 			a.ServeHTTP(rr, req)
 			if rr.Code != 401 || call(a, "POST", tc.path, tok, tc.body).Code != 401 {
@@ -146,7 +146,7 @@ func TestModuleCalls(t *testing.T) {
 		return json.Unmarshal(wire, out)
 	}
 	req := httptest.NewRequest("POST", moduleCallPath, strings.NewReader(body+strings.Repeat(" ", 1<<20)))
-	req.Header.Set("X-Plugin-Token", tok)
+	req.Header.Set("X-Module-Token", tok)
 	req.Header.Set("X-Tariboy-Caller", "core")
 	a.ServeHTTP(w, req)
 	if w.write.IsZero() {

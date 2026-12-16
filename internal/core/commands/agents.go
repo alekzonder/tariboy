@@ -75,7 +75,7 @@ func agentView(c *dispatch.Ctx, a agent.Agent, status dispatch.LiveStatus) (Agen
 		Harness: a.HarnessType, Model: a.Model, Effort: a.Effort,
 		Interactive: a.Interactive, Enabled: a.Enabled, IntervalS: a.IntervalS,
 		TimeoutS: a.TimeoutS, HardTimeoutS: a.HardTimeoutS, OnTimeout: a.OnTimeout,
-		OnError: a.OnError, UserPrompt: a.UserPrompt, Env: a.Env, Plugins: a.Plugins,
+		OnError: a.OnError, UserPrompt: a.UserPrompt, Env: a.Env, Capabilities: a.Capabilities,
 		MessagesBatch: a.MessagesBatch, MessagesMaxQueue: a.MessagesMaxQueue, MailInstantSenders: a.MailInstantSenders,
 		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS, GoalDeliveryCooldownS: a.GoalDeliveryCooldownS,
 		CurrentGoalTaskKey: a.CurrentGoalTaskKey,
@@ -304,7 +304,7 @@ func parseAgentTimeout(value string) (int, error) {
 }
 
 func agentRun() dispatch.Command {
-	return registry.WithResult[AgentRunResult](dispatch.Command{
+	cmd := registry.WithResult[AgentRunResult](dispatch.Command{
 		Path:    "agent.run",
 		Summary: "Create an agent from an image (image:tag); starts stopped — enable with 'agent start'",
 		Args: []registry.Arg{
@@ -344,9 +344,21 @@ func agentRun() dispatch.Command {
 			{Name: "notes", Type: registry.String, Help: "operator notes"},
 			{Name: "color", Type: registry.String, Help: "agent accent color as #rrggbb"},
 		},
-		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/agents"},
-		Handler: agentRunHandler,
+		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents"},
 	})
+	allowed := make(map[string]bool, len(cmd.Args))
+	for _, arg := range cmd.Args {
+		allowed[arg.Name] = true
+	}
+	cmd.Handler = func(c *dispatch.Ctx, p registry.Request) (any, error) {
+		for key := range p.Params {
+			if !allowed[key] {
+				return nil, api.UserError{Code: "invalid_param", Msg: fmt.Sprintf("unknown agent.run argument %q", key), Status: http.StatusBadRequest}
+			}
+		}
+		return agentRunHandler(c, p)
+	}
+	return cmd
 }
 
 func agentRunHandler(c *dispatch.Ctx, p registry.Request) (any, error) {
@@ -448,18 +460,15 @@ func applyAgentRunEnvironment(p registry.Request, spec *dispatch.RunSpec) error 
 	if envErr != nil {
 		return api.UserError{Code: "bad_env", Msg: envErr.Error()}
 	}
-	if _, obsolete := p.Params["plugins"]; obsolete {
-		return api.UserError{Code: "invalid_param", Msg: "use capabilities for the agent override", Status: http.StatusBadRequest}
-	}
 	capabilities, capabilitiesErr := parseAgentCapabilities(p.Params["capabilities"])
 	if capabilitiesErr != nil {
-		return api.UserError{Code: "bad_plugins", Msg: capabilitiesErr.Error()}
+		return api.UserError{Code: "bad_capabilities", Msg: capabilitiesErr.Error()}
 	}
 	timeoutS, timeoutErr := parseAgentTimeout(p.String("timeout"))
 	if timeoutErr != nil {
 		return api.UserError{Code: "bad_timeout", Msg: timeoutErr.Error()}
 	}
-	spec.Env, spec.Plugins, spec.TimeoutS = env, capabilities, timeoutS
+	spec.Env, spec.Capabilities, spec.TimeoutS = env, capabilities, timeoutS
 	return nil
 }
 

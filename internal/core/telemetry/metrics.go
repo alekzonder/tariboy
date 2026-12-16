@@ -74,13 +74,13 @@ func (m *Metrics) RecordProxyRequest(ctx context.Context, status string, latency
 // GaugeSource supplies the point-in-time readings for the observable gauges.
 type GaugeSource struct {
 	QueueDepth     func(context.Context) int64
-	PluginsHealthy func(context.Context) int64
+	ModulesHealthy func(context.Context) int64
 	ActiveAgents   func(context.Context) int64
 	// EventsDropped is the running total of live events lost by slow subscribers.
 	EventsDropped func(context.Context) int64
 }
 
-// RegisterGauges installs the observable gauges (spec §14: queue depth, plugin
+// RegisterGauges installs the observable gauges (spec §14: queue depth, module
 // health, active agents) and the dropped live events counter. No-op instruments
 // when OTel is off.
 func (m *Metrics) RegisterGauges(g GaugeSource) error {
@@ -101,7 +101,7 @@ func (m *Metrics) RegisterGauges(g GaugeSource) error {
 	if err := reg("tariboy.channel.queue_depth", "open letters to agents", g.QueueDepth); err != nil {
 		return err
 	}
-	if err := reg("tariboy.plugins.healthy", "running plugins", g.PluginsHealthy); err != nil {
+	if err := reg("tariboy.modules.healthy", "running modules", g.ModulesHealthy); err != nil {
 		return err
 	}
 	if err := reg("tariboy.agents.active", "running agent loops", g.ActiveAgents); err != nil {

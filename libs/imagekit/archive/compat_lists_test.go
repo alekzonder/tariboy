@@ -23,7 +23,7 @@ func TestFormatListsMatchCompatFiles(t *testing.T) {
 	if want := compatList(t, "skill-categories.txt"); !slices.Equal(got, want) {
 		t.Fatalf("skillCategories = %v, skill-categories.txt = %v", got, want)
 	}
-	if want := compatList(t, "plugin-name.txt"); len(want) != 1 || pluginNamePattern.String() != want[0] {
-		t.Fatalf("pluginNamePattern = %s, plugin-name.txt = %v", pluginNamePattern, want)
+	if want := compatList(t, "capability-name.txt"); len(want) != 1 || capabilityNamePattern.String() != want[0] {
+		t.Fatalf("capabilityNamePattern = %s, capability-name.txt = %v", capabilityNamePattern, want)
 	}
 }

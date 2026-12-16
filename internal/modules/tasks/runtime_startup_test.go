@@ -14,7 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -108,7 +108,7 @@ func TestTasksStartupOrphanCleanup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			tokens := plugins.NewTokenRegistry(nil)
+			tokens := modulehost.NewTokenRegistry(nil)
 			token, err := tokens.Mint(moduleapitest.TasksIdentity())
 			if err != nil {
 				t.Fatal(err)

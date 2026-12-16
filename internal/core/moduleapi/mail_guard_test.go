@@ -14,7 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -51,7 +51,7 @@ func (f *conditionalMail) InboxCap(name string) (int, error) {
 func newConditionalMail(t *testing.T) *conditionalMail {
 	t.Helper()
 	f := &conditionalMail{referenceFixture: newReferenceFixture(t)}
-	m, err := plugins.ManifestOf(tasksmodule.ProcessManifest("1"))
+	m, err := modulehost.ManifestOf(tasksmodule.ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}

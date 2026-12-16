@@ -15,7 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -50,7 +50,7 @@ func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
 	sock := p.Socket()
 	body := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
 	link := filepath.Join(bin, "tfake")
-	if target := waitLink(t, link); !strings.HasPrefix(target, p.PluginsDir()+string(filepath.Separator)) {
+	if target := waitLink(t, link); !strings.HasPrefix(target, p.ModulesDir()+string(filepath.Separator)) {
 		t.Fatalf("program link %s -> %q; want a module file", link, target)
 	}
 
@@ -126,10 +126,10 @@ func TestModuleRoutesThroughRealSockets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl := buildPlugins(proc, c)
-	stack.push("plugins", pl.host.StopAll)
+	pl := buildModuleHost(proc, c)
+	stack.push("modules", pl.host.StopAll)
 	reg := commands.BuildRegistry()
-	srv := api.NewServer(reg, &dispatch.Ctx{Store: c.st, Log: proc.log, Plugins: pl.host})
+	srv := api.NewServer(reg, &dispatch.Ctx{Store: c.st, Log: proc.log, ModuleHost: pl.host})
 	pl.modules = buildModules(proc, c, pl, reg, func() string { return "user:customer" }, srv.RouteTaken)
 	srv.SetGateway(pl.modules.gateway)
 	apiSock := filepath.Join(testutil.ShortDir(t), "api.sock")
@@ -140,7 +140,7 @@ func TestModuleRoutesThroughRealSockets(t *testing.T) {
 	go serveAPI()
 	stack.push("api", func() { _ = srv.Shutdown(context.Background()) })
 	tools := agentapi.NewServer(agentapi.Deps{
-		Agent: "bob", Plugins: []string{"fake"}, Log: proc.log,
+		Agent: "bob", Capabilities: []string{"fake"}, Log: proc.log,
 		ModuleRoute: pl.modules.gateway.ServeAgent("bob", "bob-1"),
 	})
 	toolsSock := filepath.Join(testutil.ShortDir(t), "tools.sock")
@@ -197,7 +197,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	p := paths.New(base)
 	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	file := func(module, name string) string {
-		path := filepath.Join(p.PluginsDir(), module, "1.0.0", name)
+		path := filepath.Join(p.ModulesDir(), module, "1.0.0", name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +216,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		}
 	}
 	if err := b.register("tmod", "/usr/bin/true"); err == nil {
-		t.Error("a target outside the plugins directory was linked")
+		t.Error("a target outside the modules directory was linked")
 	}
 	if err := b.register("tmod", file("mod", "tmod")); err != nil {
 		t.Fatal(err)
@@ -482,9 +482,9 @@ func TestEnsureBundledRetriesRequiredModules(t *testing.T) {
 	writeBundledModule(t, exeDir, "gamma")
 	writeBundledModule(t, exeDir, "delta", "missing") // never installable
 	st := storetest.Open(t)
-	ps := plugins.NewStore(st, nil)
-	host := plugins.NewHost(plugins.HostConfig{
-		Store: ps, Tokens: plugins.NewTokenRegistry(nil), PluginsDir: filepath.Join(t.TempDir(), "plugins"),
+	ps := modulehost.NewStore(st, nil)
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Store: ps, Tokens: modulehost.NewTokenRegistry(nil), ModulesDir: filepath.Join(t.TempDir(), "modules"),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ModulesOff: true,
 	})
 	proc := &process{log: slog.New(slog.NewTextHandler(io.Discard, nil)), exeDir: exeDir}
@@ -517,9 +517,9 @@ func TestEnsureBundledSkipsStaleAndBrokenSiblings(t *testing.T) {
 	script("garbage", "echo 'not json'\n")
 	script("hangs", "exec sleep 30\n")
 	st := storetest.Open(t)
-	ps := plugins.NewStore(st, nil)
-	host := plugins.NewHost(plugins.HostConfig{
-		Store: ps, Tokens: plugins.NewTokenRegistry(nil), PluginsDir: filepath.Join(t.TempDir(), "plugins"),
+	ps := modulehost.NewStore(st, nil)
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Store: ps, Tokens: modulehost.NewTokenRegistry(nil), ModulesDir: filepath.Join(t.TempDir(), "modules"),
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ModulesOff: true, CoreVersion: "0.116.0",
 	})
 	proc := &process{log: slog.New(slog.NewTextHandler(io.Discard, nil)), exeDir: exeDir}

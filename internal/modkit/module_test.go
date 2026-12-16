@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -41,7 +41,7 @@ type running struct {
 	done   chan error
 }
 
-func startRun(t *testing.T, workdir string, start func(context.Context, modkit.Env) error) (*running, plugins.Handshake) {
+func startRun(t *testing.T, workdir string, start func(context.Context, modkit.Env) error) (*running, modulehost.Handshake) {
 	t.Helper()
 	pr, pw := io.Pipe()
 	cfg := modkit.ServeConfig{Name: "demo", Socket: filepath.Join(testutil.ShortDir(t), "m.sock"), Workdir: workdir,
@@ -54,7 +54,7 @@ func startRun(t *testing.T, workdir string, start func(context.Context, modkit.E
 		pw.Close()
 		r.done <- err
 	}()
-	hs, err := plugins.ReadHandshake(pr)
+	hs, err := modulehost.ReadHandshake(pr)
 	if err != nil {
 		t.Fatalf("handshake: %v (run: %v)", err, <-r.done)
 	}
@@ -72,17 +72,17 @@ func TestRunServesAndPrintsHandshake(t *testing.T) {
 	if hs.Name != "demo" || hs.Version != "1.2.3" || hs.ProtocolVersion != 2 || hs.Socket != r.cfg.Socket || len(hs.Types) != 0 {
 		t.Fatalf("handshake = %+v", hs)
 	}
-	if err := (plugins.Handshake{Name: "demo", ProtocolVersion: 2}).Validate(plugins.Manifest{Name: "demo", ProtocolVersion: 2}); err != nil {
+	if err := (modulehost.Handshake{Name: "demo", ProtocolVersion: 2}).Validate(modulehost.Manifest{Name: "demo", ProtocolVersion: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(r.cfg.Socket); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket = %v %v", fi, err)
 	}
-	if err := plugins.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
+	if err := modulehost.NewClient(r.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var out map[string]any
-	if err := plugins.NewClient(r.cfg.Socket).Hook(context.Background(), "module.stop", modproto.StopRequest{Reason: "stop"}, &out); err != nil || out["stopped"] != "stop" {
+	if err := modulehost.NewClient(r.cfg.Socket).Hook(context.Background(), "module.stop", modproto.StopRequest{Reason: "stop"}, &out); err != nil || out["stopped"] != "stop" {
 		t.Fatalf("hook = %v %v", out, err)
 	}
 	if env := <-started; env.Workdir != r.cfg.Workdir || env.Core == nil {
@@ -115,7 +115,7 @@ func TestRunSecondInstanceIsLocked(t *testing.T) {
 	if _, err := os.Stat(cfg.Socket); err == nil {
 		t.Fatal("second instance created its socket")
 	}
-	if err := plugins.NewClient(first.cfg.Socket).Health(context.Background()); err != nil {
+	if err := modulehost.NewClient(first.cfg.Socket).Health(context.Background()); err != nil {
 		t.Fatalf("first instance disturbed: %v", err)
 	}
 	first.cancel()
@@ -154,7 +154,7 @@ func TestRunReplacesStaleSocket(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- modkit.Serve(ctx, testModule(), nil, cfg) }()
-	if _, err := plugins.ReadHandshake(pr); err != nil {
+	if _, err := modulehost.ReadHandshake(pr); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
@@ -186,7 +186,7 @@ func TestServeWithoutHandshakeCallsOnListening(t *testing.T) {
 	if !<-startedAfterListening {
 		t.Fatal("start ran before OnListening")
 	}
-	if err := plugins.NewClient(sock).Health(context.Background()); err != nil {
+	if err := modulehost.NewClient(sock).Health(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	cancel()

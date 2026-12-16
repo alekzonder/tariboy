@@ -333,11 +333,11 @@ func assemble(f *tfile.File, name, dir string, builtAt time.Time, rs *resolution
 	if err != nil {
 		return archive.Image{}, err
 	}
-	var plugins []archive.Plugin
-	for _, p := range f.Plugins {
-		plugins = append(plugins, archive.Plugin{Name: p.Name})
+	var capabilities []archive.Capability
+	for _, p := range f.Capabilities {
+		capabilities = append(capabilities, archive.Capability{Name: p.Name})
 	}
-	return archive.Assemble(name, f.ImageVersion, builtAt, skills, prompts, role, plugins...)
+	return archive.Assemble(name, f.ImageVersion, builtAt, skills, prompts, role, capabilities...)
 }
 
 func promptLayers(f *tfile.File, rs *resolution) ([]archive.PromptLayer, error) {

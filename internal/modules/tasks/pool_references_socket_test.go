@@ -21,7 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/backup"
 	"github.com/alekzonder/tariboy/internal/core/loop"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -68,7 +68,7 @@ type poolRemoval struct {
 	dir, run string
 }
 
-func (p *poolRemoval) manager(host *plugins.Host) *loop.Manager {
+func (p *poolRemoval) manager(host *modulehost.Host) *loop.Manager {
 	m := loop.NewManager(loop.ManagerConfig{Store: agent.NewStore(p.core), Log: slog.Default(), AgentsDir: p.dir, RuntimeDir: p.run,
 		References: p.refs, RemoveCheck: host.CheckGuardedAgentRemoval})
 	p.t.Cleanup(m.Shutdown)
@@ -180,7 +180,7 @@ func racePoolRemoval(t *testing.T, mode store.RemoveMode, order string) {
 		// With the reply in flight and no provider, only the core reference
 		// protects the runtime. No private membership exists for next yet.
 		checkSchemaRows(t, p.db.reader, "SELECT agent FROM task_agent_pool_members", "worker")
-		absent := plugins.NewHost(plugins.HostConfig{Store: plugins.NewStore(p.core, nil), PluginsDir: t.TempDir()})
+		absent := modulehost.NewHost(modulehost.HostConfig{Store: modulehost.NewStore(p.core, nil), ModulesDir: t.TempDir()})
 		t.Cleanup(absent.StopAll)
 		if err := p.manager(absent).Remove(name, true, mode); err == nil || err.Error() != "agent next is referenced by module "+privateModule {
 			t.Fatalf("pending hold: %v", err)
@@ -281,7 +281,7 @@ func testPoolInventory(t *testing.T) {
 			next.ServeHTTP(rec, r)
 			restart.Do(func() {
 				p.host.StopEmbedded(privateModule)
-				if _, err := p.host.AddEmbedded(plugins.Manifest{Name: privateModule, Version: "1", ProtocolVersion: 2, Hooks: []string{modproto.HookAgentRemoveCheck}}); err != nil {
+				if _, err := p.host.AddEmbedded(modulehost.Manifest{Name: privateModule, Version: "1", ProtocolVersion: 2, Hooks: []string{modproto.HookAgentRemoveCheck}}); err != nil {
 					t.Error(err)
 				}
 				if err := p.host.ServeEmbedded(privateModule); err != nil {
@@ -301,8 +301,8 @@ func testPoolInventory(t *testing.T) {
 		p.intact("worker", id)
 	}
 	unavailable("module " + privateModule + " is unavailable")
-	records := plugins.NewStore(p.core, nil)
-	rec := plugins.Record{Name: "missing", Version: "1", Enabled: true, ProtocolVersion: 2}
+	records := modulehost.NewStore(p.core, nil)
+	rec := modulehost.Record{Name: "missing", Version: "1", Enabled: true, ProtocolVersion: 2}
 	if err := records.Upsert(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func testPoolInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	host := plugins.NewHost(plugins.HostConfig{Store: records, PluginsDir: dir})
+	host := modulehost.NewHost(modulehost.HostConfig{Store: records, ModulesDir: dir})
 	t.Cleanup(host.StopAll)
 	m = p.manager(host)
 	refuse := func() {
@@ -332,7 +332,7 @@ func testPoolInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"tasks-private-test","version":"1","protocol_version":2,"exec":"fixture","hooks":["agent.remove.check"]}`
-	if err := os.WriteFile(filepath.Join(pkg, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(pkg, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rec.Name, rec.Enabled = privateModule, false

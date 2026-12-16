@@ -53,11 +53,11 @@ func TestCanonicalTimestampsMigration(t *testing.T) {
 	}
 
 	// SQL defaults write the canonical format too.
-	if _, err := s.DB.Exec(`INSERT INTO plugins(name) VALUES ('c')`); err != nil {
+	if _, err := s.DB.Exec(`INSERT INTO modules(name) VALUES ('c')`); err != nil {
 		t.Fatal(err)
 	}
 	var created string
-	if err := s.DB.QueryRow(`SELECT installed_at FROM plugins WHERE name = 'c'`).Scan(&created); err != nil {
+	if err := s.DB.QueryRow(`SELECT installed_at FROM modules WHERE name = 'c'`).Scan(&created); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ParseTime(created); err != nil {

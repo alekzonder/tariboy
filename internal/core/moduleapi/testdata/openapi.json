@@ -1959,6 +1959,12 @@
       "TeamMember": {
         "additionalProperties": false,
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "cwd": {
             "type": "string"
           },
@@ -1983,12 +1989,6 @@
           "name": {
             "type": "string"
           },
-          "plugins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "timeout_s": {
             "type": "integer"
           }
@@ -2001,7 +2001,7 @@
           "model",
           "effort",
           "interactive",
-          "plugins",
+          "capabilities",
           "timeout_s",
           "enabled"
         ],
@@ -2010,6 +2010,12 @@
       "TeamRunAgentRequest": {
         "additionalProperties": false,
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "cwd": {
             "type": "string"
           },
@@ -2034,12 +2040,6 @@
           "name": {
             "type": "string"
           },
-          "plugins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "timeout_s": {
             "type": "integer"
           }
@@ -2052,7 +2052,7 @@
           "model",
           "effort",
           "interactive",
-          "plugins",
+          "capabilities",
           "timeout_s",
           "group"
         ],
@@ -2203,7 +2203,7 @@
     },
     "securitySchemes": {
       "bearerAuth": {
-        "description": "The per-life plugin token; X-Plugin-Token is accepted as well.",
+        "description": "The per-life module token; X-Module-Token is accepted as well.",
         "scheme": "bearer",
         "type": "http"
       }

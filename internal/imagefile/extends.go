@@ -80,11 +80,11 @@ func Assemble(dir, root string, roots ResolveRoots) (string, func(), error) {
 			return "", nil, fmt.Errorf("extends: layer %s: %w", layer, err)
 		}
 		merged.ImageVersion = src.ImageVersion
-		merged.Plugins = append(merged.Plugins, src.Plugins...)
+		merged.Capabilities = append(merged.Capabilities, src.Capabilities...)
 		merged.Skills = append(merged.Skills, src.Skills...)
 		merged.Prompts = append(merged.Prompts, src.Prompts...)
 	}
-	merged.Plugins = uniquePlugins(merged.Plugins)
+	merged.Capabilities = uniqueCapabilities(merged.Capabilities)
 	merged.Skills = uniqueSkills(merged.Skills)
 	if merged.Prompts, err = uniquePrompts(build, merged.Prompts, roots); err != nil {
 		cleanup()
@@ -199,13 +199,13 @@ func copyFile(from, to string) error {
 	return stagingError(os.WriteFile(to, data, info.Mode().Perm()|0o600))
 }
 
-func uniquePlugins(plugins []V2Plugin) []V2Plugin {
+func uniqueCapabilities(capabilities []V2Capability) []V2Capability {
 	seen := map[string]bool{}
-	out := []V2Plugin{}
-	for _, plugin := range plugins {
-		if !seen[plugin.Name] {
-			seen[plugin.Name] = true
-			out = append(out, plugin)
+	out := []V2Capability{}
+	for _, capability := range capabilities {
+		if !seen[capability.Name] {
+			seen[capability.Name] = true
+			out = append(out, capability)
 		}
 	}
 	return out

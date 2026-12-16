@@ -16,7 +16,7 @@ func requireRetention(c *dispatch.Ctx) (*retention.RetentionAPI, error) {
 	return c.Retention, nil
 }
 
-// agentNameRE mirrors plugins.ValidName's pattern: no separators, no leading
+// agentNameRE mirrors modulehost.ValidName's pattern: no separators, no leading
 // dot/dash, so a value can never lexically escape a directory it is joined
 // into (filepath.Join(agentsDir, name, ...)).
 var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -26,7 +26,7 @@ var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // retention.Pruner. The pruner builds filesystem paths directly from the
 // agent name (agentdir.New, and the archive dir "<agentsDir>/<name>/archive"),
 // so an unsanitized value such as "../victim" must never reach it — this is
-// the M6 path-traversal lesson (plugin names hit the same class of bug)
+// the M6 path-traversal lesson (module names hit the same class of bug)
 // applied to the retention command surface. extra lists additional bare
 // keywords this command accepts besides a real agent name (e.g. "default",
 // "all").

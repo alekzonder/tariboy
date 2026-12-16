@@ -180,7 +180,7 @@ func (p *planner) statusAgent(id, name string, a AgentSpec, cur liveAgent, pendi
 			issues = append(issues, c.issue)
 		}
 	}
-	if issue := pluginsPending(a, cur); issue != "" {
+	if issue := capabilitiesPending(a, cur); issue != "" {
 		issues = append(issues, issue)
 	}
 	if len(issues) > 0 {
@@ -416,8 +416,8 @@ func (r *Runner) createBody(name string, a AgentSpec) (map[string]any, error) {
 	if len(a.Env) > 0 {
 		body["env"] = kvList(a.Env)
 	}
-	if len(a.Plugins) > 0 {
-		body["capabilities"] = strings.Join(a.Plugins, ",")
+	if len(a.Capabilities) > 0 {
+		body["capabilities"] = strings.Join(a.Capabilities, ",")
 	}
 	if cwd := effectiveCwd(a.Cwd, r.workdir); cwd != "" {
 		body["cwd"] = cwd

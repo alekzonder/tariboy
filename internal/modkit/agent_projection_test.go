@@ -9,7 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -22,8 +22,8 @@ func newAgentProjectionClient(t *testing.T, groups ...groupproto.Group) (*modkit
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
 
-	tokens := plugins.NewTokenRegistry(nil)
-	tok, err := tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
+	tokens := modulehost.NewTokenRegistry(nil)
+	tok, err := tokens.Mint(modulehost.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsRead}})
 	if err != nil {
 		t.Fatal(err)

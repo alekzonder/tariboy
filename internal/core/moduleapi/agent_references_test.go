@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -32,12 +32,12 @@ import (
 const referencePath = "/api/module/v1/agent-references"
 const emptyPatch = `{"version":"0","hold":[],"release":[]}`
 
-type moduleManifest = plugins.Manifest
+type moduleManifest = modulehost.Manifest
 
 type referenceFixture struct {
 	st      *store.Store
-	host    *plugins.Host
-	tokens  *plugins.TokenRegistry
+	host    *modulehost.Host
+	tokens  *modulehost.TokenRegistry
 	refs    *store.AgentReferences
 	done    chan struct{}
 	handler *moduleapi.API
@@ -46,16 +46,16 @@ type referenceFixture struct {
 
 func newReferenceFixture(t *testing.T) *referenceFixture {
 	t.Helper()
-	return referenceFixtureWithTokens(t, plugins.NewTokenRegistry(nil))
+	return referenceFixtureWithTokens(t, modulehost.NewTokenRegistry(nil))
 }
 
-func referenceFixtureWithTokens(t *testing.T, tokens *plugins.TokenRegistry) *referenceFixture {
+func referenceFixtureWithTokens(t *testing.T, tokens *modulehost.TokenRegistry) *referenceFixture {
 	t.Helper()
 	st := storetest.Open(t)
 	f := &referenceFixture{st: st, tokens: tokens, refs: store.NewAgentReferences(st), done: make(chan struct{})}
-	f.host = plugins.NewHost(plugins.HostConfig{
+	f.host = modulehost.NewHost(modulehost.HostConfig{
 		Tokens:     f.tokens,
-		PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
+		ModulesDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
 	})
 	t.Cleanup(f.host.StopAll)
 	f.handler = moduleapi.New(moduleapi.Config{Tokens: f.tokens, References: f.refs, DaemonDone: f.done})
@@ -134,7 +134,7 @@ func (f *referenceFixture) call(t *testing.T, method, query, body string, status
 func TestAgentReferenceAccess(t *testing.T) {
 	t.Parallel()
 	f := newReferenceFixture(t)
-	production, err := plugins.ManifestOf(tasksmodule.ProcessManifest("1"))
+	production, err := modulehost.ManifestOf(tasksmodule.ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestAgentReferenceAccess(t *testing.T) {
 	if !ok || !id.Bundled {
 		t.Fatal("missing host identity")
 	}
-	mint := func(id plugins.Identity) string {
+	mint := func(id modulehost.Identity) string {
 		tok, err := f.tokens.Mint(id)
 		if err != nil {
 			t.Fatal(err)
@@ -195,7 +195,7 @@ func TestAgentReferenceAdmission(t *testing.T) {
 	for _, reason := range []string{"revoked", "reused", "daemon", "operations", "request"} {
 		t.Run(reason, func(t *testing.T) {
 			// A deterministic registry lets a second life reuse the token string.
-			f := referenceFixtureWithTokens(t, plugins.NewTokenRegistry(strings.NewReader(strings.Repeat("x", 48))))
+			f := referenceFixtureWithTokens(t, modulehost.NewTokenRegistry(strings.NewReader(strings.Repeat("x", 48))))
 			pair := f.agent(t, "a")
 			conn, err := f.st.DB.Conn(t.Context())
 			if err != nil {
@@ -358,7 +358,7 @@ func bindLongMember(t *testing.T, st *store.Store, name string) {
 		t.Fatal(err)
 	}
 	m := tasksmodule.New(tasksmodule.Config{Version: "1", Control: svc})
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}

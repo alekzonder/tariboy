@@ -60,8 +60,8 @@ type packed struct {
 	dir  string // staged root: compose.yaml, images/, workflows/
 	meta packMeta
 	file File
-	// plugins lists the plugins each image ref needs.
-	plugins map[string][]string
+	// capabilities lists the capabilities each image ref needs.
+	capabilities map[string][]string
 }
 
 // member is the absolute path of a staged member file.
@@ -134,7 +134,7 @@ func stagePack(file, dest string) (portablearchive.Manifest, error) {
 // that the archive holds every image and workflow the file needs. It reads
 // no daemon and returns every problem it finds.
 func verifyPack(dir string, m portablearchive.Manifest) (*packed, []error) {
-	p := &packed{dir: dir, plugins: map[string][]string{}}
+	p := &packed{dir: dir, capabilities: map[string][]string{}}
 	if err := safefs.DecodeStrictJSON(bytes.NewReader(m.Metadata), &p.meta); err != nil {
 		return nil, []error{fmt.Errorf("archive metadata: %v", err)}
 	}
@@ -238,8 +238,8 @@ func (p *packed) verifyImage(img packImage) error {
 	if inner.Digest != img.Digest || meta.Digest != img.Digest {
 		return fmt.Errorf("content digest %s does not match %s", inner.Digest, img.Digest)
 	}
-	for _, plugin := range inner.Plugins {
-		p.plugins[img.Ref] = append(p.plugins[img.Ref], plugin.Name)
+	for _, capability := range inner.Capabilities {
+		p.capabilities[img.Ref] = append(p.capabilities[img.Ref], capability.Name)
 	}
 	return nil
 }

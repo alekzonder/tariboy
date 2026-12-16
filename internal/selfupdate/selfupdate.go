@@ -70,7 +70,7 @@ var payloadBinaries = []string{
 	"tariboy-module-scheduler",
 	"tariboy-module-groups",
 	"tariboy-shim",
-	"tariboy-plugin-telegram",
+	"tariboy-module-telegram",
 	"tbox",
 }
 

@@ -11,7 +11,7 @@ const ManifestSchemaVersion = 2
 // readable and runnable; they cannot be built and gain no new fields.
 func IsLegacyV1(man Manifest) bool { return man.SchemaVersion == 1 }
 
-type ManifestPlugin struct {
+type ManifestCapability struct {
 	Name    string `json:"name"`
 	Version string `json:"version,omitempty"`
 }
@@ -50,7 +50,7 @@ type Manifest struct {
 	Digest               string                   `json:"digest,omitempty"`
 	BuiltAt              string                   `json:"built_at"`
 	Parents              []string                 `json:"parents"` // schema v1 only; build_v2 never writes it
-	Plugins              []ManifestPlugin         `json:"plugins"`
+	Capabilities         []ManifestCapability     `json:"capabilities"`
 	Skills               []imagekit.SkillMetadata `json:"skills,omitempty"`
 	RequiresSecrets      []string                 `json:"requires_secrets"` // schema v1 only; build_v2 never writes it
 	Harness              ManifestHarness          `json:"harness"`          // schema v1 only; build_v2 never writes it, run reads it only for v1

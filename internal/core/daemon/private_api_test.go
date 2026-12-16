@@ -19,7 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -60,7 +60,7 @@ func TestTasksCoreAPILifetime(t *testing.T) {
 				}
 			}
 			launches := make(chan taskLaunch, 1)
-			o.pluginRunner = taskRunner{before: func(e taskLaunch) {
+			o.moduleRunner = taskRunner{before: func(e taskLaunch) {
 				checkModuleResponse(t, e.DaemonSocket, e.Token, modproto.APIPrefix+"agents", 200)
 				select {
 				case launches <- e:
@@ -151,9 +151,9 @@ func checkModuleResponse(t *testing.T, socket, token, route string, want int) {
 
 func TestPrivateAPITokenScope(t *testing.T) {
 	t.Parallel()
-	tokens := plugins.NewTokenRegistry(nil)
+	tokens := modulehost.NewTokenRegistry(nil)
 	dir := testutil.ShortDir(t)
-	start := func(registry *plugins.TokenRegistry) string {
+	start := func(registry *modulehost.TokenRegistry) string {
 		p, err := startPrivateAPI(dir, moduleapi.New(moduleapi.Config{Tokens: registry}), make(chan error, 1))
 		if err != nil {
 			t.Fatal(err)
@@ -166,14 +166,14 @@ func TestPrivateAPITokenScope(t *testing.T) {
 		return p.listener.Addr().String()
 	}
 	one := start(tokens)
-	two := start(plugins.NewTokenRegistry(nil))
+	two := start(modulehost.NewTokenRegistry(nil))
 	if one == two {
 		t.Fatal("listener reused private socket")
 	}
 	const route = modproto.APIPrefix + "agents"
 	checkModuleResponse(t, one, "", route, 401)
 	checkModuleResponse(t, one, "invalid", route, 401)
-	for _, id := range []plugins.Identity{
+	for _, id := range []modulehost.Identity{
 		{Name: "legacy", Protocol: 1, Permissions: []string{modproto.PermAgentsRead}},
 		{Name: "restricted", Protocol: 2},
 	} {
@@ -214,7 +214,7 @@ func TestPrivateAPIFailure(t *testing.T) {
 					fail()
 				}
 			}
-			o.pluginRunner = taskRunner{before: func(e taskLaunch) {
+			o.moduleRunner = taskRunner{before: func(e taskLaunch) {
 				env = e
 				if phase == "before-ready" {
 					fail()
@@ -230,7 +230,7 @@ func TestPrivateAPIFailure(t *testing.T) {
 				}
 			}
 			if phase == "tasks-serve" {
-				path := filepath.Join(o.runtimeDir, "modules", "tasks.sock")
+				path := filepath.Join(o.runtimeDir, "module-sockets", "tasks.sock")
 				if err := os.MkdirAll(path, 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -315,7 +315,7 @@ func TestPrivateAPIRestart(t *testing.T) {
 	var old taskLaunch
 	for range 2 {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		o.pluginRunner = taskRunner{before: func(env taskLaunch) {
+		o.moduleRunner = taskRunner{before: func(env taskLaunch) {
 			if old.DaemonSocket != "" {
 				if env.DaemonSocket == old.DaemonSocket || env.Token == old.Token {
 					t.Error("reused the previous private API socket or credential")
@@ -410,7 +410,7 @@ func TestRuntimeEnvironmentPrivateAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := `echo noise
-export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
+export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_MODULE_TOKEN=private
 `
 	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte(profile), 0600); err != nil {
 		t.Fatal(err)
@@ -419,7 +419,7 @@ export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
 		Store: c.agents, AgentsDir: filepath.Join(base, "agents"), RuntimeDir: runtime,
 		BaseEnv: []string{"PATH=/usr/bin:/bin"},
 	})
-	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
+	pl := &moduleHostParts{tokens: modulehost.NewTokenRegistry(nil)}
 	h := newModuleAPI(t.Context(), c, pl, &moduleParts{gateway: &gateway.Gateway{}}, manager.ModuleRuntime, moduleEnvironment(manager, base), manager, nil, nil, nil, nil)
 	p, err := startPrivateAPI(runtime, h, make(chan error, 1))
 	if err != nil {
@@ -433,7 +433,7 @@ export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
 	socket := p.listener.Addr().String()
 	client := unixClient(socket)
 	defer client.CloseIdleConnections()
-	tok, err := pl.tokens.Mint(plugins.Identity{Name: "worker", Bundled: true, Protocol: 2,
+	tok, err := pl.tokens.Mint(modulehost.Identity{Name: "worker", Bundled: true, Protocol: 2,
 		Permissions: []string{modproto.PermRuntimeEnvironment, modproto.PermAgentsRead}})
 	if err != nil {
 		t.Fatal(err)
@@ -454,7 +454,7 @@ export PROFILE_FIXTURE="${PRIVATE_FIXTURE:-global}" TARIBOY_PLUGIN_TOKEN=private
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("X-Plugin-Token", tok)
+		req.Header.Set("X-Module-Token", tok)
 		res, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)

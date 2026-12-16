@@ -24,7 +24,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/image"
@@ -110,7 +110,7 @@ func newHookFixture(t *testing.T, schema int) *hookFixture {
 		answer:  modproto.IterationPrepareResponse{Focus: modproto.IterationFocus{Mode: modproto.ModeRequest}},
 	}
 	f.ag = agent.Agent{Name: "alice", ImageRef: "basic:latest", ImageDigest: "sha256:abc", HarnessType: "stub",
-		Enabled: true, OnError: "restart", OnTimeout: "restart", Plugins: []string{"context"}}
+		Enabled: true, OnError: "restart", OnTimeout: "restart", Capabilities: []string{"context"}}
 	// Bob's creation leaves a nonzero event boundary for Alice.
 	if err := f.as.Create(agent.Agent{Name: "bob"}); err != nil {
 		t.Fatal(err)
@@ -549,7 +549,7 @@ func TestPrepareHookRendersALetterAboutTheFocusThatArrivesLate(t *testing.T) {
 // with a working hook starts.
 func TestPrepareHookErrorFailsTheIterationBeforeThePrompt(t *testing.T) {
 	t.Parallel()
-	hookErr := fmt.Errorf("module tasks hook iteration.prepare: %w", plugins.ErrNotRunning)
+	hookErr := fmt.Errorf("module tasks hook iteration.prepare: %w", modulehost.ErrNotRunning)
 	for _, name := range []string{"error", "blocks"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -662,7 +662,7 @@ func TestPrepareHookTidyMailFailures(t *testing.T) {
 		wantLog string
 	}{
 		{"refused", errors.New("core answered 403"), "level=WARN msg=\"tidy mail\""},
-		{"not running", fmt.Errorf("module tasks hook mail.tidy: %w", plugins.ErrNotRunning), "level=DEBUG msg=\"tidy mail\""},
+		{"not running", fmt.Errorf("module tasks hook mail.tidy: %w", modulehost.ErrNotRunning), "level=DEBUG msg=\"tidy mail\""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -700,7 +700,7 @@ func TestTidyMailLogLevels(t *testing.T) {
 	}{
 		{"refused", func(context.Context, string) (bool, error) { return true, errors.New("core answered 403") }, "level=WARN"},
 		{"not running", func(context.Context, string) (bool, error) {
-			return true, fmt.Errorf("module tasks hook mail.tidy: %w", plugins.ErrNotRunning)
+			return true, fmt.Errorf("module tasks hook mail.tidy: %w", modulehost.ErrNotRunning)
 		}, "level=DEBUG"},
 		{"no provider", func(context.Context, string) (bool, error) { return false, nil }, ""},
 		{"closed", func(context.Context, string) (bool, error) { return true, nil }, ""},

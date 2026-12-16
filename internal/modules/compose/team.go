@@ -79,8 +79,8 @@ func (s *state) renderTeam(ctx context.Context, name string) (TeamCompose, error
 		}
 		file.Agents[member.Name] = compose.AgentSpec{
 			Image: member.Image, Group: name, Cwd: member.Cwd,
-			Harness: &compose.HarnessSpec{Type: member.Harness, Model: member.Model, Effort: member.Effort, Interactive: member.Interactive},
-			Plugins: append([]string(nil), member.Plugins...), Loop: &compose.LoopSpec{Enabled: &enabled}, Timeout: timeout,
+			Harness:      &compose.HarnessSpec{Type: member.Harness, Model: member.Model, Effort: member.Effort, Interactive: member.Interactive},
+			Capabilities: append([]string(nil), member.Capabilities...), Loop: &compose.LoopSpec{Enabled: &enabled}, Timeout: timeout,
 		}
 	}
 	raw, err := yaml.Marshal(file)

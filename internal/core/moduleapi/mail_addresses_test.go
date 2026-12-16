@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // addressModule is module() with the address scheme ticket and perms.
-func addressModule(name string, perms ...string) plugins.Identity {
+func addressModule(name string, perms ...string) modulehost.Identity {
 	id := module(perms...)
 	id.Name = name
 	id.AddressSchemes = []string{"ticket"}
@@ -131,8 +131,8 @@ func TestMailPosition(t *testing.T) {
 	if p := position(); p != 0 {
 		t.Fatalf("empty position = %d", p)
 	}
-	f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Body: "1"})
-	last := f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Body: "2"})
+	f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Body: "1"})
+	last := f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Body: "2"})
 	if p := position(); p != last.Seq {
 		t.Fatalf("position = %d; want %d", p, last.Seq)
 	}
@@ -140,7 +140,7 @@ func TestMailPosition(t *testing.T) {
 
 func TestMailAddressRoutesUnavailableWithoutMail(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Log: quiet()})
 	tok, _ := reg.Mint(addressModule("tickets", modproto.PermMailAddresses))
 	for _, c := range []struct{ method, path, body string }{

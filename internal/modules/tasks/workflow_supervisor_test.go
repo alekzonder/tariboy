@@ -319,7 +319,7 @@ func newHarness(t *testing.T, jobs ...tasks.RunJob) *harness {
 		BaseEnv: func(context.Context) ([]string, error) {
 			return []string{"PATH=/usr/bin:/bin", "MARK_DIR=" + h.marks, "BASE_ONLY=base", "SHARED=base",
 				"TARIBOY_TOOLS_SOCKET=/run/tools.sock", "TARIBOY_DAEMON_SOCKET=/run/daemon.sock",
-				"TARIBOY_PLUGIN_SOCKET=/run/plugin.sock", "TARIBOY_PLUGIN_TOKEN=plugintoken"}, nil
+				"TARIBOY_MODULE_SOCKET=/run/module.sock", "TARIBOY_MODULE_TOKEN=moduletoken"}, nil
 		},
 		AgentRuntime: func(context.Context, string) (string, []string, error) {
 			return "", nil, errors.New("no agent runtime in this test")
