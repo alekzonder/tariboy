@@ -37,7 +37,23 @@ decisions in `scheduler.db` in its module workdir. The agent
 incarnation binds each row to one lifetime. Reusing the name does not
 transfer the calendar.
 
+## Group state
+
+The Groups module owns `groups.json` and `volumes/<name>/shared` in its
+workdir. Start with a new empty base directory. Earlier group records and
+files stay in their previous installation. The core no longer reads or
+writes the old membership column. An agent's name and incarnation together
+identify a member. Recreating the agent grants no previous rights.
+
+The module snapshot contains metadata only. Back up shared files separately.
+An agent archive carries only its membership in the Groups section.
+Explicit restore binds membership to the destination incarnation and
+does not restore the lead, other members or shared files.
+
 ## Scheduler upgrade and recovery
+
+The following procedure concerns Scheduler on installations predating
+Groups. It does not provide an upgrade path to Groups.
 
 **Before adding Scheduler** to an installation already using the separate
 Tasks, Assessments, Stores and Compose processes, stop work and shut down the
@@ -812,8 +828,13 @@ the projection follows it.
 Workflow availability uses the same [owner check](#agent-lifetimes) and
 prefers a local row, including a cleared key, over the core projection.
 Ordinary task visibility is independent of Goal. An operation that needs an
-agent or group snapshot loads it once before its transaction. A missing
-source or failed read stops the operation before it writes anything.
+agent or group snapshot loads it once before its transaction.
+Read errors stop the operation with one exception. If the private
+`GET groups` returns HTTP 503 with the typed code `module_unavailable`,
+Tasks discards all group names and memberships, including any from
+`GET agents`. Direct access still works and no group grants apply.
+Other read errors abort the operation. At startup any failed read skips
+orphan wait cleanup.
 
 Tasks owns queues, the parent tree, comments, waits, relations, events,
 notifications and mutation keys in `<base-dir>/plugins/tasks/workdir/tasks.db`.
@@ -1002,7 +1023,7 @@ lock and stages each import in
 file records progress, edited YAML, resolved image references and the
 update decision. A running import renews a lease once a minute. A status
 read marks it interrupted if both the lease and progress are older than
-five minutes. Group membership and agents remain in the core database.
+five minutes. Groups owns membership. The core owns agent records.
 
 ## Image assignment state
 

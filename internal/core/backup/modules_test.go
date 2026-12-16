@@ -441,7 +441,7 @@ func TestGroupMembershipOnlyInModuleSection(t *testing.T) {
 		t.Error("core restored obsolete membership")
 	}
 	req := mods.imports["groups"]
-	if req.Agent != "clone" || req.Incarnation == "" || !bytes.Equal(compactJSON(t, req.Data), section) {
+	if req.Agent != "clone" || req.Incarnation != readLocalIdentity(t, dst, "clone").id || !bytes.Equal(compactJSON(t, req.Data), section) {
 		t.Fatalf("group import = %+v", req)
 	}
 }

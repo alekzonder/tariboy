@@ -86,11 +86,11 @@ dist/releases/0.500.0/
 downloads the archive of its platform when the desktop app installs or
 updates it, and a Linux host also downloads it with `tariboy update`. The app
 itself carries no server binaries, so a release without these archives cannot
-install Tariboy on a server. Each archive holds the same fourteen programs as
+install Tariboy on a server. Each archive holds the same fifteen programs as
 the Desktop bundle, including `tbox`, `tariboy-module-scripts`,
 `tariboy-scripts`, `tariboy-module-tasks`, `tariboy-tasks`,
-`tariboy-module-assessments`, `tariboy-module-stores`, `tariboy-module-compose` and
-`tariboy-module-scheduler`, plus
+`tariboy-module-assessments`, `tariboy-module-stores`, `tariboy-module-compose`,
+`tariboy-module-scheduler` and `tariboy-module-groups`, plus
 `VERSION`, `SHA256SUMS` and the fixed `remote-install.sh`. The artifact
 gate extracts each one, checks those entries, their architecture, `VERSION`,
 internal checksums, and that the installer matches the repository copy. It
@@ -146,14 +146,14 @@ assets to `SHA256SUMS` without dropping the DMG entries.
 
 Run `scripts/remote-provision-smoke.sh` and `scripts/product-alpha-e2e.sh`
 only on an authorized disposable Linux host with GNU coreutils `timeout`
-and an empty, isolated installation. Both check the six `tariboy-module-*` executables
+and an empty, isolated installation. Both check the seven `tariboy-module-*` executables
 and the Tasks client, then retry `ttasks list --limit 1 --json` with a
 deadline. Daemon status can succeed before Tasks accepts reads. Product
 alpha selects a free loopback port on the remote host and uses it for the
 daemon and tunnel.
 
 Expect eleven managed links including `ttasks`, `tmail` and `tscripts`.
-None of the six `tariboy-module-*` executables gets a link. Verify that a missing
+None of the seven `tariboy-module-*` executables gets a link. Verify that a missing
 module executable, Tasks client or required digest blocks activation.
 Only explicit rollback to a different release can restore an earlier layout,
 after checking the expected active version.

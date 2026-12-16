@@ -1510,6 +1510,7 @@ mod tests {
             "tariboy-module-stores",
             "tariboy-module-compose",
             "tariboy-module-scheduler",
+            "tariboy-module-groups",
         ] {
             assert!(root.join("new").join(module).is_file());
             assert!(fs::symlink_metadata(bin.join(module)).is_err());

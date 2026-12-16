@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestModuleDoesNotLinkTheDaemon keeps all seven module executables independent of
+// TestModuleDoesNotLinkTheDaemon keeps all eight module executables independent of
 // the daemon: they talk to the daemon over the module protocol only, so none of
 // the daemon's packages may be among their dependencies.
 func TestModuleDoesNotLinkTheDaemon(t *testing.T) {
@@ -20,6 +20,7 @@ func TestModuleDoesNotLinkTheDaemon(t *testing.T) {
 	modules := []string{
 		cmd + "tariboy-module-assessments",
 		cmd + "tariboy-module-compose",
+		cmd + "tariboy-module-groups",
 		cmd + "tariboy-module-scheduler",
 		cmd + "tariboy-module-scripts",
 		cmd + "tariboy-module-stores",

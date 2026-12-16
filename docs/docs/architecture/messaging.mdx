@@ -329,8 +329,9 @@ letter that says no answer is needed.
 
 A `task.question` goes only to a principal that exists: a registered agent, or
 the customer login. Tasks loads `GET agents` and `GET groups` through the
-authenticated module API before the transaction. If either projection is
-unavailable or malformed, the operation fails before writing anything.
+authenticated module API before the transaction. A typed `503 module_unavailable` from `GET groups`
+clears group names and grants for this operation. Other projection errors
+stop the operation before any write.
 A mention ends at the last letter or digit of the name,
 so punctuation after it is not part of the principal. A comment that mentions
 a missing principal sends no letter, and `ttasks ask` on a missing principal
@@ -425,8 +426,16 @@ Group membership is the data `group:<name>` expands over; groups create no
 mailboxes of their own. `tmail send --to group:dev-team` writes one letter to
 each member except the sender, and a lead asks one member with
 `tmail send --to agent:<member>`, with `--deadline` for a timed request. The
-group tools that are not sends (`info`, `status`, `observe`, `loop`) are
-unchanged.
+core expands and deduplicates recipients from one Groups snapshot before
+writing. At commit it verifies the identities of expanded recipients and
+both agents for implicit instant delivery. A changed identity returns
+`409 group_member_changed`. Only a current member who leads the recipient's
+group can use implicit instant delivery.
+
+When Groups is unavailable, group mail and implicit instant delivery return
+`503 module_unavailable`. A failed reply leaves the request open. Direct
+mail and instant delivery to a direct recipient with an explicit sender
+rule remain independent of Groups.
 
 ## Queue triggers
 

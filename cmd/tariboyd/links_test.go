@@ -113,7 +113,7 @@ func allowedCoreDependency(pkg string) bool {
 	case "sdk/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
-		"internal/schedulerproto", "internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
+		"internal/groupproto", "internal/schedulerproto", "internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
 		"internal/version", "internal/workflowproto/workflowfile":
 		return true
 	}

@@ -17,10 +17,10 @@ Allow ten minutes after the DMG is available.
 - a writable `~/.local`, `flock`, and `python3` on that remote host;
 - at least one supported harness installed where the agent will run.
 
-Use an empty data directory on each host for the first start with the
-separate Tasks, Assessments, Stores and Compose modules. Reuse the directory on
-restart. When upgrading an installation that already runs those modules to
-include Scheduler, back up and keep its existing data directory.
+Use a fresh installation with an empty data directory on each host for
+the first start with Groups. Keep the previous installation and its data
+separate. Groups does not import earlier memberships or shared files.
+Reuse the new directory on restart.
 
 ## 1. Install
 
@@ -67,8 +67,8 @@ WebView context menu.
 To expose the bundled local commands on your shell `PATH`, choose
 **Install/Update CLI** from the Tariboy menu-bar item. It updates eleven
 Tariboy command links under `~/.local/bin` and restarts the local daemon. The
-bundle contains fourteen programs. The daemon starts seven modules from the
-bundle. Tasks, Scripts, Assessments, Stores, Compose and Scheduler have no command
+bundle contains fifteen programs. The daemon starts eight modules from the
+bundle. Tasks, Scripts, Assessments, Stores, Compose, Scheduler and Groups have no command
 links of their own. Telegram keeps its `tariboy-plugin-telegram` link. `ttasks`, `tmail` and
 `tscripts` are the aliases for `tariboy-tasks`, `tariboy-mail` and
 `tariboy-scripts`. Running agent shims continue. Their harnesses retry through
@@ -76,7 +76,7 @@ the brief proxy outage.
 For a Tasks readiness check, run `tariboy tasks list --limit 1`. The
 daemon can report ready while Tasks is still starting. Check Assessments
 with `tariboy assessment ls --limit 1`, Stores with `tariboy store list` and
-Compose with `tariboy onboarding status`. Once you have an agent, check
+Compose with `tariboy onboarding status`. Check Groups with `tariboy group ls`. Once you have an agent, check
 Scheduler with `tariboy schedule ls NAME` using its name.
 
 ## 2. Add a host

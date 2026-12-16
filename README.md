@@ -118,14 +118,15 @@ version and is installed on servers together with `tariboy`, `ttasks` and
 `tmail`. See [tbox](https://alekzonder.github.io/tariboy/binaries/tbox).
 
 The core runs agents, iterations, mail and the AI proxy. The full build
-adds seven supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
+adds eight supervised **modules** beside `tariboyd`. `tariboy-module-tasks`
 runs Native Tasks, Goal and workflows with its own database.
 `tariboy-module-scripts` runs agent scripts. `tariboy-module-assessments`
 stores assessments and computes metrics on request. `tariboy-module-stores`
 manages image and workflow sources, automatic builds, runnable image transfers
 and the `image-creator` tool. `tariboy-module-compose` handles team imports,
 exports and first-run setup. `tariboy-module-scheduler` manages scheduled
-mail and calendar-based iterations. `tariboy-plugin-telegram` bridges Telegram
+mail and calendar-based iterations. `tariboy-module-groups` manages
+membership, leads and shared files. `tariboy-plugin-telegram` bridges Telegram
 forum topics and agent mail through the private module API.
 `make build-core` builds the four core programs.
 The core can build from a directory and run published images on its own.
@@ -173,10 +174,10 @@ HTTP listeners bind loopback; remote access uses system OpenSSH forwarding and
 the user's host verification. Pause prevents new autonomous iterations;
 Kill stops current work. Quitting the app leaves daemons running.
 
-Before the first start with the separate Tasks, Assessments, Stores and Compose processes,
-prepare an empty data directory on each host. When adding Scheduler to a host
-already running those modules, keep that directory. Back it up before upgrading.
-To return to the previous version, restore the pre-upgrade data with it.
+Use a fresh installation with an empty data directory on each host for
+the first start with Groups. Keep the previous installation and its data
+separate. Groups does not import earlier memberships or shared files.
+Reuse the new directory on restart.
 
 Read [Security & controls](https://alekzonder.github.io/tariboy/security-controls) before onboarding
 others, and use the [Support guide](https://alekzonder.github.io/tariboy/support) for diagnostics.

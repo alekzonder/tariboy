@@ -34,7 +34,36 @@ general-purpose source:
 
 A **group** ties agents together with a designated **lead**. A letter to
 `group:<g>` goes to every member except the sender; members ask one another
-with letters to `agent:<member>`. Group members can share a working directory.
+with letters to `agent:<member>`. The Groups module owns the membership,
+lead and shared files. Start with an empty base directory on a fresh
+installation. Existing memberships and files stay in the old installation.
+
+Use `tariboy group create NAME --lead AGENT` to reserve a future lead.
+The lead gains authority only after joining. Use
+`tariboy group assign NAME AGENT` to join. Changing the lead requires a
+current member. Leaving or moving clears that member's leadership.
+Recreating an agent with the same name restores no rights.
+
+`tariboy group inspect NAME` shows `shared_dir`, the module's
+`volumes/NAME/shared` directory under its workdir. Each new iteration with
+verified membership receives `TARIBOY_GROUP` and `TARIBOY_GROUP_SHARED_DIR`.
+The agent keeps its own working directory and saved environment. A rename
+moves the shared directory. Plain `tariboy group rm NAME` detaches the
+members and preserves the files for reuse. Add `--volumes` only to delete
+the files too.
+
+If deletion fails after the group disappears, `409 volume_cleanup_failed`
+means the remaining files are isolated in `.removing/NAME` under the
+module workdir. The name stays reserved. Fix the filesystem error and retry
+`tariboy group rm NAME --volumes` even if the group no longer appears in
+the list. The retry completes deletion. It cannot restore deleted files.
+
+Without Groups, agents and terminals remain available. New iterations omit
+both variables. A required `--group` assignment must succeed before launch.
+If assignment fails after creation, the error names the stopped agent.
+Queued launches also fail. Once Groups is available, check membership,
+assign the agent if needed and explicitly start it.
+
 The [Tasks module](/docs/plugins/built-in/tasks) reads current group
 membership from the daemon to check task visibility.
 
