@@ -3519,3 +3519,66 @@ func TestGroupToolsRequireCurrentMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestRunGroupAssignmentBlocksConcurrentLaunch(t *testing.T) {
+	for _, action := range []string{"start", "restart", "exec", "reprovision"} {
+		t.Run(action, func(t *testing.T) {
+			r := &promptRunner{}
+			m, as, _, _ := newManager(t, r)
+			defer m.Shutdown()
+			assigning, fail := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(fail) })
+			defer unblock()
+			m.cfg.GroupServices.Call = func(_ context.Context, _, service string, in, out any) error {
+				if service == groupproto.SnapshotService {
+					return nil
+				}
+				close(assigning)
+				<-fail
+				return modproto.ModuleUnavailable("groups")
+			}
+			const name = "worker"
+			created := make(chan error, 1)
+			go func() {
+				_, err := m.Run(dispatch.RunSpec{Name: name, ImageRef: "basic:latest", Harness: "stub", Interactive: true, Group: "crew"})
+				created <- err
+			}()
+			select {
+			case <-assigning:
+			case err := <-created:
+				t.Fatalf("before assignment: %v", err)
+			}
+			launched := make(chan error, 1)
+			go func() {
+				switch action {
+				case "start":
+					launched <- m.Start(name)
+				case "restart":
+					launched <- m.Restart(name)
+				case "exec":
+					_, err := m.Exec(name, "")
+					launched <- err
+				case "reprovision":
+					launched <- m.Reprovision(name, "")
+				}
+			}()
+			waitForBlockedIn(t, "(*agentRuntimes).lockAgent", "TestRunGroupAssignmentBlocksConcurrentLaunch")
+			unblock()
+			if err := <-created; !modproto.IsModuleUnavailable(err) {
+				t.Fatal(err)
+			}
+			if err := <-launched; err == nil {
+				t.Errorf("%s crossed required assignment", action)
+			}
+			if a, err := as.Get(name); err != nil || a.Enabled || m.runtimes.runtime(name) != nil || len(r.seen()) != 0 {
+				t.Fatalf("enabled=%v err=%v runs=%d", a.Enabled, err, len(r.seen()))
+			}
+			if err := m.Start(name); err != nil {
+				t.Fatalf("explicit start: %v", err)
+			}
+			if !testutil.WaitFor(3*time.Second, func() bool { return len(r.seen()) > 0 }) {
+				t.Fatal("explicit start did not run")
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
@@ -38,7 +39,8 @@ type agentRuntimes struct {
 }
 
 type agentLocks struct {
-	automatic automaticSlot
+	automatic         automaticSlot
+	failedAssignments atomic.Uint64
 	// Protected by the registry mutex. An iteration worker counts as active
 	// even before or after it has a current iteration ID. A restore reserves
 	// the idle name until the channel closes, without holding the gate.
@@ -89,6 +91,22 @@ func (r *agentRuntimes) locksFor(name string) *agentLocks {
 		r.locks[name] = l
 	}
 	return l
+}
+
+// A launch queued behind a required group assignment must see its failure.
+// A later, explicit launch can still recover the stopped agent.
+func (r *agentRuntimes) lockLaunch(ctx context.Context, name string) (func(), error) {
+	failures := &r.locksFor(name).failedAssignments
+	before := failures.Load()
+	release, err := r.lockAgent(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if failures.Load() != before {
+		release()
+		return nil, fmt.Errorf("group assignment failed for agent %q. Verify membership before starting", name)
+	}
+	return release, nil
 }
 
 // lockAgent takes the agent's lifecycle gate. It gives up when ctx ends, so a
