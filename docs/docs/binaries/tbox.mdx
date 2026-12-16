@@ -553,12 +553,13 @@ instead of falling back to normal mode.
 For schema v2, the archive retains capabilities and runtime prompts so the same
 image can run in Tariboy. A standalone harness ignores those declarations.
 For schema v3, `tbox` leaves capabilities and runtime prompts out of the archive.
-The build warns when the source declares capabilities. Build with Tariboy
-when the image needs those requirements on a daemon.
+The build warns when the source declares capabilities. Tariboy accepts only
+schema v2 sources. To build for the daemon, prepare a schema v2
+`Tariboyfile.yaml` with the required `capabilities`, skills and ordered
+`prompts`, then build it with Tariboy.
 
 - In schema v3, a skill or prompt entry with `only: tariboy` never enters the
-  archive or the fingerprint. One source therefore yields different archives in
-  `tbox` and in Tariboy.
+  standalone archive or its fingerprint.
 - A `$MODULES/...` path needs a module directory that `tbox` does not have. In
   v3 it is accepted only with `only: tariboy`; in v2 the build fails and names
   the entry.
