@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 var updateModulesGolden = flag.Bool("update-modules-golden", false, "rewrite testdata/module_responses.golden.json")
@@ -57,13 +58,14 @@ type modulesMiscFixture struct {
 func newModulesMiscFixture(t *testing.T) modulesMiscFixture {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
+	c.BaseDir = testutil.ShortDir(t)
 	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	clock := func() time.Time { return time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC) }
 	ps := modulehost.NewStore(c.Store, clock)
 	modulesDir := filepath.Join(c.BaseDir, "modules")
 	host := modulehost.NewHost(modulehost.HostConfig{
 		Store: ps, Mail: c.Mail, Tokens: modulehost.NewTokenRegistry(nil),
-		ModulesDir: modulesDir, DaemonSocket: filepath.Join(c.BaseDir, "d.sock"),
+		ModulesDir: modulesDir, EmbeddedSocketDir: filepath.Join(c.BaseDir, "module-sockets"), DaemonSocket: filepath.Join(c.BaseDir, "d.sock"),
 		Runner: silentModuleRunner{}, Clock: clock, Log: c.Log,
 	})
 	t.Cleanup(host.StopAll)

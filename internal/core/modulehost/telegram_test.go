@@ -71,7 +71,7 @@ func TestPrepareTelegram(t *testing.T) {
 func TestTelegramSiblingManifest(t *testing.T) {
 	t.Parallel()
 	m := TelegramManifest("1.0.0")
-	core := filepath.Join(t.TempDir(), "private.sock")
+	core := filepath.Join(testutil.ShortDir(t), "private.sock")
 	src := supervisedFixture(t, core, m, "true")
 	if _, err := readBundledManifest(t.Context(), src.Executable, false); err == nil {
 		t.Fatal("ordinary discovery accepted telegram.callbacks")
@@ -89,7 +89,7 @@ func TestTelegramSiblingManifest(t *testing.T) {
 func TestSupervisedTelegram(t *testing.T) {
 	t.Parallel()
 	m := TelegramManifest("1.0.0")
-	core := filepath.Join(t.TempDir(), "private.sock")
+	core := filepath.Join(testutil.ShortDir(t), "private.sock")
 	src := supervisedFixture(t, core, m, `[ -n "$TARIBOY_MODULE_TOKEN" ]`)
 	off := moduleHost(t, func(cfg *HostConfig) { cfg.ModulesOff = true })
 	if _, err := off.prepareProvider(t.Context(), src, core, bundled.Telegram(m.Version)); err != nil {

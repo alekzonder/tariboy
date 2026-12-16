@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -149,7 +151,7 @@ drain:
 // group and reap it, so the blocked handshake reader unblocks.
 func TestExecRunnerKillsSilentProcessGroup(t *testing.T) {
 	t.Parallel()
-	sock := filepath.Join(t.TempDir(), "silent.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "silent.sock")
 	spec := SpawnSpec{
 		Name: "silent", Exec: os.Args[0], Dir: t.TempDir(), Socket: sock,
 		Env: append(os.Environ(), "TARIBOY_FAKE_MODULE=silent"),
@@ -184,7 +186,7 @@ func TestExecRunnerKillsSilentProcessGroup(t *testing.T) {
 // reaches running and uses the manifest for capability decisions.
 func TestSupervisorHandshakeTypesMismatchStillRuns(t *testing.T) {
 	t.Parallel()
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "p.sock")
 	status := 200
 	healthServer(t, sock, &status)
 	m, _ := ParseManifest([]byte(goodManifest)) // types: mail-source, mail-sink
