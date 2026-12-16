@@ -39,7 +39,10 @@ and saves it in the module workdir. The private service `echo.last` accepts
 only echoes its input. The gateway requires the agent's `echo` capability.
 
 Echo requests no core permissions. External modules cannot grant themselves
-access to other modules with `modules.call:<module>`. See the
+access to other modules with `modules.call:<module>`. To expose a typed service,
+set `Public` on the result of `modkit.ServiceOf`. To call it with
+`Client.CallService`, declare `services.call:<provider>:<service>` and have the
+operator supply the matching `--grant` at each install or upgrade. See the
 [install checks](https://alekzonder.github.io/tariboy/architecture/modules#install-checks)
 before requesting permissions.
 

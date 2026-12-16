@@ -102,6 +102,13 @@ func (m Manifest) validateV2Names() error {
 		{"event", m.Events, knownEvents},
 	} {
 		for _, item := range list.items {
+			if target, ok := strings.CutPrefix(item, modproto.PermServicesCallPrefix); ok && list.what == "permission" {
+				provider, service, _ := strings.Cut(target, ":")
+				if !ValidName(provider) || provider == m.Name || !modproto.ValidDottedName(service) {
+					return fmt.Errorf("module %s declares invalid service permission %q", m.Name, item)
+				}
+				continue
+			}
 			if target, ok := strings.CutPrefix(item, modproto.PermModulesCallPrefix); ok && list.what == "permission" {
 				if !ValidName(target) || target == m.Name {
 					return fmt.Errorf("module %s declares invalid service target %q", m.Name, target)

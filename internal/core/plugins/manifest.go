@@ -630,6 +630,10 @@ func LoadManifest(dir string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
+	return validatedManifest(b)
+}
+
+func validatedManifest(b []byte) (Manifest, error) {
 	m, err := ParseManifest(b)
 	if err != nil {
 		return Manifest{}, err

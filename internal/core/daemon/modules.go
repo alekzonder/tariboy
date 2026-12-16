@@ -79,6 +79,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		KindOwner:         pl.host.MailKindOwner,
 		Reader:            c.st.Reader(),
 		CallModuleService: mods.gateway.CallModuleService,
+		CallPublicService: mods.gateway.CallPublicService,
 		// The limits store the AI proxy checks, and the proxy's request log.
 		AI:             moduleapi.NewAI(c.limits, aiproxy.NewStore(c.st, nil)),
 		Focus:          focus,

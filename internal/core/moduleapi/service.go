@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +20,14 @@ func (a *API) postModuleCall(w http.ResponseWriter, r *http.Request, id plugins.
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "invalid service target")
 		return
 	}
+	service := r.PathValue("service")
+	call := a.cfg.CallPublicService
+	if id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermModulesCallPrefix+target) {
+		call = a.cfg.CallModuleService
+	} else if !id.Approved(modproto.PermServicesCallPrefix + target + ":" + service) {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "missing service permission")
+		return
+	}
 	body := readJSONLimit(w, r, modproto.MaxServiceRequestBody)
 	if body == nil {
 		return
@@ -27,13 +36,13 @@ func (a *API) postModuleCall(w http.ResponseWriter, r *http.Request, id plugins.
 		api.WriteErr(w, http.StatusBadRequest, "bad_request", "service request must be an object")
 		return
 	}
-	if a.cfg.CallModuleService == nil {
+	if call == nil {
 		unavailable(w, "module service gateway")
 		return
 	}
 	a.serveRead(w, r, id, func() (any, error) {
 		var result json.RawMessage
-		if err := a.cfg.CallModuleService(r.Context(), id.Name, target, r.PathValue("service"), json.RawMessage(body), &result); err != nil {
+		if err := call(r.Context(), id.Name, target, service, json.RawMessage(body), &result); err != nil {
 			return nil, err
 		}
 		result = bytes.TrimSpace(result)

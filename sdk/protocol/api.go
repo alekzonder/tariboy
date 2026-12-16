@@ -106,7 +106,9 @@ type ServiceRoute struct {
 	Name string `json:"name"`
 	// Summary is the one-line description.
 	Summary string `json:"summary"`
-	// ModuleCallable lets authorized modules call this service through the gateway.
+	// Public exposes this service to modules with an exact operator grant.
+	Public bool `json:"public,omitempty"`
+	// ModuleCallable shares this service with trusted bundled callers.
 	ModuleCallable bool `json:"module_callable,omitempty"`
 	// RequestSchema is the OpenAPI schema of the request.
 	RequestSchema map[string]any `json:"request_schema"`

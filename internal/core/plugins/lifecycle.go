@@ -201,6 +201,9 @@ func (h *Host) moduleManifest(rec Record) (Manifest, bool) {
 // reserved names of bundled modules (operator installs only), capability
 // conflicts. reserveChange checks the dependency graph.
 func (h *Host) checkInstall(m Manifest, opts installOptions) error {
+	if err := checkGrants(m, opts.grants); err != nil {
+		return err
+	}
 	if err := checkPermissions(m, opts.bundled, opts.supervised != nil); err != nil {
 		return err
 	}

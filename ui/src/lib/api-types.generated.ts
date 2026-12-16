@@ -2136,7 +2136,7 @@ export interface paths {
     /** List installed plugins (name/version/types/state/health) */
     get: operations["plugin.ls"];
     put?: never;
-    /** Install and start a plugin from a directory with plugin.json */
+    /** Install and start a module from a directory with module.json */
     post: operations["plugin.install"];
     delete?: never;
     options?: never;
@@ -12892,7 +12892,9 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          /** @description path to the plugin dir (daemon-accessible) */
+          /** @description approve one declared permission (repeat for each required grant) */
+          grant?: string[];
+          /** @description path to the module directory (daemon-accessible) */
           path: string;
         };
       };

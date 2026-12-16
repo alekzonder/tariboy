@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	modulehost "github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -22,11 +25,20 @@ const (
 	usagePath        = modproto.APIPrefix + "ai/usage/by-iteration"
 )
 
-func readToken(t *testing.T, reg *plugins.TokenRegistry, grants ...string) string {
+func readHost(t *testing.T, reg *modulehost.TokenRegistry, runner modulehost.Runner) *modulehost.Host {
 	t.Helper()
-	host := plugins.NewHost(plugins.HostConfig{Tokens: reg, PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Tokens: reg, Store: modulehost.NewStore(storetest.Open(t), nil), Runner: runner,
+		PluginsDir: testutil.ShortDir(t), EmbeddedSocketDir: testutil.ShortDir(t),
+	})
 	t.Cleanup(host.StopAll)
-	env, err := host.AddEmbedded(plugins.Manifest{Name: "reports", ProtocolVersion: 2, Version: "1", Permissions: grants})
+	return host
+}
+
+func readToken(t *testing.T, reg *modulehost.TokenRegistry, grants ...string) string {
+	t.Helper()
+	host := readHost(t, reg, nil)
+	env, err := host.AddEmbedded(modulehost.Manifest{Name: "reports", ProtocolVersion: 2, Version: "1", Permissions: grants})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +58,7 @@ func (b revokingBody) Read(buf []byte) (int, error) {
 
 func TestModuleCallAndProjectionGuard(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	images := &latestImageReader{}
 	a := New(Config{Tokens: reg, Log: quiet(), Reader: storetest.Open(t).Reader(),
 		LatestImages: images,
@@ -67,7 +79,7 @@ func TestModuleCallAndProjectionGuard(t *testing.T) {
 		{usagePath, "ai.usage", `{"task_keys":["X"]}`, 16 << 20},
 	} {
 		t.Run(tc.grant, func(t *testing.T) {
-			id := plugins.Identity{Name: "reports", Protocol: 1, Bundled: true, Permissions: []string{tc.grant}}
+			id := modulehost.Identity{Name: "reports", Protocol: 1, Bundled: true, Permissions: []string{tc.grant}}
 			legacy, _ := reg.Mint(id)
 			id.Protocol = 2
 			disk, _ := reg.Mint(id)
@@ -114,7 +126,7 @@ func TestModuleCallAndProjectionGuard(t *testing.T) {
 
 func TestModuleCalls(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := readToken(t, reg, "modules.call:tasks")
 	a := New(Config{Tokens: reg, Log: quiet()})
 	const body = `{"n":9007199254740993}`
@@ -180,5 +192,90 @@ func TestModuleCalls(t *testing.T) {
 				t.Errorf("lost details: %s", rr.Body)
 			}
 		}
+	}
+}
+
+type serviceRunner chan string
+
+func (r serviceRunner) Start(spec modulehost.SpawnSpec, _ io.Writer) (modulehost.ProcHandle, error) {
+	for _, v := range spec.Env {
+		if token, ok := strings.CutPrefix(v, "TARIBOY_MODULE_TOKEN="); ok {
+			r <- token
+			return waitingProcess(make(chan struct{})), nil
+		}
+	}
+	return nil, errors.New("missing token")
+}
+
+type waitingProcess chan struct{}
+
+func (p waitingProcess) Handshake() <-chan modulehost.HandshakeResult { return nil }
+func (p waitingProcess) Done() <-chan struct{}                        { return p }
+func (p waitingProcess) Stop(time.Duration) error                     { close(p); return nil }
+func (p waitingProcess) Pid() int                                     { return 0 }
+
+func TestApprovedServiceCall(t *testing.T) {
+	reg := modulehost.NewTokenRegistry(nil)
+	runner := make(serviceRunner, 2)
+	h := readHost(t, reg, runner)
+
+	const grant = "services.call:tasks:metrics.snapshot"
+	dir := t.TempDir()
+	for name, body := range map[string]string{"module.json": `{"name":"consumer","version":"1","protocol_version":2,"exec":"run","permissions":["` + grant + `"]}`, "run": "fake"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.Install(dir, grant); err != nil {
+		t.Fatal(err)
+	}
+	var tok string
+	select {
+	case tok = <-runner:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing token")
+	}
+	calls := 0
+	a := New(Config{Tokens: reg, Log: quiet(), CallPublicService: func(_ context.Context, caller, target, name string, _, out any) error {
+		calls++
+		if caller != "consumer" || target != "tasks" || name != "metrics.snapshot" {
+			t.Errorf("caller=%s target=%s name=%s", caller, target, name)
+		}
+		return json.Unmarshal([]byte("{}"), out)
+	}})
+	for _, path := range []string{strings.Replace(moduleCallPath, "tasks", "other", 1), strings.Replace(moduleCallPath, "metrics.snapshot", "metrics.read", 1)} {
+		if rr := call(a, "POST", path, tok, "{}"); rr.Code != 403 {
+			t.Fatalf("%s: %d", path, rr.Code)
+		}
+	}
+	id, _ := reg.Resolve(tok)
+	copyToken, _ := reg.Mint(id)
+	if rr := call(a, "POST", moduleCallPath, copyToken, "{}"); rr.Code != 403 {
+		t.Fatal("copied identity retained approval")
+	}
+	req := httptest.NewRequest("POST", moduleCallPath, strings.NewReader(`{"caller":"core"}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set(modproto.HeaderCaller, "core")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, req)
+	if w.Code != 200 || calls != 1 {
+		t.Fatalf("%d: %s (%d calls)", w.Code, w.Body, calls)
+	}
+	if _, err := h.Disable("consumer"); err != nil {
+		t.Fatal(err)
+	}
+	if rr := call(a, "POST", moduleCallPath, tok, "{}"); rr.Code != 401 {
+		t.Fatal("disabled token still usable")
+	}
+	if _, err := h.Enable("consumer"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case fresh := <-runner:
+		if rr := call(a, "POST", moduleCallPath, fresh, "{}"); rr.Code != 200 {
+			t.Fatalf("enabled token: %d", rr.Code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing replacement token")
 	}
 }

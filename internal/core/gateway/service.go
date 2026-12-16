@@ -24,29 +24,39 @@ const DefaultServiceTimeout = 30 * time.Second
 
 // CallService invokes a service declared by an active module and decodes its result.
 func (g *Gateway) CallService(ctx context.Context, module, name string, in, out any) error {
-	return g.callService(ctx, "core", module, name, in, out, false)
+	return g.callService(ctx, serviceCaller{name: "core"}, module, name, in, out, false)
 }
 
 // CallModuleService invokes a shared service for a module authenticated by the host.
 func (g *Gateway) CallModuleService(ctx context.Context, caller, module, name string, in, out any) error {
-	return g.callService(ctx, "module:"+caller, module, name, in, out, false)
+	return g.callService(ctx, serviceCaller{name: "module:" + caller}, module, name, in, out, false)
+}
+
+// CallPublicService dispatches only public routes after the Module API verifies the exact grant.
+func (g *Gateway) CallPublicService(ctx context.Context, caller, module, name string, in, out any) error {
+	return g.callService(ctx, serviceCaller{name: "module:" + caller, publicOnly: true}, module, name, in, out, false)
+}
+
+type serviceCaller struct {
+	name       string
+	publicOnly bool
 }
 
 // ReadStoreSetup resolves the catalog for initial setup under the worker's deadline.
 func (g *Gateway) ReadStoreSetup(ctx context.Context) (storeproto.CatalogReadResult, error) {
 	var out storeproto.CatalogReadResult
-	err := g.callService(ctx, "core", "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &out, true)
+	err := g.callService(ctx, serviceCaller{name: "core"}, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &out, true)
 	return out, err
 }
 
 // AddStoreSetup registers a Store under the setup worker's deadline.
 func (g *Gateway) AddStoreSetup(ctx context.Context, req storeproto.CatalogAddRequest) (storeproto.Registration, error) {
 	var out storeproto.Registration
-	err := g.callService(ctx, "core", "stores", storeproto.CatalogAddService, req, &out, true)
+	err := g.callService(ctx, serviceCaller{name: "core"}, "stores", storeproto.CatalogAddService, req, &out, true)
 	return out, err
 }
 
-func (g *Gateway) callService(ctx context.Context, caller, module, name string, in, out any, workerDeadline bool) error {
+func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any, workerDeadline bool) error {
 	if !g.hasService(caller, module, name) {
 		return modproto.ModuleUnavailable(module)
 	}
@@ -74,7 +84,7 @@ func (g *Gateway) callService(ctx context.Context, caller, module, name string, 
 	// A replayable body would let http.Transport retry on a stale connection.
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
-	setServiceIdentity(req.Header, caller)
+	setServiceIdentity(req.Header, caller.name)
 
 	resp, err := g.backend.Do(module, req)
 	if err != nil {
@@ -92,12 +102,15 @@ func (g *Gateway) callService(ctx context.Context, caller, module, name string, 
 	return readServiceResponse(ctx, resp, module, name, out)
 }
 
-func (g *Gateway) hasService(caller, module, name string) bool {
+func (g *Gateway) hasService(caller serviceCaller, module, name string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	m := g.active[module]
 	return m != nil && slices.ContainsFunc(m.manifest.API.ServiceRoutes, func(r modproto.ServiceRoute) bool {
-		return r.Name == name && (caller == "core" || r.ModuleCallable)
+		if caller.publicOnly {
+			return r.Name == name && r.Public
+		}
+		return r.Name == name && (caller.name == "core" || r.ModuleCallable)
 	})
 }
 

@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -195,4 +196,56 @@ func checkPermissions(m Manifest, bundled, trusted bool) error {
 func permissionDenied(module, field string) error {
 	return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 		Msg: fmt.Sprintf("module %s may not use %s: only modules shipped with tariboy may", module, field)}
+}
+
+// Approved checks host-issued grants independently of the manifest permissions.
+func (id Identity) Approved(permission string) bool { return slices.Contains(id.approved, permission) }
+
+func requestedGrants(m Manifest) []string {
+	var grants []string
+	for _, p := range m.Permissions {
+		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) {
+			grants = append(grants, p)
+		}
+	}
+	return grants
+}
+
+func needsApproval(m Manifest) bool {
+	return len(requestedGrants(m)) > 0 || slices.ContainsFunc(m.API.ServiceRoutes, func(r modproto.ServiceRoute) bool { return r.Public })
+}
+
+func checkGrants(m Manifest, grants []string) error {
+	want := requestedGrants(m)
+	slices.Sort(want)
+	got := slices.Clone(grants)
+	slices.Sort(got)
+	if !slices.Equal(want, got) || len(slices.Compact(want)) != len(got) {
+		return approvalError(m.Name)
+	}
+	return nil
+}
+
+func approvalError(name string) error {
+	return api.UserError{Code: "permission_denied", Status: http.StatusForbidden, Msg: fmt.Sprintf("module %s requires exact operator grants for this manifest", name)}
+}
+
+func loadForApproval(dir string) (Manifest, string, error) {
+	raw, err := manifestBytes(dir)
+	if err != nil {
+		return Manifest{}, "", err
+	}
+	m, err := validatedManifest(raw)
+	return m, fmt.Sprintf("%x", sha256.Sum256(raw)), err
+}
+
+func verifyApproval(rec Record, dir string) error {
+	raw, err := manifestBytes(dir)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(raw)) != rec.manifestHash {
+		return approvalError(rec.Name)
+	}
+	return nil
 }

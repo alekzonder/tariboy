@@ -92,6 +92,8 @@ const (
 	PermImagesLatest = "images.latest"
 	// PermImagesPortable allows the trusted Stores module to transfer runnable images.
 	PermImagesPortable = "images.portable"
+	// PermServicesCallPrefix takes an exact provider:service pair.
+	PermServicesCallPrefix = "services.call:"
 	// PermModulesCallPrefix must be followed by the exact target module name.
 	PermModulesCallPrefix = "modules.call:"
 	// PermIterationFocus allows setting and taking back the AI lease labels

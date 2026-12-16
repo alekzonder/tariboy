@@ -814,9 +814,19 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 					return "", fmt.Errorf("%s launch verification: %w", name, err)
 				}
 			}
+			if rp.rec.manifestHash != "" {
+				if err := verifyApproval(rp.rec, packageDir); err != nil {
+					return "", err
+				}
+			}
 			tok, err := h.cfg.Tokens.mint(identity, trusted)
 			if err == nil {
 				rp.mu.Lock()
+				if rp.rec.grants != "" && rp.ctx.Err() != nil {
+					rp.mu.Unlock()
+					h.cfg.Tokens.Revoke(tok)
+					return "", rp.ctx.Err()
+				}
 				rp.token = tok
 				rp.mu.Unlock()
 			}
@@ -1050,6 +1060,12 @@ func (h *Host) stopLife(name, reason string, keepAnnounced bool) *runningPlugin 
 		}
 		rp.setStopReason(reason)
 		rp.cancel()
+		// An approved consumer can outlive the drain deadline.
+		if rp.rec.grants != "" && reason == modproto.StopReasonDisable {
+			rp.mu.Lock()
+			h.cfg.Tokens.Revoke(rp.token)
+			rp.mu.Unlock()
+		}
 	}
 	if !keepAnnounced && reason != "" && reason != modproto.StopReasonHandoff {
 		h.withdraw(name)
@@ -1204,13 +1220,14 @@ func (h *Host) StopAll() {
 // It is an operator install: the plugin is not bundled, and the install-time
 // checks reject a reserved name, a privileged permission, a capability
 // conflict and an unmet requires with an api.UserError.
-func (h *Host) Install(sourcePath string) (map[string]any, error) {
-	return h.install(sourcePath, installOptions{})
+func (h *Host) Install(sourcePath string, grants ...string) (map[string]any, error) {
+	return h.install(sourcePath, installOptions{grants: grants})
 }
 
 // installOptions tell an install apart: an operator install from a path (the
 // zero value) or a bundled install from EnsureBundled.
 type installOptions struct {
+	grants     []string
 	supervised *supervisedModule // verified sibling, selected before supervisors start
 	// bundled marks a plugin shipped with tariboy: it may use privileged
 	// fields, and a disabled record of it stays disabled.
@@ -1230,7 +1247,7 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err := checkPluginSource(sourcePath); err != nil {
 		return nil, err
 	}
-	m, err := LoadManifest(sourcePath)
+	m, hash, err := loadForApproval(sourcePath)
 	if err != nil {
 		return nil, err
 	}
@@ -1260,6 +1277,10 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 		Exec: m.Exec, SourcePath: sourcePath, Mail: m.Mail, Enabled: true, State: "installed",
 		Bundled: opts.bundled,
 	}
+	if needsApproval(m) {
+		rec.manifestHash = hash
+		rec.grants = strings.Join(requestedGrants(m), ",")
+	}
 	if opts.sourcePath != "" {
 		rec.SourcePath = opts.sourcePath
 	}
@@ -1287,6 +1308,11 @@ func (h *Host) placeAndActivate(sourcePath string, m Manifest, rec Record, prior
 	dest := h.versionDir(m.Name, m.Version)
 	if err := placeVersion(sourcePath, dest, m); err != nil {
 		return err
+	}
+	if rec.manifestHash != "" {
+		if err := verifyApproval(rec, dest); err != nil {
+			return err
+		}
 	}
 	if supervised && !prior.hasRecord {
 		return writeActiveVersion(h.dir(rec.Name), rec.Version)
@@ -1683,11 +1709,18 @@ func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 		return m, Identity{Name: rec.Name, Protocol: ProtocolVersion, Bundled: rec.Bundled,
 			Send: rec.Mail.Send && m.HasType("mail-source")}, nil
 	}
-	m, err := LoadManifest(packageDir)
+	m, hash, err := loadForApproval(packageDir)
 	if err != nil {
 		return Manifest{}, Identity{}, err
 	}
 	identity := moduleIdentity(m, rec.Bundled)
+	if rec.manifestHash != "" || needsApproval(m) {
+		grants := requestedGrants(m)
+		if m.Name != rec.Name || m.Version != rec.Version || hash != rec.manifestHash || strings.Join(grants, ",") != rec.grants {
+			return Manifest{}, Identity{}, approvalError(rec.Name)
+		}
+		identity.approved = grants
+	}
 	identity.Name = rec.Name
 	return m, identity, nil
 }

@@ -197,6 +197,11 @@ func TestManifestServicesSorted(t *testing.T) {
 		})
 	}
 	m := &Module{Services: []Service{newService("zeta.last"), newService("alpha.first")}}
+	m.Services[0].Public = true
+	raw, err := json.Marshal(m.FullManifest().API.ServiceRoutes)
+	if err != nil || bytes.Count(raw, []byte(`"public":`)) != 1 || !bytes.Contains(raw, []byte(`"public":true`)) {
+		t.Fatalf("public service declaration: %s (%v)", raw, err)
+	}
 	want := []modproto.ServiceRoute{m.Services[1].ServiceRoute, m.Services[0].ServiceRoute}
 	if got := m.FullManifest().API.ServiceRoutes; !reflect.DeepEqual(got, want) {
 		t.Fatalf("service routes = %+v, want sorted declarations %+v", got, want)

@@ -99,7 +99,8 @@ type Config struct {
 	TeamCallbacks   TeamCallbacks
 	SetupCallbacks  SetupCallbacks
 	TelegramCommand func(http.ResponseWriter, *http.Request, modproto.TelegramCommand)
-	// CallModuleService dispatches a service explicitly shared by its provider.
+	// Public and trusted calls use separate service visibility checks.
+	CallPublicService func(ctx context.Context, caller, module, name string, in, out any) error
 	CallModuleService func(ctx context.Context, caller, module, name string, in, out any) error
 	// Focus serves the iterations/focus route; the daemon fills it with the
 	// loop manager.
@@ -209,8 +210,8 @@ var routes = slices.Concat([]route{
 	{method: http.MethodPost, path: "telegram/command", permission: modproto.PermTelegramCallbacks,
 		summary: "Run an agent or task command supported by Telegram", operation: "telegram.command",
 		handler: (*API).telegramCommand, request: modproto.TelegramCommand{}, result: json.RawMessage{}},
-	{method: http.MethodPost, path: "modules/{module}/services/{service}", permission: servicePermission, trustedRead: true,
-		summary: "Call a shared module service using its request and result objects", operation: "modules.call",
+	{method: http.MethodPost, path: "modules/{module}/services/{service}", permission: servicePermission,
+		summary: "Call a shared module service or a public service with services.call:{module}:{service}", operation: "modules.call",
 		handler: (*API).postModuleCall, request: json.RawMessage{}, result: json.RawMessage{}},
 	{method: http.MethodPost, path: "iterations/images", permission: modproto.PermIterationsImages, trustedRead: true,
 		summary: "Read image snapshots of one or two iterations", operation: "iterations.images",
@@ -368,7 +369,7 @@ func (a *API) guard(rt route) http.HandlerFunc {
 		}
 		permission := rt.permission
 		if permission == servicePermission {
-			permission = modproto.PermModulesCallPrefix + r.PathValue("module")
+			permission = "" // service access depends on both identity and target
 		}
 		id, ok := a.authenticate(w, r, permission)
 		if !ok {
@@ -384,7 +385,7 @@ func (a *API) guard(rt route) http.HandlerFunc {
 
 func boundedUpload(permission string) bool {
 	switch permission {
-	case modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
+	case servicePermission, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
 		modproto.PermAuditRedelivery, modproto.PermAgentsFields, modproto.PermAgentsReferences:
 		return true
 	}
