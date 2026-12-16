@@ -30,6 +30,7 @@ const maxMailTemplateBytes = 500
 
 var (
 	knownPermissions = []string{
+		modproto.PermUIDisplay,
 		modproto.PermMailSend, modproto.PermAgentsRead, modproto.PermAgentsFields, modproto.PermAgentsRuntime, modproto.PermEventsRead,
 		modproto.PermMailSendAs, modproto.PermMailClose, modproto.PermMailRead, modproto.PermMailAddresses,
 		modproto.PermAILimits, modproto.PermAIUsage, modproto.PermIterationFocus, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead,
@@ -83,7 +84,7 @@ func (c MailCaps) KindNames() []string {
 func (m Declaration[S]) validateV2() error {
 	for _, check := range []func() error{
 		m.validateV2Names, m.validatePublicEvents, m.validateV2AgentFields, m.validateV2Requires,
-		m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
+		m.validateV2Mail, m.validateV2API, m.validateUI, m.validateV2Bins, m.validateV2AgentData,
 	} {
 		if err := check(); err != nil {
 			return err

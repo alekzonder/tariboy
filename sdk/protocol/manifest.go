@@ -52,7 +52,7 @@ type Manifest struct {
 	AgentData []AgentData `json:"agent_data,omitempty"`
 	// LegacyTables are the daemon tables the module takes over once.
 	LegacyTables []string `json:"legacy_tables,omitempty"`
-	// UI is reserved and ignored.
+	// UI encodes a versioned UI declaration.
 	UI json.RawMessage `json:"ui,omitempty"`
 }
 
