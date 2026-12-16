@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"text/tabwriter"
 
-	"github.com/alekzonder/tariboy/internal/modules/assessments/assessment"
+	assessment "github.com/alekzonder/tariboy/internal/modules/assessments/assessmentwire"
 )
 
 func printResult(cmd string, raw json.RawMessage, out io.Writer) error {
