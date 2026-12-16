@@ -107,14 +107,14 @@ func (h *Host) AgentPrograms() map[string]string {
 		if !rec.Enabled || rec.ProtocolVersion != modproto.ProtocolV2 || h.isEmbedded(rec.Name) {
 			continue
 		}
-		// A retained link is executable before the supervisor starts.
-		// Apply the same verification as a new launch.
-		if h.supervisedTasks(rec.Name) && h.verifySupervisedLaunch(context.Background(), rec) != nil {
-			continue
-		}
 		dir := h.packageDir(rec)
 		m, err := h.declaredManifest(rec)
-		if err != nil {
+		if err != nil || len(m.AgentBins) == 0 {
+			continue
+		}
+		// A retained link is executable before the supervisor starts.
+		// Apply the same verification as a new launch.
+		if h.supervised[rec.Name] != nil && h.verifySupervisedLaunch(context.Background(), rec) != nil {
 			continue
 		}
 		for _, bin := range m.AgentBins {

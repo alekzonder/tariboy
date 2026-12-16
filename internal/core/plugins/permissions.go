@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -34,15 +35,14 @@ var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
 // in mail.address_schemes.
 var CoreAddressSchemes = mail.CoreAddressSchemes
 
-// Disk-backed lives may also be bundled and may re-read changed permissions.
-func redeliveryAuditor(name string, bundled, trusted bool) bool {
-	return name == "tasks" && bundled && trusted
+// CanUsePrivate checks both the host-issued identity and the declared grant.
+func (id Identity) CanUsePrivate(permission string) bool {
+	owner := bundled.PrivateOwner(permission)
+	return owner != "" && owner == id.Name && id.TrustedModule() && slices.Contains(id.Permissions, permission)
 }
 
-// CanAuditRedelivery checks the approved identity and grant at dispatch.
 func (id Identity) CanAuditRedelivery() bool {
-	return redeliveryAuditor(id.Name, id.Bundled, id.trusted) &&
-		id.Protocol == modproto.ProtocolV2 && slices.Contains(id.Permissions, modproto.PermAuditRedelivery)
+	return id.CanUsePrivate(modproto.PermAuditRedelivery)
 }
 
 // TrustedModule requires host-issued provenance. A disk-backed module can
@@ -58,7 +58,7 @@ func (id Identity) CanReferenceAgents() bool {
 
 // CanUseStoresAPI checks the private route's identity and grant at dispatch.
 func (id Identity) CanUseStoresAPI(permission string) bool {
-	return id.Name == "stores" && id.TrustedModule() && slices.Contains(id.Permissions, permission)
+	return (permission == modproto.PermStoresCallbacks || permission == modproto.PermImagesPortable) && id.CanUsePrivate(permission)
 }
 
 // CheckPermissions rejects the manifest fields only a module shipped with the
@@ -85,41 +85,37 @@ func requiresTrustedModule(permission string) bool {
 		permission == modproto.PermImagesLatest || strings.HasPrefix(permission, modproto.PermModulesCallPrefix)
 }
 
-func checkTrustedPermissions(m Manifest, bundled, trusted bool) error {
-	trustedModule := bundled && trusted && m.IsModule()
-	if slices.Contains([]string{"scheduler", "groups"}, m.Name) && !trustedModule {
+func checkTrustedPermissions(m Manifest, shipped, trusted bool) error {
+	verified := shipped && trusted && m.IsModule()
+	if bundled.ReservedName(m.Name) && !verified {
 		return permissionDenied(m.Name, "reserved "+m.Name+" name")
 	}
-	if m.Name != "scheduler" && m.HasPermission(modproto.PermSchedulerCallbacks) {
-		return permissionDenied(m.Name, modproto.PermSchedulerCallbacks)
-	}
-	trustedStores := m.Name == "stores" && trustedModule
-	if !trustedStores {
+	if !verified || m.Name != bundled.PrivateOwner(modproto.PermStoresCallbacks) {
 		if err := checkImageCreator(m); err != nil {
 			return err
 		}
 	}
 	for _, p := range m.Permissions {
-		if p == modproto.PermTelegramCallbacks && !(m.Name == "telegram" && trustedModule) {
-			return permissionDenied(m.Name, "permission "+p)
+		if owner := bundled.PrivateOwner(p); owner != "" && (!verified || m.Name != owner) {
+			return denyPrivate(m.Name, p, owner)
 		}
-		if p == modproto.PermComposeCallbacks && !(m.Name == "compose" && trustedModule) {
-			return permissionDenied(m.Name, "permission "+p)
-		}
-		if (p == modproto.PermImagesPortable || p == modproto.PermStoresCallbacks) && !trustedStores {
-			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Stores", m.Name, p)}
-		}
-		if !(bundled && trusted) && requiresTrustedModule(p) {
+		if !(shipped && trusted) && requiresTrustedModule(p) {
 			return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
 				Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted modules", m.Name, p)}
 		}
 	}
-	if m.HasPermission(modproto.PermAuditRedelivery) && !redeliveryAuditor(m.Name, bundled, trusted) {
-		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
-			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted Tasks", m.Name, modproto.PermAuditRedelivery)}
-	}
 	return nil
+}
+
+func denyPrivate(name, permission, owner string) error {
+	switch permission {
+	case modproto.PermSchedulerCallbacks:
+		return permissionDenied(name, permission)
+	case modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermAuditRedelivery:
+		return api.UserError{Code: "permission_denied", Status: http.StatusForbidden,
+			Msg: fmt.Sprintf("module %s may not use permission %s: reserved for trusted %s", name, permission, strings.ToUpper(owner[:1])+owner[1:])}
+	}
+	return permissionDenied(name, "permission "+permission)
 }
 
 // Keep the former core capability and build route reserved even when

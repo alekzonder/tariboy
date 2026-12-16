@@ -160,3 +160,27 @@ func TestCheckPermissionsIterationFocusOfShippedModulesOnly(t *testing.T) {
 		t.Fatalf("bundled iteration.focus rejected: %v", err)
 	}
 }
+
+func TestRedeliveryProviderAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                     string
+		protocol                 int
+		shipped, verified, allow bool
+	}{
+		{"tasks", 2, true, true, true},
+		{"tasks", 1, true, true, false},
+		{"tasks", 2, true, false, false},
+		{"tasks", 2, false, true, false},
+		{"assessments", 2, true, true, false},
+	} {
+		m := Manifest{Name: tc.name, ProtocolVersion: tc.protocol, Permissions: []string{modproto.PermAuditRedelivery}}
+		if err := checkPermissions(m, tc.shipped, tc.verified); (err == nil) != tc.allow {
+			t.Errorf("%+v admission error = %v", tc, err)
+		}
+		id := Identity{Name: m.Name, Protocol: m.ProtocolVersion, Permissions: m.Permissions, Bundled: tc.shipped, trusted: tc.verified}
+		if id.CanAuditRedelivery() != tc.allow {
+			t.Errorf("%+v dispatch disagrees", tc)
+		}
+	}
+}
