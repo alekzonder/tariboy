@@ -301,7 +301,8 @@ func TestRetryVolumeCleanup(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses directory permissions")
 	}
-	_, s := serve(t, t.TempDir(), &registry{})
+	work := t.TempDir()
+	_, s := serve(t, work, &registry{})
 	ctx := t.Context()
 	v, err := s.Create(ctx, "x", "")
 	must(t, err)
@@ -309,14 +310,62 @@ func TestRetryVolumeCleanup(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "data"), []byte("delete"), 0600))
 	must(t, os.Chmod(dir, 0500))
 	_, err = s.Remove(ctx, "x", true)
-	must(t, os.Chmod(dir, 0700))
+	pending := filepath.Join(work, ".removing", "x", "shared")
+	must(t, os.Chmod(pending, 0700))
+	_, s = serve(t, work, &registry{})
+	if _, err := s.Create(ctx, "x", ""); err == nil {
+		t.Fatal("reused a pending volume")
+	}
 	var failure modkit.Error
 	if !errors.As(err, &failure) || failure.Code != "volume_cleanup_failed" || !strings.Contains(failure.Msg, "retry") {
 		t.Errorf("want retry guidance, got %v", err)
 	}
 	_, err = s.Remove(ctx, "x", true)
 	must(t, err)
-	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+	if _, err = os.Stat(pending); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
+}
+
+func TestRemovePublicationFailure(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, s := serve(t, dir, &registry{members: []p.Member{alice}})
+	ctx := t.Context()
+	v, err := s.Assign(ctx, "x", alice)
+	must(t, err)
+	file := filepath.Join(v.Groups[0].SharedDir, "data")
+	must(t, os.WriteFile(file, []byte("keep"), 0600))
+	metadata := filepath.Join(dir, "groups.json")
+	must(t, os.Rename(metadata, metadata+".saved"))
+	must(t, os.Mkdir(metadata, 0700))
+	if _, err = s.Remove(ctx, "x", true); err == nil {
+		t.Fatal("published despite blocked metadata")
+	}
+	must(t, os.Remove(metadata))
+	must(t, os.Rename(metadata+".saved", metadata))
+	v, err = s.Snapshot(ctx)
+	must(t, err)
+	if v.Groups[0].Members[0] != alice {
+		t.Fatal(v)
+	}
+	data, err := os.ReadFile(file)
+	must(t, err)
+	if string(data) != "keep" {
+		t.Fatal(string(data))
+	}
+}
+
+func TestInterruptedRemove(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, s := serve(t, dir, &registry{})
+	v, err := s.Create(t.Context(), "x", "")
+	must(t, err)
+	file := filepath.Join(v.Groups[0].SharedDir, "data")
+	must(t, os.WriteFile(file, []byte("keep"), 0600))
+	must(t, os.Rename(filepath.Join(dir, "volumes", "x"), filepath.Join(dir, ".removing", "x")))
+	serve(t, dir, &registry{})
+	_, err = os.Stat(file)
+	must(t, err)
 }

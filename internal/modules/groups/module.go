@@ -158,12 +158,24 @@ func (s *store) update(ctx context.Context, service string, request any) (*state
 		if s.current != old {
 			continue
 		}
+		if err := s.checkDirs(); err != nil {
+			return nil, err
+		}
+		if r, ok := request.(p.Remove); ok && r.Volumes {
+			retried, err := s.retryCleanup(r.Name)
+			if err != nil {
+				return nil, err
+			}
+			if retried {
+				request = p.Query{}
+			}
+		}
 		next := old.reconcile(live)
 		if err := next.apply(service, request, live); err != nil {
 			return nil, err
 		}
 		if maps.Equal(next.Leads, old.Leads) && maps.Equal(next.Members, old.Members) {
-			return old, s.checkDirs()
+			return old, nil
 		}
 		if err := s.commit(next, request); err != nil {
 			return nil, err
