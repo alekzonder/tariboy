@@ -146,8 +146,8 @@ has_line() {
   return 1
 }
 
-tt1() { TARIBOY_BASE_DIR="$BASE" TARIBOY_RUNTIME_DIR="$RUNTIME" "$BIN/tariboy-tasks" "$@"; }
-tt2() { TARIBOY_BASE_DIR="$BASE2" TARIBOY_RUNTIME_DIR="$RUNTIME2" "$BIN/tariboy-tasks" "$@"; }
+tt1() { t1 tasks "$@"; }
+tt2() { t2 tasks "$@"; }
 # field PATH reads a dotted path (list indexes allowed) from JSON on stdin.
 field() {
   python3 -I -c 'import json,sys

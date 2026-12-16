@@ -2,7 +2,7 @@
 # Isolated end-to-end proof of workflow scripts: a workflow image with checks,
 # watch scripts, and a queue secret drives a task through a pool status, a
 # customer status, and two script statuses on a real daemon. Operator calls go
-# through ttasks on the daemon's Unix socket and agent calls through each
+# through tariboy tasks on the daemon's Unix socket and agent calls through each
 # agent's identity-bound tools socket. The daemon owns its base and runtime
 # directories and has no HTTP listener: it never touches ~/.tariboy,
 # ~/.tariboyd, or 127.0.0.1:9990.
@@ -104,9 +104,8 @@ stop_daemon() {
 }
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
-# op runs ttasks in operator mode (the daemon customer); as_agent runs it as an agent.
-op() { env -u TARIBOY_TOOLS_SOCKET "$BIN/tariboy-tasks" "$@"; }
-as_agent() { local agent="$1"; shift; TARIBOY_TOOLS_SOCKET="$RUNTIME/$agent.sock" "$BIN/tariboy-tasks" "$@"; }
+op() { sa tasks "$@"; }
+as_agent() { local agent="$1"; shift; TARIBOY_TOOLS_SOCKET="$RUNTIME/$agent.sock" "$RUNTIME/agent-programs/$agent/ttasks" "$@"; }
 
 # capture CMD... runs a command that may fail and keeps OUT, ERR, and CODE.
 capture() {
