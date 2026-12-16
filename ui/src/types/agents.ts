@@ -16,7 +16,7 @@ export type {
 } from "@/lib/api-types.generated";
 
 // ---- Agent creation (create forms; POST /api/agents = agent.run) ----
-// The daemon keeps legacy scalar env/plugins forms for CLI and older callers,
+// The daemon keeps legacy scalar env/capabilities forms for CLI and older callers,
 // while the complete Desktop dialog uses structured values so commas, equals
 // signs, whitespace, and newlines round-trip without reparsing.
 export interface CreateAgentSpec {

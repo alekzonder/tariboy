@@ -23,7 +23,7 @@ function manifest(name: string) {
     digest: `sha256:${name}`,
     built_at: "2026-07-12T00:00:00Z",
     parents: [],
-    plugins: [],
+    capabilities: [],
     requires_secrets: [],
     harness: { type: "claude", interactive: false },
     env: {},

@@ -37,7 +37,6 @@ const LEGACY_SETTINGS: Record<string, string> = {
   "advanced/budgets": "usage",
   operations: "maintenance",
   "advanced/ops": "maintenance",
-  "advanced/plugins": "integrations",
 };
 
 /** The Settings page of a Settings tail, old or new: an old page opens the

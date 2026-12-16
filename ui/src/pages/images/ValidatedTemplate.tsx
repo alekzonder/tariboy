@@ -53,12 +53,12 @@ export function ValidatedTemplate({ validation }: { validation: ImageValidateRes
         <span className="font-mono">{validation.template?.sha256 ?? "legacy"}</span>
       </div>
       <div className="text-sm">
-        Plugins:{" "}
-        {(validation.plugins ?? []).length === 0
+        Capabilities:{" "}
+        {(validation.capabilities ?? []).length === 0
           ? "none"
-          : validation.plugins!.map((plugin) => (
-              <code key={plugin} className="ml-2">
-                {plugin}
+          : validation.capabilities!.map((capability) => (
+              <code key={capability} className="ml-2">
+                {capability}
               </code>
             ))}
       </div>

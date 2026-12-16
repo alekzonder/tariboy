@@ -11,7 +11,7 @@ export type * from "./mail";
 export type * from "./metrics";
 export type * from "./onboarding";
 export type * from "./operations";
-export type * from "./plugins";
+export type * from "./modules";
 export type * from "./scripts";
 export type * from "./stores";
 export type * from "./tasks";

@@ -10,11 +10,11 @@ export interface ManifestInputs {
   expectedManifestKey: string;
   targetIsCurrent: boolean;
   targetIsUsable: boolean;
-  draftPlugins: string[];
+  draftCapabilities: string[];
 }
 
 /** What the loaded manifest offers the form, once it matches the selected image. */
-function manifestDefaults(current: ImageManifest | null, draftPlugins: string[]) {
+function manifestDefaults(current: ImageManifest | null, draftCapabilities: string[]) {
   const schemaV1 = current?.schema_version === 1;
   const schemaV2 = current?.schema_version === 2;
   const harness = schemaV1 ? current.harness : undefined;
@@ -24,9 +24,9 @@ function manifestDefaults(current: ImageManifest | null, draftPlugins: string[])
     defaultHarness: harness?.type ?? "",
     defaultModel: harness?.model ?? "",
     defaultEffort: harness?.effort ?? "",
-    displayedPlugins: schemaV2
-      ? (current.plugins?.map((plugin) => plugin.name) ?? [])
-      : draftPlugins,
+    displayedCapabilities: schemaV2
+      ? (current.capabilities?.map((capability) => capability.name) ?? [])
+      : draftCapabilities,
   };
 }
 
@@ -49,7 +49,7 @@ export function manifestState(inputs: ManifestInputs) {
     loadingManifest,
     // The selected image's ROLE.md; a bare image runs no role.
     role: manifestIsCurrent && !manifest.bare ? roleText(manifest) : null,
-    ...manifestDefaults(manifestIsCurrent ? manifest : null, inputs.draftPlugins),
+    ...manifestDefaults(manifestIsCurrent ? manifest : null, inputs.draftCapabilities),
   };
 }
 

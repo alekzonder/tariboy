@@ -39,7 +39,7 @@ export const manifest = (overrides: Partial<ImageManifest> = {}): ImageManifest 
   tag: "v1",
   built_at: "2026-07-29T00:00:00Z",
   parents: null,
-  plugins: null,
+  capabilities: null,
   requires_secrets: null,
   harness: {
     type: "codex",
@@ -75,7 +75,7 @@ export const cloneSource: AgentView = {
   ai_stall_timeout_s: 420,
   user_prompt: "standing prompt",
   env: { CSV: "a,b", EQ: "a=b", LINES: "one\ntwo" },
-  plugins: ["context", "custom"],
+  capabilities: ["context", "custom"],
   messages_batch: 8,
   messages_max_queue: 900,
   mail_instant_senders: null,

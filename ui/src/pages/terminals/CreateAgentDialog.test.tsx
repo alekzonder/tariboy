@@ -265,7 +265,7 @@ it("retains clone drafts while target host and image readiness change", async ()
   expect(screen.getByLabelText("model")).toHaveValue("clone-model");
 });
 
-it("keeps schema-v1 plugins editable and makes schema-v2 plugins image-owned", async () => {
+it("keeps schema-v1 capabilities editable and makes schema-v2 capabilities image-owned", async () => {
   listImages.mockResolvedValue({
     images: [
       imageSummary({ name: "worker", tag: "v1", bare: false }),
@@ -278,7 +278,7 @@ it("keeps schema-v1 plugins editable and makes schema-v2 plugins image-owned", a
       ? manifest({
           schema_version: 2,
           tag: "v2",
-          plugins: [{ name: "image-plugin" }],
+          capabilities: [{ name: "image-capability" }],
         })
       : manifest(),
   );
@@ -287,18 +287,18 @@ it("keeps schema-v1 plugins editable and makes schema-v2 plugins image-owned", a
     cloneSource: { hostId: "d1", agentName: "source", hostLabel: "prod" },
   });
 
-  const pluginInput = await screen.findByRole("textbox", {
-    name: "plugin name",
+  const capabilityInput = await screen.findByRole("textbox", {
+    name: "capability name",
   });
-  fireEvent.change(pluginInput, { target: { value: "draft-plugin" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add plugin" }));
-  expect(screen.getByText("draft-plugin")).toBeInTheDocument();
+  fireEvent.change(capabilityInput, { target: { value: "draft-capability" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add capability" }));
+  expect(screen.getByText("draft-capability")).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("version"), { target: { value: "v2" } });
-  expect(await screen.findByText("image-plugin")).toBeInTheDocument();
-  expect(screen.getByText(/plugins are owned by this schema-v2 image/i)).toBeInTheDocument();
-  expect(screen.queryByRole("textbox", { name: "plugin name" })).not.toBeInTheDocument();
-  expect(screen.queryByText("draft-plugin")).not.toBeInTheDocument();
+  expect(await screen.findByText("image-capability")).toBeInTheDocument();
+  expect(screen.getByText(/capabilities are owned by this schema-v2 image/i)).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "capability name" })).not.toBeInTheDocument();
+  expect(screen.queryByText("draft-capability")).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("name"), {
     target: { value: "copy" },

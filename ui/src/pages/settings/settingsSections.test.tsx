@@ -21,19 +21,19 @@ import { apiWrapper, fakeApi } from "@/test/api";
 
 vi.mock("@/pages/UsagePage", () => ({ default: () => <h2>Usage</h2> }));
 vi.mock("@/pages/BudgetsPage", () => ({ default: () => <h2>Budgets</h2> }));
-vi.mock("@/pages/PluginsPage", () => ({ default: () => <p>installed plugins list</p> }));
+vi.mock("@/pages/InstalledModulesPage", () => ({ default: () => <p>installed modules list</p> }));
 vi.mock("@/pages/OpsPage", () => ({ default: () => <h2>Backup and restore</h2> }));
 vi.mock("@/pages/settings/operations/OperationsPage", () => ({
   default: () => <h2>Operations log</h2>,
 }));
-vi.mock("@/pages/settings/PluginSettings", () => ({
+vi.mock("@/pages/settings/ModuleSettings", () => ({
   default: ({ name }: { name: string }) => <p>settings of {name}</p>,
 }));
 vi.mock("@/components/SupportBundle", () => ({ SupportBundle: () => <h2>Support bundle</h2> }));
 
 const getGlobalAgentShellScript = vi.fn();
 const setGlobalAgentShellScript = vi.fn();
-const getPluginContributions = vi.fn();
+const getModuleContributions = vi.fn();
 
 function client(target: Daemon | null = null): ApiClient {
   return fakeApi(
@@ -58,7 +58,7 @@ function client(target: Daemon | null = null): ApiClient {
           last_run: null,
         }),
       },
-      plugins: { getPluginContributions },
+      modules: { getModuleContributions },
     },
     target,
   );
@@ -85,7 +85,7 @@ const remote = { id: "remote-1", label: "Remote", baseURL: "https://remote.test"
 beforeEach(() => {
   vi.clearAllMocks();
   getGlobalAgentShellScript.mockResolvedValue({ script: "export OK=1" });
-  getPluginContributions.mockResolvedValue({ plugins: [], count: 0 });
+  getModuleContributions.mockResolvedValue({ modules: [], count: 0 });
   setGlobalAgentShellScript.mockResolvedValue({ saved: true });
 });
 
@@ -123,13 +123,13 @@ describe("Maintenance", () => {
 });
 
 describe("Integrations", () => {
-  const telegram = { plugins: [{ name: "telegram", settings: { title: "Telegram" } }], count: 1 };
+  const telegram = { modules: [{ name: "telegram", settings: { title: "Telegram" } }], count: 1 };
 
-  it("opens on the installed plugins with a tab per plugin that has settings", async () => {
-    getPluginContributions.mockResolvedValue(telegram);
+  it("opens on the installed modules with a tab per module that has settings", async () => {
+    getModuleContributions.mockResolvedValue(telegram);
     renderPage(
       "/settings/integrations",
-      "/settings/integrations/:plugin?",
+      "/settings/integrations/:module?",
       <IntegrationsSettings />,
     );
 
@@ -138,23 +138,23 @@ describe("Integrations", () => {
       "href",
       "/settings/integrations/telegram",
     );
-    expect(within(tabs).getByRole("link", { name: "Installed plugins" })).toHaveAttribute(
+    expect(within(tabs).getByRole("link", { name: "Installed modules" })).toHaveAttribute(
       "href",
       "/settings/integrations",
     );
-    expect(screen.getByText("installed plugins list")).toBeInTheDocument();
+    expect(screen.getByText("installed modules list")).toBeInTheDocument();
   });
 
-  it("shows a plugin's settings under its tab", async () => {
-    getPluginContributions.mockResolvedValue(telegram);
+  it("shows a module's settings under its tab", async () => {
+    getModuleContributions.mockResolvedValue(telegram);
     renderPage(
       "/settings/integrations/telegram",
-      "/settings/integrations/:plugin?",
+      "/settings/integrations/:module?",
       <IntegrationsSettings />,
     );
 
     expect(screen.getByText("settings of telegram")).toBeInTheDocument();
-    expect(screen.queryByText("installed plugins list")).not.toBeInTheDocument();
+    expect(screen.queryByText("installed modules list")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Telegram" })).toHaveAttribute(
       "aria-current",
       "page",

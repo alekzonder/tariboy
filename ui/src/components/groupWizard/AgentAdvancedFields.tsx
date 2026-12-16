@@ -67,25 +67,25 @@ function AgentEnvRows({ agent: a, index: i, onPatch: patch }: RowProps) {
   );
 }
 
-function AgentPluginsField({ agent: a, onPatch: patch }: Omit<RowProps, "index">) {
+function AgentCapabilitiesField({ agent: a, onPatch: patch }: Omit<RowProps, "index">) {
   const addDraft = () => {
-    const p = a.pluginDraft.trim();
+    const p = a.capabilityDraft.trim();
     patch({
-      plugins: p && !a.plugins.includes(p) ? [...a.plugins, p] : a.plugins,
-      pluginDraft: "",
+      capabilities: p && !a.capabilities.includes(p) ? [...a.capabilities, p] : a.capabilities,
+      capabilityDraft: "",
     });
   };
   return (
     <div className="space-y-2">
-      <Label htmlFor={`plugin-${a.id}`}>plugins</Label>
+      <Label htmlFor={`capability-${a.id}`}>capabilities</Label>
       <div className="flex flex-wrap items-center gap-1">
-        {a.plugins.map((p) => (
+        {a.capabilities.map((p) => (
           <Badge key={p} variant="secondary" className="gap-1">
             {p}
             <button
               type="button"
               aria-label={`remove ${p}`}
-              onClick={() => patch({ plugins: a.plugins.filter((x) => x !== p) })}
+              onClick={() => patch({ capabilities: a.capabilities.filter((x) => x !== p) })}
             >
               ×
             </button>
@@ -94,20 +94,20 @@ function AgentPluginsField({ agent: a, onPatch: patch }: Omit<RowProps, "index">
       </div>
       <div className="flex items-center gap-2">
         <Input
-          id={`plugin-${a.id}`}
-          value={a.pluginDraft}
-          onChange={(e) => patch({ pluginDraft: e.target.value })}
+          id={`capability-${a.id}`}
+          value={a.capabilityDraft}
+          onChange={(e) => patch({ capabilityDraft: e.target.value })}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               addDraft();
             }
           }}
-          placeholder="plugin name"
+          placeholder="capability name"
           className="h-8 w-48"
         />
         <Button variant="outline" size="sm" type="button" onClick={addDraft}>
-          Add plugin
+          Add capability
         </Button>
       </div>
     </div>
@@ -147,9 +147,9 @@ function TextField({
 export function AgentAdvancedFields({
   agent: a,
   index: i,
-  allowsPlugins,
+  allowsCapabilities,
   onPatch: patch,
-}: RowProps & { allowsPlugins: boolean }) {
+}: RowProps & { allowsCapabilities: boolean }) {
   return (
     <Collapsible>
       <CollapsibleTrigger asChild>
@@ -209,7 +209,7 @@ export function AgentAdvancedFields({
 
         <AgentEnvRows agent={a} index={i} onPatch={patch} />
 
-        {allowsPlugins && <AgentPluginsField agent={a} onPatch={patch} />}
+        {allowsCapabilities && <AgentCapabilitiesField agent={a} onPatch={patch} />}
       </CollapsibleContent>
     </Collapsible>
   );

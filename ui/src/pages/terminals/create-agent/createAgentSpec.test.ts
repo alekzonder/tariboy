@@ -10,7 +10,7 @@ describe("buildCreateAgentSpec", () => {
       cwd: " /work ",
       createCwd: true,
       interactive: false,
-      plugins: ["git"],
+      capabilities: ["git"],
       envText: '{"KEY":"value"}',
     };
     expect(specModule.buildCreateAgentSpec(draft, true, true)).toMatchObject({

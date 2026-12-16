@@ -221,5 +221,5 @@ test("clones complete agent configuration through the production Desktop", async
       .then((response) => response.json())
       .then((envelope) => envelope.result);
   `);
-  expect(result.plugins).toEqual(source.plugins);
+  expect(result.capabilities).toEqual(source.capabilities);
 });

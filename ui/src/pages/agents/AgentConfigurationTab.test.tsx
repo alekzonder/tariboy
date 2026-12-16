@@ -51,7 +51,7 @@ const stopped: AgentView = {
   mail_instant_senders: null,
   user_prompt: "",
   env: {},
-  plugins: [],
+  capabilities: [],
   goal_enabled: true,
   goal_wait_customer_timeout_s: 300,
   goal_delivery_cooldown_s: 60,

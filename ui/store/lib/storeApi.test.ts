@@ -145,7 +145,7 @@ describe("storeApi envelope + bearer", () => {
           tag: "latest",
           built_at: "t",
           parents: [],
-          plugins: [],
+          capabilities: [],
           requires_secrets: [],
           harness: { type: "cli", interactive: false },
           env: {},

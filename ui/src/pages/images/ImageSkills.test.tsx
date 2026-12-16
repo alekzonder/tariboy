@@ -25,8 +25,8 @@ describe("ImageSkills", () => {
           {
             name: "release",
             description: "Prepare releases.",
-            source: "$PLUGINS/release",
-            category: "plugin",
+            source: "$MODULES/release",
+            category: "module",
             archive_root: "skills/release",
             file_count: 2,
             size: 1024,

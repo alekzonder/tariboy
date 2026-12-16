@@ -4,44 +4,44 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CreateAgentForm } from "./useCreateAgentForm";
 
-export function PluginsFields({
+export function CapabilityFields({
   draft,
   updateDraft,
   formDisabled,
-  displayedPlugins,
+  displayedCapabilities,
   schemaV2,
-  pluginDraft,
-  setPluginDraft,
-  addPlugin,
+  capabilityDraft,
+  setCapabilityDraft,
+  addCapability,
 }: Pick<
   CreateAgentForm,
   | "draft"
   | "updateDraft"
   | "formDisabled"
-  | "displayedPlugins"
+  | "displayedCapabilities"
   | "schemaV2"
-  | "pluginDraft"
-  | "setPluginDraft"
-  | "addPlugin"
+  | "capabilityDraft"
+  | "setCapabilityDraft"
+  | "addCapability"
 >) {
   return (
     <div className="space-y-2">
-      <Label>plugins</Label>
+      <Label>capabilities</Label>
       <div className="flex flex-wrap gap-1">
-        {displayedPlugins.length === 0 && (
+        {displayedCapabilities.length === 0 && (
           <span className="text-xs text-muted-foreground">none</span>
         )}
-        {displayedPlugins.map((plugin) => (
-          <Badge key={plugin} variant="secondary" className="gap-1">
-            {plugin}
+        {displayedCapabilities.map((capability) => (
+          <Badge key={capability} variant="secondary" className="gap-1">
+            {capability}
             {!schemaV2 && (
               <button
                 type="button"
-                aria-label={`remove ${plugin}`}
+                aria-label={`remove ${capability}`}
                 onClick={() =>
                   updateDraft(
-                    "plugins",
-                    draft.plugins.filter((value) => value !== plugin),
+                    "capabilities",
+                    draft.capabilities.filter((value) => value !== capability),
                   )
                 }
               >
@@ -52,17 +52,19 @@ export function PluginsFields({
         ))}
       </div>
       {schemaV2 ? (
-        <p className="text-xs text-muted-foreground">Plugins are owned by this schema-v2 image.</p>
+        <p className="text-xs text-muted-foreground">
+          Capabilities are owned by this schema-v2 image.
+        </p>
       ) : (
         <div className="flex gap-2">
           <Input
-            aria-label="plugin name"
-            value={pluginDraft}
-            onChange={(event) => setPluginDraft(event.target.value)}
+            aria-label="capability name"
+            value={capabilityDraft}
+            onChange={(event) => setCapabilityDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                addPlugin();
+                addCapability();
               }
             }}
             disabled={formDisabled}
@@ -72,10 +74,10 @@ export function PluginsFields({
             type="button"
             size="sm"
             variant="outline"
-            onClick={addPlugin}
+            onClick={addCapability}
             disabled={formDisabled}
           >
-            Add plugin
+            Add capability
           </Button>
         </div>
       )}

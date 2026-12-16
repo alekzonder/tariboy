@@ -38,7 +38,7 @@ const MESSAGES = [
   ["reviewer", "Approved. Closing TB-142."],
 ];
 
-export const PluginLogs: Story = {
+export const ModuleLogs: Story = {
   render: () => (
     <ScrollArea className="h-[180px] w-[440px] rounded border bg-muted/30 p-2">
       <pre className="m-0 font-mono text-xs/[18px] whitespace-pre-wrap">{LOG_LINES.join("\n")}</pre>

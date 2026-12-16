@@ -86,7 +86,7 @@ export function AppRoutes() {
         <Route path="teams" element={<GroupsPage />} />
         <Route path="usage" element={<UsageSettings />} />
         <Route path="agent-defaults" element={<AgentDefaultsSettings />} />
-        <Route path="integrations/:plugin?" element={<IntegrationsSettings />} />
+        <Route path="integrations/:module?" element={<IntegrationsSettings />} />
         <Route path="modules" element={<ModulePage slot="settings" />} />
         <Route path="modules/:owner/:screen" element={<ModulePage slot="settings" />} />
         <Route path="maintenance" element={<MaintenanceSettings />} />
@@ -105,7 +105,6 @@ export function AppRoutes() {
       <Route path="/hosts" element={<Navigate to="/settings/hosts" replace />} />
       <Route path="/usage" element={<Navigate to="/settings/usage" replace />} />
       <Route path="/budgets" element={<Navigate to="/settings/usage" replace />} />
-      <Route path="/plugins" element={<Navigate to="/settings/integrations" replace />} />
       <Route path="/ops" element={<Navigate to="/settings/maintenance" replace />} />
       <Route path="/daemons" element={<Navigate to="/settings/hosts" replace />} />
       <Route path="/groups" element={<Navigate to="/settings/teams" replace />} />

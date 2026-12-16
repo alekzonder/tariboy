@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApi } from "@/components/apiContext";
 import { guard } from "@/lib/toast-guard";
-import type { PluginList, PluginLogs, PluginSummary } from "@/types";
+import type { ModuleList, ModuleLogs, ModuleSummary } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,26 +19,28 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-function PluginRow({
-  plugin: pl,
+function ModuleRow({
+  module,
   onLogs,
   onChanged,
 }: {
-  plugin: PluginSummary;
+  module: ModuleSummary;
   onLogs: () => void;
   onChanged: () => void;
 }) {
   const api = useApi();
   return (
     <tr className="border-t">
-      <td className="px-3 py-1.5 font-mono">{pl.name}</td>
-      <td className="px-3 py-1.5">{pl.version}</td>
-      <td className="px-3 py-1.5 text-xs text-muted-foreground">{(pl.types || []).join(", ")}</td>
+      <td className="px-3 py-1.5 font-mono">{module.name}</td>
+      <td className="px-3 py-1.5">{module.version}</td>
+      <td className="px-3 py-1.5 text-xs text-muted-foreground">
+        {(module.types || []).join(", ")}
+      </td>
       <td className="px-3 py-1.5">
-        {pl.state === "running" ? (
+        {module.state === "running" ? (
           <Badge>running</Badge>
         ) : (
-          <Badge variant="secondary">{pl.state}</Badge>
+          <Badge variant="secondary">{module.state}</Badge>
         )}
       </td>
       <td className="px-3 py-1.5 text-right">
@@ -51,7 +53,7 @@ function PluginRow({
           onClick={() =>
             guard(
               "restart",
-              () => api.post(`/api/modules/${encodeURIComponent(pl.name)}/restart`),
+              () => api.post(`/api/modules/${encodeURIComponent(module.name)}/restart`),
               { verb: "ok", after: onChanged },
             )
           }
@@ -66,8 +68,8 @@ function PluginRow({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove plugin {pl.name}?</AlertDialogTitle>
-              <AlertDialogDescription>Stops and removes the plugin (force).</AlertDialogDescription>
+              <AlertDialogTitle>Remove module {module.name}?</AlertDialogTitle>
+              <AlertDialogDescription>Stops and removes the module (force).</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -75,7 +77,7 @@ function PluginRow({
                 onClick={() =>
                   guard(
                     "remove",
-                    () => api.delete(`/api/modules/${encodeURIComponent(pl.name)}?force=true`),
+                    () => api.delete(`/api/modules/${encodeURIComponent(module.name)}?force=true`),
                     { verb: "ok", after: onChanged },
                   )
                 }
@@ -90,23 +92,23 @@ function PluginRow({
   );
 }
 
-export default function PluginsPage() {
+export default function InstalledModulesPage() {
   const api = useApi();
-  const [plugins, setPlugins] = useState<PluginSummary[]>([]);
+  const [modules, setModules] = useState<ModuleSummary[]>([]);
   const [logs, setLogs] = useState<{ name: string; lines: string[] } | null>(null);
   const [path, setPath] = useState("");
 
   const load = useCallback(
     () =>
       api
-        .get<PluginList>("/api/modules")
-        .then((r) => setPlugins(r.plugins))
-        .catch(() => setPlugins([])),
+        .get<ModuleList>("/api/modules")
+        .then((r) => setModules(r.modules))
+        .catch(() => setModules([])),
     [api],
   );
   const showLogs = (name: string) =>
     api
-      .get<PluginLogs>(`/api/modules/${encodeURIComponent(name)}/logs`)
+      .get<ModuleLogs>(`/api/modules/${encodeURIComponent(name)}/logs`)
       .then((r) => setLogs({ name, lines: r.lines ?? [] }))
       .catch(() => setLogs({ name, lines: [] }));
   useEffect(() => {
@@ -115,16 +117,16 @@ export default function PluginsPage() {
 
   return (
     <div className="space-y-4 p-6">
-      <h2 className="text-lg font-semibold">Installed plugins</h2>
+      <h2 className="text-lg font-semibold">Installed modules</h2>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Install plugin</CardTitle>
+          <CardTitle className="text-base">Install module</CardTitle>
         </CardHeader>
         <CardContent className="flex items-end gap-2">
           <Input
             value={path}
             onChange={(e) => setPath(e.target.value)}
-            placeholder="plugin directory on the host"
+            placeholder="module directory on the host"
             className="h-8 w-96 min-w-0"
           />
           <Button
@@ -155,18 +157,18 @@ export default function PluginsPage() {
             </tr>
           </thead>
           <tbody>
-            {plugins.map((pl) => (
-              <PluginRow
-                key={pl.name}
-                plugin={pl}
-                onLogs={() => void showLogs(pl.name)}
+            {modules.map((module) => (
+              <ModuleRow
+                key={module.name}
+                module={module}
+                onLogs={() => void showLogs(module.name)}
                 onChanged={() => void load()}
               />
             ))}
-            {plugins.length === 0 && (
+            {modules.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
-                  No plugins.
+                  No modules.
                 </td>
               </tr>
             )}

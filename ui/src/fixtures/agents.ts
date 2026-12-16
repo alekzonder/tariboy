@@ -52,7 +52,7 @@ export const agentView = (over: Partial<AgentView> = {}): AgentView => ({
   hard_timeout_s: 0,
   user_prompt: "",
   env: {},
-  plugins: [],
+  capabilities: [],
   messages_batch: 0,
   messages_max_queue: 0,
   mail_instant_senders: null,

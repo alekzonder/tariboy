@@ -15,7 +15,7 @@ interface Props {
   isLeader: boolean;
   status: RowStatus | undefined;
   images: ImageSummary[];
-  allowsPlugins: boolean;
+  allowsCapabilities: boolean;
   canRemove: boolean;
   onSetLeader: () => void;
   onRemove: () => void;
@@ -102,7 +102,7 @@ export function GroupWizardAgentRow(props: Props) {
       <AgentAdvancedFields
         agent={a}
         index={i}
-        allowsPlugins={props.allowsPlugins}
+        allowsCapabilities={props.allowsCapabilities}
         onPatch={patch}
       />
     </div>

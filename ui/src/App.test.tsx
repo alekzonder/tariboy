@@ -216,7 +216,6 @@ describe("product routing", () => {
     ["/servers/local/settings/advanced/groups?team=t", "/settings/teams?host=local&team=t"],
     ["/servers/local/settings/advanced/usage", "/settings/usage?host=local"],
     ["/servers/local/settings/advanced/budgets", "/settings/usage?host=local"],
-    ["/servers/local/settings/advanced/plugins", "/settings/integrations?host=local"],
     ["/servers/local/settings/advanced/ops", "/settings/maintenance?host=local"],
     ["/servers/local/settings/operations", "/settings/maintenance?host=local"],
     ["/servers/local/settings/operations/5", "/settings/maintenance/operations/5?host=local"],
@@ -336,7 +335,6 @@ describe("product routing", () => {
     ["/usage", "/settings/usage"],
     ["/budgets", "/settings/usage"],
     ["/groups", "/settings/teams"],
-    ["/plugins", "/settings/integrations"],
     ["/ops", "/settings/maintenance"],
   ])("redirects operator route %s under Settings", async (from, to) => {
     renderAt(from);
