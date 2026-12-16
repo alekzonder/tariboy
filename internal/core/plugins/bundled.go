@@ -25,7 +25,9 @@ func providerManifest(provider bundled.Provider, version string) (Manifest, erro
 	if provider.RequireCurrentCore {
 		m.Requires.Core = ">=" + version
 	}
-	m.pinnedAssessments = err == nil && provider.Name == "assessments"
+	if err == nil {
+		m.pinnedProvider = provider.Name
+	}
 	return m, err
 }
 

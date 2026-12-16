@@ -1,6 +1,28 @@
 package bundled
 
-import modproto "github.com/alekzonder/tariboy/sdk/protocol"
+import (
+	"net/http"
+	"strings"
+
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
+)
+
+// AgentRead identifies the exact owner and declaration for a read open to
+// every agent. ServeMux also matches HEAD to GET, so check the request first.
+func AgentRead(method, path string) (string, modproto.AgentRoute) {
+	if method != http.MethodGet {
+		return "", modproto.AgentRoute{}
+	}
+	if path != "/tools/assessment/ls" {
+		const show = "/tools/assessment/show/"
+		id, ok := strings.CutPrefix(path, show)
+		if !ok || id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
+			return "", modproto.AgentRoute{}
+		}
+		path = show + "{id}"
+	}
+	return "assessments", modproto.AgentRoute{Method: method, Path: path, Capability: "assessments"}
+}
 
 // PrivateOwner restricts a permission to a verified provider. The provider
 // must also declare the permission in its pinned manifest.

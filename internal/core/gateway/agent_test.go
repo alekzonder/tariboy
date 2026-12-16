@@ -236,6 +236,9 @@ func TestAssessmentAbsent(t *testing.T) {
 		{"GET", "/tools/assessment/ls", false, 503},
 		{"GET", "/tools/assessment/show/as-1", false, 503},
 		{"GET", "/tools/assessment/show/", false, 404},
+		{"GET", "/tools/assessment/show/%2e%2e", false, 404},
+		{"GET", "/tools/assessment/show/a%2Fb", false, 404},
+		{"HEAD", "/tools/assessment/show/as-1", false, 404},
 		{"GET", "/tools/assessment/show/as-1/extra", false, 404},
 		{"GET", "/tools/assessment/ls/extra", false, 404},
 		{"HEAD", "/tools/assessment/ls", false, 404},
@@ -273,15 +276,23 @@ func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
 			t.Errorf("%s %s: served=%v %d %s, want %d %s", method, path, ok, rr.Code, rr.Body, status, code)
 		}
 	}
-	for _, name := range []string{"other", "assessments"} {
-		copied.Name = name
-		mod := hs.activate(t, copied)
+	for _, variant := range []string{"renamed", "copied", "broader"} {
+		candidate := copied
+		switch variant {
+		case "renamed":
+			candidate = m
+			candidate.Name = "other"
+		case "broader":
+			candidate = m
+			candidate.API.AgentRoutes = []modproto.AgentRoute{{Method: "GET", Path: "/tools/assessment/{rest...}", Capability: "assessments"}}
+		}
+		mod := hs.activate(t, candidate)
 		check("GET", "ls", "plugin_disabled", 404)
 		check("GET", "show/as-1", "plugin_disabled", 404)
 		if len(mod.Calls()) != 0 {
-			t.Fatal("copied declaration granted access")
+			t.Fatalf("%s declaration granted access", variant)
 		}
-		hs.gw.Deactivate(name)
+		hs.gw.Deactivate(candidate.Name)
 	}
 	mod := hs.activate(t, m)
 	check("GET", "ls?history=1", "", 200)

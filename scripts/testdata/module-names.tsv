@@ -1412,8 +1412,6 @@ internal/core/plugins/api_test.go	text	TestRemovedPluginRoutesAnswerNotFound	1	h
 internal/core/plugins/api_test.go	text	plugin	8	host	4	30506d85d5dd0d1f,6065049acfec765d,6065049acfec765d,6065049acfec765d,7b3ac4a2c594e1ca,910613a4c98a9bdc,9162f20309873ad7,e1e71514f4da7213
 internal/core/plugins/api_test.go	text	plugin-local	1	host	4	aabe2b444f184b3d
 internal/core/plugins/api_test.go	text	plugins	2	host	4	05f3fa32af606dfb,6d5728a45902a690
-internal/core/plugins/assessments.go	path	plugins	1	host	4	-
-internal/core/plugins/assessments.go	text	plugins	1	host	4	6d5728a45902a690
 internal/core/plugins/bundled.go	path	plugins	1	host	4	-
 internal/core/plugins/bundled.go	text	PluginsDir	2	host	4	7f0184ae150552df,c5fe66da1de84227
 internal/core/plugins/bundled.go	text	plugin	8	host	4	1c0428cc9b5057f1,2bcdca34012945b5,34232b6a26231d17,36c917929e5cc6c6,6b036e543cfb6bbe,6f6e0c029158320b,df785f6adca1b4dc,f4501ccf1e284ed0
