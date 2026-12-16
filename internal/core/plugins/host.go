@@ -144,7 +144,7 @@ type HostConfig struct {
 // before the daemon closes the store.
 type Host struct {
 	graphMu    sync.Mutex
-	changes    map[string][]string
+	changes    map[string]moduleChange
 	cfg        HostConfig
 	supervised map[string]*supervisedModule // fixed before agent or plugin startup
 	mu         sync.Mutex
@@ -262,7 +262,7 @@ func NewHost(cfg HostConfig) *Host {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	h := &Host{
 		cfg:        cfg,
-		changes:    map[string][]string{},
+		changes:    map[string]moduleChange{},
 		supervised: map[string]*supervisedModule{},
 		rootCtx:    rootCtx,
 		rootCancel: rootCancel,
@@ -1273,8 +1273,6 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	released := make(chan struct{})
-	defer close(released)
 	defer release()
 	if err := h.checkInstall(m, opts); err != nil {
 		return nil, err
@@ -1286,7 +1284,6 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	prior.released = released
 	rec := Record{
 		Name: m.Name, Version: m.Version, Types: m.Types, ProtocolVersion: m.ProtocolVersion,
 		Exec: m.Exec, SourcePath: sourcePath, Mail: m.Mail, Enabled: true, State: "installed",
@@ -1456,7 +1453,6 @@ func (h *Host) activate(rec Record) error {
 // priorInstall is what an Install replaces: the stored record and active
 // version of the plugin before Install changed them, kept for undoing it.
 type priorInstall struct {
-	released  <-chan struct{}
 	h         *Host
 	name      string
 	record    Record
@@ -1522,15 +1518,21 @@ func (p *priorInstall) restart(after *runningPlugin) {
 		restart()
 		return
 	}
-	h.afterDrain(after, func() {
-		// A fast drain can finish before Install releases the name.
-		<-p.released
-		release, err := h.reserveLifecycle(p.name)
-		if err != nil {
-			return
+	h.afterDrain(after.done, func(ctx context.Context) {
+		// The install itself or another change can still pin the provider.
+		for ctx.Err() == nil {
+			release, blocked, err := h.tryReserveChange(Manifest{Name: p.name})
+			if err == nil {
+				defer release()
+				restart()
+				return
+			}
+			select {
+			case <-blocked:
+			case <-ctx.Done():
+				return
+			}
 		}
-		defer release()
-		restart()
 	})
 }
 
@@ -1546,10 +1548,10 @@ func (p *priorInstall) abort(started *runningPlugin, cause error) error {
 	return cause
 }
 
-// afterDrain runs restart once the previous instance after has fully exited.
+// afterDrain runs restart once the previous instance has fully exited.
 // The wait is tracked on h.wg and gives up when StopAll cancels the root, so a
 // rollback never starts a plugin during shutdown.
-func (h *Host) afterDrain(after *runningPlugin, restart func()) {
+func (h *Host) afterDrain(done <-chan struct{}, restart func(context.Context)) {
 	ctx, ok := h.track()
 	if !ok {
 		return
@@ -1557,12 +1559,12 @@ func (h *Host) afterDrain(after *runningPlugin, restart func()) {
 	go func() {
 		defer h.wg.Done()
 		select {
-		case <-after.done:
+		case <-done:
 		case <-ctx.Done():
 			return
 		}
 		if ctx.Err() == nil {
-			restart()
+			restart(ctx)
 		}
 	}()
 }
