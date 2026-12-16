@@ -69,3 +69,13 @@ func Memberships(s groupproto.Snapshot) map[groupproto.Member]string {
 	}
 	return index
 }
+
+// OptionalSnapshot drops all memberships on failure, including partial replies.
+// Only for independent operations that continue without group privileges.
+func OptionalSnapshot(ctx context.Context, services groupproto.Services) groupproto.Snapshot {
+	s, err := services.Snapshot(ctx)
+	if err != nil {
+		return groupproto.Snapshot{}
+	}
+	return s
+}

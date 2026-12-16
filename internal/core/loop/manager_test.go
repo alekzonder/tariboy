@@ -32,7 +32,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
-	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
@@ -40,9 +39,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -2109,14 +2110,10 @@ func TestManagerRetriesPendingAfterInteractiveOwnerCloses(t *testing.T) {
 func TestManagerWiresGroupTools(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
-	m, as, agentsDir, st := newManager(t, r)
-	prov := groups.NewProvisioner(groups.ProvisionerConfig{
-		Groups: groups.NewStore(st, time.Now), Agents: as,
-		GroupsDir: filepath.Join(filepath.Dir(agentsDir), "groups"), Clock: time.Now,
-	})
-	m.cfg.Groups = prov
+	m, as, agentsDir, _ := newManager(t, r)
+	m.cfg.GroupServices = groupstest.Start(t, as, t.TempDir())
 	m.cfg.AuditFor = func(a string) Recorder { return audit.Open(agentdir.New(agentsDir, a).AuditLog(), time.Now) }
-	if err := prov.EnsureGroup("dev-team", "manager"); err != nil {
+	if _, err := m.cfg.GroupServices.Create(t.Context(), "dev-team", "manager"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3179,6 +3176,7 @@ func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, st := newManager(t, &fakeRunner{})
+	m.cfg.GroupServices = testutil.GroupSnapshot()
 	m.cfg.Deadlines = schedule.NewStore(st, time.Now)
 	m.cfg.Schedules.Call = func(_ context.Context, _, service string, in, out any) error {
 		if service == schedulerproto.ListService {
@@ -3424,6 +3422,100 @@ func TestRecordAdoptedStoresKillAfterDoneAsExitZero(t *testing.T) {
 		}
 		if it.ExitCode == nil || *it.ExitCode != tc.want {
 			t.Fatalf("%s: status %q exit code %v, want %d", tc.id, it.Status, it.ExitCode, tc.want)
+		}
+	}
+}
+
+func TestRunGroupRequired(t *testing.T) {
+	t.Parallel()
+	m, as, _, _ := newManager(t, &fakeRunner{})
+	defer m.Shutdown()
+	spec := dispatch.RunSpec{Name: "worker", ImageRef: "basic:latest", Harness: "stub", Group: "crew"}
+	if _, err := m.Run(spec); !modproto.IsModuleUnavailable(err) {
+		t.Fatalf("unavailable Groups: %v", err)
+	}
+	if ok, err := as.Exists(spec.Name); err != nil || ok {
+		t.Fatalf("created before availability check: %v %v", ok, err)
+	}
+	spec.Group = ""
+	if _, err := m.Run(spec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunGroupAssignmentFailsAfterCreate(t *testing.T) {
+	t.Parallel()
+	m, as, _, _ := newManager(t, &fakeRunner{})
+	defer m.Shutdown()
+	m.cfg.GroupServices.Call = func(_ context.Context, _, service string, in, out any) error {
+		// Both calls must allow re-entry into the image store and database.
+		return image.WithStoreLock(func() error {
+			if _, err := as.List(); err != nil {
+				return err
+			}
+			if service == groupproto.SnapshotService {
+				return nil
+			}
+			member := in.(groupproto.Membership).Member
+			a, err := as.Get(member.Name)
+			if err != nil || a.Enabled || a.ModuleView().Incarnation != member.Incarnation {
+				t.Fatalf("assignment before creation: %v %v", a, err)
+			}
+			return modproto.ModuleUnavailable("groups")
+		})
+	}
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Harness: "stub", Group: "crew"})
+	if !modproto.IsModuleUnavailable(err) || name == "" || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("assignment failure %q %v", name, err)
+	}
+	if a, err := as.Get(name); err != nil || a.Enabled {
+		t.Fatalf("stopped agent: %v %v", a, err)
+	}
+}
+
+func TestGroupToolsRequireCurrentMembers(t *testing.T) {
+	t.Parallel()
+	m, as, _, _ := newManager(t, &fakeRunner{})
+	defer m.Shutdown()
+	create := func(name string) groupproto.Member {
+		t.Helper()
+		if err := as.Create(agent.Agent{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+		a, err := as.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return groupproto.Member{Name: name, Incarnation: a.ModuleView().Incarnation}
+	}
+	caller, target := create("caller"), create("target")
+	if _, err := m.groupToolsInfo(caller); !modproto.IsModuleUnavailable(err) {
+		t.Fatal(err)
+	}
+	m.cfg.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "team", Lead: "caller", Members: []groupproto.Member{caller, target}})
+	if err := as.Remove("target"); err != nil {
+		t.Fatal(err)
+	}
+	create("target")
+	if _, err := m.groupToolsStatus(caller, "target"); !errors.Is(err, store.ErrAgentChanged) {
+		t.Fatalf("status: %v", err)
+	}
+	if _, err := m.groupToolsObserve(caller, "target", 1); !errors.Is(err, store.ErrAgentChanged) {
+		t.Fatalf("observe: %v", err)
+	}
+	if _, err := m.groupToolsLoop(caller, "target", "start"); !errors.Is(err, store.ErrAgentChanged) {
+		t.Fatalf("loop: %v", err)
+	}
+	if a, err := as.Get("target"); err != nil || a.Enabled {
+		t.Fatalf("replacement started: %v %v", a, err)
+	}
+	if err := as.Remove("caller"); err != nil {
+		t.Fatal(err)
+	}
+	replacement := create("caller")
+	for _, id := range []groupproto.Member{caller, replacement} {
+		if _, err := m.groupToolsInfo(id); err == nil {
+			t.Errorf("caller %v gained access", id)
 		}
 	}
 }

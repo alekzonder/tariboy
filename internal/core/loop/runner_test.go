@@ -80,8 +80,8 @@ func TestAssemblePromptSkipsBlanks(t *testing.T) {
 
 func TestBuildEnv(t *testing.T) {
 	t.Parallel()
-	env := BuildEnv([]string{"PATH=/usr/bin", "HOME=/h"}, "/a/bin", "smoke", "iter-1", "/a/agent.sock",
-		false, "", "", map[string]string{"APP_ENV": "prod"}, map[string]string{"TOKEN": "s3cr3t"})
+	env := BuildEnv([]string{"PATH=/usr/bin", "HOME=/h", "TARIBOY_GROUP=base"}, "/a/bin", "smoke", "iter-1", "/a/agent.sock",
+		false, "", "", map[string]string{"APP_ENV": "prod", "TARIBOY_GROUP_SHARED_DIR": "bad"}, map[string]string{"TOKEN": "s3cr3t", "TARIBOY_GROUP": "secret"})
 	m := map[string]string{}
 	for _, kv := range env {
 		if i := strings.Index(kv, "="); i >= 0 {
@@ -97,6 +97,9 @@ func TestBuildEnv(t *testing.T) {
 	}
 	if m["SHELL"] != "/bin/sh" {
 		t.Fatalf("SHELL = %q, want /bin/sh", m["SHELL"])
+	}
+	if m["TARIBOY_GROUP"] != "" || m["TARIBOY_GROUP_SHARED_DIR"] != "" {
+		t.Fatal("unverified group in env")
 	}
 	if m["APP_ENV"] != "prod" || m["TOKEN"] != "s3cr3t" {
 		t.Fatalf("env/secrets not injected: %v", m)

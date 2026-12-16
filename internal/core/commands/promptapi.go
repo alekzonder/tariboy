@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -198,8 +199,10 @@ func previewGoal(ctx context.Context, c *dispatch.Ctx, a agent.Agent) (previewTe
 	if c.PrepareIteration == nil {
 		return request, nil
 	}
+	view := a.ModuleView()
+	view.Group = groups.Membership(groups.OptionalSnapshot(ctx, c.GroupServices), view.Name, view.Incarnation).Name
 	resp, handled, err := c.PrepareIteration(ctx, modproto.IterationPrepareRequest{
-		Agent: a.Name, At: time.Now().UTC(), DryRun: true, AgentConfig: a.ModuleView(),
+		Agent: a.Name, At: time.Now().UTC(), DryRun: true, AgentConfig: view,
 	})
 	if err != nil {
 		return previewTexts{}, err

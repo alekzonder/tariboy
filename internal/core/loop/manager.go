@@ -25,6 +25,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/backup"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/paths"
@@ -35,20 +36,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
-
-// GroupProvisioner is the subset of groups.Provisioner the manager needs to
-// auto-provision an agent's group on `agent.run --group` before its loop starts
-// (spec §4.4). nil disables group provisioning.
-type GroupProvisioner interface {
-	EnsureGroup(name, lead string) error
-	Reconcile(name string) error
-	SharedDir(group string) string
-	Inspect(name string) (map[string]any, error)
-}
 
 type ManagerConfig struct {
 	// ModuleRoutes returns the handler of module routes for an agent's tools
@@ -90,7 +82,7 @@ type ManagerConfig struct {
 	Schedules           schedulerproto.Services
 	Emit                func(events.Event)
 	Proxy               ProxyBinder
-	Groups              GroupProvisioner
+	GroupServices       groupproto.Services
 
 	// AuditFor returns the shared per-agent audit recorder. Wired by the daemon to
 	// its audit.Registry so the daemon Recorder, the engine lifecycle sink, and the
@@ -181,7 +173,7 @@ type Manager struct {
 	cfg      ManagerConfig
 	wg       sync.WaitGroup
 	runtimes *agentRuntimes
-	rng      *rand.Rand
+
 	// goals holds, per agent, the Goal its latest prepared iteration runs
 	// with, until the terminal write of that iteration, whose
 	// iteration.finished event carries it, committed. It is memory only: an
@@ -274,7 +266,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	if cfg.ConnectShim == nil {
 		cfg.ConnectShim = shim.Connect
 	}
-	m := &Manager{cfg: cfg, runtimes: newAgentRuntimes(), rng: rand.New(rand.NewSource(time.Now().UnixNano()))}
+	m := &Manager{cfg: cfg, runtimes: newAgentRuntimes()}
 	return m
 }
 
@@ -448,7 +440,8 @@ func (m *Manager) runnerFor(ag agent.Agent) IterationRunner {
 		return m.cfg.RunnerFactory(ag)
 	}
 	return NewShimRunner(RunnerConfig{
-		AgentsDir: m.cfg.AgentsDir, RuntimeDir: m.cfg.RuntimeDir, BaseEnv: m.cfg.BaseEnv, ShimBin: m.cfg.ShimBin,
+		GroupServices: m.cfg.GroupServices,
+		AgentsDir:     m.cfg.AgentsDir, RuntimeDir: m.cfg.RuntimeDir, BaseEnv: m.cfg.BaseEnv, ShimBin: m.cfg.ShimBin,
 		ImgStore: m.cfg.ImgStore, Store: m.cfg.Store, Spawner: m.cfg.Spawner, Clock: m.cfg.Clock,
 		DoneGrace: m.cfg.DoneGrace, Logger: m.cfg.Log, Mail: m.cfg.Mail, Proxy: m.cfg.Proxy, AuditFor: m.cfg.AuditFor,
 		RecordCursorUsage: m.cfg.RecordCursorUsage, CodexApproval: m.cfg.CodexApproval,
@@ -876,89 +869,87 @@ func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIterati
 	m.cfg.Log.Warn("adopted iteration abandoned: shim not responding", "agent", li.Agent, "id", li.ID)
 }
 
-// Run holds the image store lock for writing, not only the image name lock:
-// it chooses a new agent name and provisions its directory, which must not
-// race another Run or an assignment that reads the same agent.
+// Run keeps the per-agent gate through required assignment so Start cannot
+// race it. Only provisioning needs the global image lock.
 func (m *Manager) Run(spec dispatch.RunSpec) (string, error) {
-	var name string
-	err := m.cfg.ImgStore.WithStoreLock(func() error {
-		var err error
-		name, err = m.run(spec)
-		return err
-	})
-	return name, err
+	if spec.Name == "" {
+		spec.Name = agent.GenerateName(rand.New(rand.NewSource(rand.Int63())))
+	}
+	if !agent.ValidName(spec.Name) {
+		return "", fmt.Errorf("invalid agent name %q: must match ^[a-z0-9][a-z0-9_-]*$", spec.Name)
+	}
+	ctx := m.runtimes.baseContext()
+	if spec.Group != "" {
+		if !agent.ValidName(spec.Group) {
+			return "", fmt.Errorf("invalid group name %q", spec.Group)
+		}
+		if _, err := m.cfg.GroupServices.Snapshot(ctx); err != nil {
+			return "", err
+		}
+		release, err := m.runtimes.lockAgent(ctx, spec.Name)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+	}
+	if err := m.cfg.ImgStore.WithStoreLock(func() error { return m.run(spec) }); err != nil {
+		return "", err
+	}
+	if spec.Group != "" {
+		if err := m.assignRunGroup(ctx, spec.Name, spec.Group); err != nil {
+			return spec.Name, fmt.Errorf("agent %q created stopped. Verify or assign group %q before starting. %w", spec.Name, spec.Group, err)
+		}
+	}
+	return spec.Name, nil
 }
 
-func (m *Manager) run(spec dispatch.RunSpec) (string, error) {
+func (m *Manager) assignRunGroup(ctx context.Context, name, group string) error {
+	a, err := m.cfg.Store.Get(name)
+	if err != nil {
+		return err
+	}
+	member := groupproto.Member{Name: name, Incarnation: a.ModuleView().Incarnation}
+	s, err := m.cfg.GroupServices.Assign(ctx, group, member)
+	if err != nil {
+		return err
+	}
+	if groups.Membership(s, name, member.Incarnation).Name != group {
+		return modproto.ModuleUnavailable("groups")
+	}
+	return nil
+}
+
+func (m *Manager) run(spec dispatch.RunSpec) error {
 	ref, err := image.ParseRef(spec.ImageRef)
 	if err != nil {
-		return "", err
+		return err
 	}
 	archive, err := m.cfg.ImgStore.ArchiveBytes(ref)
 	if err != nil {
-		return "", fmt.Errorf("image %s: %w", ref.String(), err)
+		return fmt.Errorf("image %s: %w", ref.String(), err)
 	}
 	man, err := image.ValidatePortableArchiveContract(archive, ref, m.imagePluginResolver())
 	if err != nil {
-		return "", fmt.Errorf("image %s: %w", ref.String(), err)
+		return fmt.Errorf("image %s: %w", ref.String(), err)
 	}
-	name, err := m.newAgentName(spec.Name)
+	name := spec.Name
+	ok, err := m.cfg.Store.Exists(name)
 	if err != nil {
-		return "", err
+		return fmt.Errorf("check agent %q exists: %w", name, err)
+	}
+	if ok {
+		return fmt.Errorf("agent %q already exists", name)
 	}
 	resolvedPlugins, err := m.resolveRunPlugins(spec.Plugins, man)
 	if err != nil {
-		return "", err
+		return err
 	}
 	ag := newRunAgent(spec, name, ref, man, resolvedPlugins)
-	// Group membership validates the name and ensures the group entity and shared
-	// directory exist before provisioning. Subscriptions are wired by Reconcile
-	// after Create.
-	if spec.Group != "" {
-		if err := m.ensureRunGroup(spec.Group); err != nil {
-			return "", err
-		}
-		ag.Group = spec.Group
-	}
 	l := agentdir.New(m.cfg.AgentsDir, name)
 	if err := agentdir.Provision(l, ag, m.cfg.ImgStore, ref); err != nil {
-		return "", err
+		return err
 	}
-	if err := m.cfg.Store.Create(ag); err != nil {
-		return "", err
-	}
-	if spec.Group != "" {
-		if err := m.cfg.Groups.Reconcile(spec.Group); err != nil {
-			return "", err
-		}
-	}
-	// The agent is created stopped; Start launches it outside the image store
-	// lock, which is never held while an agent lifecycle gate is taken.
-	return name, nil
-}
-
-// newAgentName returns the requested name, or a generated one, once it is
-// valid and free.
-func (m *Manager) newAgentName(requested string) (string, error) {
-	name := requested
-	if name == "" {
-		name = agent.GenerateName(m.rng)
-	}
-	// Reject a user-supplied --name that could escape AgentsDir before it reaches
-	// agentdir.New/Provision (MkdirAll) or Store.Create. Generated names always
-	// pass, so this only refuses a malicious/malformed operator name such as
-	// "../../evil". This is the M6 plugin path-traversal fix applied to agents.
-	if !agent.ValidName(name) {
-		return "", fmt.Errorf("invalid agent name %q: must match ^[a-z0-9][a-z0-9_-]*$", name)
-	}
-	ok, err := m.cfg.Store.Exists(name)
-	if err != nil {
-		return "", fmt.Errorf("check agent %q exists: %w", name, err)
-	}
-	if ok {
-		return "", fmt.Errorf("agent %q already exists", name)
-	}
-	return name, nil
+	return m.cfg.Store.Create(ag)
 }
 
 // resolveRunPlugins returns the plugin set of a new agent. Schema v2 is exact:
@@ -976,16 +967,6 @@ func (m *Manager) resolveRunPlugins(requested []string, man image.Manifest) ([]s
 	}
 	pluginsDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins")
 	return plugincaps.ResolveWithExternal(requested, plugins.ResolveInstalled(pluginsDir))
-}
-
-func (m *Manager) ensureRunGroup(group string) error {
-	if m.cfg.Groups == nil {
-		return fmt.Errorf("group provisioning is not available")
-	}
-	if !agent.ValidName(group) {
-		return fmt.Errorf("invalid group name %q: must match ^[a-z0-9][a-z0-9_-]*$", group)
-	}
-	return m.cfg.Groups.EnsureGroup(group, "")
 }
 
 // newRunAgent is the stopped agent row a run spec creates, with defaults for
@@ -1190,12 +1171,12 @@ func (m *Manager) emitState(name string) {
 }
 
 func (m *Manager) Start(name string) error {
-	return m.enable(name, modproto.ChangedStart)
+	return m.enable(name, modproto.ChangedStart, "")
 }
 
 // Keep the lookup, enable and trigger together so an old Start or Restart
 // cannot bind or queue a launch on the other side of a restore.
-func (m *Manager) enable(name, reason string) error {
+func (m *Manager) enable(name, reason, incarnation string) error {
 	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
 	if err != nil {
 		return err
@@ -1207,6 +1188,9 @@ func (m *Manager) enable(name, reason string) error {
 	ag, err := m.cfg.Store.Get(name)
 	if err != nil {
 		return err
+	}
+	if incarnation != "" && ag.ModuleView().Incarnation != incarnation {
+		return store.ErrAgentChanged
 	}
 	ag.Enabled = true
 	if err := m.cfg.Store.Update(ag); err != nil {
@@ -1234,10 +1218,10 @@ func (m *Manager) enable(name, reason string) error {
 // kills any in-flight iteration / interactive session. Kill is best-effort: an
 // enabled-but-idle agent has nothing to kill.
 func (m *Manager) Stop(name string) error {
-	return m.stop(name, false)
+	return m.stop(name, false, "")
 }
 
-func (m *Manager) stop(name string, restart bool) error {
+func (m *Manager) stop(name string, restart bool, incarnation string) error {
 	// Keep the same owner across Kill and a possible re-enable. Neither can
 	// hold the lifecycle gate through the shim call.
 	finish, restoring := m.runtimes.tryUse(name)
@@ -1257,6 +1241,10 @@ func (m *Manager) stop(name string, restart bool) error {
 		release()
 		return err
 	}
+	if incarnation != "" && ag.ModuleView().Incarnation != incarnation {
+		release()
+		return store.ErrAgentChanged
+	}
 	ag.Enabled = false
 	if err := m.cfg.Store.Update(ag); err != nil {
 		release()
@@ -1273,7 +1261,7 @@ func (m *Manager) stop(name string, restart bool) error {
 		m.logger().Warn("kill iteration while stopping agent", "agent", name, "err", err)
 	}
 	if restart {
-		return m.enable(name, modproto.ChangedRestart)
+		return m.enable(name, modproto.ChangedRestart, "")
 	}
 	return nil
 }
@@ -1318,7 +1306,7 @@ func (m *Manager) wakeEngineConfig(name string) {
 }
 
 func (m *Manager) Restart(name string) error {
-	return m.stop(name, true)
+	return m.stop(name, true, "")
 }
 
 // WakeAgents wakes the named running engines. Used by the bus publish hook, the
@@ -1773,44 +1761,41 @@ func shutdownAgentAPIs(log *slog.Logger, servers map[*agentapi.Server]struct{}) 
 	}
 }
 
-func (m *Manager) callerGroup(caller string) (agent.Agent, string, string, error) {
-	ag, err := m.cfg.Store.Get(caller)
+func (m *Manager) callerGroup(caller groupproto.Member) (groupproto.Group, error) {
+	s, err := m.cfg.GroupServices.Snapshot(m.runtimes.baseContext())
 	if err != nil {
-		return agent.Agent{}, "", "", err
+		return groupproto.Group{}, err
 	}
-	if ag.Group == "" {
-		return agent.Agent{}, "", "", groupError("agent %q is not assigned to a group", caller)
+	group := groups.Membership(s, caller.Name, caller.Incarnation)
+	if group.Name == "" {
+		return group, groupError("agent %q is not assigned to a group", caller.Name)
 	}
-	if m.cfg.Groups == nil {
-		return agent.Agent{}, "", "", api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable",
-			Msg: "group control is not configured"}
-	}
-	info, err := m.cfg.Groups.Inspect(ag.Group)
-	if err != nil {
-		return agent.Agent{}, "", "", err
-	}
-	lead, _ := info["lead"].(string)
-	return ag, ag.Group, lead, nil
+	_, err = m.currentMember(caller)
+	return group, err
 }
 
-func (m *Manager) groupMember(caller, member string) (agent.Agent, string, string, error) {
-	_, group, lead, err := m.callerGroup(caller)
+func (m *Manager) currentMember(member groupproto.Member) (agent.Agent, error) {
+	a, err := m.cfg.Store.Get(member.Name)
 	if err != nil {
-		return agent.Agent{}, "", "", err
+		return agent.Agent{}, err
 	}
-	if member == "" {
-		return agent.Agent{}, "", "", groupError("member is required")
+	if member.Incarnation == "" || a.ModuleView().Incarnation != member.Incarnation {
+		return agent.Agent{}, store.ErrAgentChanged
 	}
-	members, err := m.cfg.Store.ListByGroup(group)
+	return a, nil
+}
+
+func (m *Manager) groupMember(caller groupproto.Member, name string) (groupproto.Member, error) {
+	group, err := m.callerGroup(caller)
 	if err != nil {
-		return agent.Agent{}, "", "", err
+		return groupproto.Member{}, err
 	}
-	for _, a := range members {
-		if a.Name == member {
-			return a, group, lead, nil
+	for _, member := range group.Members {
+		if member.Name == name && member.Incarnation != "" {
+			return member, nil
 		}
 	}
-	return agent.Agent{}, "", "", groupError("agent %q is not in your group", member)
+	return groupproto.Member{}, groupError("agent %q is not in your group", name)
 }
 
 // groupError is a group tools request the calling agent must correct.
@@ -1818,50 +1803,46 @@ func groupError(format string, args ...any) error {
 	return api.UserError{Code: "group_failed", Msg: fmt.Sprintf(format, args...)}
 }
 
-func (m *Manager) groupToolsInfo(caller string) (map[string]any, error) {
-	ag, group, lead, err := m.callerGroup(caller)
+func (m *Manager) groupToolsInfo(caller groupproto.Member) (map[string]any, error) {
+	group, err := m.callerGroup(caller)
 	if err != nil {
 		return nil, err
 	}
-	info, err := m.cfg.Groups.Inspect(group)
-	if err != nil {
-		return nil, err
+	names := make([]string, 0, len(group.Members))
+	for _, member := range group.Members {
+		names = append(names, member.Name)
 	}
-	info["agent"] = ag.Name
-	info["group"] = group
-	info["role"] = roleOf(ag.Name, lead)
-	return info, nil
+	return map[string]any{"name": group.Name, "group": group.Name, "agent": caller.Name, "role": roleOf(caller.Name, group.Lead),
+		"lead": group.Lead, "broadcast": "group:" + group.Name, "shared_dir": group.SharedDir, "members": names}, nil
 }
 
-func (m *Manager) groupToolsStatus(caller, member string) (map[string]any, error) {
-	_, group, lead, err := m.callerGroup(caller)
+func (m *Manager) groupToolsStatus(caller groupproto.Member, member string) (map[string]any, error) {
+	group, err := m.callerGroup(caller)
 	if err != nil {
 		return nil, err
 	}
-	members, err := m.cfg.Store.ListByGroup(group)
-	if err != nil {
-		return nil, err
+	rows := make([]map[string]any, 0, len(group.Members))
+	for _, id := range group.Members {
+		if member != "" && member != id.Name {
+			continue
+		}
+		a, err := m.currentMember(id)
+		if err != nil {
+			return nil, err
+		}
+		if member != "" {
+			return map[string]any{"member": m.groupStatusRow(a, group.Lead)}, nil
+		}
+		rows = append(rows, m.groupStatusRow(a, group.Lead))
 	}
 	if member != "" {
-		for _, a := range members {
-			if a.Name == member {
-				return map[string]any{"member": m.groupStatusRow(a, lead)}, nil
-			}
-		}
 		return nil, groupError("agent %q is not in your group", member)
-	}
-	rows := make([]map[string]any, 0, len(members))
-	for _, a := range members {
-		rows = append(rows, m.groupStatusRow(a, lead))
 	}
 	return map[string]any{"members": rows, "count": len(rows)}, nil
 }
 
 func (m *Manager) groupStatusRow(a agent.Agent, lead string) map[string]any {
-	state, err := m.LiveState(a.Name)
-	if err != nil {
-		m.logger().Warn("group status: live state", "agent", a.Name, "err", err)
-	}
+	state := m.LiveStateOf(a)
 	row := map[string]any{
 		"name": a.Name, "role": roleOf(a.Name, lead), "state": state,
 		"enabled": a.Enabled, "status_message": a.StatusMessage,
@@ -1880,12 +1861,19 @@ func roleOf(agentName, lead string) string {
 	return "member"
 }
 
-func (m *Manager) groupToolsObserve(caller, member string, tail int) (map[string]any, error) {
-	if _, _, _, err := m.groupMember(caller, member); err != nil {
+func (m *Manager) groupToolsObserve(caller groupproto.Member, member string, tail int) (map[string]any, error) {
+	id, err := m.groupMember(caller, member)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = m.currentMember(id); err != nil {
 		return nil, err
 	}
 	evs, err := audit.ReadEvents(agentdir.New(m.cfg.AgentsDir, member).AuditLog(), tail, 0)
 	if err != nil {
+		return nil, err
+	}
+	if _, err = m.currentMember(id); err != nil {
 		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(evs))
@@ -1902,11 +1890,12 @@ func (m *Manager) groupToolsObserve(caller, member string, tail int) (map[string
 	return map[string]any{"member": member, "events": rows, "count": len(rows), "tail": tail}, nil
 }
 
-func (m *Manager) groupToolsLoop(caller, member, action string) (map[string]any, error) {
-	if _, _, _, err := m.groupMember(caller, member); err != nil {
+func (m *Manager) groupToolsLoop(caller groupproto.Member, member, action string) (map[string]any, error) {
+	id, err := m.groupMember(caller, member)
+	if err != nil {
 		return nil, err
 	}
-	updated, err := m.toolsLoopControl(member, action)
+	updated, err := m.toolsLoopControl(id, action)
 	if err != nil {
 		return nil, err
 	}
@@ -1915,20 +1904,20 @@ func (m *Manager) groupToolsLoop(caller, member, action string) (map[string]any,
 }
 
 // toolsLoopControl is the agent-facing Start/Stop and returns the stored row.
-func (m *Manager) toolsLoopControl(name, action string) (agent.Agent, error) {
+func (m *Manager) toolsLoopControl(id groupproto.Member, action string) (agent.Agent, error) {
 	switch action {
 	case "start":
-		if err := m.Start(name); err != nil {
+		if err := m.enable(id.Name, modproto.ChangedStart, id.Incarnation); err != nil {
 			return agent.Agent{}, err
 		}
 	case "stop":
-		if err := m.Stop(name); err != nil {
+		if err := m.stop(id.Name, false, id.Incarnation); err != nil {
 			return agent.Agent{}, err
 		}
 	default:
 		return agent.Agent{}, api.UserError{Code: "bad_action", Msg: fmt.Sprintf("unknown loop action %q", action)}
 	}
-	return m.cfg.Store.Get(name)
+	return m.currentMember(id)
 }
 
 // BuildAgentImage is the synchronous builder for the Stores agent tool.

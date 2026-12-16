@@ -14,9 +14,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func agentStore(c *dispatch.Ctx) *agent.Store { return agent.NewStore(c.Store) }
@@ -76,7 +79,7 @@ func agentView(c *dispatch.Ctx, a agent.Agent, status dispatch.LiveStatus) (Agen
 		MessagesBatch: a.MessagesBatch, MessagesMaxQueue: a.MessagesMaxQueue, MailInstantSenders: a.MailInstantSenders,
 		GoalEnabled: a.GoalEnabled, GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS, GoalDeliveryCooldownS: a.GoalDeliveryCooldownS,
 		CurrentGoalTaskKey: a.CurrentGoalTaskKey,
-		Group:              a.Group, Alias: a.Alias, Notes: a.Notes, Color: a.Color,
+		Alias:              a.Alias, Notes: a.Notes, Color: a.Color,
 		MaxIdleIterations: a.MaxIdleIterations,
 		AIStallTimeoutS:   a.AIStallTimeoutS,
 		Schedule:          summary.Schedule, ScheduleNextAt: summary.ScheduleNextAt, ScheduleUnavailable: unavailable,
@@ -372,6 +375,10 @@ func agentRunHandler(c *dispatch.Ctx, p registry.Request) (any, error) {
 	}
 	name, err := c.Control.Run(spec)
 	if err != nil {
+		var serviceErr *protocol.ServiceError
+		if errors.As(err, &serviceErr) {
+			return nil, api.UserError{Status: serviceErr.Status, Code: serviceErr.Code, Msg: err.Error()}
+		}
 		return nil, api.UserError{Code: "run_failed", Msg: err.Error()}
 	}
 	state, _ := c.Control.LiveState(name)
@@ -528,13 +535,14 @@ func agentPs() dispatch.Command {
 			rows := make([]AgentRow, 0, len(list))
 			statuses := liveStatuses(c, list)
 			summaries := scheduleSummaries(p.Ctx, c, list)
+			memberships := groups.Memberships(groups.OptionalSnapshot(p.Ctx, c.GroupServices))
 			for i, a := range list {
 				status := statuses[i]
 				summary := summaries[scheduleOwner(a)]
 				rows = append(rows, AgentRow{
 					Name: a.Name, Image: a.ImageRef, State: status.State,
 					Alias:   a.Alias,
-					Harness: a.HarnessType, Enabled: a.Enabled, Group: a.Group,
+					Harness: a.HarnessType, Enabled: a.Enabled, Group: memberships[groupproto.Member{Name: a.Name, Incarnation: a.ModuleView().Incarnation}],
 					Color: a.Color, Cwd: a.Cwd, TimeoutS: a.TimeoutS,
 					IntervalS: a.IntervalS, OnTimeout: a.OnTimeout, OnError: a.OnError,
 					MaxIdleIterations: a.MaxIdleIterations,
@@ -755,6 +763,7 @@ func agentInspect() dispatch.Command {
 			if err != nil {
 				return nil, err
 			}
+			v.Group = groups.Membership(groups.OptionalSnapshot(p.Ctx, c.GroupServices), a.Name, a.ModuleView().Incarnation).Name
 			// Report the EFFECTIVE cwd (the workdir fallback when Cwd is unset),
 			// matching cwdOf/agentCwdFor, so the UI never shows an empty value.
 			if cwd, err := agentCwdFor(c, a.Name); err == nil {
