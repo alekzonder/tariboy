@@ -1,10 +1,12 @@
 package moduleapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -44,4 +46,50 @@ func TestComposeCallbacksRequirePrivateProvider(t *testing.T) {
 		reg.Revoke(revoked)
 		check(private, revoked, 401)
 	}
+	t.Run("lifetime", func(t *testing.T) {
+		for _, tc := range []struct {
+			path string
+			want int
+		}{
+			{"compose/team/snapshot", http.StatusUnauthorized},
+			{"compose/setup/claim", http.StatusOK}, // a committed change stays acknowledged
+		} {
+			tok := callbackToken(t, reg, "compose", modproto.PermComposeCallbacks)
+			p := composeProbe{revoke: func(ctx context.Context) {
+				reg.Revoke(tok)
+				if ctx.Err() != context.Canceled {
+					t.Errorf("%s still active after revocation", tc.path)
+				}
+			}}
+			a := New(Config{Tokens: reg, Private: bundled.PrivateHandlers{Team: p, Setup: p}})
+			t.Cleanup(a.StopOperations)
+			check := func(body string, want int) {
+				t.Helper()
+				w := httptest.NewRecorder()
+				a.PrivateHandler().ServeHTTP(w, callbackRequest(t, tc.path, tok, body))
+				if w.Code != want {
+					t.Errorf("%s returned %d, want %d: %s", tc.path, w.Code, want, w.Body)
+				}
+			}
+			check(`{"unknown":true}`, http.StatusBadRequest)
+			check("{}", tc.want)
+			check("{}", http.StatusUnauthorized)
+		}
+	})
+}
+
+type composeProbe struct {
+	bundled.TeamCallbacks
+	bundled.SetupCallbacks
+	revoke func(context.Context)
+}
+
+func (p composeProbe) TeamSnapshot(ctx context.Context, _ modproto.TeamSnapshotRequest) (modproto.TeamSnapshotResult, error) {
+	p.revoke(ctx)
+	return modproto.TeamSnapshotResult{Lead: "stale"}, nil
+}
+
+func (p composeProbe) SetupClaim(ctx context.Context) (modproto.SetupClaimResult, error) {
+	p.revoke(ctx)
+	return modproto.SetupClaimResult{Claimed: true}, nil
 }

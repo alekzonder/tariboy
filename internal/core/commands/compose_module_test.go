@@ -34,7 +34,7 @@ func composeManifest(t *testing.T) plugins.Manifest {
 }
 
 // Model an installation with automatic setup off and no Stores provider.
-type setupFixture struct{ moduleapi.SetupCallbacks }
+type setupFixture struct{ bundled.SetupCallbacks }
 
 func (setupFixture) SetupClaim(context.Context) (modproto.SetupClaimResult, error) {
 	return modproto.SetupClaimResult{Source: modproto.DefaultStoreSource}, nil
@@ -60,7 +60,7 @@ func startCompose(t *testing.T, c *dispatch.Ctx) composeFixture {
 	client := moduleapitest.NewComposeClient(t, moduleapi.Config{
 		GroupServices: c.GroupServices,
 		Agents:        moduleapi.NewStoreReader(agent.NewStore(c.Store)),
-		TeamCallbacks: TeamCallbacks{Ctx: c}, SetupCallbacks: setupFixture{},
+		Private:       bundled.PrivateHandlers{Team: TeamCallbacks{Ctx: c}, Setup: setupFixture{}},
 	})
 	m := compose.New(version.Version)
 	env := modkit.Env{Workdir: t.TempDir(), Core: client}

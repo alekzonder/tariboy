@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
@@ -40,7 +41,7 @@ func setupClient(t *testing.T, s *onboarding.Host) *modkit.Client {
 	s.DB = storetest.Open(t)
 	s.Images = &image.Store{Dir: t.TempDir()}
 	c := &moduleSetupCallbacks{host: s}
-	return moduleapitest.NewComposeClient(t, moduleapi.Config{SetupCallbacks: c})
+	return moduleapitest.NewComposeClient(t, moduleapi.Config{Private: bundled.PrivateHandlers{Setup: c}})
 }
 
 func TestModuleSetupClaim(t *testing.T) {

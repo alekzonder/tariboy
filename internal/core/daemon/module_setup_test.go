@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
@@ -77,8 +78,8 @@ func setupCatalogModule(t *testing.T, wrap func(http.Handler) http.Handler, trus
 func startSetup(t *testing.T, s *onboarding.Host) func(context.Context, bool) compose.OnboardingStatus {
 	t.Helper()
 	core := moduleapitest.NewComposeClient(t, moduleapi.Config{
-		Agents:         moduleapi.NewStoreReader(agent.NewStore(s.DB)),
-		SetupCallbacks: &moduleSetupCallbacks{host: s},
+		Agents:  moduleapi.NewStoreReader(agent.NewStore(s.DB)),
+		Private: bundled.PrivateHandlers{Setup: &moduleSetupCallbacks{host: s}},
 	})
 	m := compose.New("1.2.3")
 	env := modkit.Env{Core: core, Workdir: t.TempDir()}

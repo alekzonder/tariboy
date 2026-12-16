@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
@@ -52,7 +53,7 @@ func teamClient(t *testing.T) (*modkit.Client, *agent.Store, groupproto.Services
 	agents := agent.NewStore(st)
 	control := teamRunControl{runs: make(chan dispatch.RunSpec, 10)}
 	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control, GroupServices: groupstest.Start(t, agents, t.TempDir())}
-	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{GroupServices: cctx.GroupServices, Agents: moduleapi.NewStoreReader(agents), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
+	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{GroupServices: cctx.GroupServices, Agents: moduleapi.NewStoreReader(agents), Private: bundled.PrivateHandlers{Team: commands.TeamCallbacks{Ctx: cctx}}})
 	return cl, agents, cctx.GroupServices, control.runs
 }
 

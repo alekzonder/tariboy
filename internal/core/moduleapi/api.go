@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/operations"
@@ -103,8 +104,7 @@ type Config struct {
 	// ImageArtifacts transfers runnable images exclusively on the callback socket.
 	ImageArtifacts  ImageArtifacts
 	StoreCallbacks  StoreCallbacks
-	TeamCallbacks   TeamCallbacks
-	SetupCallbacks  SetupCallbacks
+	Private         bundled.PrivateHandlers
 	TelegramCommand func(http.ResponseWriter, *http.Request, modproto.TelegramCommand)
 	// Public and trusted calls use separate service visibility checks.
 	CallPublicService func(ctx context.Context, caller, module, name string, in, out any) error
@@ -163,6 +163,7 @@ type route struct {
 	path string
 	// permission is the manifest permission the route needs.
 	permission  string
+	private     *bundled.PrivateOperation
 	trustedRead bool
 	summary     string
 	operation   string
@@ -352,7 +353,7 @@ var routes = slices.Concat([]route{
 	{method: http.MethodPost, path: "handover/{table}/done",
 		summary: "Mark a legacy table as taken over", operation: "handover.done",
 		handler: (*API).postHandoverDone, result: modproto.HandoverResponse{}},
-}, teamRoutes, setupRoutes)
+}, privateRoutes())
 
 type privateListenerKey struct{}
 
@@ -375,8 +376,11 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // guard authenticates the call and checks the route permission, then runs the
 // handler.
 func (a *API) guard(rt route) http.HandlerFunc {
+	if rt.private != nil {
+		return a.guardPrivate(rt)
+	}
 	switch rt.permission {
-	case modproto.PermSchedulerCallbacks, modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermComposeCallbacks, modproto.PermTelegramCallbacks:
+	case modproto.PermSchedulerCallbacks, modproto.PermImagesPortable, modproto.PermStoresCallbacks, modproto.PermTelegramCallbacks:
 		return a.guardPrivate(rt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {

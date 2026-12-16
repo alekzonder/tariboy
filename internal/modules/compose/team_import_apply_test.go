@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/teamportable"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -284,7 +285,7 @@ func TestTeamImportGroupsUnavailable(t *testing.T) {
 	c := teamFixture(t)
 	id := stageTeamImport(t, c, importFreshWorker)
 	core := testTeamCore{}
-	c.core = moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: core, TeamCallbacks: core})
+	c.core = moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: core, Private: bundled.PrivateHandlers{Team: core}})
 	_, err := c.teamApply(t.Context(), modkit.Params{"id": id})
 	if e := callbackError(err); e.Status != 503 || e.Code != "module_unavailable" {
 		t.Errorf("error: %+v", e)

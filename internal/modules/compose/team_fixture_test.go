@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/teamportable"
@@ -63,7 +64,7 @@ func (c testTeamCore) TeamRunAgent(_ context.Context, req modproto.TeamRunAgentR
 
 func (c testTeamCore) client(t *testing.T) *modkit.Client {
 	t.Helper()
-	return moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: c, GroupServices: testutil.GroupSnapshot(groupproto.Group{Name: "crew", Members: []groupproto.Member{{Name: "lead1", Incarnation: "lead-id"}}}), TeamCallbacks: c})
+	return moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: c, GroupServices: testutil.GroupSnapshot(groupproto.Group{Name: "crew", Members: []groupproto.Member{{Name: "lead1", Incarnation: "lead-id"}}}), Private: bundled.PrivateHandlers{Team: c}})
 }
 
 func teamFixture(t *testing.T) *state {
