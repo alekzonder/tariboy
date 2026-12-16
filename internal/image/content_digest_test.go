@@ -260,3 +260,29 @@ func TestArchiveWithoutIDReadsByFileDigest(t *testing.T) {
 		t.Fatalf("digests = %s / %s, want file digest %s", got.Digest, validated.Digest, want)
 	}
 }
+
+func TestArchiveRejectsUndeclaredRequirement(t *testing.T) {
+	t.Parallel()
+	ref := Ref{Name: "app", Tag: "latest"}
+	members := map[string]portableImageMember{
+		"manifest.json": {mode: 0o600, body: []byte(`{"schema_version":1,"name":"app","requirements":[{"name":"example"}]}`)},
+		"PROMPT.md":     {}, "PROMPT_TAIL.md": {}, "BODY.md": {},
+	}
+	const want = `unknown field "requirements"`
+	if _, err := validatePortableMembers(nil, members, ref, nil, false); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("portable v1 manifest: %v", err)
+	}
+
+	src, _ := skillSource(t, "")
+	body := legacyArchive(t, builtArchive(t, src, ref))
+	body = rewriteArchiveMember(t, body, "manifest.json", func(raw []byte) []byte {
+		return []byte(strings.Replace(string(raw), `"capabilities"`, `"requirements"`, 1))
+	})
+	path := filepath.Join(t.TempDir(), "image.tar.gz")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateArchive(path, ref); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("staged v2 manifest: %v", err)
+	}
+}

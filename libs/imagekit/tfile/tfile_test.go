@@ -67,6 +67,7 @@ func TestParseRejects(t *testing.T) {
 	}
 	cases := map[string]string{
 		"unknown key":          "schema_version: 2\nbogus: 1\n",
+		"unknown requirement":  "schema_version: 3\nrequirements: [{name: example}]\n",
 		"schema 1":             "schema_version: 1\n",
 		"schema 4":             "schema_version: 4\n",
 		"two documents":        "schema_version: 2\n---\nschema_version: 2\n",

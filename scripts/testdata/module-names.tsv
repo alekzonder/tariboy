@@ -456,10 +456,10 @@ internal/core/harness/instant_hooks.go	text	--plugin-dir	2	external:claude-code	
 internal/core/harness/instant_hooks.go	text	claude-plugin	1	external:claude-code	-	7f07b257511508ab
 internal/core/harness/instant_hooks.go	text	plugin	1	external:claude-code	-	7f07b257511508ab
 internal/core/harness/instant_hooks_test.go	text	--plugin-dir	1	external:claude-code	-	dd375241a3f344f6
-internal/core/harness/instant_hooks_test.go	text	claude-plugin	2	external:claude-code	-	63788b1eac4eac23,82c87e5ab4d285db
-internal/core/harness/instant_hooks_test.go	text	plugin	2	external:claude-code	-	63788b1eac4eac23,82c87e5ab4d285db
+internal/core/harness/instant_hooks_test.go	text	claude-plugin	2	external:claude-code	-	63788b1eac4eac23,72012e51973c24ea
+internal/core/harness/instant_hooks_test.go	text	plugin	2	external:claude-code	-	63788b1eac4eac23,72012e51973c24ea
 internal/core/harness/opencode.go	text	plugin	3	external:opencode-api	-	1dda2472a8a1749e,96b830044adf2ee4,ed7781ae202a6516
-internal/core/harness/opencode_module_real_test.go	text	plugin	3	external:opencode-api	-	3560a370f0d15e04,7bdcb7d7ed71a14a,c10d8aec27b40275
+internal/core/harness/opencode_module_real_test.go	text	plugin	3	external:opencode-api	-	06691c9f2ef1bdcb,3560a370f0d15e04,7bdcb7d7ed71a14a
 internal/core/harness/opencode_module_real_test.go	text	plugin_origins	1	external:opencode-api	-	dc90b6e02ca56571
 internal/core/harness/opencode_test.go	text	plugin	7	external:opencode-api	-	0a855a58631f2f40,0c2903d36d206eac,18ad287d06e046c8,98b9544bca76b74c,a3a397a940c4c0c0,bc04d9cdf4520e95,e907f1e8ec252922
 internal/core/harness/skills.go	text	--plugin-dir	1	external:claude-code	-	4d8d749ab9d0a445
@@ -512,7 +512,7 @@ scripts/testdata/compose-e2e/Tariboycompose.extra.yaml	text	plugin	1	integration
 scripts/testdata/compose-e2e/Tariboycompose.yaml	text	plugin	1	integration	9	bbb7933015fc112a
 scripts/workflow-e2e.sh	text	plugins	1	integration	9	cda7c29e0f88034b
 tbox/internal/cli/cmd_clean_test.go	text	plugins	2	external:codex-cache	-	a1c1d5e7c8efba40,e059de405ad6cb71
-tbox/internal/harness/claude.go	text	--plugin-dir	2	external:claude-code	-	234e7d17f145db7d,f4de6eec876cb13e
+tbox/internal/harness/claude.go	text	--plugin-dir	2	external:claude-code	-	9310666a1edc63e0,f4de6eec876cb13e
 tbox/internal/harness/claude.go	text	claude-plugin	3	external:claude-code	-	23b8b2c9399ce3a5,57e2d4dfbea1a344,af5edc502863a22a
 tbox/internal/harness/claude.go	text	plugin	3	external:claude-code	-	23b8b2c9399ce3a5,57e2d4dfbea1a344,af5edc502863a22a
 tbox/internal/harness/claude_test.go	text	--plugin-dir	1	external:claude-code	-	7f452ea743c3b7f8

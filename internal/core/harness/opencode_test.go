@@ -297,12 +297,12 @@ func TestOpenCodeProxyAddsTariboyModuleAfterTheProbes(t *testing.T) {
 	delete(cfg, "plugin")
 	base := openCodeOverlay(t, without)
 	if _, ok := base["plugin"]; ok {
-		t.Fatal("overlay without the Tariboy module has a module key")
+		t.Fatal("overlay includes an unexpected configuration entry for the mail hook")
 	}
 	a, _ := json.Marshal(cfg)
 	b, _ := json.Marshal(base)
 	if string(a) != string(b) {
-		t.Fatalf("overlay changed beyond the module key:\n%s\n%s", a, b)
+		t.Fatalf("overlay changed beyond the mail hook configuration entry:\n%s\n%s", a, b)
 	}
 }
 

@@ -3,8 +3,8 @@ package harness
 // Probe of Claude Code 2.1.325 on 2026-11-16, read-only:
 //
 //   - `claude --version` prints "2.1.325 (Claude Code)".
-//   - `claude --help` lists `--plugin-dir <path>` ("Load a module from a
-//     directory or .zip for this session only") and `--append-system-prompt
+//   - `claude --help` lists `--plugin-dir <path>` for a session directory
+//     or zip archive and `--append-system-prompt
 //     <prompt>` as interactive-capable options. `--append-system-prompt-file`
 //     has no entry of its own; it appears only in the `--bare` description
 //     ("Explicitly provide context via: --system-prompt[-file],

@@ -474,7 +474,7 @@ func inspectArchive(archivePath string, ref Ref) (Manifest, error) {
 		return Manifest{}, err
 	}
 	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
+	if err := decodeStrictMember(data, &m); err != nil {
 		return Manifest{}, fmt.Errorf("parse manifest of %s: %w", ref.String(), err)
 	}
 	if m.SchemaVersion > ManifestSchemaVersion {

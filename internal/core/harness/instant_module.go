@@ -49,7 +49,7 @@ export const TariboyInstantMail = async () => ({
 `
 
 // InstantMailHooks returns the OpenCode module file. OpenCode loads it from
-// the module key that the daemon adds to OPENCODE_CONFIG_CONTENT after the
+// the configuration entry that the daemon adds to OPENCODE_CONFIG_CONTENT after the
 // proxy routing probes, so it needs no argv.
 func (opencode) InstantMailHooks(tmail, moduleDir string, _ Config) (InstantMailHooks, error) {
 	if !filepath.IsAbs(tmail) || !filepath.IsAbs(moduleDir) {

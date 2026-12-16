@@ -192,6 +192,9 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !slices.Contains(res.Warnings, "tbox omits declared capabilities when building a standalone archive from schema v3 sources") {
+		t.Fatalf("warnings %q", res.Warnings)
+	}
 	if len(img.Manifest.Capabilities) != 0 {
 		t.Fatalf("capabilities %v", img.Manifest.Capabilities)
 	}
