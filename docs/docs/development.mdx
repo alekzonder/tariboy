@@ -845,6 +845,8 @@ are defined in
   [health, first attempt and admission](/docs/architecture/modules#supervised-tasks-startup)
   separate. Test with
   `go test -count=1 ./internal/core/{daemon,plugins,gateway,moduleapi} ./internal/modkit ./internal/modules/tasks/... -run 'TasksStartup|Registration|WorkflowHandoff|ListenerFailure'`.
+  To check how the SDK confirms registration, also run
+  `(cd sdk && go test -count=1 ./modkit -run Registration)`.
 - **Workflow images.** The module declares the five commands in
   `workflow_image.go` and serves archives in `workflow_archive.go`.
   The static CLI registration applies `DecorateWorkflowCLI` for
