@@ -58,6 +58,12 @@ module workdir. The name stays reserved. Fix the filesystem error and retry
 `tariboy group rm NAME --volumes` even if the group no longer appears in
 the list. The retry completes deletion. It cannot restore deleted files.
 
+Disabling Groups preserves its data. If a disabled Groups module blocks
+an agent backup, enable it and retry. The agent archive records membership
+only. **Uninstalling Groups deletes all groups and their shared files**,
+including files kept after a group was removed. Once Groups is disabled,
+uninstalling it requires neither `--force` nor `--volumes`.
+
 Without Groups, agents and terminals remain available. New iterations omit
 both variables. A required `--group` assignment must succeed before launch.
 If assignment fails after creation, the error names the stopped agent.

@@ -90,12 +90,12 @@ func (d *moduleData) unavailable(m plugins.ModuleInfo) error {
 	case !m.Enabled:
 		state = "disabled"
 	case d.host.ModulesOff():
-		state = "not started (the daemon runs with --modules=off)"
+		state = "not started (restart the daemon without --modules=off)"
 	}
 	return api.UserError{Code: "module_unavailable", Status: 409, Msg: fmt.Sprintf(
-		"module %s keeps data of agents but is %s, so the backup cannot include it; "+
-			"start it (tariboy plugin enable %s) or remove it (tariboy plugin rm %s), then back up again",
-		m.Name, state, m.Name, m.Name)}
+		"backup requires agent data from module %s, which is %s. "+
+			"Run tariboy plugin enable %s, then back up again",
+		m.Name, state, m.Name)}
 }
 
 // Available reports whether module is installed, enabled, running and
