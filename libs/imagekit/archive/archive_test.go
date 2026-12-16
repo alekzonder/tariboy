@@ -377,3 +377,15 @@ func TestReadAcceptsSkillEvalsMember(t *testing.T) {
 		t.Fatalf("skills = %+v", got.Manifest.Skills)
 	}
 }
+
+func TestReadManifestRejectsUndeclaredRequirement(t *testing.T) {
+	t.Parallel()
+	img := buildDir(t, filepath.Join(compatDir, "v2-basic"), "compat-basic", buildTime)
+	body := rewrite(t, img, editManifest(t, func(f map[string]any) {
+		f["requirements"] = f["capabilities"]
+		delete(f, "capabilities")
+	}))
+	if _, err := ReadManifest(bytes.NewReader(body)); err == nil || !strings.Contains(err.Error(), `unknown field "requirements"`) {
+		t.Fatalf("ReadManifest: %v", err)
+	}
+}

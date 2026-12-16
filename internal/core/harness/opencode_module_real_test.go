@@ -131,11 +131,11 @@ func TestOpenCodeInstantModuleReal(t *testing.T) {
 	t.Logf("debug config with the module took %s", time.Since(start).Round(time.Millisecond))
 	origins, _ := json.Marshal(cfg["plugin_origins"])
 	baseURL := readObject(readObject(readObject(cfg, "provider"), "kimi-code-plan-global"), "options")["baseURL"]
-	t.Logf("debug config: module=%v module_origins=%s baseURL=%v", cfg["plugin"], origins, baseURL)
+	t.Logf("debug config: configuration entry=%v origins=%s baseURL=%v", cfg["plugin"], origins, baseURL)
 	var gotOrigins []struct{ Spec, Source string }
 	if json.Unmarshal(origins, &gotOrigins) != nil || len(gotOrigins) != 1 || gotOrigins[0].Spec != hooks.ConfigModule ||
 		gotOrigins[0].Source != "OPENCODE_CONFIG_CONTENT" || baseURL != server.URL+"/proxy/_opencode/kimi-code-plan-global" {
-		t.Fatalf("final config: module_origins %s, baseURL %v", origins, baseURL)
+		t.Fatalf("final config: origins %s, baseURL %v", origins, baseURL)
 	}
 	prompt := filepath.Join(root, "prompt")
 	if err := os.WriteFile(prompt, []byte("Run echo tool-ran with bash."), 0o600); err != nil {

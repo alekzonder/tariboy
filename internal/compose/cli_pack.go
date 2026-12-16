@@ -387,8 +387,7 @@ func archiveVersionProblems(call Caller, p *packed, file string, daemon bool) []
 	return append(out, capabilityProblems(call, p)...)
 }
 
-// capabilityProblems names each external capability an image needs that the daemon
-// has not installed.
+// capabilityProblems checks external capabilities against enabled modules.
 func capabilityProblems(call Caller, p *packed) []error {
 	raw, err := call.Call("GET", "/api/modules", map[string]string{})
 	if err != nil {
@@ -396,21 +395,22 @@ func capabilityProblems(call Caller, p *packed) []error {
 	}
 	var list struct {
 		Modules []struct {
-			Name string `json:"name"`
+			Name    string `json:"name"`
+			Enabled bool   `json:"enabled"`
 		} `json:"modules"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return []error{fmt.Errorf("read modules: %w", err)}
 	}
-	installed := map[string]bool{}
-	for _, pl := range list.Modules {
-		installed[pl.Name] = true
+	enabled := map[string]bool{}
+	for _, module := range list.Modules {
+		enabled[module.Name] = module.Enabled
 	}
 	var out []error
 	for _, ref := range sortedKeys(p.capabilities) {
 		for _, name := range p.capabilities[ref] {
-			if _, builtin := imagecontract.Builtin(name); !builtin && !installed[name] {
-				out = append(out, fmt.Errorf("image %s needs capability %s, which the daemon has not installed", ref, name))
+			if _, builtin := imagecontract.Builtin(name); !builtin && !enabled[name] {
+				out = append(out, fmt.Errorf("image %s needs capability %s, which is missing or disabled on the daemon", ref, name))
 			}
 		}
 	}

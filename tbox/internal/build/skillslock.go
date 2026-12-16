@@ -229,9 +229,7 @@ func (j *job) recordRestored(rs *resolution) {
 	}
 }
 
-// sourceWarnings returns the warnings of a loaded source: content that
-// differs from skills-lock.json, and capabilities of a schema v2 image, which is
-// not marked up for tbox.
+// sourceWarnings reports lock mismatches and daemon capabilities unavailable to tbox.
 func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	var out []string
 	if j.restore != nil {
@@ -239,6 +237,8 @@ func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	}
 	if loaded.SchemaVersion == 2 && len(loaded.Capabilities) > 0 {
 		out = append(out, capabilitiesWarning)
+	} else if len(loaded.Capabilities) > 0 {
+		out = append(out, "tbox omits declared capabilities when building a standalone archive from schema v3 sources")
 	}
 	return out
 }

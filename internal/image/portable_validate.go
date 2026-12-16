@@ -208,7 +208,7 @@ func validatePortableMembers(archive []byte, members map[string]portableImageMem
 	}
 	var manifest Manifest
 	manifestBody := manifestMember.body
-	if err := json.Unmarshal(manifestBody, &manifest); err != nil {
+	if err := decodeStrictMember(manifestBody, &manifest); err != nil {
 		return Manifest{}, fmt.Errorf("parse manifest of %s: %w", ref.String(), err)
 	}
 	if !IsLegacyV1(manifest) && manifest.SchemaVersion != ManifestSchemaVersion {

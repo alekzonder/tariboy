@@ -177,11 +177,15 @@ func readManifest(members map[string]Member) (Manifest, error) {
 	if m.Mode != modeFile {
 		return Manifest{}, errors.New("image manifest has invalid mode")
 	}
+	return decodeManifest(m.Body)
+}
+
+func decodeManifest(body []byte) (Manifest, error) {
 	var strict strictManifest
-	if err := decodeStrict(m.Body, &strict); err != nil {
+	if err := decodeStrict(body, &strict); err != nil {
 		return Manifest{}, fmt.Errorf("invalid schema-v2 manifest: %w", err)
 	}
-	if err := checkManifestFields(strict, m.Body); err != nil {
+	if err := checkManifestFields(strict, body); err != nil {
 		return Manifest{}, err
 	}
 	man := Manifest{
@@ -437,11 +441,7 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	var man Manifest
-	if err := json.Unmarshal(body, &man); err != nil {
-		return Manifest{}, fmt.Errorf("invalid image manifest: %w", err)
-	}
-	return man, nil
+	return decodeManifest(body)
 }
 
 // TariboyDigest is the digest internal/image archiveDigest gives img stored

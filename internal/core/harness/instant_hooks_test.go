@@ -51,7 +51,7 @@ func claudeHooks(t *testing.T, tmail, dir string) (InstantMailHooks, map[string]
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(files[".claude-plugin/plugin.json"], &manifest); err != nil || manifest.Name != "tariboy-instant-mail" {
-		t.Fatalf("module.json = %s, %v", files[".claude-plugin/plugin.json"], err)
+		t.Fatalf("Claude manifest = %s, %v", files[".claude-plugin/plugin.json"], err)
 	}
 	var doc struct {
 		Hooks map[string][]hookEntry `json:"hooks"`

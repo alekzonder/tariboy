@@ -203,10 +203,7 @@ func TestPortableArchiveRejectsInvalidRole(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
-		if name == "unknown field" {
-			continue // the lenient check of pull and push ignores unknown fields
-		}
-		// Pull and the store's push use the lenient ValidateArchive.
+		// Pull and the store's push use ValidateArchive.
 		path := filepath.Join(t.TempDir(), "image.tar.gz")
 		if err := os.WriteFile(path, tampered, 0o600); err != nil {
 			t.Fatal(err)
