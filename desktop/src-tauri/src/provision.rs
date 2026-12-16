@@ -334,6 +334,10 @@ fn activate_restart_with(
     if !previous_version.is_empty() {
         validate_version(previous_version)?;
     }
+    let versions = VersionSwitch {
+        next: version,
+        previous: previous_version,
+    };
     let activation = match switch_release(
         remote,
         operation,
@@ -347,8 +351,8 @@ fn activate_restart_with(
             return rollback_after_update_failure(
                 remote,
                 operation,
-                previous_version,
-                version,
+                versions,
+                SwitchMode::Rollback,
                 remote_port,
                 sink,
                 error,
@@ -359,8 +363,11 @@ fn activate_restart_with(
         return rollback_after_update_failure(
             remote,
             operation,
-            &activation.previous,
-            version,
+            VersionSwitch {
+                next: version,
+                previous: &activation.previous,
+            },
+            SwitchMode::Rollback,
             remote_port,
             sink,
             ssh::SshError {
@@ -378,8 +385,8 @@ fn activate_restart_with(
         Ok(result) => rollback_after_update_failure(
             remote,
             operation,
-            &activation.previous,
-            version,
+            versions,
+            SwitchMode::Recover,
             remote_port,
             sink,
             ssh::SshError {
@@ -393,8 +400,8 @@ fn activate_restart_with(
         Err(error) => rollback_after_update_failure(
             remote,
             operation,
-            &activation.previous,
-            version,
+            versions,
+            SwitchMode::Recover,
             remote_port,
             sink,
             error,
@@ -405,6 +412,7 @@ fn activate_restart_with(
 enum SwitchMode {
     Activate,
     Rollback,
+    Recover,
 }
 
 fn switch_release(
@@ -419,11 +427,14 @@ fn switch_release(
     if !expected_previous.is_empty() {
         validate_version(expected_previous)?;
     }
-    let mode = match mode {
-        SwitchMode::Activate => "activate",
-        SwitchMode::Rollback => "rollback",
+    let (step, mode) = match mode {
+        SwitchMode::Activate => ("activate", "activate"),
+        SwitchMode::Rollback => ("rollback", "rollback"),
+        // A restart may already have migrated schedules. Require the complete
+        // Scheduler payload under the installer lock before switching back.
+        SwitchMode::Recover => ("rollback", "activate"),
     };
-    phase(operation, &sink, mode);
+    phase(operation, &sink, step);
     let token = format!(".stage-{}", uuid::Uuid::new_v4().simple());
     let output = remote.run(
         &[
@@ -480,47 +491,49 @@ fn restart(
 fn rollback_after_update_failure(
     remote: &dyn Remote,
     operation: &Operation,
-    previous_version: &str,
-    failed_version: &str,
+    versions: VersionSwitch<'_>,
+    mode: SwitchMode,
     remote_port: u16,
     sink: OutputSink,
     original: ssh::SshError,
 ) -> std::result::Result<Result, ssh::SshError> {
-    // Only a distinct previous release may use rollback's optional payloads.
+    let VersionSwitch {
+        next: failed_version,
+        previous: previous_version,
+    } = versions;
     if previous_version.is_empty() || previous_version == failed_version {
         return Err(original);
     }
-    let activation = switch_release(
+    if let Err(error) = switch_release(
         remote,
         operation,
-        SwitchMode::Rollback,
+        mode,
         previous_version,
         failed_version,
         sink.clone(),
-    );
-    let restart = restart(remote, previous_version, remote_port, sink);
-    let rollback_error = match restart {
-        Ok(result) if result.version == previous_version => None,
-        Ok(result) => Some(format!(
-            "daemon reported {}, expected {previous_version}",
-            result.version
-        )),
-        Err(error) => Some(error.message),
-    };
-    Err(match rollback_error {
-        None => original,
-        Some(rollback_error) => ssh::SshError {
+    ) {
+        return Err(ssh::SshError {
             code: original.code,
             message: format!(
-                "{}; rollback to {} also failed: {}",
-                original.message,
-                previous_version,
-                match activation {
-                    Ok(_) => rollback_error,
-                    Err(error) => format!("{}; restart: {rollback_error}", error.message),
-                }
+                "{}; rollback to {previous_version} failed: {}. If Scheduler migration may have begun, restore the pre-upgrade backup before starting a release without Scheduler.",
+                original.message, error.message
             ),
-        },
+        });
+    }
+    let failure = match restart(remote, previous_version, remote_port, sink) {
+        Ok(result) if result.version == previous_version => return Err(original),
+        Ok(result) => format!(
+            "daemon reported {}, expected {previous_version}",
+            result.version
+        ),
+        Err(error) => error.message,
+    };
+    Err(ssh::SshError {
+        code: original.code,
+        message: format!(
+            "{}; rollback to {previous_version} also failed: {failure}",
+            original.message
+        ),
     })
 }
 
@@ -562,7 +575,7 @@ fn probe_server_update_with(
 }
 
 /// Updates the host with `tariboy update VERSION --cleanup` run on the server
-/// itself. A failure after the managed links switched rolls back to `previous`.
+/// itself. Recovery after a switch requires a complete previous release.
 pub fn update_on_server(
     transport: &ssh::Transport,
     operation: &Operation,
@@ -638,8 +651,8 @@ fn update_on_server_with(
             rollback_after_update_failure(
                 remote,
                 operation,
-                versions.previous,
-                versions.next,
+                versions,
+                SwitchMode::Recover,
                 remote_port,
                 sink,
                 error,
@@ -839,6 +852,7 @@ mod tests {
         status: Mutex<String>,
         download_timeout: Mutex<Option<Duration>>,
         links_version: Mutex<String>,
+        pre_scheduler_release: bool,
     }
 
     impl FakeRemote {
@@ -924,6 +938,12 @@ mod tests {
                     return Err(ssh::SshError {
                         code: "release_conflict".into(),
                         message: format!("current {previous}, expected {:?}", args.get(6)),
+                    });
+                }
+                if kind == "activate" && version == "old" && self.pre_scheduler_release {
+                    return Err(ssh::SshError {
+                        code: "test_failure".into(),
+                        message: "missing release payload: tariboy-module-scheduler".into(),
                     });
                 }
                 if self.invalid_activate_version.lock().unwrap().as_deref()
@@ -1119,7 +1139,7 @@ mod tests {
         assert!(calls[0].contains("run:activate:sh|-s|--|new|.stage-"));
         assert!(calls[0].ends_with("|activate|old"));
         assert!(calls[1].contains("run:restart:sh|-s|--|new|9990"));
-        assert!(calls[2].contains("run:rollback:sh|-s|--|old|.stage-"));
+        assert!(calls[2].contains("run:activate:sh|-s|--|old|.stage-"));
         assert!(calls[3].contains("run:restart:sh|-s|--|old|9990"));
     }
 
@@ -1269,9 +1289,41 @@ mod tests {
         assert_eq!(error.code, "test_failure");
         let calls = remote.calls();
         assert_eq!(calls[1], "run:probe:sh|-s");
-        assert!(calls[2].contains("run:rollback:sh|-s|--|old|.stage-"));
-        assert!(calls[2].ends_with("|rollback|new"));
+        assert!(calls[2].contains("run:activate:sh|-s|--|old|.stage-"));
+        assert!(calls[2].ends_with("|activate|new"));
         assert_eq!(calls[3], "run:restart:sh|-s|--|old|9990");
+    }
+
+    #[test]
+    fn failed_status_after_migration_never_restarts_a_pre_scheduler_release() {
+        let (_dir, _bundle, operation, sink) = fixture();
+        let remote = FakeRemote {
+            pre_scheduler_release: true,
+            ..server_remote("new", "new", Some("status"))
+        };
+
+        let error =
+            update_on_server_with(&remote, &operation, NEW_FROM_OLD, 9990, sink).unwrap_err();
+
+        assert_eq!(error.code, "test_failure");
+        assert!(error.message.contains("pre-upgrade backup"));
+        let calls = remote.calls();
+        assert_eq!(calls.len(), 4);
+        assert!(calls[3].ends_with("|activate|new"));
+    }
+
+    #[test]
+    fn failed_restart_never_restarts_an_unverified_previous_release() {
+        let (_dir, _bundle, operation, sink) = fixture();
+        let remote = FakeRemote {
+            fail_restart_version: Mutex::new(Some("new".into())),
+            invalid_activate_version: Mutex::new(Some("old".into())),
+            ..FakeRemote::default()
+        };
+        let error =
+            activate_restart_with(&remote, &operation, "new", "old", 9990, sink).unwrap_err();
+        assert!(error.message.contains("pre-upgrade backup"));
+        assert_eq!(remote.calls().len(), 3);
     }
 
     #[test]
@@ -1301,7 +1353,7 @@ mod tests {
         assert!(remote
             .calls()
             .iter()
-            .any(|call| call.starts_with("run:rollback:sh|-s|--|old|")));
+            .any(|call| call.starts_with("run:activate:sh|-s|--|old|")));
     }
 
     #[test]
