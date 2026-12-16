@@ -229,7 +229,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -244,7 +244,8 @@ shortened.
 | `api.service_routes` | Typed routes on the module socket. Use `public: true` for explicitly approved callers or `module_callable: true` for trusted bundled callers. See [Service routes](#service-routes). |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any module can declare `agent.export`, `agent.import`, `data.snapshot`, `maintenance.nightly` and `module.stop`. Only shipped modules can declare `iteration.prepare` and `mail.tidy` (one provider each) or `agent.remove.check` (all enabled providers). See [Hooks](#hooks). |
-| `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
+| `publishes` | [Public event](#public-module-events) declarations with unique `type`, positive integer `version` and an object `schema`. |
+| `events` | Event types the module reads, including approved public events and these core types: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
 | `agent_data` | Per-agent data the module keeps: `name` and `on_remove`, which must be `delete`. `backup` is informational; the core backs up a module's data when the module declares `agent.export`. |
 | `legacy_tables` | Core tables the module takes over once. Core modules only. See [Handover](#legacy-table-handover). |
 | `ui` | Reserved and ignored. |
@@ -1339,6 +1340,7 @@ the process ends.
 | `POST agents/{name}/audit/redelivery` | `audit.redelivery` | `{iteration_id, subject, failures, pause_s, last_status}` | `{attempted: true}`, a [Goal redelivery audit](#goal-redelivery-audit) attempt |
 | `POST agents/{name}/runtime` | `agents.runtime` | `{argv, tools_socket}` | `{cwd, env, argv, agent_dir}` |
 | `POST runtime/environment` | `runtime.environment` | `{scope:"global"}` or `{scope:"agent", agent}` | `{data}`, a [prepared environment](#workflow-environments) |
+| `POST events` | `events.publish:<type>` | `{id, type, data}` | `{seq}` |
 | `GET events` | `events.read` | Query `after`, `types`, `limit`, `wait_s` | `{events}` |
 | `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
@@ -2252,6 +2254,8 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `audit.redelivery` | Requesting a [Goal redelivery audit](#goal-redelivery-audit) attempt. Trusted Tasks only |
 | `agents.runtime` | The launch environment of any agent, secrets included. Core modules only |
 | `runtime.environment` | [Workflow environments](#workflow-environments) after shell profiles, including daemon variables and agent secrets. Bundled modules only |
+| `events.publish:<type>` | Publish an approved type from `publishes` |
+| `events.subscribe:<type>` | Read one approved public event type with `events.read` |
 | `events.read` | The event log, limited to the types in `events` |
 | `ai.limits` | Replacing the module's AI spending limits. Core modules only |
 | `ai.usage` | Reading AI spending per label value. Core modules only. [Usage by iteration](#module-reads) also requires host trust |
@@ -2341,6 +2345,48 @@ then saves and reads on from `first_seq - 1`, or from `0` when the log still
 answers it. Neither cursor expires again, even when no event follows.
 Tasks treats an [iteration cursor ahead of the log](/docs/architecture/iteration-loop#the-end-of-an-iteration)
 as an error to avoid counting finishes twice.
+
+### Public module events
+
+For example, the `data` module can add these fields to its manifest and
+request `--grant events.publish:module.data.ready` on installation.
+
+```json
+{
+  "permissions": ["events.publish:module.data.ready"],
+  "publishes": [{
+    "type": "module.data.ready",
+    "version": 1,
+    "schema": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string"}}}
+  }]
+}
+```
+
+The host checks the full owner name in `module.<owner>.<event>`. Each
+dot-separated word of the event matches `[a-z][a-z0-9_]*`. Schemas must
+declare `type: object` and compile without loading external files or URLs.
+Keep secrets and other agents' data out of public payloads.
+
+Send `{"id":"job-42","type":"module.data.ready","data":{"key":"42"}}` to
+`POST /api/module/v1/events` or call `PublishEvent` on the SDK client
+(`env.Core.(modkit.EventPublisher)`). The request is limited to 64 KiB.
+Use a nonblank ID of at most 256 bytes, unique across the publisher's event
+types and versions. Save the request in a local outbox in the transaction
+that changes the publisher's state. Retry the identical request until the
+core acknowledges it with `seq`. The core commits the event and receipt
+together before waking readers. Retries return the original sequence even
+after log cleanup. Changing type, version or payload under the same ID
+returns `409 event_id_conflict`. Publish outstanding requests before changing
+their schema or version.
+
+A reader lists `module.data.ready` in `events` and both `events.read` and
+`events.subscribe:module.data.ready` in `permissions`. Install it with
+`--grant events.subscribe:module.data.ready`. Retained rows are readable
+while the publisher is offline. They include `id` and `version`, have an
+empty `agent` and preserve payload numbers as `json.Number` in the SDK.
+Use `modkit.FollowEvents` and commit the publisher and ID with the local
+change before saving the cursor. On cursor expiry, reconcile with the
+publisher's snapshot service before resuming.
 
 ## Hooks
 

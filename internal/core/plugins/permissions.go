@@ -204,7 +204,7 @@ func (id Identity) Approved(permission string) bool { return slices.Contains(id.
 func requestedGrants(m Manifest) []string {
 	var grants []string
 	for _, p := range m.Permissions {
-		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) {
+		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) || eventPermission(p) {
 			grants = append(grants, p)
 		}
 	}

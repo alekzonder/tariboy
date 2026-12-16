@@ -1726,6 +1726,10 @@ func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 			return Manifest{}, Identity{}, approvalError(rec.Name)
 		}
 		identity.approved = grants
+		identity.publications, err = m.compilePublications()
+		if err != nil {
+			return Manifest{}, Identity{}, err
+		}
 	}
 	identity.Name = rec.Name
 	return m, identity, nil

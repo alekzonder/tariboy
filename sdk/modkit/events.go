@@ -2,6 +2,7 @@ package modkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -136,4 +137,22 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-t.C:
 	case <-ctx.Done():
 	}
+}
+
+// EventPublisher is the optional publishing capability of the module API client.
+type EventPublisher interface {
+	PublishEvent(context.Context, modproto.PublishEventRequest) (modproto.PublishEventResponse, error)
+}
+
+// PublishEvent sends once. Retry an uncertain result with the original ID and payload.
+func (c *Client) PublishEvent(ctx context.Context, req modproto.PublishEventRequest) (modproto.PublishEventResponse, error) {
+	var result json.RawMessage
+	var out modproto.PublishEventResponse
+	if err := c.postRead(ctx, callTimeout, "events", req, &result); err != nil {
+		return out, err
+	}
+	if json.Unmarshal(modproto.ExactJSONFields(result, "seq")["seq"], &out.Seq) != nil || out.Seq <= 0 {
+		return modproto.PublishEventResponse{}, errors.New("invalid event receipt")
+	}
+	return out, nil
 }

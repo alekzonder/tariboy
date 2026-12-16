@@ -543,3 +543,35 @@ func TestMaintenanceNightlyProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestEventDeclarations(t *testing.T) {
+	for _, typ := range []string{"module.other.ready", "module.onex.ready", "module.one..ready", "module.one.*,x", "agent.removed", "module.one.ready"} {
+		raw := `{"name":"one","version":"1","exec":"run","protocol_version":2,"permissions":["events.publish:` + typ + `"],"publishes":[{"type":"` + typ + `","version":1,"schema":{"type":"object"}}]}`
+		if _, err := validatedManifest([]byte(raw)); (err == nil) != (typ == "module.one.ready") {
+			t.Errorf("%s: %v", typ, err)
+		}
+		for _, bad := range []string{strings.Replace(raw, `"version":1`, `"version":0`, 1), strings.Replace(raw, `"object"`, `"string"`, 1), strings.Replace(raw, `"object"`, `"object","$ref":"https://example.invalid/s"`, 1)} {
+			if _, err := validatedManifest([]byte(bad)); err == nil {
+				t.Error(bad)
+			}
+		}
+	}
+}
+
+func TestPublicEventSchemaNumbers(t *testing.T) {
+	const raw = `{"name":"one","version":"1","exec":"run","protocol_version":2,"permissions":["events.publish:module.one.ready"],"publishes":[{"type":"module.one.ready","version":1,"schema":{"type":"object","properties":{"n":{"const":9007199254740993}}}}]}`
+	m, err := validatedManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubs, err := m.compilePublications()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pubs["module.one.ready"].schema.Validate(map[string]any{"n": json.Number("9007199254740993")}); err != nil {
+		t.Error(err)
+	}
+	if _, err := validatedManifest([]byte(strings.Replace(raw, `"type":"object"`, `"type":"string","type":"object"`, 1))); err == nil {
+		t.Fatal("duplicate schema key accepted")
+	}
+}

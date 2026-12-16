@@ -376,7 +376,7 @@ func goalConflict(resp *http.Response, req modproto.MailSendRequest) error {
 // Accept additive fields but reject duplicate keys and case aliases of
 // identity fields before encoding/json can merge or overwrite them.
 func unambiguousReplyObject(dec *json.Decoder, exact ...string) bool {
-	value, valid := handoverValue(dec, 0)
+	value, valid := modproto.DecodeUniqueValue(dec, 0)
 	fields, ok := value.(map[string]any)
 	if !valid || !ok {
 		return false
@@ -751,7 +751,7 @@ func (c *Client) Events(ctx context.Context, after int64, types []string, wait t
 // Preserve the SDK's float64 data for other event consumers. Configuration
 // revisions must reach the reader intact even beyond 2^53.
 func decodeEventRow(raw json.RawMessage, e *modproto.Event) bool {
-	fields := modproto.ExactJSONFields(raw, "seq", "type", "agent", "ts", "data")
+	fields := modproto.ExactJSONFields(raw, "seq", "type", "agent", "ts", "data", "id", "version")
 	if json.Unmarshal(fields["seq"], &e.Seq) != nil || e.Seq <= 0 ||
 		json.Unmarshal(fields["type"], &e.Type) != nil || e.Type == "" ||
 		json.Unmarshal(fields["agent"], &e.Agent) != nil ||
@@ -762,6 +762,20 @@ func decodeEventRow(raw json.RawMessage, e *modproto.Event) bool {
 		return false
 	}
 	data := fields["data"]
+	if strings.HasPrefix(e.Type, "module.") {
+		if json.Unmarshal(fields["id"], &e.ID) != nil || e.ID == "" || json.Unmarshal(fields["version"], &e.Version) != nil || e.Version <= 0 || e.Agent != "" {
+			return false
+		}
+		if data == nil {
+			e.Data = map[string]any{}
+			return true
+		}
+		e.Data = modproto.EventObject(data)
+		return e.Data != nil
+	}
+	if fields["id"] != nil || fields["version"] != nil {
+		return false
+	}
 	if e.Type != modproto.EventAgentConfigChanged {
 		return data == nil || json.Unmarshal(data, &e.Data) == nil
 	}

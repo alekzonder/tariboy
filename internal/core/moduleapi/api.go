@@ -50,8 +50,9 @@ type RuntimeFunc func(agent string, argv []string, toolsSocket bool) (modproto.R
 // selects the global profile and returns an empty working directory.
 type EnvironmentFunc func(ctx context.Context, agent string) (cwd string, env []string, err error)
 
-// EventReader reads the event log.
+// EventReader provides access to the durable event log.
 type EventReader interface {
+	Publish(context.Context, string, int, modproto.PublishEventRequest, func() error) (int64, error)
 	Read(ctx context.Context, after int64, types []string, limit int, wait time.Duration) ([]modproto.Event, error)
 }
 
@@ -204,6 +205,7 @@ var aiUsageQuery = []queryParam{
 }
 
 const servicePermission = modproto.PermModulesCallPrefix + "{module}"
+const publishPermission = modproto.PermEventsPublishPrefix + "{type}"
 
 // routes is the route table of module API version 1.
 var routes = slices.Concat([]route{
@@ -288,6 +290,9 @@ var routes = slices.Concat([]route{
 	{method: http.MethodPost, path: "agents/{name}/audit/redelivery", permission: modproto.PermAuditRedelivery,
 		summary: "Attempt an audit entry for a redelivery after a failed iteration", operation: "audit.redelivery",
 		handler: (*API).postRedeliveryAudit, request: modproto.RedeliveryAuditRequest{}, result: modproto.RedeliveryAuditResponse{}},
+	{method: http.MethodPost, path: "events", permission: publishPermission,
+		summary: "Publish a declared module event", operation: "events.publish",
+		handler: (*API).publishEvent, request: modproto.PublishEventRequest{}, result: modproto.PublishEventResponse{}},
 	{method: http.MethodGet, path: "events", permission: modproto.PermEventsRead,
 		summary: "Read the event log after a cursor", operation: "events.read",
 		handler: (*API).readEvents, query: eventsQuery, result: modproto.EventsResponse{}},
@@ -368,8 +373,8 @@ func (a *API) guard(rt route) http.HandlerFunc {
 			_ = ctrl.SetWriteDeadline(deadline)
 		}
 		permission := rt.permission
-		if permission == servicePermission {
-			permission = "" // service access depends on both identity and target
+		if permission == servicePermission || permission == publishPermission {
+			permission = "" // access depends on both identity and target
 		}
 		id, ok := a.authenticate(w, r, permission)
 		if !ok {
@@ -385,7 +390,7 @@ func (a *API) guard(rt route) http.HandlerFunc {
 
 func boundedUpload(permission string) bool {
 	switch permission {
-	case servicePermission, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
+	case publishPermission, servicePermission, modproto.PermOperationsWrite, modproto.PermStoresWorkflowsRead, modproto.PermRuntimeEnvironment,
 		modproto.PermAuditRedelivery, modproto.PermAgentsFields, modproto.PermAgentsReferences:
 		return true
 	}

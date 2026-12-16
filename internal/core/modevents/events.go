@@ -148,7 +148,8 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 	if after < first-1 || after > last {
 		return nil, &ExpiredError{First: first}
 	}
-	q := `SELECT seq, type, agent, ts, data FROM module_events WHERE seq > ?`
+	q := `SELECT seq, type, agent, ts, data, COALESCE(event_id,''), COALESCE(version,0)
+ FROM module_events LEFT JOIN module_event_receipts USING(seq) WHERE seq > ?`
 	args := []any{after}
 	if len(types) > 0 {
 		q += ` AND type IN (?` + strings.Repeat(`,?`, len(types)-1) + `)`
@@ -167,7 +168,7 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 	for rows.Next() {
 		var e modproto.Event
 		var data string
-		if err := rows.Scan(&e.Seq, &e.Type, &e.Agent, &e.TS, &data); err != nil {
+		if err := rows.Scan(&e.Seq, &e.Type, &e.Agent, &e.TS, &data, &e.ID, &e.Version); err != nil {
 			return nil, err
 		}
 		if err := decodeData([]byte(data), &e); err != nil {
@@ -181,6 +182,16 @@ func (l *Log) query(ctx context.Context, after int64, types []string, limit int)
 // Check the original object before decoding to a map. Duplicate revisions
 // or flags would otherwise disappear before the module could check them.
 func decodeData(raw []byte, e *modproto.Event) error {
+	if strings.HasPrefix(e.Type, "module.") {
+		if e.ID == "" || e.Version <= 0 {
+			return errors.New("invalid public event")
+		}
+		e.Data = modproto.EventObject(raw)
+		if e.Data == nil {
+			return errors.New("invalid public event payload")
+		}
+		return nil
+	}
 	if e.Type != modproto.EventAgentConfigChanged {
 		return json.Unmarshal(raw, &e.Data)
 	}

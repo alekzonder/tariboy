@@ -143,17 +143,18 @@ type Manifest struct {
 
 	// The fields below belong to protocol 2 (modproto.Manifest) and are
 	// rejected in a protocol 1 manifest. Their JSON names equal modproto's.
-	Requires     modproto.Requires    `json:"requires,omitzero"`
-	Permissions  []string             `json:"permissions,omitempty"`
-	AgentFields  []string             `json:"agent_fields,omitempty"`
-	Capabilities []string             `json:"capabilities,omitempty"`
-	API          modproto.API         `json:"api,omitzero"`
-	AgentBins    []modproto.AgentBin  `json:"agent_bins,omitempty"`
-	Hooks        []string             `json:"hooks,omitempty"`
-	Events       []string             `json:"events,omitempty"`
-	AgentData    []modproto.AgentData `json:"agent_data,omitempty"`
-	LegacyTables []string             `json:"legacy_tables,omitempty"`
-	UI           json.RawMessage      `json:"ui,omitempty"`
+	Requires     modproto.Requires           `json:"requires,omitzero"`
+	Permissions  []string                    `json:"permissions,omitempty"`
+	AgentFields  []string                    `json:"agent_fields,omitempty"`
+	Capabilities []string                    `json:"capabilities,omitempty"`
+	API          modproto.API                `json:"api,omitzero"`
+	AgentBins    []modproto.AgentBin         `json:"agent_bins,omitempty"`
+	Hooks        []string                    `json:"hooks,omitempty"`
+	Events       []string                    `json:"events,omitempty"`
+	Publishes    []modproto.EventDeclaration `json:"publishes,omitempty"`
+	AgentData    []modproto.AgentData        `json:"agent_data,omitempty"`
+	LegacyTables []string                    `json:"legacy_tables,omitempty"`
+	UI           json.RawMessage             `json:"ui,omitempty"`
 }
 
 func ParseManifest(b []byte) (Manifest, error) {

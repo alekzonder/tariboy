@@ -1298,7 +1298,7 @@ internal/core/moduleapi/environment.go	text	plugins	4	host	4	1e18aa66d16febe8,3b
 internal/core/moduleapi/environment_test.go	text	TARIBOY_PLUGIN_TOKEN	1	host	4	cea2ab37fdd326d4
 internal/core/moduleapi/environment_test.go	text	X-Plugin-Token	4	host	4	7539147f2f762267,7539147f2f762267,7539147f2f762267,914d656a1368e698
 internal/core/moduleapi/environment_test.go	text	plugins	5	host	4	0b0ec1ebcbb0e472,0b0ec1ebcbb0e472,4bac9d413a84ca36,76d3f8989f7bf357,b91844fd51dda18a
-internal/core/moduleapi/events.go	text	plugins	3	host	4	28314f99736d24dc,6c99ccdec2087f6a,b91844fd51dda18a
+internal/core/moduleapi/events.go	text	plugins	1	host	4	cf006f5c903cd75e
 internal/core/moduleapi/events_test.go	text	plugins	3	host	4	0b0ec1ebcbb0e472,0b0ec1ebcbb0e472,b91844fd51dda18a
 internal/core/moduleapi/fields.go	text	plugins	2	host	4	b91844fd51dda18a,e782113488422732
 internal/core/moduleapi/fields_test.go	text	PluginsDir	1	host	4	772a42dc9bd45a20

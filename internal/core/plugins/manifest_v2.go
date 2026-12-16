@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 var senderRE = regexp.MustCompile(`^system:[a-z][a-z0-9-]*$`)
@@ -60,7 +61,7 @@ func (m Manifest) hasV2Sections() bool {
 		len(m.Permissions) > 0 || len(m.AgentFields) > 0 || len(m.Capabilities) > 0 ||
 		len(api.Commands) > 0 || len(api.Groups) > 0 || len(api.RawRoutes) > 0 || len(api.AgentRoutes) > 0 ||
 		len(api.ServiceRoutes) > 0 ||
-		len(m.AgentBins) > 0 || len(m.Hooks) > 0 || len(m.Events) > 0 ||
+		len(m.AgentBins) > 0 || len(m.Hooks) > 0 || len(m.Events) > 0 || len(m.Publishes) > 0 ||
 		len(m.AgentData) > 0 || len(m.LegacyTables) > 0 || len(m.UI) > 0 ||
 		len(m.Mail.Senders) > 0 || len(m.Mail.LegacyKeyPrefixes) > 0 ||
 		len(m.Mail.Kinds) > 0 || len(m.Mail.AddressSchemes) > 0
@@ -80,7 +81,7 @@ func (c MailCaps) kindNames() []string {
 
 func (m Manifest) validateV2() error {
 	for _, check := range []func() error{
-		m.validateV2Names, m.validateV2AgentFields, m.validateV2Requires,
+		m.validateV2Names, m.validatePublicEvents, m.validateV2AgentFields, m.validateV2Requires,
 		m.validateV2Mail, m.validateV2API, m.validateV2Bins, m.validateV2AgentData,
 	} {
 		if err := check(); err != nil {
@@ -102,6 +103,9 @@ func (m Manifest) validateV2Names() error {
 		{"event", m.Events, knownEvents},
 	} {
 		for _, item := range list.items {
+			if list.what == "permission" && eventPermission(item) || list.what == "event" && strings.HasPrefix(item, "module.") {
+				continue
+			}
 			if target, ok := strings.CutPrefix(item, modproto.PermServicesCallPrefix); ok && list.what == "permission" {
 				provider, service, _ := strings.Cut(target, ":")
 				if !ValidName(provider) || provider == m.Name || !modproto.ValidDottedName(service) {
@@ -404,4 +408,77 @@ func checkProvider(consumer, name, required string, provider Manifest) error {
 		return unmet("module %s requires %s %s (installed %s)", consumer, name, required, provider.Version)
 	}
 	return nil
+}
+
+func eventPermission(p string) bool {
+	return strings.HasPrefix(p, modproto.PermEventsPublishPrefix) || strings.HasPrefix(p, modproto.PermEventsSubscribePrefix)
+}
+
+// A module name never contains a dot. Compare the entire first component.
+func eventOwner(typ string) string {
+	suffix, ok := strings.CutPrefix(typ, "module.")
+	owner, event, _ := strings.Cut(suffix, ".")
+	if !ok || !ValidName(owner) || !modproto.ValidDottedName("event."+event) {
+		return ""
+	}
+	return owner
+}
+
+func (m Manifest) validatePublicEvents() error {
+	pubs, err := m.compilePublications()
+	if err != nil {
+		return err
+	}
+	for _, typ := range m.Events {
+		if strings.HasPrefix(typ, "module.") && (eventOwner(typ) == "" || !m.HasPermission(modproto.PermEventsRead) || !m.HasPermission(modproto.PermEventsSubscribePrefix+typ)) {
+			return fmt.Errorf("invalid or unauthorized subscription %q", typ)
+		}
+	}
+	for _, p := range m.Permissions {
+		if typ, ok := strings.CutPrefix(p, modproto.PermEventsPublishPrefix); ok && pubs[typ].schema == nil {
+			return fmt.Errorf("undeclared publication %q", typ)
+		}
+		if typ, ok := strings.CutPrefix(p, modproto.PermEventsSubscribePrefix); ok && (eventOwner(typ) == "" || !slices.Contains(m.Events, typ)) {
+			return fmt.Errorf("invalid subscription %q", typ)
+		}
+	}
+	return nil
+}
+
+type publication struct {
+	version int
+	schema  *jsonschema.Schema
+}
+
+func (m Manifest) compilePublications() (map[string]publication, error) {
+	if len(m.Publishes) == 0 {
+		return nil, nil
+	}
+	pubs := make(map[string]publication)
+	for _, decl := range m.Publishes {
+		if eventOwner(decl.Type) != m.Name || decl.Version <= 0 || decl.Schema["type"] != "object" || pubs[decl.Type].schema != nil || !m.HasPermission(modproto.PermEventsPublishPrefix+decl.Type) {
+			return nil, fmt.Errorf("invalid event declaration %q", decl.Type)
+		}
+		c := jsonschema.NewCompiler()
+		c.UseLoader(jsonschema.SchemeURLLoader{})
+		const uri = "urn:tariboy:event"
+		if err := c.AddResource(uri, decl.Schema); err != nil {
+			return nil, err
+		}
+		schema, err := c.Compile(uri)
+		if err != nil {
+			return nil, fmt.Errorf("event %q schema: %w", decl.Type, err)
+		}
+		pubs[decl.Type] = publication{decl.Version, schema}
+	}
+	return pubs, nil
+}
+
+// Publication returns the approved contract for the authenticated issuer.
+func (id Identity) Publication(typ string) (int, *jsonschema.Schema) {
+	if !id.Approved(modproto.PermEventsPublishPrefix+typ) || eventOwner(typ) != id.Name {
+		return 0, nil
+	}
+	pub := id.publications[typ]
+	return pub.version, pub.schema
 }
