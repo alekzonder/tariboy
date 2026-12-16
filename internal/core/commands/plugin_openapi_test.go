@@ -5,6 +5,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func init() {
@@ -17,6 +19,11 @@ func init() {
 // covers the missing log; bare covers the empty secret list.
 func pluginsTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	f := newPluginsMiscFixture(t)
+	f.c.CommandSets = func() []modulemanifest.CommandSet {
+		return []modulemanifest.CommandSet{{Name: "weather", Groups: []modproto.Group{{Path: "sky", Summary: "Weather"}}, Commands: []modproto.Command{{
+			Path: "sky.now", Summary: "Forecast", HTTP: &modproto.HTTPRoute{Method: "GET", Path: "/api/sky"}, ResultSchema: map[string]any{"$ref": "#/components/schemas/Weather"},
+		}}}}
+	}
 	return f.c, []typedCall{
 		{"GET", "/api/modules", "/api/modules", nil},
 		{"GET", "/api/modules/{name}", "/api/modules/echo", nil},

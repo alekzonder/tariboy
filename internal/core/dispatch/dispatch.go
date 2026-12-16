@@ -19,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -52,6 +53,7 @@ type Ctx struct {
 	// Modules is the per-agent data of protocol 2 modules for backup,
 	// restore and agent removal; nil outside the daemon means no modules.
 	Modules       ModuleData
+	CommandSets   func() []modulemanifest.CommandSet
 	Operator      string
 	Retention     *retention.RetentionAPI
 	Maintenance   *maintenance.Service

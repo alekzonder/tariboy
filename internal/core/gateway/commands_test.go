@@ -147,3 +147,19 @@ func TestCommandBodyLimitComesFromTheManifest(t *testing.T) {
 		t.Fatalf("module calls = %d, want 1", len(calls))
 	}
 }
+
+func TestCommandSetsTrackActiveModules(t *testing.T) {
+	t.Parallel()
+	g := New(dispatch.New(), nil, nil, nil, nil)
+	m := testManifest("weather")
+	must(t, g.Activate(m))
+	must(t, g.Activate(testManifest("tasks")))
+	sets := g.CommandSets()
+	if len(sets) != 1 || sets[0].Name != "weather" || !reflect.DeepEqual(sets[0].Groups, m.API.Groups) || !reflect.DeepEqual(sets[0].Commands, m.API.Commands) {
+		t.Fatalf("unexpected command sets: %+v", sets)
+	}
+	g.Deactivate("weather")
+	if len(g.CommandSets()) != 0 {
+		t.Fatal("deactivated command still present")
+	}
+}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/operatorproto"
 	"github.com/invopop/jsonschema"
 )
@@ -46,6 +47,8 @@ type PluginContribution plugins.Contribution
 // PluginContributionList is the module.contributions result: the operator
 // commands and settings of every enabled plugin that declares any.
 type PluginContributionList struct {
+	CommandSets []modulemanifest.CommandSet `json:"command_sets,omitempty"`
+
 	Plugins []PluginContribution `json:"plugins"`
 	Count   int                  `json:"count"`
 }

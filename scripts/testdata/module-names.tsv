@@ -17,9 +17,7 @@ cmd/tariboy-module-stores/main.go	text	TARIBOY_STORES_PLUGINS_DIR	1	modules	7	b8
 cmd/tariboy-plugin-telegram/main.go	path	tariboy-plugin-telegram	1	telegram	7	-
 cmd/tariboy-plugin-telegram/main.go	text	plugin	1	telegram	7	7604c3379d41f12a
 cmd/tariboy-plugin-telegram/main.go	text	telegramplugin	6	telegram	7	01d84deadaf7c75c,01d84deadaf7c75c,5f3a831c193a9a62,5f84526866112a27,62027cfa55241e20,e2a5eca9bd2cdd3b
-cmd/tariboy/main.go	text	Plugin	1	cli	8	0e118c2f76aee748
 cmd/tariboy/main.go	text	PluginsDir	1	cli	8	9c7187ef5a2b367d
-cmd/tariboy/main.go	text	plugins	1	cli	8	220070ebde51d90b
 cmd/tariboy/modules_test.go	text	PluginsDir	1	cli	8	fb84fc360553f87f
 cmd/tariboy/modules_test.go	text	plugin	1	cli	8	b869485bdcf86112
 cmd/tariboy/modules_test.go	text	plugins	1	cli	8	d041ce3e764cce43
@@ -477,7 +475,7 @@ internal/cli/modules.go	text	plugin	1	cli	8	b186453326b13c4f
 internal/cli/modules.go	text	plugins	1	cli	8	7fdcb84aabc15c5b
 internal/cli/modules_test.go	text	TestLoadModuleCommandsWithoutPluginsDir	1	cli	8	e887de891b519b04
 internal/cli/plugins.go	path	plugins	1	cli	8	-
-internal/cli/plugins.go	text	plugin	3	cli	8	057c24a7cf09e8ea,e44255668a144f19,f8faf38e78f8b13c
+internal/cli/plugins.go	text	plugin	1	cli	8	057c24a7cf09e8ea
 internal/cli/plugins.go	text	pluginArgType	2	cli	8	2caaa9fcd6e3e862,b684d6ea7213c392
 internal/cli/plugins.go	text	pluginName	4	cli	8	07815f56328b0f32,301a51df96f63383,945dfd88ab3c6c09,da489f806a434ede
 internal/cli/plugins.go	text	plugins	1	cli	8	b2e58613a0e9f091
@@ -684,7 +682,7 @@ internal/core/commands/plugin.go	text	plugin	3	api	8	4a644aa7fdf385df,99c717951d
 internal/core/commands/plugin.go	text	pluginAction	1	api	8	b3c24d42389bcb05
 internal/core/commands/plugin.go	text	pluginActionErr	4	api	8	4976a53de843824b,4976a53de843824b,5cad62a58dd1225a,e71c65d4d06cd034
 internal/core/commands/plugin.go	text	pluginActionResult	1	api	8	4796f6797c748248
-internal/core/commands/plugin.go	text	pluginContributionList	1	api	8	5cae4480572d5782
+internal/core/commands/plugin.go	text	pluginContributionList	1	api	8	48b7f5403f68b186
 internal/core/commands/plugin.go	text	pluginContributions	1	api	8	b4105aaa132dce72
 internal/core/commands/plugin.go	text	pluginContributionsControl	2	api	8	1344320779de8ff6,4f379b492a0320e6
 internal/core/commands/plugin.go	text	pluginDisable	1	api	8	29acaf8718ce5418

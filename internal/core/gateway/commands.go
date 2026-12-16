@@ -6,8 +6,11 @@ package gateway
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -15,6 +18,21 @@ import (
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
+
+// CommandSets snapshots the gateway registrations missing from offline clients.
+func (g *Gateway) CommandSets() []modulemanifest.CommandSet {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var sets []modulemanifest.CommandSet
+	for _, name := range slices.Sorted(maps.Keys(g.active)) {
+		api := g.active[name].manifest.API
+		if len(api.Commands)+len(api.Groups) == 0 || slices.ContainsFunc(bundled.OperatorDeclarations(), func(d bundled.OperatorDeclaration) bool { return d.Name == name }) {
+			continue
+		}
+		sets = append(sets, modulemanifest.CommandSet{Name: name, Groups: api.Groups, Commands: api.Commands})
+	}
+	return sets
+}
 
 // RegistryCommands converts the commands and groups of m's API into registry
 // commands and groups with the same meaning. The handler of every command is a

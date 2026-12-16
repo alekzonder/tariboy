@@ -87,6 +87,10 @@ func RegisterModule(reg *Registry, m modulemanifest.Manifest, decorate func(*Com
 	if err != nil {
 		return err
 	}
+	return registerCommands(reg, groups, cmds, decorate)
+}
+
+func registerCommands(reg *Registry, groups []registry.Group, cmds []Command, decorate func(*Command)) error {
 	var doneGroups, doneCmds []string
 	undo := func() {
 		for _, p := range doneCmds {
@@ -106,6 +110,10 @@ func RegisterModule(reg *Registry, m modulemanifest.Manifest, decorate func(*Com
 	for _, c := range cmds {
 		if decorate != nil {
 			decorate(&c)
+		}
+		if _, exists := reg.Group(c.Path); exists {
+			undo()
+			return fmt.Errorf("command %s collides with group", c.Path)
 		}
 		if err := reg.Register(c); err != nil {
 			undo()

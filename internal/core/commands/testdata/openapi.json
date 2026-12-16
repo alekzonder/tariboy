@@ -1653,6 +1653,44 @@
         ],
         "type": "object"
       },
+      "Arg": {
+        "additionalProperties": false,
+        "properties": {
+          "default": true,
+          "flag": {
+            "type": "string"
+          },
+          "help": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repeatable": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "rest": {
+            "type": "boolean"
+          },
+          "schema": {
+            "type": "object"
+          },
+          "short": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
       "Artifact": {
         "additionalProperties": false,
         "properties": {
@@ -2195,6 +2233,70 @@
         ],
         "type": "object"
       },
+      "Command": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "$ref": "#/components/schemas/Arg"
+            },
+            "type": "array"
+          },
+          "cli_hidden": {
+            "type": "boolean"
+          },
+          "help": {
+            "type": "string"
+          },
+          "http": {
+            "$ref": "#/components/schemas/HTTPRoute"
+          },
+          "path": {
+            "type": "string"
+          },
+          "result_schema": {
+            "type": "object"
+          },
+          "schemas": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "CommandSet": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/Command"
+            },
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Comment": {
         "additionalProperties": false,
         "properties": {
@@ -2501,6 +2603,22 @@
         ],
         "type": "object"
       },
+      "Group": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "summary"
+        ],
+        "type": "object"
+      },
       "GroupAssignment": {
         "additionalProperties": false,
         "properties": {
@@ -2600,6 +2718,25 @@
           "members",
           "broadcast",
           "shared_dir"
+        ],
+        "type": "object"
+      },
+      "HTTPRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "max_body_bytes": {
+            "type": "integer"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path"
         ],
         "type": "object"
       },
@@ -5054,6 +5191,12 @@
       "PluginContributionList": {
         "additionalProperties": false,
         "properties": {
+          "command_sets": {
+            "items": {
+              "$ref": "#/components/schemas/CommandSet"
+            },
+            "type": "array"
+          },
           "count": {
             "type": "integer"
           },

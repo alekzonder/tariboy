@@ -29,18 +29,27 @@ func (ModuleHost) NewCaller(socket string) modkit.CLICaller { return client.New(
 
 func (ModuleHost) IsDaemonDown(err error) bool { return client.IsDaemonDown(err) }
 
+// BundledManifest binds a declaration to its reserved name and the client version.
+func BundledManifest(decl bundled.OperatorDeclaration) (modulemanifest.Manifest, error) {
+	m, err := modulemanifest.Parse[struct{}]([]byte(decl.Manifest))
+	if err != nil {
+		return m, err
+	}
+	if m.Name != decl.Name {
+		return m, fmt.Errorf("invalid bundled module %q", decl.Name)
+	}
+	m.Version = version.Version
+	return m, m.Validate()
+}
+
 // BundledCommands builds the standalone client registry from the offline declaration.
 func (h ModuleHost) BundledCommands(module string, roots map[string]bool, help map[string]string) (modkit.CLICommands, error) {
-	for _, raw := range bundled.OperatorDeclarations() {
-		m, err := modulemanifest.Parse[struct{}]([]byte(raw))
-		if err != nil {
-			return nil, err
-		}
-		if m.Name != module {
+	for _, decl := range bundled.OperatorDeclarations() {
+		if decl.Name != module {
 			continue
 		}
-		m.Version = version.Version
-		if err := m.Validate(); err != nil {
+		m, err := BundledManifest(decl)
+		if err != nil {
 			return nil, err
 		}
 		return h.Commands(module, m.API.Commands, roots, help)

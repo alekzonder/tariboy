@@ -124,7 +124,11 @@ func pluginContributions() dispatch.Command {
 			if err != nil {
 				return nil, api.UserError{Code: "contributions_failed", Msg: err.Error()}
 			}
-			return pluginContributionList(items), nil
+			result := pluginContributionList(items)
+			if c.CommandSets != nil {
+				result.CommandSets = c.CommandSets()
+			}
+			return result, nil
 		},
 	})
 }

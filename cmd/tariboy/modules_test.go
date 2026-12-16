@@ -7,9 +7,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/alekzonder/tariboy/internal/cli"
+	"github.com/alekzonder/tariboy/internal/compose"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -257,5 +263,119 @@ func TestStoreCLISelectionAndRefReset(t *testing.T) {
 		if _, stderr, code := runCLI(t, args...); code != 0 || stderr != "" {
 			t.Fatalf("%q: exit %d %q", args, code, stderr)
 		}
+	}
+}
+
+// Sequential because isolate changes the environment.
+func TestExternalModuleDiscovery(t *testing.T) {
+	runtime := isolate(t)
+	t.Setenv("TARIBOY_MODULES", "")
+	socket := filepath.Join(runtime, "selected.sock")
+	m := modproto.Manifest{Name: "weather", Version: "1.0", ProtocolVersion: modproto.ProtocolV2, Exec: "weather",
+		API: modproto.API{Groups: []modproto.Group{{Path: "sky", Summary: "Weather data"}}, Commands: []modproto.Command{{
+			Path: "sky.now", Summary: "Current weather", Args: []modproto.Arg{{Name: "city", Type: "string", Required: true}},
+			HTTP: &modproto.HTTPRoute{Method: "GET", Path: "/api/local/{city}"}, ResultSchema: map[string]any{"$ref": "#/components/schemas/Weather"},
+		}}}}
+	installModuleManifest(t, m)
+	m.API.Commands[0].HTTP.Path = "/api/sky/{city}"
+	if out, stderr, code := runCLI(t, "sky", "now", "--help"); code != 0 || !strings.Contains(out, "Current weather") {
+		t.Fatalf("offline help: %d %q %q", code, out, stderr)
+	}
+	if _, stderr, code := runCLI(t, "sky", "now", "Paris"); code != 2 || !strings.Contains(stderr, "not running") {
+		t.Fatalf("offline invoke: %d %q", code, stderr)
+	}
+	check := func(code int, want string, args ...string) {
+		t.Helper()
+		out, stderr, got := runCLI(t, append([]string{"--socket", socket}, args...)...)
+		if got != code || !strings.Contains(out+stderr, want) {
+			t.Errorf("%v: exit %d, stdout %.180q, stderr %.180q", args, got, out, stderr)
+		}
+	}
+	check(2, "unknown command", "sky", "now", "--help")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disabled atomic.Bool
+	var calls atomic.Int32
+	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/module-contributions":
+			if disabled.Load() {
+				fmt.Fprint(w, `{"ok":true,"result":{}}`)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"command_sets": []modulemanifest.CommandSet{
+				{Name: m.Name, Groups: m.API.Groups, Commands: m.API.Commands},
+			}}})
+		case "GET /api/sky/Paris":
+			calls.Add(1)
+			fmt.Fprint(w, `{"ok":true,"result":{"forecast":"sunny"}}`)
+		case "GET /api/sky/down":
+			w.WriteHeader(503)
+			fmt.Fprint(w, `{"ok":false,"error":{"code":"module_unavailable","message":"weather unavailable"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	check(0, "Weather data", "--help")
+	check(0, "Current weather", "sky", "now", "--help")
+	check(2, "city", "sky", "now")
+	check(0, "sunny", "sky", "now", "Paris")
+	check(1, "module_unavailable", "sky", "now", "down")
+	disabled.Store(true)
+	check(2, "unknown command", "sky", "now", "Paris")
+	disabled.Store(false)
+	check(0, "sunny", "sky", "now", "Paris")
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d", calls.Load())
+	}
+}
+
+// Sequential because isolate changes the environment.
+func TestBoundedDiscoverySkipsCore(t *testing.T) {
+	t.Setenv("TARIBOY_MODULES", "")
+	socket := filepath.Join(isolate(t), "selected.sock")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Error("discovery did not cancel")
+		}
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	if _, _, code := runCLI(t, "--socket", socket, "daemon", "stop", "--help"); code != 0 || requests.Load() != 0 {
+		t.Fatal("core command performed discovery")
+	}
+	if _, _, code := runCLI(t, "--socket", socket, "--help"); code != 0 || requests.Load() != 1 {
+		t.Fatal("root help failed to discover")
+	}
+}
+
+func TestBundledNamesReservedOnRegistrationFailure(t *testing.T) {
+	t.Parallel()
+	reg := cli.BuildRegistry(cli.RegistryHandlers{Push: registryPush, Pull: registryPull, Login: registryLogin, Compose: compose.Local})
+	var warnings strings.Builder
+	registerBundledModules(reg, &warnings)
+	reserved := registerBundledModules(reg, &warnings)
+	if warnings.Len() == 0 || !slices.Equal(reserved, []string{"tasks", "assessments", "stores", "compose"}) {
+		t.Fatalf("reserved %v, warnings %q", reserved, warnings.String())
+	}
+}
+
+func TestDiscoverExtensionOfExistingGroup(t *testing.T) {
+	t.Parallel()
+	reg := cli.BuildRegistry(cli.RegistryHandlers{Push: registryPush, Pull: registryPull, Login: registryLogin, Compose: compose.Local})
+	if isCoreCommand(reg, []string{"agent", "weather"}) {
+		t.Fatal("unknown verb must discover")
 	}
 }

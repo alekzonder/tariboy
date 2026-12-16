@@ -7,6 +7,22 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
+// CommandSet contains the operator declarations of one active module.
+type CommandSet struct {
+	Name     string             `json:"name"`
+	Groups   []modproto.Group   `json:"groups,omitempty"`
+	Commands []modproto.Command `json:"commands,omitempty"`
+}
+
+// Manifest validates the operator surface without inventing launch metadata.
+func (set CommandSet) Manifest() (Manifest, error) {
+	if !ValidName(set.Name) {
+		return Manifest{}, fmt.Errorf("invalid module name %q", set.Name)
+	}
+	m := Manifest{Name: set.Name, ProtocolVersion: modproto.ProtocolV2, API: modproto.API{Groups: set.Groups, Commands: set.Commands}}
+	return m, m.validateV2API()
+}
+
 // argTypes maps the manifest argument types to the registry's.
 var argTypes = map[string]registry.ArgType{
 	modproto.ArgString:      registry.String,

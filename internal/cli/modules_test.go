@@ -251,3 +251,41 @@ func TestOfflineModuleValidationAndRollback(t *testing.T) {
 		t.Fatalf("groups after rollback: %+v", groups)
 	}
 }
+
+func TestModuleCommandCannotReplaceGroup(t *testing.T) {
+	t.Parallel()
+	reg := registry.New[*Ctx]()
+	if err := reg.RegisterGroup("core", "Existing"); err != nil {
+		t.Fatal(err)
+	}
+	m := moduleManifest("alpha")
+	m.API.Commands[0].Path = "core"
+	if err := RegisterModule(reg, m, nil); err == nil || len(reg.Commands()) != 0 || len(reg.Groups()) != 1 {
+		t.Fatalf("failed to roll back conflict: %v", err)
+	}
+}
+
+func TestConflictingActionContributionRollsBack(t *testing.T) {
+	t.Parallel()
+	reg := registry.New[*Ctx]()
+	one := modulemanifest.OperatorCommand{Path: "one", Summary: "One", Action: "one"}
+	c := modulemanifest.Contribution{Name: "weather", Commands: []modulemanifest.OperatorCommand{one, one}}
+	err := mergeContributions(reg, nil, []modulemanifest.Contribution{c}, &fakeCaller{}, nil)
+	if err == nil || len(reg.Groups())+len(reg.Commands()) != 0 {
+		t.Fatalf("partial registration after conflict: %v", err)
+	}
+}
+
+func TestProviderConflictRejectsBothSurfaces(t *testing.T) {
+	t.Parallel()
+	reg := registry.New[*Ctx]()
+	if err := reg.RegisterGroup("core", "Existing"); err != nil {
+		t.Fatal(err)
+	}
+	sets := []modulemanifest.CommandSet{{Name: "weather", Groups: []modproto.Group{{Path: "core", Summary: "Clash"}}}}
+	actions := []modulemanifest.Contribution{{Name: "weather", Commands: []modulemanifest.OperatorCommand{{Path: "now", Summary: "Forecast", Action: "now"}}}}
+	err := mergeContributions(reg, sets, actions, &fakeCaller{}, nil)
+	if err == nil || len(reg.Groups()) != 1 || len(reg.Commands()) != 0 {
+		t.Fatalf("partial registration after conflict: %v", err)
+	}
+}
