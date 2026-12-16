@@ -12,13 +12,12 @@ import (
 )
 
 // fakeDirectory is the Directory the tests control: agents with their inbox
-// caps, installed plugins, the enabled mail sinks among them and groups.
+// caps, the customer login and mail sinks.
 type fakeDirectory struct {
 	agents   map[string]int // name -> messages_max_queue
 	customer string
 	plugins  map[string]bool
 	sinks    map[string]bool
-	groups   map[string][]string
 }
 
 func newDirectory() *fakeDirectory {
@@ -27,7 +26,6 @@ func newDirectory() *fakeDirectory {
 		customer: "customer",
 		plugins:  map[string]bool{"telegram": true, "metrics": true},
 		sinks:    map[string]bool{"telegram": true},
-		groups:   map[string][]string{"dev": {"alice", "bob", "carol"}, "empty": {"alice"}},
 	}
 }
 
@@ -44,11 +42,6 @@ func (d *fakeDirectory) PluginInstalled(name string) (bool, error) { return d.pl
 
 func (d *fakeDirectory) PluginReceivesMail(name string) (bool, error) {
 	return d.plugins[name] && d.sinks[name], nil
-}
-
-func (d *fakeDirectory) GroupMembers(group string) ([]string, bool, error) {
-	m, ok := d.groups[group]
-	return m, ok, nil
 }
 
 // recorder captures every hook the mail service fires.

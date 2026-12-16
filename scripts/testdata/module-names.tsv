@@ -1243,7 +1243,7 @@ internal/core/mail/helpers_test.go	text	PluginInstalled	1	mail	7	007ea251b4dd8fb
 internal/core/mail/helpers_test.go	text	PluginReceivesMail	1	mail	7	549bc0ac269773f1
 internal/core/mail/helpers_test.go	text	SetPluginWakeHook	1	mail	7	28f23ee88649ddf1
 internal/core/mail/helpers_test.go	text	pluginWake	2	mail	7	28f23ee88649ddf1,91ec4b75f90fe7f5
-internal/core/mail/helpers_test.go	text	plugins	10	mail	7	007ea251b4dd8fb2,7c877e87ba7d3350,7f79fb410c9ec171,7f79fb410c9ec171,7f79fb410c9ec171,91ec4b75f90fe7f5,95d615a742076e78,ce609c9cc908e99d,d7d9b03c927b56d4,eacd0c47dc9296a8
+internal/core/mail/helpers_test.go	text	plugins	9	mail	7	007ea251b4dd8fb2,7c877e87ba7d3350,7f79fb410c9ec171,7f79fb410c9ec171,7f79fb410c9ec171,91ec4b75f90fe7f5,ce609c9cc908e99d,d7d9b03c927b56d4,eacd0c47dc9296a8
 internal/core/mail/hooks.go	text	SetPluginWakeHook	2	mail	7	3f6871d1cad0716a,d93d9ba9f6affd0c
 internal/core/mail/hooks.go	text	plugin	2	mail	7	5f2f87aca55f4fcf,d93d9ba9f6affd0c
 internal/core/mail/hooks.go	text	pluginWake	5	mail	7	490096d280d6f6c5,923538328d0cafbd,b3e72cd9bd9825f5,b3e72cd9bd9825f5,f53ae37e91e0e228
@@ -1268,12 +1268,12 @@ internal/core/mail/send_test.go	text	plugin	11	mail	7	22154a2083aa4428,418231b5c
 internal/core/mail/send_test.go	text	plugins	3	mail	7	b1adc26353bce8d3,b1adc26353bce8d3,f5c22d67c9e433c1
 internal/core/mail/storedir/storedir.go	text	PluginInstalled	1	mail	7	e9a055042c39ee1e
 internal/core/mail/storedir/storedir.go	text	PluginReceivesMail	1	mail	7	6a639fae26768bf8
-internal/core/mail/storedir/storedir.go	text	plugins	4	mail	7	203b40e8f28d4e12,22d179b039464696,3b66ea4046d63e45,442174b8567f693a
+internal/core/mail/storedir/storedir.go	text	plugins	2	mail	7	3b66ea4046d63e45,442174b8567f693a
 internal/core/mail/storedir/storedir_test.go	text	PluginInstalled	2	mail	7	3f0398a63b524dfb,76d8687b1dba1008
 internal/core/mail/storedir/storedir_test.go	text	PluginReceivesMail	2	mail	7	7efbfc0c5d24f471,8b041bbb2adf1ace
 internal/core/mail/storedir/storedir_test.go	text	TestPluginReceivesMailNeedsEnabledSink	1	mail	7	77efa361bdf62df5
 internal/core/mail/storedir/storedir_test.go	text	plugin	1	mail	7	80ab4c9ab24a551c
-internal/core/mail/storedir/storedir_test.go	text	plugins	4	mail	7	61d0b0f059660f86,c5ab7ae40ffded37,f726ebc03962dac7,f76d7aaf3d77834f
+internal/core/mail/storedir/storedir_test.go	text	plugins	4	mail	7	1be459436eab7ae9,61d0b0f059660f86,c5ab7ae40ffded37,f76d7aaf3d77834f
 internal/core/maintenance/modules.go	text	plugin	1	host	4	adb76c5c9b0b6fe5
 internal/core/maintenance/modules.go	text	plugins	1	host	4	adb76c5c9b0b6fe5
 internal/core/modevents/config_revision_test.go	text	plugins	2	host	4	97f09101c909b67f,b91844fd51dda18a

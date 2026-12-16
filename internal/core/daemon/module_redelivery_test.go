@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -46,7 +47,7 @@ func newRedeliveryAuditSocket(t *testing.T) redeliveryAuditSocket {
 	t.Cleanup(func() { pl.host.StopEmbedded(env.Name) })
 	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
-	a := newModuleAPI(ctx, c, pl, &moduleParts{}, nil, nil, nil, nil, nil, nil, proc.log)
+	a := newModuleAPI(ctx, c, pl, &moduleParts{gateway: &gateway.Gateway{}}, nil, nil, nil, nil, nil, nil, proc.log)
 	p, err := startPrivateAPI(o.runtimeDir, a, make(chan error, 1))
 	if err != nil {
 		t.Fatal(err)

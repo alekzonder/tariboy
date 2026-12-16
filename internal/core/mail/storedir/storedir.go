@@ -1,6 +1,4 @@
-// Package storedir is the mail Directory over the daemon's tables: agents,
-// the customer login, installed plugins and groups. It keeps the mail service
-// itself free of those tables.
+// Package storedir provides the daemon-backed mail Directory.
 package storedir
 
 import (
@@ -11,8 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
-// Directory answers the recipient questions of the mail service from the
-// daemon's tables: agents, the customer login, installed plugins and groups.
+// Directory reads local principal settings before mail opens its transaction.
 type Directory struct {
 	db       *sql.DB
 	agents   *agent.Store
@@ -55,22 +52,6 @@ func (d Directory) PluginReceivesMail(name string) (bool, error) {
 		AND json_valid(mail) AND json_extract(mail, '$.receive') = 1`, name)
 }
 
-func (d Directory) GroupMembers(group string) ([]string, bool, error) {
-	ok, err := d.exists(`SELECT COUNT(*) FROM groups WHERE name = ?`, group)
-	if err != nil || !ok {
-		return nil, false, err
-	}
-	members, err := d.agents.ListByGroup(group)
-	if err != nil {
-		return nil, false, err
-	}
-	names := make([]string, 0, len(members))
-	for _, m := range members {
-		names = append(names, m.Name)
-	}
-	return names, true, nil
-}
-
 // InstantSenders is the agent's mail_instant_senders; an unknown agent has
 // none set.
 func (d Directory) InstantSenders(name string) ([]string, bool, error) {
@@ -82,16 +63,6 @@ func (d Directory) InstantSenders(name string) ([]string, bool, error) {
 		return nil, false, err
 	}
 	return a.MailInstantSenders, a.MailInstantSenders != nil, nil
-}
-
-// GroupLead is the lead of the agent's group, or "".
-func (d Directory) GroupLead(name string) (string, error) {
-	var lead string
-	err := d.db.QueryRow(`SELECT g.lead FROM agents a JOIN groups g ON g.name = a."group" WHERE a.name = ?`, name).Scan(&lead)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return lead, err
 }
 
 func (d Directory) exists(query string, arg any) (bool, error) {

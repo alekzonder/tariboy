@@ -37,7 +37,8 @@ func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 		reply.Data["on_behalf"] = "operator"
 	}
 	now := m.now()
-	targets, err := m.resolve(reply.From, reply.To)
+	d := delivery{Mail: m}
+	targets, err := d.resolve(reply.From, reply.To)
 	if ErrorCode(err) == "unknown_recipient" {
 		// The sender is gone (a deleted agent, an uninstalled plugin): the
 		// reply is stored closed so the request can still be answered.
@@ -46,7 +47,7 @@ func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 	if err != nil {
 		return Letter{}, false, err
 	}
-	if err := m.prepareInstant(reply, targets); err != nil {
+	if err := d.prepareInstant(reply, targets); err != nil {
 		return Letter{}, false, err
 	}
 	tx, err := m.db.Begin()
@@ -54,7 +55,7 @@ func (m *Mail) Reply(r ReplyRequest) (Letter, bool, error) {
 		return Letter{}, false, err
 	}
 	defer tx.Rollback()
-	out, w, err := m.writeTx(tx, reply, targets, now)
+	out, w, err := d.writeTx(tx, reply, targets, now)
 	if err != nil {
 		return Letter{}, false, err
 	}

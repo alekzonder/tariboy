@@ -1,6 +1,7 @@
 package moduleapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,21 +13,21 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func (f *conditionalMail) GroupMembers(group string) ([]string, bool, error) {
-	f.lookups.Add(1)
-	if group != "team" || f.removing.Load() {
-		return nil, false, nil
-	}
-	return []string{"worker"}, true, nil
-}
-
 func scheduled(t *testing.T) (*conditionalMail, modproto.ScheduledMailRequest) {
 	t.Helper()
 	f := newConditionalMail(t)
+	f.service.SetGroupServices(groupproto.Services{Call: func(_ context.Context, _, _ string, _, out any) error {
+		f.lookups.Add(1)
+		if !f.removing.Load() {
+			out.(*groupproto.Snapshot).Groups = []groupproto.Group{{Name: "team", Members: []groupproto.Member{{Name: "worker", Incarnation: f.incarnation}}}}
+		}
+		return nil
+	}})
 	f.cfg.Reader = f.st.Reader()
 	f.token = f.schedulerToken(t)
 	return f, modproto.ScheduledMailRequest{

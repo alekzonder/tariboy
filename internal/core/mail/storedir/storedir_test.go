@@ -11,19 +11,13 @@ import (
 func TestDirectoryReadsTheDaemonTables(t *testing.T) {
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	for _, a := range []agent.Agent{{Name: "lead", ImageRef: "i:latest", Group: "dev"}, {Name: "solo", ImageRef: "i:latest"}} {
+	for _, a := range []agent.Agent{{Name: "lead", ImageRef: "i:latest"}, {Name: "solo", ImageRef: "i:latest"}} {
 		if err := as.Create(a); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, q := range []string{
-		`INSERT INTO groups(name, lead) VALUES ('dev', 'lead')`,
-		`INSERT INTO groups(name, lead) VALUES ('empty', '')`,
-		`INSERT INTO plugins(name) VALUES ('telegram')`,
-	} {
-		if _, err := st.DB.Exec(q); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := st.DB.Exec(`INSERT INTO plugins(name) VALUES ('telegram')`); err != nil {
+		t.Fatal(err)
 	}
 	d := New(st, "customer")
 	if ok, err := d.AgentExists("lead"); err != nil || !ok {
@@ -37,15 +31,6 @@ func TestDirectoryReadsTheDaemonTables(t *testing.T) {
 	}
 	if ok, _ := d.PluginInstalled("telegram"); !ok {
 		t.Fatal("telegram is installed")
-	}
-	if members, ok, err := d.GroupMembers("dev"); err != nil || !ok || len(members) != 1 || members[0] != "lead" {
-		t.Fatalf("dev = %v, %v, %v", members, ok, err)
-	}
-	if members, ok, _ := d.GroupMembers("empty"); !ok || len(members) != 0 {
-		t.Fatalf("empty = %v, %v", members, ok)
-	}
-	if _, ok, _ := d.GroupMembers("ghost"); ok {
-		t.Fatal("group ghost does not exist")
 	}
 }
 
@@ -74,22 +59,12 @@ func TestPluginReceivesMailNeedsEnabledSink(t *testing.T) {
 func TestDirectoryInstantSenders(t *testing.T) {
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	for _, a := range []agent.Agent{{Name: "lead", ImageRef: "i:latest", Group: "dev"},
-		{Name: "dev1", ImageRef: "i:latest", Group: "dev"}, {Name: "solo", ImageRef: "i:latest"}} {
+	for _, a := range []agent.Agent{{Name: "dev1", ImageRef: "i:latest"}, {Name: "solo", ImageRef: "i:latest"}} {
 		if err := as.Create(a); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.DB.Exec(`INSERT INTO groups(name, lead) VALUES ('dev', 'lead')`); err != nil {
-		t.Fatal(err)
-	}
 	d := New(st, "customer")
-	if lead, err := d.GroupLead("dev1"); err != nil || lead != "lead" {
-		t.Fatalf("lead of dev1 = %q, %v", lead, err)
-	}
-	if lead, err := d.GroupLead("solo"); err != nil || lead != "" {
-		t.Fatalf("lead of solo = %q, %v; want none", lead, err)
-	}
 	if s, set, err := d.InstantSenders("dev1"); err != nil || set || s != nil {
 		t.Fatalf("unset senders = %v, %v, %v", s, set, err)
 	}

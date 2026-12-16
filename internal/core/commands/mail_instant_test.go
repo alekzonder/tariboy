@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func TestAgentMailInstantSendersSetReadReset(t *testing.T) {
@@ -57,6 +58,7 @@ func TestAgentMailInstantSendersSetReadReset(t *testing.T) {
 func TestMailInstantErrorsCarryCodeAndStatus(t *testing.T) {
 	t.Parallel()
 	c, _ := mailFixture(t)
+	c.Mail.SetGroupServices(testutil.GroupSnapshot())
 	for _, tc := range []struct {
 		params registry.Params
 		code   string
